@@ -43,9 +43,9 @@ afterEach(() => { render(null, root); root.remove(); engines.value = []; });
 const rows = () => [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')];
 const labels = () => rows().map((b) => b.textContent?.trim() ?? "");
 const has = (label: string) => labels().some((l) => l.startsWith(label));
-const show = (hit: Record<string, unknown> = {}) => {
+const show = (hit: Record<string, unknown> = {}, extra: { onTranslate?: () => void } = {}) => {
   const source = capturePageActionSource("a") as NonNullable<ReturnType<typeof capturePageActionSource>>;
-  act(() => render(h(PageContextMenu, { menu: { tabId: "a", source, x: 10, y: 10, pageX: 10, pageY: 10, hit }, onClose: vi.fn() }), root));
+  act(() => render(h(PageContextMenu, { menu: { tabId: "a", source, x: 10, y: 10, pageX: 10, pageY: 10, hit }, onClose: vi.fn(), ...extra }), root));
 };
 const more = () => act(() => { rows().find((b) => b.textContent?.trim() === "More…")?.click(); });
 
@@ -131,6 +131,19 @@ it("offers Send to… for the selected words: at rest where there is room, else 
   tabs.value = { activeId: "a", tabs: [{ ...tab, private: true }] };
   show({ selectionText: "tides" }); more();
   expect(send()).toBeUndefined();
+});
+
+it("offers Translate page under More… only where the Browser says it may (Labs)", async () => {
+  show();
+  more();
+  expect(has("Translate page")).toBe(false);
+  render(null, root);
+  const onTranslate = vi.fn();
+  show({}, { onTranslate });
+  expect(has("Translate page")).toBe(false);
+  more();
+  await act(async () => { rows().find((b) => b.textContent?.trim() === "Translate page")?.click(); });
+  expect(onTranslate).toHaveBeenCalledOnce();
 });
 
 it("keeps Open link in split pane under More… on a link", () => {

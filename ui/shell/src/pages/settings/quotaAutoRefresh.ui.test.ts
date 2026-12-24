@@ -114,8 +114,8 @@ describe("automatic quota refresh", () => {
     await mount();
     expect(checkAcp.mock.calls).toEqual([["acp_1", { quiet: true }]]);
     expect(root.querySelector("[data-quota]")).toBeNull();
-    expect(root.textContent).toContain("The last quota reading is more than a day old.");
-    expect(root.textContent).not.toContain("Account quota unavailable.");
+    expect(root.textContent).toContain("more than a day old");
+    expect(root.textContent).not.toContain("does not say how much of your plan");
     await act(async () => { answer(STATUS); await vi.advanceTimersByTimeAsync(0); });
     expect(root.querySelector("[data-quota]")).not.toBeNull();
     expect(root.textContent).not.toContain("more than a day old");

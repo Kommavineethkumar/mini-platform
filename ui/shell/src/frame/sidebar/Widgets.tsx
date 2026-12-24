@@ -7,35 +7,23 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, MenuItem, MenuSep, Popover, Sheet, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetStyleMode } from "@mini/types";
-import type { WidgetData, WidgetItem, WidgetState } from "@mini/types";
+import type { WidgetData } from "@mini/types";
 import { api, explain } from "../../api/client";
 import { openCore, failToast, toast } from "../../state/store";
 import { audienceFilter } from "../../state/widgetAudience";
 import {
-  appById, moveInSidebar, openWidgetTarget, placeWidget, readWidget, removeFromSidebar, resizeInSidebar, resumeWidget, sidebarFull, sidebarWidgets, styleInSidebar, unwatchWidgets, watchWidgets, widgetNow, widgetStates,
+  appById, moveInSidebar, openWidgetTarget, placeWidget, readWidget, removeFromSidebar, resizeInSidebar, sidebarFull, sidebarWidgets, styleInSidebar, unwatchWidgets, watchWidgets, widgetStates,
 } from "../../state/widgets";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { recordWidgetUse } from "../../state/usage";
-import { takenAreas, takenLibraryParams, takenWidgetText, widgetTakenBy } from "../../state/widgetsTaken";
-import { buttonAllowed, instanceKey, pausedByAppOff, statusLine, type SidebarWidget } from "../../state/widgetsModel";
+import { runWidgetButton } from "../../state/widgetButton";
+import { fixWidget, widgetLine } from "../../state/widgetLine";
+import { instanceKey, pausedByAppOff, type SidebarWidget } from "../../state/widgetsModel";
 import { WIDGETS_FOLD } from "../../state/sidebar";
 import { RedactedView, WidgetView } from "../WidgetView";
 import { SectionHead, useOpen } from "./rows";
 
 const HOLDER = "sidebar";
-
-/** Run a button a widget drew: only an action the widget's own app declared (a widget cannot call anything else). */
-export async function runWidgetButton(appId: string, action: NonNullable<WidgetItem["action"]>, refresh: () => void): Promise<void> {
-  if (!buttonAllowed(appById.value.get(appId), action.id)) { toast("That button runs an action its app does not declare, so Mini did not run it.", { icon: "warn" }); return; }
-  try {
-    const r = await api.invoke({ action: action.id, input: action.input });
-    if (r.status === "denied") toast(r.error.message, { icon: "warn" });
-    else if (r.status === "pending") toast("Waiting for your approval in Requests.");
-    else refresh();
-    // A button that ran (or waits for approval) is a use of the widget (Apps that grow counts it on this device; nothing is sent).
-    if (r.status !== "denied") recordWidgetUse(appId);
-  } catch (e) { failToast(e); }
-}
 
 function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClose: () => void }) {
   const [st, setSt] = useState<{ data: unknown } | null>(null);
@@ -44,7 +32,7 @@ function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClos
   const f = st?.data ? audienceFilter(st.data, appById.value.get(w.app)?.manifest.widgets?.find((x) => x.id === w.widget)?.privacy, "sidebar") : null;
   return (
     <Sheet title={title} onClose={onClose} width={420}>
-      {err ? <p class="muted">{err}</p> : !st ? <p class="muted">Loading</p> : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={20} /> : f?.data ? <WidgetView data={f.data as unknown as WidgetData} rows={20} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => undefined)} /> : <p class="muted">Nothing to show right now.</p>}
+      {err ? <p class="muted" style={{ margin: 0 }}>{err}</p> : !st ? <p class="muted" style={{ margin: 0 }}>Loading</p> : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={20} /> : f?.data ? <WidgetView data={f.data as unknown as WidgetData} rows={20} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => runWidgetButton(w.app, a, () => undefined)} /> : <p class="muted" style={{ margin: 0 }}>Nothing to show right now.</p>}
     </Sheet>
   );
 }
@@ -60,15 +48,16 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
   const f = st?.data ? audienceFilter(st.data, def?.privacy, "sidebar") : null;
   // The filter needs an object to decide policy; this placeholder is never rendered.
   const interactive = f?.interactive ?? audienceFilter({}, def?.privacy, "sidebar").interactive;
-  // Round one hundred and nine: a widget that needs an area the person took back stopped asking; its line says so and why.
-  const taken = widgetTakenBy(w);
-  const line = taken
-    ? { tone: "warn" as const, text: takenWidgetText(taken, app?.manifest.name ?? "its app", st?.updatedAt, widgetNow.value), action: "allow" as const, actionLabel: "Open in Library" }
-    : statusLine(st, widgetNow.value, app?.manifest.name);
+  const state = widgetLine(w, st);
+  const { line, taken } = state;
   const drawn = f?.level === "glance" ? f.glance : null;
   const data = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
   const paused = pausedByAppOff(st);
-  const subtitle = paused ? "Paused" : data?.subtitle ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
+  // A list at rest says its counts in full ("3 open, 1 overdue"): its subtitle is only the word beside the number, which a folded card does not draw.
+  const counts = data && ["list", "timeline", "empty"].includes(data.kind) ? data.glance?.text : undefined;
+  // A list that counts more than it shows says the number with its words ("20" and "tabs"), as its card does.
+  const counted = data?.subtitle && typeof data.value === "number" && (data.kind === "list" || data.kind === "timeline") ? `${data.value} ${data.subtitle}` : data?.subtitle;
+  const subtitle = paused ? "Paused" : counts ?? counted ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
   const size = w.size ?? "s";
   // At rest the state line takes the detail line's place, so a card stays one row high: in full when there is something to do about
   // it, after the detail when it only says how fresh that is. A line about a taken area is a sentence to read, so it keeps its own row.
@@ -80,13 +69,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
     else if (def?.detailAction) { recordWidgetUse(w.app); setDetail(true); }
     else if (app) openWidgetTarget({ app: w.app });
   };
-  const fix = () => {
-    if (line?.action === "resume") void resumeWidget(w);
-    else if (line?.action === "retry") void readWidget(w, true);
-    else if (line?.action === "install") openCore("widgets");
-    else if (line?.action === "enable") openCore("library", `app/${w.app}`);
-    else if (line?.action === "allow") openCore("library", `app/${w.app}`, takenLibraryParams(w.app, taken ? takenAreas(taken) : undefined)); // round 145: at those areas
-  };
+  const fix = () => fixWidget(w, state);
   const style = normalizeWidgetStyle(w.style);
   const theme = widgetThemeAttrs(style, widgetPreset(style.preset));
   return (
@@ -125,7 +108,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
         ) : f?.level === "redacted" && f.data ? (
           <RedactedView data={f.data} limitedBy={f.limitedBy} rows={size === "s" ? 2 : 4} />
         ) : f?.data ? (
-          <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => void readWidget(w, true))} />
+          <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => runWidgetButton(w.app, a, () => void readWidget(w, true))} />
         ) : (
           <div class="wv wv-empty">Loading</div>
         )}

@@ -225,7 +225,7 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `title?` | `string` | Card title. Defaults to the widget's title. |
 | `subtitle?` | `string` | A short line under the title. |
 | `updatedAt?` | `number` | When the data was computed, in milliseconds since the epoch. |
-| `value?` | `string \| number` | metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. |
+| `value?` | `string \| number` | metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"). |
 | `unit?` | `string` | Unit shown next to a metric value, such as `ml`. |
 | `delta?` | `{ value: number; good?: boolean; }` | Change against a previous value; `good` says whether up is good news. |
 | `caption?` | `string` | A line under a metric. |
@@ -238,6 +238,8 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `progress?` | `{ value: number; max: number; label?: string; }` | Progress bar: `value` of `max`, with an optional `label`. |
 | `footer?` | `{ text: string; open?: WidgetOpen; }` | A line at the bottom; with `open` it is a link to a view. |
 | `empty?` | `{ text: string; action?: WidgetAction; }` | The text (and optional button) of an `empty` card. |
+| `actions?` | `WidgetAction[]` | Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. |
+| `add?` | `WidgetAdd` | A box to type one line into, any kind. |
 | `private?` | `boolean` | `true`: the title, value, rows, series and text of the widget are redacted as a whole. `false`: they may show (AK9). |
 | `glance?` | `{ text?: string; icon?: string; tint?: WidgetTint; }` | What the island, the top bar and a locked or shared screen show: an icon, a tint and at most 24 characters. Required in practice for `secret` widgets (AK9). |
 <!-- sdk:end -->

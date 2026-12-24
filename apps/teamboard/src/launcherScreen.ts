@@ -3,7 +3,7 @@
 import type { LauncherAction, LauncherAnswer, LauncherItem, LauncherTone } from "@mini/types";
 import { assigneeKind, assigneeName, dayString, dueInfo } from "./core";
 import type { BoardData, Task } from "./core";
-import { isDone } from "./widgets";
+import { isDone, mineOf } from "./widgets";
 
 /** Tasks on the screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
 export const LAUNCHER_TASKS = 60;
@@ -55,7 +55,7 @@ export function taskItem(t: Task, data: BoardData, personal: boolean, today: str
 export function tasksScreen(data: BoardData, o: TasksOptions, now = Date.now()): LauncherAnswer {
   const today = dayString(new Date(now));
   // "My open tasks" is a to-do list: what is done is not in it.
-  const tasks = data.tasks.filter((t) => !o.mine || !isDone(t, data))
+  const tasks = (o.mine ? mineOf(data) : data.tasks).filter((t) => !o.mine || !isDone(t, data))
     .sort((a, b) => Number(isDone(a, data)) - Number(isDone(b, data)) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.order - b.order)
     .slice(0, LAUNCHER_TASKS);
   return {

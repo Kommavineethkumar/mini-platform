@@ -207,6 +207,14 @@ textarea { resize: vertical; min-height: 64px; }
 :is(.view-text, .run-text, .sess-text, .rout-text, .act-text, .opt-text) .muted { font-size: var(--fs-sm); }
 /* An action's name is read before it is run, so it wraps beside its badge and buttons instead of ending in dots. */
 .act-text > strong { white-space: normal; overflow-wrap: anywhere; }
+/* On a phone or in a narrow column "Can't be undone" goes under the words: beside them it left the name a few letters a line. */
+.act-list { container-type: inline-size; }
+@container (max-width: 420px) {
+  .act-row:has(> .mini-badge) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; row-gap: var(--sp-1); }
+  .act-row > .mini-badge { grid-area: 2 / 1; justify-self: start; }
+  .act-row:has(> .mini-badge) > .star { grid-area: 1 / 2 / span 2; }
+  .act-row:has(> .mini-badge) > .tb-btn { grid-area: 1 / 3 / span 2; }
+}
 .focused { display: flex; flex-direction: column; gap: var(--sp-25); }
 .focused-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .focused-title { flex: 1; min-width: 120px; display: flex; flex-direction: column; }
@@ -215,14 +223,16 @@ textarea { resize: vertical; min-height: 64px; }
 .run-dot.paused { background: var(--warn-ink); }
 .ask { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-xl); background: var(--agent-wash); color: var(--agent-ink); }
 .ask input { flex: 1; background: var(--field); }
+.actions { display: flex; flex-direction: column; gap: var(--sp-2); }
+.act-none { margin: 0; padding: var(--sp-1) var(--sp-2); }
 .star { width: 28px; height: 28px; border: 0; border-radius: var(--r-md); background: none; color: var(--faint); display: inline-flex; align-items: center; justify-content: center; flex: none; }
-.star:hover { background: var(--hover); color: var(--ink); }
+@media (hover: hover) { .star:hover { background: var(--hover); color: var(--ink); } }
 .star:active { background: var(--press); }
 .star.on { color: var(--agent); }
 .star.on svg { fill: currentColor; }
 .stepper { display: inline-flex; align-items: center; gap: var(--sp-05); background: var(--fill); border-radius: var(--c-seg-r, var(--r-md)); padding: var(--sp-05); }
 .stepper button { width: 26px; height: var(--icon-hit); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--c-btn-c, var(--tb-pill)); box-shadow: var(--c-btn-sh, var(--pill-shadow)); }
-.stepper button:hover { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
+@media (hover: hover) { .stepper button:hover { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); } }
 .stepper button:active { background: var(--press); }
 .stepper .num { min-width: 32px; text-align: center; }
 .opt-row select, .opt-row input { max-width: 180px; }
@@ -291,7 +301,7 @@ textarea { resize: vertical; min-height: 64px; }
 .sys.compact { flex-wrap: nowrap; flex: none; }
 .seg { display: inline-flex; padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-lg)); background: var(--c-seg-c, var(--fill2)); gap: var(--sp-05); flex: none; }
 .seg button { border: 0; background: none; height: var(--icon-hit); padding: 0 var(--sp-25); border-radius: var(--c-thumb-r, var(--r-md)); font-size: var(--fs-sm); }
-.seg button:not(.on):hover { background: var(--hover); }
+@media (hover: hover) { .seg button:not(.on):hover { background: var(--hover); } }
 .seg button:not(.on):active { background: var(--press); }
 .seg button.on { background: var(--tb-pill); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); font-weight: var(--fw-semibold); }
 .actv { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
@@ -320,6 +330,9 @@ textarea { resize: vertical; min-height: 64px; }
 .mobile { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: var(--safe-top) var(--safe-right) 0 var(--safe-left); --touch: 44px; }
 .mobile .tb-btn, .mobile .tb-pill, .mobile .chip[role="option"] { min-height: 44px; }
 .mobile .tb-btn.sm { min-height: 36px; height: 36px; }
+/* The pin and the plus and minus are as big for a thumb as the Run beside them. */
+.mobile .star { width: 36px; height: 36px; }
+.mobile .stepper button { width: 36px; }
 .mobile .tb-btn.icon, .mobile .tb .mini-ib { width: 44px; }
 .mobile input, .mobile select, .mobile textarea { font-size: max(16px, var(--fs-body)); min-height: 44px; }
 .m-top { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
@@ -348,7 +361,7 @@ textarea { resize: vertical; min-height: 64px; }
 .pair-err > :first-child { flex: none; margin-top: var(--sp-05); }
 .pair-logo { align-self: center; width: 48px; height: 48px; border-radius: var(--r-2xl); display: inline-flex; align-items: center; justify-content: center; background: var(--accent-fill); color: var(--on-accent); }
 .big-btn { min-height: 48px; border: 0; border-radius: var(--c-btn-r, var(--r-xl)); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); font-size: var(--fs-lg); }
-.big-btn:hover:not(:disabled) { filter: brightness(1.07); }
+@media (hover: hover) { .big-btn:hover:not(:disabled) { filter: brightness(1.07); } }
 .big-btn:active:not(:disabled) { filter: brightness(.92); }
 .big-btn:disabled { opacity: var(--op-disabled); }
 
@@ -469,7 +482,7 @@ textarea { resize: vertical; min-height: 64px; }
 .phone-terminal-screen { border-radius: var(--r-sm); padding: var(--sp-1); overflow: hidden; min-height: 8rem; background: var(--field); }
 .phone-terminal-screen:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .phone-terminal-screen[hidden] { display: none; }
-.phone-term-keys { border: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-15); }
+.phone-term-keys { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .phone-term-key { min-width: var(--touch); justify-content: center; font-family: var(--mono); }
 
 /* A fold: "App options" on the deck and the phone, "More pairing options" in the pairing dialog (as in Settings). */

@@ -69,7 +69,7 @@ export function Agents(props: PageProps) {
           <Setting id="connect-claude-code" title="Claude Code" sub="Run this once in a terminal."
             help="The first call from a new agent creates a request here. Connect it once and it gets its own token, and it lists apps only until you allow each pane. Disconnect it any time." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCode}</Code></div>
-          <Setting id="connect-claude-code-http" title="Over HTTP instead" sub="Put the agent's own token where the placeholder is." help="Mini never shows a token here. Connect the agent once with the command above, and its token is saved on this computer for its owner only." />
+          <Setting id="connect-claude-code-http" title="By web address instead" sub="Put the agent's own token where the placeholder is." help="Mini never shows a token here. Connect the agent once with the command above, and its token is saved on this computer for its owner only." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCodeHttp}</Code></div>
         </>}
         {client === "codex" && <>
@@ -83,9 +83,9 @@ export function Agents(props: PageProps) {
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.cursor}</Code></div>
         </>}
         {client === "any" && <>
-          <Setting id="connect-mcp-stdio" title="Any MCP client (stdio)" sub={<>Command <span class="mono">{help.stdio}</span>, or this JSON config.</>} />
+          <Setting id="connect-mcp-stdio" title="Any other assistant" sub={<>For one that speaks MCP: the command <span class="mono">{help.stdio}</span>, or this JSON config.</>} />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.json}</Code></div>
-          <Setting id="connect-mcp-http" title="Streamable HTTP" sub="For clients that connect over HTTP, with the agent's token as a Bearer header." help="Mini lists the endpoint while it is running. Mini never shows a token here." />
+          <Setting id="connect-mcp-http" title="By web address instead" sub="For one that connects over HTTP, with its own token as a Bearer header." help="The address works while Mini is running. Mini never shows a token here." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.http}</Code></div>
         </>}
         <Setting id="connect-agent-tools" title="What it can use once you connect it"
@@ -93,7 +93,7 @@ export function Agents(props: PageProps) {
           help="Until you connect it, it gets the core tools only. Your rules, Ask/Full/Read mode and your organisation's policy still decide each call." />
         <div style={{ padding: "0 0 var(--sp-35)" }} data-testid="connect-tools">
           <details>
-            <summary style={{ cursor: "pointer", fontSize: "var(--fs-sm)" }}>Show the tool list</summary>
+            <summary>Show the tool list</summary>
             <ul style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>
               {CORE_TOOLS.map((t) => <li><span class="mono">{t.name}</span> <span class="muted">{t.what}</span></li>)}
               {tools.actions.map((t) => <li><span class="mono">{t.tool}</span> <span class="muted">{t.app} · {t.title}</span></li>)}

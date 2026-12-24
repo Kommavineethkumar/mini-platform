@@ -77,7 +77,7 @@ it("names icons, actions and steps in words, keeping the ids in tooltips and val
   expect(create?.closest('[title="notes.create.v1"]')).toBeTruthy();
   expect(labelled("Send mail")?.textContent).toContain("Sends data out");
 
-  expect(labelled("All files actions")?.textContent).toContain("Not installed");
+  expect(labelled("All Files actions")?.textContent).toContain("Not installed");
   expect(labelled("old.thing.v1")?.textContent).toContain("Not installed");
 
   const step = labelled("Step 1");

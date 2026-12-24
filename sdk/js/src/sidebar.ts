@@ -34,7 +34,8 @@ export interface MiniSidebar {
   /**
    * Answer `sidebar.<command>`. Several listeners may listen to one command; the first that returns a value
    * other than `undefined` supplies the `commandResult` output. A view that is at work on something else answers `activate` or
-   * `create` with `{another: params}`: Mini opens another view of the app on those params and this one goes on hidden.
+   * `create` with `{another: params}`: Mini opens another view of the app on those params and this one goes on hidden. With a
+   * `context` too, `{another: params, context}`, it opens in that context, in a pane beside.
    * Returns an unsubscribe function.
    */
   on<K extends SidebarCommand>(command: K, fn: (args: SidebarCommandArgs[K]) => unknown): () => void;

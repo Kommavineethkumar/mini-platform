@@ -53,6 +53,8 @@ describe("inbox kinds", () => {
     expect(newMentions(seen, [mention("a"), mention("b"), mention("c", "x", { readAt: 1 }), handoff("d")]).map((r) => r.id)).toEqual(["b"]);
     expect(mentionToast(mention("a"))).toBe("Marcus Lee mentioned you in #atlas-release");
     expect(mentionToast({ sender: "Marcus Lee", title: null })).toBe("Marcus Lee mentioned you");
+    expect(mentionToast(mention("e", "comments:dev.mini.notes:Plans/q3.md"))).toBe("Marcus Lee mentioned you in a discussion in Notes");
+    expect(mentionToast(mention("f", "canvas:room-1"))).toBe("Marcus Lee mentioned you in the canvas chat");
   });
 });
 
@@ -254,8 +256,9 @@ it("uses only exact workspace and project labels from the current authorized tre
   const rows = [...root.querySelectorAll(".pt-need")];
   expect(rows).toHaveLength(4);
   expect(rows[0]?.querySelector(".pt-need-due")?.textContent).toBe("Studio");
-  expect(rows[0]?.querySelector("button")?.getAttribute("aria-describedby")).toBe(rows[0]?.querySelector(".pt-need-due")?.id);
-  expect(rows.slice(1).every(row => !row.querySelector(".pt-need-due") && !row.querySelector("button")?.hasAttribute("aria-describedby"))).toBe(true);
+  const open = (row?: Element) => row?.querySelector('button[aria-label^="Open message"]');
+  expect(open(rows[0])?.getAttribute("aria-describedby")).toBe(rows[0]?.querySelector(".pt-need-due")?.id);
+  expect(rows.slice(1).every(row => !row.querySelector(".pt-need-due") && open(row)?.hasAttribute("aria-describedby") === false)).toBe(true);
   expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
   expect(go).not.toHaveBeenCalled();
 });

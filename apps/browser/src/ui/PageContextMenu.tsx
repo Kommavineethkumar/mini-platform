@@ -22,7 +22,7 @@ import { addPageImageToChat, copyPageImage, savePageImage } from "../pageImage";
 import { loadReadPages, readOnlyFor, readPages, setReadPage, tabTakesReadMark } from "../agentReadPages";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
-export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void }) {
+export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   const privateTab = tab?.private ?? false;
@@ -149,7 +149,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
       <MenuItem onClick={() => run(() => openTab(hit.srcUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open image in new tab</MenuItem>
       <MenuItem onClick={() => copy(hit.srcUrl!)}>Copy image address</MenuItem>
     </>}
-    <PageActions part="rest" sendAtRest={sendAtRest} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
+    <PageActions part="rest" sendAtRest={sendAtRest} onTranslate={onTranslate} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     {tabTakesReadMark(tab) && <MenuItem icon="lock" check={readOnly} onClick={() => run(async () => {
       const r = await setReadPage(tab, !readOnly);
       if (r) quietToast(r.on ? "Agents can only read this page now." : "Agents can use this page again, as your rules allow.");

@@ -316,7 +316,7 @@ Addition to `docs/CONTRACT.md` (shell ↔ desktop messages) and `crates/mini-des
 ```
 
 - `ipc.rs`: a `WindowOp::Stage(StageOp)` arm beside `"appearance"`.
-- `window_state.rs`: `MIN_WIDTH` (960) applies to the full stage only; the strip minimum is 200. The saved geometry is the full-stage size, so a relaunch into the strip can still restore it.
+- `window_state.rs`: `MIN_WIDTH` (720; 960 until December 2026) applies to the full stage only; the strip minimum is 200. The saved geometry is the full-stage size, so a relaunch into the strip can still restore it.
 - The host advertises support the same way multi-window support is detected today (`windowsSupported()` in `store.ts`); `wireStageMode` sets `stageHostResize` from it. The exact flag name should follow that existing mechanism and is the first thing to confirm in phase 4.
 - `crates/mini-desktop/src/native.rs` and `cap.rs` have uncommitted changes in the working tree. Phase 4 must start from whatever those become.
 

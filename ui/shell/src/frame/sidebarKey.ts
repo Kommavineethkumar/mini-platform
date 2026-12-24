@@ -1,13 +1,15 @@
 // One key into the sidebar and back out (Ctrl+Shift+`; Settings › Shortcuts can move it), so its rows can be used without the mouse:
 // it puts focus on the row in front, where the arrow keys take over (sidebar/rows.tsx `onListKey`), and pressed again there it goes
 // back to where the person was working, or into what they opened meanwhile. A sidebar that is hidden, or only a rail of icons, comes
-// up over the page for as long as it is needed. It is beside Ctrl+` (the last app): no app, terminal or common web page uses either.
+// up over the page for as long as it is needed; in a window of its own, whose sidebar starts closed, it opens beside the page for as long.
+// It is beside Ctrl+` (the last app): no app, terminal or common web page uses either.
 import { effect } from "@preact/signals";
 import { announce } from "../state/announce";
 import { postDesktop } from "../state/popWindows";
 import { keyFor } from "../state/shortcuts";
 import { SIDEBAR_GO } from "../state/shortcutsModel";
-import { focused, paletteOpen, sidebarSheet } from "../state/store";
+import { runtimeSidebarOpen } from "../state/sidebar";
+import { focused, isRuntimeWindow, paletteOpen, sidebarSheet } from "../state/store";
 import { focusFront } from "./focusKeeper";
 import { focusOrigin, returnFocus } from "./focusReturn";
 import { tookFromPage } from "./runKeys";
@@ -15,7 +17,9 @@ import { focusStop, stopsOf } from "./sidebar/listStops";
 
 /** Where the person was: the control that had focus, and the view that was in front. */
 let origin: { el: HTMLElement | null; view: string | undefined; /** A native web page had the keyboard. */ page: boolean } | null = null;
-/** The sidebar is up over the page because this key asked for it. */
+/** What puts a sidebar up that is not on screen: over the page in the main window, beside it in a window of its own. */
+const up = isRuntimeWindow ? runtimeSidebarOpen : sidebarSheet;
+/** The sidebar is up because this key asked for it. */
 let raised = false;
 let waiting = 0;
 
@@ -54,7 +58,7 @@ function enter(turn: number, until: number, rowsBy = 0): void {
     return;
   }
   if (Date.now() < until) { frame(() => enter(turn, until, wait)); return; }
-  if (raised) { raised = false; sidebarSheet.value = false; }
+  if (raised) { raised = false; up.value = false; }
   announce("There is no sidebar to go to here.");
 }
 
@@ -75,21 +79,28 @@ export function goToSidebar(): void {
   const page = tookFromPage();
   if (!page && inSidebar(had) && !had?.closest(".rail")) {
     // Closing the one over the page gives focus back from the effect below.
-    if (raised && sidebarSheet.peek()) sidebarSheet.value = false; else back();
+    if (raised && up.peek()) up.value = false; else back();
     return;
   }
   const el = focusOrigin();
   origin = { el: el && !el.closest('[aria-modal="true"], .mini-menu, .rail') ? el : null, view: focused.peek()?.id, page };
   paletteOpen.value = false;
-  if (!sidebar() && !sidebarSheet.peek()) { raised = true; sidebarSheet.value = true; }
+  if (!sidebar() && !up.peek()) { raised = true; up.value = true; }
   enter(++waiting, Date.now() + 1000);
 }
 
 // However the sidebar this key raised is put away (the key, Escape, a press on the page), focus goes back the same way.
 effect(() => {
-  if (sidebarSheet.value || !raised) return;
+  if (up.value || !raised) return;
   raised = false;
   frame(back);
+});
+
+// Escape in a sidebar this key opened in a window of its own puts it away, as it does the one over the page (Sidebar.tsx).
+if (isRuntimeWindow) window.addEventListener("keydown", (e) => {
+  if (!raised || e.key !== "Escape" || e.isComposing || e.defaultPrevented || !inSidebar(document.activeElement) || covered()) return;
+  e.preventDefault(); e.stopPropagation();
+  up.value = false;
 });
 
 export const SIDEBAR_KEY_COMMANDS: Record<string, () => void> = { [SIDEBAR_GO]: goToSidebar };

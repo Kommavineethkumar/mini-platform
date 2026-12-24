@@ -266,7 +266,7 @@ const STARTER_WORDS: Record<string, string> = {
   queued: "Started from the request queue",
   deadletter: "Retry of a failed run",
   replay: "Replay of an earlier trigger",
-  playground: "Tried out in Bot Studio",
+  playground: "Tried out in the bot's settings",
   test: "Run as a test",
 };
 

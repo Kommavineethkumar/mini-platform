@@ -37,7 +37,7 @@ export function PathRows({ path, withLine, to, run, rare }: { path: string; /** 
       {withLine && <MenuItem icon="copy" onClick={run(() => { const text = withLine(); if (text) copy(text, `Copied ${text}`, "path"); })}>Copy path with line</MenuItem>}
       <MenuItem icon="copy" onClick={run(() => copy(basename(path), "Copied the file's name", "name"))}>Copy file name</MenuItem>
       {rare}
-    </div> : <MenuItem icon="more" onClick={unfold}>More…</MenuItem>}
+    </div> : <MenuItem icon="more" onClick={unfold}>{rare ? "More…" : "Copy line or name…"}</MenuItem>}
     <GoRows path={path} to={to} run={run} />
   </>;
 }

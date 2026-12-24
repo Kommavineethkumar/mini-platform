@@ -6,15 +6,22 @@ import { asksSentence } from "../core/capabilities";
 import { faceOf, type FaceSource } from "../core/appIcon";
 import { lookOf, sentTurn } from "../core/naming";
 import { appCapabilities, draftToManifest } from "../core/generate";
-import type { Draft } from "../core/types";
+import { keepAsk } from "../core/app/keeps";
+import { earlierVersions, lossesIn, liveVersion, sentName, sinceLive } from "../core/published";
+import type { Draft, SentTo, SentVersion } from "../core/types";
 import { isReservedId, suggestId } from "../core/validate";
 import { FaceTile } from "./AppFace";
+import { AppHero } from "./AppHero";
+import { LossNote } from "./LossNote";
+import type { ScreenPicture } from "./ScreenPictures";
 
 // Publish (build plan §2, phases U6 and U7): the header's Publish button and its panel, which says what the app will do in Mini
 // and whether this Mini has it already. "Add to my Mini" runs the smoke run when
 // the app changed since the last one, bumps the patch version, keeps one app id for the draft and sends the package to Mini's
 // own install review. The review answers the person, not Builder, so Publish calls the app added once it is in Mini's list.
-// Giving the app to other people is Share, the button beside this one (ShareButton.tsx).
+// Giving the app to other people is Share, the button beside this one (ShareButton.tsx). An app that is published already goes on
+// being used while it is changed here: the panel says what is new since, warns about what people would stop seeing, and has the
+// earlier versions to go back to (core/published.ts, docs/design/builder-updates.md).
 
 /** An installed app as `GET /api/v1/apps` lists it. */
 export interface InstalledApp { id: string; version: string; name?: string }
@@ -23,7 +30,7 @@ export interface InstalledApp { id: string; version: string; name?: string }
 export const POLL_MS = 2000;
 export const WAIT_MS = 60_000;
 
-const PANEL_WIDTH = 320;
+const PANEL_WIDTH = 360;
 const SHOWN_PROBLEMS = 3;
 /** Lines on what the app does that Publish shows before the rest: what it reaches outside itself is always the first. */
 const SHOWN_FACTS = 3;
@@ -66,6 +73,11 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) =
 export interface PublishMenuProps {
   /** The draft as it is now. */
   draft: Draft;
+  /** The app's screens in pictures, for the top of the panel, and which is open. Empty: on their way. Absent: none here. */
+  pictures?: readonly ScreenPicture[];
+  at?: number;
+  /** The panel opened or closed. */
+  onShow?: (open: boolean) => void;
   /** A turn is running: the app may still change. */
   busy: boolean;
   /** The smoke run of this html: the last one when it ran on the same html, a fresh one otherwise. */
@@ -73,15 +85,23 @@ export interface PublishMenuProps {
   /** Keep the draft that was added (its id and version). */
   keep: (d: Draft) => void;
   /** Send a package to Mini's install review. Absent outside Mini. */
-  install?: (name: string, base64: string) => void;
+  install?: (name: string, base64: string, how?: { appId?: string }) => void;
   /** Mini's installed apps. Absent outside Mini. */
   installed?: () => Promise<InstalledApp[]>;
   /** Open an installed app's view. */
   open?: (appId: string, view: string) => void;
   /** Ask the model to fix a problem. */
   onFix: (ask: string) => void;
+  /** Mini has this version: it went out. */
+  onOut?: (version: string, to: SentTo) => void;
+  /** Write this in the chat box. Nothing is sent. */
+  onAsk?: (ask: string) => void;
+  /** Put a published version on screen again. */
+  onPutBack?: (version: string) => Promise<void> | void;
   /** Opens Name and icon for the app. */
   onName?: () => void;
+  /** What the team thinks of the version on screen, when it is shown to them (core/teamAnswers.ts). */
+  team?: string;
   /** The 6 hex digits of a new app id. Tests pass a fixed one. */
   hex?: () => string;
 }
@@ -107,6 +127,33 @@ const viewOf = (d: Draft) => ((draftToManifest(d).views as { id: string }[] | un
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+const WHEN = { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" } as const;
+/** Where a version went, in a few words. */
+function wentTo(entry: SentVersion, inMini?: string): string {
+  const to = [entry.version === inMini ? "In your Mini now" : "", entry.out?.includes("shared") ? "Shared" : "", entry.out?.includes("file") ? "Saved as a file" : ""].filter(Boolean);
+  const when = entry.at ? new Date(entry.at).toLocaleString(undefined, WHEN) : "";
+  return [when, ...to].filter(Boolean).join(" · ");
+}
+
+/** The versions that went out, newest first. One press puts one on screen again; nothing is sent by it. */
+function Older({ rows, busy, inMini, onPutBack, onBack }: { rows: ReturnType<typeof earlierVersions>; busy: boolean; inMini?: string; onPutBack: (version: string) => void; onBack: () => void }) {
+  return (
+    <>
+      <p>Put one back on screen, look at it, then publish it. Nobody's version changes before that.</p>
+      <ul class="bd-pub-rows">
+        {rows.map((r) => (
+          <li key={r.entry.version}>
+            <span class="grow"><b>{r.name}</b><span class="muted">{wentTo(r.entry, inMini)}</span></span>
+            {r.onScreen ? <span class="muted">On screen</span>
+              : <Button size="sm" label={`Put back ${r.name.charAt(0).toLowerCase()}${r.name.slice(1)}`} disabled={busy} onClick={() => onPutBack(r.entry.version)}>Put back</Button>}
+          </li>
+        ))}
+      </ul>
+      <div class="bd-pub-act"><Button onClick={onBack}>Back</Button></div>
+    </>
+  );
+}
+
 /** The Publish button and its panel: "Add to my Mini" (or "Update in my Mini"), and Open once it is in this Mini. */
 export function PublishMenu(p: PublishMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -114,6 +161,9 @@ export function PublishMenu(p: PublishMenuProps) {
   const [toasts, setToasts] = useState<StackToast[]>([]);
   // An app that does a lot in Mini has a long list: the first few, then the rest on a press.
   const [allFacts, setAllFacts] = useState(false);
+  /** The list of earlier versions shows in place of the panel's main part. */
+  const [older, setOlder] = useState(false);
+  useEffect(() => { p.onShow?.(at !== null); }, [at !== null]);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
   // This app as Mini has it now, looked up each time the panel opens: the person may have removed it meanwhile.
@@ -124,13 +174,18 @@ export function PublishMenu(p: PublishMenuProps) {
     const seq = ++looked.current;
     const id = p.draft.id;
     p.installed?.().then(
-      (rows) => { if (looked.current === seq) setHave(rows.find((r) => r.id === id) ?? null); },
+      (rows) => {
+        if (looked.current !== seq) return;
+        const row = rows.find((r) => r.id === id) ?? null;
+        setHave(row);
+        if (row) p.onOut?.(row.version, "mini");
+      },
       () => { if (looked.current === seq) setHave(null); },
     );
   };
 
   const say = (t: StackToast) => setToasts((all) => [...all.filter((x) => x.id !== t.id), t]);
-  const close = () => { setAt(null); setPhase({ kind: "idle" }); setAllFacts(false); };
+  const close = () => { setAt(null); setPhase({ kind: "idle" }); setAllFacts(false); setOlder(false); };
   // A check reads one version of one app. When that app changes, or another is opened, what it was going to send is no longer what
   // is on screen: nothing is sent, and the person hears why unless they left for another app.
   const checking = useRef<{ project?: string; html?: string } | null>(null);
@@ -187,7 +242,7 @@ export function PublishMenu(p: PublishMenuProps) {
     }
     if (ctl.signal.aborted) return;
     p.keep(next);
-    p.install?.(next.name || "Your app", base64);
+    p.install?.(next.name || "Your app", base64, { appId: next.id });
     close();
     say({ id: "publish", text: "Sent to Mini's install review.", sub: "Mini shows what it can use before anything is added." });
     void waitForInstall(next, ctl.signal);
@@ -205,6 +260,7 @@ export function PublishMenu(p: PublishMenuProps) {
       if (rows.some((r) => r.id === d.id && r.version === d.version)) {
         // Mini's own install window has said so and offers Open; the panel says it from now on.
         setHave({ id: d.id, version: d.version, name: d.name });
+        p.onOut?.(d.version, "mini");
         setToasts((all) => all.filter((t) => t.id !== "publish"));
         return;
       }
@@ -234,8 +290,15 @@ export function PublishMenu(p: PublishMenuProps) {
           : "";
   const mine = have ? installedTurn(p.draft, have) : null;
   const canOpen = Boolean(have && p.open && viewOf(p.draft));
+  // The version people have, against the one on screen. Worked out only while the panel is open.
+  const live = at ? liveVersion(p.draft, have?.version) : undefined;
+  const since = live ? sinceLive(p.draft, live) : null;
+  const losses = lossesIn(p.draft, live);
+  const earlier = at ? earlierVersions(p.draft, have?.version) : [];
+  const shared = p.draft.sent?.find((x) => x.out?.includes("shared"));
   // The main button once the version on screen is the one installed; beside Update otherwise.
   const openButton = (it: InstalledApp) => <Button kind={mine?.same ? "primary" : undefined} onClick={() => { const v = viewOf(p.draft); close(); if (v) p.open?.(it.id, v); }}>Open</Button>;
+  const face = faceOf(p.draft);
   return (
     <>
       <Button kind="primary" size="sm" haspopup="dialog" expanded={Boolean(at)}
@@ -250,13 +313,17 @@ export function PublishMenu(p: PublishMenuProps) {
       {at && (
         <Popover x={at.x} y={at.y} width={PANEL_WIDTH} label="Publish" role="dialog" modal onClose={close}>
           <div class="bd-pub">
-            <div class="bd-pub-head">
-              <FaceTile face={faceOf(p.draft)} size={36} />
-              <div class="grow">
-                <b class="ell">{p.draft.name || "Your app"}</b>
-                <span class="muted">{!have ? "Not in your Mini yet" : !mine ? "In your Mini" : mine.same ? "This version is in your Mini" : `Version ${mine.n} is in your Mini`}</span>
+            <AppHero face={face} {...(p.pictures ? { pictures: p.pictures } : {})} {...(p.at !== undefined ? { at: p.at } : {})}>
+              <div class="bd-pub-head">
+                <FaceTile face={face} size={36} />
+                <div class="grow">
+                  <b class="ell">{p.draft.name || "Your app"}</b>
+                  <span class="muted">{!have ? "Not in your Mini yet" : !mine ? "In your Mini" : mine.same ? "This version is in your Mini" : `Version ${mine.n} is in your Mini`}</span>
+                  {shared && shared.version !== have?.version && <span class="muted">{`${sentName(p.draft, shared)} is shared`}</span>}
+                  {p.team && <span class="muted">{p.team}</span>}
+                </div>
               </div>
-            </div>
+            </AppHero>
             {failed ? (
               // The same warm block the code editor lists its issues in.
               <div class="ed-issues" role="status">
@@ -274,9 +341,22 @@ export function PublishMenu(p: PublishMenuProps) {
                   </div>
                 )}
               </div>
+            ) : older ? (
+              <Older rows={earlier} busy={p.busy || working} inMini={have?.version} onBack={() => setOlder(false)}
+                onPutBack={(version) => { void Promise.resolve(p.onPutBack?.(version)).then(() => setOlder(false)); }} />
             ) : (
               <>
+                {losses.length > 0 && <LossNote losses={losses} />}
                 {have && !mine?.same && <p>{mine && app ? (mine.n === app.head + 1 ? "Its name or icon has changed since you added it." : `Version ${app.head + 1} replaces version ${mine.n}.`) : "This version replaces the one you have."}</p>}
+                {since && (
+                  <div class="bd-pub-since">
+                    <span class="muted">{since.way === "new" ? "New since then:" : "This takes away:"}</span>
+                    <ul>
+                      {since.lines.map((l, i) => <li key={`${i}-${l}`}>{l}</li>)}
+                      {since.more > 0 && <li key="more" class="muted">{`${since.more} more ${since.more === 1 ? "change" : "changes"}`}</li>}
+                    </ul>
+                  </div>
+                )}
                 {facts.length > 0
                   ? <ul class="bd-about-rows">{shownFacts.map((f, i) => <li key={f}><Icon name={reach && i === 0 ? "shield" : "check"} size={14} /><span>{f}</span></li>)}
                       {facts.length > SHOWN_FACTS && (
@@ -286,11 +366,15 @@ export function PublishMenu(p: PublishMenuProps) {
                   : installable && !have && <p>Install it here so it opens like any other app.</p>}
                 <div class="bd-pub-act">
                   {mine?.same && canOpen && have && openButton(have)}
-                  <Button kind={mine?.same && canOpen ? undefined : "primary"} disabled={!p.install || !installable || p.busy || working} busy={phase.kind === "checking"} onClick={() => { void add(); }}>
-                    {!have ? "Add to my Mini" : mine?.same ? "Add again" : "Update in my Mini"}
+                  {losses.length > 0 && p.onAsk && <Button kind="primary" disabled={p.busy || working} onClick={() => { close(); p.onAsk?.(keepAsk(losses)); }}>Ask Builder to keep it</Button>}
+                  <Button kind={losses.length > 0 || (mine?.same && canOpen) ? undefined : "primary"} disabled={!p.install || !installable || p.busy || working} busy={phase.kind === "checking"} onClick={() => { void add(); }}>
+                    {!have ? "Add to my Mini" : mine?.same ? "Add again" : losses.length > 0 ? "Update anyway" : "Update in my Mini"}
                   </Button>
-                  {!mine?.same && canOpen && have && openButton(have)}
+                  {!mine?.same && canOpen && have && losses.length === 0 && openButton(have)}
                 </div>
+                {p.onPutBack && earlier.some((e) => !e.onScreen) && (
+                  <Button kind="ghost" size="sm" class="bd-pub-older" disabled={p.busy || working} onClick={() => setOlder(true)}>Earlier versions</Button>
+                )}
                 {note && <p class="bd-pub-note muted" role="status">{note}</p>}
               </>
             )}

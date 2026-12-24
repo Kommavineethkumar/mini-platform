@@ -104,7 +104,7 @@ export function NotebookPage({ page, pages, services, inspect, markdown, onMarkd
       <div ref={list} class="sf-snips">
         {page.snippets.map((s, i) => (
           <SnippetView key={s.id} snippet={s} index={i} count={page.snippets.length} run={runs[s.id]} examples={examples.filter((e) => e.origin === s.id)}
-            onChange={(source) => edit(s.id, source)} onRun={() => void run(s)} onInspect={(v) => inspect(v)}
+            onChange={(source) => edit(s.id, source)} onRun={() => void run(s)} session={services.session} onInspect={inspect}
             onMove={(by) => move(i, by)} onDuplicate={() => duplicate(i)} onDelete={() => remove(i)} onOpenTitle={onOpenTitle} />
         ))}
       </div>

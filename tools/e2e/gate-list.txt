@@ -13,12 +13,18 @@
 # MINI_SHOTS (screenshot and output directory; set it to keep output out of /tmp).
 
 app-release.e2e.mjs
+# Added 2026-12-24 with going on with a published app (docs/design/builder-updates.md): three people, a stand-in model and one Portal, in
+# 11 checks. Needs node_modules (Vite) and the built apps (`pnpm build`).
+builder-update.e2e.mjs
 # Added 2026-12-24 with records a workspace shares (docs/design/builder-team-data.md): a built app, three people and one Portal, in 13
 # checks. Needs node_modules (Vite) and the built sdk (`pnpm build`).
 team-records.e2e.mjs
 # Added 2026-12-24 with the menu bar window (D120): chat, approve in place, note, app draft, switches and lock, in 9 checks. Needs packed
 # Agent, Builder and Notes (`pnpm build`).
 menubar.e2e.mjs
+# Added 2026-12-24 with talking in the menu bar window (D159): Chrome's microphone plays a file and a scripted speech server hears and
+# speaks, in 6 checks. Needs packed Agent and Voice (`pnpm build`).
+menubar-talk.e2e.mjs
 # Added 2026-11-24 with the bot experience: the Agent's own script (apps/agent/test/e2e/bot.e2e.mjs), run from here.
 # Passed three runs in a row on the real host with a scripted model. Needs the built Agent, Recipes and Notes
 # (`pnpm build`, an earlier gate step).
@@ -240,3 +246,6 @@ settings-tabs.e2e.mjs
 # version, records, stopping, asking an admin, and the app as a file. 9 of 9 checks against a debug binary built from the same
 # tree. About a minute.
 builder-share.e2e.mjs
+# Added 2026-12-24 with widgets that act in place: every widget of every app read on the real host, and the everyday buttons pressed.
+# Needs packed apps (`pnpm build`), and no browser.
+widgets-in-place.e2e.mjs

@@ -114,6 +114,14 @@ describe("digest records", () => {
     expect((await f.call("focus.digest.list.v1")).digests).toHaveLength(1);
     expect(f.notes.filter((n: any) => n.state === "done")).toHaveLength(1);
   }));
+  it("a summary asked to only read leaves a block that ran out for the next call to end", () => withTime(async () => {
+    const f = fake();
+    await f.call("focus.session.start.v1", { minutes: 15 });
+    vi.advanceTimersByTime(16 * 60000);
+    expect((await f.call("focus.session.digest.v1", { days: 7, asIs: true })).totals.completed).toBe(0);
+    expect(f.notes.some((n) => (n as { state?: string }).state === "done")).toBe(false);
+    expect((await f.call("focus.session.digest.v1", { days: 7 })).totals.completed).toBe(1);
+  }));
   it("removes the schedule entry on pause and cancel", async () => {
     const f = fake();
     await f.call("focus.session.start.v1", { minutes: 25 });

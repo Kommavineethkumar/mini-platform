@@ -125,25 +125,28 @@ describe("Quick open and Find in files", () => {
 });
 
 describe("the code keeps Tab, and says how to leave", () => {
-  it("in its description and in the More menu, which switches Tab over", async () => {
+  it("in its description and under Keyboard shortcuts in More, which switches Tab over", async () => {
     await open("a.ts");
     expect(root.querySelector(".cm-content")?.getAttribute("aria-description")).toContain("Escape, then Tab");
-    const row = async () => {
+    const box = async () => {
       await push(root.querySelector<HTMLElement>('.phead button[aria-label="More"]'));
       const find = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.startsWith(name));
       await push(find("More…"));
-      return find("Tab leaves code");
+      await push(find("Keyboard shortcuts"));
+      return vi.waitFor(() => { const b = document.querySelector<HTMLInputElement>(".ed-keys-tab input"); if (!b) throw new Error("not open yet"); return b; });
     };
+    const away = async () => { await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] button[aria-label="Close"]')?.click(); }); await flush(); };
     const tab = async () => {
       act(() => root.querySelector<HTMLElement>(".cm-content")?.focus());
       return (await press("Tab", { keyCode: 9 })).defaultPrevented;
     };
     expect(await tab()).toBe(true); // it indents
-    expect((await row())?.getAttribute("aria-current")).toBeNull();
-    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.startsWith("Tab leaves"))?.click(); });
-    await flush();
+    const first = await box();
+    expect(first.checked).toBe(false);
+    await act(async () => { first.click(); });
+    await away();
     expect(await tab()).toBe(false); // the browser moves on
-    expect((await row())?.getAttribute("aria-current")).toBe("true");
+    expect((await box()).checked).toBe(true);
   });
 
   it("from the keyboard with one chord, said in a toast", async () => {
