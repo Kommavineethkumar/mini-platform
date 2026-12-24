@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.47.0",
+  "version": "1.48.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2756,6 +2756,11 @@
     ]
   },
   "intents": [
+    {
+      "intent": "show.note",
+      "title": "Open the note",
+      "view": "main"
+    },
     {
       "intent": "share.url",
       "title": "Save to Notes",

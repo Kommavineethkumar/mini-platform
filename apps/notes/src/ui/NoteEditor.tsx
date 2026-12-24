@@ -11,7 +11,7 @@ import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
 import { scrollToTopLine, topLine, type TopLine } from "../placeView";
 import type { StainMark } from "../stainMarks";
-import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, Segmented, Spinner, ago, formatShortcut, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, Segmented, Spinner, WentTo, ago, formatShortcut, useSettle, useWentTo, SETTLE_SM } from "@mini/kit";
 import { scopeName, type NotesRoom } from "../collab";
 import { ConflictBanner } from "../ConflictBanner";
 import type { Choice } from "../conflict";
@@ -51,7 +51,7 @@ import { useParts } from "../parts/useParts";
 import { useNotePictures } from "../pictures/useNotePictures";
 import { RelatedNotes } from "../related/RelatedNotes";
 import { answerSelection, selectedMarkdown } from "@mini/sdk/sendTo";
-import { noteShare, sendNote } from "../sendTo";
+import { noteBack, noteShare, sendNote } from "../sendTo";
 import { useFollowUp } from "../followup/useFollowUp";
 import { useBoardSend } from "../board/useBoardSend";
 import { useNoteTasks } from "../board/useNoteTasks";
@@ -267,6 +267,8 @@ export function NoteEditor({
   const again = useAgainWeekly({ noteId: sel.kind === "note" && current && writable && !conflict && !previewing ? sel.id : null, draft, shared: !!room || (team && !personalCopy), taRef });
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   const workThrough = useStepsThis(current, !!room || (team && !personalCopy));
+  const wentId = sel.kind === "note" ? sel.id : null;
+  const wentTo = useWentTo(wentId, () => mini.links.of(noteBack(wentId ?? "")));
   const selected = () => { const ta = taRef.current; return showWrite && ta && ta.value === draft ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : ""; };
   // "Send to…" on the shell's card beside words selected in the note: as the note has them, a picked checklist with its boxes in Preview
   // too, and with the way back to it.
@@ -285,6 +287,7 @@ export function NoteEditor({
     if (ws !== mini.context?.workspace) { void mini.ui.toastError("This note belongs to another workspace, so it was not sent."); return; }
     const now = selRef.current;
     await sendNote({ id: now.kind === "note" && (sel.kind === "new" || (sel.kind === "note" && sel.id === now.id)) ? now.id : undefined, title, text }, words);
+    wentTo.look();
   };
   const canSession = useCreativeHere(!!current, workspace.current);
   return (
@@ -457,6 +460,7 @@ export function NoteEditor({
             {save === "stored" && <>Stored text matches your draft</>}
             {!previewing && save === "idle" && current && <span class="edited">Edited {agoLow(current.updatedAt)}</span>}
             {!previewing && !room && !team && sel.kind === "note" && <CameFrom noteId={sel.id} />}
+            {!previewing && <WentTo went={wentTo.went} />}
             {!previewing && noteTasks.foot}
             <span style={{ flex: 1 }} />
             {folds.count > 0 && <button type="button" class="btn sm ghost" onClick={() => { folds.openAll(); previewRef.current?.focus({ preventScroll: true }); }}>{folds.count === 1 ? "1 folded part" : `${folds.count} folded parts`}: unfold all</button>}

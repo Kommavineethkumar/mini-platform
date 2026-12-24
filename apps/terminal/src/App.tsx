@@ -42,6 +42,8 @@ import { EditorFolderRow } from "./editorFolder";
 import { findSend, findable } from "./findInFiles";
 import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
+import { placeElsewhere } from "./linkPlace";
+import type { FolderStat } from "@mini/kit/src/workspacePath";
 import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useServers, type Servers } from "./servers";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
@@ -468,6 +470,7 @@ export function App() {
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
+    onPutNext: (id, command, cwd) => { const why = last.put(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onAskLast: (id) => { last.ask(id); },
     onShowLast: (id) => showStart(live.current.get(id)),
     onAfterLine: () => setAfterLine((n) => n + 1),
@@ -906,8 +909,8 @@ export function App() {
   })).current;
   const runAgain = async (id = activeRef.current) => { const why = await last.again(id); if (why && !ptyTaken()) mini.ui.toast(why); };
 
-  const openLink = (uri: string) => {
-    void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current) })
+  const openLink = (uri: string, beside = false) => {
+    void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current), ...(beside ? { beside } : {}) })
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {});
   };
 
@@ -916,7 +919,7 @@ export function App() {
     // A place in a file means text, whatever its name says (Makefile, an extension nobody knows).
     const page = l.line ? { line: l.line, ...(l.col ? { column: l.col } : {}) } : undefined;
     const mime = page || /(?:^|[\\/])[^\\/.]+$/.test(path) ? { mime: "text/plain" } : {};
-    void mini.intents.send({ intent: "open.file", data: { path, ...mime, ...(page ? { page } : {}) } })
+    void (async () => mini.intents.send((l.line && await placeElsewhere(l, path, cwd, ((p) => mini.fs.stat(p)) as FolderStat)) || { intent: "open.file", data: { path, ...mime, ...(page ? { page } : {}) } }))()
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); })
       .catch((e) => mini.ui.toastError(explain(e)));
   };
@@ -1778,7 +1781,7 @@ export function App() {
     session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => { commandLabs.current?.hide(); noteSteps.current?.hide(); },
   });
   const serving = useServers({
-    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: openLink, select,
+    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: (url) => openLink(url, true), select,
   });
   servers.current = serving;
   const lists = useCommandLabs({

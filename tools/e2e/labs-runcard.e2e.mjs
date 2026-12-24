@@ -94,6 +94,7 @@ try {
     await snap(o.page, "alone");
     await o.page.keyboard.press("Escape");
     await card(o.frame).waitFor({ state: "detached" });
+    await until("the pane has the keyboard", () => o.frame.evaluate(() => document.activeElement.classList.contains("xterm-helper-textarea")));
     await o.page.keyboard.type("echo back");
     await until("the terminal has the keyboard again", async () => (await screen(o.frame)).includes("$ echo back"));
     await o.page.keyboard.press("Control+c");

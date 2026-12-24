@@ -144,9 +144,9 @@ export function gaveOf(run: RunRecord, r: Pick<Recipe, "inputs">, values: Readon
   return out;
 }
 
-/** Did it finish, and did it work? A run handed to the Agent, stopped or left out has not finished: nothing follows it. */
+/** Did it finish, and did it work? A run handed to the Agent, stopped or left out has not finished, nor one that waits for an answer: nothing follows it. */
 export function finishedHow(run: RunRecord): "worked" | "failed" | null {
-  if (run.stopped || run.status === "handoff" || run.status === "skipped") return null;
+  if (run.stopped || run.status === "handoff" || run.status === "skipped" || run.status === "waiting") return null;
   if (run.status === "ok") return "worked";
   // One that went on without a step, as it was told to, did finish, as its own message says.
   return !runFailed(run) && run.steps.some((s) => s.passedOver || s.times) ? "worked" : "failed";

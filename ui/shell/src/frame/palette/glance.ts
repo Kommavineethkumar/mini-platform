@@ -1,9 +1,10 @@
 // The launcher's answer to a question about the days ahead ("today", "what's next", "free tomorrow"), in words and rows: one
 // line that sums it up, then the things themselves as ordinary found rows, so Return opens them, the side previews them and the
 // Actions menu works as after any search. What the question is and which things answer it: state/dayGlance.ts. Pure.
+import type { WorkingDays } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import type { CrossHit } from "../../state/crossSearch";
-import { DUE_DAYS, WORK, lookAt, type Gap, type Glance, type Look, type Thing, type ThingKind } from "../../state/dayGlance";
+import { DUE_DAYS, WORK, dayKey, lookAt, worksOn, type Gap, type Glance, type Look, type Thing, type ThingKind } from "../../state/dayGlance";
 import { glanceSources, type GlanceAnswer } from "../../state/dayGlanceAsk";
 import { addDays, atMinute, clockSaid, startOfDay } from "../../state/quickAdd";
 import type { PaletteItem, PaletteKind } from "../../state/rank";
@@ -143,9 +144,15 @@ function dueSum(g: Extract<Glance, { ask: "due" }>, look: Look, unsure: boolean,
 }
 
 const gapSaid = (x: Gap): string => rangeSaid(x.start, x.end);
-const HOURS = (day: number): string => `Working hours are Monday to Friday, ${rangeSaid(atMinute(day, WORK.from), atMinute(day, WORK.to))}.`;
+/** What free time goes by. `one`: the only day asked about. */
+function hoursLine(day: number, one: boolean, working: WorkingDays | undefined): string {
+  if (!working?.size) return `Working hours are Monday to Friday, ${rangeSaid(atMinute(day, WORK.from), atMinute(day, WORK.to))}.`;
+  if (!one || !working.has(dayKey(day))) return "Goes by your working hours in Schedule.";
+  const parts = worksOn(day, working);
+  return parts.length ? `Your working hours are ${listed(parts.map((p) => rangeSaid(atMinute(day, p.from), atMinute(day, p.to))))}.` : "It is a day off in your working hours.";
+}
 
-function freeSum(g: Extract<Glance, { ask: "free" }>, look: Look, unsure: boolean, now: number): Sum {
+function freeSum(g: Extract<Glance, { ask: "free" }>, look: Look, unsure: boolean, now: number, working?: WorkingDays): Sum {
   const one = g.loose || g.from === g.to, day = g.loose ? look.gaps[0]?.day ?? startOfDay(now) : g.from;
   const week = g.from <= startOfDay(now) ? "this week" : "next week";
   if (unsure) return { title: "Free time" };
@@ -153,8 +160,8 @@ function freeSum(g: Extract<Glance, { ask: "free" }>, look: Look, unsure: boolea
     const more = look.gaps.length - 2, shown = look.gaps.slice(0, 2).map(gapSaid);
     return one ? { title: `Free ${onDay(day, now)}: ${more > 0 ? `${shown.join(", ")} and ${more} more` : listed(shown)}` } : { title: `Free ${week}: ${many(look.gaps.length, "open time")}` };
   }
-  const weekend = one && [0, 6].includes(new Date(day).getDay());
-  const title = weekend ? `No working hours ${onDay(day, now)}` : `No free hour ${one ? (day === startOfDay(now) ? "left today" : onDay(day, now)) : week}`;
+  const dayOff = one && worksOn(day, working).length === 0;
+  const title = dayOff ? `No working hours ${onDay(day, now)}` : `No free hour ${one ? (day === startOfDay(now) ? "left today" : onDay(day, now)) : week}`;
   return { title, ...(look.afterGap ? { sub: `Next free time: ${dayName(look.afterGap.day, now, true)}, ${gapSaid(look.afterGap)}` } : {}) };
 }
 
@@ -197,14 +204,14 @@ export function glanceItems(g: Glance, answer: GlanceAnswer | null, actions: rea
   const unsure = answer.missing.length > 0, days = g.ask !== "day", calendar = sources.has("event"), seen = lookAt(g, answer.known, now);
   // Time nobody could check is not free.
   const look = unsure ? { ...seen, gaps: [], afterGap: null } : seen;
-  const sum = g.ask === "next" ? nextSum(look, unsure, calendar, now) : g.ask === "due" ? dueSum(g, look, unsure, now) : g.ask === "free" ? freeSum(g, look, unsure, now) : daysSum(g, look, unsure, calendar, now);
+  const sum = g.ask === "next" ? nextSum(look, unsure, calendar, now) : g.ask === "due" ? dueSum(g, look, unsure, now) : g.ask === "free" ? freeSum(g, look, unsure, now, answer.known.working) : daysSum(g, look, unsure, calendar, now);
   const left = look.things.filter((t) => !t.over);
   const events = left.filter((t) => t.kind === "event"), join = g.ask === "next" || g.ask === "day" ? canJoin(events.find((t) => canJoin(t, now)), now) : null;
   const says = [
     ...(look.others ? [`${look.others} more ${look.others === 1 ? "is" : "are"} for other people.`] : []),
     ...(look.incomplete ? ["Schedule could not read all of its events, so some may be missing."] : []),
     ...(answer.failed.length ? [`${listed(answer.failed)} did not answer, so this may not be all of it.`] : []),
-    ...(g.ask === "free" ? [HOURS(from)] : []),
+    ...(g.ask === "free" ? [hoursLine(from, !g.loose && g.from === g.to, answer.known.working)] : []),
     ...(g.ask === "next" && !join && events[0]?.hit?.facts?.call && events[0].at !== null ? [`${clip(events[0].title)} has a call. You can join from 10 minutes before it starts.`] : []),
   ];
   const agenda = { parts: agendaOf(g, look, now), says };
