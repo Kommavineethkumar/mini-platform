@@ -148,7 +148,10 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
       : slot === "mute" ? <button type="button" class={cls} aria-pressed={s.muted} title={`${s.muteLabel} (${keys.mute})`} aria-keyshortcuts={keys.muteAria} onClick={() => call("mute")}><Mic off={s.muted} />{s.muteLabel}</button>
       : null;
   const listening = f === "listening";
-  const doneLabel = listening ? "Send" : "Done";
+  // On a call nobody presses Send (a pause does): the one button that matters is the one that ends it.
+  const onCall = !!s.call && f !== "error";
+  const doneLabel = onCall ? "Hang up" : listening ? "Send" : "Done";
+  const done = () => call(onCall ? "end" : "done");
   const toggleStage = () => void modes.request(stage ? "bar" : "stage").catch(() => {});
 
   return (
@@ -166,7 +169,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
         </div>
         <div class="vi-bar-btns">
           {slotButton("vi-btn")}
-          <button type="button" class="vi-btn vi-primary" onClick={() => call("done")}>{doneLabel}</button>
+          <button type="button" class="vi-btn vi-primary" onClick={done}>{doneLabel}</button>
         </div>
       </div>
 
@@ -177,9 +180,9 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
         </div>
         <div class="vi-st-btns">
           {slotButton("vi-btn vi-big")}
-          <button type="button" class="vi-btn vi-big vi-primary" onClick={() => call("done")}>{doneLabel}</button>
+          <button type="button" class="vi-btn vi-big vi-primary" onClick={done}>{doneLabel}</button>
         </div>
-        <div class="vi-st-hint"><kbd>{label}</kbd> hold to talk <span aria-hidden="true">·</span> <kbd>{keys.end}</kbd> end voice</div>
+        <div class="vi-st-hint"><kbd>{label}</kbd> hold to talk <span aria-hidden="true">·</span> <kbd>{keys.end}</kbd> {onCall ? "hang up" : "end voice"}</div>
       </div>
 
       <button type="button" class="vi-toggle" aria-label={stage ? "Back to the bar" : "Open full window"} title={stage ? "Back to the bar (esc)" : "Open full window"} aria-keyshortcuts={stage ? "Escape" : undefined} onClick={toggleStage}>

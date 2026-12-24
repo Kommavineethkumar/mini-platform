@@ -15,6 +15,7 @@ import { withSkill } from "../core/paletteSkills";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
+import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
@@ -44,6 +45,7 @@ import { BoardStrip } from "./BoardStrip";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
+import { TalkButton } from "./voiceCall";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -115,15 +117,35 @@ export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; i
   review: { label: "Review", sub: "Reads and reports findings; changes nothing", icon: "eye", placeholder: "Say what to review; nothing is changed" },
 };
 
+/** What the Mode button and the empty box say for the two settings: a preset's words (Chat, Work, Vibe), else Plan's, Review's or Act's. */
+export function modeWords(imode: InteractionMode, mode: Mode): { label: string; icon: string; placeholder: string; preset?: ChatMode } {
+  const preset = chatModeOf(imode, mode);
+  return preset ? { ...CHAT_MODE_INFO[preset], preset } : IMODE_INFO[imode];
+}
+
 /**
- * The one Mode menu: what the next message does (Act, Plan or Review), how much it asks before changing anything,
- * and, outside the hero, Research and Double-check. The button names the mode, and the permission only when it is not the usual one.
+ * The one Mode menu. Chat, Work and Vibe come first (core/chat-mode.ts): each sets what the next message does and how much
+ * it asks, together. "More ways to work" opens in place to the two settings on their own (Act, Plan or Review; Ask first,
+ * Make changes in Mini or Look only) and is open from the start when what is set is none of the three. Outside the hero,
+ * Research and Double-check follow. The button names the preset, or the mode and any permission that is not the usual one.
  */
 function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const imode = s.interactionMode ?? "act";
-  const asks = s.mode === DEFAULT_PERMISSION ? "" : MODE_INFO[s.mode].label;
+  const words = modeWords(imode, s.mode);
+  const asks = words.preset || s.mode === DEFAULT_PERMISSION ? "" : MODE_INFO[s.mode].label;
+  const [more, setMore] = useState(false);
+  const moreOpen = more || !words.preset;
+  // The row that opened the rest is gone once it has: the keyboard goes on to the first of the new rows.
+  const moreHead = useRef<HTMLDivElement>(null);
+  const byMore = useRef(false);
+  const openMore = () => { byMore.current = true; setMore(true); };
+  useLayoutEffect(() => {
+    if (!more || !byMore.current) return;
+    byMore.current = false;
+    (moreHead.current?.nextElementSibling as HTMLElement | null)?.focus();
+  }, [more]);
   // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
   const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? `, ${ENSEMBLE_LABEL} on` : ""}`;
   const row = (checked: boolean, onPick: () => void, label: string, sub: string, icon?: string) => (
@@ -134,16 +156,25 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
   );
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${IMODE_INFO[imode].label}, ${MODE_INFO[s.mode].label}${extras}`} onClick={() => setOpen(!open)}>
-        {hero ? <span class="pick-k">Mode:</span> : <Icon name={IMODE_INFO[imode].icon} size={12} />}{IMODE_INFO[imode].label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
+      <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${words.label}, ${MODE_INFO[s.mode].label}${extras}`} onClick={() => { setMore(false); setOpen(!open); }}>
+        {hero ? <span class="pick-k">Mode:</span> : <Icon name={words.icon} size={12} />}{words.label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
         <Menu label="Mode" opener={opener} onClose={() => setOpen(false)}>
-          <div class="menu-head">What it does</div>
+          {CHAT_MODES.map((m) => row(words.preset === m, () => c.setChatMode(m), CHAT_MODE_INFO[m].label, CHAT_MODE_INFO[m].sub, CHAT_MODE_INFO[m].icon))}
+          {!moreOpen && (
+            <button type="button" role="menuitem" class="mrow" aria-expanded={false} onClick={openMore}>
+              <span class="l"><Icon name="more" size={12} />More ways to work…</span>
+              <span class="s">Plan first, review only, or set how much it asks</span>
+            </button>
+          )}
+          {moreOpen && <>
+          <div class="menu-head" ref={moreHead}>What it does</div>
           {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
           <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
+          </>}
           {!hero && <>
             <div class="menu-head">Options</div>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.research} class="mrow" onClick={() => c.setResearch(!s.research)}>
@@ -1381,9 +1412,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           else return fail("Effort is off, on or hard: /effort hard.");
           return true;
         }
+        case "chat": case "work": case "vibe":
+          c.setChatMode(name);
+          return arg ? !!(await c.send(arg, how ? { how } : {})) : true;
         case "mode": {
           const q = arg.toLowerCase();
-          if (q !== "read" && q !== "ask" && q !== "full") return fail("The permission mode is read, ask or full: /mode ask.");
+          if (q === "chat" || q === "work" || q === "vibe") { c.setChatMode(q); return true; }
+          if (q !== "read" && q !== "ask" && q !== "full") return fail("The mode is chat, work or vibe, or how much it asks: read, ask or full.");
           c.setMode(q);
           return true;
         }
@@ -1584,6 +1619,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     else if (!draft.startsWith(prefix.trim())) fill(`${prefix.trimEnd()} ${draft}`);
   };
   const imode: InteractionMode = s.interactionMode ?? "act";
+  const mode = modeWords(imode, s.mode);
   // Images: pasted, dropped on the composer, or picked from disk. Other files are refused in words.
   const takeImages = (files: File[], label?: string) => { if (files.length) void c.attachImageFiles?.(files, label); };
   // Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
@@ -1663,7 +1699,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} />} /> : <TodoList items={c.todoItems()} />}
+      {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />} /> : <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />}
       {/* A live preview of the agent's background Browser tab, with Show and Stop (BrowserPeek.tsx); Porthole has its own. */}
       {!porthole && <BrowserPeek c={c} s={s} />}
       {s.ensemble && !shades && (
@@ -1844,7 +1880,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             disabled={noModels && !modelCheckFailed}
             readOnly={draftLocked}
             title={shades && running ? words.title : undefined}
-            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
+            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : mode.placeholder)}
             aria-expanded={menuLen > 0}
             onCompositionStart={() => {
               if (!draftWritable()) return;
@@ -1939,6 +1975,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {!hero && <TextCount text={text} />}
             <ContextMeter c={c} s={s} />
             {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} onEscape={() => ta.current?.focus()} />}
+            {!hero && mode.preset === "vibe" && s.conv && !s.conv.bot && s.conv.items.length > 0 && <TalkButton c={c} who={{ id: s.conv.id, title: s.conv.title, kind: "chat" }} />}
             {!compact && !hero && canReview && (
               <Button size="sm" kind="ghost" icon="filter" class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
             )}

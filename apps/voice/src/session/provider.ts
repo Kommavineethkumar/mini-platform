@@ -5,6 +5,7 @@
 import { fitVoiceSession, VOICE_SESSION_FEATURES, VOICE_SESSION_LINK, VOICE_SESSION_VERSION, isVoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
 import type { LinkProvider, ProvideOptions } from "@mini/sdk/link";
 import type { ActivitySpec } from "@mini/sdk/activities";
+import { parseCall, type Call, type CallWith } from "../core/call";
 import { copyFor } from "../core/copy";
 import { historyId } from "../core/liveBits";
 import type { Choice } from "../core/providers";
@@ -21,6 +22,10 @@ export interface SessionSource {
   levelSink: ((v: number) => void) | null;
   subscribe(fn: () => void): () => void;
   start(source: string): Promise<void>;
+  /** Call the Agent, a bot or a chat (core/call.ts). Optional: older fakes have none. */
+  call?(to: CallWith, source: string): Promise<void>;
+  /** Leave a voice message for a bot, a chat or the Agent (core/messages.ts). Optional, as `call`. */
+  leaveMessage?(to: CallWith, source: string): Promise<void>;
   press(source: string): Promise<void>;
   release(): void;
   orbClick(): void;
@@ -62,12 +67,16 @@ export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "spe
     error: s.error ? { kind: s.error.kind, message: s.error.message.slice(0, 400), ...(s.error.steps?.length ? { steps: s.error.steps.slice(0, 6).map((x) => x.slice(0, 160)) } : {}) } : null, speaking: src.speaking,
     status: c.status, text: c.text.slice(0, 800), soft: c.soft, action: c.action, muteLabel: c.muteLabel, wake: settings.wake,
     engineLabel: src.choice.label.slice(0, 80), history: history.slice(0, HISTORY_MAX).map((h) => ({ ...h, text: h.text.slice(0, 200), reply: h.reply.slice(0, 300) })), shortcut,
-    closesAt: src.closesAt ?? null,
+    closesAt: src.closesAt ?? null, call: s.call ? { title: s.call.title.slice(0, 60), kind: s.call.kind, since: s.call.since } : null,
   });
 }
 
 /** The activity for a face: never carries what was said (other presenters, and the built-in island, are not the person's transcript). */
-export function activityFor(face: Face, startedAt: number): { title: string; subtitle?: string; compactText: string; priority: "normal" | "high" | "urgent" } | null {
+export function activityFor(face: Face, startedAt: number, call: Pick<Call, "title" | "since"> | null = null): { title: string; subtitle?: string; compactText: string; priority: "normal" | "high" | "urgent" } | null {
+  if (call && face !== "off" && face !== "error") {
+    const doing = face === "muted" ? "The microphone is off" : face === "listening" ? "The microphone is on" : face === "thinking" ? "Working on it" : face === "answering" ? "Talking" : "Waiting for you";
+    return call.since ? { title: `On a call with ${call.title}`, subtitle: doing, compactText: face === "muted" ? "Muted" : "", priority: "high" } : { title: `Calling ${call.title}`, compactText: "", priority: "high" };
+  }
   switch (face) {
     case "off": return null;
     case "starting": return { title: "Voice is starting", compactText: "", priority: "high" };
@@ -85,6 +94,8 @@ export class SessionProvider {
   private history: HistoryRow[] = [];
   private off: () => void;
   private lastN = 0;
+  /** Numbers the later turns of calls, so each has a row id of its own. */
+  private turns = 0;
   private activityOn = false;
   private lastActivity = "";
   private lastPublished = "";
@@ -117,12 +128,15 @@ export class SessionProvider {
     const { s } = this.d.ctl;
     if (!s.heard) return;
     const id = historyId(s.n);
-    const row = this.history.find((h) => h.id === id);
+    // A call is one session with many turns, and each is a row of its own; the first keeps the session's id.
+    const last = this.history.find((h) => h.id === id || h.id.startsWith(`${id}.`));
+    const turn = s.call && last && last.text !== s.heard ? `${id}.${++this.turns}` : "";
+    const row = turn ? undefined : last;
     // Mini's latest answer to what was asked is kept for Replay (a "Sent to the Agent" is followed by the Agent's own words); a later
     // turn in the same session, about something else, does not change it.
     const reply = s.phase === "answering" ? s.reply : "";
     if (row) { row.agent = s.agent; if (reply && row.text === s.heard) row.reply = reply; return; }
-    this.history = [{ id, text: s.heard, at: this.d.now(), agent: s.agent, reply }, ...this.history].slice(0, HISTORY_MAX);
+    this.history = [{ id: turn || id, text: s.heard, at: this.d.now(), agent: s.agent, reply }, ...this.history].slice(0, HISTORY_MAX);
   }
 
   private publish(force: boolean) {
@@ -137,7 +151,7 @@ export class SessionProvider {
     const api = this.d.activities;
     if (!api) return;
     const { s, face } = this.d.ctl;
-    const a = activityFor(face, this.startedAt);
+    const a = activityFor(face, this.startedAt, s.call);
     try {
       if (!a) {
         if (this.activityOn) { this.activityOn = false; this.lastActivity = ""; await api.end(VOICE_ACTIVITY_ID, { dismissAfterMs: 0 }); }
@@ -145,7 +159,7 @@ export class SessionProvider {
       }
       if (!this.activityOn || s.n !== this.lastN) {
         this.lastN = s.n; this.startedAt = this.d.now(); this.activityOn = true; this.lastActivity = "";
-        await api.start({ id: VOICE_ACTIVITY_ID, kind: "recording", title: a.title, ...(a.subtitle ? { subtitle: a.subtitle } : {}), priority: a.priority, startedAt: this.startedAt, icon: "mic", compact: { icon: "mic", ...(a.compactText ? { text: a.compactText } : {}) }, actions: [{ id: "end", label: "End" }] });
+        await api.start({ id: VOICE_ACTIVITY_ID, kind: "recording", title: a.title, ...(a.subtitle ? { subtitle: a.subtitle } : {}), priority: a.priority, startedAt: this.startedAt, icon: "mic", compact: { icon: "mic", ...(a.compactText ? { text: a.compactText } : {}) }, actions: [{ id: "end", label: s.call ? "Hang up" : "End" }] });
         this.lastActivity = a.title + (a.subtitle ?? "");
         return;
       }
@@ -164,7 +178,19 @@ export class SessionProvider {
     const src = ((args as { source?: unknown } | null)?.source);
     const source = typeof src === "string" ? src.slice(0, 32) : "island";
     switch (name) {
-      case "start": void c.start(source); break;
+      case "start": {
+        const asked = (args as { call?: unknown } | null)?.call;
+        const kept = (args as { message?: unknown } | null)?.message;
+        if (kept !== undefined) {
+          const forWhom = parseCall(kept);
+          if (!forWhom) throw Object.assign(new Error("Voice cannot leave a message there."), { code: "invalid_input" });
+          if (c.leaveMessage) { void c.leaveMessage(forWhom, source); break; }
+        }
+        const to = asked === undefined ? null : parseCall(asked);
+        if (asked !== undefined && !to) throw Object.assign(new Error("Voice cannot call that."), { code: "invalid_input" });
+        if (to && c.call) void c.call(to, source); else void c.start(source);
+        break;
+      }
       case "press": void c.press(source); break;
       case "release": c.release(); break;
       case "orb": c.orbClick(); break;
