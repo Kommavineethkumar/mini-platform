@@ -37,6 +37,7 @@ pub use mini_contract;
 mod budget;
 mod convert;
 mod tz;
+mod weburl;
 
 const PRELUDE: &str = include_str!("prelude.js");
 // The `Intl` shim is a module of its own, evaluated in a context only when the worker first uses `Intl`.
@@ -1438,6 +1439,28 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
                 module.namespace()?.get("default")
             },
         )?,
+    )?;
+    // `URL` in the prelude: the parts of an address in the prelude's order, or undefined when it is none.
+    g.set(
+        "__mini_url",
+        Function::new(ctx.clone(), |text: String, base: rquickjs::function::Opt<Option<String>>| {
+            weburl::parse(&text, base.0.flatten().as_deref())
+        })?,
+    )?;
+    g.set(
+        "__mini_url_set",
+        Function::new(ctx.clone(), |href: String, part: String, value: String| {
+            weburl::set(&href, &part, &value)
+        })?,
+    )?;
+    g.set(
+        "__mini_sha256",
+        Function::new(ctx.clone(), |bytes: TypedArray<'js, u8>| {
+            use sha2::Digest;
+            // SAFETY: no JS executes while `slice` is borrowed here.
+            let slice = unsafe { bytes.as_bytes() }.unwrap_or(&[]);
+            sha2::Sha256::digest(slice).to_vec()
+        })?,
     )?;
     g.set(
         "__mini_uuid",

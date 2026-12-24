@@ -141,6 +141,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   termdrop: "Drop files on Terminal to paste where they are.",
   capitalwords: "Tells you in plain sentences how your hours changed from last week.",
   plandayhours: "Tick what today is for and get it laid into your free hours, ready to plan at once.",
+  fillhours: "Offers the hours your meetings and focus blocks took, ready to add with one press.",
   river: "See your day as a flowing line, with free time in between.",
   findtime: "Offers times when nobody on an event is busy on this schedule, and says who is.",
   holdfocus: "Shows the open stretches in your week, and holds one for you with a press.",
@@ -325,6 +326,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
   // Recipes
+  recipeshere: "In any app, find the recipes that use it from the command bar.",
   recipeideas: "Offers a recipe for things you do again and again.",
   pagewatch: "Checks a web page at times you choose and tells you what changed.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
