@@ -3,7 +3,7 @@
 // read and nothing is kept. Beside the terminal the panel stays while the person works; over it (a narrow pane) it steps aside once a
 // command is at the prompt, and a button in the tab bar says how far the note is and brings it back.
 import { mini } from "@mini/sdk";
-import { Button, MenuItem } from "@mini/kit";
+import { MenuItem } from "@mini/kit";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { LiveSession } from "../live";

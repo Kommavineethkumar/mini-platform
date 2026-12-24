@@ -53,8 +53,8 @@ export function StepsButton({ run, onClick }: { run: StepsRun; onClick(): void }
 
 export function StepsPanel(p: StepsPanelProps) {
   const now = useRun(p.run), { run } = p, note = run.open;
-  // Opened by the person: the keyboard comes along, once.
-  const focus = useRef(p.focus.current);
+  // Opened by the person: the keyboard comes along, once, and it stays in the panel from the notes to the steps and back.
+  const focus = useRef(p.focus.current), takeFocus = focus.current || !!document.activeElement?.closest(".spanel");
   useEffect(() => { p.focus.current = focus.current = false; }, []);
   useEffect(() => {
     // Back from Notes, where the note may have been changed.
@@ -63,7 +63,7 @@ export function StepsPanel(p: StepsPanelProps) {
     document.addEventListener("visibilitychange", back);
     return () => { window.removeEventListener("focus", back); document.removeEventListener("visibilitychange", back); };
   }, [run]);
-  return note ? <Steps key={note.id} {...p} note={note} now={now} takeFocus={focus.current} /> : <Notes {...p} now={now} takeFocus={focus.current} />;
+  return note ? <Steps key={note.id} {...p} note={note} now={now} takeFocus={takeFocus} /> : <Notes {...p} now={now} takeFocus={takeFocus} />;
 }
 
 type Inner = StepsPanelProps & { now: number; takeFocus: boolean };
@@ -77,6 +77,9 @@ function Notes(p: Inner) {
   const all = Array.isArray(list) ? list : [], terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = all.filter((n) => terms.every((t) => n.title.toLowerCase().includes(t)));
   const tabRow = rows.some((n) => n.id === at) ? at : rows[0]?.id;
+  // The keyboard was on the panel while there was nothing in it yet.
+  const first = useRef<HTMLUListElement>(null);
+  useEffect(() => { if (document.activeElement?.matches(".spanel")) first.current?.querySelector<HTMLElement>("[data-prow][tabindex='0']")?.focus({ preventScroll: true }); }, [list === "loading"]);
   const sub = (n: NoteRow) => [
     n.kept && !n.kept.over ? `Go on: ${n.kept.done} of ${n.kept.total} done` : `${n.count}${n.more ? "+" : ""} ${n.count === 1 ? "command" : "commands"}`,
     n.updatedAt ? since(n.updatedAt, p.now) : "",
@@ -89,7 +92,7 @@ function Notes(p: Inner) {
         : !Array.isArray(list) ? <EmptyPanel icon="note" size="compact" announce title="Your notes could not be read" body={list.failed} action={{ label: "Try again", onClick: () => void run.load() }} />
         : !all.length ? <EmptyPanel icon="note" size="compact" title="No notes with commands yet" body="Put commands in a code block in a note, and they show here as steps." action={{ label: "Open Notes", onClick: p.onNotes }} />
         : !rows.length ? <div class="spanel-none" role="status">No notes match.</div>
-        : <ul class="spanel-rows">{rows.map((n) => (
+        : <ul class="spanel-rows" ref={first}>{rows.map((n) => (
           <li key={n.id}><ListRow data-prow="" tabIndex={n.id === tabRow ? 0 : -1} onFocus={() => setAt(n.id)} onClick={() => void run.show(n.id)} tip={n.title} title={n.title} sub={sub(n)}
             lead={<Icon name={n.kept && !n.kept.over ? "history" : "note"} size={14} />} /></li>
         ))}</ul>}
@@ -122,13 +125,13 @@ function Steps(p: Inner & { note: OpenNote }) {
         </div>
       )}
       footer={t.over && <>
-        <span class="spanel-note" role="status">{overWords(t)}</span>
+        <span class="spanel-note nsteps-over" role="status">{overWords(t)}</span>
         {note.saved ? <span class="nsteps-saved"><Icon name="check" size={13} />Saved to the note</span> : <Button size="sm" kind="primary" busy={run.saving} disabled={run.saving} onClick={p.onSave}>Save the results to the note</Button>}
       </>}>
       <div ref={body}>
         {!note.steps.length && <EmptyPanel icon="note" size="compact" title="No commands in this note" body="Put commands in a code block in it, and they show here as steps." action={{ label: "Show the note", onClick: () => p.onNote(note.id) }} />}
         <ol class="nsteps" ref={list}>{note.steps.map((s, i) => (
-          <Step key={i} {...p} i={i} step={s} is={note.p.steps[i] ?? { state: "todo" }} current={i === current} tab={i === (current < 0 ? 0 : current)} last={i === note.steps.length - 1} now={now} />
+          <Step key={i} {...p} i={i} step={s} is={note.p.steps[i] ?? { state: "todo" }} current={i === current} tab={i === Math.max(0, current)} last={i === note.steps.length - 1} now={now} />
         ))}</ol>
         {note.more && <div class="spanel-none">Only the first {note.steps.length} commands of this note are shown.</div>}
       </div>

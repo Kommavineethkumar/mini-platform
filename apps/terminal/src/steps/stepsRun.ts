@@ -91,6 +91,8 @@ export class StepsRun {
   saving = false;
   private readonly notes = new Map<string, OpenNote>();
   private readonly watches = new Map<string, Watch>();
+  /** What was put at the prompt of a session, until a command starts there. */
+  private readonly there = new Map<string, string>();
   private readonly heard = new Set<() => void>();
   private queue: Promise<unknown> = Promise.resolve();
   private asking = 0;
@@ -227,20 +229,19 @@ export class StepsRun {
     if (was && was.note !== note) this.set(was.note, unput(was.note.p, was.i));
     this.watches.set(id, { note, i, asked, after: entry?.n ?? 0, exact: false, again: !!was && was.asked === asked && was.n !== undefined && was.n === entry?.n });
     note.asked.set(i, asked);
+    this.there.set(id, asked);
     this.set(note, put(note.p, i));
     return true;
   }
 
   private async here(f: { id: string; session: LiveSession; agent: boolean }, asked: string): Promise<string | null> {
     const { session: s, id } = f, d = this.d(), no = (why: string) => { mini.ui.toast(why); return null; };
-    const now = s.rerunNow(f.agent), mine = this.watches.get(id)?.asked;
+    const now = s.rerunNow(f.agent), mine = this.there.get(id);
     if (!now.accepting) return no("This shell is not connected. Nothing was put at the prompt");
     d.showTerminal(id);
-    if (now.typed) {
-      // What this put there before, untouched, makes way; what the person typed never does.
-      if (s.typedNow !== null && s.typedNow === mine) { if (mine === asked) return id; s.seamKeys(eraseKeys(mine)); }
-      else return no("Something is typed at the prompt already. Clear it, then press again");
-    }
+    // What this put there before, untouched, makes way; what the person typed never does.
+    if (mine && s.typedNow === mine) { if (mine === asked) return id; s.seamKeys(eraseKeys(mine)); }
+    else if (now.typed) return no("Something is typed at the prompt already. Clear it, then press again");
     // One line goes to this shell alone, also in a tab where typing goes to every pane.
     const there = asked.includes("\n") ? await putAtPrompt(s, asked, d.broadcasting(), () => {}) : s.seamPaste(asked);
     return there ? id : asked.includes("\n") ? null : no("The shell did not take it. Nothing was put at the prompt");
@@ -267,7 +268,7 @@ export class StepsRun {
   /** Enter was pressed at a prompt with this line. */
   entered(line: string, id: string): void { const w = this.watches.get(id); if (w) w.typed = line; }
   /** A command started. The shell may name it a moment later, so it is looked at then. */
-  started(id: string): void { if (this.watches.has(id)) setTimeout(() => this.look(id), LOOK_MS); }
+  started(id: string): void { this.there.delete(id); if (this.watches.has(id)) setTimeout(() => this.look(id), LOOK_MS); }
   finished(id: string): void { this.look(id); }
   /** Sessions come and go: a step whose shell is gone does not run any more. */
   check(): void {

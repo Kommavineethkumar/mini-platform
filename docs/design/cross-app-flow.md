@@ -42,6 +42,18 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Any app to Recipes** ("Run a recipe on this"): `params.forThing = { kind, title, id | url | path }`, `kind` one of `note` and `event` and `task` (with `id`), `page` (with `url`, http or https), `file` and `folder` (with `path`, inside the workspace). Recipes reads only these fields (`apps/recipes/src/forThing.ts` `readForThing`), cuts the title to 200 characters, drops what is malformed or of another kind, and offers the recipes with an input of that type. Nothing runs until the person presses Run.
 
+**Any app to Terminal** ("Work through it in Terminal", Labs, off by default): `params.steps = { noteId }`, nothing else. Terminal takes exactly that shape (`apps/terminal/src/steps/useNoteSteps.tsx` `stepsParam`, `apps/terminal/test/note-steps.test.ts`), reads the note itself and lists its commands as steps. A command goes to the prompt on the person's press, never Enter. With the switch off nothing opens: one line says it is an experiment, with a button that turns it on. Notes sends it from a note's More menu, only for a note with a command in it (one reader for both, `ui/kit/src/noteSteps.ts`), never for a team's shared note, and only while `terminal.steps.ready.v1` answers `{ on: true }` (`apps/notes/src/runs/stepsThis.ts`, `apps/notes/test/stepsThis.ui.test.tsx`; that action answers no agent).
+
+**Terminal to Notes** (the same lab), through Notes' own actions and only while its panel is used:
+
+| Action | When | What crosses |
+|---|---|---|
+| `notes.list.v1` `{ limit }`, `notes.get.v1` `{ id }` | the panel is opened, a note is picked, Terminal comes back to the front | the notes are read; nothing of them is kept but how far each one is: a digest of each command that was dealt with and how it ended, for the 20 used last, on this device. A command that looks like a secret has no digest |
+| `notes.append.v1` `{ id, text, heading: "Runs", at: "top" }` | only on "Save the results to the note" | the time, how many steps were done and how long the commands took, and a line for each step that failed, was stopped, skipped or changed, with the command that ran. Values that look like secrets are covered whatever the person's setting is; never what a command printed (`apps/terminal/src/steps/noteRuns.ts`) |
+| the `undo` that append answers (`notes.revisions.restore.v1`) | only on "Undo save" | the note's id and version |
+
+The whole way, with a real shell and the real Notes: `apps/terminal/test/note-steps.integration.test.tsx` (needs `MINI_E2E_BINARY`).
+
 **Apps to Recipes** ("When something happens"): `recipes.trigger.event.v1` with `{ event, payload }`, sent with `@mini/sdk/routineEvents` (`sdk/js/src/routineEvents.ts`) after the action is saved. Names, ids and addresses only, never the text of a note, a task or a page:
 
 | Event | Sent when | Payload |

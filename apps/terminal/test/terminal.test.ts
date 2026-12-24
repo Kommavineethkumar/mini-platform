@@ -90,10 +90,18 @@ describe("terminal manifest and worker", () => {
   it("ui actions are the ones the view answers", () => {
     expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.clear.v1", "terminal.last.ask.v1", "terminal.last.run.v1", "terminal.output.v1", "terminal.scripts.v1", "terminal.show.v1", "terminal.start.v1", "terminal.view.v1"]);
   });
-  it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off, model for the Labs that ask one, shell.sidebar for its sessions, and to read (never write) the workspace folder for its scripts", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "host.fs", "model", "shell.sidebar"]);
+  it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off, model for the Labs that ask one, shell.sidebar for its sessions, to read (never write) the workspace folder for its scripts, and four actions of Notes for the Labs that works through a note", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "host.fs", "model", "actions.invoke", "shell.sidebar"]);
     expect(manifest.capabilities.find((c) => c.id === "host.fs")).toMatchObject({ mode: "r", roots: [WORKSPACE] });
+    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["notes.list.v1", "notes.get.v1", "notes.append.v1", "notes.revisions.restore.v1"] });
     expect(manifest.requires).toEqual(["host.pty"]);
+  });
+
+  it("tells Notes, and no agent, whether a note can be opened as steps", async () => {
+    const ask = (kind: string, settings?: Record<string, unknown>) => worker["terminal.steps.ready.v1"]({}, { actor: { kind }, settings } as unknown as WorkerCtx);
+    expect(await ask("app", { labsNoteSteps: true })).toEqual({ on: true });
+    expect([await ask("app", { labsNoteSteps: "yes" }), await ask("app")]).toEqual([{ on: false }, { on: false }]);
+    for (const kind of ["agent", "externalAgent", "external_agent"]) await expect(ask(kind, { labsNoteSteps: true })).rejects.toThrow("This is for the Notes app");
   });
 
   it("the sessions widget says what each session is doing and for how long, the ones that wait for you first (AK8)", async () => {

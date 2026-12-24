@@ -57,7 +57,7 @@ const says = (f, n, word) => until(`step ${n} says ${word}`, async () => { const
 const screen = (f) => f.evaluate(() => [...document.querySelectorAll(".pane-term:not(.hidden) .xterm-rows > div")].map((r) => r.textContent.replace(/\u00a0/g, " ").trimEnd()).join("\n"));
 const shows = (f, text) => until(`the screen shows ${text}`, async () => { const s = await screen(f); return s.includes(text) || s; });
 const press = (f, name) => f.getByRole("button", { name, exact: true }).click();
-const menu = async (f, name) => { await f.locator(".bar, .tabbar, .term").first().getByRole("button", { name: "More", exact: true }).first().click(); await f.getByRole("menuitem", { name }).click(); };
+const menu = async (f, name) => { await f.getByRole("button", { name: "More", exact: true }).first().click(); await f.getByRole("menuitem", { name }).click(); };
 const terminal = async (o = {}) => {
   const v = await t.open(APP, { w: 1000, h: 560, ...o, settings: { ...ON, ...o.settings } });
   await v.frame.locator(".pane-term:not(.hidden) .xterm-rows").first().waitFor();
@@ -181,7 +181,6 @@ try {
     await page.getByRole("button", { name: "Show the note" }).click();
     await notes.locator(".editor").getByText(/4 of 5 steps done/).first().waitFor();
     await snap(page, "notes-results");
-    // Undo is on the toast, which has gone with the press: save once more for it.
   });
 
   await check("Undo puts the note back", async () => {
