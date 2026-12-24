@@ -2,9 +2,9 @@
 // marks what has not been heard; Play says it through the same path as any reply (`say`), and hearing it takes the dot away.
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, IconButton, Spinner, ago } from "@mini/kit";
+import { Button, Icon, IconButton, LinkButton, Spinner, ago } from "@mini/kit";
 import type { VoiceCall } from "@mini/sdk/voice-session";
-import { changeMessage, messageLine, MESSAGES_KEY, readMessages, spokenOf, unheard, unheardCount, type VoiceMessage } from "../core/messages";
+import { changeMessage, messageLine, MESSAGES_KEY, readMessages, shownFirst, spokenOf, unheard, unheardCount, updateMessages, type VoiceMessage } from "../core/messages";
 import { replayMessage } from "../core/liveBits";
 
 /** The kept messages, read again whenever they change. */
@@ -22,11 +22,21 @@ export function useMessages(): VoiceMessage[] {
 
 export function MessageList({ list, call, busy, saying = "" }: { list: readonly VoiceMessage[]; call: (name: VoiceCall, args?: unknown) => Promise<unknown>; /** A session is on, so nothing can be played over it. */ busy: boolean; /** The words being read aloud now, so the message they came from offers Stop. */ saying?: string }) {
   const [msg, setMsg] = useState("");
-  if (list.length === 0) return null;
+  /** The message just deleted, for Undo. */
+  const [gone, setGone] = useState<VoiceMessage | null>(null);
+  const [all, setAll] = useState(false);
+  if (list.length === 0 && !gone) return null;
+  const rows = all ? list : shownFirst(list);
+  const hidden = list.length - rows.length;
   const n = unheardCount(list);
   const change = (id: string, fn: (m: VoiceMessage) => VoiceMessage | null) => changeMessage(mini.kv, id, () => true, fn).catch(() => { setMsg("That did not work. Try again."); return false; });
+  const remove = async (m: VoiceMessage) => { setMsg(""); if (await change(m.id, () => null)) setGone(m); };
+  const putBack = async (m: VoiceMessage) => {
+    setGone(null);
+    await updateMessages(mini.kv, (now) => (now.some((x) => x.id === m.id) ? null : [...now, m])).catch(() => setMsg("The message could not be put back."));
+  };
   const play = async (m: VoiceMessage) => {
-    setMsg("");
+    setMsg(""); setGone(null);
     const r = (await call("say", { text: spokenOf(m) })) as { spoken?: boolean; reason?: string } | undefined;
     // Without speech the words are on screen instead, which is hearing them too.
     if (r?.spoken || r?.reason === "replies_off" || r?.reason === "unsupported") void change(m.id, (x) => ({ ...x, heard: true }));
@@ -37,7 +47,7 @@ export function MessageList({ list, call, busy, saying = "" }: { list: readonly 
     <>
       <div class="hist-head"><span class="cap">Messages{n > 0 && <span class="faint num"> · {n} new</span>}</span></div>
       <ul class="history messages" aria-label="Voice messages">
-        {list.map((m) => {
+        {rows.map((m) => {
           const fresh = unheard(m);
           return (
             <li key={m.id} data-state={m.state}>
@@ -48,16 +58,17 @@ export function MessageList({ list, call, busy, saying = "" }: { list: readonly 
                 <section class="msg-reply" tabIndex={0} aria-label={`Answer from ${m.who}`}>{m.reply}</section>
               )}
               <div class="meta">
-                {m.state !== "left" && <span class="msg-state">{m.state === "sending" ? <Spinner size={12} /> : m.state === "failed" ? <Icon name="warn" size={13} /> : m.state === "waiting" ? <Icon name="clock" size={13} /> : null}<span>{messageLine(m)}</span></span>}<span class="faint num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span><span style={{ flex: 1 }} />
-                {spokenOf(m) && (saying !== "" && spokenOf(m).startsWith(saying) ? <Button size="sm" icon="stop" label={`Stop playing the message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} onClick={() => void call("end")}>Stop</Button> : <Button size="sm" kind={fresh ? "" : "ghost"} icon="play" label={`Play message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} disabled={busy} onClick={() => void play(m)}>Play</Button>)}
+                {m.state !== "left" && <span class="msg-state">{m.state === "sending" ? <Spinner size={12} /> : m.state === "failed" ? <Icon name="warn" size={13} /> : m.state === "waiting" ? <Icon name="clock" size={13} /> : null}<span>{messageLine(m)}</span></span>}<span class="faint num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span>
+                <span class="msg-acts">{spokenOf(m) && (saying !== "" && spokenOf(m).startsWith(saying) ? <Button size="sm" icon="stop" label={`Stop playing the message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} onClick={() => void call("end")}>Stop</Button> : <Button size="sm" kind={fresh ? "" : "ghost"} icon="play" label={`Play message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} disabled={busy} onClick={() => void play(m)}>Play</Button>)}
                 {m.state === "failed" && <Button size="sm" kind="ghost" icon="refresh" onClick={() => again(m)}>Send again</Button>}
-                <IconButton icon="trash" label={`Delete message “${m.text.slice(0, 60)}”`} onClick={() => void change(m.id, () => null)} />
+                <IconButton icon="trash" label={`Delete message “${m.text.slice(0, 60)}”`} onClick={() => void remove(m)} /></span>
               </div>
             </li>
           );
         })}
       </ul>
-      <p class="hist-status faint" role="status" aria-live="polite">{msg}</p>
+      {(hidden > 0 || all) && <Button size="sm" kind="ghost" class="msg-all" icon={all ? "up" : "down"} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${hidden} more messages`}</Button>}
+      <p class="hist-status faint" role="status" aria-live="polite">{gone ? <>Message deleted. <LinkButton size="inline" onClick={() => void putBack(gone)}>Undo</LinkButton></> : msg}</p>
     </>
   );
 }

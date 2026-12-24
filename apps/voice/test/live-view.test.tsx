@@ -102,6 +102,46 @@ describe("voice messages", () => {
   });
 });
 
+describe("deleting a message", () => {
+  it("can be undone", async () => {
+    voice.call = async () => undefined;
+    const kept = [{ id: "m2", botId: "b1", who: "Scout", text: "The build is green.", at: Date.now(), state: "left" }];
+    voice.kv.set("voice.messages", kept);
+    const el = await mount({});
+    await act(async () => { must(el.querySelector<HTMLButtonElement>('button[aria-label^="Delete message"]')).click(); });
+    await flush();
+    expect(voice.kv.get("voice.messages")).toEqual([]);
+    expect(el.textContent).toContain("Message deleted.");
+    await act(async () => { must(buttonByText(el, "Undo")).click(); });
+    await flush();
+    expect(voice.kv.get("voice.messages")).toEqual(kept);
+  });
+});
+
+describe("an error", () => {
+  const error = async (e: { kind: string; message: string; steps?: string[] }, heard = "") => mount({ phase: "error", face: "error", status: "Needs attention", error: e, heard });
+
+  it("that is only a slip is not painted as a fault, and leads to the microphone picker", async () => {
+    const el = await error({ kind: "no_speech", message: "I didn't catch anything. Check that the right microphone is selected, then try again." });
+    expect(el.querySelector(".vcard.err")).toBeNull();
+    expect(el.querySelector(".vcard .title")?.textContent).toBe("I didn't catch that");
+    expect(buttonByText(el, "Choose input device")).toBeDefined();
+  });
+
+  it("names what happened, and does not say its steps twice", async () => {
+    const el = await error({ kind: "mic_missing", message: "No microphone found. Plug one in, or pick another input device in Voice's settings.", steps: ["Plug in a microphone or headset."] });
+    expect(el.querySelector(".vcard.err .title")?.textContent).toBe("No microphone found");
+    expect(el.querySelector(".vcard.err .sub")?.textContent).not.toContain("Plug one in");
+  });
+
+  it("on the way to the Agent keeps what was said on the card, to copy", async () => {
+    const el = await error({ kind: "send", message: "Could not hand that to the Agent: it is not running." }, "Book the room for Thursday");
+    expect(el.textContent).toContain("You said “Book the room for Thursday”");
+    expect(buttonByText(el, "Copy words")).toBeDefined();
+    expect(buttonByText(el, "Say it again")).toBeDefined();
+  });
+});
+
 describe("the talk card", () => {
   it("shows what was said once while it is sent, and offers Open in Agent only for an answer to it", async () => {
     const said = "What is on my list?";
@@ -111,9 +151,11 @@ describe("the talk card", () => {
     const greeting = await mount({ phase: "answering", face: "answering", speaking: true, status: "Mini", text: "I'm listening. Go ahead.", heard: "", call: { title: "Mini", kind: "agent", since: Date.now() } });
     expect(buttonByText(greeting, "Open in Agent")).toBeUndefined();
     expect(greeting.querySelector(".state-line")?.textContent).toBe("Speaking");
+    expect(greeting.querySelector(".hints")?.textContent).toContain("hold to interrupt");
     await act(() => render(null, greeting)); greeting.remove();
     const answered = await mount({ phase: "answering", face: "answering", status: "Mini", text: "Two things.", heard: said });
     expect(buttonByText(answered, "Open in Agent")).toBeDefined();
+    expect(answered.querySelector(".state-line")?.textContent).toBe("Answered");
     expect(answered.textContent).toContain(`You said “${said}”`);
   });
 
