@@ -37,6 +37,7 @@ const page = (name: string) => async () => {
   const { useSession } = await import("./session");
   return { [name]: () => h("output", null, JSON.stringify(useSession().nav)) };
 };
+vi.mock("./sections/Members", () => page("Members")());
 vi.mock("./sections/Messages", () => page("Messages")());
 vi.mock("./sections/Projects", async () => ({ ...(await page("Projects")()), openBoard: w.openBoard }));
 
@@ -118,4 +119,16 @@ it("goes on to the project's board once, in its own workspace, and leaves the pr
   await again({ section: "projects", project: "p9", board: String(Date.now()) });
   await again({ section: "projects", project: "p1", board: "1700000000000" });
   expect(w.openBoard).toHaveBeenCalledTimes(2);
+});
+
+it("asks the Members page for its invite dialog, with the workspace it was asked from, and not from a pane started again later", async () => {
+  w.role = "admin";
+  await start({ section: "members", workspace: "ws2", invite: String(Date.now()) });
+  expect(nav()).toMatchObject({ section: "members", params: { invite: "1", inviteTo: "ws2" } });
+  await again({ section: "people", person: "u1" });
+  await again({ section: "members", invite: String(Date.now()) });
+  expect(nav()).toMatchObject({ section: "members", params: { invite: "1" } });
+  act(() => render(null, root));
+  await start({ section: "members", workspace: "ws2", invite: "1700000000000" });
+  expect(nav()?.params?.invite).toBeUndefined();
 });

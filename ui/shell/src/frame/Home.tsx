@@ -32,6 +32,7 @@ import { agentApp, appById, launchable, layout, openCore, openView, pendingReque
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeSection } from "./HomeSection";
+import { InviteCard } from "./InviteCard";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
@@ -345,6 +346,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         <MiseCard />
         <NextThingCard />
         <StarterCard />
+        <InviteCard quiet={quiet === true} />
         {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}
         <div class="home-main">
           <div class="home-side">

@@ -94,7 +94,11 @@ export const placePath = (s: CollabScope): string => (s.kind === "project" ? `pr
 
 const asked = new Set<string>();
 /** Find out, once per window, whether anybody has made anything in the place in front. Reads only; a failure just asks again later. */
-export async function lookForOffer(): Promise<void> {
+export const lookForOffer = (): Promise<void> => { const it = findOffer(); looking = Promise.all([looking, it]).then(() => {}); return it; };
+/** What has been asked so far is answered: a line that comes after this one waits for it. */
+export const offerKnown = (): Promise<void> => looking;
+let looking: Promise<void> = Promise.resolve();
+async function findOffer(): Promise<void> {
   const scope = activeTeamScope.peek(), place = teamPlace();
   if (!scope?.account || !place || !scope.capabilities.canWrite || connection.peek() !== "online" || asked.has(place) || done.includes(place)) return;
   if (!Object.values(STARTER_APPS).some((a) => appById.peek().get(a.id)?.enabled)) return;

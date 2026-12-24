@@ -10,6 +10,8 @@
 .next-thing-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
 /* Starting an empty place with a set (frame/StarterCard.tsx) waits for its turn: one suggestion at a time. */
 :is(.season-card, .mise, .next-thing) ~ .starter-offer { display: none; }
+/* Inviting somebody to a place with nobody else in it (frame/InviteCard.tsx) comes last of all. */
+:is(.new-here, .handed, .finished-place, .first-steps, .first-day, .work-left, .wrap-ready, .cover, .season-card, .mise, .next-thing) ~ .invite-offer { display: none; }
 @keyframes next-thing-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .next-thing { animation: none; } }
 :root[data-motion="reduced"] .next-thing { animation: none; }

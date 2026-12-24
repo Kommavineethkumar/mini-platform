@@ -1,7 +1,7 @@
 // Getting a first day ready for somebody who is not here yet (coming.ts has the rules): the dialog, what it reads and writes, and the
 // line on Home for a person who has just been invited. Nothing is sent to them, and no task changes hands until they are here and
 // take it: the Portal gives a task only to somebody who is in the place.
-import { computed, signal } from "@preact/signals";
+import { computed, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { api } from "../api/client";
 import { COMING_MS, comingId, comingValue, invitedTo, mailKey, parseComing, waiting, type Coming, type Invited } from "./coming";
@@ -26,9 +26,9 @@ export const closeComing = (): void => { comingSheet.value = null; };
 
 const orgOf = (s: CollabScope): string => bare(s.orgId ?? "");
 /** Only who may invite people is told by the Portal whom they invited. */
-const mayInvite = (s: CollabScope): boolean => ["owner", "admin"].includes(contexts.peek()?.accounts.find((a) => a.id === s.account)?.orgs.find((o) => bare(o.id) === orgOf(s))?.role ?? "");
-async function readInvited(scope: CollabScope): Promise<Invited[]> {
-  if (!mayInvite(scope)) return [];
+export const mayInvite = (s: CollabScope): boolean => ["owner", "admin"].includes(contexts.value?.accounts.find((a) => a.id === s.account)?.orgs.find((o) => bare(o.id) === orgOf(s))?.role ?? "");
+export async function readInvited(scope: CollabScope): Promise<Invited[]> {
+  if (!untracked(() => mayInvite(scope))) return [];
   const raw = await api.portal<unknown>(scope.account ?? "", "GET", `orgs/${encodeURIComponent(orgOf(scope))}/invites`);
   return invitedTo(raw, scope.self?.id ?? "", { kind: scope.kind, id: bare((scope.kind === "project" ? scope.projectId : scope.workspaceId) ?? "") }, Date.now());
 }
@@ -86,7 +86,7 @@ const ls = typeof localStorage === "undefined" ? undefined : localStorage;
 let held: string[] = [];
 /** The invites this person said "Not now" to, on this computer. */
 function put(): string[] { try { const v: unknown = JSON.parse(ls?.getItem(KEY) ?? "[]"); if (Array.isArray(v)) return v.filter((i): i is string => typeof i === "string"); } catch { /* what this window holds */ } return held; }
-const placeOf = (s: CollabScope | null): string | null => (s?.self && s.account ? JSON.stringify([s.account, s.self.id, s.key]) : null);
+export const placeOf = (s: CollabScope | null): string | null => (s?.self && s.account ? JSON.stringify([s.account, s.self.id, s.key]) : null);
 const found = signal<{ place: string; scope: CollabScope; who: Invited[] } | null>(null);
 /** People this person invited here who have not come yet, and for whom nobody has anything ready. */
 export const coming = computed(() => { const f = found.value; return f?.who.length && f.place === placeOf(activeTeamScope.value) ? f : null; });
