@@ -545,7 +545,9 @@ export function App() {
   const me = sharedFeed && draftOwner?.ctx === ctx ? draftOwner.author : null;
   const around = useAround({ on: mode === "checkins" && sharedFeed, ctx, client, feed, talk, me, own: useMemo(() => (me ? ownIn(feed ?? [], me)?.id : undefined), [feed, me]), seen: onScreen });
   const movedOffer = useMoved({ on: mode === "checkins" && sharedFeed, ctx, client, feed, me });
-  const marked = useMarkedEntry(true, ctx, view);
+  // A check-in is marked by the blockers list (Labs), and by the way back below whether that is on or not.
+  const [led, setLed] = useState(false);
+  const marked = useMarkedEntry(labs.blockersStay || led, ctx, view);
   const weeks = useWeekFilter(labs.healthWeeks, ctx, feed, sharedFeed), inWeek = weeks.within(feed);
   // The health chips count what the week holds; a kind that is no longer there is not kept as a filter.
   const healthChips = healthCounts(inWeek ?? []), health1 = healthChips.some(c => c.health === onlyHealth) ? onlyHealth : null;
@@ -561,7 +563,7 @@ export function App() {
     setWanted(null);
     if (!feed.some(u => u.id === wanted)) { setNotice("That check-in is not in this list any more."); return; }
     setMode("checkins"); setSearch(""); setOnlyHealth(null); weeks.pick(null);
-    marked.open(wanted);
+    setLed(true); marked.open(wanted);
   }, [wanted, feed]);
   // The check-in just posted settles in on top and the earlier ones make room; another health or week is another list. The first read moves nothing.
   const stack = useRef<HTMLElement>(null), feedRead = useRef(false);

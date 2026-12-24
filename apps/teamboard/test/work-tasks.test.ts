@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { NO_LINKS, linkOf, stored, type Work } from "../src/linkedWork";
+import type { BoardData, Ctx } from "../src/core";
 import { personalApi, personalKey } from "../src/personal";
 import { sentBy } from "../src/origins";
 import { privateKey, readPrivate, type PrivateWork } from "../src/privateWork";
