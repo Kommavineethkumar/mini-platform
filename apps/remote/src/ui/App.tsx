@@ -181,6 +181,9 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
 
   const toPhone = inMini ? <SentToPhone s={sent} onPair={onPair} /> : null;
 
+  // A press that went well is a tick on its button for a moment, and nothing a screen reader hears. What needs more words is a notice.
+  const done = !ctl.notice && Object.entries(ctl.feedback).some(([key, f]) => f === "ok" && !key.startsWith("req:"));
+
   // The phone layout has its own main part, between its header and its tabs.
   const Root = layout === "mobile" ? "div" : "main";
   return (
@@ -195,6 +198,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
       {layout !== "mobile" && ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void source.refresh()} />}
       {sheetModal}
       {pairOpen && <PairingModal ctl={ctl} waiting={inMini ? sent.items : undefined} onClose={() => setPairOpen(false)} />}
+      <p class="sr-only" role="status">{done ? "Done." : ""}</p>
       <div class={`notice${ctl.notice ? ` show ${ctl.notice.kind}` : ""}`} role="status" aria-live="polite">{ctl.notice?.text}</div>
     </Root>
   );

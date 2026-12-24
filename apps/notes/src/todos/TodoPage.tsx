@@ -1,7 +1,7 @@
 // The To-dos page (labs): open checkboxes from the notes shown, by when. A ticked one stays in its place, struck through and
 // with Undo, for a few seconds, then fades and the rows below move up.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Checkbox, Empty, Field, IconButton, Skeleton, useFlip } from "@mini/kit";
+import { Banner, Button, Checkbox, Empty, Field, IconButton, Skeleton, useFlip, useKeepFocus } from "@mini/kit";
 import type { NoteView } from "../core";
 import { walkRows } from "../shelf/ShelfRail";
 import { FILTER_FROM, WHEN_LABEL, dateOf, dayOf, daysBetween, filterTodos, groupTodos, todosIn, weekEnd, type Todo } from "./model";
@@ -61,6 +61,7 @@ export function TodoPage({ notes, readOnly, compact, query, setQuery, landing, m
   const [said, setSaid] = useState("");
   const [limit, setLimit] = useState(PAGE);
   const root = useRef<HTMLElement>(null);
+  useKeepFocus(root);
   const list = useRef<HTMLDivElement>(null);
   const timers = useRef(new Map<string, number>());
   const live = useRef(true);

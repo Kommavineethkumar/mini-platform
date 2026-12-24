@@ -83,7 +83,7 @@ function ThreadCard({ c, here: { thread: t, at, fit }, onDelete }: { c: TextComm
   );
 }
 
-function NotSent({ c }: { c: TextComments }) {
+function NotSent({ c, after }: { c: TextComments; /** One was dealt with, and its buttons may be gone. */ after: () => void }) {
   if (!c.unsent.length) return null;
   return (
     <section>
@@ -92,7 +92,7 @@ function NotSent({ c }: { c: TextComments }) {
       <ul class="nc-list">
         {c.unsent.map((u) => <li key={u.key} class="nc-thread nc-unsent">
           <p class="nc-words">{u.words || u.what}</p>
-          <div class="nc-acts"><Button size="sm" kind="ghost" onClick={() => void c.letGo(u.key)}>Let it go</Button><Button size="sm" disabled={c.busy} onClick={() => void c.again(u.key)}>Try again</Button></div>
+          <div class="nc-acts"><Button size="sm" kind="ghost" onClick={() => void c.letGo(u.key).then(after)}>Let it go</Button><Button size="sm" disabled={c.busy} onClick={() => void c.again(u.key).then(after)}>Try again</Button></div>
         </li>)}
       </ul>
     </section>
@@ -128,6 +128,7 @@ export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: Te
   }, [c.asked.times]);
   const back = () => (taRef.current ?? previewRef.current)?.focus({ preventScroll: true });
   const close = () => { c.close(); back(); };
+  const stay = () => requestAnimationFrame(() => { const at = document.activeElement; if (!at || at === document.body || at.matches(":disabled")) title.current?.focus({ preventScroll: true }); });
   const list = (hs: Here[], label: string) => <ul class="nc-list" aria-label={label}>{hs.map((h) => <ThreadCard key={h.thread.id} c={c} here={h} onDelete={(note) => setAsk({ thread: h.thread, note })} />)}</ul>;
   const how = `Choose words in the note and press ${formatShortcut(COMMENT_KEY)} to comment on them or suggest a change.`;
   return (
@@ -161,7 +162,7 @@ export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: Te
                 onDraft={c.write} onSend={() => void c.post()} onCancel={() => { c.cancel(); back(); }} /></>}
               <p class="nc-note">Everyone in {c.team} can read it.</p>
             </section>}
-            <NotSent c={c} />
+            <NotSent c={c} after={stay} />
             {resolved.length > 0 && <Segmented label="Which comments" items={[{ value: "open", label: `Open ${open.length}` }, { value: "resolved", label: `Resolved ${resolved.length}` }]} value={shown === resolved ? "resolved" : "open"} onChange={(v) => { setDone(v === "resolved"); if (c.active) c.show(null); }} />}
             {placed.length > 0 && list(placed, "Comments on the text")}
             {removed.length > 0 && <section><h3>On text that was removed</h3>{list(removed, "Comments on text that was removed")}</section>}

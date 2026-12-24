@@ -75,12 +75,18 @@ describe("ticking the tabs", () => {
     expect(button("Compare pages").hasAttribute("disabled")).toBe(true);
   });
   it("finds an earlier comparison again, and deletes it", async () => {
-    await makeComparison(["a", "b"]);
+    await makeComparison(["a", "b"]); await makeComparison(["a", "k"]);
     await setTabs(tab("cmp", { url: "mini://compare" }), tab("a"), tab("b"));
     await draw();
-    expect(all(".cmp-kept li")).toHaveLength(1);
-    await press(button(/^Delete the comparison of/));
+    expect(all(".cmp-kept li")).toHaveLength(2);
+    // With the keyboard: the next one's button has it after each, then the page's title.
+    const drop = async () => { const b = button(/^Delete the comparison of/); b.focus(); await press(b); };
+    await drop();
+    expect(comparisons.value.items).toHaveLength(1);
+    expect(document.activeElement).toBe(button(/^Delete the comparison of/));
+    await drop();
     expect(comparisons.value.items).toEqual([]);
+    expect(document.activeElement?.textContent).toBe("Compare pages");
   });
 });
 
@@ -126,8 +132,9 @@ describe("the table", () => {
     expect(labels().slice(0, 2)).toEqual([second, first]);
     await press(more("Weight")); await press(button("Move to the top"));
     expect(labels()[0]).toBe("Weight");
-    await press(more("Weight")); await press(button("Remove row"));
+    more("Weight").focus(); await press(more("Weight")); await press(button("Remove row"));
     expect(labels()).not.toContain("Weight");
+    expect(document.activeElement).toBe(more(must(labels()[0]))); // the row that stands in its place
     await press(button("More")); await press(button("Show 1 removed row"));
     expect(labels()).toContain("Weight");
   });
@@ -198,10 +205,12 @@ describe("the table", () => {
   });
   it("removes a page from the table, and says when a comparison is gone", async () => {
     const id = await table("a", "b", "k");
-    await press(button("Options for Aero 14")); await press(button("Remove from the table"));
+    button("Options for Aero 14").focus(); await press(button("Options for Aero 14")); await press(button("Remove from the table"));
     expect(all("thead b").map((x) => x.textContent)).toEqual(["Nimbus Book 14", "Kestrel Pro 13"]);
-    await press(button("More")); await press(button("Delete this comparison"));
+    expect(document.activeElement).toBe(button("Options for Nimbus Book 14"));
+    button("More").focus(); await press(button("More")); await press(button("Delete this comparison"));
     expect(root.textContent).toContain("This comparison is gone");
+    expect(document.activeElement?.tagName).toBe("BUTTON");
     expect(comparisons.value.items.some((c) => c.id === id)).toBe(false);
   });
 });

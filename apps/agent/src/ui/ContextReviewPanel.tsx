@@ -114,7 +114,9 @@ function ItemRow({ toggle, item, removed, state, capture, disabled }: {
         </div>
         {!bad && capture?.revision === item.revision && <details class="ag-fold" style={{ marginBlockStart: "var(--sp-1)" }}>
           <summary>{capture.excerpt ? "Captured excerpt preview" : "Captured page address"}{capture.source ? `: ${capture.source}` : ""}</summary>
-          {capture.excerpt ? <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 180, overflow: "auto" }}>
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          {/* biome-ignore lint/a11y/useSemanticElements: a pre keeps the excerpt's line breaks; the region role names it. */}
+          {capture.excerpt ? <pre role="region" aria-label={`Captured excerpt of ${item.label}`} tabIndex={0} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 180, overflow: "auto" }}>
             {capture.excerpt}
           </pre> : <p>No excerpt was attached.</p>}
         </details>}

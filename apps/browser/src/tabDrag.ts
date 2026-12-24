@@ -20,6 +20,14 @@ export const endTabDrag = () => setTabDrag({ active: false });
 export function allowTabDrop(event: DragEvent) {
   if (event.dataTransfer?.types.includes(TAB_MIME)) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }
 }
+/** The keyboard's way to what a drop does: put a tab right before (or after) another one. False when either has gone meanwhile. */
+export async function moveTabBeside(id: string, beside: string, after: boolean): Promise<boolean> {
+  await refreshTabs();
+  const all = tabs.value.tabs, rest = all.filter((t) => t.id !== id), at = rest.findIndex((t) => t.id === beside);
+  if (at < 0 || rest.length === all.length) return false;
+  await dispatch({ type: "moveTo", id, order: after ? at + 1 : at });
+  return true;
+}
 export async function dropTab(event: DragEvent, before?: string) {
   const raw = event.dataTransfer?.getData(TAB_MIME);
   if (!raw) return;

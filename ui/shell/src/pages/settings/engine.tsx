@@ -308,7 +308,7 @@ export function EngineRow(p: {
           <div class="muted num" style={{ fontSize: "var(--fs-sm)", marginTop: 5 }} aria-live="polite">{progressText(p.progress)}</div>
         </div>
       )}
-      {status === "error" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{progressText(p.progress)}</div>}
+      {status === "error" && <div role="alert" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{progressText(p.progress)}</div>}
       {startProblem(e) && (
         <Banner tone="warn" role="alert" attrs={{ "data-testid": "engine-start-problem" }}
           action={p.onCheck || (p.inUse && p.onBuiltIn) ? <>

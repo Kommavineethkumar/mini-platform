@@ -298,8 +298,10 @@ describe("with a teammate", () => {
     expect(document.activeElement).toBe(threads()[0]?.querySelector(".ed-cm-head"));
     expect(root.querySelector(".cm-commented")?.textContent).toBe("beta line two");
     await type(threads()[0]?.querySelector("textarea"), "Yes, done");
-    await press(button("Reply"));
+    // The button has nothing to send after it: the keyboard goes to the box, not nowhere.
+    button("Reply")?.focus(); await press(button("Reply"));
     await until(() => expect(sharedOf("w:ws-a").entries.size).toBe(2));
+    expect(document.activeElement).toBe(threads()[0]?.querySelector("textarea"));
     expect([...sharedOf("w:ws-a").entries.values()][1]).toMatchObject({ by: ADA.id, value: { on: id, text: "Yes, done", by: ADA } });
     await press(button("Resolve"));
     await until(() => expect(marked()).toHaveLength(0));
@@ -485,8 +487,9 @@ describe("when it cannot be as usual", () => {
     wrote("w:ws-a", "plan.txt", 2, "Hello");
     await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(text(panel())).toContain("Held back"));
-    await press(button("Let it go"));
+    button("Let it go")?.focus(); await press(button("Let it go"));
     await until(() => expect(text(panel())).not.toContain("Held back"));
+    await until(() => expect(document.activeElement).toBe(panel()?.querySelector("h2")));
   });
   it("offers to try again when the comments could not be opened", async () => {
     const api = mocks.collab as { room: ReturnType<typeof vi.fn> };

@@ -1854,6 +1854,16 @@ export function App() {
   });
 
   const empty = sessions !== null && sessions.length === 0;
+  // The button that starts a shell is off while it starts, which takes the keyboard from it: back on it when no shell came. And once
+  // the last session is closed there is no terminal to go to: on to the way to a new one.
+  const startedFrom = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const now = document.activeElement, was = startedFrom.current;
+    if (busy) { startedFrom.current = now instanceof HTMLElement && now.closest(".overlay") ? now : was; return; }
+    startedFrom.current = null;
+    if (!document.hasFocus() || (now && now !== document.body)) return;
+    if (was?.isConnected) was.focus(); else if (empty) screen.current?.querySelector<HTMLElement>(".overlay button:not([disabled])")?.focus();
+  }, [busy, empty]);
   const run = activeId ? cmdRuns[activeId] : undefined;
   // A command that ends says so, for the session in front only, and never for one that had ended before it came to the front.
   const [cmdSaid, setCmdSaid] = useState("");

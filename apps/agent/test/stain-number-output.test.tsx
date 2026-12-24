@@ -89,6 +89,8 @@ describe("the full output viewer", () => {
     const kv = store(OUTPUT);
     await act(() => render(<OutputViewer store={kv} outputRef="out:r1:s1" title="Pay card •••• 4242" masked onClose={() => {}} />, root));
     await vi.waitFor(() => expect(document.querySelector(".out-text")?.textContent).toBe(MASKED));
+    // The output scrolls in its own box, so the keyboard can reach it.
+    expect(must(document.querySelector<HTMLElement>('.out-body[role="region"][aria-label="The output"]'), "output").tabIndex).toBe(0);
     noneShown(document.body, "viewer");
     await act(() => copyButton().click());
     expect(copied).toEqual([MASKED]);

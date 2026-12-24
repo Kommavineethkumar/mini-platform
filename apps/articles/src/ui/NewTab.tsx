@@ -65,7 +65,12 @@ export function NewTab({ store, state, reading, onOpen, onShort }: { store: Stor
           {onShort ? <div class="edition-more"><p><RollingFigures text={editionWords(edition)} /></p><Button kind="ghost" size="sm" class="to-short" onClick={onShort}>The short version</Button></div> : <p><RollingFigures text={editionWords(edition)} /></p>}
         </div>
       )}
-      {waiting > 0 && <div class="arrived"><Button size="sm" onClick={() => store.showWaiting()}>{`Show ${plural(waiting, "more new post")}`}</Button></div>}
+      {waiting > 0 && <div class="arrived"><Button size="sm" onClick={(e) => {
+        const page = (e.currentTarget as HTMLElement).closest(".page");
+        store.showWaiting();
+        // The button is gone with that: the keyboard goes on with the first post.
+        requestAnimationFrame(() => page?.querySelector<HTMLElement>("[data-row]")?.focus({ preventScroll: true }));
+      }}>{`Show ${plural(waiting, "more new post")}`}</Button></div>}
       <Rows keys={[...watched, ...groups.flatMap((g) => [...g.shown, ...g.folded])].map((p) => keyOf({ kind: "post", siteId: p.siteId, id: p.id }))}>
         {watched.length > 0 && (
           <section class="group" aria-labelledby="watched">

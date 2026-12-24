@@ -188,6 +188,8 @@ export function River({ day, entries, today, layout = "vertical", onLayout, says
     setOver(null);
   }, [day, across, compact]);
 
+  const plannedSaid = planned ? `Planned “${planned.title}” ${planned.when}, only on this device.${onlyMe && othersSeeBusy ? " Others here see that you are busy then." : ""}` : "";
+
   return (
     <section class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day at a glance" ref={(el) => { view.current = el; if (typeof rootRef === "function") rootRef(el); else if (rootRef) rootRef.current = el; }}>
       {narrow && (
@@ -406,10 +408,12 @@ export function River({ day, entries, today, layout = "vertical", onLayout, says
         </div>
       )}
 
+      {/* There from the start, so that what comes into it is announced. */}
+      <p class="sr-only" role="status">{plannedSaid}</p>
       {planned && (
-        <div class="river-planned" role="status">
+        <div class="river-planned">
           <Icon name="lock" size={12} />
-          <span class="grow">Planned “{planned.title}” {planned.when}, only on this device.{onlyMe && othersSeeBusy ? " Others here see that you are busy then." : ""}</span>
+          <span class="grow">{plannedSaid}</span>
           <Button size="sm" disabled={undoPending} onClick={() => { toTask(planned.taskId); onUndo(); }}>{undoPending ? "Undoing…" : "Undo"}</Button>
           <Button size="sm" kind="ghost" onClick={() => { toTask(planned.taskId); onDismissPlanned(); }}>Done</Button>
         </div>

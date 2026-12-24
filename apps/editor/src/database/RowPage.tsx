@@ -20,7 +20,7 @@ export function RowPage({ s, place }: { s: DbSession; place: RowPlace }) {
   const key = table?.columns.filter((c) => c.key).map((c) => c.name) ?? [];
   return (
     <div class="db-page db-rowpage">
-      <h2 class="db-title">{place.title}</h2>
+      <h2 class="db-title" tabIndex={-1}>{place.title}</h2>
       <p class="db-sub">A row of {place.table}</p>
       <div class="db-two">
         <dl class="db-fields">
