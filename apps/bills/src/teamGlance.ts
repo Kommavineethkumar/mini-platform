@@ -2,7 +2,7 @@
 // pays for. All of it from the copy on this device (teamCopy.ts), so each says which day that was read. Pure.
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { dateText, daysBetween, fullDate, rhythmText } from "./days";
-import { plainMoney } from "./money";
+import { plainMoney } from "@mini/sdk/money";
 import { limitOf, limitText } from "./limit";
 import { capital } from "./outlook";
 import { asksFirst, asksUse, questionOf } from "./asking";
