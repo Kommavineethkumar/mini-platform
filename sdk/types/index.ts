@@ -800,7 +800,7 @@ export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
 /** `allow_task_where`: a task yes bound to the request's place (`detail.bind`); `allow_task_site` binds only to a site. */
 export type Decision = "allow_once" | "allow_task" | "allow_task_site" | "allow_task_where" | "allow_always" | "deny" | "answer";
 /** Where a task yes can be bound, on a request that asks (`detail.bind`, TRUST-HOST.md). */
-export interface RequestBind { kind: "site" | "path" | "recipient"; value: string }
+export interface RequestBind { kind: "site" | "path" | "recipient" | "command"; value: string }
 /** Effective org policy (`GET /api/v1/policy`, CONTRACT § 4 "Org policy"). */
 export interface OrgPolicyInfo {
   org: string | null; account: string | null; role: string | null; fetchedAt: number | null; stale: boolean;
