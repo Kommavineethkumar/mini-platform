@@ -198,7 +198,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
             else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) void save(); }
           }} />
         <div class="msg-edit-acts">
-          <span id={noteId} class="muted">{restored && "Your unsent edit is back. "}Sends it again from here: the replies after it are replaced.</span>
+          <span id={noteId} class="muted">{restored && "Your unsent edit is back. "}Sends it again from here and replaces the replies after it. Files they changed stay; Go back undoes those too.</span>
           {restored && <LinkButton disabled={busy} onClick={() => { write(it.text); setRestored(false); ta.current?.focus(); }}>Undo my edit</LinkButton>}
           <span style={{ flex: 1 }} />
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>

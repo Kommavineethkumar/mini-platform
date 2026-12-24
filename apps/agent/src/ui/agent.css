@@ -1693,6 +1693,9 @@ button.todo-strip:hover { background: var(--hover); }
 /* The note after going back stands over the end of the chat, not over the message box the words went back to. */
 .ag-above-box { position: relative; height: 0; }
 .ag-above-box .mini-toasts { position: absolute; bottom: 8px; }
+/* It names what stayed and why, so none of it is cut. */
+.ag-above-box .mini-toast .tt { display: block; }
+.ag-above-box .mini-toast .ts { white-space: normal; }
 .ag-back .db { display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-body); }
 .ag-back p { margin: 0; }
 .ag-back section { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
