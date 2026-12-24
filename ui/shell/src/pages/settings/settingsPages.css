@@ -14,7 +14,8 @@
 .set-table { padding: var(--sp-1) 0 var(--sp-2); }
 .set-table[data-empty] { padding: var(--sp-3) 0; }
 .set-list { padding: var(--sp-1) 0 var(--sp-35); }
-:is(.set-table, .set-list) .tbl th { background: transparent; }
+/* The heading stays at the top of a long table, so it needs the card's own ground: with none, the rows show through its words. */
+:is(.set-table, .set-list) .tbl th { background: var(--c-card-c, var(--raised)); }
 :is(.set-table, .set-list) .tbl td { vertical-align: middle; }
 :is(.set-table, .set-list) .tbl :is(th, td):first-child { padding-left: 0; }
 :is(.set-table, .set-list) .tbl :is(th, td):last-child { padding-right: 0; }
@@ -22,6 +23,7 @@
 /* Tools for the agent: a long command gives way first, so a server's button stays in the card. */
 .mcp-list .tbl td:first-child { max-width: 158px; }
 .mcp-list .tbl td:first-child .muted { overflow: hidden; text-overflow: ellipsis; }
+.mcp-list .tbl td { height: 48px; } /* style-ok: a name over its command, with air above and below, as in the Library's list */
 
 /* Two buttons at the end of a row; they wrap together, under the words. */
 .set-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
