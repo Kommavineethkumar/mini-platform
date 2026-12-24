@@ -52,6 +52,17 @@ describe("installFaultReporter", () => {
     expect(posts).toHaveLength(1);
   });
 
+  it("keeps quiet about WebKit's nameless form of that notice, unless the page went blank", () => {
+    start();
+    present(handlers.get("error"))({ message: "Script error.", lineno: 0 });
+    vi.advanceTimersByTime(1000);
+    expect(posts).toEqual([]);
+    text = "";
+    present(handlers.get("error"))({ message: "Script error.", lineno: 0 });
+    vi.advanceTimersByTime(300);
+    expect(posts).toEqual([{ type: "app.error", payload: { kind: "error", blank: true, message: "Script error." } }]);
+  });
+
   it("says the page is blank when the error emptied it", () => {
     start();
     present(handlers.get("unhandledrejection"))({ reason: new Error("render failed") });

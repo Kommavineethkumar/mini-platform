@@ -27,6 +27,10 @@ export function isBlankPage(doc: Document): boolean {
 // The browser's note that a resize observer's callback changed layout it had already measured. It carries no error object, breaks
 // nothing and is raised by ordinary responsive layouts (a narrow window), so it is not a fault of the page.
 const BENIGN = /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/;
+// WebKit (the Mac and Linux windows) hides that same note's words from a sandboxed page: it arrives as "Script error." with no
+// error object and no line. An app's own scripts are modules, whose errors always carry both, so this one counts only when it
+// left the page blank.
+const NAMELESS = "Script error.";
 
 const describe = (v: unknown): string => {
   const m = v instanceof Error ? v.message : typeof v === "string" ? v : typeof (v as { message?: unknown } | null)?.message === "string" ? (v as { message: string }).message : "";
@@ -40,7 +44,7 @@ export function installFaultReporter(t: FaultTransport, doc: Document): () => vo
   let sent = 0;
   const seen = new Set<string>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
-  const report = (kind: "error" | "rejection", what: unknown) => {
+  const report = (kind: "error" | "rejection", what: unknown, nameless = false) => {
     if (sent + timers.size >= MAX_REPORTS) return;
     const message = describe(what);
     if (BENIGN.test(message)) return;
@@ -48,15 +52,17 @@ export function installFaultReporter(t: FaultTransport, doc: Document): () => vo
     seen.add(`${kind}:${message}`);
     const timer = setTimeout(() => {
       timers.delete(timer);
+      const blank = isBlankPage(doc);
+      if (nameless && !blank) { seen.delete(`${kind}:${message}`); return; } // a later one may still be the one that empties it
       sent++;
-      t.post("app.error", { kind, blank: isBlankPage(doc), message });
+      t.post("app.error", { kind, blank, message });
     }, SETTLE_MS);
     timers.add(timer);
   };
   const onError = (e: ErrorEvent) => {
     // A failed <img>/<script> load fires `error` at the element in the capture phase only; this listener is on the window's
     // bubble phase, so it sees scripts' uncaught errors, not resource failures.
-    report("error", e.error ?? e.message);
+    report("error", e.error ?? e.message, !e.error && !e.lineno && e.message === NAMELESS);
   };
   const onRejection = (e: PromiseRejectionEvent) => report("rejection", e.reason);
   win.addEventListener("error", onError);
