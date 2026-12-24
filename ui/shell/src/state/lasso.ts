@@ -166,7 +166,7 @@ export interface LassoDeps {
   openUrl(url: string): boolean;
   /** Deliver an intent as the app the selection came from (frame/IntentChooser.tsx: handlers, remembered choice, approvals). */
   /** `place` (Living seams): where in its app the selection was made, ids only, for the seam's "Go to where it came from". */
-  sendIntent(from: string, intent: string, data: Record<string, unknown>, handler?: string, fromItem?: string, place?: SeamPlace): Promise<{ ok: boolean }>;
+  sendIntent(from: string, intent: string, data: Record<string, unknown>, handler?: string, fromItem?: string, place?: SeamPlace, choose?: boolean): Promise<{ ok: boolean }>;
   invoke(r: InvokeRequest): Promise<InvokeResponse>;
   agentInstalled(): boolean;
   /** How long an answer in the panel may take, ms. */
@@ -177,7 +177,7 @@ export const realDeps: LassoDeps = {
   copy: (text) => navigator.clipboard.writeText(text),
   toast: (text, opts) => { toast(text, opts); },
   openUrl: (url) => openUrl(url),
-  sendIntent: (from, intent, data, handler, fromItem, place) => sendIntent(from, intent, data, false, handler, fromItem, place),
+  sendIntent: (from, intent, data, handler, fromItem, place, choose = false) => sendIntent(from, intent, data, choose, handler, fromItem, place),
   invoke: (r) => api.invoke(r),
   agentInstalled: () => !!appById.value.get(AGENT_APP)?.enabled,
   timeoutMs: 120_000,
@@ -223,7 +223,8 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
       const data: Record<string, unknown> = run.intent === "share.text"
         ? { text: sel.text, ...(sel.title?.trim() ? { title: sel.title.trim(), sourceTitle: sel.title.trim() } : {}), ...(sel.url ? { url: sel.url } : {}), ...(sel.appName ? { app: sel.appName } : {}) }
         : { text: sel.text, title: noteTitle(sel), ...(sel.url ? { url: sel.url } : {}) };
-      await (sel.item && sel.place ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item, sel.place)
+      await (run.choose ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item, sel.place, true)
+        : sel.item && sel.place ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item, sel.place)
         : sel.item ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item) : d.sendIntent(sel.app, run.intent, data, run.handler));
       finish();
       return;

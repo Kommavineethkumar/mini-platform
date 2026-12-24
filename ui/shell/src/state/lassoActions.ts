@@ -16,7 +16,7 @@ export type LassoRun =
   | { kind: "prompt"; template: string; answer?: "panel" | "agent" }
   | { kind: "copy" }
   | { kind: "url"; template: string }
-  | { kind: "intent"; intent: string; handler?: string }
+  | { kind: "intent"; intent: string; handler?: string; /** Always ask which app, a remembered one included. */ choose?: true }
   | { kind: "action"; action: string; input: string };
 export interface LassoAction { id: string; label: string; icon: string; enabled: boolean; builtin?: boolean; on: LassoOn; run: LassoRun; scope?: { apps?: string[]; urls?: string[] } }
 export interface LassoPrefs { enabled: boolean; answer: "panel" | "agent"; actions: LassoAction[] }
@@ -45,6 +45,7 @@ export const BUILTIN_ACTIONS: readonly LassoAction[] = [
   { id: "copy", label: "Copy", icon: "copy", enabled: true, builtin: true, on: "text", run: { kind: "copy" } },
   { id: "search", label: "Search the web", icon: "search", enabled: true, builtin: true, on: "text", run: { kind: "url", template: "https://duckduckgo.com/?q={text}" } },
   { id: "save-note", label: "Save to Notes", icon: "note", enabled: true, builtin: true, on: "text", run: { kind: "intent", intent: "share.text", handler: NOTES_CAPTURE } },
+  { id: "send-to", label: "Send to…", icon: "send", enabled: true, builtin: true, on: "text", run: { kind: "intent", intent: "share.text", choose: true } },
   { id: "ask-agent", label: "Ask the Agent", icon: "agent", enabled: true, builtin: true, on: "any", run: { kind: "prompt", template: "{text}", answer: "agent" } },
 ];
 const BUILTIN_IDS: readonly string[] = BUILTIN_ACTIONS.map((a) => a.id);
@@ -87,7 +88,7 @@ function parseRun(raw: unknown): LassoRun | null {
       const intent = str(r.intent, MAX_NAME)?.trim();
       if (!intent) return null;
       const handler = str(r.handler, MAX_NAME)?.trim();
-      return { kind: "intent", intent, ...(handler ? { handler } : {}) };
+      return { kind: "intent", intent, ...(handler ? { handler } : {}), ...(r.choose === true ? { choose: true as const } : {}) };
     }
     case "action": {
       const action = str(r.action, MAX_NAME)?.trim(), input = str(r.input, MAX_TEXT);
