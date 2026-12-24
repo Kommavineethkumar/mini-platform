@@ -6,7 +6,7 @@ import { Button, Checkbox, Dialog, ErrorNote, Field, FilePicker, Radio } from "@
 import { api, type BackupInfo, type BackupSecret, type RestorePreview } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { dayAndTime, differWords, restoreChoice, restoredWorkspaces, restoreLines, restoreSummary, restoreTotals, workspaceLine, type WhenDifferent } from "./backupModel";
-import { BACKUP_EXT, backupNeeds, bytesToBase64 } from "./privacyModel";
+import { BACKUP_EXT, backupFileProblem, backupNeeds, bytesToBase64 } from "./privacyModel";
 
 /** How many lines show before "Show all": a long list of apps is mostly small ones. */
 const LINES = 8;
@@ -31,6 +31,8 @@ export function RestoreDialog({ onClose, onDone, given }: { /** A file chosen in
     setInfo(undefined); setFile(undefined);
     if (!f) return;
     const i = await act.run(async () => {
+      const refused = backupFileProblem(f.size);
+      if (refused) throw new Error(refused);
       const b64 = bytesToBase64(new Uint8Array(await f.arrayBuffer()));
       const header = await api.dpBackupInspect(b64);
       setFile({ name: f.name, b64 });
