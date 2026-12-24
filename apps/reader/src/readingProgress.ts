@@ -9,6 +9,12 @@ export function readFraction(page: number, pages: number): number {
 /** The same share as a whole percent, for words: "40%". */
 export const readPercent = (page: number, pages: number) => `${Math.round(readFraction(page, pages) * 100)}%`;
 
+/** The corner line: "40% read · 12 min left". Nothing has been read yet on the first page, and on
+ *  the last there is still that page to read, so there only the time is said. */
+export function progressLine(page: number, pages: number, left: string): string {
+  return [page > 1 && (page < pages || !left) ? `${readPercent(page, pages)} read` : "", left].filter(Boolean).join(" · ");
+}
+
 /** Words a minute for the time-left estimate: an everyday reading pace for prose. */
 export const WORDS_PER_MINUTE = 230;
 

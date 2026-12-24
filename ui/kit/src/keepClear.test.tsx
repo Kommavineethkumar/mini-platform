@@ -1,21 +1,20 @@
 // @vitest-environment happy-dom
-// The message box is reported to Mini, so a request for approval shows above it, never over what is typed or Send (ui/keepClear.ts).
+// The message box is reported to Mini, so a request for approval shows above it, never over what is typed or Send (./keepClear.ts).
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { useRef } from "preact/hooks";
-import type { Mini } from "@mini/sdk";
-import { useKeepClear } from "../src/ui/keepClear";
+import { useKeepClear, type KeepClearUi } from "./keepClear";
 
 let root: HTMLElement, frames: FrameRequestCallback[];
 const boxes = new Map<string, { left: number; top: number; width: number; height: number }>();
 const flush = () => act(() => { for (const f of frames.splice(0)) f(0); });
-const Box = ({ id, ui }: { id: string; ui: Mini["ui"] }) => {
+const Box = ({ id, ui }: { id: string; ui: KeepClearUi }) => {
   const ref = useRef<HTMLDivElement>(null);
   useKeepClear(ui, () => ref.current);
   return <div id={id} ref={ref} />;
 };
-const ui = () => { const keepClear = vi.fn(); return { ui: { keepClear } as unknown as Mini["ui"], keepClear }; };
+const ui = () => { const keepClear = vi.fn(); return { ui: { keepClear } as unknown as KeepClearUi, keepClear }; };
 
 beforeEach(() => {
   frames = [];
@@ -48,5 +47,16 @@ it("a side chat's box counts beside the chat's own, and closing it leaves the ot
   expect(m.keepClear.mock.lastCall).toEqual([[{ x: 0, y: 700, w: 500, h: 90 }]]);
 });
 it("an older Mini without the call is left alone", () => {
-  expect(() => { act(() => render(<Box id="a" ui={{} as Mini["ui"]} />, root)); flush(); }).not.toThrow();
+  expect(() => { act(() => render(<Box id="a" ui={{} as KeepClearUi} />, root)); flush(); }).not.toThrow();
+});
+
+it("says where a sheet rests once it has slid in", () => {
+  const m = ui();
+  boxes.set("foot", { left: 1440, top: 800, width: 520, height: 50 });
+  act(() => render(<Box id="foot" ui={m.ui} />, root));
+  flush();
+  boxes.set("foot", { left: 907, top: 800, width: 520, height: 50 });
+  window.dispatchEvent(new Event("animationend"));
+  flush();
+  expect(m.keepClear.mock.lastCall).toEqual([[{ x: 907, y: 800, w: 520, h: 50 }]]);
 });
