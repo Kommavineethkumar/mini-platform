@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { Live } from "../src/live";
 import { App, modeFor } from "../src/ui/App";
 import type { Actions } from "../src/ui/Diagnostics";
+import { cachesAskFrom } from "../src/core/showCaches";
 import { fakeDeps, snapshot, settle } from "./fixtures";
 
 const host = document.createElement("div");
@@ -159,6 +160,23 @@ describe("Diagnostics (full page)", () => {
     expect(diskSaid()?.getAttribute("role")).toBe("alert");
   });
 
+  it("opened from the widget's Free up, asks about the caches at once, once for each press, and clears nothing by itself", async () => {
+    const { live, actions } = await mount("diagnostics");
+    const open = (ask: object | null) => act(() => { render(<App mode="diagnostics" live={live} actions={actions} appVersion="1.0.0" openDiagnostics={() => {}} cachesAsk={ask} />, host); });
+    await open(cachesAskFrom({ show: "caches" }));
+    await flush();
+    expect(q("[role=alertdialog]")?.textContent).toContain("Clear 380 MB of caches?");
+    expect(document.activeElement?.textContent).toBe("Keep caches");
+    expect(actions.clearCaches).not.toHaveBeenCalled();
+    await act(() => { button("Keep caches").click(); });
+    expect(q("[role=alertdialog]")).toBeNull();
+    await flush();
+    expect(q("[role=alertdialog]")).toBeNull();
+    await open(cachesAskFrom({ show: "caches" }));
+    await flush();
+    expect(q("[role=alertdialog]")).not.toBeNull();
+    expect([cachesAskFrom(undefined), cachesAskFrom({ show: "x" })]).toEqual([null, null]);
+  });
   it("offers no Clear cache when there is nothing Mini can clear", async () => {
     const s = snapshot();
     s.disk.categories = s.disk.categories.map((c) => (c.id === "caches" ? { ...c, clearableBytes: 0 } : c));
