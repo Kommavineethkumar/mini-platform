@@ -171,6 +171,20 @@ it("adds up the chosen cells of one column at the foot, and shows all of a long 
   expect(root.querySelector(".tb-foot-all")?.textContent).toBe("Soup");
 });
 
+it("offers what belongs to the row the person is on, such as its file, and nothing for several cells", () => {
+  const onOpen = vi.fn(), rowLink = vi.fn((row: number) => (row === 0 ? { label: "Open march.pdf", onOpen } : undefined));
+  const button = () => [...root.querySelectorAll<HTMLButtonElement>(".tb-foot button")].find((b) => b.textContent === "Open march.pdf");
+  show({ rowLink });
+  expect(button()).toBeUndefined();
+  start();
+  act(() => button()?.click());
+  expect(onOpen).toHaveBeenCalledOnce();
+  key("ArrowRight", { shiftKey: true });
+  expect(button()).toBeUndefined();
+  key("ArrowDown");
+  expect(button()).toBeUndefined();
+});
+
 it("puts many pasted cells in at once, and leaves cells with a formula out", () => {
   const onEdits = vi.fn();
   show({ onEdit: () => {}, onEdits, onAddRow: () => {} });

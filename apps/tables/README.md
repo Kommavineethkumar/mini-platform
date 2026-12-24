@@ -18,6 +18,8 @@ src/keep.ts       what is remembered on this device: recent files with the place
 src/walk.ts       the bounded look through the workspace for table files (the start screen and the launcher)
 src/words.ts      every sentence about something that did not work
 src/App.tsx, Bar.tsx, Ask.tsx, Start.tsx, rows.ts     the view, and its rows in Mini's sidebar
+src/rowsIn.ts     tables an agent makes and adds to: new files and lines at the end, never a change to what is there; sourceFile.ts and
+                  openSource.ts are the File column and "Open march.pdf" (docs/design/folder-facts.md)
 src/worker.ts, launcherScreen.ts             "Open a table" in the launcher
 src/widget.ts   the names of recent files in the sidebar and on the Dashboard, the ones with changes to save first; never what is in one
 src/parts.ts      the one place the shared package's working parts come in

@@ -2,9 +2,9 @@
 // the press is heard by one listener on the document (openPlace.ts), so drawing it while an answer streams costs nothing.
 import type { ComponentChildren } from "preact";
 import { fileRefOf, refText, splitFileRefs, type FileRef } from "./fileRefs";
-import { fileLinksOn } from "./openPlace";
+import { fileLinksOn, isTable } from "./openPlace";
 
-const tipOf = (r: FileRef, path: string) => `Open ${path} in the Editor${r.line ? ` at line ${r.line}` : ""}`;
+const tipOf = (r: FileRef, path: string) => !r.line && isTable(path) ? `Open ${path}` : `Open ${path} in the Editor${r.line ? ` at line ${r.line}` : ""}`;
 
 /** `named`: the path as it may be shown, where numbers are masked. The whole place in `data-file`, read again on the press. A span, not a button: its words are selected and copied with the rest. */
 export function FileRefLink({ at, named, children }: { at: FileRef; named?: string; children?: ComponentChildren }) {

@@ -100,6 +100,13 @@ async function endingIn(c: Host, path: string, folder?: string): Promise<string[
   }
 }
 
+export const isTable = (path: string): boolean => /\.(csv|tsv|xlsx)$/i.test(path);
+/** A table opens in Tables when that is here: in the Editor it is lines of commas. A line of it was asked for by its number, so that stays there. */
+function openTable(c: Host, ref: FileRef, path: string): boolean {
+  if (ref.line || isAbsolute(path) || !isTable(path) || !(c.state.actions ?? []).some((a) => a.id === "tables.open.v1")) return false;
+  try { c.mini.ui.openView({ app: "dev.mini.tables", view: "main", params: { path } } as never); return true; } catch { return false; }
+}
+
 export type Opened = "opened" | "missing" | "many" | "left";
 
 /**
@@ -110,7 +117,7 @@ export type Opened = "opened" | "missing" | "many" | "left";
 export async function openPlace(c: Host, ref: FileRef, chat?: Chat): Promise<Opened> {
   const at = c.mini.context?.workspace;
   const left = () => c.mini.context?.workspace !== at;
-  const open = (path: string): Opened => { openInEditor(c, path, ref.line, ref.column, chatKinFrom(chat, c.state.runs)); return "opened"; };
+  const open = (path: string): Opened => { if (!openTable(c, ref, path)) openInEditor(c, path, ref.line, ref.column, chatKinFrom(chat, c.state.runs)); return "opened"; };
   const copy = chat?.worktree?.path && !ref.path.startsWith(COPIES) ? slashes(chat.worktree.path).replace(/\/+$/, "") : undefined;
   const absolute = isAbsolute(ref.path);
   const path = !absolute && copy ? `${copy}/${ref.path}` : ref.path;
