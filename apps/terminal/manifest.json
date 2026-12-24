@@ -231,6 +231,7 @@
       }
     ]
   },
+  "intents": [{ "intent": "open.terminal", "title": "Open in Terminal", "view": "main" }],
   "widgets": [
     {
       "id": "sessions", "title": "Running sessions", "description": "The shells that are running now and the folder each one is in",
