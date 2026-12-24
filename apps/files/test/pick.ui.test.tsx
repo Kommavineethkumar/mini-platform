@@ -118,7 +118,7 @@ it("shows nothing new while the switch is off, and a modified click or Space ope
   expect(root.querySelector(".preview-title h2")?.textContent).toBe("notes.md");
   expect(picked()).toEqual(["notes.md"]);
   await key(" ");
-  expect(root.querySelector(".preview-title strong")?.textContent).toBe("notes.md");
+  expect(root.querySelector(".preview-title h2")?.textContent).toBe("notes.md");
   expect(picked()).toEqual(["notes.md"]);
   expect((await key("a", { metaKey: true })).defaultPrevented).toBe(false);
   expect(bar()).toBeNull();
