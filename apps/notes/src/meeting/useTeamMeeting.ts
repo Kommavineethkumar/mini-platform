@@ -57,21 +57,22 @@ export function useTeamMeeting({ team, personal, status, flush, open, announce, 
 
   useEffect(() => {
     if (!ask || working.current) return;
-    const end = (words?: string) => { setAsk((a) => (a === ask ? null : a)); if (words) { setError(words); announce(words); } };
+    let over = false;
+    const end = (words?: string) => { over = true; setAsk((a) => (a === ask ? null : a)); if (words) { setError(words); announce(words); } };
     const { meeting, workspace, project, fresh } = ask.ask, at = mini.context;
     if (at?.workspace !== workspace || at?.project !== project) return end(SAID.elsewhere);
     // Notes was left on the person's own notes of this very place: the team's are one switch away, asked for once.
     if (personal) {
       const c = collabApi();
-      if (ask.switched || !c?.teamScope?.()) return end(SAID.elsewhere);
-      setAsk({ ...ask, switched: true, until: Date.now() + WAIT_MS });
-      c.setMode("team");
-      return;
+      if (!c?.teamScope?.()) return end(SAID.elsewhere);
+      if (!ask.switched) { setAsk({ ...ask, switched: true, until: Date.now() + WAIT_MS }); c.setMode("team"); return; }
+      const late = window.setTimeout(() => end(SAID.elsewhere), Math.max(0, ask.until - Date.now()));
+      return () => window.clearTimeout(late);
     }
     const go = async (last: boolean) => {
       const room = live.current.team();
       const ready = !!room && (room.status === "live" || !!room.get(teamMeetingId(meeting.key)));
-      if (working.current || (!ready && !last)) return;
+      if (over || working.current || (!ready && !last)) return;
       if (!room) return end(SAID.offline);
       working.current = true;
       try {

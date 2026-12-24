@@ -1009,6 +1009,25 @@ the note, last time's note and the record are one conditional write, and last ti
 | the card itself, `notify` `activity` | the same | "2 to-dos still open from last time", "Design review has ended", "3 to-dos in its notes" (or "1 decision in its notes" with no to-do open); buttons `notes.<event id>.<day>` (`me.` before an Only me event's id) and `review.<note id>` | Mini's own card at the top | an Only me or personal event is "A private event", without people; no word of a note | `around-meeting.test.ts` (PRIVACY) |
 | `apps/schedule/src/aroundPress.ts` | "Notes" on the card before; "Review" on the card after | Notes: `notes.meeting.start.v1` with the keys above, then `openView` `{ noteId }`. Review: `openView` `{ noteId, board: true, at }`; Notes opens the note with "Add to Board" up when Board is here and to-dos are open or something was decided (`apps/notes/src/board/ask.ts`), and drops an ask older than two minutes, since params come back with a restored window | Notes | nothing goes to Board until the press in that sheet | `around-press.test.ts`; `apps/notes/test/boardSend.ui.test.tsx` |
 
+## Schedule and Notes: the notes a team shares for a meeting
+
+An event that everyone in a team's workspace or project can see also has "Start shared notes", or "Open shared notes" once somebody has:
+one note in the team's Notes, with the same headings as a note of one's own, that everyone here can open and members write in together.
+It stands beside "Take notes", and the line under them says which is which before either press. On for everyone, no Labs switch.
+There is no such button for an Only me event, in a personal space, or for a Notes that does not know it.
+
+There is one such note for a meeting (one time of a series), however many people press at once. Its id is made from the event's id and
+day (`apps/notes/src/meeting/team.ts` `teamMeetingId`) and it is written only if there is no such note yet, as a team's note for today
+is. Schedule keeps nothing and nothing comes back to it. To-dos left open last time are not moved: that would write two shared notes with
+no way to do both or neither, and the steps a meeting left open are listed in the event already. Someone who can only read opens the note
+once it is there. Offline a note that is not on this device is not made. After somebody deletes it, the next press starts a new one; a
+window that comes back after a restart opens the note and never makes it (an ask older than two minutes, `at`).
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/sharedNotes.ts` `findShared` | an event that others here see opened in Schedule, and Schedule back in view with it open; only when the host lists the action | `notes.meeting.team.v1` `{ key }`, as in `notes.meeting.find.v1`. The answer is `{ team, noteId? }`, from the copy of the team's notes on this device; Schedule keeps only whether there is one | Notes | the title, times, people, notes and link of the event; every word of a note | `apps/schedule/test/shared-notes.ui.test.tsx`; `apps/notes/test/teamMeeting.two-people.integration.test.tsx` |
+| `sharedNotesView`, the press | "Start shared notes" or "Open shared notes" on the event | `openView` `{ app: "dev.mini.notes", view: "main", params: { teamMeeting: { v, at, workspace, project?, key, series?, title, start, end, dayText, timeText, people?, agenda? } } }`, the event as it is saved; `people` the names of everyone on it, `agenda` the open points under What to talk about, or the event's notes | Notes, which writes them in the team's room: everyone who can open the team's schedule could read each of them there | the join link, people's ids, whether it is live, what is typed in the form, the person's own notes. Notes drops an ask for another workspace or project than the one in front, and one whose key is an Only me event's | the same, and `apps/notes/test/teamMeeting.test.ts`, `teamMeeting.ui.test.tsx` |
+
 ## Board, Check-ins, Schedule and Notes: bring it up in a meeting
 
 "Bring up in a meeting…" is in the More menu of an open task on Board, and beside each blocker of the person's own latest check-in. It
