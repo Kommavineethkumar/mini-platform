@@ -1363,10 +1363,11 @@ export function App() {
     return base.filter((n) => tagsOn.every((t) => hasTag(n, t)) && (!kind || kindOf(n) === kind) && matchesQuick(n, quick));
   }, [inTrash, trash, query, hits, notes, lists.notes, tagsOn, kind, quick]);
   // How the search went, said once the results have held still: someone still typing hears one answer, not one per letter.
+  const enterAsks = useRef(false);
   const found = hits && hits.query === query && !hits.error && shown ? shown.length : null;
   useEffect(() => {
     if (found === null || !query.trim()) return;
-    const t = setTimeout(() => announce(found === 0 ? "No matching notes" : found === 1 ? "1 matching note" : `${found} matching notes`), 700);
+    const t = setTimeout(() => announce(found === 0 ? `No matching notes${enterAsks.current ? ". Press Enter to ask your notes" : ""}` : found === 1 ? "1 matching note" : `${found} matching notes`), 700);
     return () => clearTimeout(t);
   }, [found, query, announce]);
   const quickCount = useMemo(() => quickCounts(notes ?? []), [notes]);
@@ -1510,8 +1511,12 @@ export function App() {
     mini.ui.openView({ app: keptEntry.provider.appId, view: item.open.view, ...(item.open.params ? { params: item.open.params } : {}) });
   };
   const shelfOpen = !!keptEntry && !!shelf.selected;
-  const ask = useAsk(refs, { sel, notes, query, setQuery, blocked: inTrash || !!keptEntry, compact, readOnly, roomRef, openNote, leaveNote: back, startFrom, setError, announce, focusSearch });
+  // Whether no note has the words: not while a filter, a kept list or another view may be what hides them, or something went wrong.
+  const inAll = !!query.trim() && !!notes?.length && !inTrash && !keptEntry && !tag && !kind && !quick && !bringBack.open && !lists.nothing && !error && !listError && !(hits?.query === query && hits.error);
+  const has = !inAll || shown?.length ? "some" : shown ? "nothing" : "looking";
+  const ask = useAsk(refs, { sel, notes, query, setQuery, found: has, blocked: inTrash || !!keptEntry, compact, readOnly, roomRef, openNote, leaveNote: back, startFrom, setError, announce, focusSearch });
   askFill.current = ask.fill;
+  enterAsks.current = has === "nothing" && !!ask.search;
   const todos = useTodos(refs, { onOpen: ask.hide, sel, notes, blocked: inTrash || !!keptEntry || ask.shown, compact, readOnly, roomRef, upsert, setDraft, openNote, leaveNote: back });
   /** The note went to Trash (or out of the room) from a page or a line of ours: off the list. */
   const dropped = (id: string) => { listVersion.current++; setNotes((c) => (c ?? []).filter((n) => n.id !== id)); void loadTrash(); };
@@ -1556,6 +1561,7 @@ export function App() {
   const teamToday = useTeamToday(refs, { sel, notes, room: sharedRoom, draft, flush, openNote, toWrite: () => setMode((m) => (m === "preview" ? "write" : m)), announce, setError });
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
   const lastRow = useRef({ id: "", at: 0, trash: false });
+  const noneShown = useRef(false);
   const files = useNoteFiles({ current, draft, open: sel.kind === "note" || sel.kind === "new", canImport: !room && !readOnly, shared: room ? notes ?? [] : undefined, load, workspace, announce });
   // Pinning, deleting, restoring or adding a note: its row leaves, arrives or moves where the eye can follow (kit listMotion.ts).
   const rowKeys = useMemo(() => [...bringBack.above.map((n) => n.id), ...(bringBack.open ? [] : sections.flatMap((s) => [...(s.label ? [`sec:${s.label}`] : []), ...s.items.map((n) => n.id)]))], [sections, bringBack.above, bringBack.open]);
@@ -1567,13 +1573,15 @@ export function App() {
     flush, back, openNote, setNotes, order, setDraft, load, loadTrash, announce, keepSpot: place.keepSpot, trashed: (id) => { surface.unlinkTrashed(workspace.current ?? "", id); },
   });
   const whereKept = team && !personalCopy && scope ? `Notes here are shared with everyone in ${scopeName(scope)}.` : "Your notes stay on this device, and your agent can read them.";
+  // Between two letters the list is being read again: until then it is as empty as it was.
+  if (shown) noneShown.current = !shown.length;
   const list: NoteListProps = {
     firstNote: <FirstNote where={whereKept} startNew={startNew} startFrom={startFrom} startKind={startKind} onImport={files.pick} />,
     moreNotes, through: lists.through,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, tagsOn, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
     sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, railOn, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
-    listName: lists.head(shown?.length, !railOn), looks: lists.looks(shown), nothing: lists.nothing, newLabel: lists.newLabel,
+    listName: lists.head(shown?.length, !railOn), looks: lists.looks(shown, noneShown.current), nothing: lists.nothing, newLabel: lists.newLabel,
   };
 
   // The control with the keyboard went away with the view it was in: on to what took its place. While the same note stays

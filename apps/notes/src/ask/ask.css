@@ -6,6 +6,9 @@
 .notes .ask-way .rail-row[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
 .notes .ask-way .rail-row > .kbd { flex: none; }
 
+/* What the press sends, in sight, since Enter alone does it where a search found nothing. */
+.notes .ask-sends { margin: 0; max-width: 40ch; font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); text-align: center; text-wrap: balance; }
+
 .notes .ask-page:focus { outline: none; }
 .notes:not(.compact) .ask-page .bar { padding-left: var(--sp-35); }
 .notes .ask-page .bar h2 { margin: 0; }

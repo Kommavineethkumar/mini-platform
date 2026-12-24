@@ -66,8 +66,8 @@ export function ListHead({ list, count, changed, naming, setNaming, acts, named 
   );
 }
 
-/** `also`: the other tags on the notes that are showing, worked out when asked for. `kept`: what is showing is a kept list. */
-export function LookActs({ look, kept, changed, acts, also }: { look: Look; kept: boolean; changed: boolean; acts: ListActs; also?: () => TagUse[] }) {
+/** `empty`: nothing is showing, so there is no list to keep. `also`: the other tags on the notes that are showing, worked out when asked for. `kept`: what is showing is a kept list. */
+export function LookActs({ look, empty, kept, changed, acts, also }: { look: Look; empty: boolean; kept: boolean; changed: boolean; acts: ListActs; also?: () => TagUse[] }) {
   const [menu, setMenu] = useState<{ x: number; y: number; tags: TagUse[]; all?: boolean } | null>(null);
   const shown = menu && (menu.all || menu.tags.length <= NAMES_IN_MENU + 1 ? menu.tags : menu.tags.slice(0, NAMES_IN_MENU));
   return (
@@ -75,7 +75,7 @@ export function LookActs({ look, kept, changed, acts, also }: { look: Look; kept
     <div class="look-acts" role="group" aria-label="These filters" data-mini-region="note-list/look" data-mini-region-label="What the list shows">
       <Button size="sm" kind="ghost" label={look.query.trim() ? "Clear the search and filters" : "Clear filter"} onClick={acts.clear}>Clear</Button>
       {also && <Button size="sm" kind="ghost" haspopup="menu" expanded={!!menu} title="Show only notes that have another tag as well" onClick={(e) => setMenu(menu ? null : { ...under(e), tags: also() })}>Also tagged…</Button>}
-      {!kept && !changed && <Button size="sm" kind="ghost" onClick={acts.keep}>Keep this list</Button>}
+      {!empty && !kept && !changed && <Button size="sm" kind="ghost" onClick={acts.keep}>Keep this list</Button>}
       {menu && shown && (
         <Popover x={menu.x} y={menu.y} width={220} label="Also tagged" onClose={() => setMenu(null)}>
           {!menu.tags.length && <MenuItem disabled>These notes have no other tags</MenuItem>}
