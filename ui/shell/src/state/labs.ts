@@ -402,6 +402,7 @@ export type LabId =
   | "passon"
   | "readto"
   | "papertag"
+  | "cutout"
   | "scripts"
   | "runerrors"
   | "codeleftoff"
@@ -1360,6 +1361,13 @@ export const LABS: readonly Lab[] = [
     sentence: "When you open a bill, a receipt, a booking or a recipe as a PDF, a small tag hangs at the top of its first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook.",
     where: "Reader, open a bill, a receipt, a booking or a recipe: the tag at the top of page 1",
     switch: { kind: "app", app: READER_APP, key: "labsPaperTag" },
+  },
+  {
+    id: "cutout",
+    name: "Cut out a figure",
+    sentence: "Cut a chart, a table or a picture out of a PDF page: press the one it found, or drag around it. The piece lands as a paper slip with its caption and page, ready for Notes, to copy, or to save as a picture.",
+    where: "Reader, with a PDF open in the page view: X, or More › Cut out a figure",
+    switch: { kind: "app", app: READER_APP, key: "labsCutOut" },
   },
   {
     id: "fillsign",

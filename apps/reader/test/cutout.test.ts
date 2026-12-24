@@ -137,6 +137,8 @@ describe("the figures of a page", () => {
     expect(find([at("Figure 3 shows that people walk less when it rains", 60, 420, 540), ...para(480)], inkIn([60, 100, 540, 390])).filter((f) => f.caption)).toEqual([]);
     expect(find([at("of the people we asked would rather walk, as is seen in", 60, 407, 540), at("Figure 3. The others said that they would rather not go", 60, 420, 540)], inkIn([60, 100, 540, 390])).filter((f) => f.caption)).toEqual([]);
     expect(find([100, 150, 200].map((y, i) => at(`Figure ${i + 1} A name 1${i}`, 60, y, 300)), () => BOX)).toEqual([]);
+    for (const text of ["Tables", "Table of contents", "Map a route", "Tab Key"]) expect(find([...para(80), at(text, 60, 420, 120), ...para(480)], () => null), text).toEqual([]);
+    for (const text of ["Fig.3", "Table S1: More", "TABLE IV", "Exhibit B", "Abbildung 2: Wege"]) expect(find([...para(80), at(text, 60, 420, 120), ...para(480)]).map((f) => f.caption), text).toEqual([text]);
     expect(find([], () => BOX)).toEqual([]);
     expect(guessFigures(Array.from({ length: 6000 }, (_, i) => at("x", (i % 60) * 10, i, (i % 60) * 10 + 2)), PAGE)).toEqual([]);
   });

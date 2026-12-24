@@ -344,6 +344,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   passon: "Make a task, an event or a flashcard from words in a PDF, and see on the page what came of it.",
   readto: "Choose where to stop in a long PDF, and see the minutes to go.",
   papertag: "Add a bill, receipt, booking or recipe to its app from a tag on the PDF.",
+  cutout: "Cut a chart or a picture out of a PDF page and keep it with its source.",
   fillsign: "Fill in a PDF form, sign it, and save a copy.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",

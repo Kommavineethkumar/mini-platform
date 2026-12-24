@@ -8,7 +8,7 @@
 .cut-line { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 1px dashed var(--ink-read); border-radius: 0; background: transparent; color: var(--ink-read); font: inherit; }
 .cut-scissors { flex: none; }
 /* The scissors stand on the line, on a scrap of the page's paper. */
-.cut-line > .cut-scissors { position: absolute; top: -10px; left: -10px; box-sizing: border-box; width: 20px; height: 20px; padding: 3px; border-radius: var(--r-round); background: var(--page-bg); pointer-events: none; }
+.cut-line > .cut-scissors { position: absolute; top: -10px; left: -10px; box-sizing: border-box; width: 20px; height: 20px; padding: var(--sp-05); border-radius: var(--r-round); background: var(--page-bg); pointer-events: none; }
 .cut-find { cursor: pointer; }
 .cut-find:hover { background: color-mix(in srgb, var(--ink-read) 5%, transparent); outline: 1px solid var(--ink-read); outline-offset: 2px; }
 .cut-find:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -17,7 +17,7 @@
 /* While it is drawn they are at the corner the pointer has. */
 .cut-frame[data-live][data-right] > .cut-scissors { left: auto; right: -10px; }
 .cut-frame[data-live][data-low] > .cut-scissors { top: auto; bottom: -10px; }
-.cut-grip { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; }
+.cut-grip { position: absolute; width: 24px; height: 24px; transform: translate(-50%, -50%); }
 .cut-grip::after { content: ""; position: absolute; inset: 8px; border: 1px solid var(--ink-read); border-radius: var(--r-2xs); background: var(--page-bg); }
 .cut-grip:is([data-grip="-1,-1"], [data-grip="1,1"]) { cursor: nwse-resize; }
 .cut-grip:is([data-grip="1,-1"], [data-grip="-1,1"]) { cursor: nesw-resize; }
@@ -25,7 +25,7 @@
 .cut-grip:is([data-grip="-1,0"], [data-grip="1,0"]) { cursor: ew-resize; }
 /* The corner with the scissors needs no square of its own. */
 .cut-grip[data-grip="-1,-1"]::after { display: none; }
-@media (pointer: coarse) { .cut-grip { width: 36px; height: 36px; margin: -18px 0 0 -18px; } .cut-grip::after { inset: 13px; } }
+@media (pointer: coarse) { .cut-grip { width: 36px; height: 36px; } .cut-grip::after { inset: 13px; } }
 .cut-do { position: absolute; top: calc(100% + var(--sp-25)); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: var(--sp-1); height: 32px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); box-shadow: 0 0 0 1px var(--hair2); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; }
 .cut-do[data-in] { top: auto; bottom: var(--sp-25); }
 .cut-do:hover { background: color-mix(in srgb, var(--ink-fill), var(--on-ink) 10%); }
@@ -60,7 +60,7 @@
 .cut-thumb:nth-child(3n) { transform: rotate(-2deg); }
 .cut-thumb:nth-child(3n + 1) { transform: rotate(1.5deg); }
 .cut-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.cut-thumb[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.cut-thumb[aria-pressed="true"] { outline: 2px solid var(--accent); }
 .cut-thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 
 /* What else stands at the foot of the view makes way. */

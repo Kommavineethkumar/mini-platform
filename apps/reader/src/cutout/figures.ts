@@ -20,7 +20,9 @@ interface Caption { runs: Run[]; text: string; below: boolean; table: boolean; x
 /** The words a caption opens with. English as in references.ts, and the ones other languages print most. */
 const ABOVE_IT = "figure|fig|chart|graph|diagram|scheme|image|photo|photograph|plate|map|exhibit|illustration|abbildung|abb|figura|figur|imagen|gráfico|grafico|schéma|schema";
 const UNDER_IT = "table|box|tabelle|tab|tabla|tabela|tableau|tabella|cuadro";
-const LABEL = new RegExp(`^(?:(${ABOVE_IT})|(${UNDER_IT}))\\.?\\s*(?:[A-Z]?\\.?\\d{1,3}(?:[.-]\\d{1,3})*[a-z]?|[IVXLC]{1,5}|[A-Z](?:\\.\\d{1,3})*)(?![\\p{L}\\p{N}])`, "iu");
+const LABEL = new RegExp(`^(?:(${ABOVE_IT})|(${UNDER_IT}))\\.?(\\s*)([A-Z]?\\.?\\d{1,3}(?:[.-]\\d{1,3})*[a-z]?|[IVXLC]{1,5}|[A-Z](?:\\.\\d{1,3})*)(?![\\p{L}\\p{N}])`, "iu");
+/** A label that is a letter stands apart and is a capital: "Tables" is not Table S, nor "map a" Map A. */
+const labelled = (text: string) => { const m = LABEL.exec(text); return m && (/^\d/.test(m[4] as string) || (m[3] && /^\p{Lu}/u.test(m[4] as string))) ? m : null; };
 /** After its number a caption has a mark, a name, or nothing. Running text ("Figure 3 shows …") goes on in small letters. */
 const NAMED = /^\s*(?:$|[:.–—|-]\s*(?:\S|$)|[\p{Lu}“"(])/u;
 /** A line of a list of figures: dots up to a page number. */
@@ -64,7 +66,7 @@ function proseOf(runs: readonly Run[]): Set<Run> {
 
 function captionsOf(runs: readonly Run[], prose: ReadonlySet<Run>): Caption[] {
   const found = runs.flatMap((r) => {
-    const m = LABEL.exec(r.text);
+    const m = labelled(r.text);
     return m && NAMED.test(r.text.slice(m[0].length)) && !LISTED.test(r.text) ? [{ r, m }] : [];
   });
   // A list of figures names them all once more.
@@ -74,7 +76,7 @@ function captionsOf(runs: readonly Run[], prose: ReadonlySet<Run>): Caption[] {
     if (runs.some((p) => p !== r && prose.has(p) && follows(p, r, 1.5))) return [];
     const own = [r];
     for (let last = r; own.length < MAX_LINES; ) {
-      const next = runs.find((n) => !own.includes(n) && follows(last, n, 1.5) && width(n) <= 1.15 * width(r) + 4 && !LABEL.test(n.text)
+      const next = runs.find((n) => !own.includes(n) && follows(last, n, 1.5) && width(n) <= 1.15 * width(r) + 4 && !labelled(n.text)
         // Several short runs on one line are the first row of a table, not more of its caption.
         && !runs.some((o) => o !== n && !prose.has(o) && Math.abs(o.base - n.base) < 0.3 * n.h));
       // After a line that ended early, words set as wide as before are the next paragraph.
@@ -95,8 +97,8 @@ function space(c: Caption, walls: readonly Run[], runs: readonly Run[], page: Si
   const across = (r: Run) => topOf(r) < c.end && endOf(r) > c.top;
   const others = walls.filter((w) => !c.runs.includes(w)), beside = others.filter(across), whole = { x0: 0.04 * page.w, x1: 0.96 * page.w };
   // As far as the caption's neighbours on its own lines: halfway to another caption, up to the edge of running text.
-  const left = Math.max(whole.x0, ...beside.filter((b) => b.x1 <= c.x0).map((b) => (LABEL.test(b.text) ? (b.x1 + c.x0) / 2 : b.x1 + 4)));
-  const right = Math.min(whole.x1, ...beside.filter((b) => b.x0 >= c.x1).map((b) => (LABEL.test(b.text) ? (b.x0 + c.x1) / 2 : b.x0 - 4)));
+  const left = Math.max(whole.x0, ...beside.filter((b) => b.x1 <= c.x0).map((b) => (labelled(b.text) ? (b.x1 + c.x0) / 2 : b.x1 + 4)));
+  const right = Math.min(whole.x1, ...beside.filter((b) => b.x0 >= c.x1).map((b) => (labelled(b.text) ? (b.x0 + c.x1) / 2 : b.x0 - 4)));
   const spans: Span[] = [whole, { x0: left, x1: right }, ...others.filter((w) => meet(w, c) > 0).map((w) => ({ x0: Math.min(w.x0, c.x0) - 6, x1: Math.max(w.x1, c.x1) + 6 }))];
   let best: Area | null = null;
   for (const s of spans) {

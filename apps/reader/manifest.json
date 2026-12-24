@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.15.0",
+  "version": "1.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -889,6 +889,13 @@
       "default": false
     },
     {
+      "key": "labsCutOut",
+      "type": "boolean",
+      "title": "Labs: Cut out a figure",
+      "description": "Scissors for the pages of a PDF. Press X, then press a chart, a table or a picture the Reader found by its caption, or drag around anything you like. The piece lands as a paper slip at the bottom, with its caption and page. From there save it to Notes with a way back to its page, copy it, or save it as a picture. Nothing leaves Reader until you press one of these, and the PDF itself is never sent. Notes shows the picture itself when its own Labs: Pictures in notes is on. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPaperTag",
       "type": "boolean",
       "title": "Labs: Put a PDF where it belongs",
@@ -911,9 +918,10 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "For four Labs switches of Reader, each off until you turn it on. Nothing from a PDF goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Undo takes some of these back. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, which currency an app keeps and which trips are ahead. Apart from the filled copy, the file and where you keep it are never sent",
+      "reason": "For five Labs switches of Reader, each off until you turn it on. Nothing from a PDF goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Cut out a figure: the picture you cut goes to Files, which keeps it in your Pictures folder. Undo takes some of these back. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, which currency an app keeps and which trips are ahead. Apart from the filled copy and a piece you cut out, the file and where you keep it are never sent",
       "actions": [
         "files.pdf.keep.v1",
+        "files.picture.keep.v1",
         "teamboard.task.create.v1",
         "teamboard.tasks.list.v1",
         "schedule.event.create.v1",
@@ -942,7 +950,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there"
+      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF or Send to Notes, or send it a piece you cut out, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there"
     },
     {
       "id": "shell.sidebar",

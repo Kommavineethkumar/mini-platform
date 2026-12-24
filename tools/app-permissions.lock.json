@@ -453,11 +453,12 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.15.0",
+    "version": "1.17.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "files.pdf.keep.v1",
+          "files.picture.keep.v1",
           "teamboard.task.create.v1",
           "teamboard.tasks.list.v1",
           "schedule.event.create.v1",

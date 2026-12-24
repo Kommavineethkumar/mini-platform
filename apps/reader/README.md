@@ -42,6 +42,7 @@ src/sitting/         Read to here (Labs): the ribbon at the page to stop at, its
 src/paper/           put a PDF where it belongs (Labs): a tag on a bill, receipt, booking or recipe that adds it to another app
 src/fill/            fill in and sign (Labs): finding lines and boxes, the drafts, the signature, and the writer of the filled copy (fill/pdf/)
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
+src/cutout/          cut out a figure (Labs): the cut line, finding figures, the picture, the slips and where they go
 src/stage/           present from your phone (Labs): the pad on the paired phone, and the black screen
 src/tasks/           a comment of a review becomes a task (the same switch), and the comments for an agent
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
@@ -157,6 +158,26 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   (`passageSeek.ts`); one whose words are gone keeps its note at the top of the page. A day is filled in only when the words
   name one certain date (`facts.ts`). `switch.ts` is all that is loaded with the switch off. View params `{ task: "pass:<id>" }`,
   which Schedule sends from such an event, open the PDF at the words; `openTask` there takes one entry for each kind of id.
+
+* **Cut out a figure** (`labsCutOut`, `src/cutout/`). X, or More › Cut out a figure, on the drawn pages. The words step back under a thin
+  veil of the page's own paper, and each figure found has a dashed cut line. A press takes it; a drag draws a line of one's own, which
+  can be moved, or stretched by its edges, before Cut out. Tab goes from figure to figure, Enter takes one, *Place a frame* and the
+  arrow keys (Shift for size) do without a pointer, two fingers move the page, Escape leaves. The piece lands as a slip at the foot of
+  the view with its caption, or else `From “Title”, p. 3`. Eight at most, in memory, while the PDF is open.
+  * **Finding figures** (`figures.ts`, `look.ts`). From where the words stand: a caption, and the space beside it that holds no running
+    text and no other caption, on the side its kind is usually on. The page's picture on screen then draws each guess in to its ink, turns
+    down a blank side, and is needed for a space without a caption. Tables also ask `labs/tables.ts`. Captions in English and the
+    commonest words of a few other languages. Known limits: a scan without text offers nothing, a figure among short lines may be missed or
+    cut with a line of text, and what is not found can always be drawn round.
+  * **The picture** (`box.ts`, `picture.ts`). A box is a part of the page as the PDF has it, so zoom and turning leave it on its figure. It is drawn
+    again from the PDF at three times the page's size through the shared `RenderQueue`, turned as the person has the page, without the dark or
+    sepia look; at most 2,400 px a side and 2 MB, drawn smaller until it fits. PNG. What is typed in Fill in and sign, Study's marks and
+    other overlays are not in it.
+  * **From the slip** (`sends.ts`). *Notes*: Files keeps the picture first (`files.picture.keep.v1`), and the slip says so, then Notes' own "Save to
+    Notes" opens on it with the caption and the PDF's title, path and page; nothing is in a note before Save there. *All 3 to Notes* sends them as
+    one note, which cites the first one's page as its source and says each page under its picture. *Copy* puts a PNG on the clipboard. *Save picture*
+    keeps it with Files, or downloads it without Files or a folder. Not offered: Canvas, whose "Put on a board" takes words only, and *Send to…*, as no app takes a
+    picture through `share.file` today.
 
 ### Together
 
