@@ -169,9 +169,9 @@
 :root[data-frame="poster"] :is(.po-me, .po-pick, .po-work, .po-lbtn, .po-ib, .po-x):active > *,
 :root[data-frame="poster"] :is(.po-key, .po-inbox):active { transform: translateY(1px); }
 /* Every control state has its own mark, in the pair's own ink and field colour (so it holds in light and dark): hover is the mock's underline plus a
-   rule of ink (4px on a row's left edge, 3px under a key, 6px under a tile); pressed swaps the pair; a selected icon key is the swap with a rule inside.
+   rule of ink (2px on a row's left edge, clear of its number, 3px under a key, 6px under a tile); pressed swaps the pair; a selected icon key is the swap with a rule inside.
    The mock stops at the underline; that left hover too faint to find on a field-coloured block. */
-:root[data-frame="poster"] .po-field .po-pick:hover:not([aria-current="true"]) { box-shadow: inset 4px 0 0 var(--k); /* style-ok: a flat rule of ink, the mock's heavy-rule language, not a shadow */ }
+:root[data-frame="poster"] .po-field .po-pick:hover:not([aria-current="true"]) { box-shadow: inset 2px 0 0 var(--k); /* style-ok: a flat rule of ink, the mock's heavy-rule language, not a shadow */ }
 :root[data-frame="poster"] .po-field :is(.po-me, .po-key, .po-inbox, .po-work):hover { box-shadow: inset 0 -3px 0 var(--k); /* style-ok: a flat rule of ink under the key */ }
 :root[data-frame="poster"] .po-field .po-blk::before { content: ""; position: absolute; inset: auto 0 0 0; height: 0; background: var(--k); pointer-events: none; }
 :root[data-frame="poster"] .po-field .po-blk:hover:not([aria-current="true"])::before { height: 6px; }
@@ -197,7 +197,7 @@
 
 /* ───────────── a pane head: a band in the pane app's colour ───────────── */
 :root[data-frame="poster"] .po-band {
-  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 0 var(--sp-3); box-sizing: border-box;
+  position: relative; display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; align-items: end; gap: 0 var(--sp-3); box-sizing: border-box;
   min-height: var(--po-band); padding: 0 var(--sp-3) 0 var(--sp-4); background: var(--c); color: var(--k); font-family: var(--po-font);
   border-bottom: 8px solid transparent; transition: background-color .35s, color .35s;
 }
@@ -213,7 +213,7 @@
   align-self: center; min-width: 5.2em; margin: 0 var(--sp-2) 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: calc(13px * var(--text-scale, 1)); font-weight: 800; letter-spacing: -.01em; text-transform: uppercase;
 }
-:root[data-frame="poster"] .po-tools { display: flex; align-items: center; align-self: center; gap: var(--sp-05); }
+:root[data-frame="poster"] .po-tools { grid-column: 3; display: flex; align-items: center; align-self: center; gap: var(--sp-05); }
 :root[data-frame="poster"] .po-band .po-ib { --hit: 40px; --draw: 40px; color: inherit; transition: color var(--t-swap); }
 :root[data-frame="poster"][data-pointer="coarse"] .po-band .po-ib { --hit: 44px; --draw: 44px; }
 :root[data-frame="poster"] .po-ib::after { transition: background-color var(--t-swap); }
@@ -244,6 +244,20 @@
 :root[data-frame="poster"] .po-band[data-working]::after {
   content: ""; position: absolute; left: 0; bottom: 0; width: 24%; height: 8px; background: var(--k); animation: po-slide 1s steps(16) infinite;
 }
+
+/* The field's height is shared: a very long name takes three lines and ends in an ellipsis, and past twelve apps the blocks scroll in
+   their own box, a cut row saying there are more. Both used to run on over the lists and the person's row. */
+@media (min-width: 721px) {
+  :root[data-frame="poster"] .po-head { flex: none; }
+  :root[data-frame="poster"] .po-nm {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+    /* em of the name's own size: room for g, y and p, which its .86 lines leave none for. A name long enough for a fourth line gives that up, or the tops of the fourth would show. */
+    --po-tail: clamp(.02em, (24 - var(--po-len, 8)) * .1em, .2em); padding-block: .1em var(--po-tail); margin-block: -.1em calc(-1 * var(--po-tail)); /* style-ok: em, as above */
+  }
+  :root[data-frame="poster"] .po-dock:has(> :nth-child(13)) { max-height: 352px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  :root[data-frame="poster"] .po-dock::-webkit-scrollbar { display: none; }
+}
+@media (min-width: 721px) and (max-height: 660px) { :root[data-frame="poster"] .po-dock:has(> :nth-child(13)) { max-height: 242px; } }
 
 /* ───────────── narrow: the field becomes a short band above the page, the lists a drop-down ───────────── */
 /* a short window: the twelve-app grid keeps its height, so the field gives up its numeral and some of the name's size, which

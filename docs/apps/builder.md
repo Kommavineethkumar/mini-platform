@@ -75,6 +75,8 @@ here. People keep the version they have until you publish again: the header says
 since. When a version would hide something people have put in, Publish and Share say what, and `Ask Builder to keep it` writes the ask
 for you. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
 ([how it works](../design/builder-updates.md)).
+For an app that a teammate makes, `Change in Builder` offers `Suggest a change…` instead: the maker reads it when they open the app, and
+tells you once it is in ([how it works](../design/builder-team-apps.md)).
 
 **When something cannot be saved**, an app made here says so in a line at the bottom, keeps what was typed, and saves it by itself as soon as
 it can. Closing it meanwhile leaves it open out of sight. An app published before Builder 1.8.0 needs `Add again` in Publish, or Share, to get this

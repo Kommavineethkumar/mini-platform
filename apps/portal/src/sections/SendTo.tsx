@@ -15,16 +15,20 @@ import { NOTE_MAX, audienceOf, canSend, leftOutWords, sendBody, sentItemOf, take
 import type { Person } from "../types";
 import { bare } from "../util";
 import { meOf } from "./answerParts";
+import { StatusSays } from "./StatusSays";
 
 /** Whether this person may send it: it can be named in a message, and they may write to a teammate (a guest may not). */
 export const maySend = (s: Session, item: SendItem): boolean => !!mini.messages && canSend(item) && mayWriteMessages(meOf(s), null, null);
 
 const messages = (s: Session) => mini.messages.at({ account: s.account, org: bare(s.org.id) });
 
+/** The workspace the item is in, also when only its project is known. */
+const homeOf = (s: Session, item: SendItem): string =>
+  bare(item.workspaceId ?? (item.projectId ? s.org.workspaces.find(w => w.projects.some(p => bare(p.id) === bare(item.projectId)))?.id : undefined) ?? "");
+
 /** Who can open the item now, from who is in its project or workspace. A list this person may not read adds nobody. */
 async function readAudience(s: Session, item: SendItem): Promise<Audience> {
-  const org = bare(s.org.id), home = item.projectId ? s.org.workspaces.find(w => w.projects.some(p => bare(p.id) === bare(item.projectId))) : undefined;
-  const workspace = bare(item.workspaceId ?? home?.id ?? ""), project = bare(item.projectId ?? "");
+  const org = bare(s.org.id), workspace = homeOf(s, item), project = bare(item.projectId ?? "");
   const [people, inProject, inWorkspace] = await api.withFreshPortalReads(() => Promise.all([
     api.people(org).then(async list => list ?? (await api.members(org)).filter(m => m.status === "active").map((m): Person => ({ userId: m.userId, name: m.name, email: m.email, role: m.role }))),
     project ? api.scopeMembers("project", project) : [],
@@ -77,8 +81,10 @@ export function SendTo({ item, onClose }: { item: SendItem; onClose: () => void 
         <Button kind="primary" icon="send" disabled={!to || busy} busy={busy} onClick={() => void send()}>{busy ? "Sending…" : to ? `Send to ${to.name}` : "Send"}</Button></>}>
       {!who ? (res.error ? <ErrorState error={res.error} onRetry={() => void res.reload()} read /> : <LoadingRows rows={2} />)
         : alone ? <p>Nobody else can open this {item.kind === "project" ? "project" : "item"} yet, so there is nobody to send it to.</p> : <>
-          <Listbox label="Teammate" placeholder="Choose a teammate" value={draft.to} disabled={busy} hint={left || undefined} onChange={id => edit({ to: id })}
+          <div><Listbox label="Teammate" placeholder="Choose a teammate" value={draft.to} disabled={busy} hint={left || undefined} onChange={id => edit({ to: id })}
             options={who.can.map(p => ({ value: p.userId, label: p.name, sub: p.title || p.email || undefined, lead: <Avatar name={p.name} size={22} /> }))} />
+            {/* Always there, so that a screen reader hears what comes into it with the pick. */}
+            <div role="status" style={{ marginTop: to && "var(--sp-1)" }}><StatusSays s={s} id={to?.userId} name={to?.name ?? ""} place={homeOf(s, item)} /></div></div>
           <TextArea label="Note (optional)" rows={3} value={draft.note} disabled={busy} maxLength={NOTE_MAX} onInput={note => edit({ note })} placeholder="What should they look at?" />
           <p class="hint">{to ? `${to.name} gets this as a direct message from you.` : "They get this as a direct message from you."} It does not change who can open it.</p>
         </>}

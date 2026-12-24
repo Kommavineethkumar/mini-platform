@@ -3,10 +3,11 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { datesInRange, type DatesInput, type DatesList, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
-import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
+import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, findScreen, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
 import { guessCurrency, isCurrency } from "./currencies";
 import { dayInWords, dayOf } from "./days";
+import { type FileActions, fileActions } from "./fileActions";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, tally } from "./group";
 import { costDates } from "./forSchedule";
 import { toDecimal } from "./money";
@@ -24,7 +25,7 @@ interface InGroup { group?: string }
 export interface Saved { entry: EntryOut; group: GroupRow; message: string; spending?: string; undo: Undo }
 export interface GroupSaved { group: GroupRow; message: string; spending?: string; undo: Undo }
 
-export type Actions = {
+export type Actions = FileActions & {
   "sharedcosts.groups.list.v1": { input: { archived?: boolean }; output: { groups: GroupRow[]; archived: number; currency: string; myName: string | null } };
   "sharedcosts.balances.v1": { input: InGroup; output: GroupOut };
   "sharedcosts.owed.v1": { input: Record<string, never>; output: OwedOut };
@@ -54,6 +55,7 @@ export type Actions = {
   "sharedcosts.myname.set.v1": { input: { name: string }; output: { name: string } };
   "sharedcosts.dates.list.v1": { input: DatesInput; output: DatesList };
   "sharedcosts.launcher.balances.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "sharedcosts.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "sharedcosts.widget.balances.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -452,6 +454,8 @@ export default defineWorker<Actions>({
     return { name };
   },
 
+  ...fileActions(random),
+
   async "sharedcosts.dates.list.v1"(input, ctx) {
     if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
     const range = parseDatesInput(input), groups: Draft[] = [];
@@ -464,6 +468,11 @@ export default defineWorker<Actions>({
     const drafts = [];
     for (const g of groups) drafts.push(await open(ctx, g.id));
     return balancesScreen(drafts, today());
+  },
+
+  // Every group in use, by what is kept of its sums: Mini picks the ones that have the words, and no group's costs are read for it.
+  async "sharedcosts.launcher.find.v1"(_input, ctx) {
+    return findScreen((await listGroups(ctx)).filter((g) => !g.archived));
   },
 
   async "sharedcosts.widget.balances.v1"(_input, ctx) {

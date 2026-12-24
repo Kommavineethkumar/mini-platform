@@ -5,8 +5,9 @@
 //  - `CapturePlaybook`: from a finished run, choose its inputs and review points, preview the method and publish it.
 //  - `PlaybookRunPanel`: on a run, the playbook revision it used, how it went, and what changed if a newer one is out;
 //    on a finished run that is not a playbook run, "Save as playbook" for people who may publish.
-import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago, textPx, useListMotion } from "@mini/kit";
+import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import "./playbooks.css";
 import { useActedSettle } from "./motion";
 import { useSlashFind } from "./slashFind";
 import type { Mini } from "@mini/sdk";
@@ -110,7 +111,7 @@ export function PlaybooksPage({ c, onOpenChat }: { c: PlaybookHost; onOpenChat?:
   if (ui) return <PlaybooksPageBody key={JSON.stringify([scopeEpoch, ui.playbooks.libraryScopeKey()])}
     c={ui} {...(onOpenChat ? { onOpenChat } : {})} />;
   return (
-    <div class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+    <div class="pb-page">
       {loadError ? <LoadFailed error={loadError} retry={retry} /> : <Spinner />}
     </div>
   );
@@ -145,7 +146,7 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
     action={onOpenChat && <Button onClick={onOpenChat}>Back to chat</Button>} /></div>;
   if (picked) return <div ref={pageRef} class="pb-page"><PlaybookRunForm c={c} index={picked} onBack={() => setPicked(undefined)} {...(onOpenChat ? { onStarted: onOpenChat } : {})} /></div>;
   return (
-    <div ref={pageRef} class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }}>
+    <div ref={pageRef} class="pb-page">
       <Section title="Playbooks" sub={`Methods saved on this device for ${who.projectName ?? "this project"}. Each run uses a pinned revision and your own access.`}>
         {error ? <>
           <ErrorNote error={error} />
@@ -160,16 +161,16 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
             <span class="muted nb-count" role="status">{query.trim() ? `${shownPlaybooks(list, query, order).length} of ${list.length}` : `${list.length} playbooks`}</span>
           </div>}
           {shownPlaybooks(list, query, order).length === 0 ? (
-            <div class="muted">No playbooks match “{query.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setQuery("")}>Clear the search</button></div>
+            <div class="muted pb-none">No playbooks match “{query.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setQuery("")}>Clear the search</button></div>
           ) : (
-          <ul ref={shownList} class="pb-list" aria-label="Playbooks" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          <ul ref={shownList} class="pb-list" aria-label="Playbooks">
             {shownPlaybooks(list, query, order).map((p) => (
-              <li key={p.id} data-flip-key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: "var(--fw-semibold)" }}>{p.title}</div>
-                  <div class="muted" style={{ fontSize: textPx(12.5) }}>Revision {p.latest} · updated {ago(p.updatedAt)}</div>
+              <li key={p.id} data-flip-key={p.id}>
+                <div class="pb-row-text">
+                  <div class="pb-row-title">{p.title}</div>
+                  <div class="pb-sub">Revision {p.latest} · updated {ago(p.updatedAt)}</div>
                 </div>
-                <Button size="sm" kind="primary" label={`Use ${p.title}`} onClick={() => setPicked(p)}>Use</Button>
+                <Button size="sm" label={`Use ${p.title}`} onClick={() => setPicked(p)}>Use</Button>
               </li>
             ))}
           </ul>
@@ -446,13 +447,13 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         onCompositionStart={() => { composingSearch.current = true; }}
         onCompositionEnd={(event) => { composingSearch.current = false; setSearch(event.currentTarget.value); }}
         onInput={(event) => setSearch(event.currentTarget.value)} /></label>
-      <Button size="sm" disabled={retiring} type="submit">Search</Button>
-      {query && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => { setPages([]); setSearch(""); setQuery(""); }}>Clear search</Button>}
+      <Button disabled={retiring} type="submit">Search</Button>
+      {query && <Button kind="ghost" disabled={retiring} onClick={() => { setPages([]); setSearch(""); setQuery(""); }}>Clear search</Button>}
     </form>
     <ErrorNote error={error} />
     {pageReadFailed && <Button size="sm" disabled={retiring} onClick={() => retryPage.current?.()}>Retry this page</Button>}
     {!library && !error && <Spinner />}
-    {library && (library.entries.length === 0 ? <p>{cursor ? (archive ? "No more retired revisions on this page." : "No more active revisions on this page.") : archive ? (query ? "No retired revisions match this title." : "You have no retired revisions in this project.")
+    {library && (library.entries.length === 0 ? <p class="muted">{cursor ? (archive ? "No more retired revisions on this page." : "No more active revisions on this page.") : archive ? (query ? "No retired revisions match this title." : "You have no retired revisions in this project.")
       : query ? "No active revisions match this title." : "No playbooks have been shared here."}</p> :
       <ul class="pb-shared" aria-label="Shared playbook revisions">
         {library.entries.map((entry) => {
@@ -467,13 +468,13 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         })}
       </ul>)}
     {library?.hasMore && !library.nextCursor && <p>Showing the first 100 {query ? "matching revisions. Narrow the title to find more." : "active revisions. Search by title to find older revisions."}</p>}
-    {(cursor || nextCursor) && <section aria-label="Playbook pages" style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
+    {(cursor || nextCursor) && <section class="pb-flow" aria-label="Playbook pages">
       {cursor && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => setPages([])}>First page</Button>}
       {pages.length > 1 && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => setPages((trail) => trail.slice(0, -1))}>Previous page</Button>}
       {nextCursor && <Button size="sm" disabled={retiring} onClick={() => setPages((trail) => trail.includes(nextCursor) ? trail : [...trail, nextCursor])}>Next page</Button>}
     </section>}
-    {selected && <section aria-label="Shared playbook preview">
-      <p>{selected.title} · revision {selected.revision} · Publisher ID: {selected.publisherId} · Method ID: {selected.playbookId}</p>
+    {selected && <section class="pb-flow pb-preview" aria-label="Shared playbook preview">
+      <p><strong>{selected.title}</strong> · revision {selected.revision} · Publisher ID: {selected.publisherId} · Method ID: {selected.playbookId}</p>
       {failedPreview === selected && <Button size="sm" disabled={retiring} onClick={() => {
         if (retryPreview.current === selected) show(selected);
       }}>Retry this revision</Button>}
@@ -483,7 +484,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         {withdrawal === "unknown" && <Button size="sm" disabled={retiring} onClick={() => void withdraw(true)}>
           {retiring ? "Checking recommendation…" : "Check withdrawal"}
         </Button>}
-        {withdrawal === "confirm" && recommendation && <fieldset aria-label="Confirm recommendation withdrawal">
+        {withdrawal === "confirm" && recommendation && <fieldset class="pb-flow" aria-label="Confirm recommendation withdrawal">
           <p>Withdraw the recommendation for revision {recommendation.revision} · Publisher ID: {recommendation.publisherId} · Method ID: {recommendation.playbookId}? The original revision stays retired.</p>
           <Button size="sm" disabled={retiring} onClick={() => void withdraw(false)}>Confirm withdrawal</Button>
           <Button size="sm" kind="ghost" disabled={retiring} onClick={() => setWithdrawal(undefined)}>Cancel withdrawal</Button>
@@ -510,9 +511,10 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
       {checkRetirement && canClearRetirement && <Button disabled={retiring}
         onClick={() => void lookUpRetirement(true)}>Clear local check and review again</Button>}
       {method !== undefined && !checking && <>
-        <section aria-label="Published method"><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{method}</pre></section>
+        <section aria-label="Published method">{/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long method scrolls here, and must be reachable to scroll from the keyboard */}
+          <pre class="mem-file pb-method" tabIndex={0}>{method}</pre></section>
         {!confirmRetire && <Button onClick={() => setChecking(true)}>Check this revision</Button>}
-        {canRetire && (confirmRetire ? <fieldset aria-label="Confirm playbook retirement" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+        {canRetire && (confirmRetire ? <fieldset class="pb-flow" aria-label="Confirm playbook retirement">
           <p>Retire revision {selected.revision} of {selected.title}? Teammates will no longer be able to start this revision. Its history and your local copy remain.</p>
           <form class="pb-search" aria-label="Search for a replacement" onSubmit={(e) => {
             e.preventDefault();
@@ -520,7 +522,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
           }}>
             <label>Replacement title <input class="inp" aria-label="Replacement title" name="replacementTitle" maxLength={120} value={replacementSearch}
               disabled={retiring} onInput={(e) => setReplacementSearch(e.currentTarget.value)} /></label>
-            <Button size="sm" type="submit" disabled={retiring || !replacementSearch.trim()}>Find replacement</Button>
+            <Button type="submit" disabled={retiring || !replacementSearch.trim()}>Find replacement</Button>
             {replacementQuery !== undefined && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => {
               resetReplacementPicker(); setError(undefined);
             }}>Return to library page</Button>}
@@ -584,9 +586,9 @@ function SuccessorNotice({ successor }: { successor?: PortalPlaybookSuccessor | 
     comparison.outcomeChanged && "expected outcome",
     comparison.actionReferenceChanged && "shared action reference",
   ].filter(Boolean);
-  return <section aria-label="Recommended replacement">
+  return <section class="pb-flow" aria-label="Recommended replacement">
     <p>Recommended replacement: {entry.title} · revision {entry.revision} · Publisher ID: {entry.publisherId} · Method ID: {entry.playbookId}</p>
-    {comparison ? <ul aria-label="Changes in the recommended revision">
+    {comparison ? <ul class="pb-items" aria-label="Changes in the recommended revision">
       {(Object.keys(successorGroups) as (keyof typeof successorGroups)[]).map((key) => {
         const group = comparison[key];
         return <li key={key}>{successorGroups[key]}: {group.changedPositions.length
@@ -678,10 +680,10 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
 
   const revisions = shared ? [] : Array.from({ length: index.latest }, (_, i) => index.latest - i).map((n) => ({ value: String(n), label: n === index.latest ? `Revision ${n} (latest)` : `Revision ${n}` }));
   return (
-    <section style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }} aria-label="Run a playbook">
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+    <section class="pb-form" aria-label="Run a playbook">
+      <div class="pb-form-head">
         {onBack && <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Playbooks</Button>}
-        <div style={{ flex: 1, fontWeight: "var(--fw-semibold)" }}>{index.title}</div>
+        <div class="pb-form-title">{index.title}</div>
         {!shared && <Select ariaLabel="Revision" value={String(revision)} options={revisions} onChange={(v) => {
           const next = Number(v);
           if (next !== revision) {
@@ -696,7 +698,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
         if (inScope() && renderedInputRevision === inputRevision.current) setReadAttempt(readAttempt + 1);
       }}>Retry revision</Button></div> : <Spinner />) : (
         <>
-          <div class="muted" style={{ fontSize: textPx(12.5) }} data-pb="pinned">
+          <div class="pb-sub" data-pb="pinned">
             Revision {rev.revision} · {rev.hash.slice(0, 8)} · published {ago(rev.publishedAt)}{rev.note ? ` · ${rev.note}` : ""}
           </div>
           {rev.summary && <div>{rev.summary}</div>}
@@ -707,7 +709,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
           {rev.sharedAction && shared && <SharedActionRehearsal key={JSON.stringify([shared.target.key, shared.target.author, shared.entry.publisherId, rev.hash])}
             actions={c.playbooks} shared={shared} revision={rev} />}
           <Section title="Steps">
-            <ol style={{ margin: 0, paddingLeft: "var(--sp-5)" }}>
+            <ol class="pb-steps">
               {rev.steps.map((s) => (
                 <li key={s.id}>
                   {s.text}
@@ -724,8 +726,8 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
               if (p.type === "brief") {
                 const b = (typeof v === "object" ? v : { title: "", body: "" });
                 return (
-                  <fieldset key={p.name} style={{ border: 0, padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-                    <legend style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{label}</legend>
+                  <fieldset key={p.name} class="pb-input">
+                    <legend>{label}</legend>
                     <Field disabled={busy} label="Title" value={b.title} onInput={(t) => setBrief(p.name, "title", t)} />
                     <TextArea disabled={busy} label="Brief" rows={4} value={b.body} onInput={(t) => setBrief(p.name, "body", t)} />
                   </fieldset>
@@ -740,22 +742,22 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
           </Section>
           {problems.length > 0 && (
             <Banner tone="warn" role="alert" title="This playbook cannot start yet" attrs={{ "data-pb": "problems" }}>
-              <ul style={{ margin: 0, paddingLeft: 18 }}>{problems.map((p, i) => <li key={i}>{problemWords(p)}</li>)}</ul>
+              <ul class="pb-items">{problems.map((p, i) => <li key={i}>{problemWords(p)}</li>)}</ul>
             </Banner>
           )}
           {ready && (
             <Section title={shared ? "Inputs and access checked" : "Ready to start"} sub={`Runs in ${ready.mode === "full" ? "full" : ready.mode === "ask" ? "ask" : "read-only"} mode under your own access. Nothing the author was allowed carries over.`}>
-              <ul aria-label="Tools this run may use" style={{ margin: 0, paddingLeft: 18 }} data-pb="tools">
-                {ready.tools.map((t) => <li key={t.action}>{t.action} <Pill kind={t.access.kind}>{t.access.label}</Pill> <span class="muted" style={{ fontSize: textPx(12.5) }}>{t.why}</span></li>)}
+              <ul aria-label="Tools this run may use" class="pb-items" data-pb="tools">
+                {ready.tools.map((t) => <li key={t.action}>{t.action} <Pill kind={t.access.kind}>{t.access.label}</Pill> <span class="pb-sub">{t.why}</span></li>)}
               </ul>
               {ready.reviewPoints.length > 0 && (
-                <div class="muted" style={{ fontSize: textPx(12.5) }} data-pb="holds">
+                <div class="pb-sub" data-pb="holds">
                   The run stops for your approval at: {ready.reviewPoints.map((r) => `${r.name} (${r.holds.map((h) => HOLD_WORDS[h]).join(", ") || "any change"})`).join("; ")}.
                 </div>
               )}
             </Section>
           )}
-          <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+          <div class="pb-flow">
             {!ready ? <Button kind="primary" disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : "Check"}</Button> : <Button kind="primary" icon="play" disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : "Start run"}</Button>}
           </div>
         </>
@@ -936,7 +938,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
   const savedChoice = savedWhileEditing && !existing.some((item) => item.id === savedWhileEditing.id && item.latest >= savedWhileEditing.revision)
     ? savedWhileEditing : undefined;
   return (
-    <section aria-label="Save as playbook" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+    <section class="pb-form" aria-label="Save as playbook">
       {savedWhileEditing && <Banner tone="ok" role="status">Saved "{savedWhileEditing.title}" as revision {savedWhileEditing.revision}. Your newer edits are still here. Preview them before saving.</Banner>}
       <Section title="Save as playbook" sub="Only the method is kept: the approved plan, the inputs you mark, the tools it used and its review points. Not your chat, files or permissions.">
         <Field label="Title" value={title} onInput={(v) => { setTitle(v); draftEdited(); }} />
@@ -945,7 +947,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
       </Section>
       <Section title="Inputs" sub="Name each value someone should supply fresh. Where this run's value appears in a step it becomes a placeholder." right={<Button size="sm" icon="plus" onClick={() => { setParams((x) => [...x, blankParam()]); draftEdited(); }}>Add input</Button>}>
         {params.map((p, i) => (
-          <fieldset key={i} aria-label={`Input ${i + 1}`} style={{ border: "1px solid var(--line)", borderRadius: "var(--r-md)", padding: "var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+          <fieldset key={i} aria-label={`Input ${i + 1}`} class="pb-box">
             <div style={{ display: "flex", gap: "var(--sp-15)" }}>
               <Field ariaLabel={`Input ${i + 1} name`} placeholder="name (brief_a)" value={p.name} onInput={(v) => edit(setParams, i, { name: v })} />
               <Select<PlaybookParamType> ariaLabel={`Input ${i + 1} type`} value={p.type} options={[{ value: "brief", label: "Brief" }, { value: "text", label: "Text" }, { value: "choice", label: "Choice" }]} onChange={(v) => edit(setParams, i, { type: v })} width={110} />
@@ -966,9 +968,9 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
         ))}
       </Section>
       <Section title="Review points" sub="The run stops for the runner's approval here before any later step that changes something." right={steps.length > 0 && <Button size="sm" icon="plus" onClick={() => { setPoints((x) => [...x, { name: "", afterStep: steps[0]?.id ?? "", holds: ["external", "destructive"] }]); draftEdited(); }}>Add review point</Button>}>
-        {points.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>None. Add one after the step whose result someone should check.</div>}
+        {points.length === 0 && <div class="pb-sub">None. Add one after the step whose result someone should check.</div>}
         {points.map((p, i) => (
-          <fieldset key={i} aria-label={`Review point ${i + 1}`} style={{ border: "1px solid var(--line)", borderRadius: "var(--r-md)", padding: "var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+          <fieldset key={i} aria-label={`Review point ${i + 1}`} class="pb-box">
             <div style={{ display: "flex", gap: "var(--sp-15)" }}>
               <Field ariaLabel={`Review point ${i + 1} name`} placeholder="Review the decision note" value={p.name} onInput={(v) => edit(setPoints, i, { name: v })} />
               <Button size="sm" kind="ghost" icon="trash" label={`Remove review point ${i + 1}`} onClick={() => { setPoints((x) => x.filter((_, j) => j !== i)); draftEdited(); }} />
@@ -984,26 +986,26 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
       </Section>
       {c.playbooks.portalTarget() && <Section title="Optional shared action" sub="Pin one action another workspace shared with this project. It adds no permissions and stays review-only for now.">
         <Button size="sm" disabled={busy} onClick={() => void browse()}>Browse shared actions</Button>
-        {options && <div>
+        {options && <div class="pb-flow">
           {!options.offered.length && <p>No actions are shared with this project’s workspace.</p>}
           {options.offered.map(row => <Button size="sm" key={JSON.stringify([row.ownerTeamId, row.revision])} disabled={busy}
             onClick={() => void inspect(row)}>Review {row.ownerTeamName} · revision {row.revision}</Button>)}
           {options.next && <Button size="sm" disabled={busy} onClick={() => void browse(options.next ?? undefined)}>Next shared actions</Button>}
         </div>}
-        {candidate && <div aria-label="Reviewed shared action contract">
+        {candidate && <div class="pb-flow" aria-label="Reviewed shared action contract">
           <strong>{candidate.option.ownerTeamName} · revision {candidate.option.revision}</strong>
           <p>{candidate.preview.contract.description} Input: {candidate.preview.contract.input}. Output: {candidate.preview.contract.output}.
             Side effect: {candidate.preview.contract.sideEffect}. Required permission: {candidate.preview.contract.scope}.</p>
           <Button size="sm" disabled={busy} onClick={() => { setSelected(candidate); draftEdited(); setCandidate(undefined); }}>Pin this action revision</Button>
         </div>}
-        {selected && <div>Selected: {selected.option.ownerTeamName} · revision {selected.option.revision}{" "}
+        {selected && <div class="pb-flow">Selected: {selected.option.ownerTeamName} · revision {selected.option.revision}{" "}
           <Button size="sm" disabled={busy} onClick={() => { setSelected(undefined); draftEdited(); }}>Remove selected action</Button></div>}
       </Section>}
       <ErrorNote error={error} />
       {draft && (
         <Section title="Preview" sub="Review this method before saving it locally. Portal sharing is a separate step.">
-          <ol style={{ margin: 0, paddingLeft: "var(--sp-5)" }} data-pb="draft-steps">{draft.steps.map((s) => <li key={s.id}>{s.text}</li>)}</ol>
-          <div class="muted" style={{ fontSize: textPx(12.5) }}>Tools pinned: {draft.tools.map((t) => t.action).join(", ") || "none"}</div>
+          <ol class="pb-steps" data-pb="draft-steps">{draft.steps.map((s) => <li key={s.id}>{s.text}</li>)}</ol>
+          <div class="pb-sub">Tools pinned: {draft.tools.map((t) => t.action).join(", ") || "none"}</div>
           {draft.sharedAction && <div>Shared action pinned: {selected?.option.ownerTeamName} · revision {draft.sharedAction.revision} · {draft.sharedAction.contractHash.slice(0, 8)}.</div>}
           <Select ariaLabel="Save as" value={target} options={[{ value: "", label: "A new playbook" },
             ...existing.filter((p) => p.id !== savedChoice?.id).map((p) => ({ value: p.id, label: `Revision ${p.latest + 1} of ${p.title}` })),
@@ -1012,7 +1014,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
           <Field label="What changed (optional)" value={note} onInput={(value) => { edits.current++; setNote(value); }} />
         </Section>
       )}
-      <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+      <div class="pb-flow">
         <Button disabled={busy} onClick={() => void preview()}>Preview</Button>
         {draft && <Button kind="primary" disabled={busy} onClick={() => void publish()}>Save locally</Button>}
       </div>
@@ -1048,7 +1050,7 @@ function PlaybookChecksScope({ mini }: { mini: Mini }) {
   const [c] = useState(() => ({ playbooks }));
   if (!mini.context?.workspace || !playbooks.portalTarget(false)) return <Empty icon="clock" title="Open a Portal project"
     sub="Playbook checks are saved for the original project and account." />;
-  return <div class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }}>
+  return <div class="pb-page">
     <Section title="Playbook checks" sub="Check original results without sharing or running anything again." />
     <PendingPortalPublication c={c} checkOnly />
     <PendingFixtureChecks c={c} showEmpty />
@@ -1096,10 +1098,11 @@ function PendingFixtureChecks({ c, showEmpty = false }: { c: Pick<PlaybookUi, "p
     ? "No saved action checks found in this project." : "Looking for saved action checks…"}</p> : null;
   return <Section title="Saved action checks" sub="Check the original result without starting another rehearsal.">
     <ErrorNote error={error} />
-    <p role="status">{notice}</p>
+    {/* Always there for a screen reader, and no line of its own while it has nothing to say. */}
+    <p role="status" class={notice ? undefined : "visually-hidden"}>{notice}</p>
     <ul class="pb-shared" aria-label="Pending rehearsals">
       {rows?.map(row => <li key={row.checkId}>
-        <span>{row.playbookId} · Revision {row.revision}</span>{" "}
+        <span class="pb-row-text">{row.playbookId} · Revision {row.revision}</span>{" "}
         <Button size="sm" disabled={checking} label={`Check rehearsal for ${row.playbookId}, revision ${row.revision}, publisher ${row.publisherId}`}
           onClick={() => void confirm(row)}>Check rehearsal result</Button>
       </li>)}
@@ -1216,7 +1219,8 @@ function PortalPlaybookShare({ c, rev, savedIn, pendingReview }: {
     <ErrorNote error={problem} />
     {!review ? <Button onClick={open}>Review Portal sharing</Button> : (
       <Section title="Share this revision" sub={`Only members who can access ${review.target.projectName} can open it. Review all method text and defaults below before sharing. The source run, local note and permissions are not included.`}>
-        <section aria-label="Exact method shared with Portal"><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>{review.body}</pre></section>
+        <section aria-label="Exact method shared with Portal">{/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long method scrolls here, and must be reachable to scroll from the keyboard */}
+          <pre class="mem-file pb-method" tabIndex={0}>{review.body}</pre></section>
         {result === "uncertain" ? <>
           <p>The local revision is still saved. Check the exact Portal revision without sharing it again.</p>
           <Button kind="primary" disabled={busy} onClick={() => void submit(true)}>{busy ? "Checking…" : "Check publication"}</Button>
@@ -1226,7 +1230,7 @@ function PortalPlaybookShare({ c, rev, savedIn, pendingReview }: {
             try { c.playbooks.requirePortalTarget(review.target); setResult("ready"); }
             catch (e) { setResult("uncertain"); setProblem(msg(e)); }
           }}>Review sharing again</Button>
-        </> : <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+        </> : <div class="pb-flow">
           <Button kind="ghost" disabled={busy} onClick={() => {
             if (pendingReview || retryAttempt) { setResult("uncertain"); setRetryAttempt(undefined); }
             else setReview(undefined);
@@ -1281,7 +1285,7 @@ function PinnedPortalRevisionStatus({ c, target, entry }: {
       if (mounted.current) setBusy(false);
     }
   };
-  return <section aria-label="Pinned Portal revision status">
+  return <section class="pb-flow" aria-label="Pinned Portal revision status">
     <ErrorNote error={error} />
     {!selection && <Button size="sm" kind="ghost" disabled={busy} onClick={() => void check()}>
       {busy ? "Checking pinned revision…" : "Check pinned Portal revision"}
@@ -1318,37 +1322,37 @@ export function PlaybookRunPanel({ c: host, run }: { c: PlaybookHost; run: Run }
 
   if (!run.playbook) {
     if (!capturable) return null;
-    if (!c) return loadError ? <section class="run-side" aria-label="Playbook"><LoadFailed error={loadError} retry={retry} /></section> : null;
+    if (!c) return loadError ? <section class="run-side pb-side" aria-label="Playbook"><LoadFailed error={loadError} retry={retry} /></section> : null;
     if (!c.playbooks.canPublish()) return null;
     return capturing
-      ? <section class="run-side" aria-label="Playbook"><CapturePlaybook c={c} run={run} /></section>
-      : <section class="run-side" aria-label="Playbook"><Button size="sm" icon="book" onClick={() => setCapturing(true)}>Save as playbook</Button></section>;
+      ? <section class="run-side pb-side" aria-label="Playbook"><CapturePlaybook c={c} run={run} /></section>
+      : <section class="run-side pb-side" aria-label="Playbook"><Button size="sm" icon="book" onClick={() => setCapturing(true)}>Save as playbook</Button></section>;
   }
   const ref = run.playbook;
   return (
-    <section class="run-side" aria-label="Playbook" data-pb="run-panel">
+    <section class="run-side pb-side" aria-label="Playbook" data-pb="run-panel">
       <div class="cap">{ref.portalPublisherId ? "Shared Portal playbook" : "Playbook"}</div>
       {ref.portalPublisherId && <div class="muted">Publisher ID: {ref.portalPublisherId}</div>}
-      <div style={{ fontWeight: "var(--fw-semibold)" }}>{ref.title}</div>
-      <div class="muted" style={{ fontSize: textPx(12.5) }}>Revision {ref.revision} (pinned) · {ref.hash.slice(0, 8)}</div>
+      <div class="pb-row-title">{ref.title}</div>
+      <div class="pb-sub">Revision {ref.revision} (pinned) · {ref.hash.slice(0, 8)}</div>
       {c && ref.portalPublisherId && <PinnedPortalRevision c={c} reference={ref} />}
       <ErrorNote error={error} />
       {!c && loadError && <LoadFailed error={loadError} retry={retry} />}
       {review && (
         <>
           {review.reviewPoints.length > 0 && (
-            <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18 }} aria-label="Review points">
+            <ul class="pb-items" aria-label="Review points">
               {review.reviewPoints.map((r) => <li key={r.id}>{r.name} <Pill kind={r.reached ? "ok" : "neutral"}>{r.reached ? "Reached" : "Not reached"}</Pill></li>)}
             </ul>
           )}
-          {review.drafts.length > 0 && <div style={{ fontSize: textPx(12.5) }}>Drafts: {review.drafts.join(", ")}</div>}
+          {review.drafts.length > 0 && <div class="pb-sub">Drafts: {review.drafts.join(", ")}</div>}
           {review.sentOrPublished.length > 0 && <Banner tone="warn" role="alert">Sent or published: {review.sentOrPublished.join(", ")}</Banner>}
           {review.offPlaybook.length > 0 && <Banner tone="warn" role="alert">Used tools outside the playbook: {review.offPlaybook.join(", ")}</Banner>}
           {review.upgradeAvailable && (
-            <div data-pb="upgrade" style={{ marginTop: "var(--sp-15)" }}>
+            <div class="pb-upgrade" data-pb="upgrade">
               <Pill kind="agent" icon="up">Revision {review.upgradeAvailable.latest} is out</Pill>
-              <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5) }}>{review.upgradeAvailable.changes.map((x, i) => <li key={i}>{x}</li>)}</ul>
-              <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This run stays on revision {ref.revision}. Start a new run from Playbooks to use the latest.</div>
+              <ul class="pb-items pb-changes">{review.upgradeAvailable.changes.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              <div class="pb-sub">This run stays on revision {ref.revision}. Start a new run from Playbooks to use the latest.</div>
             </div>
           )}
         </>
