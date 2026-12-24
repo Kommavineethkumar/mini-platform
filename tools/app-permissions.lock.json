@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.82.0",
+    "version": "1.83.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -586,7 +586,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.75.0",
+    "version": "0.75.1",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
