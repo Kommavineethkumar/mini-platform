@@ -1160,7 +1160,8 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
             <span class="k">Assignee</span>
             <div class="stack">
               <Listbox ariaLabel="Assignee" value={!personal && !canEdit ? current : assignee} options={assigneeOptions} disabled={!canEdit || saving} onChange={(value) => editDraft(() => setAssignee(value))} />
-              <div class="away-line" role="status" hidden={!awayNow}>{awayNow && <span>{awayNow}.</span>}</div>
+              <span class="sr-only" role="status">{awayNow ? `${awayNow}.` : ""}</span>
+              <div class="away-line" aria-hidden="true" hidden={!awayNow}>{awayNow && <span>{awayNow}.</span>}</div>
               {!data.board.personal && canEdit && directory?.error && <div>
                 <p role="status">Could not load team bots: {directory.error}</p>
                 <Button size="sm" disabled={saving} onClick={() => editDraft(() => setBotReadAttempt(botReadAttempt + 1))}>Retry team bots</Button>
