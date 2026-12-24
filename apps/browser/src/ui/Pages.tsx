@@ -905,7 +905,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   useEffect(() => { if (lookOn) void lookUpHistoryChanges(rows, viewer); }, [rows, lookOn, viewer?.private, viewer?.agent]);
   // How many pages a search found, said once the typing pauses.
   const [foundSaid, setFoundSaid] = useState("");
-  const found = q.trim() && !status ? rows.length : null;
+  const found = q.trim() && status !== "loading" ? rows.length : null;
   useEffect(() => {
     if (found === null) return;
     const t = setTimeout(() => setFoundSaid(found === 0 ? "No matching pages" : found === 1 ? "1 matching page" : `${found} matching pages`), 600);
@@ -946,9 +946,9 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       {groups.map((g) => (
         <section key={g.day} aria-label={g.label}>
           <h2 class="start-sec" style={{ margin: "var(--sp-15) 0", font: "inherit", letterSpacing: "inherit" }}>{g.label}</h2>
-          <div role="list" aria-label={g.label}>
+          <ul class="hist-rows" aria-label={g.label}>
           {g.entries.map((h) => { const ch = lookOn ? historyChangeFor(h, viewer) : undefined; return (
-            <div role="listitem" key={historyRenderKey(h)}>
+            <li key={historyRenderKey(h)}>
             <div class="hist-row">
               <span class="time num">{time(h.visitedAt)}</span>
               <SiteTile url={h.url} title={h.title} />
@@ -959,9 +959,9 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
               <span class="row-acts"><IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => void remove(h)} /></span>
             </div>
             {lookOn && <LookAgainRowAsk row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} />}
-            </div>
+            </li>
           ); })}
-          </div>
+          </ul>
         </section>
       ))}
       </div>

@@ -88,9 +88,8 @@ export function ShelfItems({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
       ? <Empty icon="search" title="No matches" sub={`Nothing in ${entry.label.toLowerCase()} has “${rows.query}”.`} />
       : <Empty icon={entry.icon} title={`Nothing in ${entry.label.toLowerCase()} yet`} sub={entry.private ? `What ${app} keeps shows here as it keeps it.` : `What you keep in ${app} shows here.`} />;
   }
-  // The role is written out: WebKit drops a list's own role when its markers are styled away.
   const list = (of: readonly KeptItem[], name: string) => (
-    <ul class="rows" role="list" aria-label={name}>
+    <ul class="rows" aria-label={name}>
       {of.map((i) => <li key={i.id}><KeptRow item={i} selected={shelf.selected === i.id} showBadge={!grouped} onPick={pick} /></li>)}
     </ul>
   );

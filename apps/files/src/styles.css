@@ -285,7 +285,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 .rewind-wrap { margin-bottom: var(--sp-3); }
 .checkpoint-list, .checkpoint-rows { display: flex; flex-direction: column; gap: var(--sp-15); }
-.checkpoint-rows { list-style: none; margin: 0; padding: 0; }
+/* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
+.checkpoint-rows { list-style-type: ""; margin: 0; padding: 0; }
 .checkpoint-card {
   display: flex;
   align-items: center;

@@ -77,7 +77,8 @@ const enter = async (name: string) => {
 const later = async (ms: number) => { for (let at = 0; at < ms; at += 50) await act(async () => { await new Promise((done) => setTimeout(done, 50)); }); };
 const said = () => root.querySelector('main > [role="status"]')?.textContent;
 const search = async (text: string) => {
-  const input = root.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]')!;
+  const input = root.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]');
+  if (!input) throw new Error("no filter box");
   await act(async () => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
   return input;
 };
@@ -115,5 +116,5 @@ it("lists what is in Trash as a list, and leaves a JSON file's folds to the brow
   await settle();
   await press(moreRow(root, "Open Trash"));
   await settle();
-  expect(document.body.querySelector('[aria-label="Items in Trash"] > [role="list"] > li')?.textContent).toContain("data.json");
+  expect(document.body.querySelector('[aria-label="Items in Trash"] > ul > li')?.textContent).toContain("data.json");
 });

@@ -108,7 +108,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 @media (max-width: 400px) { .ed .phead .path { visibility: hidden; } }
 
 /* Crisp 34px tab strip */
+/* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
 .ed .tabs {
+  list-style-type: "";
+  margin: 0;
+  padding: 0;
   height: 34px;
   flex: none;
   display: flex;

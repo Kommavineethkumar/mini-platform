@@ -30,7 +30,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes .list-head .ib { width: 28px; height: 28px; border-radius: var(--c-btn-r, 7px); }
 .notes .list-head .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .notes .scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-05) 0 var(--sp-25); }
-.notes .rows { list-style: none; margin: 0; padding: 0; }
+/* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
+.notes .rows { list-style-type: ""; margin: 0; padding: 0; }
 .notes .sec { margin: 0; font-family: inherit; line-height: inherit; padding: var(--sp-25) var(--sp-3) var(--sp-1); font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: -0.005em; text-transform: none; color: var(--muted); }
 
 .notes .item { position: relative; display: block; width: calc(100% - 12px); margin: 0 var(--sp-15) 1px; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, 7px); border: 0; background: transparent; box-shadow: none; text-align: left; color: var(--ink); transition: background-color var(--dur-fast) var(--ease); }

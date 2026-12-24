@@ -6,9 +6,9 @@ import { act } from "preact/test-utils";
 
 const note = (id: string, title: string, over = {}) => ({ id, text: `${title}\nbody`, title, pinned: false, createdAt: 1, updatedAt: 10_000, ...over });
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]), search: vi.fn(async () => [] as any[]), create: vi.fn(),
-  update: vi.fn(async (_id: string, _patch: { text?: string }) => ({}) as any),
-  remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => [] as any[]), revisions: vi.fn(async () => [] as any[]), restoreRevision: vi.fn(),
+  list: vi.fn(async () => [] as unknown[]), search: vi.fn(async () => [] as unknown[]), create: vi.fn(),
+  update: vi.fn(async (_id: string, _patch: { text?: string }) => ({}) as unknown),
+  remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => [] as unknown[]), revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
@@ -20,7 +20,7 @@ vi.mock("@mini/sdk", () => ({
 }));
 import { App } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 const host = document.createElement("div");
 document.body.append(host);
 const notes = [note("n_1", "Plan", { pinned: true }), note("n_2", "Groceries")];
@@ -28,14 +28,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   apiMocks.list.mockResolvedValue(notes); apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]);
-  apiMocks.update.mockImplementation(async (id, patch) => ({ ...notes.find((n) => n.id === id)!, text: patch.text ?? "" }));
+  apiMocks.update.mockImplementation(async (id, patch) => ({ ...notes.find((n) => n.id === id), text: patch.text ?? "" }));
 });
 afterEach(() => { render(null, host); vi.useRealTimers(); });
 const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
 const mount = async () => { await act(async () => { render(<App />, host); }); await tick(); };
 const later = async (ms: number) => { await act(async () => { vi.advanceTimersByTime(ms); }); await tick(); };
 const type = async (at: string, text: string) => {
-  const el = host.querySelector<HTMLTextAreaElement | HTMLInputElement>(at)!;
+  const el = host.querySelector<HTMLTextAreaElement | HTMLInputElement>(at);
+  if (!el) throw new Error(`no ${at}`);
   await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
 };
 /** Everything in a live region now. */
@@ -44,7 +45,7 @@ const live = () => [...host.querySelectorAll('[role="status"], [role="alert"], [
 it("has a main landmark that starts with the page's heading, and lists the notes by section", async () => {
   await mount();
   expect(host.querySelector("main")?.querySelector("h1, h2, h3")?.outerHTML).toContain(">Notes</h1>");
-  const lists = [...host.querySelectorAll('main ul[role="list"]')];
+  const lists = [...host.querySelectorAll('main ul')];
   expect(lists.map((l) => [l.getAttribute("aria-label"), l.querySelectorAll(":scope > li > button").length])).toEqual([["Pinned", 1], ["Notes", 1]]);
   expect([...host.querySelectorAll(".list h2")].map((h) => h.textContent)).toEqual(["Pinned", "Notes"]);
 });

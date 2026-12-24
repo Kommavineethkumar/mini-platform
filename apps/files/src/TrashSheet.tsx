@@ -72,7 +72,7 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
       {items === undefined && <p role="status">Reading Trash…</p>}
       {error && <p class="error-note" role="alert">{error}</p>}
       <section class="checkpoint-list" aria-label="Items in Trash">
-        {count > 0 && <ul class="checkpoint-rows" role="list">{items?.map((item) => <li key={item.id} class="checkpoint-card trash-card">
+        {count > 0 && <ul class="checkpoint-rows">{items?.map((item) => <li key={item.id} class="checkpoint-card trash-card">
           <span class="checkpoint-main trash-main"><Icon name={item.kind === "dir" ? "folder" : "file"} /><span>
             <strong>{item.name}</strong>
             <small>From {folderOf(item.from)}{item.kind === "dir" ? "" : ` · ${formatBytes(item.size)}`} · {new Date(item.trashedAt).toLocaleString()}</small>

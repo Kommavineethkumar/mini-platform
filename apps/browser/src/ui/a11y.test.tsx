@@ -32,8 +32,9 @@ it("lists History by day under a heading, and says how many pages a search found
   S.history.value = [{ url: "https://example.com/a", title: "Apples", visitedAt: at, by: "you" }, { url: "https://example.com/b", title: "Pears", visitedAt: at - 1000, by: "you" }] as typeof S.history.value;
   await act(async () => { render(<P.HistoryPage onOpen={() => {}} />, root); });
   const day = root.querySelector("h2")?.textContent;
-  expect(root.querySelectorAll(`[role="list"][aria-label="${day}"] > [role="listitem"]`)).toHaveLength(2);
-  const box = root.querySelector<HTMLInputElement>('input[placeholder="Search history"]')!;
+  expect(root.querySelectorAll(`ul[aria-label="${day}"] > li`)).toHaveLength(2);
+  const box = root.querySelector<HTMLInputElement>('input[placeholder="Search history"]');
+  if (!box) throw new Error("no search box");
   await act(async () => { box.value = "appl"; box.dispatchEvent(new Event("input", { bubbles: true })); });
   await later(800);
   expect([...root.querySelectorAll('[role="status"]')].map((e) => e.textContent)).toContain("1 matching page");

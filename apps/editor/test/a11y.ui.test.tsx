@@ -26,7 +26,7 @@ it("starts the main area with the open file's name, says which open file is in f
     await vi.waitFor(() => expect(root.querySelector(`.tabs button[title="${name}"][aria-current="true"]`)).not.toBeNull());
   }
   expect(main?.querySelector("h1")?.textContent).toBe("b.txt");
-  expect([...root.querySelectorAll('[role="list"][aria-label="Open files"] > [role="listitem"] > .name')].map((b) => [b.textContent, b.getAttribute("aria-current")])).toEqual([["a.txt", null], ["b.txt", "true"]]);
+  expect([...root.querySelectorAll('ul[aria-label="Open files"] > li > .name')].map((b) => [b.textContent, b.getAttribute("aria-current")])).toEqual([["a.txt", null], ["b.txt", "true"]]);
   await vi.waitFor(() => expect(root.querySelector(".status")?.textContent).toContain("Ln 1, Col 1"));
   expect(root.querySelector(".status")?.closest('[role="status"], [aria-live]')).toBeNull();
 });
@@ -43,7 +43,8 @@ it("gives every row of the tree its level and its place among its neighbours", (
 it("says once how many files Quick open found, and names its list", async () => {
   vi.useFakeTimers();
   act(() => render(<QuickOpen files={["one.txt", "two.txt", "readme.md"]} open={[]} loading={false} truncated={false} onPick={() => {}} onClose={() => {}} />, root));
-  const input = root.querySelector("input")!;
+  const input = root.querySelector("input");
+  if (!input) throw new Error("no search box");
   const type = async (value: string) => { await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); }); };
   const said = () => root.querySelector('.qo > [role="status"]')?.textContent;
   expect(root.querySelector('[role="listbox"]')?.getAttribute("aria-label")).toBe("Files");

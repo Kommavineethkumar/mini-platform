@@ -2019,15 +2019,15 @@ export function App() {
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
-          <div class="tabs" role="list" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
+          <ul class="tabs" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
-              <div key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="listitem" data-on={t.path === active} title={t.draft ? t.name : t.path}>
+              <li key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} data-on={t.path === active} title={t.draft ? t.name : t.path}>
                 <button type="button" class="name" aria-current={t.path === active ? "true" : undefined} title={t.path} onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
-              </div>
+              </li>
             ))}
-            {dryTab?.ghost && <div class="tab dry-ghost" aria-hidden="true"><span class="name"><Icon name="file" size={12} /><span class="tn">{basename(dryTab.path)}</span></span></div>}
-          </div>
+            {dryTab?.ghost && <li class="tab dry-ghost" aria-hidden="true"><span class="name"><Icon name="file" size={12} /><span class="tn">{basename(dryTab.path)}</span></span></li>}
+          </ul>
         )}
 
         {/* One notice at a time above the file (SIMPLE_FIRST), most urgent first; the rest wait behind a quiet "N more notices". */}

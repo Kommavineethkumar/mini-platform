@@ -160,8 +160,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
         sections.map((s) => (
           <div key={s.label || "all"}>
             {s.label && <h2 class="sec">{s.label}</h2>}
-            {/* The role is written out: WebKit drops a list's own role when its markers are styled away. */}
-            <ul class="rows" role="list" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
+            <ul class="rows" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
               {s.items.map((n) => (
                 <li key={n.id}><NoteRow note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} /></li>
               ))}
