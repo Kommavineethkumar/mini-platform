@@ -32,7 +32,7 @@ fn not_found() -> MiniError {
 }
 
 /// The organisation, once the caller is known to be one of its members. Everything else comes after this.
-fn read_org(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Org> {
+fn read_org(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Org> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadKnowledge, &Target::Org(org.id.clone()))?;
     Ok(org)
@@ -40,7 +40,7 @@ fn read_org(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Org> {
 
 /// The user's standing in the organisation as it is now. Only an active membership counts, as in `perm::resolve`;
 /// workspace and project roles are looked up only for a member or an operator.
-pub fn caller(tx: &mut dyn Tx, user: &User, org_id: &str) -> MiniResult<Caller> {
+pub fn caller(tx: &mut Tx<'_>, user: &User, org_id: &str) -> MiniResult<Caller> {
     let org = tx
         .org_member(org_id, &user.id)?
         .filter(|m| m.status == MemberStatus::Active)
@@ -108,7 +108,7 @@ struct View {
 }
 
 impl View {
-    fn load(tx: &mut dyn Tx, user: &User, org_id: &str) -> MiniResult<View> {
+    fn load(tx: &mut Tx<'_>, user: &User, org_id: &str) -> MiniResult<View> {
         let caller = caller(tx, user, org_id)?;
         let folders = tx
             .kn_folders(org_id)?
@@ -204,7 +204,7 @@ fn at_or_under(path: &str, folder: &str) -> bool {
 
 /// `(label, scope)` of a folder in the tree.
 fn label_and_scope(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     org: &Org,
     path: &str,
     row: Option<&KnFolder>,
@@ -247,7 +247,7 @@ fn label_and_scope(
 /// `GET /orgs/{org}/knowledge/tree?path=`: the folders below `path` that the caller may read or that hold a folder
 /// they may read, and the entries of `path` when they may read it. A path that is not there, not a safe path, or
 /// holds nothing the caller may see answers with empty lists.
-pub fn tree(tx: &mut dyn Tx, user: &User, org_key: &str, path: &str) -> MiniResult<Value> {
+pub fn tree(tx: &mut Tx<'_>, user: &User, org_key: &str, path: &str) -> MiniResult<Value> {
     let org = read_org(tx, user, org_key)?;
     let Some(repo) = tx.kn_repo(&org.id)? else {
         return Ok(json!({"connected": false}));
@@ -287,7 +287,7 @@ pub fn tree(tx: &mut dyn Tx, user: &User, org_key: &str, path: &str) -> MiniResu
 /// `GET /orgs/{org}/knowledge/entries/{*path}`: one entry with its text. Missing, not readable, and any path that
 /// could not be an entry (`..`, absolute, `ACCESS`, the manifest) are all [`not_found`]. The route records the read
 /// with [`record_read`] when the answer's `share` is `portal`.
-pub fn entry(tx: &mut dyn Tx, user: &User, org_key: &str, path: &str) -> MiniResult<Value> {
+pub fn entry(tx: &mut Tx<'_>, user: &User, org_key: &str, path: &str) -> MiniResult<Value> {
     let org = read_org(tx, user, org_key)?;
     // `classify` refuses a path that is not safe before anything else.
     if layout::classify(path, 0) != FileKind::Entry {
@@ -313,7 +313,7 @@ pub fn entry(tx: &mut dyn Tx, user: &User, org_key: &str, path: &str) -> MiniRes
 }
 
 /// Writes the audit row of reading a confidential entry: the path, never the text.
-pub fn record_read(tx: &mut dyn Tx, user: &User, org_key: &str, path: &str) -> MiniResult<()> {
+pub fn record_read(tx: &mut Tx<'_>, user: &User, org_key: &str, path: &str) -> MiniResult<()> {
     let org = find_org(tx, org_key)?;
     audit(
         tx,
@@ -328,7 +328,7 @@ pub fn record_read(tx: &mut dyn Tx, user: &User, org_key: &str, path: &str) -> M
 
 /// `GET /orgs/{org}/knowledge/search?q=&limit=`: full-text search over the folders the caller may read.
 pub fn search(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     q: &str,

@@ -157,6 +157,7 @@
 }
 
 .mb-ask-in {
+  min-height: 1lh;
   display: block;
   width: 100%;
   box-sizing: border-box;
@@ -349,6 +350,8 @@ button.mb-stat:hover {
 .mb-body.is-chat {
   display: flex;
   flex-direction: column;
+  /* Turns that scroll up fade under the head instead of being cut by it. */
+  mask-image: linear-gradient(transparent, var(--ink) var(--sp-3));
 }
 
 .mb-body.is-chat .mb-flow {
@@ -357,7 +360,7 @@ button.mb-stat:hover {
   min-height: 96px;
   box-sizing: border-box;
   justify-content: flex-end;
-  padding: var(--sp-1) 0;
+  padding: var(--sp-3) 0 var(--sp-1);
 }
 
 .mb-sec {

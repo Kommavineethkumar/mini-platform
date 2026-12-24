@@ -80,7 +80,7 @@ pub struct Swept {
 }
 
 /// Which jobs have work at `now`. Reads only; every question is answered from an index.
-pub fn due(tx: &mut dyn Tx, now: i64) -> MiniResult<Due> {
+pub fn due(tx: &mut Tx<'_>, now: i64) -> MiniResult<Due> {
     Ok(Due {
         offboarding: !tx.offboarding_due(now)?.is_empty(),
         snapshots: tx.snapshots_expired_before(now - SNAPSHOT_RETENTION_MS)?,
