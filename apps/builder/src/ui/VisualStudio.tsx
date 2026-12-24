@@ -499,21 +499,23 @@ export function VisualStudio({
                       <div class="selection-tools">
                         <button type="button"
                           aria-label="Move block up"
+                          title="Move block up"
                           onClick={(e) => {
                             e.stopPropagation();
                             move(b.id, i - 1);
                           }}
                         >
-                          ↑
+                          <Icon name="up" size={14} />
                         </button>
                         <button type="button"
                           aria-label="Move block down"
+                          title="Move block down"
                           onClick={(e) => {
                             e.stopPropagation();
                             move(b.id, i + 1);
                           }}
                         >
-                          ↓
+                          <Icon name="down" size={14} />
                         </button>
                       </div>
                     )}
