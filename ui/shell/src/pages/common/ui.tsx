@@ -599,9 +599,9 @@ export function Chips({ items }: { items: string[] }) {
   return <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>{items.map((s) => <Chip>{s}</Chip>)}</div>;
 }
 
-/** Caption row used above grouped lists. */
+/** Caption row used above grouped lists: a heading, so a screen reader can jump between the parts of a long sheet. */
 export function Cap({ children }: { children?: ComponentChildren }) {
-  return <div class="cap" style={{ marginBottom: "var(--sp-05)" }}>{children}</div>;
+  return <h3 class="cap" style={{ margin: "0 0 var(--sp-05)" }}>{children}</h3>;
 }
 
 export function ConfirmDialog(props: {

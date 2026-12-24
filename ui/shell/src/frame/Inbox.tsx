@@ -72,7 +72,7 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = BAND_ICO
       {badge && quiet && (asks > 0
         ? <span ref={mark} class="quiet-dot" data-tone="needs" aria-hidden="true" />
         : <span ref={mark} class="quiet-n" aria-hidden="true">{badge}</span>)}
-      {open && <Popover x={at.x} y={at.y} up={at.up} width={380} label="Inbox" modal onClose={close}><InboxPanel onClose={close} /></Popover>}
+      {open && <Popover x={at.x} y={at.y} up={at.up} width={380} role="dialog" label="Inbox" modal onClose={close}><InboxPanel onClose={close} /></Popover>}
     </>
   );
 }
@@ -174,7 +174,8 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
 
   const waiting = needsCount(agents);
   return (
-    <div class="inbox" role="dialog" aria-label="Inbox" onKeyDown={onKeyDown} ref={list}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the rows inside; the dialog around it is the Popover's
+    <div class="inbox" onKeyDown={onKeyDown} ref={list}>
       <header class="inbox-head">
         <Tabs<InboxTab> label="Inbox" value={tab} onChange={setTab} items={[{ value: "team", label: "Team" }, { value: "agents", label: waiting ? `Agents · ${waiting}` : "Agents" }]} />
         {tab === "team" && team && <span class="muted inbox-org" title={team.orgName}>{team.orgName}</span>}
@@ -254,7 +255,7 @@ function LoneInbox() {
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => { opener.current = focusOrigin(); void refreshInbox(); }, []);
   const close = () => { inboxOpen.value = false; queueMicrotask(() => returnFocus(opener.current)); };
-  return <Popover x={Math.max(8, window.innerWidth - 388)} y={48} width={380} label="Inbox" modal onClose={close}><InboxPanel onClose={close} /></Popover>;
+  return <Popover x={Math.max(8, window.innerWidth - 388)} y={48} width={380} role="dialog" label="Inbox" modal onClose={close}><InboxPanel onClose={close} /></Popover>;
 }
 
 /** The one mount point in the top bar. */

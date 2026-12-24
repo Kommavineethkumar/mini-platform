@@ -113,7 +113,7 @@ export function RequestsPage(props: PageProps) {
         {showList && <div style={{ width: narrow ? "100%" : 360, flex: narrow ? 1 : "none", minWidth: 0, borderRight: narrow ? 0 : "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-4) var(--sp-4) var(--sp-25)" }}>
             <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
-            {pending.length > 0 && <Badge>{pendingCountLabel(pending.length)}</Badge>}
+            {pending.length > 0 && <Badge>{pendingCountLabel(pending.length)}<span class="sr-only"> waiting</span></Badge>}
             <span style={{ flex: 1 }} />
             <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); setFilter({}); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
@@ -137,7 +137,7 @@ export function RequestsPage(props: PageProps) {
               : groups.length === 0 ? <NoMatch onClear={() => setFilter({})} />
               : drawnGroups(groups, fill.upTo).map((g) => (
                 <div key={g.heading}>
-                  <div class="cap" style={{ padding: "var(--sp-3) var(--sp-2) var(--sp-1)" }}>{g.heading}</div>
+                  <h2 class="cap" style={{ margin: 0, padding: "var(--sp-3) var(--sp-2) var(--sp-1)" }}>{g.heading}</h2>
                   {g.items.map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} pick={setSel} />)}
                 </div>
               ))}
@@ -328,7 +328,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
         </div>
 
         <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-          <div class="cap">{r.status === "pending" ? "What happens if you allow" : "What was asked"}</div>
+          <h3 class="cap" style={{ margin: 0 }}>{r.status === "pending" ? "What happens if you allow" : "What was asked"}</h3>
           {ask ? <InstallAskLines ask={ask} /> : dv.text && <div style={{ fontSize: "var(--fs-body)" }}>{dv.text}</div>}
           {!ask && plain.length > 0 && <KV keyWidth={160} rows={plain.map(detailRow)} />}
           {!ask && technical.length > 0 && <details><summary class="muted" style={{ fontSize: "var(--fs-sm)", cursor: "pointer" }}>Technical details</summary><div style={{ paddingTop: "var(--sp-2)" }}><KV keyWidth={160} rows={technical.map(detailRow)} /></div></details>}
@@ -341,7 +341,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
 
         {dv.checks.length > 0 && (
           <div class="card" style={{ padding: "var(--sp-4)" }}>
-            <div class="cap" style={{ marginBottom: "var(--sp-2)" }}>Checks</div>
+            <h3 class="cap" style={{ margin: "0 0 var(--sp-2)" }}>Checks</h3>
             {dv.checks.map((c, i) => {
               const look = checkLook(c.ok);
               return (
