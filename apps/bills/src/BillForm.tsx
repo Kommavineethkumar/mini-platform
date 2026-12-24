@@ -5,8 +5,8 @@ import { useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
 import { type BillInput, hasCardNumber, NOTE_MAX, type PriceInput } from "./core";
 import { currencyOf } from "@mini/types/currencies";
-import { addDays, dayOfMonth, fullDate, isDay, lastDayOf, localDay, monthOf, rhythmText, type Unit } from "./days";
-import { alreadyHere, isTheirs, pageAmount, type PageBill } from "./fromPage";
+import { dayOfMonth, fullDate, isDay, lastDayOf, localDay, monthOf, rhythmText, type Unit } from "./days";
+import { alreadyHere, isTheirs, pageAmount, type PageBill, trialFrom } from "./fromPage";
 import { guessKind, type Kind, KINDS } from "./kinds";
 import { readMoney, toDecimal } from "@mini/sdk/money";
 import type { BillOut } from "./outlook";
@@ -108,7 +108,7 @@ export function BillForm({ bill, page, bills = [], spending, watches, onOpen, on
 
   const symbol = currencyOf(m.cash.code).symbol;
   // ---- what a page said, beside the field it is about
-  const chosen = prices[Number(plan || Number.NaN)], read1 = chosen ?? due, free = page?.trial && "days" in page.trial ? page.trial.days : 0, had = page && alreadyHere(bills, name, page.site);
+  const chosen = prices[Number(plan || Number.NaN)], read1 = chosen ?? due, free = trialFrom(page?.trial, localDay(Date.now())), had = page && alreadyHere(bills, name, page.site);
   function choose(at: string) {
     const p = prices[Number(at || Number.NaN)];
     setWrong(null); setPlan(at);
@@ -155,7 +155,7 @@ export function BillForm({ bill, page, bills = [], spending, watches, onOpen, on
           </fieldset>
         )}
         {shortEnd && <Checkbox checked={lastDay} onChange={put(setLastDay)} label="Always on the last day of the month" />}
-        {free > 0 && !once && <Checkbox checked={trial} onChange={(v) => { put(setTrial)(v); if (v && !next) setNext(addDays(localDay(Date.now()), free)); }} label="I am on the free trial" sub={`The page offers ${free} days free. Nothing is paid before the first payment.`} />}
+        {free && !once && <Checkbox checked={trial} onChange={(v) => { put(setTrial)(v); if (v && !next) setNext(free.until); }} label="I am on the free trial" sub={`The page offers ${free.text} free. Nothing is paid before the first payment.`} />}
         {follows && <Checkbox checked={address === watch} onChange={(v) => put(setAddress)(v ? watch : "")} label="Tell me when this price changes" sub={`Bills looks at the page on ${page.site} once a day.`} />}
         <Checkbox checked={mine} onChange={put(setMine)} label="I pay this myself" sub="It stays in sight until you press Paid. Otherwise it counts as paid on its day." />
         <Disclosure title="More details" defaultOpen={!!bill && !!(bill.paidWith || bill.note || bill.ends || bill.freeTrial || bill.intoSpending || bill.pricePage || bill.cancelDaysBefore !== undefined)}>

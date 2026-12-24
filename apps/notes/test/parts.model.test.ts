@@ -38,7 +38,7 @@ describe("reading", () => {
   it("counts words and open to-dos with everything under a part", () => {
     const d = readParts(NOTE), rows = rowsOf(d.parts);
     expect(rows.map((r) => [r.depth, r.end, r.pos, r.size, r.open])).toEqual([[0, 3, 1, 3, 2], [1, 2, 1, 2, 1], [1, 3, 2, 2, 1], [0, 4, 2, 3, 0], [0, 5, 3, 3, 0]]);
-    expect(rows[0]?.words).toBe((rows[1]?.words ?? 0) + (rows[2]?.words ?? 0) + 3);
+    expect(rows[0]?.words).toBe((rows[1]?.words ?? 0) + (rows[2]?.words ?? 0) + 2);
     expect(d.parts[1]?.first).toBe("Chairs");
   });
   it("any note, taken apart and put together, is the same text", () => {

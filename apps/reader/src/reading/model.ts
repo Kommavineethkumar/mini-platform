@@ -386,6 +386,10 @@ type Draft =
 
 const CODE_KW = /^(?:def |class |return\b|import |from \w|for \w|while |if |elif |else:|try:|except|finally:|with |async |await |yield |lambda |print\(|raise |assert |@\w|#include|public |private |protected |static |void |func |fn |let |const |var |package |select\b|insert\b|update\b|delete\b|create\b|alter\b|drop\b|#!\/|\$\s|>\s)/i;
 
+/** Most of those words begin ordinary sentences too: "For two years the field…", "If rain is late…". Outside a code font, a line this long
+ *  with nothing in it that only code has is read as prose. SQL in capitals keeps its place. */
+const readsAsProse = (t: string, words: number): boolean => words >= 6 && !/^(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/.test(t) && !/^[@#$>]/.test(t) && !/[={}`]|\w[([]|->|=>|[;:{]\s*$|\w_\w/.test(t);
+
 /** The paragraph/list/code/table state machine. */
 export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
   const out: Draft[] = [];
@@ -454,7 +458,7 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
     if (/^\d{1,3}\s+[A-Z][a-z]/.test(t) && !/[(){}=;]/.test(t)) return false;
     if (/:$/.test(t) && !/[(){}=;[\]]|->|=>/.test(t) && words.length <= 8) return false;
     if (ln.mono && words.length <= 18) return true;
-    if (CODE_KW.test(t)) return true;
+    if (CODE_KW.test(t) && (ln.mono || !readsAsProse(t, words.length))) return true;
     if (/^<\/?[A-Za-z][^>]*>$/.test(t) || /^\s*["'][^"']+["']\s*:\s*.+[,}]?$/.test(t)) return true;
     const ops = /(\w+\s*=\s*\w|\w+\([^)]*\)|=>|->|::|\{\s*$|\}\s*$|;\s*$|:\s*$)/.test(t);
     const sentence = /[a-z], [a-z]/.test(t) || /\b(the|and|that|with|this|which|for the|of the|to be)\b/i.test(t);
