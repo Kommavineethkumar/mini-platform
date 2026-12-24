@@ -92,6 +92,14 @@
   .ac-chip, .ac-choice { border: var(--bw) solid ButtonText; }
   .ac-chip.on, .ac-choice.on { outline: var(--bw-strong) solid Highlight; outline-offset: var(--bw); }
 }
+/* Request details: the same quiet disclosure as the launcher's More details, with room above the call itself. */
+.ac-raw > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); width: fit-content; padding: var(--sp-05) var(--sp-1); margin-inline-start: calc(-1 * var(--sp-1)); border-radius: var(--r-sm); font-size: var(--fs-sm); color: var(--muted); cursor: default; }
+.ac-raw > summary::-webkit-details-marker { display: none; }
+.ac-raw > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-inline-end: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); } /* style-ok: the settings pages' disclosure chevron (.set-disc) */
+.ac-raw[open] > summary::before { transform: rotate(45deg); }
+.ac-raw > summary:hover { color: var(--ink); }
+.ac-raw > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ac-raw > .mono-box { margin-top: var(--sp-1); }
 .ac-sheet-row { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 /* A verb's box draws nothing: it only says the button in it is an approval verb, for the remote hand (@mini/types/remoteHand). */
 .ac-verb { display: contents; }

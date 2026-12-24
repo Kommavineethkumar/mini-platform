@@ -34,7 +34,7 @@ export function Models(props: PageProps) {
   useRowMotion(table, providers.data?.map((p) => p.id), { selector: "tbody tr" });
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<ModelProvider | undefined>();
-  // A preset picked under Agent harness › Set up another opens the Register agent provider dialog with it filled in.
+  // A preset picked under Agent harness › Set up another opens the Add an assistant dialog with it filled in.
   const [preset, setPreset] = useState<RuntimePreset>();
   const rm = useAction();
   const route = useAction();
@@ -329,11 +329,11 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
   };
 
   return <SettingGroup boxRef={list} id="acp" title="Other assistants" sub="Assistants installed on this computer that Mini can start and use (agent providers).">
-    <Setting id="add-acp" title="Add an assistant" sub="Register one that is installed here (a local runtime), or find one in the ACP Registry." control={<>
-      <Button size="sm" disabled={action.busy} onClick={() => {
+    <Setting id="add-acp" title="Add an assistant" sub="Add one that is installed on this computer, or find more in the ACP Registry." control={<>
+      <Button size="sm" icon="plus" label="Add an assistant" disabled={action.busy} onClick={() => {
         action.setError(undefined);
         setAdding(true);
-      }}>Register agent</Button>
+      }}>Add</Button>
       <Button size="sm" onClick={() => setShowRegistry((visible) => !visible)}>{showRegistry ? "Hide the list" : "Find more assistants"}</Button>
     </>} />
     {showRegistry && <AcpRegistry list={api.acpRegistry} added={registrations.data?.map((r) => r.name)} register={async (id) => {
@@ -388,9 +388,9 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
     <ErrorNote error={registrations.error ?? (!adding && !enabling ? action.error : undefined)} />
     {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={action.error} confirm="Enable"
       onCancel={() => setEnabling(undefined)} onConfirm={() => void setTurns(enabling, true)} />}
-    {adding && <Dialog title="Register agent provider" width={520} onClose={() => setAdding(false)} footer={<>
+    {adding && <Dialog title="Add an assistant" width={520} onClose={() => setAdding(false)} footer={<>
       <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>
-      <Button kind="primary" onClick={add} disabled={action.busy || !name.trim() || !command.trim()}>Register</Button>
+      <Button kind="primary" onClick={add} disabled={action.busy || !name.trim() || !command.trim()}>{action.busy ? "Adding…" : "Add"}</Button>
     </>}>
       <Select label="Provider preset" value={RUNTIME_PRESETS.find((preset) => preset.command === command)?.label ?? ""} options={[{ value: "", label: "Choose a preset or enter a command" },
         ...RUNTIME_PRESETS.map((preset) => ({ value: preset.label, label: preset.label }))]} onChange={(value) => {

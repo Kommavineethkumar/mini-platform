@@ -17,11 +17,13 @@ import { ShortcutRecorder } from "./Recorder";
 import { useKeepFocus as useKeepPlace } from "./keepFocus";
 import { useBots } from "./useBots";
 import { MessageList, useMessages } from "./Messages";
+import { useRecent } from "./useRecent";
 import { useVoice, type VoiceView } from "./useVoice";
 import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
 import { MAIN_AGENT, type CallWith } from "../core/call";
 import { COPY_LABEL, COPIED, COPY_FAILED, copyWords, keepView } from "../core/liveBits";
-import { errorCard, path, said } from "../core/errors";
+import type { AskResult } from "../core/ownCalls";
+import { errorCard, isStillHeard, path, said } from "../core/errors";
 
 /** "Keep in Notes": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
 const keepInNotes = (heard: string) => {
@@ -29,6 +31,8 @@ const keepInNotes = (heard: string) => {
   if (!view) return;
   try { mini.ui.openView(view); } catch { try { mini.ui.toastError("Notes could not be opened from here."); } catch { /* not hosted */ } }
 };
+/** The session did it (`forget`, `putBack`). */
+const did = (r: unknown): boolean => (r as { ok?: unknown } | undefined)?.ok === true;
 const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
 const openAgent = async (latest = false) => {
   const conversationId = latest ? await mini.kv.get<string>("voice.lastConversation").catch(() => "") : "";
@@ -333,12 +337,24 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
   const who: CallWith = bot ? { id: bot.id, title: bot.title, kind: "bot" } : MAIN_AGENT;
   const call = s.phase === "error" ? null : s.call;
   const messages = useMessages();
+  const recent = useRecent(s.history, cfg.keepRecent);
   useKeepFocus(".talk-card", ".talk-card button", idle ? "idle" : s.phase === "error" ? "error" : "on");
   // What the talk card's sub line no longer prints: the engine, and why the shortcut is limited to this window.
   const talkTip = [s.engineLabel && `Speech recognition: ${s.engineLabel}`, !s.shortcut.supported && (s.shortcut.reason || "System-wide shortcuts do not work in this session.")].filter(Boolean).join(" · ");
 
   const oops = s.error && errorCard(s.error);
   const slip = !!oops?.slip;
+  /** Words that were heard and did not go out: they can go again as they are. */
+  const unsent = s.error?.kind === "send" && s.heard !== "";
+  /** Everything that was said, from the session: what is published holds only the first part. */
+  const wordsOf = async (id?: string) => ((await v.call("words", id === undefined ? {} : { id })) as { text?: string } | undefined)?.text ?? "";
+  const [unsentWords, setUnsentWords] = useState("");
+  useEffect(() => {
+    if (!unsent) { setUnsentWords(""); return; }
+    let live = true;
+    void wordsOf().then((text) => { if (live) setUnsentWords(text); });
+    return () => { live = false; };
+  }, [unsent, s.heard]);
 
   if (down) {
     const why: Record<string, string> = { no_provider: "Voice is starting.", timeout: "Voice is not answering. Trying again.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.", disabled: "Voice is turned off.", incompatible: "This view needs a newer version of Voice.", refused: "Voice did not accept this view." };
@@ -404,10 +420,11 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
               <div class="grow"><div class="title">{oops?.title}</div><div class="sub">{oops?.text}</div></div>
             </div>
             <ErrorSteps steps={s.error.steps} />
-            {s.error.kind === "send" && s.heard && <p class="said">You said “{s.heard}”</p>}
+            {unsent && <p class="said">You said “{s.heard}”</p>}
             <div class="btns">
-              <Button size="sm" kind="primary" icon={s.error.kind === "mic_grant" || s.error.kind === "send" ? "mic" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow microphone" : s.error.kind === "send" ? "Say it again" : "Try again"}</Button>
-              {s.error.kind === "send" && s.heard && <Button size="sm" icon="copy" onClick={() => void copyWords(s.heard).then((ok) => mini.ui.toast(ok ? COPIED : COPY_FAILED))}>{COPY_LABEL}</Button>}
+              <Button size="sm" kind="primary" icon={s.error.kind === "mic_grant" ? "mic" : unsent ? "send" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow microphone" : unsent ? "Send again" : "Try again"}</Button>
+              {(unsent || isStillHeard(s.error)) && <Button size="sm" icon="mic" onClick={() => void v.call("orb")}>Say it again</Button>}
+              {unsent && <Button size="sm" icon="copy" onClick={() => void copyWords(unsentWords || s.heard).then((ok) => mini.ui.toast(ok ? COPIED : COPY_FAILED))}>{COPY_LABEL}</Button>}
               {(s.error.kind === "mic_missing" || s.error.kind === "no_speech") && <Button size="sm" icon="gear" onClick={() => { void v.call("end"); onSettings("device"); }}>Choose input device</Button>}
               {s.error.kind === "transcribe" && <Button size="sm" icon="gear" onClick={openModels}>Models</Button>}
               <Button size="sm" kind="ghost" onClick={() => void v.call("end")}>Dismiss</Button>
@@ -417,7 +434,8 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
       )}
 
       <MessageList list={messages} call={v.call} busy={!idle && s.phase !== "answering"} saying={s.phase === "answering" && s.speaking ? s.text : ""} />
-      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} empty={!setup && agentOk !== false} />
+      <HistoryList s={{ ...s, history: recent }} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} wordsOf={wordsOf} fix={agentOk === false ? undefined : { who: who.title, send: (text) => v.call("ask", { text }) as Promise<AskResult | undefined> }}
+        onRemove={async ({ id, at }) => did(await v.call("forget", { id, at }))} onPutBack={async () => did(await v.call("putBack"))} empty={!setup && agentOk !== false} />
     </div>
   );
 }
@@ -553,7 +571,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
         </div>
         <div class="vwide"><SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} /></div>
         <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
-        <SettingRow title="Keep my last 5 transcripts" sub="The words of your last 5 requests, when you said them and which bot they went to, for the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them." control={<Toggle on={cfg.keepRecent} label="Keep my last 5 transcripts" onChange={(x) => save({ keepRecent: x })} />} />
+        <SettingRow title="Keep my last 5 transcripts" sub="The words of your last 5 requests, when you said them and which bot they went to, for Recent and the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them." control={<Toggle on={cfg.keepRecent} label="Keep my last 5 transcripts" onChange={(x) => save({ keepRecent: x })} />} />
         <Disclosure class="vmore" title="More voice options" sub="Listening, speaking and speech on this device" open={moreOpen} onToggle={setMoreOpen}>
           <h3 class="packs-h vgroup-h">Listening</h3>
           <SettingRow first title="When a session starts" sub="Listen at once, or wait until you tap the microphone." control={<Select label="When a session starts" width={150} value={cfg.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(x) => save({ wake: x as VoiceSettings["wake"] })} />} />

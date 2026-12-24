@@ -1,19 +1,21 @@
-/* The launcher's places (frame/picker): a stepped-into form, question or screen, and the Actions menu. */
+/* The launcher's places (frame/picker): a stepped-into form, question or screen, and the Actions menu. `.lp`, `.lp-row`, `.lp-grid` and
+   `.lp-note` are names the Arrange menu uses too (layoutPicker.css, shareLayout.css), so here they count only in the launcher. */
 .pal-root { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .pal-root[hidden] { display: none; }
 .pal-root > .pal-body { position: relative; }
-.lp { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.lp[hidden] { display: none; }
+.palette .lp { display: flex; flex-direction: column; gap: 0; flex: 1; min-height: 0; font-size: inherit; }
+.palette .lp[hidden] { display: none; }
 /* A step into a form, a question or a screen, and back out of one, is a quick fade: nothing travels, and it is still when the
    person asks for less motion. */
-.lp { animation: mini-fade-c var(--dur-fast) var(--ease); }
+.palette .lp { animation: mini-fade-c var(--dur-fast) var(--ease); }
 :root[data-motion="reduced"] .lp { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .lp { animation: none; } }
 .lp-form, .lp > [role="group"] { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .lp-body { position: relative; display: flex; flex: 1; min-height: 0; }
 .lp-pad { flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); overflow-y: auto; }
 .lp-pad p { margin: 0; }
-.lp-row { display: flex; gap: var(--sp-2); }
+.palette .lp-row { display: flex; gap: var(--sp-2); }
+.palette .lp-row:is(:hover, :focus-within) { background: none; }
 .lp-crumb { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; max-width: 45%; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--pill); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .lp-crumb > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-arg { display: inline-flex; flex: 1 1 0; min-width: 0; }
@@ -22,10 +24,11 @@
 .lp-arg[data-bad] :is(input, select) { border-color: var(--danger-ink); }
 .lp-error { color: var(--danger-ink); font-size: var(--fs-sm); }
 .lp-error:empty { display: none; }
-.lp-note { font-size: var(--fs-sm); }
+.palette .lp-note { flex: none; font-size: var(--fs-sm); }
 .lp-ask { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-body); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 .lp-ask > :first-child { flex: none; margin-top: var(--sp-05); }
 .lp-mark { display: inline-grid; place-items: center; flex: none; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); line-height: 1; }
+.palette .lp-grid { display: block; }
 .lp-grid .lp-sec { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--sp-2); padding: var(--sp-15); }
 .lp-grid .pal-sec { grid-column: 1 / -1; padding-inline: 0; }
 .pal-item.lp-tile { flex-direction: column; justify-content: center; gap: var(--sp-2); min-height: 104px; padding: var(--sp-25) var(--sp-15); text-align: center; }

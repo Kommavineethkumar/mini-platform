@@ -30,6 +30,9 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 /* Approvals: the queue and the request share the pane; in a narrow one the queue sits on top. */
 .adm-queue { display: flex; height: 100%; min-height: 480px; }
 .adm-queue-list { width: 280px; flex: none; border-right: 1px solid var(--hair); overflow: auto; display: flex; flex-direction: column; }
+.adm-queue-find { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-4) var(--sp-3); }
+.adm-queue-find > p { margin: 0; font-size: var(--fs-sm); }
+.adm-queue-soon { display: block; font-size: var(--fs-meta); color: var(--warn-ink); }
 .adm-queue-main { flex: 1; min-width: 0; overflow: auto; container-type: inline-size; }
 @container (min-width: 1000px) { .adm-queue-list { width: 340px; } }
 @container (max-width: 640px) {
@@ -52,6 +55,12 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 
 /* Activity: the count line sits inside the card, on the table's own left edge. */
 .adm-table-note { padding: var(--sp-25) var(--sp-3) 0; font-size: var(--fs-sm); }
+/* A heading for each day. The columns stay in line from one day's table to the next. */
+.adm-day + .adm-day { border-top: 1px solid var(--hair); }
+.adm-day-head { margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.adm-day-head > .num { margin-left: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.portal-audit .adm-day-more .tbl th { position: static; height: 0; padding-block: 0; border: 0; font-size: 0; line-height: 0; }
+@container (min-width: 601px) { .portal-audit .tbl { table-layout: fixed; } }
 
 /* Server health: what a service does wraps under its name instead of being cut. */
 .adm-wrap { white-space: normal; min-width: 130px; }

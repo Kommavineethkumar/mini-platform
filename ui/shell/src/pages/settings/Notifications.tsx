@@ -5,14 +5,21 @@ import { useEffect } from "preact/hooks";
 import { Button, ErrorNote, Icon, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { apps, contexts, eventTaps } from "../../state/store";
-import { APPS_KEY, DETAILS_KEY, DND_MIRROR_KEY, ENABLED_KEY, NOT_DESKTOP, ORG_DETAILS_LOCKED, WHAT_IS_SENT, appRowLine, appRows, appsPatch, notificationsOf, patchFor, platformLine } from "../../state/notificationsLogic";
+import { APPS_KEY, DETAILS_KEY, DND_MIRROR_KEY, ENABLED_KEY, NOT_DESKTOP, ORG_DETAILS_LOCKED, WHAT_IS_SENT, appRowLine, appRows, appsPatch, notificationsOf, patchFor, platformLine, type AppRow } from "../../state/notificationsLogic";
 import { useAction, useLoad } from "../common/hooks";
 import { AppIcon, ErrorState } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import "./notifications.css";
 import { AgentSound } from "./AgentSound";
+import { LongList } from "./LongList";
+import type { ListFilter } from "./longListModel";
 import { TopbarAlerts } from "./TopbarAlerts";
 import { activeOrgName, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+
+const APP_FILTERS: readonly ListFilter<AppRow>[] = [
+  { id: "on", label: "On", keep: (r) => r.enabled },
+  { id: "off", label: "Off", keep: (r) => !r.enabled },
+];
 
 export function Notifications(props: PageProps) {
   const load = useLoad(async () => notificationsOf(await api.notifications()), []);
@@ -81,8 +88,8 @@ export function Notifications(props: PageProps) {
       {info?.supported && rows.length > 0 && (
         <SettingGroup id="notification-apps" title="Notifications from each app"
           sub={info.enabled ? "Mini's own apps are on; others stay off until you allow them. Requests are always included." : "Notifications are off for this computer, so none of these show yet. Your choices here are kept."}>
-          {rows.map((r) => (
-            <div key={r.appId} class="set-row set-app-row">
+          <LongList rows={rows} idOf={(r) => r.appId} words={(r) => r.name} noun={["app", "apps"]} filters={APP_FILTERS}>{(r) => (
+            <div class="set-row set-app-row">
               <AppIcon appId={r.appId} name={r.name} category={r.category} size={28} />
               <div class="tx">
                 <div class="ti">{r.name}</div>
@@ -96,7 +103,7 @@ export function Notifications(props: PageProps) {
                   <Toggle label={`Notifications from ${r.name}`} on={r.enabled} disabled={act.busy} onChange={(on) => void save({ [APPS_KEY]: appsPatch(info.apps, r.appId, { enabled: on }) })} /></span>
               </div>
             </div>
-          ))}
+          )}</LongList>
         </SettingGroup>
       )}
       </>}

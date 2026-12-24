@@ -435,12 +435,12 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         {archive ? "Refresh my retired revisions" : "Refresh shared playbooks"}
       </Button>
     </div>}>
-    <form aria-label="Search shared playbooks" onSubmit={(event) => {
+    <form class="pb-search" aria-label="Search shared playbooks" onSubmit={(event) => {
       event.preventDefault();
       if (retiring || composingSearch.current) return;
       setPages([]); setQuery(searchText.current.trim()); refresh((n) => n + 1);
     }}>
-      <label>Playbook title <input value={search} maxLength={120} disabled={retiring}
+      <label>Playbook title <input class="inp" value={search} maxLength={120} disabled={retiring}
         onCompositionStart={() => { composingSearch.current = true; }}
         onCompositionEnd={(event) => { composingSearch.current = false; setSearch(event.currentTarget.value); }}
         onInput={(event) => setSearch(event.currentTarget.value)} /></label>
@@ -452,7 +452,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
     {!library && !error && <Spinner />}
     {library && (library.entries.length === 0 ? <p>{cursor ? (archive ? "No more retired revisions on this page." : "No more active revisions on this page.") : archive ? (query ? "No retired revisions match this title." : "You have no retired revisions in this project.")
       : query ? "No active revisions match this title." : "No playbooks have been shared here."}</p> :
-      <ul aria-label="Shared playbook revisions">
+      <ul class="pb-shared" aria-label="Shared playbook revisions">
         {library.entries.map((entry) => {
           const name = `Open ${entry.title}, revision ${entry.revision}`;
           const sameLabel = library.entries.some((other) => other !== entry && other.title === entry.title && other.revision === entry.revision);
@@ -512,11 +512,11 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         {!confirmRetire && <Button onClick={() => setChecking(true)}>Check this revision</Button>}
         {canRetire && (confirmRetire ? <fieldset aria-label="Confirm playbook retirement" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <p>Retire revision {selected.revision} of {selected.title}? Teammates will no longer be able to start this revision. Its history and your local copy remain.</p>
-          <form aria-label="Search for a replacement" onSubmit={(e) => {
+          <form class="pb-search" aria-label="Search for a replacement" onSubmit={(e) => {
             e.preventDefault();
             void searchReplacement(String(new FormData(e.currentTarget).get("replacementTitle") ?? ""));
           }}>
-            <label>Replacement title <input aria-label="Replacement title" name="replacementTitle" maxLength={120} value={replacementSearch}
+            <label>Replacement title <input class="inp" aria-label="Replacement title" name="replacementTitle" maxLength={120} value={replacementSearch}
               disabled={retiring} onInput={(e) => setReplacementSearch(e.currentTarget.value)} /></label>
             <Button size="sm" type="submit" disabled={retiring || !replacementSearch.trim()}>Find replacement</Button>
             {replacementQuery !== undefined && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => {
@@ -1095,7 +1095,7 @@ function PendingFixtureChecks({ c, showEmpty = false }: { c: Pick<PlaybookUi, "p
   return <Section title="Saved action checks" sub="Check the original result without starting another rehearsal.">
     <ErrorNote error={error} />
     <p role="status">{notice}</p>
-    <ul aria-label="Pending rehearsals">
+    <ul class="pb-shared" aria-label="Pending rehearsals">
       {rows?.map(row => <li key={row.checkId}>
         <span>{row.playbookId} · Revision {row.revision}</span>{" "}
         <Button size="sm" disabled={checking} label={`Check rehearsal for ${row.playbookId}, revision ${row.revision}, publisher ${row.publisherId}`}

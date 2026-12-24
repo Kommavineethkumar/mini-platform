@@ -116,6 +116,9 @@ body { background: var(--ground); overflow: hidden; }
 .req { border-radius: var(--r-xl); background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: var(--sp-3) var(--sp-35); display: flex; gap: var(--sp-25); align-items: flex-start; }
 .req .q { font-weight: 650; font-size: calc(13.5px * var(--text-scale)); white-space: pre-wrap; overflow-wrap: anywhere; }
 .req .sub { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); margin-top: var(--sp-05); }
+/* A card over the message box that asks for a value (a skill's inputs, a bot's name): each label stands off what is above it. */
+.req .q ~ .lbl, .req .q ~ div > .lbl { margin-top: var(--sp-2); }
+.req .inp + .sub { margin-top: var(--sp-15); }
 /* The approval card (kit .mini-approval) wears .req; it stays the kit's grid, not .req's row, or its head, cells, inputs
    and actions squeeze side by side. In the Agent it is calm, like the steps around it: a plain raised card with the kit's
    hairline shadow and no wash, who asks as plain words (not a mono chip in capitals), and its field labels in sentence
@@ -191,6 +194,11 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 @media (prefers-reduced-motion: reduce) { .md > :has(+ .caret-wrap)::after { animation: none; } }
 
 .queue { display: flex; align-items: center; gap: var(--sp-2); padding: 7px var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); }
+/* The chat's schedules (/schedule), over the message box: one quiet card of rows, on the box's own column. */
+.ag-sched { max-width: 760px; box-sizing: border-box; margin: 0 auto var(--sp-2); padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: var(--fs-sm); }
+.ag-sched > small { font-size: var(--fs-meta); color: var(--muted); }
+.ag-sched-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
+.ag-sched-row > span { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 .queue .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A long saved or queued message keeps a readable width: its buttons move under it instead of squeezing it. */
 .queue { flex-wrap: wrap; }
@@ -297,6 +305,11 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .mrow[aria-checked="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .mrow .s { font-size: calc(11.5px * var(--text-scale)); color: var(--ink2); }
 .mrow .l { display: flex; width: 100%; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); }
+/* What a row does stands under its name, not under its icon, in every menu as in the / and @ lists. */
+.mrow > .l:has(> svg:first-child) + .s { padding-inline-start: calc(var(--sp-3) + var(--sp-15)); }
+/* A project's row keeps its tick at the end of its line; in the column it fell to a second line under the name. */
+.rowmenu .mrow[role="menuitemradio"] { flex-direction: row; align-items: center; }
+.rowmenu .mrow[role="menuitemradio"] > .l { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 
 /* run inspector */
@@ -409,6 +422,14 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 @media (prefers-reduced-motion: reduce) { .ag-turnrail-dash { transition: none; } }
 .ag-earlier { display: flex; justify-content: center; padding: var(--sp-1) 0 var(--sp-2); }
 .note-line { display: flex; align-items: center; gap: var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
+/* "Archived …" with Undo, at the foot of the chat list its row left. */
+.ag-archived-note > div { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-15); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
+.ag-archived-note span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Chat search that found nothing: the words, then the way to look further. */
+.ag-search-none { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-35); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* A saved reply that could not be read, where the reply would stand, with the way to try again beside the words. */
+.ag-unread { width: fit-content; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.ag-unread p { margin: 0; }
 .note-line::before, .note-line::after { content: ""; flex: 1; height: 1px; background: var(--hair); }
 
 .meter { height: 24px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: var(--sp-15); font-variant-numeric: tabular-nums; }
@@ -442,7 +463,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-list-toggle { position: relative; display: inline-flex; flex: none; }
 /* The chats waiting on the person: a small count pill beside the list toggle, clear of its glyph and inside the bar (it hung over the icon's corner at the window's top edge). */
 .ag-attn { position: static; align-self: center; margin-inline: calc(-1 * var(--sp-05)) var(--sp-1); min-width: 14px; height: 14px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--muted); color: var(--ground); font-size: var(--fs-micro); line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
-.ag-attn.needs { background: var(--agent); color: var(--on-accent); }
+/* Deepened, as the sidebar's badge is, so the small white count keeps 4.5:1 (2.6:1 on the plain orange in dark). */
+.ag-attn.needs { background: color-mix(in srgb, var(--agent) 70%, black); /* style-ok: deepens the agent colour under white ink, as sidebar.css does */ color: var(--on-accent); }
 .ag-list .row .del { position: relative; }
 .rowmenu { position: fixed; width: min(220px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow: auto; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-05); }
 .mrow.danger .l { color: var(--danger-ink); }
@@ -466,7 +488,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .todo ul { list-style: none; margin: var(--sp-1) 0 var(--sp-05); padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 150px; overflow: auto; }
 .todo li { display: flex; align-items: flex-start; gap: var(--sp-2); line-height: 1.4; }
 .todo li .box { width: 14px; height: 14px; flex: none; margin-top: 1px; border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--hair2); display: inline-flex; align-items: center; justify-content: center; }
-.todo li.done .box { background: var(--ok); box-shadow: none; color: var(--on-accent); }
+.todo li.done .box { background: var(--ok-fill); box-shadow: none; color: var(--on-accent); }
 .todo li.done .t { color: var(--muted); text-decoration: line-through; }
 .todo li.in_progress .box { box-shadow: inset 0 0 0 1.5px var(--agent); }
 .todo li .dot { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); }
@@ -516,6 +538,13 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .tasks-picks { display: inline-flex; gap: var(--sp-1); margin-left: auto; flex-wrap: wrap; }
 .pb-find { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 .pb-find > :first-child { flex: 1 1 12rem; }
+/* A project's shared playbooks: the search (its label over the field, the button beside it) and the rows, no bullets. */
+.pb-search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-15); }
+.pb-search > label { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.pb-search .inp { font-weight: var(--fw-regular); }
+.pb-shared { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.pb-shared > li { min-width: 0; overflow-wrap: anywhere; }
+.pb-shared > li > .btn.ghost { max-width: 100%; margin-inline-start: calc(var(--sp-3) * -1); white-space: normal; text-align: start; }
 .nb-find { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .nb-find > :first-child { flex: 1 1 12rem; }
 .nb-count, .nb-note { font-size: var(--fs-sm); }
@@ -716,7 +745,7 @@ button.bot-working-open:hover { background: var(--wash); }
 
 /* ---------------------------------------------------------------- images: drop target, thumbnail chips, message thumbnails */
 .composer.drag { box-shadow: 0 0 0 2px var(--agent), var(--pill-shadow); background: var(--agent-wash); }
-.drop-hint { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: var(--sp-15); border-radius: var(--r-2xl); border: 1.5px dashed var(--agent-line); color: var(--agent-ink); font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); background: var(--agent-wash); pointer-events: none; }
+.drop-hint { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: var(--sp-15); border-radius: var(--r-2xl); border: 1.5px dashed var(--agent-line); color: var(--agent-ink); font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); text-align: center; padding-inline: var(--sp-4); background: linear-gradient(var(--agent-wash), var(--agent-wash)), var(--pop); /* style-ok: the wash on a solid ground, so the box's own words do not read through the hint */ pointer-events: none; }
 .composer .chip.mini-chip.img-chip { max-width: 280px; padding-inline-start: var(--sp-1); padding-block: var(--sp-1); gap: var(--sp-2); }
 .img-chip .mini-chip-body { padding-inline-start: 0; gap: var(--sp-15); }
 .img-chip img { width: 34px; height: 34px; flex: none; object-fit: cover; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); background: var(--fill2); }
@@ -767,9 +796,12 @@ button.bot-working-open:hover { background: var(--wash); }
 .sources-label, .sources-more { align-self: center; font-size: var(--fs-meta); }
 .run-limit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); flex-wrap: wrap; }
 .run-limit > svg { color: var(--muted); flex: none; }
-.run-failed { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.run-failed > :first-child { flex: 1; min-width: 0; }
-.run-stopped { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
+.run-failed { display: flex; align-items: center; justify-content: flex-end; gap: 0 var(--sp-2); flex-wrap: wrap; }
+/* The reason keeps a readable width: in a narrow pane Retry moves under it instead of squeezing it to a few letters a line. */
+.run-failed > :first-child { flex: 1 1 260px; min-width: 0; }
+.run-failed > .btn { margin-block: var(--sp-1); }
+.run-failed > p { flex: 1 1 100%; margin: 0; padding-inline: var(--sp-3); font-size: var(--fs-sm); }
+.run-stopped { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
 /* AGT-09 · The card under a stopped or paused run (HaltedCard.tsx): a head line, the one warning when a step may still go
    through, one next step, and the rest (what finished, what was left) behind "More" or "Details". It is calm unless a step is
    unsure, which tints it; the warning line says so in words too. */
@@ -905,9 +937,15 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-insp-tabrow:is([data-cut="start"], [data-cut="both"])::before { display: block; right: calc(100% - var(--ag-tabs-start-full) + var(--sp-1)); transform: translateY(-50%) rotate(135deg); }
 .ag-insp-tabrow:is([data-cut="end"], [data-cut="both"])::after { display: block; left: calc(100% - var(--ag-tabs-end-full) + var(--sp-1)); transform: translateY(-50%) rotate(-45deg); }
 .ag-fork-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-fork-badge { max-width: 100%; min-width: 0; display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); box-sizing: border-box; gap: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-badge-r, var(--r-pill)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); white-space: nowrap; }
+.ag-fork-badge { border: 0; max-width: 100%; min-width: 0; display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); box-sizing: border-box; gap: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-badge-r, var(--r-pill)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); white-space: nowrap; }
 .ag-folder-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-branch-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
+button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: underline; }
+/* The branches themselves: chips like the chat list's filters. They had no rule at all and were the browser's grey buttons. */
+.ag-branch-bar > button[aria-pressed] { min-width: 0; max-width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--muted); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-branch-bar > button[aria-pressed]:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.ag-branch-bar > button[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.ag-branch-bar > button[aria-pressed]:disabled { opacity: var(--op-disabled); }
 .ag-turn-actions { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 :hover > .ag-turn-actions, :focus-within > .ag-turn-actions, .ag-turn-actions:focus-within { opacity: 1; }
 .ag-turn-actions button { height: 24px; min-width: 24px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
@@ -962,7 +1000,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-mention-menu > .mrow > .l { min-width: 0; }
 .ag-mention-menu > .mrow > .l > .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mention-menu > .mrow > .s { min-width: 0; padding-left: calc(var(--sp-3) + var(--sp-15)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-slash-group { padding: var(--sp-15) var(--sp-2) var(--sp-05); font-size: var(--fs-micro); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+/* The rows and the heading (.menu-head) keep their own padding: with more here they stood 8px in from "Save last run as skill…" below them. */
+.ag-slash-group { padding: 0; font-size: var(--fs-micro); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .ag-queue-tray { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; padding: var(--sp-15) var(--sp-2); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-queue-chip { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: min(320px, 100%); height: 24px; padding: 0 var(--sp-1) 0 9px; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Only the icon buttons are round: the Queue/Steer pill and text buttons ("Send now") keep their own shape. */
@@ -988,7 +1027,7 @@ button.bot-working-open:hover { background: var(--wash); }
 /* ---------------------------------------------------------------- stream: markdown, diffs, plans, reviews, tool views */
 .md-table-box { position: relative; margin: var(--sp-2) 0; }
 .md-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); border: 1px solid var(--hair); }
-.md-table-copy.mk-swap-ib { position: absolute; top: var(--sp-1); right: var(--sp-1); min-width: 28px; height: 28px; background: var(--raised); color: var(--ink2); box-shadow: 0 0 0 1px var(--hair); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.md-table-copy.mk-swap-ib { position: absolute; top: var(--sp-1); right: var(--sp-1); min-width: 28px; height: 28px; background: var(--pop); color: var(--ink2); box-shadow: 0 0 0 1px var(--hair); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .md-table-box:hover .md-table-copy.mk-swap-ib, .md-table-box:focus-within .md-table-copy.mk-swap-ib, .md-table-copy[data-state="active"] { opacity: 1; }
 .md-cell-list { margin: 0; padding-left: var(--sp-4); }
 .md-cell-list li { margin: 0; }
@@ -1021,12 +1060,24 @@ button.bot-working-open:hover { background: var(--wash); }
 .md-lang { font-size: var(--fs-micro); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .diff-card, .plan-card, .review-card, .subagent-card { margin: var(--sp-2) 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 .diff-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: 0 var(--sp-25); background: var(--wash); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
-.diff-path { flex: 1; min-width: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The counts are coloured words here: the rows' wash made a tight tinted box round each. */
+.diff-head > :is(.diff-add, .diff-del) { background: none; }
+.diff-path { flex: 1; min-width: 0; font-family: var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .diff-scroll { max-height: 360px; overflow: auto; }
-.diff-table { width: 100%; border-collapse: collapse; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; }
+.diff-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; }
 .diff-table td { padding: 0 var(--sp-2); white-space: pre; vertical-align: top; }
-.diff-table td:first-child, .diff-table .ln { width: 1%; color: var(--faint); text-align: right; user-select: none; }
+/* Not a hunk's header, one cell over the three columns: right-aligned, it stood past the edge of a wide diff. */
+.diff-table td:first-child:not([colspan]), .diff-table .ln { width: 1%; color: var(--faint); text-align: right; user-select: none; }
 .diff-add { background: var(--ok-wash); color: var(--ok-ink); }
+/* Changes you can comment on and stage: the line numbers and "Stage hunk" are buttons drawn as the text they are. */
+.diff-no, .diff-hunk-act { margin: 0; padding: 0; border: 0; border-radius: var(--r-2xs); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.diff-no { width: 100%; text-align: right; }
+.diff-hunk-act { margin-inline-start: var(--sp-2); font-family: var(--sans); color: var(--link); }
+:is(.diff-no, .diff-hunk-act):hover { color: var(--ink); text-decoration: underline; }
+:is(.diff-no, .diff-hunk-act):focus-visible { outline-offset: 0; }
+.diff-comment { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-top: 1px solid var(--hair); background: var(--wash); font-size: var(--fs-sm); }
+.diff-comment > .inp { flex: 1 1 100%; height: auto; min-height: var(--sp-12); padding-block: var(--sp-15); line-height: var(--lh); resize: vertical; }
+.diff-comment > .muted { flex: 1 1 100%; }
 .diff-del { background: var(--danger-wash); color: var(--danger-ink); }
 .diff-hunk { background: var(--agent-wash); color: var(--agent-ink); }
 .diff-more { display: block; width: 100%; padding: var(--sp-15) var(--sp-25); border: 0; border-top: 1px solid var(--hair); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: left; }
@@ -1034,7 +1085,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .plan-card { box-shadow: var(--c-card-sh, var(--card-shadow)), inset 0 0 0 1px var(--agent-line); }
 .plan-steps, .review-findings { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
 .plan-step { display: flex; align-items: flex-start; gap: var(--sp-2); line-height: 1.45; }
-.plan-file, .review-loc { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); overflow-wrap: anywhere; }
+.plan-file, .review-loc { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); overflow-wrap: anywhere; }
 .plan-risks { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--warn-wash); color: var(--warn-ink); }
 .plan-risks-toggle { align-self: flex-start; border: 0; background: transparent; padding: 0; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
 .plan-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
@@ -1044,7 +1095,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .review-finding.high, .review-finding.critical, .review-finding.bug { border-left-color: var(--danger); background: var(--danger-wash); }
 .review-finding.medium, .review-finding.risk { border-left-color: var(--warn-ink); background: var(--warn-wash); }
 .review-finding.low, .review-finding.suggestion { border-left-color: var(--agent-line); }
-.term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .term-view { background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .read-view, .mcp-view { background: var(--wash); color: var(--ink2); }
 .steps-toggle { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; border: 0; background: transparent; padding: var(--sp-05) var(--sp-1); min-height: var(--hit-sm, 24px); border-radius: var(--c-btn-r, var(--r-sm)); color: inherit; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
@@ -1087,7 +1138,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ask-parts { display: flex; flex-direction: column; gap: var(--sp-25); }
 .ask-part { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
 .ask-option { display: flex; align-items: flex-start; gap: var(--sp-2); }
-.ask-rec { padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-pill)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); }
+.ask-rec { padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-pill)); background: var(--ok-wash); color: var(--ok-ink); font-size: var(--fs-micro); }
 .req-preview { max-height: 180px; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: min(var(--c-card-r, var(--r-md)), 10px); background: var(--wash); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; } /* style-ok: the clamp limit of the card hook is a px literal (tools/check-look-adoption.mjs) */
 /* The steps box of a skill being saved or changed: the same text as the SKILL.md, in the same reading size as the preview it replaces. */
 .skill-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -1156,7 +1207,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-quiet { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--ok-ink); }
 .bs-kv { margin: 0; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-meta); }
 .bs-kv-row { display: grid; grid-template-columns: minmax(80px, 30%) minmax(0, 1fr); gap: var(--sp-25); padding: 3px 0; border-bottom: 1px solid var(--hair); }
-.bs-kv-row dt { color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
+.bs-kv-row dt { color: var(--muted); font-family: var(--mono); overflow-wrap: anywhere; }
 .bs-kv-row dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .bs-stack { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 /* A bot's kept versions (Profile tab): the Studio's rows, as a list. */
@@ -1170,8 +1221,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-savebar { position: sticky; bottom: -14px; margin: 0 -2px -14px; z-index: 3; transform: translateZ(0); display: flex; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-05); background: var(--sheet); border-top: 1px solid var(--hair); }
 .bs-days { display: inline-flex; gap: var(--sp-1); flex-wrap: wrap; }
 .bs-day { min-width: 38px; height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-md)); background: var(--fill2); color: var(--ink2); font: inherit; font-size: var(--fs-meta); }
-.bs-day:hover { background: var(--hover); }
-.bs-day[aria-pressed="true"] { background: var(--agent); color: var(--on-accent); }
+.bs-day:hover { background: var(--sel); }
+/* The picked state of the Studio's other chips (.bs-tpl): white on the plain orange was 2.6:1 in dark. */
+.bs-day[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); }
 .bs-preview-card { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--agent-wash); color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .bs-preview-card.off { background: var(--wash); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); }
 .bs-trigger-card, .bs-handoff-row, .bs-dlq-row { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
@@ -1185,7 +1237,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-dlq-legacy { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
 .bs-add { margin-top: var(--sp-05); padding-top: var(--sp-25); border-top: 1px solid var(--hair); display: flex; flex-direction: column; gap: var(--sp-2); }
 .bs-playground { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--sp-3); align-items: start; }
-.bs-payload { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); resize: vertical; }
+.bs-payload { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); resize: vertical; }
 .bs-play-out { min-height: 180px; max-height: 60vh; overflow: auto; background: var(--wash); }
 .bs-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
 .bs-runs { width: 100%; border-collapse: collapse; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
@@ -1392,7 +1444,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .out-count { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .out-body, .out-matches { max-height: min(60vh, 520px); overflow: auto; border-radius: var(--r-md); background: var(--term-bg); color: var(--term-ink); }
 .out-text { margin: 0; padding: var(--sp-2) var(--sp-25); font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.out-hit { background: var(--highlight); color: inherit; border-radius: var(--r-2xs); }
+/* The found words, in the wash Find in this chat uses. (--highlight is the white rim of raised surfaces: on this ground nothing showed.) */
+.out-hit { background: color-mix(in srgb, var(--agent) 34%, transparent); color: inherit; border-radius: var(--r-2xs); }
 .out-focus { display: block; background: var(--agent-wash); color: var(--agent-ink); }
 .out-matches { display: flex; flex-direction: column; padding: var(--sp-1); }
 .out-match { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-width: 0; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: inherit; padding: 3px var(--sp-15); font-family: var(--mono); font-size: var(--fs-meta); text-align: left; cursor: pointer; }
@@ -1550,11 +1603,13 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .msg-agent { background: var(--cushion-msg); box-shadow: 0 0 0 1px var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-25) var(--sp-35); margin-inline: -14px; }
 .ag-art-thread .steps-chat { background: var(--cushion-msg); box-shadow: 0 0 0 var(--bw) var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-35); margin-inline: calc(-1 * var(--sp-35)); }
 .ag-art-thread :is(.msg-user, .steer-note) { background: var(--cushion-msg-raised); box-shadow: 0 0 0 1px var(--cushion-rim); }
+/* The panels between the header and the thread run edge to edge and hold words too: a bot's header, checkpoints, Replay. */
+.ag-art-thread :is(.bot-presence, .bot-working, .ag-cp, .ag-replay-scrub) { background: var(--cushion-msg); }
 .ag-art-thread .note-line > span { padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--cushion-msg); }
 .ag-art-thread .think summary { background: var(--cushion-msg); }
 .ag-art-thread .think summary:hover { background: color-mix(in srgb, var(--ground) 70%, var(--ink) 8%); }
 .ag-art-thread .think-body { background: var(--cushion-msg); border-radius: 0 var(--r-lg) var(--r-lg) 0; padding-right: var(--sp-3); }
-.ag-art-thread .run-stopped { background: var(--cushion-msg); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
+.ag-art-thread :is(.run-stopped, .ag-unread) { background: var(--cushion-msg); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
 /* A failed run is one danger box over the artwork: the cushion carries the danger tint, the note inside draws no second box. */
 .ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion-msg); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
 /* The kit's ErrorNote paints its own wash inline, so this one rule needs !important: without it the note's wash stacked on the box's and the row showed a seam at the Retry button. */
@@ -1741,7 +1796,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-change-letter.k-ok { color: var(--ok-ink, var(--ok)); }
 .ag-change-letter.k-danger { color: var(--danger-ink); }
 .ag-change-letter.k-warn { color: var(--warn-ink); }
-.ag-change-letter.k-agent { color: var(--agent); }
+.ag-change-letter.k-agent { color: var(--agent-ink); }
 .ag-change-stat { flex: none; white-space: nowrap; }
 .ag-change-acts { flex: none; display: inline-flex; gap: 1px; opacity: 0; }
 .ag-change-row:hover .ag-change-acts, .ag-change-row:focus-within .ag-change-acts, .ag-change.open .ag-change-acts { opacity: 1; }
@@ -1773,7 +1828,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-wt-script { margin: 0; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; user-select: text; }
 
 .ag-timeline { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
-.ag-timeline-needs { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--fill2); color: var(--agent); }
+.ag-timeline-needs { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--fill2); color: var(--agent-ink); }
 .ag-timeline-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .ag-timeline-day { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-2) 0 var(--sp-05); }
 .ag-timeline-ev { position: relative; display: flex; align-items: flex-start; gap: var(--sp-2); padding: 3px 0; }
@@ -1803,12 +1858,16 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-addr code { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--wash); color: var(--ink); user-select: all; }
 .ag-mail { max-width: 760px; margin: 0 auto; padding: 22px var(--sp-6) 28px; display: flex; flex-direction: column; gap: var(--sp-4); }
 .ag-mail-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; font-size: var(--fs-sm); }
+/* The bots' cards sit in one panel (it settles when the tab changes), so the page's own gap no longer reaches between them. */
+.ag-mail-panel { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.ag-mail-panel > p { margin: 0; font-size: var(--fs-sm); }
 .ag-mail-bot { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .ag-mail-bot header { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .ag-mail-bot h3 { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink); }
 .ag-mail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .ag-mail-list li { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) auto auto; align-items: center; gap: var(--sp-25); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
 .ag-mail-list li:first-child { border-top: 0; }
+.ag-mail-bot > p { margin: 0; font-size: var(--fs-sm); }
 .ag-mail-from { font-family: var(--mono); font-size: var(--fs-meta); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-subject { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-acts { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
@@ -1866,13 +1925,14 @@ button.todo-strip:hover { background: var(--hover); }
 /* Labs: Live board (labsLiveBoard): the strip that says which board a task is drawn on, where it stands, and its controls. */
 .bd-strip { display: flex; flex-direction: column; gap: var(--sp-1); background: var(--raised); box-shadow: var(--card-shadow); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }
 .bd-strip.ask { background: transparent; box-shadow: none; padding: 0 var(--sp-25); }
-.bd-head { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+/* Under .bd-strip: a bot's Responsibilities (.bot-duties, above) use the same short names, and unscoped these won there. */
+.bd-strip .bd-head { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .bd-line { min-width: 0; color: var(--ink); font-size: var(--fs-body); }
-.bd-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--hair2); }
-.bd-dot.drawing, .bd-dot.waiting { background: var(--agent); }
-.bd-dot.paused, .bd-dot.refused, .bd-dot.missing, .bd-dot.failed { background: var(--warn-ink); }
-.bd-dot.done { background: var(--ok); }
-.bd-note { display: flex; align-items: center; gap: var(--sp-1); color: var(--warn-ink); }
+.bd-strip .bd-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--hair2); }
+.bd-strip :is(.bd-dot.drawing, .bd-dot.waiting) { background: var(--agent); }
+.bd-strip :is(.bd-dot.paused, .bd-dot.refused, .bd-dot.missing, .bd-dot.failed) { background: var(--warn-ink); }
+.bd-strip .bd-dot.done { background: var(--ok); }
+.bd-strip .bd-note { display: flex; align-items: center; gap: var(--sp-1); color: var(--warn-ink); }
 .bd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 
 /* The live preview (Porthole.tsx): where the agent is working, in the chat with the run. One line, and a picture of the page under it
@@ -2123,7 +2183,7 @@ button.todo-strip:hover { background: var(--hover); }
   position: absolute; z-index: 31; /* style-ok: above the inspector sheet (30), below the chat list drawer (32) */
   left: var(--sp-3); right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0 auto; max-width: 560px; /* style-ok: one readable column, as wide as the Reader's dry run */
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
-  border: 2px dashed var(--agent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); pointer-events: none;
+  border: 2px dashed var(--agent); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); pointer-events: none;
 }
 .ag-main > .ag-bar-dry[data-refused] { border-color: var(--muted); }
 .ag-bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
@@ -2221,3 +2281,12 @@ button.todo-strip:hover { background: var(--hover); }
 .todo li[data-ticked] .box > svg { animation: mini-tick var(--dur-slow) var(--ease-pop); }
 :root[data-motion="reduced"] .todo li[data-ticked] .box > svg { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .todo li[data-ticked] .box > svg { animation-name: mini-fade; } }
+/* An environment proposed for a project (EnvironmentCard.tsx) */
+.env-card { margin: var(--sp-2) 0; padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.env-card h4 { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.env-card .env-guide { margin: 0 0 var(--sp-2); white-space: pre-line; }
+.env-row { margin: 0 0 var(--sp-2); }
+.env-row > span { display: block; margin-bottom: var(--sp-05); color: var(--ink2); font-size: var(--fs-meta); }
+.env-row pre { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.env-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); }
+.env-note { color: var(--ink2); font-size: var(--fs-meta); }

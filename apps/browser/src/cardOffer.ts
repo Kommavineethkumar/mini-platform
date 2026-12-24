@@ -3,15 +3,17 @@
 // up for it, from the parts that changed between their looks or that stand out, and the sidebar shows it filled in. Only their Keep
 // keeps it.
 //
-// All of it happens on this device and none of it asks the agent. The looks and what was seen to change are in memory only and go with
+// All of it happens on this device, and the agent has no part in it unless the person switched on that it picks the parts: then, once a
+// day at most and only for a page that is about to be suggested, it is told the words of the likeliest parts and answers with numbers
+// (`agentPicks`). Without an answer it can use, the device's own pick stands. The looks and what was seen to change are in memory only and go with
 // the switch and with cleared history; what the page says is never part of them. Never a private or an agent's tab, a site on the list of banks,
 // health, mail and sign-in pages (core/lookAgain.ts) or of the person's own, a page that asks to sign in, or one that has a card.
 import { signal } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
 import { MAX_LABEL, SITE_CARD_SCHEMA, answerFor, cardHost, cardOf, exactPath, line, ownCardFor, readyKindFor, type SiteCard } from "./core/siteCards";
 import {
-  NO_OFFERS, OFFER_ACTION, OFFER_CHANGE, OFFER_KEEP, OFFER_NO, OFFER_OFF, WATCH_FROM, asked, bestPicks, daysOf, mayAsk, offerName, parseOffers, saidNo, saidYes,
-  skipped, whyOffer, whyWords, withLook, withOffersOn, withPicks, type Looks, type OfferAnswer, type OfferState, type Watched,
+  NO_OFFERS, OFFER_ACTION, OFFER_CHANGE, OFFER_KEEP, OFFER_NO, OFFER_OFF, WATCH_FROM, asked, bestPicks, chooseAsk, chosenPaths, daysOf, mayAsk, mayAskAgent, offerName, parseOffers, saidNo, saidYes,
+  skipped, whyOffer, whyWords, withAgent, withLook, withOffersOn, withPicks, type Looks, type OfferAnswer, type OfferState, type Watched,
 } from "./core/cardOffer";
 import { cardPicksScript, parsePicks } from "./core/cardPicksScript";
 import { historyUrlKey } from "./core/history";
@@ -53,6 +55,9 @@ function change(fn: (s: OfferState) => OfferState): Promise<boolean> {
 }
 export const setOffersOn = (on: boolean): Promise<boolean> => change((s) => withOffersOn(s, on));
 
+/** The person's switch in the card dialog, and nothing else, lets the agent pick: no action, no card in a file and no word of the sidebar's reaches it. */
+export const setAgentPicks = (on: boolean): Promise<boolean> => change((s) => withAgent(s, on));
+
 // ---------------------------------------------------------------- what was noticed: memory only
 
 const MAX_PAGES = 100;
@@ -78,6 +83,27 @@ function note(key: string, ms: number, now: number): Page {
   return page;
 }
 
+/** How long the agent gets. The sidebar waits a little longer (frame/sidebar/cardOffers.ts in the shell). */
+export const AGENT_MS = 40_000;
+let choosing = false;
+/** The parts the agent picks for this page, or null: it is not there, took too long, chose none or answered something else. */
+async function agentPicks(tabId: string, host: string, title: string, seen: Watched, now: number): Promise<string[] | null> {
+  if (choosing) return null;
+  choosing = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const picks = parsePicks(await evalIn<unknown>(tabId, cardPicksScript(true)));
+    // Noted before it is asked, so that a day never holds two asks, whatever comes of this one.
+    if (!picks?.length || !(await change((s) => ({ ...s, askedAgent: now }))) || !offers.peek().agent) return null;
+    // Reading only, nothing written, no steps with tools beyond the least it can be given: the way Builder asks it too.
+    const said = await Promise.race([
+      mini.call<{ text?: unknown } | null>("agent.ask.v1", { prompt: chooseAsk(host, title, picks, seen), mode: "read", dryRun: true, maxSteps: 1 }, { timeoutMs: AGENT_MS }),
+      new Promise<null>((done) => { timer = setTimeout(() => done(null), AGENT_MS); }),
+    ]);
+    return chosenPaths(said?.text, picks);
+  } catch { return null; } finally { clearTimeout(timer); choosing = false; }
+}
+
 /** The person left this tab after `ms`. Counts the look, and answers a card to offer, or null: nearly always null. `may`: the sidebar has room to show one now. */
 async function left(tabId: string, ms: number, may: boolean, now: number): Promise<OfferAnswer | null> {
   const tab = tabOf(tabId), page = pages.peek()[tabId];
@@ -99,12 +125,18 @@ async function left(tabId: string, ms: number, may: boolean, now: number): Promi
   const seen = withPicks(was.seen, picks);
   noticed.set(mark, { ...was, seen });
   const visits = history.peek().filter((h) => h.by === "you" && historyUrlKey(h.url) === historyUrlKey(url)).map((h) => h.visitedAt);
-  const why = whyOffer(was.looks, daysOf(visits, now)), best = why && bestPicks(picks, seen);
-  if (!may || !why || !best?.paths.length) return null;
+  const why = whyOffer(was.looks, daysOf(visits, now));
+  if (!may || !why || choosing) return null;
+  const best = bestPicks(picks, seen), ask = mayAskAgent(state, now);
+  if (!ask && !best.paths.length) return null;
   // A page that has a ready-made card is served already; one the person turned off is not brought back another way.
   const plain = await readPage(tabId, []);
   if (!plain || plain.signIn || readyKindFor(url, plain, [])) return null;
-  const parts = await partsAt(tabId, best.paths);
+  const chosen = ask ? await agentPicks(tabId, host, plain.title, seen, now) : null;
+  if (!still()) return null;
+  let parts = chosen ? await partsAt(tabId, chosen) : [];
+  const byAgent = parts.length > 0;
+  if (!byAgent) parts = await partsAt(tabId, best.paths);
   if (!parts.length || !still()) return null;
   const card = cardOf({
     schema: SITE_CARD_SCHEMA, id: uid("card"), name: offerName(plain.title, host), match: { host, path }, at: now, look: "page",
@@ -117,7 +149,7 @@ async function left(tabId: string, ms: number, may: boolean, now: number): Promi
   if (!still() || said?.state !== "live" || !copies.length) return null;
   if (!(await change((s) => asked(s, mark, now)))) return null;
   ready.set(tabId, { card, url, mark });
-  return { name: card.name, host, why: whyWords(why, best.changed), at: now, data: said.data, copies };
+  return { name: card.name, host, why: whyWords(why, best.changed, byAgent), at: now, data: said.data, copies };
 }
 
 /** One word of the sidebar's about a tab (core/cardOffer.ts). `done`: whether the answer could be taken. */

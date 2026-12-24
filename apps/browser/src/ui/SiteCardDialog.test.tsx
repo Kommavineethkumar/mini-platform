@@ -119,3 +119,18 @@ it("has a switch for the cards Mini suggests, and says when a card is one", asyn
   await act(async () => { cardDraft.value = cardDraft.value && { ...cardDraft.value, suggested: "mini" }; });
   expect(text()).toContain("Mini suggested this card. Check it, then save it or close it.");
 });
+it("has the agent's switch off to start, with what it sends beside it, and hides it with the suggestions off", async () => {
+  const find = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+  const AGENT = "Let Mini's agent pick what they show";
+  const { offers } = await import("../cardOffer");
+  await act(async () => { offers.value = { v: 1, last: 0, noes: 0, skip: [] }; });
+  expect(text()).toContain("Off. Mini picks on this device");
+  expect(text()).toContain("the words of up to 20 parts of the page to the Agent's model, once a day at most");
+  expect(text()).toContain("It uses some of your usage");
+  await act(async () => { offers.value = { ...offers.value, off: undefined, agent: true }; });
+  expect(text()).toContain("On. The agent reads parts of the page without asking you each time");
+  await act(async () => { offers.value = { v: 1, last: 0, noes: 0, skip: [], off: true, agent: true }; });
+  expect(find(AGENT)).toBeNull();
+  await act(async () => { offers.value = { v: 1, last: 0, noes: 0, skip: [] }; });
+  expect(find(AGENT)).not.toBeNull();
+});

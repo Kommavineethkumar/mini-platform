@@ -1,4 +1,4 @@
-import type { Bookmark, BookmarksState } from "./types";
+import type { Bookmark, BookmarkFolder, BookmarksState } from "./types";
 import { hostOf, parseUrl } from "./url";
 
 export const emptyBookmarks = (): BookmarksState => ({ folders: [], items: [] });
@@ -70,6 +70,23 @@ export const removeFolder = (s: BookmarksState, id: string): BookmarksState => (
   folders: s.folders.filter((f) => f.id !== id),
   items: s.items.map((b) => (b.folder === id ? { ...b, folder: null } : b)),
 });
+
+/** A deleted folder as it was: the folder, its place among the folders, and the bookmarks that were filed in it. */
+export interface FolderReceipt { folder: BookmarkFolder; index: number; ids: readonly string[] }
+
+/**
+ * Put a deleted folder back (Undo) at the place it left, with the bookmarks that were in it. A bookmark filed somewhere else since
+ * stays there. Nothing changes when another folder has taken the name in the meantime.
+ */
+export function restoreFolder(s: BookmarksState, r: FolderReceipt): BookmarksState {
+  if (s.folders.some((f) => f.id === r.folder.id || f.name.toLowerCase() === r.folder.name.toLowerCase())) return s;
+  const at = Math.max(0, Math.min(r.index, s.folders.length));
+  const back = new Set(r.ids);
+  return {
+    folders: [...s.folders.slice(0, at), r.folder, ...s.folders.slice(at)],
+    items: s.items.map((b) => (b.folder === null && back.has(b.id) ? { ...b, folder: r.folder.id } : b)),
+  };
+}
 
 export const moveBookmark = (s: BookmarksState, id: string, folder: string | null): BookmarksState => ({
   ...s, items: s.items.map((b) => (b.id === id ? { ...b, folder } : b)),

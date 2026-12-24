@@ -54,6 +54,10 @@ export interface EventDialogProps {
   onClose: () => void;
   /** Opens addresses in Browser as one named tab group. Without it the dialog has no links button. */
   openLinks?: (urls: string[], name: string, current: () => boolean) => Promise<OpenedLinks>;
+  /** Who is coming (RepliesView.tsx), above the form: answering is no part of changing the event, and never waits for Save. */
+  replies?: ComponentChildren;
+  /** This person was asked and has not answered, so the dialog opens on the question and not on the title. */
+  asksFirst?: boolean;
   /** "Find a time" (Labs): what to show for the people on the event. `pick` fills in the date, the start and the end. */
   finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean) => ComponentChildren) | undefined;
   /** "Second clock" (Labs): the chosen time, in words, in another zone. */
@@ -62,6 +66,10 @@ export interface EventDialogProps {
   early?: EndEarly | undefined;
   /** "Type an event" (Labs): the draft before what was typed was put into it, so closing asks about that as about anything typed here. */
   blank?: Draft | undefined;
+  /** "Take notes" for the event as it is saved (TakeNotes.tsx). `changed`: the form holds changes that are not saved. */
+  notesFor?: ((changed: boolean) => ComponentChildren) | undefined;
+  /** What the time was set aside for in another app: the words, its title there, and what opens it. */
+  about?: { said: string; title: string; open: () => void } | undefined;
   /** "Plan today" (Labs): for a planned block, the way to its task or note and into Focus. */
   planned?: ComponentChildren;
 }
@@ -90,7 +98,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, finder, elsewhere, early, blank, planned }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, finder, elsewhere, early, blank, notesFor, about, planned }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const openingDraft = useRef(blank ?? initial);
@@ -130,6 +138,10 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
         ? previous : form.current?.querySelector("input"))?.focus({ preventScroll: true });
     }
   }, [confirming, discard]);
+  // The answers stand above the form. Someone who came to change the event still starts in its title. (The dialog has placed focus by now.)
+  useEffect(() => {
+    if (replies && !asksFirst) form.current?.querySelector<HTMLElement>("input:not(:disabled)")?.focus({ preventScroll: true });
+  }, []);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   // Opening the links in Browser: ask first, naming the pages. What was asked about is what opens, even if the notes change meanwhile.
@@ -370,6 +382,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
         )
       }
     >
+      {replies}
       <form ref={form} class="event-form"
         onFocusCapture={e => { if (e.target instanceof HTMLElement) lastField.current = e.target; }}
         onCompositionStart={() => { composing.current = true; }}
@@ -418,6 +431,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           {ending.note}
           {planned}
           {!moreOpen && finding}
+          {about && <p class="when-said about-line">{about.said} <button type="button" class="about-open" onClick={about.open}>{about.title}</button></p>}
           {savedTiming && draft.visibility === initial.visibility && <section aria-label="Saved timing changes" class="when-said" role="status">
             {savedTiming === "unavailable" ? <p>The latest saved time can’t be confirmed here.</p> : <>
               <p>The shared time changed. Your draft hasn’t been changed.</p>
@@ -425,6 +439,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               <div>Latest seen in Schedule: <SavedTimeRange value={savedTiming.after} hour12={hour12} /></div>
             </>}
           </section>}
+          {mode === "edit" && notesFor?.((Object.keys(draft) as (keyof Draft)[]).some((k) => draft[k] !== openingDraft.current[k]))}
           {chooseVisibility && (
             <div class="kind-row">
               <span class="lbl">Who can see it</span>
