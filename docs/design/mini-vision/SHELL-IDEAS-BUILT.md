@@ -5060,8 +5060,9 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   alone under a "‹ Settings" button, which has the keyboard; the button (or Escape outside a field) goes back to the list with
   that section's row focused. A link that names a section opens on it. Wider, nothing changes.
 - On by default: SET-11, SET-35 and SET-37 work in the web UI, need nothing from the Rust host, send nothing new off the device and
-  give the agent nothing new. SET-34 is behind the lab because it needs the host: crates/mini-contract's manifest schema refuses a
-  setting of type json and its `SettingDef` keeps no `min` or `max`, so no installed app can reach the form with either yet.
+  give the agent nothing new. SET-34 is behind the lab because it was built before the host could carry it. Since 2026-12-24 the
+  manifest schema takes a setting of type json and `SettingDef` keeps `min` and `max`, and the host checks both on save
+  (CONTRACT § 2 "Settings"). With the lab off a json setting is named but not edited, and the form never sends it.
 - Code: ui/shell/src/pages/settings/ThemePacks.tsx, packContrast.ts (`packWeakestContrast`, `contrastLine`), SettingsUi.tsx
   (`Setting` `lock`, `OrgLock`, `orgLockText`, `activeOrgName`), settingsUi.css, Notifications.tsx, Background.tsx, Developer.tsx,
   index.tsx (`data-drill`, the back bar, focus), styles.css (the 440px drill-down), search.ts; pages/library/typedFields.ts,
@@ -5072,7 +5073,7 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   (not run here: no Chrome in this environment).
 - Left: SET-11's live preview of a dropped pack (the picker already previews the chosen pack). SET-35's policy-note panel ("Read
   why"), "who" finer than the organisation and "when" (the policy carries neither), and the org banner on Privacy (another lane
-  owns Privacy's data rows). SET-34 shows nothing until the host's schema and `SettingDef` carry `json`, `min` and `max`.
+  owns Privacy's data rows). SET-34: no bundled app declares a json setting or a range yet.
 
 ## Flows SYN-04, SYN-05, SYN-07, SYN-10 and SYN-11: Relay devices, session details, chip menu, last connected, follow host apps (on by default, no Labs entry)
 - What was there on main: Remembered devices listed with scope, dates and an immediate Forget; Paired devices with Revoke; the top-bar

@@ -2075,20 +2075,10 @@ pub fn put_app_settings(state: &HostState, app: &InstalledApp, patch: &Value) ->
             .iter()
             .find(|d| &d.key == k)
             .ok_or_else(|| bad(format!("Unknown setting {k}.")))?;
-        let ok = v.is_null()
-            || match def.kind.as_str() {
-                "string" | "secret" => v.is_string(),
-                "number" => v.is_number(),
-                "boolean" => v.is_boolean(),
-                "enum" => v.as_str().map(|s| def.options.iter().any(|o| o == s)).unwrap_or(false),
-                _ => true,
-            };
-        if !ok {
-            return Err(bad(format!("{} has the wrong type (expected {}).", def.title, def.kind)));
-        }
         if v.is_null() {
             stored.as_object_mut().map(|m| m.remove(k));
         } else {
+            def.check_value(v)?;
             stored[k] = v.clone();
         }
     }
