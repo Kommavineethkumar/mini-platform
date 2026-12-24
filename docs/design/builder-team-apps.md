@@ -24,7 +24,10 @@ It is there where Builder is open in a workspace or project, and nothing about i
    comment then says which one it is about. Pressing that part's name in a comment lights it up in the app.
 4. The maker sees one line on the working screen, "There is a new comment on this app from your team", and **Read** opens them.
    **Change this** puts the comment in the box to read and send, as any other ask; **Mark as done** ticks it off for everyone.
-5. **Show version 5** gives the team the version on screen. A teammate who has the older one open is told and presses **Show it**, so
+   **Reply** answers it: the answer stands under the comment, for the maker and for the team. On a teammate's first screen, an app says
+   "1 new reply" when someone answered them, and "new version" when the maker showed another one since they last opened it.
+5. **Show version 5** gives the team the version on screen, with a word on what is new in it. That starts with what the maker asked
+   for since the version that the team has, and is theirs to change or empty before anything is sent. A teammate who has the older one open is told and presses **Show it**, so
    the app does not change under their hands. A comment keeps the number of the version that it was written on.
 6. **Looks good** and **Needs changes** are a teammate's answer to the version they see. Each person has one; pressing it again takes
    it back. The maker sees who said what in the same window and as one line where they publish, "Ben wants changes in this version".
@@ -70,6 +73,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 
 ## Limits
 
+- What a person has read is kept on each device, so an app can be new again on another one.
 - Showing needs a connection. A comment written offline waits on the device and says so.
 - The team has one version of each app at a time, and one suggested version from each copy.
 - A suggested version takes the place of the whole page: two people's changes are not merged into one.
