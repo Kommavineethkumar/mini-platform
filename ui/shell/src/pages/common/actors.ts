@@ -1,6 +1,8 @@
 import type { Actor } from "@mini/types";
 import { humanizeId } from "./format";
-import { deviceWord } from "../../state/journalStore";
+
+/** Read here, not from the shell's store: the pure logic of Requests and Activity imports this file. */
+const onMac = typeof window !== "undefined" && (window as unknown as { __MINI__?: { platform?: string } }).__MINI__?.platform === "macos";
 
 export type AppNames = Record<string, string>;
 
@@ -16,7 +18,7 @@ export function actorLabel(actor: Actor, apps: AppNames = {}): string {
 
 export function actorSub(actor: Actor, apps: AppNames = {}): string | undefined {
   switch (actor.kind) {
-    case "user": return deviceWord() === "this Mac" ? "This Mac" : "This computer";
+    case "user": return onMac ? "This Mac" : "This computer";
     case "agent": return "Acting for you";
     case "external": return "External agent";
     case "app": return "Mini app";
