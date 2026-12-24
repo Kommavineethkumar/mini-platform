@@ -4,10 +4,10 @@ import type { CollabScope } from "@mini/sdk";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
 import {
-  awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsId, factsOf, goneOps, keyOf, myName, readShared, ROOM, thanksId, turnId,
+  awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, goneOps, keyOf, myName, readShared, ROOM, thanksId, turnId,
   type Away, type AwayValue, type FactsValue, type Person, type SharedChore, type SharedEntry, type SharedOp, type SharedValue, type TurnValue,
 } from "./shared";
-import { useTeamRoom } from "./useTeamRoom";
+import { placeName, useTeamRoom } from "./useTeamRoom";
 
 export type Back = () => Promise<void>;
 export interface Shared {
@@ -26,6 +26,7 @@ export interface Shared {
   /** Each answers with the way to take it back. */
   /** `past`: what comes along of a chore that was a person's own. */
   add(fields: ChoreFields & { lastDone?: unknown }, past?: { days: readonly string[]; putOff?: string }): Promise<{ id: string; name: string; back: Back }>;
+  /** Changes the fields given, and leaves the others as they are now. */
   edit(c: SharedChore, fields: ChoreFields): Promise<Back>;
   putOff(c: SharedChore, by: PutOffBy | { to: string } | null): Promise<Back>;
   done(c: SharedChore, day?: string, note?: string): Promise<Back>;
@@ -47,10 +48,10 @@ export interface Shared {
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8).padEnd(6, "0")}`;
 /** What went wrong, for a person. The room's own errors speak of entries. */
 const plain = (e: unknown): Error => {
-  const code = (e as { code?: string } | null)?.code;
-  if (code === "collab_conflict") return problem("Someone else just changed this. Look at it again, then try once more.", "conflict");
-  if (code === "collab_forbidden") return problem("You can look at these chores but not change them.");
-  if (code === "collab_offline" || code === "network_error") return problem("Mini cannot reach your team just now. Try again when you are back online.");
+  const { collabCode, code } = (e ?? {}) as { collabCode?: string; code?: string };
+  if (collabCode === "collab_conflict") return problem("Someone else just changed this. Look at it again, then try once more.", "conflict");
+  if (collabCode === "collab_forbidden") return problem("You can look at these chores but not change them.");
+  if (collabCode === "collab_offline" || code === "network_error") return problem("Mini cannot reach your team just now. Try again when you are back online.");
   return e instanceof Error ? e : new Error("That did not work. Try again.");
 };
 
@@ -97,13 +98,13 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
     if (!base) throw problem("That chore is not shared any more.", "not_found");
     const value = make(base);
     await run([{ op: "set", id: at, value, base }]);
-    return async () => { const cur = now(at) as FactsValue | undefined; if (cur) await run([{ op: "set", id: at, value: { ...base, log: cur.log }, base: cur }]); };
+    return async () => { const cur = now(at) as FactsValue | undefined; if (cur) await run([{ op: "set", id: at, value: factsBack(base, value, cur), base: cur }]); };
   };
   const taken = (name: string, but?: string) => { if (nameTaken((list ?? []).map((c) => c.chore), name, but)) throw problem(`There already is a shared chore called “${name}”.`, "conflict"); };
   const noteOf = (c: SharedChore, day: string) => c.history.find((h) => h.mine && h.day === day)?.note ?? "";
 
   return {
-    place: team.label.project ?? team.label.workspace, me, list, gone,
+    place: placeName(team), me, list, gone,
     mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
     live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
     ...(away ? { away } : {}), takesTurns: !!list?.some((c) => c.line.some((p) => p.id === me.id)),

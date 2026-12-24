@@ -141,7 +141,7 @@ describe("files, folders and terminals from other apps", () => {
     expect(linkChoices(d)).toEqual([]); // the Settings card is about links
   });
   it("opens at once with one app that shows it, and never an action", () => {
-    for (const intent of ["open.file", "show.file", "open.terminal", "show.changes"]) {
+    for (const intent of ["open.file", "show.file", "open.terminal", "show.changes", "open.places"]) {
       expect(opensDirectly(intent, [h("a/view:main")])).toBe(true);
       expect(opensDirectly(intent, [h("a/view:main"), h("b/view:main")])).toBe(false);
       expect(opensDirectly(intent, [h("a/do.v1", { kind: "action" })])).toBe(false);
@@ -163,6 +163,7 @@ describe("files, folders and terminals from other apps", () => {
     expect(summarize("show.changes", { paths: ["/w/a.ts", "/w/b.ts", 3] })).toBe("2 files");
     expect(summarize("show.changes", {})).toBe("Everything changed since your last commit");
     expect(noAppWords("show.changes", {})).toBe("No app here shows what changed in your files yet. Get one in the Library.");
+    expect(noAppWords("open.places", { text: "a.ts:1" })).toBe("No app here opens the places a text names yet. Get one in the Library.");
     expect(noAppWords("open.file", { path: "/w/a.ts" })).toBe("No app here opens text and code files yet. Get one in the Library.");
     expect(noAppWords("show.file", {})).toBe("No app here shows files in their folder yet. Get one in the Library.");
     expect(noAppWords("open.terminal", {})).toBe("No app here opens a terminal yet. Get one in the Library.");
@@ -189,7 +190,7 @@ describe("an intent in words", () => {
     expect(choiceDoing("create.task", {})).toBe("adding a task");
   });
   it("one an app made up is this kind of request", () => {
-    for (const i of ["acme.zap", "toString", "constructor"]) expect([intentVerb(i), choiceNoun(i, {}), choiceDoing(i, {})]).toEqual(["Send to", "this kind of request", "this kind of request"]);
+    for (const i of ["acme.zap", "toString", "constructor"]) expect([intentVerb(i), choiceNoun(i, {}), choiceDoing(i, {})]).toEqual(["Send to…", "this kind of request", "this kind of request"]);
   });
   it("only one of Mini's own views is no choice", () => {
     expect(onlyView([h("dev.mini.agent/view:panel")])).toBe(true);

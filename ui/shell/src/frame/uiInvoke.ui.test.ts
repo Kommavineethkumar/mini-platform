@@ -42,7 +42,7 @@ afterEach(() => {
   fixture.uiResult.mockClear();
 });
 
-async function appFrame(itemId: string, handler?: () => unknown) {
+async function appFrame(itemId: string, handler?: () => unknown, later?: (register: () => void) => void) {
   const hostOrigin = "http://127.0.0.1:7410";
   let receive: ((message: unknown, fromParent: boolean) => void) | undefined;
   const win = { postMessage: (message: unknown) => receive?.(message, true) } as unknown as Window;
@@ -71,6 +71,7 @@ async function appFrame(itemId: string, handler?: () => unknown) {
   unregister.push(frame.unregister);
   await mini.ready();
   if (handler) mini.handle(fixture.action, handler);
+  later?.(() => { mini.handle(fixture.action, () => ({ late: true })); });
   markReady(frame.ctx);
 }
 
@@ -96,6 +97,17 @@ describe("UI action replies", () => {
     await invoke();
     expect(second).toHaveBeenCalledTimes(1);
     expect(fixture.uiResult).toHaveBeenCalledExactlyOnceWith("inv", { output: { ok: true } });
+  });
+
+  it("asks a view that only just opened again until it has registered what it answers", async () => {
+    let late = () => {};
+    await appFrame("first", undefined, (register) => { late = register; });
+    const running = invoke();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(fixture.uiResult).not.toHaveBeenCalled();
+    late();
+    await running;
+    expect(fixture.uiResult).toHaveBeenCalledExactlyOnceWith("inv", { output: { late: true } });
   });
 
   it("keeps a hidden copy that answered mounted until it has been idle a while", async () => {

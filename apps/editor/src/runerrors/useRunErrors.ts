@@ -9,13 +9,13 @@ import type { LinkConsumer } from "@mini/sdk/link";
 import type { FolderStat } from "@mini/kit/src/workspacePath";
 import { fsx } from "../files";
 import { useLabSwitch } from "../labSwitch";
-import { aboutHere, askFiles, errorsIn, rootOf, runAsk, type RunError, sameCommand } from "./model";
+import { aboutHere, askFiles, type DeskRun, errorsIn, rootOf, runAsk, type RunError, whoseRun } from "./model";
 import type { ErrorField } from "./errorField";
 import { type ErrorMarks, type ErrorMarksDeps, useErrorMarks } from "./useErrorMarks";
 
 export interface RunErrorsDeps extends ErrorMarksDeps {
-  /** Run and fix (../run), when it is in use: what it started it marks itself. */
-  desk: { state(): { what: { command: string } | null }; subscribe(fn: () => void): () => void } | null;
+  /** Run and fix (../run), when it is in use: the run that finished last is the one to show, its own or Terminal's. */
+  desk: { state(): DeskRun; subscribe(fn: () => void): () => void; overtaken(): void } | null;
   docOf(path: string): Text | undefined;
 }
 
@@ -24,8 +24,13 @@ const lastRunField = (core: { runMarks: ErrorField }) => core.runMarks;
 
 interface Known { run: LastRun; errors: RunError[] }
 
+/** How long "Last run passed" stays. */
+export const PASSED_MS = 6000;
+
 export interface RunErrors extends Omit<ErrorMarks, "restart"> {
   on: boolean;
+  /** There is a run to speak of in the status bar. */
+  shown: boolean;
   run: LastRun | null;
   errors: readonly RunError[];
   /** Terminal can be asked to put the command back. */
@@ -37,14 +42,15 @@ export interface RunErrors extends Omit<ErrorMarks, "restart"> {
 export function useRunErrors(d: RunErrorsDeps): RunErrors {
   const on = useLabSwitch("labsRunErrors");
   const [told, setKnown] = useState<Known | null>(null);
-  const [theirs, setTheirs] = useState<string | null>(null), desk = d.desk;
+  const [theirs, setTheirs] = useState<DeskRun | null>(null), desk = d.desk;
   useEffect(() => {
     if (!on || !desk) { setTheirs(null); return; }
-    const look = () => setTheirs(desk.state().what?.command ?? null);
+    const look = () => { const { phase, what, startedAt, ms, result } = desk.state(); setTheirs((was) => (was?.phase === phase && was.what === what && was.startedAt === startedAt && was.ms === ms && was.result === result ? was : { phase, what, startedAt, ms, result })); };
     look();
     return desk.subscribe(look);
   }, [on, desk]);
-  const known = told && theirs !== null && sameCommand(told.run, theirs) ? null : told;
+  const whose = told ? whoseRun(told.run, theirs) : "ours", known = whose === "theirs" ? null : told;
+  useEffect(() => { if (told && theirs && theirs.phase !== "idle" && whose === "ours") desk?.overtaken(); }, [told, theirs, whose, desk]);
   const [up, setUp] = useState(false);
   const link = useRef<LinkConsumer | null>(null), root = useRef<string | null>(null);
   const now = useRef({ d, known, told, on });
@@ -100,5 +106,13 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
     catch { mini.ui.toastError("Could not hand the errors to the Agent. Try again."); }
   }, []);
 
-  return { on, run: known?.run ?? null, errors: known?.errors ?? [], gone: marks.gone, said: marks.said, canRun: up && !known?.run.watching, step: marks.step, goTo: marks.goTo, again, ask };
+  const shownRun = whose === "ours" ? known?.run ?? null : null, passed = !!shownRun && !shownRun.running && shownRun.exit === 0 && !shownRun.errors;
+  const [over, setOver] = useState("");
+  useEffect(() => {
+    if (!shownRun || !passed) return;
+    const t = setTimeout(() => setOver(shownRun.id), PASSED_MS);
+    return () => clearTimeout(t);
+  }, [shownRun?.id, passed]);
+
+  return { on, shown: on && !!shownRun && over !== shownRun.id, run: known?.run ?? null, errors: known?.errors ?? [], gone: marks.gone, said: marks.said, canRun: up && !known?.run.watching, step: marks.step, goTo: marks.goTo, again, ask };
 }

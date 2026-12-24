@@ -20,7 +20,7 @@ import { errMessage } from "../core/session";
 import type { TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
 import type { BotHandoffRule, BotIdentity, BotPastChat, BotPastChatSummary, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
-import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
+import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, configExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
 import { freshRefusalText } from "./bots/pastChatWords";
 import { HANDOFF_SOURCE } from "./bots/startedWork";
 import { toast } from "./common";
@@ -39,7 +39,6 @@ export type ScheduleOutcome = { status: "created" | "waiting"; message: string }
 export type RecoverBotOptions = { holderStopped?: boolean; resolvedRequests?: readonly string[]; reconciled?: boolean };
 
 type BotExtras = BotExtrasInput;
-const V2_KEYS = ["persona", "fallbackModel", "thinking", "maxSteps", "tokenBudget", "maxRunsPerHour", "circuitThreshold", "skills", "triggers", "handoffs", "identity"] as const satisfies readonly (keyof BotConfig)[];
 
 /** The Recipes id of a run's recipe: its title as a slug and a short tag of the run, so saving the run again updates it. */
 export function recipeIdFor(runId: string, title: string): string {
@@ -406,9 +405,7 @@ export class BotActions {
    * left as saved; one it has as `undefined` (or an empty list) is cleared.
    */
   updateBot(id: string, cfg: BotConfig) {
-    const v2: BotExtras = {};
-    for (const k of V2_KEYS) if (k in cfg) Object.assign(v2, { [k]: cfg[k] });
-    return this.configureBot(id, cfg.role, cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel ?? "", scopes: cfg.scopes, ...v2 });
+    return this.configureBot(id, cfg.role, cfg.instructions, configExtras(cfg));
   }
 
   async saveBotTriggers(convId: string, triggers: BotTrigger[]): Promise<void> {

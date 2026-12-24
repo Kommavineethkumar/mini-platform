@@ -6,7 +6,8 @@
 //! loopback. (2) The host runs inside this test process, so a sampler thread runs `lsof -a -i -P -n -p <this pid>` in a loop
 //! for the whole flow and records every socket peer. The test asserts that no peer is off this machine. Sampling is not a
 //! packet capture: a connection that opens and closes between two samples (about 50 ms apart) can be missed, and the
-//! sampler is skipped, loudly, where `lsof` is missing.
+//! sampler is skipped, loudly, where `lsof` is missing. The other integration tests share this binary, and some of them talk
+//! to this machine's network address, so the test runs itself again in a process of its own and samples only that.
 
 use ed25519_dalek::{Signer, SigningKey};
 use mini_host::HostBuilder;
@@ -160,8 +161,23 @@ async fn import(portal: &mini_portal::RunningPortal, dir: &std::path::Path, key:
     import_bundle(&s, &op, dir, &key.verifying_key(), &semver::Version::parse("0.4.0").unwrap(), mini_contract::now_ms()).await.unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_clean_client_discovers_installs_and_upgrades_through_the_private_portal_alone() {
+/// Set for the copy of this test binary that runs only this test, so every socket the sampler sees is the flow's own.
+const ALONE: &str = "MINI_TEST_PRIVATE_CATALOG_ALONE";
+
+#[test]
+fn a_clean_client_discovers_installs_and_upgrades_through_the_private_portal_alone() {
+    if std::env::var_os(ALONE).is_some() {
+        return tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap().block_on(discovers_installs_and_upgrades());
+    }
+    let name = concat!(module_path!(), "::a_clean_client_discovers_installs_and_upgrades_through_the_private_portal_alone");
+    let name = name.split_once("::").unwrap().1; // the test harness leaves the crate's name out
+    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", name, "--nocapture"]).env(ALONE, "1").output().unwrap();
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
+    eprintln!("{said}");
+}
+
+async fn discovers_installs_and_upgrades() {
     let dir = tempfile::tempdir().unwrap();
     let key = SigningKey::from_bytes(&[7; 32]);
     let portal = serve_portal(PortalConfig {
