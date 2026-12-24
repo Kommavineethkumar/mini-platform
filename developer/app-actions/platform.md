@@ -736,6 +736,7 @@ const out = await ctx.invoke("platform.team.screen.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `query` | string |  |
+| `filter` | string |  |
 
 **What comes back**
 

@@ -31,7 +31,7 @@ function confirmedReceipt(reply: { packetId: string; receipt?: PacketReceipt } |
   const r = reply?.receipt;
   if (reply?.packetId !== address.packetId || !r || r.revision !== address.baseRevision + 1
     || typeof r.snapshotId !== "string" || !r.snapshotId || typeof r.readable !== "boolean" || !Number.isFinite(r.publishedAt)) {
-    throw new Error("The Portal did not confirm which packet it saved.");
+    throw new Error("The Portal did not confirm which pack it saved.");
   }
   return r;
 }
@@ -66,7 +66,7 @@ export async function reserveReviewedPacket(api: PortalApi, account: string, rev
   const reply = await api.request<(Partial<PacketAddress> & { expiresAt?: unknown }) | null>(
     account, "POST", `${packetPath(review)}/reservations`, { baseRevision: review.baseRevision });
   if (!matchesReview(reply, review) || !isManagedPacketId(reply?.submissionId) || !positiveTime(reply?.expiresAt)) {
-    throw new Error("Portal did not reserve this exact packet review.");
+    throw new Error("Portal did not reserve this exact pack review.");
   }
   return { address: { ...review, submissionId: reply.submissionId }, expiresAt: reply.expiresAt };
 }
@@ -76,7 +76,7 @@ export const isPacketPrepareKey = (key: unknown): key is string =>
 
 async function keyedPreparation(api: PortalApi, account: string, preparation: PacketPreparation, submit: boolean): Promise<PreparedPacketReservation> {
   const { prepareKey, projectId, packetId, baseRevision } = preparation;
-  if (!isPacketPrepareKey(prepareKey)) throw new Error("Mini could not verify the packet preparation key.");
+  if (!isPacketPrepareKey(prepareKey)) throw new Error("Mini could not verify the pack preparation key.");
   const path = `${packetPath(preparation)}/reservations`;
   type Reply = Partial<PacketAddress> & { prepareKey?: unknown; expiresAt?: unknown };
   const reply = submit
@@ -84,7 +84,7 @@ async function keyedPreparation(api: PortalApi, account: string, preparation: Pa
     : await api.request<Reply | null>(account, "GET", `${path}/${enc(prepareKey)}`);
   if (!matchesReview(reply, preparation) || reply?.prepareKey !== prepareKey
     || !isManagedPacketId(reply.submissionId) || !positiveTime(reply.expiresAt)) {
-    throw new Error("Portal did not confirm this exact packet preparation.");
+    throw new Error("Portal did not confirm this exact pack preparation.");
   }
   return { prepareKey, address: { projectId, packetId, baseRevision, submissionId: reply.submissionId }, expiresAt: reply.expiresAt };
 }
@@ -108,7 +108,7 @@ async function managedOutcome(api: PortalApi, account: string, address: PacketAd
       return { state: "closed_without_publication", closedAt: reply.closedAt };
     }
   }
-  throw new Error("Portal did not confirm the outcome of this exact packet send.");
+  throw new Error("Portal did not confirm the outcome of this exact pack send.");
 }
 
 export const lookupManagedPacketOutcome = (api: PortalApi, account: string, address: PacketAddress) =>

@@ -2,6 +2,7 @@
 import { toCsv } from "@mini/bring/csv";
 import { perYear } from "./core";
 import { dateText, fullDate } from "./days";
+import { type Limit, limitText } from "./limit";
 import { toDecimal } from "./money";
 import { byText, cashOf, countText, howOften, type Row, stateText, type User, useText, yearly, type YearSum } from "./teamSubs";
 
@@ -28,9 +29,9 @@ export function teamCsv(rows: readonly Row[]): string {
   })]);
 }
 /** The running ones as a message: what they cost in a year, then a line for each. */
-export function teamText(team: string, rows: readonly Row[], today: string, say: SayPrice, sayYear: SayYear): string {
+export function teamText(team: string, rows: readonly Row[], today: string, say: SayPrice, sayYear: SayYear, limit?: Limit): string {
   const now = byName(rows).filter((r) => r.where !== "over"), sums = yearly(rows);
   const line = (r: Row) => [`${r.sub.name}: ${say(r.sub.amount, r.sub.currency, r.sub.varies)} ${howOften(r.sub)}`, stand(r, today), `${r.sub.owner.name} looks after it`, useText(r)].filter(Boolean).join(", ");
-  return [`What ${team} pays for, ${fullDate(today)}`, sums.length ? `${countText(rows)}, ${sayYear(sums)}.` : `${countText(rows)}.`, now.map(line).join("\n")].filter(Boolean).join("\n\n");
+  return [`What ${team} pays for, ${fullDate(today)}`, sums.length ? `${countText(rows)}, ${sayYear(sums)}.${limit ? ` ${limitText(limit, rows, say)}.` : ""}` : `${countText(rows)}.`, now.map(line).join("\n")].filter(Boolean).join("\n\n");
 }
 const stand = (r: Row, today: string): string => (r.where === "decide" ? `keep or cancel it ${byText(r.by, today)}` : r.where === "cancel" ? `to be cancelled ${byText(r.by, today)}` : r.trial ? `free until ${dateText(r.trial, today)}` : stateText(r, today).replace(/^R/, "r"));
