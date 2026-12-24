@@ -20,6 +20,7 @@ import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import { listWords } from "./river";
 import type { DayLoad } from "./dayLoad";
 import type { Ghost } from "./weekBlocks";
+import { restOf, usualOf, type WorkHours } from "./workHours";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
 import { AwayBlock, ClashMark, type OpenAway } from "./AwayEvents";
@@ -83,6 +84,8 @@ export interface WeekGridProps {
   secondClock?: SecondClock | undefined;
   /** "How full each day is" (Labs): what to say in the day heads, and one sentence under them. Left out while the lab is off. */
   loads?: { days: DayLoad[]; said: string | null } | undefined;
+  /** The person's own working hours (workHours.ts): the rest of each day is shaded, very quietly. Left out where none are set. */
+  hours?: WorkHours | undefined;
   /** Who is coming to an event of a shared schedule. Left out where nobody answers here. */
   turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
   /** Blocks being chosen and not added yet ("Block out my week"): drawn where they would be, and the first one brought into sight. */
@@ -121,7 +124,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, leads, rootRef, search = "", ghosts, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, rootRef, search = "", ghosts, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -147,7 +150,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
     if (live.current) clearGesture();
     const el = scroller.current;
     if (!el) return;
-    const minute = days.includes(today) ? Math.max(0, minuteOfDay(now) - 90) : 8 * 60;
+    const minute = days.includes(today) ? Math.max(0, minuteOfDay(now) - 90) : hours ? Math.min(...days.map((d) => hours.days[new Date(d).getDay()]?.from ?? DAY_MINUTES), usualOf(hours).from) : 8 * 60;
     el.scrollTop = px(minute);
     // Only when the days shown change: scrolling back while someone reads would be rude.
   }, [firstDay, days.length]);
@@ -597,6 +600,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
                   begin({ kind: "draw", pointerId: e.pointerId, day: d, anchor, x: e.clientX, y: e.clientY, live: false, from: anchor, to: anchor }, box);
                 }}
               >
+                {hours && restOf(hours, new Date(d).getDay()).map((r) => <div key={`rest/${r.from}`} class="rest" style={{ top: px(r.from), height: px(r.to - r.from) }} aria-hidden="true" />)}
                 {plan && <ZoneHours own labels={plan.own.find((o) => o.day === d)?.labels ?? []} hourPx={HOUR_PX} />}
                 {(layouts[i] ?? []).map((b) => block(b, d))}
                 {planned?.filter((g) => startOfDay(g.start) === d).map((g) => (
