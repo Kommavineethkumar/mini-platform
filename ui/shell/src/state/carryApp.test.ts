@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carryNotes, carryPlaces, copyWords, goesWords, missingApps, missingWords, readCopies, readParcel, staysWords } from "./carryApp";
+import { carryNotes, carryPlaces, copyChoices, goesWords, knownTo, missingApps, missingWords, readCopies, readParcel, staysWords } from "./carryApp";
 
 const sha = "a".repeat(64);
 const good = { project: "p1", name: "Tally", about: "Counts", picture: "data:image/svg+xml,%3Csvg%3E", header: { name: "Tally" }, html: "<h1>x</h1>", number: 5, version: sha, keeps: true, uses: ["board.cards.list.v1"], fromTeam: false, shown: false };
@@ -43,8 +43,32 @@ it("names the apps it works with that are off or missing there", () => {
 it("says which copy is there, and whether it was changed", () => {
   const [row] = readCopies({ copies: [{ project: "c", name: "Tally", number: 3, version: "b".repeat(64), changed: true }, { project: 1 }, null] });
   if (!row) throw new Error("no copy read");
-  expect(copyWords([row], good, "Garden")).toEqual({ same: false, said: "Garden has a copy from version 3.", changed: "It was changed there since. Your version goes on top, and Undo there brings the changes back." });
-  expect(copyWords([{ ...row, version: sha, changed: false }], good, "Garden")).toMatchObject({ same: true, said: "Garden has a copy of this version already." });
-  expect(copyWords([row, row], good, "Garden").said).toBe("Garden has 2 copies. The latest is from version 3.");
-  expect(copyWords(readCopies("x"), good, "Garden").said).toBe("");
+  expect(copyChoices([row], good, "Garden")).toMatchObject({ said: "Garden has a copy from version 3.", choices: [{ how: "bring", sub: "It was changed there since. Your version goes on top, and Undo there brings the changes back." }, { how: "another" }] });
+  expect(copyChoices([{ ...row, version: sha, changed: false }], good, "Garden")).toMatchObject({ said: "Garden has a copy of this version already.", choices: [{ how: "another" }] });
+  expect(copyChoices([row, row], good, "Garden").said).toBe("Garden has 2 copies. The latest is from version 3.");
+  expect(copyChoices(readCopies("x"), good, "Garden")).toEqual({ said: "", choices: [] });
+});
+
+describe("the app that this one was copied from", () => {
+  const row = { project: "s", name: "Tally", number: 1, version: "b".repeat(64), changed: false, news: true, now: 5, at: "c".repeat(64), source: true };
+  const ways = (over: object) => { const r = copyChoices(readCopies({ copies: [{ ...row, ...over }] }), good, "Home"); return [r.said, ...r.choices.map((c) => c.how)]; };
+  it("is brought to this version first, or both are put together where that works, and never more than three choices", () => {
+    expect(ways({})).toEqual(["Home has the app this was copied from.", "bring", "another"]);
+    expect(ways({ changed: true, both: true })).toEqual(["Home has the app this was copied from.", "both", "bring", "another"]);
+    expect(ways({ changed: true, both: false })).toEqual(["Home has the app this was copied from.", "bring", "another"]);
+    expect(ways({ news: false })).toEqual(["Home has this version already, in the app this was copied from.", "another"]);
+  });
+  it("is where this one can get what is new, when only that one was changed, and only from a page that can be read", () => {
+    const newer = { ...good, project: "s", number: 7 };
+    expect(ways({ changed: true, news: false, newer })).toEqual(["The app this was copied from was changed in Home, and nothing is new here.", "fetch", "bring", "another"]);
+    expect(ways({ changed: true, news: false, newer: { ...newer, html: "" } })).toEqual(["Home has the app this was copied from.", "bring", "another"]);
+    expect(ways({ changed: true, news: false, newer: { ...newer, project: "other" } })).toEqual(["Home has the app this was copied from.", "bring", "another"]);
+  });
+  it("is read from the parcel, and each workspace is told only what came from it", () => {
+    const took = (workspace: string) => ({ workspace, app: "s", number: 2, version: sha, page: sha, time: 9 });
+    const p = readParcel({ ...good, origin: { workspace: "home", app: "s", more: 1 }, took: [took("home"), took("acc/y"), { ...took("home"), page: "x" }, null], since: 4, busy: true });
+    expect(p).toEqual({ ...good, origin: { workspace: "home", app: "s" }, took: [took("home"), took("acc/y")], since: 4, busy: true });
+    expect(p && knownTo(p, "home")).toEqual({ took: [took("home")], since: 4 });
+    expect(readParcel({ ...good, origin: { workspace: "a b", app: "s" }, took: "x", since: "x", busy: 1 })).toEqual(good);
+  });
 });
