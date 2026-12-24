@@ -353,7 +353,7 @@ describe("a shared chore", () => {
     await press("Undo"); expect(row("bins1")).toContain("Asha's turn"); expect(ids()).not.toContain(onItId("bins1", "me1"));
     // From the chore's own page, and back.
     await press("Take out the bins"); await press("I’m on it"); expect(document.querySelector(".ch-state")?.textContent).toContain("You are on it");
-    await press("Not after all"); expect(document.querySelector(".ch-state")?.textContent).toContain("Asha's turn");
+    await press("I’m not on it"); expect(document.querySelector(".ch-state")?.textContent).toContain("Asha's turn");
     await press("I’m on it"); await press("Done"); expect(row("bins1")).not.toContain("on it");
   });
   it("offers nothing while a teammate is on it, and says so to whoever presses a moment too late", async () => {
@@ -362,7 +362,7 @@ describe("a shared chore", () => {
     team.put("chores", "asha", onItId("bins1", "asha"), { name: "Asha", day: TODAY, round: "2026-12-10" });
     await press("I’m on it"); expect(document.body.textContent).toContain("Asha is on it already."); expect(ids()).not.toContain(onItId("bins1", "me1"));
     await settle(); expect(row("bins1")).toContain("Asha is on it");
-    await press("More for Take out the bins"); expect(has("I’m on it")).toBe(false); expect(has("Not after all")).toBe(false);
+    await press("More for Take out the bins"); expect(has("I’m on it")).toBe(false); expect(has("I’m not on it")).toBe(false);
   });
   it("leaves a note for next time once it is done, which the others read until someone does it again", async () => {
     await put("asha", factsId("bins1"), bins());

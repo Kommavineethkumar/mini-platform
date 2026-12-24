@@ -27,7 +27,7 @@ export function ChoreMenu({ at, today, doneToday, shareWith, shared, hand, onIt,
     <Popover x={at.x} y={at.y} width={WIDTH} onClose={onClose} label={only ? `Put off ${row.name}` : `More for ${row.name}`}>
       {only ? waits : <>
         {doneToday && <MenuItem icon="undo" onClick={ask("not-today")}>Not done today</MenuItem>}
-        {onIt && <MenuItem icon={onIt === "on-it" ? "play" : "undo"} onClick={ask(onIt)}>{onIt === "on-it" ? "I’m on it" : "Not after all"}</MenuItem>}
+        {onIt && <MenuItem icon={onIt === "on-it" ? "play" : "undo"} onClick={ask(onIt)}>{onIt === "on-it" ? "I’m on it" : "I’m not on it"}</MenuItem>}
         <MenuItem icon="check" onClick={ask("done-on")}>Done on another day…</MenuItem>
         {hand && <MenuItem icon="users" onClick={ask(hand)}>{hand === "help" ? "I’ll do it" : "Ask for a hand…"}</MenuItem>}
         {shared && <MenuItem icon="note" onClick={ask("note")}>Note for next time…</MenuItem>}

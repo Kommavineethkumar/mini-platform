@@ -46,7 +46,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
       {mayWrite && <div class="ch-acts">
         <Button icon={doneByMe ? "check" : undefined} disabled={doneByMe} onClick={onDone}>{doneByMe ? "Done today" : row.doneToday ? "I did it too" : "Done"}</Button>
         {/* Whoever just did it is the one who knows what the next person should. */}
-        {doneByMe ? <Button haspopup="dialog" onClick={onNote}>{c.notes.some((n) => n.by.id === me.id) ? "Edit note" : "Leave a note"}</Button> : onIt ? <Button onClick={() => onOnIt(onIt)}>{onIt === "on-it" ? "I’m on it" : "Not after all"}</Button> : <Button haspopup="dialog" onClick={onDoneOn}>Done on another day</Button>}
+        {doneByMe ? <Button haspopup="dialog" onClick={onNote}>{c.notes.some((n) => n.by.id === me.id) ? "Edit note" : "Leave a note"}</Button> : onIt ? <Button onClick={() => onOnIt(onIt)}>{onIt === "on-it" ? "I’m on it" : "I’m not on it"}</Button> : <Button haspopup="dialog" onClick={onDoneOn}>Done on another day</Button>}
         <Button haspopup="menu" onClick={(e) => onMenu(menuAt(e, row, "not-now"))}>Not now</Button>
         <IconButton icon="more" label={`More for ${name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>}
