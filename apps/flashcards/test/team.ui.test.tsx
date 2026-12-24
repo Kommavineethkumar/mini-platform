@@ -432,6 +432,10 @@ describe("a live round", () => {
     ashasRound({ n: 0, from: "me1" }); await open(); await press("Join the live round of Spanish"); await come("vic", "Vic", "viewer"); await meet();
     await picks(0, "asha", 0); await key("2"); expect(round().shown).toBe(true); expect(text()).toContain("Not this time.");
   });
+  it("goes on for the others when somebody looks in and leaves before they are seen", async () => {
+    ashasRound({ n: 1 }); await go("asha"); await open(); await press("Join the live round of Spanish"); await key("Escape");
+    expect(title()).toBe("Make your first deck"); expect(round().n).toBe(1); expect(team.entries("decks").some((e) => e.id === `r:${S}`)).toBe(true);
+  });
   it("is over when its room is empty, and says so when it cannot be reached", async () => {
     ashas(words); team.put("decks", `r:${S}`, { name: "Spanish", from: "asha", who: "Asha", at: Date.now() }); await open(); await press("Join the live round of Spanish");
     expect(title()).toBe("This round is over"); await press("Done"); expect(has("Join the live round of Spanish")).toBe(false);

@@ -55,8 +55,9 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   });
   const next = () => (round && n + 1 < round.cards ? move({ n: n + 1, shown: false }) : move({ over: true }));
   const choose = (i: number) => { if (round && card && !round.shown && !rs.readOnly && i < card.choices.length && i !== pick) void write(() => room?.update(answerEntry(n, me), { tag: round.tag, pick: i })); };
-  // Whoever leaves after the end clears it away, since each keeps what it came to, and before that the last one to go does.
-  const leave = () => { if (read && (read.round.over || !others.length) && !rs.readOnly && rs.status === "live") void team.endRound(id, read.round.tag); onLeave(); };
+  // Whoever leaves after the end clears it away, since each keeps what it came to, and before that the last one to go does:
+  // not one who went again before it was known who else is here.
+  const leave = () => { if (read && (read.round.over || (!others.length && (met || read.round.from === me))) && !rs.readOnly && rs.status === "live") void team.endRound(id, read.round.tag); onLeave(); };
   const more = () => once(async () => { await again?.(); });
 
   // Everyone has chosen: the answer shows by itself. One of them writes it.

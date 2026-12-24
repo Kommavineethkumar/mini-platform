@@ -305,6 +305,18 @@ describe("when the workspace cannot be reached", () => {
     await emit("visibility", true);
     expect(mine()?.done).toEqual([]);
   });
+  it("does not say a habit is only yours while others still have it", async () => {
+    await run("habits.add.v1", { name: "Read" });
+    await open(); await press("Read"); await press("More"); await press("Keep it together"); await press("Keep it together");
+    await act(async () => { team.setStatus("offline"); }); await settle();
+    await press("More"); await press("Stop keeping it together");
+    expect(document.body.textContent).toContain("Read is only yours once Studio can be reached again."); expect(mine()).toBeDefined();
+    await act(async () => { team.setStatus("live"); }); await settle(); expect(mine()).toBeUndefined();
+    await press("Undo"); expect(mine()).toBeDefined();
+    team.state.scope = team.team({ role: "viewer" }); await act(async () => { team.setStatus("live"); }); await settle();
+    await press("More"); await press("Stop keeping it together");
+    expect(document.body.textContent).toContain("You may only look in Studio, so what you did until now stays there."); expect(mine()).toBeDefined();
+  });
   it("keeps each project apart from its workspace", async () => {
     await run("habits.add.v1", { name: "Read" });
     await open(); await press("More for Read"); await press("Keep it together"); await press("Keep it together");
