@@ -70123,14 +70123,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.62.0",
-    "sha256": "c99a7ade818eb362a00e305f4453b2a62f95c7b6e4bb1904345064b89892e7e9",
-    "size": 481435,
+    "version": "0.65.0",
+    "sha256": "30a5470c6a1f188bc572e1a9aa9aaa707ffbdf2f7672b5859ebd3a7647bc0566",
+    "size": 496407,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.62.0",
+      "version": "0.65.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -70732,7 +70732,7 @@
         {
           "id": "schedule.event.create.v1",
           "title": "Add an event to my schedule",
-          "description": "Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). Give a title, the local date (YYYY-MM-DD) and the start time (HH:mm, 24-hour). minutes is the length: default 30, at least 5 (use 5 for a reminder). Optional notes and an https link. Needs Schedule to be open; Mini opens it. Asking twice for the same event adds it once. If the answer says reminders are off, tell the person.",
+          "description": "Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). Give a title, the local date (YYYY-MM-DD) and the start time (HH:mm, 24-hour); minutes is the length: default 30, at least 5 (use 5 for a reminder). For whole days, like a trip or a day off, give the last day as until and no time. Optional notes, an https link, and from: the thing in another app it is for. Needs Schedule to be open; Mini opens it. Asking twice for the same event adds it once. If the answer says reminders are off, tell the person.",
           "input": {
             "type": "object",
             "properties": {
@@ -70749,7 +70749,12 @@
               "time": {
                 "type": "string",
                 "title": "Starts at",
-                "description": "The time it starts, like 14:30 (HH:mm, 24-hour, local time)."
+                "description": "The time it starts, like 14:30 (HH:mm, 24-hour, local time). Left out for whole days."
+              },
+              "until": {
+                "type": "string",
+                "title": "Last whole day",
+                "description": "For whole days: the last one, like 2026-12-28 (YYYY-MM-DD), or the same day for one. At most 14 days."
               },
               "minutes": {
                 "type": "number",
@@ -70765,6 +70770,34 @@
                 "type": "string",
                 "title": "Link to join",
                 "description": "A web address to join it at, starting with https, for a call somewhere outside Mini."
+              },
+              "from": {
+                "type": "object",
+                "description": "Optional: the thing in another app this event is for, such as a trip, so that the event leads back to it and can be moved along with it (schedule.origin.events.v1 finds it again).",
+                "properties": {
+                  "app": {
+                    "type": "string",
+                    "description": "The app's id, like dev.mini.trips"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "What the thing is called there"
+                  },
+                  "view": {
+                    "type": "string",
+                    "description": "The app's view that opens it"
+                  },
+                  "params": {
+                    "type": "object",
+                    "description": "The ids that open it there, such as a trip's id"
+                  }
+                },
+                "required": [
+                  "app",
+                  "title",
+                  "view",
+                  "params"
+                ]
               },
               "about": {
                 "type": "object",
@@ -70792,8 +70825,7 @@
             },
             "required": [
               "title",
-              "date",
-              "time"
+              "date"
             ]
           },
           "output": {
@@ -70813,6 +70845,10 @@
               },
               "end": {
                 "type": "string"
+              },
+              "until": {
+                "type": "string",
+                "description": "For whole days: the last of them"
               },
               "where": {
                 "type": "string"
@@ -70907,7 +70943,7 @@
         {
           "id": "schedule.event.undo.v1",
           "title": "Take back an event that was just added",
-          "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
+          "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. Also puts back an event that schedule.event.change.v1 or schedule.event.remove.v1 just changed or took off, with the id and version from their undo. An event that was moved or edited since is left alone. No other event can be named.",
           "input": {
             "type": "object",
             "properties": {
@@ -70940,6 +70976,158 @@
             ]
           },
           "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "schedule.event.change.v1",
+          "title": "Move or change an event of mine",
+          "description": "Moves or renames one of the person's own Only me events, by its id: from the answer that added it, from schedule.events.list.v1, or from schedule.origin.events.v1 for the event of a thing in another app. Give only what changes: a new date keeps the time and the length. Refused for an event other people are on or that repeats: the person changes those in Schedule. Needs Schedule to be open; Mini opens it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "title": "Event",
+                "description": "The event's id"
+              },
+              "date": {
+                "type": "string",
+                "title": "Day",
+                "description": "The new day, or the first of its whole days, YYYY-MM-DD, local"
+              },
+              "until": {
+                "type": "string",
+                "title": "Last whole day",
+                "description": "For whole days: the last one, YYYY-MM-DD. Left out, it stays as many days as it was"
+              },
+              "time": {
+                "type": "string",
+                "title": "Starts at",
+                "description": "The time it starts, HH:mm, 24-hour, local"
+              },
+              "minutes": {
+                "type": "number",
+                "title": "How many minutes",
+                "description": "How long it lasts, at least 5"
+              },
+              "title": {
+                "type": "string",
+                "title": "What it is called",
+                "description": "A new name, up to 120 characters"
+              },
+              "notes": {
+                "type": "string",
+                "title": "Notes",
+                "description": "New notes in place of the old ones. Empty takes them away"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "changed": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "Left out for an event the asker may not read"
+              },
+              "start": {
+                "type": "string",
+                "description": "local time, YYYY-MM-DDTHH:mm"
+              },
+              "end": {
+                "type": "string",
+                "description": "local time, YYYY-MM-DDTHH:mm"
+              },
+              "until": {
+                "type": "string",
+                "description": "For whole days: the last of them"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to put it back as it was",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              },
+              "message": {
+                "type": "string",
+                "description": "Why it was not changed, in plain words"
+              }
+            },
+            "required": [
+              "changed"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "schedule.event.remove.v1",
+          "title": "Take an event of mine off",
+          "description": "Takes one of the person's own Only me events off their Schedule, by its id. Use it only when they ask, or when the thing it was for is off, like a trip they dropped. Refused for an event other people are on or that repeats. The answer says how to put it back. Needs Schedule to be open; Mini opens it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "title": "Event",
+                "description": "The event's id"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to put it back",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              },
+              "message": {
+                "type": "string",
+                "description": "Why it was not taken off, in plain words"
+              }
+            },
+            "required": [
+              "removed"
+            ]
+          },
+          "sideEffect": "destructive",
           "handler": "ui"
         },
         {
@@ -71479,13 +71667,13 @@
         {
           "id": "schedule.origin.events.v1",
           "title": "Events made from an app's own things",
-          "description": "The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. Events the app heard of from the person's teammates can be named by id. Answered only to that app itself and to the person.",
+          "description": "The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. Events the app heard of from the person's teammates can be named by id. Answered to that app itself, to the person, and to an assistant at work for them, which hears when an event is but not the title of one only the person can see.",
           "input": {
             "type": "object",
             "properties": {
               "app": {
                 "type": "string",
-                "description": "The id of the app that asks."
+                "description": "The id of the app whose thing it is; an app asks about its own only."
               },
               "params": {
                 "type": "object",
@@ -87587,14 +87775,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.19.0",
-    "sha256": "d4a49aed781baef90ac7e33d74f8c0d5dfa2513ec387a588c9c272ee71e3ca03",
-    "size": 384186,
+    "version": "0.20.0",
+    "sha256": "42ed87a815337139960ef3d25e17f9d24f8c1043bd9f35d98ad345596b1dc368",
+    "size": 320271,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -88985,7 +89173,7 @@
         {
           "id": "trips.add.v1",
           "title": "Add a trip",
-          "description": "Adds a trip with a name and, when known, its first and last day. It books nothing. Use this when the person is going somewhere and wants to plan it.",
+          "description": "Adds a trip with a name and, when known, its first and last day, and in the same call everything the person already said about it: the plan, what is booked or still to book, what to do before it and what to pack. All of it is added, or nothing. It books nothing. Use this when the person is going somewhere and wants to plan it. Give only what they said or asked you to work out.",
           "input": {
             "type": "object",
             "properties": {
@@ -89015,6 +89203,170 @@
               "note": {
                 "type": "string",
                 "maxLength": 2000
+              },
+              "plan": {
+                "type": "array",
+                "description": "What is on the plan",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "description": "What it is, like “09:30 train to Pisa”",
+                      "maxLength": 200
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "The day, YYYY-MM-DD. Left out: it goes under Ideas"
+                    },
+                    "time": {
+                      "type": "string",
+                      "description": "HH:MM, local to the place, when it is not in the text"
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                }
+              },
+              "bookings": {
+                "type": "array",
+                "description": "Bookings they have, and what is still to book",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "flight",
+                        "train",
+                        "bus",
+                        "car",
+                        "stay",
+                        "ticket",
+                        "other"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "description": "Like “Hotel Giotto” or “Flight to Pisa”",
+                      "maxLength": 200
+                    },
+                    "from": {
+                      "type": "string",
+                      "description": "The day it starts, YYYY-MM-DD"
+                    },
+                    "fromTime": {
+                      "type": "string",
+                      "description": "HH:MM as printed, local to that place. Never convert it"
+                    },
+                    "to": {
+                      "type": "string",
+                      "description": "The day it ends, YYYY-MM-DD. Left out when it is the same day"
+                    },
+                    "toTime": {
+                      "type": "string",
+                      "description": "HH:MM as printed, local to that place. Never convert it"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "The booking code",
+                      "maxLength": 80
+                    },
+                    "place": {
+                      "type": "string",
+                      "description": "The address or place",
+                      "maxLength": 200
+                    },
+                    "phone": {
+                      "type": "string",
+                      "maxLength": 80
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "bookedBy": {
+                      "type": "string",
+                      "description": "Empty when it is still to book. Left out: they have booked it"
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ]
+                }
+              },
+              "todo": {
+                "type": "array",
+                "description": "Small jobs to do before it, like “Get a visa”",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "What to do, in a few words"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "Do it by this day, YYYY-MM-DD"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                }
+              },
+              "packing": {
+                "type": "object",
+                "description": "What to pack",
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Things they named, each like “3 socks”"
+                  },
+                  "usual": {
+                    "type": "boolean",
+                    "description": "True to add the usual things for its nights. On when nights, weather, plane or extras is given"
+                  },
+                  "nights": {
+                    "type": "integer",
+                    "description": "How many nights. Left out: as many as the trip has",
+                    "minimum": 0,
+                    "maximum": 365
+                  },
+                  "weather": {
+                    "type": "string",
+                    "enum": [
+                      "warm",
+                      "mixed",
+                      "cold"
+                    ]
+                  },
+                  "plane": {
+                    "type": "boolean",
+                    "description": "Whether they fly. Left out: yes when a flight is among the bookings"
+                  },
+                  "extras": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "beach",
+                        "hiking",
+                        "work",
+                        "baby"
+                      ]
+                    }
+                  }
+                }
               }
             },
             "required": [
@@ -89117,6 +89469,48 @@
                   "when"
                 ]
               },
+              "with": {
+                "type": "object",
+                "description": "How much of each it starts with",
+                "properties": {
+                  "plan": {
+                    "type": "integer"
+                  },
+                  "bookings": {
+                    "type": "integer"
+                  },
+                  "todo": {
+                    "type": "integer"
+                  },
+                  "packing": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "also": {
+                "type": "array",
+                "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "why": {
+                      "type": "string",
+                      "description": "What it is, and when to make the call"
+                    },
+                    "action": {
+                      "type": "string"
+                    },
+                    "input": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "why",
+                    "action",
+                    "input"
+                  ]
+                }
+              },
               "undo": {
                 "type": "object",
                 "description": "How to take this back: run this action with this input",
@@ -89147,13 +89541,13 @@
           "handler": "worker",
           "preview": {
             "kind": "text",
-            "template": "Adds the trip “{name}”"
+            "template": "Adds the trip “{name}” with the plan, bookings and packing list given for it; it books nothing"
           }
         },
         {
           "id": "trips.update.v1",
           "title": "Change a trip",
-          "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true.",
+          "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true. When its days are on their Schedule or its costs in Shared costs, the answer says under “also” what to change there.",
           "input": {
             "type": "object",
             "properties": {
@@ -89190,14 +89584,14 @@
               },
               "movePlan": {
                 "type": "boolean",
-                "description": "True to move everything on the plan, and the days of what is still to do before the trip, by as many days as the first day moves. Bookings keep their dates"
+                "description": "True to move everything along by as many days as the first day moves: the plan, what is still to book and what to do before it. What is booked keeps its dates"
               },
               "moveOnly": {
                 "type": "array",
                 "items": {
                   "type": "string"
                 },
-                "description": "With movePlan, the ids of the only things on the plan or to do before to move. Left out: everything"
+                "description": "With movePlan, the ids of the only things to move. Left out: everything that can move"
               }
             },
             "required": [
@@ -89299,6 +89693,38 @@
                   "status",
                   "when"
                 ]
+              },
+              "moved": {
+                "type": "integer",
+                "description": "How many things went along with the first day"
+              },
+              "also": {
+                "type": "array",
+                "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "why": {
+                      "type": "string",
+                      "description": "What it is, and when to make the call"
+                    },
+                    "action": {
+                      "type": "string"
+                    },
+                    "input": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "why",
+                    "action",
+                    "input"
+                  ]
+                }
+              },
+              "schedule": {
+                "type": "string",
+                "description": "What became of the trip's days on the person's Schedule, when they stood there"
               },
               "undo": {
                 "type": "object",
@@ -89490,7 +89916,7 @@
         {
           "id": "trips.delete.v1",
           "title": "Delete a trip",
-          "description": "Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days. A shared trip is not deleted: its owner stops sharing it in Trips first.",
+          "description": "Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days. A shared trip is not deleted: its owner stops sharing it in Trips first. The answer says under “also” what is left of it on their Schedule and in Shared costs.",
           "input": {
             "type": "object",
             "properties": {
@@ -89520,6 +89946,34 @@
                   "id",
                   "name"
                 ]
+              },
+              "also": {
+                "type": "array",
+                "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "why": {
+                      "type": "string",
+                      "description": "What it is, and when to make the call"
+                    },
+                    "action": {
+                      "type": "string"
+                    },
+                    "input": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "why",
+                    "action",
+                    "input"
+                  ]
+                }
+              },
+              "schedule": {
+                "type": "string",
+                "description": "What became of the trip's days on the person's Schedule, when they stood there"
               },
               "undo": {
                 "type": "object",
@@ -89665,6 +90119,34 @@
                   "status",
                   "when"
                 ]
+              },
+              "also": {
+                "type": "array",
+                "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "why": {
+                      "type": "string",
+                      "description": "What it is, and when to make the call"
+                    },
+                    "action": {
+                      "type": "string"
+                    },
+                    "input": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "why",
+                    "action",
+                    "input"
+                  ]
+                }
+              },
+              "schedule": {
+                "type": "string",
+                "description": "What became of the trip's days on the person's Schedule, when they stood there"
               }
             },
             "required": [
@@ -91905,9 +92387,12 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Add something from a trip to your Schedule when you ask for it, show the time you set aside for a trip there, and show what the trip costs from Shared costs",
+          "reason": "Put a trip's days on your Schedule when you ask for it and keep them right when the trip changes, show the time you set aside for a trip there, and show what the trip costs from Shared costs",
           "actions": [
             "schedule.event.create.v1",
+            "schedule.event.change.v1",
+            "schedule.event.remove.v1",
+            "schedule.origin.events.v1",
             "schedule.about.list.v1",
             "sharedcosts.groups.list.v1",
             "sharedcosts.costs.list.v1"
