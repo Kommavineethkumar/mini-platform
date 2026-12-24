@@ -210,3 +210,6 @@
 :where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
 :where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] .tl .b { color: var(--on-accent); }
 :where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] .kbd { color: var(--on-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 40%, transparent); }
+
+/* The hints, Actions and Esc share one row at the usual width; wrapped, Esc went to a line of its own at the left. */
+.palette .pal-foot { column-gap: var(--sp-25); }
