@@ -307,7 +307,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.27.0",
+    "version": "1.28.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -502,7 +502,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.3.0",
+    "version": "0.4.0",
     "permissions": {
       "host.fs": {
         "mode": "rw",

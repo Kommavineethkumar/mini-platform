@@ -1,0 +1,57 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: each part's rules stand together, and the order they win in was looked at in the browser */
+/* "Ask a table in a note" (labs): a table of the reading view with headings that sort, a total under it, and room for a question. */
+.notes .md .tc { margin: 0 0 var(--sp-4); }
+.notes .md .tc .md-table { margin: 0; }
+.notes .md .tc :is(td, tfoot th) { font-variant-numeric: tabular-nums; }
+
+/* The whole heading is the button, so its cell gives up its padding to it. */
+.notes .md .tc thead th { padding: 0; }
+.tc-sort { position: relative; display: block; width: 100%; min-height: var(--hit-sm); padding: var(--sp-15) var(--sp-25); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: inherit; }
+.tc-sort:hover { background: var(--hover); }
+.tc-sort:focus-visible, .tc-ask:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -2px; }
+/* The arrow stands in the cell's own padding, on the side the words do not start from, so no column grows for it. */
+.tc-arrow { position: absolute; top: 0; bottom: 0; right: 0; display: inline-flex; align-items: center; color: var(--muted); opacity: 0; }
+.tc th.n .tc-arrow { right: auto; left: 0; }
+.tc-sort:hover .tc-arrow, .tc-sort:focus-visible .tc-arrow { opacity: .7; }
+.tc .sorted .tc-arrow { opacity: 1; color: var(--accent-text); }
+/* A heading with a link in it keeps the link, and has its arrow as a button beside it. */
+.tc-head { display: flex; align-items: center; padding-left: var(--sp-25); }
+.tc-sort.only { flex: none; width: var(--hit-sm); min-height: var(--hit-sm); padding: 0; margin-left: auto; }
+.tc-sort.only .tc-arrow { inset: 0; justify-content: center; opacity: .7; }
+
+/* In a narrow pane one more column fits. */
+.notes.compact .md .tc :is(td, tfoot th), .notes.compact .tc-sort:not(.only) { padding-inline: var(--sp-2); }
+
+.notes .md .tc :is(tfoot th, tfoot td, .tc-own td) { border-top-color: var(--hair3); font-weight: var(--fw-semibold); }
+.notes .md .tc tfoot th { background: transparent; color: var(--muted); font-weight: var(--fw-medium); }
+.tc-total { color: var(--muted); font-weight: var(--fw-medium); }
+
+/* The rows behind a figure of the answer; the others step back. */
+.tc-picked tbody tr:not(.lit) { color: var(--muted); }
+.tc-picked .lit td { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.tc-picked .lit td:first-child { box-shadow: inset 3px 0 0 0 var(--accent); /* style-ok: the mark at the edge of a lit row, as in Tables */ }
+
+.tc-under { font-size: var(--fs-body); line-height: var(--lh); }
+.notes .md .tc-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); margin: var(--sp-15) 0 0; color: var(--ink2); font-size: var(--fs-sm); }
+.tc-ask { min-height: var(--hit-sm); margin: var(--sp-1) 0 0 calc(var(--sp-2) * -1); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); }
+.tc-ask:hover { background: var(--hover); color: var(--ink); }
+
+/* One frame: the field is its first line, and the answer opens under it. */
+.tc-panel { margin-top: var(--sp-2); border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); background: var(--raised); }
+.tc-top { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-1); }
+.tc-top > .tb-ask { flex: 1; }
+.tc-top .ib { margin: calc((max(32px, var(--field-h)) - var(--icon-hit)) / 2) var(--sp-05) 0 0; /* style-ok: level with the field, whose height this is (ui/tables tables.css) */ }
+.tc-top .inp:not(:focus) { background: transparent; box-shadow: none; }
+.tc-top .tb-note:not(:empty) { margin: var(--sp-05) 0 var(--sp-1); padding: 0 var(--sp-2); }
+.notes .md .tc-top .tb-starters { padding: 0 var(--sp-1); }
+.tc-answer { padding: var(--sp-15) var(--sp-3) var(--sp-25); border-top: var(--bw) solid var(--hair); }
+.tc-answer .tb-say { font-size: var(--fs-title); }
+.tc-answer .tb-answer { margin-top: var(--sp-2); }
+.tc-keep { margin: var(--sp-3) calc(var(--sp-3) * -1) 0; padding: var(--sp-2) var(--sp-3) 0; border-top: var(--bw) solid var(--hair); }
+.notes .md .tc-panel p.tb-left { margin: var(--sp-1) 0 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"], [data-motion="off"]) .tc :is(.tc-sort, .tc-ask, .tc-arrow, tbody tr, tbody td) { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); }
+  :root:not([data-motion="reduced"], [data-motion="off"]) .tc-panel { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) { .tc-picked .lit td:first-child { border-left: var(--bw-strong) solid Highlight; } }
