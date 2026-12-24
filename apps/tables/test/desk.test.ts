@@ -455,6 +455,22 @@ describe("a table that is no file yet", () => {
   });
 });
 
+describe("a closed file whose changes this device could not keep", () => {
+  it("is open again with them, and says so", async () => {
+    await desk.open("a.csv");
+    const real = { ...host.mini.kv }, full = async () => { throw Object.assign(new Error("database or disk is full"), { code: "internal" }); };
+    Object.assign(host.mini.kv, { set: full, compareExchange: full });
+    desk.type(0, 0, "plum");
+    desk.close();
+    await settle();
+    Object.assign(host.mini.kv, real);
+    expect(desk.files.map((f) => f.name)).toEqual(["a.csv"]);
+    desk.show(desk.files[0] ?? null);
+    expect([cell(0, 0), left()]).toEqual(["plum", 1]);
+    expect(said()).toMatch(/^Your 1 change to a\.csv could not be kept/);
+  });
+});
+
 describe("one file open in two windows", () => {
   const wait = () => new Promise((r) => setTimeout(r, 25));
   it("keeps the unsaved changes of both when Mini quits, and says so when the file is opened again", async () => {

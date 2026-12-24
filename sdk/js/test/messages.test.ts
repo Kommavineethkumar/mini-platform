@@ -291,7 +291,7 @@ describe("mini.messages offline queue", () => {
     const kv = fakeKv();
     // Every call takes a moment on its way to the host, as in the app.
     const slow = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => { await tick(); const r = await f(...a); await tick(); return r; };
-    kv.get = slow(kv.get.bind(kv)); kv.set = slow(kv.set.bind(kv)); kv.compareExchange = slow(kv.compareExchange!.bind(kv));
+    kv.get = slow(kv.get.bind(kv)); kv.set = slow(kv.set.bind(kv)); kv.compareExchange = slow(kv.compareExchange.bind(kv));
     const portal = fakePortal();
     portal.add("cnv_1");
     portal.up = false;
