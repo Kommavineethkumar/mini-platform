@@ -205,6 +205,8 @@ export const labWinPicture = signal(false);
 export const labFledge = signal(false);
 /** Widgets at a glance (labs.widgetglance): one key opens every sidebar and top bar widget as a sheet of cards (state/widgetGlance.ts). Off: the key is left alone. */
 export const labWidgetGlance = signal(false);
+/** Today across your workspaces (labs.acrossDay): the home page shows the rest of today in every workspace on one line of hours (state/acrossDayStore.ts). Off: nothing is read. */
+export const labAcrossDay = signal(false);
 /** Keep a widget on screen (labs.keepwidget): a widget's menu floats its card over whatever app is open (state/keptWidgets.ts, frame/KeptWidgets.tsx). Off: no menu offers it and no card shows; the ones kept wait in the setting. */
 export const labKeepWidget = signal(false);
 

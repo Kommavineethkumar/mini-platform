@@ -461,6 +461,31 @@ Chat channels: the chat apps (Telegram, Discord, Slack, WhatsApp and iMessage) t
 - **No change event.** `channels.changed` is not delivered to apps; call `list()` when you need the current state.
 - **Not in a remote session.** An app opened through a Mini Relay session is refused on both routes.
 
+## net.listen
+
+Answers other programs on this computer in the place of a server, for a person who tests a program of their own. Your app hands over a table of answers; Mini gives them at `http://127.0.0.1:PORT` and tells your view of each call.
+
+```json
+{ "id": "net.listen", "reason": "Answer your own program in the place of a server you test against, when you press Start" }
+```
+
+```ts
+const stop = new AbortController();
+const answers = [{ id: "teas", method: "GET", path: ["teas", { any: "id" }], status: 200, headers: [["Content-Type", "application/json"]], body: '{"id":"{{id}}"}' }];
+for await (const e of mini.capStream("net.listen", "serve", { answers }, { signal: stop.signal })) {
+  if (e.type === "listening") show(e.url);          // http://127.0.0.1:52011
+  else if (e.type === "call") add(e.method, e.target, e.how);
+}
+```
+
+- **Not granted automatically,** and shown as sensitive.
+- **Only from a view, and only as long as it.** The server ends when the stream does: `stop.abort()`, the view closing, Mini quitting. A worker, a routine, a remote session and every agent are refused. Start it from a press.
+- **Only this computer.** Other devices cannot reach it, web pages are turned away, and it gives nothing but the answers you handed over.
+- **It can misbehave on purpose.** `mood` makes an answer slow, failing, too busy, signed out, broken or dropped; `times: 2` does so for the first two calls only.
+- **Cover what you show.** A call carries the headers the program sent, with its keys.
+
+The table's fields, the matching and the limits are in CONTRACT § 3.0.5.
+
 ## skills.write
 
 Saving a skill to the person's own skills folder. Reserved for Mini's own Agent app: it lets the person turn a task they keep repeating into a skill, after they have read it.

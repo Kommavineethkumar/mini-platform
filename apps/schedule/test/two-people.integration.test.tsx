@@ -159,7 +159,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shares when she is busy: Ben sees 
     // She lets them see when she is busy, from the same place.
     await press("New event", a);
     await press("Only me");
-    await press("Share when I’m busy");
+    await press("Share when I’m busy, Off");
+    (await until("the choice", () => document.querySelector<HTMLElement>('.busy-choice :is(input[type="checkbox"], [role="checkbox"])'))).click();
     const got = await until("Ben to hear of it", () => forBen.entries()[0]);
     await until("the words to follow", () => document.querySelector('[role="dialog"]')?.textContent?.includes("Others here see only that you are busy then."));
     expect(got.by).toBe(asha.id);

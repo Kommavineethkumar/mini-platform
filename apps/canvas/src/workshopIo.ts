@@ -187,7 +187,7 @@ export async function checkPublication(request: PortalRequest, base: string, s: 
   const who = await request<{ user?: { id?: string }; workshopPublicationReceipt?: number }>("GET", "/me");
   signal?.throwIfAborted();
   if (who?.user?.id !== s.facilitator.id) throw new Error("Reconnect the organisation account that owns this workshop.");
-  if (who.workshopPublicationReceipt !== 1) throw new Error("This organisation needs an update to check publication safely. Nothing was sent to Teamboard.");
+  if (who.workshopPublicationReceipt !== 1) throw new Error("This organisation needs an update to check publication safely. Nothing was sent to the Board.");
   const body = publicationBody(s, d);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(body)));
   const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
