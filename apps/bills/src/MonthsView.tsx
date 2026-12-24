@@ -1,11 +1,18 @@
 // “By month”: this month and the eleven after it, so the expensive one stands out. A month opens to show its bills.
-import { ErrorNote, ListRow, Skeleton } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { ErrorNote, ListRow, Skeleton, useUnfold } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { BarRow } from "./BarRow";
 import { dateText, monthName } from "./days";
 import { dearest, type MonthOut } from "./outlook";
 import { bills, explain } from "./useBills";
+
+/** A month's line and, once it is pressed, its bills: they drop in, and the months under it slide to make room. */
+function MonthRow({ open, line, children }: { open: boolean; line: (press: () => void) => ComponentChildren; children: ComponentChildren }) {
+  const row = useRef<HTMLLIElement>(null), press = useUnfold(row, open);
+  return <li ref={row}>{line(press)}{children}</li>;
+}
 
 export function MonthsView({ today, version, onOpen }: { today: string; version: number; onOpen: (id: string) => void }) {
   const m = useMoney();
@@ -28,12 +35,11 @@ export function MonthsView({ today, version, onOpen }: { today: string; version:
         // The year is said once, where it begins.
         const name = i === 0 || x.month.endsWith("-01") ? full : full.replace(/ \d+$/, "");
         return (
-          <li key={x.month}>
-            <BarRow name={name} note={i === 0 ? "this month in full" : undefined} strong={x.month === most?.month.month} value={x.amount} of={of} estimated={x.estimated} expanded={isOpen} controls={`bi-m-${x.month}`} onClick={() => setOpen(isOpen ? null : x.month)} />
+          <MonthRow key={x.month} open={isOpen} line={(press) => <BarRow name={name} note={i === 0 ? "this month in full" : undefined} strong={x.month === most?.month.month} value={x.amount} of={of} estimated={x.estimated} expanded={isOpen} controls={`bi-m-${x.month}`} onClick={() => { press(); setOpen(isOpen ? null : x.month); }} />}>
             {isOpen && (x.bills.length ? <ul id={`bi-m-${x.month}`} class="bi-card bi-inside" aria-label={`Bills in ${full}`}>{x.bills.map((b) => (
               <li key={b.id}><ListRow title={b.name} sub={b.times > 1 ? `${b.times} payments` : dateText(b.date, today)} trail={<Amount value={b.amount} of={x.bills.map((y) => y.amount)} estimated={b.estimated} />} onClick={() => onOpen(b.id)} /></li>
             ))}</ul> : <p id={`bi-m-${x.month}`} class="muted bi-inside">Nothing comes out this month.</p>)}
-          </li>
+          </MonthRow>
         );
       })}</ul>
     </div>

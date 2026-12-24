@@ -216,6 +216,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 
 .error-note { margin: 0 var(--sp-2) var(--sp-15); }
+/* A line of its own that says what went wrong looks as the kit's ErrorNote does; it stood in plain ink, its icon against the first word. */
+p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--danger-wash); color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.error-note > :is(svg, .btn) { flex: none; }
+.error-note > svg { margin-top: round((1lh - 13px) / 2, 1px); /* style-ok: the middle of the first line, for the 13px icon */ }
+.error-note > p { margin: 0 0 var(--sp-15); color: var(--danger-ink); }
+/* A dialog and a sheet space their own parts; the browser's margins on a paragraph came on top of that. */
+.files :is(.mini-dialog, .mini-sheet) .db > :is(p, .error-note) { margin: 0; }
+/* What the list says about itself starts where its rows do, or where the summary under it does. */
+.file-list > p, .picker-list > p { margin: var(--sp-2) 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.file-column > p.muted { margin: 0; padding: var(--sp-1) var(--sp-3) var(--sp-2); font-size: var(--fs-sm); }
 /* The quiet "{n} more" under the one banner shown; it opens the rest in place. */
 .banner-more { align-self: flex-start; margin: 0 var(--sp-2) var(--sp-15); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .banner-more:hover { color: var(--ink); }
@@ -242,8 +252,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   border-bottom: 1px solid var(--hair);
 }
 .preview-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.preview-title h2 { margin: 0; font-family: inherit; letter-spacing: inherit; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
-.preview-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: calc(11.5px * var(--text-scale)) var(--mono); }
+.preview-title h2 { margin: 0; font-family: inherit; letter-spacing: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.preview-path { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: calc(11.5px * var(--text-scale)) var(--mono); }
 .preview-title .mk-swap { flex: none; color: var(--muted); }
 
 .preview-meta {
@@ -262,18 +272,33 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .text-preview { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .text-preview pre { flex: 1; min-width: 0; margin: 0; padding: var(--sp-4) 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.65; color: var(--ink2); }
 .text-preview pre.markdown { font-family: var(--sans); font-size: var(--fs-body); }
-.numbered-code { display: flex; flex: 1; min-width: 0; min-height: 0; padding: var(--sp-35) 0; }
+.numbered-code { box-sizing: border-box; display: flex; flex: 1; align-self: flex-start; min-width: 0; min-height: 100%; padding: var(--sp-35) 0; }
 .numbered-code pre { margin: 0; padding-top: 0; padding-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.65; }
 .numbered-code .line-numbers { flex: none; min-width: 34px; padding-left: var(--sp-25); padding-right: var(--sp-25); border-right: 1px solid var(--hair); text-align: right; user-select: none; color: var(--faint); font-variant-numeric: tabular-nums; }
 .numbered-code .code { flex: 1; min-width: 0; padding-left: var(--sp-35); padding-right: 18px; color: var(--ink2); }
+/* Unwrapped lines scroll with the pane, both ways, so the numbers stay beside them. */
+.numbered-code .code.unwrapped { white-space: pre; }
+.numbered-code:has(.unwrapped) { min-width: max-content; }
+.numbered-code:has(.unwrapped) .line-numbers { position: sticky; left: 0; background: var(--ground); }
+
+/* A line of code carries its own number, so the two stay side by side when a long line wraps. */
+.numbered-code .lined { --gutter: calc(max(34px, var(--digits) * 1ch) + 2 * var(--sp-25)); counter-reset: line; padding-left: 0; background: linear-gradient(var(--hair), var(--hair)) var(--gutter) 0 / 1px 100% no-repeat; }
+.numbered-code .code-line { display: block; position: relative; min-height: 1lh; padding-left: calc(var(--gutter) + 1px + var(--sp-35)); counter-increment: line; }
+.numbered-code .code-line::before { content: counter(line); position: absolute; left: 0; width: calc(var(--gutter) - var(--sp-25)); text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; }
 
 .json-tree { flex: 1; min-width: 0; overflow: auto; padding: var(--sp-3) var(--sp-4); font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink2); }
 .json-node > summary, .json-leaf { display: flex; align-items: baseline; gap: var(--sp-25); min-height: 24px; }
 .json-node > summary { cursor: pointer; color: var(--ink); }
+/* As a flex row the summary lost the browser's own triangle, so nothing said it opens. A value keeps the arrow's room, so names line up. */
+.json-node > summary::-webkit-details-marker { display: none; }
+.json-node > summary > svg { flex: none; align-self: flex-start; margin: var(--icon-top-12) calc(-1 * var(--sp-15)) 0 0; color: var(--muted); }
+.json-node[open] > summary > svg { transform: rotate(90deg); }
+.json-node > summary:hover > svg { color: var(--ink); }
+.json-leaf { padding-left: var(--sp-4); }
 .json-label { color: var(--progress-ink); }
 .json-kind { color: var(--faint); font-size: var(--fs-meta); }
 .json-leaf code { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
-.json-children { margin-left: 13px; padding-left: var(--sp-3); border-left: 1px solid var(--hair); }
+.json-children { margin-left: var(--sp-15); padding-left: var(--sp-3); border-left: 1px solid var(--hair); }
 .json-truncated { display: block; padding: var(--sp-1) 0; color: var(--faint); font-family: var(--sans); font-size: calc(11.5px * var(--text-scale)); }
 .text-preview textarea { flex: 1; min-width: 0; min-height: 200px; resize: none; border: 0; outline: 0; padding: var(--sp-4) 18px; background: transparent; color: var(--ink); font: var(--fs-sm)/1.65 var(--mono); tab-size: 2; }
 .outline { display: flex; flex-direction: column; gap: 5px; width: min(180px, 32%); flex: none; overflow: auto; border-right: 1px solid var(--hair); padding: var(--sp-3); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
@@ -285,7 +310,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Centred, the line stood over the middle of the whole table: out of sight when the table is wider than the pane. */
 .csv-wrap caption { padding: 0 var(--sp-2) var(--sp-2); color: var(--muted); text-align: left; }
 .csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
-.csv-wrap th { position: sticky; top: 0; background: var(--wash); color: var(--ink); font-weight: var(--fw-semibold); }
+.csv-wrap th { position: sticky; top: 0; background: linear-gradient(var(--wash), var(--wash)), var(--cover); /* solid under every look: the rows pass under it */ color: var(--ink); font-weight: var(--fw-semibold); }
 
 .rewind-wrap { margin-bottom: var(--sp-3); }
 .checkpoint-list, .checkpoint-rows { display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -323,10 +348,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .copy-buffer { position: fixed; opacity: 0; pointer-events: none; }
 
 @media (min-width: 900px) { .file-column { flex-basis: 320px; } }
-/* Under 480px the toolbar can't hold the item count and the workspace select's full name ("Active worl" was cut: a
-   native select can't take an ellipsis). The count leaves the row but stays for screen readers. */
-@media (max-width: 480px) { .toolbar.unified .location-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
-@media (max-width: 420px) { .file-column { flex-basis: 100%; } .preview-title h2 { max-width: 120px; } .preview-path { display: none; } .outline { width: 110px; } }
+/* The line under the list says how many folders and files there are, so the toolbar's count is for screen readers only: shown,
+   it said the same thing twice, and on a narrow pane it took the room of the folder's name. */
+.toolbar.unified .location-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 420px) { .file-column { flex-basis: 100%; } .preview-path { display: none; } .outline:not(.pv-outline) { display: none; } .pv-outline { width: 110px; } }
 @media (prefers-reduced-motion: reduce) { .files * { scroll-behavior: auto !important; transition-duration: 1ms !important; } }
 @media (forced-colors: active) {
   .file-column, .preview-column, .search-row, .checkpoint-card { border: 1px solid CanvasText; }
@@ -351,6 +376,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
   border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none;
 }
+:root[data-material="liquid"] .files .bar-dry { background: var(--pop); } /* --raised is clear there, and what is under the strip read through its words */
 .files .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .files .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .files .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -402,6 +428,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   color: var(--muted);
 }
 .file-row.selected .file-sub { color: var(--ink2); }
+.file-sub mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }
 
 /* A quiet count and size of what the list shows, under the list. */
 .folder-summary {

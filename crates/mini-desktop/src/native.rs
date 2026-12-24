@@ -86,6 +86,9 @@ pub enum NativeNote {
     /// The person pressed a shell shortcut, a Ctrl+Tab step or a run key in a native page: run `script` (one of the
     /// guarded calls in `scripts.rs`, built from a fixed name) in the shell of `window`.
     PageShell { window: String, script: String },
+    /// A Browser page made before the person last moved a run key has loaded another document, whose script starts with the keys
+    /// the page was made with: tell it the ones they have now.
+    PageKeysStale { page: String },
     /// Pop-out `win`'s shell answered warm handoff `seq` (`__MINI_SHELL__.popParams` returned `accepted`). `answer_opener`:
     /// the `opener` window's `window.open` request `nonce` still waits for this answer; false for a *late* answer (the opener
     /// was already told `unconfirmed`), which still counts for what the window holds (`Pop::params`).
@@ -274,6 +277,8 @@ struct Child {
     /// The window the page lives in (`main` or a pop-out's id).
     window: String,
     store: Store,
+    /// The event the page's own script listens for to learn which run keys the person moved (Browser pages of theirs only).
+    keys_event: Option<String>,
     /// Last bounds the app asked for, in shell CSS pixels (where a snapshot is painted).
     bounds: Bounds,
     /// Last snapped window-coordinate bounds applied to the native view, to skip redundant OS layout calls.

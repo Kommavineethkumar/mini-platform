@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
   "icon": "icon.svg",
@@ -393,7 +393,7 @@
     {
       "id": "boards",
       "title": "Canvas",
-      "description": "How many shapes are on your canvas and when you last changed it. Names and text stay hidden when Mini is locked.",
+      "description": "Your boards, the one changed last first, each opening where you changed it. Names and text stay hidden when Mini is locked.",
       "action": "canvas.widget.boards.v1",
       "sizes": ["s", "m"],
       "defaultSize": "s",
@@ -405,12 +405,57 @@
         "kind": "list",
         "title": "Recent boards",
         "private": true,
-        "glance": { "text": "41 shapes", "icon": "lay1" },
+        "value": 3,
+        "subtitle": "boards",
+        "glance": {
+          "text": "49 shapes",
+          "icon": "lay1"
+        },
         "items": [
-          { "id": "personal-0", "title": "Personal canvas", "subtitle": "28 shapes · 3 frames", "time": 1700000000000, "icon": "lay1", "private": true, "open": { "app": "dev.mini.canvas", "view": "main" } },
-          { "id": "workspace-1", "title": "Team canvas", "subtitle": "13 shapes · 1 frame", "time": 1699990000000, "icon": "lay1", "private": true, "open": { "app": "dev.mini.canvas", "view": "main" } }
+          {
+            "id": "canvas.copy.a",
+            "title": "Kitchen plan",
+            "subtitle": "8 shapes",
+            "time": 1700000000000,
+            "icon": "lay1",
+            "private": true,
+            "open": {
+              "app": "dev.mini.canvas",
+              "view": "main"
+            }
+          },
+          {
+            "id": "personal-0",
+            "title": "Personal canvas",
+            "subtitle": "28 shapes · 3 frames",
+            "time": 1699991000000,
+            "icon": "lay1",
+            "private": true,
+            "open": {
+              "app": "dev.mini.canvas",
+              "view": "main"
+            }
+          },
+          {
+            "id": "canvas.copy.b",
+            "title": "Workshop, second try",
+            "subtitle": "13 shapes · 1 frame",
+            "time": 1699810000000,
+            "icon": "lay1",
+            "private": true,
+            "open": {
+              "app": "dev.mini.canvas",
+              "view": "main"
+            }
+          }
         ],
-        "footer": { "text": "Open Canvas", "open": { "app": "dev.mini.canvas", "view": "main" } }
+        "footer": {
+          "text": "Open Canvas",
+          "open": {
+            "app": "dev.mini.canvas",
+            "view": "main"
+          }
+        }
       }
     }
   ],

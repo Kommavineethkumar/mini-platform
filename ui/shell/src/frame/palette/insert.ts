@@ -6,7 +6,7 @@
 // gets the text directly. An app's pane is a sandboxed frame the shell cannot reach into, so its app is asked
 // (`command text.insert {text}`, sdk/types/textInsert.ts); it answers whether a field there took it. Nothing leaves the
 // device: the text goes into Mini's own field, or the clipboard. The floating palette has no such place and copies.
-import { TEXT_INSERT, insertAtCaret, isEditableRegion, isTextBox, parseTextInsertAnswer, type SavedCaret } from "@mini/types/textInsert";
+import { TEXT_INSERT, insertAtCaret, isEditableRegion, isTextBox, parseTextInsertAnswer, type SavedCaret, type TextInsertKeep } from "@mini/types/textInsert";
 import { callFrame, frameById } from "../bridge";
 
 /** Where the person was typing when the palette opened. */
@@ -49,25 +49,25 @@ export function spotForAppText(spot: CaretSpot | null, text: string, appOf: (ite
 
 export interface PutDeps {
   /** Ask the pane's app to insert; true when it says a field took it. */
-  askPane: (itemId: string, frame: HTMLIFrameElement, text: string) => Promise<boolean>;
+  askPane: (itemId: string, frame: HTMLIFrameElement, text: string, keep?: TextInsertKeep) => Promise<boolean>;
 }
 
 const defaultDeps: PutDeps = {
-  askPane: async (itemId, frame, text) => {
+  askPane: async (itemId, frame, text, keep) => {
     const ctx = frameById(itemId);
     if (!ctx?.ready || !frame.isConnected) return false;
     // The keyboard goes back to the pane first, so the field there has focus again when its app types into it.
     frame.focus({ preventScroll: true });
-    const reply = await callFrame(ctx, TEXT_INSERT, { text }, PANE_INSERT_MS);
+    const reply = await callFrame(ctx, TEXT_INSERT, { text, ...(keep ? { keep } : {}) }, PANE_INSERT_MS);
     return !reply.error && parseTextInsertAnswer(reply.output).inserted;
   },
 };
 
 /** Put `text` where the person was typing. True when it went in; false when there is nowhere to put it (copy instead). */
-export async function putAtCaret(spot: CaretSpot | null, text: string, deps: PutDeps = defaultDeps): Promise<boolean> {
+export async function putAtCaret(spot: CaretSpot | null, text: string, deps: PutDeps = defaultDeps, keep?: TextInsertKeep): Promise<boolean> {
   if (!spot || !text) return false;
-  if (spot.kind === "field") return insertAtCaret(spot.el, text, spot.caret);
-  try { return await deps.askPane(spot.itemId, spot.frame, text); } catch { return false; }
+  if (spot.kind === "field") return insertAtCaret(spot.el, text, spot.caret, keep);
+  try { return await (keep ? deps.askPane(spot.itemId, spot.frame, text, keep) : deps.askPane(spot.itemId, spot.frame, text)); } catch { return false; }
 }
 
 /** What the toast says, for a symbol or a snippet. */
@@ -94,8 +94,8 @@ export interface DeliverDeps extends Partial<PutDeps> {
  * Insert at the caret spot, or copy when there is none or it would not take the text; then one toast that says which
  * happened (`quiet`: no toast, for the floating palette, which has none). Answers what happened.
  */
-export async function deliverText(spot: CaretSpot | null, text: string, said: Said, deps: DeliverDeps, quiet = false): Promise<"inserted" | "copied" | "failed"> {
-  if (spot && await putAtCaret(spot, text, deps.askPane ? { askPane: deps.askPane } : defaultDeps)) {
+export async function deliverText(spot: CaretSpot | null, text: string, said: Said, deps: DeliverDeps, quiet = false, keep?: TextInsertKeep): Promise<"inserted" | "copied" | "failed"> {
+  if (spot && await putAtCaret(spot, text, deps.askPane ? { askPane: deps.askPane } : defaultDeps, keep)) {
     if (!quiet) deps.toast(said.inserted, { icon: "check", private: true });
     return "inserted";
   }

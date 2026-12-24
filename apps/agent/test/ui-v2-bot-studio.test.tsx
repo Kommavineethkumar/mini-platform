@@ -77,7 +77,7 @@ const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 };
-const sheet = () => must(root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot Studio"]'), "the Bot Studio sheet");
+const sheet = () => must(root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot settings"]'), "the Bot Studio sheet");
 const btn = (text: string, within: ParentNode = root) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string) => root.querySelector<T>(`[aria-label="${label}"]`);
 /** Save on the Automation tab: what was added, removed or switched there is written only now. */
@@ -167,7 +167,7 @@ describe("Bot Studio v2: master-detail shell", () => {
     const Head = () => { const s = useCtl(c); return s.conv ? <BotHeader c={c} s={s} conv={s.conv} onEdit={() => {}} /> : null; };
     await act(() => render(<Head />, root));
     await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
-    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Open Bot Studio")?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Open bot settings")?.click(); });
     expect(c.state).toMatchObject({ studioOpen: true, studioBotId: id, studioTab: "overview" });
     expect(sheet().querySelector(".bs-studio")).not.toBeNull();
     await act(() => render(null, root));

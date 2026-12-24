@@ -66,6 +66,7 @@ import { CorePage } from "./CorePage";
 import { isOtherItem } from "../state/otherWorkspaceModel";
 import { OtherWorkspacePane } from "./OtherWorkspacePane";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
+import { DiscussionButton } from "./DiscussionButton";
 import { MENU_W as PANE_MENU_W, PaneMenu, ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
 import { ForkPaneNote, ForkSlotNote } from "./ForkBranch";
@@ -205,7 +206,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       <PaneEnvTag compact={compact} />
       {word && <span class="ph-state" data-kind={state?.kind}>{word}</span>}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
-      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
+      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><DiscussionButton itemId={item.id} /><ViewActions item={item} /></>}
     </div>
   );
 }

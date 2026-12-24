@@ -20,7 +20,7 @@ import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
-import { SHARED_ASKS, parseSharedItem, type SharedAsk, type SharedItem } from "@mini/types/sharedItem";
+import { SHARED_ASKS, parseSharedItem, parseSharedKey, type SharedAsk, type SharedItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
@@ -58,6 +58,8 @@ export type AppMessage =
   | { type: "shared.show"; item: SharedItem | null }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk }
+  /** Open an item in the app it belongs to: the app gets the key and nothing else. */
+  | { type: "shared.open"; app: string; key: string; context?: Context }
   /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
   | { type: "pages.into"; into: PagesInto | null }
   | { type: "island"; state: string; text: string; progress?: unknown }
@@ -350,6 +352,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.ask": {
       const act = SHARED_ASKS.find((a) => a === d.act);
       return act ? { type: "shared.ask", act } : null;
+    }
+    case "shared.open": {
+      const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), context = parseOpenContext(d.context);
+      return app && app !== "core" && key && context !== null ? { type: "shared.open", app, key, ...(context ? { context } : {}) } : null;
     }
     case "ui/engineAction": {
       const request = parseEngineAction(d);

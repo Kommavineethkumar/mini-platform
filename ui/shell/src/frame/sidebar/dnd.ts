@@ -4,7 +4,7 @@
 // `{id, groupId?, order?}` (CONTRACT § 3.4), `order` being the row's position in the app's list after the move (the
 // browser publishes `order` as that index). While a row is lifted `dragging` holds `sidebar:<key>` so app iframes stop
 // taking pointer events (`.shell.is-dragging iframe`). Screen readers hear each move through `sbAnnounce`.
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import type { BrowserTabDrag } from "@mini/types";
 import { BROWSER_TAB_MIME, tabAdoptParams } from "../../state/tabDrop";
 import { setTabDrag, tabDrag } from "../../state/tabDrag";
@@ -257,7 +257,7 @@ export function dropOnFolder(appId: string, groupId: string, title: string, ev: 
 //
 // A pinned tab is a tile in the strip above the list (Arc.tsx `PinButton`). It drags as a row does: along the strip to change
 // its place, onto a row or a folder to unpin it there, onto a pane. A row dropped on a tile is pinned beside it, and dropped
-// anywhere else on the strip it is pinned last. From the keyboard Alt with an arrow moves a tile one step.
+// anywhere else on the strip it is pinned last; with nothing pinned yet a place for it shows while it is dragged (PinFirst.tsx). From the keyboard Alt with an arrow moves a tile one step.
 
 /** The strip itself as a drop target (`sbDrop.key`). */
 export const PIN_STRIP = "pins";
@@ -284,6 +284,9 @@ export function dropOnPin(target: SbEntry, ev: DragEvent, el: HTMLElement) {
   endDrag();
   void sendAll(steps, `${steps.some((s) => s.pin) ? "Pinned" : "Moved"} ${carried(rows)} ${pos} ${target.title}.`);
 }
+
+/** Is a tab being dragged that could be pinned? With nothing pinned there is no strip to drop it on, so the sidebar shows a place for it. */
+export const pinnableDrag = computed(() => sbDragAll.value.some(canPin));
 
 export function overPinStrip(ev: DragEvent) {
   if (!sbDragAll.value.some(canPin)) return;

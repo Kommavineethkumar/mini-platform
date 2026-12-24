@@ -3,6 +3,7 @@ import { Button, ErrorNote, Field, Icon } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { BookingType } from "./core";
+import { useLineOpens } from "./motion";
 import { copyText, explain } from "./shared";
 
 const GLYPHS: Partial<Record<BookingType, JSX.Element>> = {
@@ -61,12 +62,13 @@ function AddLine({ label, placeholder, onAdd, onClose }: { label: string; placeh
 }
 
 /** A heading with "Add" beside it, what is under it, and the line that Add opens there. */
-export function AddSection({ title, aside, add, placeholder, onAdd, open = false, children }: { title: string; aside?: ComponentChildren; add: string; placeholder: string; onAdd: (text: string) => Promise<unknown>; open?: boolean; children?: ComponentChildren }) {
+export function AddSection({ title, aside, add, placeholder, onAdd, open = false, fresh, children }: { title: string; aside?: ComponentChildren; add: string; placeholder: string; onAdd: (text: string) => Promise<unknown>; open?: boolean; /** Made just now, by a press. */ fresh?: boolean; children?: ComponentChildren }) {
   const [adding, setAdding] = useState(open);
-  const button = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLSpanElement>(null), part = useRef<HTMLElement>(null);
+  useLineOpens(part, adding);
   const close = (back: boolean) => { setAdding(false); if (back) button.current?.querySelector("button")?.focus(); };
   return (
-    <section class="tr-part" aria-label={title}>
+    <section ref={part} class={fresh ? "tr-part mini-settle-sm" : "tr-part"} aria-label={title}>
       <header class="tr-part-head">
         <h3>{title}</h3>{aside}<span class="tr-grow" />
         <span ref={button}><Button size="sm" kind="ghost" icon="plus" label={add} expanded={adding} onClick={() => setAdding(!adding)}>Add</Button></span>

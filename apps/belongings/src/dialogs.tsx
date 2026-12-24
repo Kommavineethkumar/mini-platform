@@ -1,5 +1,5 @@
 // The smaller dialogs: lending, the list for the insurance, the currency, and what was deleted.
-import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, Skeleton, useKeepFocus } from "@mini/kit";
+import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { belongings, copyText, explain, saveFile } from "./api";
 import { CURRENCIES } from "./currencies";
@@ -95,6 +95,7 @@ export function DeletedDialog({ onRestore, onClear, onClose }: { onRestore: (id:
   const [error, setError] = useState("");
   const list = useRef<HTMLDivElement>(null);
   useKeepFocus(list);
+  useListMotion(list, gone?.map((d) => d.id) ?? [], { selector: ":scope > .mini-lr", ready: !!gone });
   const read = () => belongings.call("belongings.deleted.v1", {}).then((r) => setGone(r.deleted), (e) => setError(explain(e)));
   useEffect(() => { void read(); }, []);
   // The last row takes the keyboard with it, so it goes to Close.

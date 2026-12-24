@@ -3,13 +3,17 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
-import { assignedTo, assigneeUserId, bare, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
-import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
+import { assignedTo, assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
+import type { BoardData, Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
 import { installedGuard } from "./installedGuard";
-import { dueSoonWidget, myOpenWidget, notInOrganisation, personalUnreadable } from "./widgets";
+import { PLAN_LAB, boardLab } from "./labs";
+import { blockedFacts } from "./triage";
+import { listToday, picksOn, parseKept, todayKey } from "./todayPicks";
+import type { ListedToday } from "./todayPicks";
+import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
 import { boardReport, type BoardReport } from "./report";
@@ -47,6 +51,8 @@ export type Actions = {
   "teamboard.personal.work.v1": { input: Record<string, never>; output: { ran: number; open: number } };
   "teamboard.widget.due.v1": { input: { days?: number; limit?: number } | undefined; output: TaskWidget };
   "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
+  "teamboard.widget.today.v1": { input: Record<string, never> | undefined; output: TaskWidget };
+  "teamboard.today.list.v1": { input: Record<string, never> | undefined; output: { day: string; tasks: ListedToday[] } };
   "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean } | undefined; output: LauncherAnswer };
 };
 
@@ -228,10 +234,10 @@ function dueOf(v: unknown): string | null | undefined {
 }
 
 /** Run a widget on the context's board; outside an organisation it says so instead of failing. */
-async function widget(ctx: WorkerCtx, title: string, assignee: string | undefined, draw: (d: Awaited<ReturnType<ReturnType<typeof boardApi>["board"]>>) => TaskWidget): Promise<TaskWidget> {
+async function widget(ctx: WorkerCtx, title: string, assignee: string | undefined, draw: (d: BoardData) => TaskWidget | Promise<TaskWidget>): Promise<TaskWidget> {
   let api;
   try { api = need(ctx); } catch (e) { if (e instanceof NoBoardError) return notInOrganisation(title); throw e; }
-  try { return draw(await api.board(assignee ? { assignee } : {})); }
+  try { return await draw(await api.board(assignee ? { assignee } : {})); }
   catch (e) {
     if (e instanceof NoBoardError) return notInOrganisation(title);
     // a personal board that cannot be read (storage not granted) is not worth a broken widget
@@ -240,20 +246,53 @@ async function widget(ctx: WorkerCtx, title: string, assignee: string | undefine
   }
 }
 
+/**
+ * What the person picked for today (Labs: Plan today), read from this device and joined with the board. Off, or with nothing
+ * picked, the board is not asked at all.
+ */
+async function todays(ctx: WorkerCtx): Promise<{ day: string; tasks: ListedToday[] }> {
+  const day = dayString(new Date());
+  if (!boardLab(ctx.settings, PLAN_LAB)) return { day, tasks: [] };
+  const raw = await workerStore(ctx).get(todayKey(ctx.context as Ctx));
+  if (!picksOn(parseKept(raw, day), day).length) return { day, tasks: [] };
+  return { day, tasks: listToday(raw, day, await need(ctx).board()) };
+}
+
 export default defineWorker<Actions>({
   "teamboard.widget.due.v1"(input, ctx) {
-    return widget(ctx, "Due soon", undefined, (d) => dueSoonWidget(d, input));
+    return widget(ctx, "Due soon", undefined, async (d) => {
+      const now = Date.now();
+      // Whose tasks may be ticked: asked for only when somebody is on one. Without an answer theirs have no tick box, no more.
+      const named = !isPersonal(ctx) && d.can.write && dueSoonWidget(d, input, now).items?.some((i) => !i.action);
+      const meId = named ? await makeMe(ctx)("me").catch(() => "") : PERSONAL_ME.id;
+      return dueSoonWidget(d, input, now, meId);
+    });
   },
 
   "teamboard.widget.mine.v1"(input, ctx) {
-    return widget(ctx, "My open tasks", "me", (d) => myOpenWidget(d, input));
+    // a personal board is read whole: a task added there names nobody, and is this person's all the same (`mineOf`)
+    return widget(ctx, "My open tasks", isPersonal(ctx) ? undefined : "me", (d) => myOpenWidget(d, input));
+  },
+
+  async "teamboard.widget.today.v1"(_input, ctx) {
+    const on = boardLab(ctx.settings, PLAN_LAB);
+    try { return todayWidget(await todays(ctx), on); }
+    catch (e) {
+      if (e instanceof NoBoardError) return notInOrganisation("Today's tasks");
+      if (isPersonal(ctx)) { ctx.log("today's tasks not readable", String((e as Error)?.message ?? e)); return personalUnreadable("Today's tasks"); }
+      throw e;
+    }
+  },
+
+  "teamboard.today.list.v1"(_input, ctx) {
+    return todays(ctx);
   },
 
   /** "Search tasks" and "My open tasks" in Mini's launcher. Both sorts of board filter by `q` themselves. */
   async "teamboard.launcher.tasks.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
     const mine = input?.mine === true;
-    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx) });
+    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine && !isPersonal(ctx) ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx) });
   },
 
   async "teamboard.tasks.list.v1"(input, ctx) {
@@ -272,11 +311,12 @@ export default defineWorker<Actions>({
     const want = input?.fields;
     if (want !== undefined && (typeof want !== "object" || want === null || Array.isArray(want))) throw new Error('"fields" must be an object like {"Priority": "High"}.');
     const defs = data.board.fields ?? [];
+    const done = boardDoneColumn(data.board);
     const tasks = data.tasks
       .filter((t: Task) => !col || t.column === col)
       .filter((t: Task) => !want || matchesFieldFilter(visibleFields(defs), t.fields, want, data.people))
       .slice(0, limit)
-      .map((t: Task) => slimTask(t, data.board.columns, 600, defs, data.people));
+      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...blockedFacts(t, done) }));
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
       ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }) }, tasks };

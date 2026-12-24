@@ -245,7 +245,20 @@ export interface WidgetInfo extends Required<Pick<WidgetDef, "id" | "title" | "s
 }
 export type WidgetTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WidgetOpen { app: string; view?: string; params?: unknown }
-export interface WidgetAction { id: string; input?: unknown; label: string }
+export interface WidgetAction {
+  id: string; input?: unknown; label: string;
+  /** A kit icon name. On an item, `check` draws the button as a tick box at the start of the row ("Done" for a task). */
+  icon?: string;
+  /** Said once it worked ("Marked done"), at most 80 characters. With `undo`, the notice also offers Undo. */
+  done?: string;
+  /** What takes the press back: another action of the same app. */
+  undo?: { id: string; input?: unknown };
+}
+/**
+ * A one-line box in the widget: what the person types is sent as `field` of the action's input, with `input` beside it.
+ * It is the way to capture something without opening the app ("Add a task").
+ */
+export interface WidgetAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
  * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it.
@@ -269,7 +282,7 @@ export interface WidgetItem {
 export interface WidgetData {
   kind: "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
   title?: string; subtitle?: string; updatedAt?: number;
-  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. */
+  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"). */
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   /** list, timeline */
   items?: WidgetItem[];
@@ -282,6 +295,10 @@ export interface WidgetData {
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: WidgetOpen };
   empty?: { text: string; action?: WidgetAction };
+  /** Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. */
+  actions?: WidgetAction[];
+  /** A box to type one line into, any kind. */
+  add?: WidgetAdd;
   /** `true`: the title, value, rows, series and text of the widget are redacted as a whole. `false`: they may show (AK9). */
   private?: boolean;
   /** What the island, the top bar and a locked or shared screen show: an icon, a tint and at most 24 characters. Required in practice for `secret` widgets (AK9). */

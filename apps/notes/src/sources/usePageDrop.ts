@@ -31,10 +31,10 @@ export function pageRefusal(s: { trash: boolean; open: boolean; readOnly: boolea
   return s.length > MAX_TEXT ? NOTE_FULL : null;
 }
 
-interface PageDropOptions { onInput: (text: string) => void; announce: Announce; quoteCaret: Ref<{ noteId: string; at: number; text: string } | null>; undoLabel: string }
+interface PageDropOptions { onInput: (text: string) => void; announce: Announce; quoteCaret: Ref<{ noteId: string; at: number; text: string } | null>; undoLabel: string; /** Any other change with an Undo in a toast is no longer the last one. */ onAdd?: () => void }
 
-/** Returns the toast's Undo: takes the page that was added last back out and says so, or answers false when that is not what is there to undo. */
-export function usePageDrop({ selRef, draftRef, taRef, readOnlyRef, conflictRef, deletingRef }: NotesRefs, kind: "none" | "new" | "note" | "trash", { onInput, announce, quoteCaret, undoLabel }: PageDropOptions): () => boolean {
+/** `undo` is the toast's: it takes the page that was added last back out and says so, or answers false when that is not what is there to undo. `forget`: another change has the toast now. */
+export function usePageDrop({ selRef, draftRef, taRef, readOnlyRef, conflictRef, deletingRef }: NotesRefs, kind: "none" | "new" | "note" | "trash", { onInput, announce, quoteCaret, undoLabel, onAdd }: PageDropOptions): { undo: () => boolean; forget: () => void } {
   const landed = useRef<{ noteId: string | null; at: number; inserted: string } | null>(null);
   const take = useRef((_pages: readonly TakenPage[]): PagesAnswer => ({ ok: false, reason: "" }));
   take.current = (pages) => {
@@ -49,8 +49,8 @@ export function usePageDrop({ selRef, draftRef, taRef, readOnlyRef, conflictRef,
     });
     if (no) return { ok: false, reason: no };
     landed.current = { noteId, at: put.at, inserted: put.inserted };
-    draftRef.current = put.draft;
     onInput(put.draft);
+    onAdd?.();
     const said = pages.length > 1 ? `${pages.length} pages added to this note` : "Page added to this note";
     mini.ui.toast(said, undoLabel);
     return { ok: true };
@@ -59,16 +59,16 @@ export function usePageDrop({ selRef, draftRef, taRef, readOnlyRef, conflictRef,
   useEffect(() => api?.onTake(({ pages }) => take.current(pages)), []);
   useEffect(() => { api?.into(kind === "none" ? null : "note"); }, [kind]);
   useEffect(() => () => api?.into(null), []);
-  return () => {
+  const undo = (): boolean => {
     const l = landed.current, open = selRef.current;
     landed.current = null;
     if (!l || open.kind === "none" || open.kind === "trash" || (l.noteId !== null && (open.kind !== "note" || open.id !== l.noteId))) return false;
     if (readOnlyRef.current || conflictRef.current) return false;
     const next = undoLanding(draftRef.current, { at: l.at, inserted: l.inserted, replaced: "" });
     if (next === null) { mini.ui.toast("The note changed since, so the page was left in it."); return true; }
-    draftRef.current = next;
     onInput(next);
     announce("Took the page back out of the note.");
     return true;
   };
+  return { undo, forget: () => { landed.current = null; } };
 }

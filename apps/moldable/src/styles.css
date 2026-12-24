@@ -54,9 +54,10 @@
 .mo-debug-head { display: flex; align-items: center; gap: var(--sp-2); }
 .mo-debug-head .mo-error { flex: 1; min-width: 0; }
 .mo-printed, .mo-text { margin: 0; font: var(--fs-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.mo-value { all: unset; font: var(--fs-sm) var(--mono); color: var(--link); min-height: 28px; display: flex; align-items: center; cursor: default; }
-.mo-value:hover { text-decoration: underline; text-underline-offset: var(--sp-05); }
-.mo-value:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mo-peek { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.mo-peek-view { min-width: 0; max-height: 320px; overflow: auto; }
+.mo-peek-foot { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.mo-peek-foot code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-family: var(--mono); }
 .mo-vars summary { list-style: none; min-height: 28px; display: flex; align-items: center; gap: var(--sp-15); border-radius: var(--r-xs); color: var(--muted); }
 .mo-vars summary::-webkit-details-marker { display: none; }
 .mo-vars summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid currentcolor; border-bottom: 1.5px solid currentcolor; transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }

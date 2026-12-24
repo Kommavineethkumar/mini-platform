@@ -132,7 +132,7 @@ Publishing the pinned notes is a courtesy to the person, so a failure is logged 
 
 ### 6. Autosave and being a good frame
 
-```ts file=../apps/notes/src/App.tsx lines=81-86
+```ts file=../apps/notes/src/App.tsx lines=80-85
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
     const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]!));
@@ -145,7 +145,7 @@ The editor saves 700 ms after typing stops. When the view is hidden or the works
 
 The same component reacts to the workspace changing and to visibility:
 
-```ts file=../apps/notes/src/App.tsx lines=94-95
+```ts file=../apps/notes/src/App.tsx lines=93-94
   return [sel === "new" && !draft.trim() ? "New note" : titleOf(draft), APP_NAME];
 }
 ```

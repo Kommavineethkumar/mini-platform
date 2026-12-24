@@ -97,6 +97,22 @@ describe("in the app", () => {
     expect(box().value).toBe(`Plan\nfirst line\n\n${LINE}\n\n> — Source: [B](https://b.example/) · via Browser\n\nsecond part`);
     expect(hub.toast).toHaveBeenCalledWith("2 pages added to this note", "Undo");
   });
+  it("the toast's Undo is only ever about the last change: a list used again after the page keeps the page", async () => {
+    hub.params = { noteId: "n_2" };
+    const ticked = { ...PLAN, id: "n_2", text: "Plan\n- [x] one\n- [ ] two" };
+    apiMocks.list.mockResolvedValue([ticked]);
+    await act(async () => { render(null, host); });
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await drop({ pages: [TIDES] });
+    const press = (find: (b: HTMLElement) => boolean) => act(async () => { [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find(find)?.click(); });
+    await press((b) => /ticked/.test(b.textContent ?? ""));
+    await press((b) => /Untick all/.test(b.textContent ?? ""));
+    expect(box().value).toContain("- [ ] one");
+    await undo();
+    expect(box().value).toContain("- [x] one");
+    expect(box().value).toContain(LINE);
+  });
   it("leaves the page in when its line was changed since, and says so", async () => {
     await drop({ pages: [TIDES] });
     await act(async () => { const ta = box(); ta.value = ta.value.replace("Tides", "High tides"); ta.dispatchEvent(new Event("input", { bubbles: true })); });

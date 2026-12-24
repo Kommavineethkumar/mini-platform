@@ -51,7 +51,7 @@ import { installFaultReporter } from "./faults";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
 import { ACCESS_CHANGED, hearAccess, type AccessChange } from "./accessChange";
-import { insertText, TEXT_INSERT } from "./textInsert";
+import { insertText, noteField, TEXT_INSERT } from "./textInsert";
 import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./viewPosition";
 
 export interface MiniEventMap {
@@ -950,7 +950,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       }
       // The Lasso panel (docs/superpowers/specs/2026-11-26-lasso-design.md) needs to know what is selected in any app frame.
       if (!opts.standalone && e.document?.defaultView && !stopSelection) {
-        stopSelection = installSelection(bridge, e.document);
+        const stopReport = installSelection(bridge, e.document), stopNoting = noteField(e.document);
+        stopSelection = () => { stopReport(); stopNoting(); };
         // Living seams: selected text says where it was made (the app's `mini.seam.place`, ids only), so a quote of it leads back there.
         selectionPlace(bridge, () => seam.placeNow());
       }
