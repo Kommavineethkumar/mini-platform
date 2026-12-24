@@ -7,6 +7,7 @@ import * as api from "../portal";
 import { mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
 import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
+import { useChoice } from "../choice";
 import { Fold } from "../fold";
 import { useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
@@ -33,8 +34,9 @@ export function openBoard(s: Session, where: { workspaceId: string; projectId?: 
 }
 
 const SCOPES: { value: RowScope; label: string }[] = [{ value: "all", label: "All" }, { value: "mine", label: "Yours" }, { value: "attention", label: "Needs attention" }, { value: "overdue", label: "With overdue tasks" }];
-const SORTS: { value: RowSort; label: string }[] = [{ value: "attention", label: "Needs attention first" }, { value: "name", label: "By name" }, { value: "progress", label: "Least done first" }];
+const SORTS: { value: RowSort; label: string }[] = [{ value: "attention", label: "Needs attention first" }, { value: "date", label: "Next date first" }, { value: "name", label: "By name" }, { value: "progress", label: "Least done first" }];
 type View = "cards" | "roadmap";
+const VIEWS: readonly View[] = ["cards", "roadmap"];
 
 export function Projects() {
   const s = useSession();
@@ -75,8 +77,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const typed = useDebounced(q); // the list follows the search box 250 ms after the last keystroke
   const [scope, setScope] = useState<RowScope>("all");
   const [ws, setWs] = useState(s.nav.params.workspace ?? "");
-  const [sort, setSort] = useState<RowSort>("attention");
-  const [view, setView] = useState<View>(s.nav.params.view === "roadmap" ? "roadmap" : "cards");
+  // The page comes back the way it was left: cards or roadmap, and the order of the cards.
+  const [sort, setSort] = useChoice<RowSort>("projects-order", SORTS.map((o) => o.value), "attention");
+  const [view, setView] = useChoice<View>("projects-view", VIEWS, "cards", s.nav.params.view === "roadmap" ? "roadmap" : undefined);
   const [openKey, setOpenKey] = useState<{ key: string; tab?: string; milestone?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : null);
 
   const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data }),
@@ -86,7 +89,8 @@ function ScopedProjects({ session: s }: { session: Session }) {
   // A chip that would show nothing, or "Yours" when everything here is yours, is not a choice.
   const chips = SCOPES.filter(({ value }) => value === "all" || value === scope || (counts[value] > 0 && !(value === "mine" && counts.mine === counts.all)));
   const manyWorkspaces = s.org.workspaces.length > 1;
-  const filterWords = manyWorkspaces && view === "cards" ? "Workspace and order" : manyWorkspaces ? "Workspace" : view === "cards" ? "Order" : "";
+  // What the closed fold is set to, so an order picked last week is not a surprise.
+  const filterWords = [manyWorkspaces ? s.org.workspaces.find((w) => bare(w.id) === bare(ws))?.name ?? "Every workspace" : "", view === "cards" ? SORTS.find((o) => o.value === sort)?.label ?? "" : ""].filter(Boolean).join(" · ");
   const sum = totals(all);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
   const missingTaskList = tasks.data === undefined;
@@ -129,7 +133,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       {chips.length > 1 && <ChipGroup label="Show">
         {chips.map((c) => <Chip key={c.value} pressed={scope === c.value} count={counts[c.value]} onClick={() => setScope(c.value)}>{c.label}</Chip>)}
       </ChipGroup>}
-      {filterWords && <Fold id="projects-filters" title="Filters" sub={filterWords} autoOpen={!!ws || (view === "cards" && sort !== "attention")}>
+      {filterWords && <Fold id="projects-filters" title="Filters" sub={filterWords} autoOpen={!!ws}>
         <div class="portal-toolbar">
           {manyWorkspaces && <Select ariaLabel="Workspace" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
           {view === "cards" && <Select<RowSort> ariaLabel="Sort projects" width={190} value={sort} options={SORTS} onChange={setSort} />}

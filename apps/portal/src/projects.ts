@@ -278,12 +278,17 @@ export const isClosed = (r: Pick<ProjectRow, "status">) => r.status === "complet
 export const needsAttention = (r: Pick<ProjectRow, "status" | "health">) => r.health !== "on_track" && !isClosed(r);
 
 const HEALTH_ORDER: Record<ProjectHealth, number> = { off_track: 0, at_risk: 1, on_track: 2 };
-export type RowSort = "attention" | "name" | "progress";
+/** The next day something is due here: the target date, a milestone or a task, whichever comes first. Null when nothing has a date or the project is closed. */
+export const nextDate = (r: Pick<ProjectRow, "status" | "targetDate" | "nextMilestone" | "nextDue">): string | null =>
+  isClosed(r) ? null : [r.targetDate, r.nextMilestone, r.nextDue].filter((d): d is string => !!d).sort()[0] ?? null;
+
+export type RowSort = "attention" | "date" | "name" | "progress";
 export function sortRows(rows: ProjectRow[], by: RowSort = "attention"): ProjectRow[] {
   const byName = (a: ProjectRow, b: ProjectRow) => a.workspaceName.localeCompare(b.workspaceName) || Number(a.kind === "workspace") - Number(b.kind === "workspace") || a.name.localeCompare(b.name);
   const attention = (r: ProjectRow) => HEALTH_ORDER[needsAttention(r) ? r.health : "on_track"];
   return [...rows].sort((a, b) => {
     if (by === "name") return byName(a, b);
+    if (by === "date") return (nextDate(a) ?? "9999-12-31").localeCompare(nextDate(b) ?? "9999-12-31") || byName(a, b);
     if (by === "progress") return a.pct - b.pct || byName(a, b);
     return attention(a) - attention(b) || b.overdue - a.overdue || b.mineOpen - a.mineOpen || byName(a, b);
   });
