@@ -12,6 +12,7 @@ internet and the AI model live in `apps/builder/src/core/app/reach.ts`.
 | `mini.notify("text")` | `notify` | No, Mini grants it |
 | `await mini.fetch("https://api.example.com/path", { method, headers, body })` | `net.fetch` | Yes, each site by name |
 | `await mini.ask("question", { system })` | `model` | Yes |
+| `await mini.open("https://site.example/page")` | none | Yes, each time, in Mini's own dialog (see "Opening a website") |
 
 `mini.fetch` resolves to a small response: `ok`, `status`, `url`, `headers.get(name)`, `await text()`, `await json()`.
 A `body` that is not text is sent as JSON. `mini.ask` resolves to the model's answer as plain text (one request to the
@@ -112,8 +113,9 @@ The preview runs the app in a sandboxed frame with no network (`default-src 'non
   its header remembers, so adding a permission back after an undo asks again. The preview answers `mini.ask` on the same rule.
 - **Plain calls only.** `mini?.fetch`, `mini["fetch"]`, `mini.fetch?.()` and a method kept in a variable are check errors
   (`html.mini-call`): the derivation cannot read them, so they would ship a feature that never works.
-- **One screen.** The runtime locks `window.open`, and the checks refuse its bracket and `self`/`globalThis` forms, so an
-  app that reads other apps' data has no window to send it through.
+- **One screen, with one way out.** The runtime locks `window.open`, and the checks refuse it, its bracket and
+  `self`/`globalThis` forms, `location` and an outside `href`. The reason: an app that reads other apps' data could send
+  it out inside a web address. The one way to a website is `mini.open`, below, and its section says what that changes.
 - **Public addresses only.** Every app Builder writes sets `publicOnly` on `net.fetch`, so the host refuses local names
   and names that resolve to a private address.
 - **One script-type parser.** The checks, the capability derivation and the sanitiser read a script's `type` with the
@@ -134,3 +136,41 @@ come from something the agent read. A page laid out with blocks, and a copy of B
 (`core/app/print.ts`). Everything around the element is hidden for the print, the paper is white in dark mode too, and buttons and
 anything marked `data-no-print` stay out. It needs no permission: the print window is the person's own. In the test run a press on
 Print counts as printed and opens nothing. Where a page cannot print (no `beforeprint` follows), the same part is saved as an HTML file.
+
+## Opening a website
+
+**What changes.** Until now a generated app could not open a website at all, so a saved receipt link or a company's site
+could only be copied. An app may now ask Mini to open one web address, and the person decides each time.
+
+**How it works.**
+
+1. The app calls `mini.open("https://…")` from a button press. `mini` has `open` only when the script uses it.
+2. The page's runtime takes only `http` and `https`, at most 2,000 characters and no user name or password in the
+   address. It needs a real press in the last few seconds, and one press asks about one website.
+   Scheduled jobs and tools run with no page and no press, so the checks refuse `mini.open` in them.
+3. The installed page sends the message every app already has for this, `intent.send` with `open.url` (CONTRACT § 3.8),
+   always with `choose: true`. There is no new message, route or capability.
+4. Mini's shell draws its "Open with" dialog, outside the app's page. It names the app and the site, and now also shows
+   the whole address (for every app's web links, not only Builder's). The person presses Open or Cancel. Mini opens the
+   address in the app they pick, which is Mini's Browser unless they installed another. "Always use this" does not skip
+   the dialog for `mini.open`.
+
+`mini.open` never fails. It resolves to `""`, or to one sentence the app shows when nothing opened. In Builder's preview
+and the smoke run it is always that sentence, and nothing opens. Before the app is added, Builder says "It can open
+websites in your browser when you press a link."
+
+**The risk this accepts.** An address can carry data: `https://site.example/?note=…` tells that site the note. An app that
+reads other apps' data, or its own records, could build such an address, and one press on Open sends it. The dialog shows
+the whole address so the person can see this, but people do not always read a long one, and data can be encoded so that
+it looks like an ordinary code. No list of sites limits `mini.open`, unlike `mini.fetch`.
+
+**What is not a fence.** The dialog is Mini's and an app cannot draw over it or press it. The rules in step 2, and
+`choose: true` itself, are in the app's own page, where a hostile script can go round them. It can send the same bridge
+message without `choose`, and Mini then opens the address at once when only one app opens web links (the usual case), or
+when the person chose "Always use this". It needs no press. **This was already so before `mini.open`:** any app's page
+can send that message, and locking `window.open` did not stop it. Neither the checks nor the lock should be read as
+proof that an app cannot send data out.
+
+**What would close it.** The shell, not the page, would have to always ask for apps made in Builder (or for every app
+that reads other apps' data), whatever the message says. That changes the bridge for more than Builder, so it is left as
+a separate decision.

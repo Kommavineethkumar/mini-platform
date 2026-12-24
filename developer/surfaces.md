@@ -62,7 +62,7 @@ A surface token reaches `cap/*`, `actions/invoke`, `events` and a read of your o
 | `surface_field_not_declared` | A `system.read` field the surface did not list. |
 | `surface_manage_not_declared` | `host.metrics` `reveal` or `clearCache` without `host.metrics:manage`. |
 
-The claim travels with the work: the worker calls made by an action invoked with a surface token, and by the status action itself, are narrowed the same way. Your app's own token is never narrowed. Handle the refusals like any `forbidden`.
+The claim travels with the work: the worker calls made by an action invoked with a surface token, and by the status action itself, are narrowed the same way. (A background run that reads from another app is the one exception: see [Background work](background.md).) Your app's own token is never narrowed. Handle the refusals like any `forbidden`.
 
 In the Settings page above, that means a button that clears caches works (the surface lists `host.metrics:manage`), while a stray `shell.sidebar` call from the same view is refused. Check `mini.view.slot === "settings-page"` and skip what the page does not need.
 

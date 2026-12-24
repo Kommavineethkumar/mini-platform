@@ -27,6 +27,7 @@
 import { printBootSource } from "./print";
 import { jobBootSource } from "./jobs";
 import { toolBootSource } from "./tools";
+import { linkBootSource, type OpenAnswer } from "./links";
 import { type AppSurfaces, surfaceBootSource } from "./surfaces";
 import { RECORD_PREFIX, type RecordStore } from "./records";
 import { PREVIEW_NOTES } from "./uses";
@@ -53,6 +54,8 @@ export interface AppHost {
   share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
   /** For an app whose records can be shared: answers its actions that need the page. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
+  /** Asks Mini to open a web address (links.ts). Absent in the preview and the smoke run, where nothing opens. */
+  open?(url: string): Promise<OpenAnswer>;
 }
 
 /** Posted to the parent when the app's own code fails. `line` is in the model's file, when known. */
@@ -82,11 +85,11 @@ interface BootConfig {
 }
 
 /** The source the generated page runs before the model's script. */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">, html = ""): string {
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links">, html = ""): string {
   const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
-  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}`;
+  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -445,6 +448,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
 
   // A generated app stays on its one screen: it may not open another window, which would also be a way to send what it
   // holds to a website nobody allowed. The checks refuse the plain forms (check.ts); this stops the rest in this realm.
+  // `mini.open` (links.ts) does not use it: Mini's own dialog asks the person and Mini opens the address.
   try {
     Object.defineProperty(win, "open", { value: () => null, configurable: false, writable: false });
   } catch {

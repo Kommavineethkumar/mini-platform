@@ -2191,7 +2191,13 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         None => None,
     };
     let started = now_ms();
-    let result = execute(state, &app, &def, req.input.clone(), actor.clone(), ctx.clone(), req.task.clone(), &invocation).await;
+    let work = execute(state, &app, &def, req.input.clone(), actor.clone(), ctx.clone(), req.task.clone(), &invocation);
+    // A background run that reads from another app: that app answers with its own permissions, as it does for an open one.
+    let result = if crate::surfaces::reads_another_app_in_background(&app.id, def.side_effect == SideEffect::None) {
+        crate::surfaces::without_claim(work).await
+    } else {
+        work.await
+    };
     if let Some((caller, key, pending)) = &receipt {
         let error_code = result.as_ref().err().and_then(|e| serde_json::to_value(e.code).ok()).and_then(|v| v.as_str().map(String::from));
         crate::receipts::finish(state, caller, key, pending, if result.is_ok() { "ok" } else { "error" }, error_code.as_deref());

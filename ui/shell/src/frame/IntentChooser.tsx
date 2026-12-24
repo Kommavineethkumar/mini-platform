@@ -15,7 +15,7 @@ import type { IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { appById, readSetting, failToast, toast } from "../state/store";
-import { DEFAULTS_KEY, choiceNoun, defaultKey, fitting, intentVerb, opensDirectly, pickIndex, pinnedView, rememberedChoice, summarize, withDefault } from "../state/intents";
+import { DEFAULTS_KEY, choiceNoun, defaultKey, fitting, intentVerb, linkAddress, opensDirectly, pickIndex, pinnedView, rememberedChoice, summarize, withDefault } from "../state/intents";
 import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
 import "./intents.css";
@@ -168,10 +168,12 @@ function ChooserDialog({ ask }: { ask: Ask }) {
     else if (e.key === "End") { e.preventDefault(); move(ask.handlers.length - 1); }
   };
   const summary = summarize(ask.intent, ask.data);
+  const address = linkAddress(ask.intent, ask.data);
   const mod = isMac ? "⌘" : "Ctrl+";
   return (
     <Dialog title={intentVerb(ask.intent)} sub={<><span class="ic-from">From {ask.from.name}</span>{summary && <> · <span class="ic-what">{summary}</span></>}</>} width={420} onClose={() => finish(null)} label={`${intentVerb(ask.intent)}: choose an app`}>
       <div class="ic" onKeyDown={onKey as any}>
+        {address && <p class="ic-url">{address}</p>}
         <div class="ic-list" role="listbox" aria-label="Apps" aria-activedescendant={`ic-${sel}`}>
           {ask.handlers.map((h, i) => (
             <button key={h.id} id={`ic-${i}`} ref={(el) => { rows.current[i] = el; }} type="button" role="option" aria-selected={i === sel} class={`ic-row${i === sel ? " sel" : ""}`}

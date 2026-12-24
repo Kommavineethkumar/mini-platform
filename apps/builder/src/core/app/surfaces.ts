@@ -23,6 +23,7 @@
 import type { AppDraft, Draft } from "../types";
 import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
+import { OPEN_USE } from "./links";
 import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
@@ -73,6 +74,8 @@ export interface AppSurfaces {
   reminders: boolean;
   /** The tables the app keeps records in (records.ts). Absent when it has none. */
   tables?: TableSpec[];
+  /** The app opens websites with `mini.open` (links.ts). Absent when it does not. It adds nothing to the package's manifest. */
+  links?: true;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -116,9 +119,11 @@ export function surfacesOf(html: string): AppSurfaces {
     inbox: INBOX_USE.test(script),
     reminders: (writes && REMINDERS_USE.test(script)) || REMINDERS_SAVE.test(script),
     ...(tables.length > 0 ? { tables } : {}),
+    ...(OPEN_USE.test(script) ? { links: true as const } : {}),
   };
 }
 
+/** Whether the app needs a worker and manifest entries. Opening websites needs neither. */
 export const usesAnySurface = (s: AppSurfaces) => s.widget || s.inbox || s.reminders || !!s.tables?.length;
 
 // ---- the widget summary ---------------------------------------------------------------------------
@@ -552,6 +557,7 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn it on in Settings, Running: Mini leaves background work off until you do.");
   out.push(...toolNotes(app.html));
+  if (uses.links) out.push("It can open websites in your browser when you press a link.");
   return out;
 }
 
