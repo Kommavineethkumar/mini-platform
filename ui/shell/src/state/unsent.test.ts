@@ -30,7 +30,7 @@ describe("afterReport", () => {
     expect(afterReport([], CHORES, TEAM, offline(0), 1)).toEqual([]);
   });
   it("counts down as they go out, and ends at none", () => {
-    expect(afterReport(one, CHORES, TEAM, live("chores", 1), 5)[0]!.rooms).toEqual({ chores: 1 });
+    expect(afterReport(one, CHORES, TEAM, live("chores", 1), 5)[0].rooms).toEqual({ chores: 1 });
     expect(afterReport(one, CHORES, TEAM, live(), 5)).toEqual([]);
   });
   it("keeps the count when the room closes or has not loaded: neither says that anything was sent", () => {
@@ -39,7 +39,7 @@ describe("afterReport", () => {
   });
   it("keeps rooms, apps and places apart", () => {
     const two = afterReport(one, CHORES, TEAM, offline(1, "later"), 5);
-    expect(afterReport(two, CHORES, TEAM, live(), 6)[0]!.rooms).toEqual({ later: 1 });
+    expect(afterReport(two, CHORES, TEAM, live(), 6)[0].rooms).toEqual({ later: 1 });
     expect(afterReport(one, CHORES, "w:acc/org/ws2", live(), 6)).toBe(one);
     expect(afterReport(one, "dev.mini.notes", TEAM, live(), 6)).toBe(one);
   });
@@ -88,7 +88,7 @@ describe("what is said", () => {
     expect(said()).toEqual([]);
     contexts.value = tree(); vi.advanceTimersByTime(8500);
     expect(said()).toEqual([backWords(2, "Chores")]);
-    toasts.value[0]!.onAction!();
+    toasts.value[0].onAction!();
     toasts.value = [];
     contexts.value = tree(); vi.advanceTimersByTime(10_000); // a refreshed tree is no news
     expect(said()).toEqual([]);

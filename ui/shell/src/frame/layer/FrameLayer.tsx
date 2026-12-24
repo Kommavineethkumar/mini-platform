@@ -67,7 +67,7 @@ function pickSlot(id: string): { el: HTMLElement; box: DOMRect } | null {
   const list = slots.get(id);
   if (!list) return null;
   for (let i = list.length - 1; i >= 0; i--) {
-    const el = list[i]!;
+    const el = list[i];
     if (!el.isConnected) continue;
     const box = el.getBoundingClientRect();
     if (box.width >= 2 && box.height >= 2) return { el, box };

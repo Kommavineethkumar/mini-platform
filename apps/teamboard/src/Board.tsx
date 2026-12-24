@@ -3,9 +3,10 @@ import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MAKE_APP_LABEL, mini } from "@mini/sdk";
 import { SHOW_TASK, shownId } from "@mini/sdk/showItem";
+import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
+import { Banner, AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
@@ -67,7 +68,7 @@ import { seenKey } from "./since";
 import { AskQuiet, GoingBy, HowLine, useBoardGoing, useCommentsOnce } from "./AskProgress";
 import { NewBy, NewMark, useNewComments } from "./NewComments";
 import { useSavedViews } from "./SavedViewsControl";
-import { askedWith, type RequestForm } from "./forms";
+import { askedWith, formOfKey, type RequestForm } from "./forms";
 import { RequestBy, RequestChip, RequestMark, useRequestMarks } from "./requestMarks";
 import { useForms } from "./useForms";
 import { FollowBy, FollowChip, FollowMark, FollowTask, useFollows } from "./useFollows";
@@ -267,6 +268,11 @@ export const taskOfKey = (key: string): string | undefined => /^task:([A-Za-z0-9
 /** `{ newTask: true }`: a view opened to start a new task (the plus on Board's row while another view has a draft). */
 export const newTaskParam = (p: unknown): boolean => !!p && typeof p === "object" && (p as { newTask?: unknown }).newTask === true;
 
+/** `{ requestForm: id }` (Mini's launcher): the form to open over the board. */
+export const formParam = (p: unknown): string | undefined => { const id = p && typeof p === "object" ? (p as { requestForm?: unknown }).requestForm : undefined; return typeof id === "string" ? formOfKey(id) : undefined; };
+/** `{ show: "room" }`: Who has room, asked for from the launcher or the Dashboard's team week. */
+export const roomParam = (p: unknown): boolean => !!p && typeof p === "object" && (p as { show?: unknown }).show === "room";
+
 const activeInspectionScope = (ctx: Ctx) => {
   const active = mini.context;
   return active?.account === ctx.account && active?.org === ctx.org && active?.workspace === ctx.workspace && active?.project === ctx.project;
@@ -377,6 +383,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const arrivedList = useRef<{ id: number; draft: { current: string }; unsure: { current: UnsureItem | null }; made: string[] } | null>(null);
   const [arrivedMany, setArrivedMany] = useState<{ id: number; many: boolean } | null>(null);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
+  // The first project set up here, until it is undone: Mini may offer an hour for it in Schedule.
+  const [firstProject, setFirstProject] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => tellFirstDone(firstProject && local ? { what: "project.made", id: firstProject.id, name: firstProject.name } : null), [firstProject, local]);
   const [milestoneError, setMilestoneError] = useState<string | null>(null);
   const [retryingMilestones, setRetryingMilestones] = useState(false);
   const [msFilter, setMsFilter] = useState("");
@@ -719,6 +728,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const queueNew = () => { wantNew.current = true; setWantTick((n) => n + 1); };
   const wantPlan = useRef(planParam(mini.view.params)); // Plan today (Labs): asked for by its widget
   useEffect(() => { if (data && wantPlan.current) { wantPlan.current = false; labs.show("plan"); } }, [data, wantTick]);
+  // Who has room, asked for from outside. While its Labs switch is off the board says so, and opens it once it is turned on.
+  const [roomAsked, setRoomAsked] = useState(() => roomParam(mini.view.params));
+  useEffect(() => {
+    if (!data || !roomAsked) return;
+    if (personal) mini.ui.toast("Who has room is for a team's board. This one is only yours.");
+    else if (labs.room) labs.show("room");
+    else return;
+    setRoomAsked(false);
+  }, [!!data, roomAsked, personal, labs.room]);
   // "Add to a task…" in another app (linkedWork.ts). `pressed` is false for params the view opened with, which come back with a restored layout.
   const readWork = (params: unknown, pressed: boolean) => { const read = readAddWork(params, Date.now()); return read && { read, pressed }; };
   const [firstWork] = useState(() => readWork(mini.view.params, false));
@@ -733,15 +751,18 @@ export function Board({ ctx }: { ctx: Ctx }) {
   });
   useEffect(() => mini.on("command", (c) => {
     const args = (c as { args?: unknown }).args;
+    if (roomParam(args)) { setRoomAsked(true); return; }
     if (planParam(args)) { wantPlan.current = true; setWantTick((n) => n + 1); return; }
     const t = taskParam(args);
+    const form = formParam(args);
     if (t) queueOpen(t);
+    else if (form) setFormsOpen({ start: form });
     else if (newTaskParam(args)) queueNew();
     else if (personal && projectParam(args)) setProjectOpen(true);
     else { const sent = readWork(args, (args as { redelivered?: unknown } | undefined)?.redelivered !== true); if (sent) { wantWork.current = sent; setWantTick((n) => n + 1); } }
   }), [personal]);
-  // A task a teammate linked to: Mini opened this board where the link says the task is, and gives only its key.
-  useEffect(() => mini.shared?.onOpen((key) => { const id = taskOfKey(key); if (id) queueOpen(id, "open"); else unfound(); }), []);
+  // A task or a request form a teammate linked to: Mini opened this board where the link says the task is, and gives only its key.
+  useEffect(() => mini.shared?.onOpen((key) => { const id = taskOfKey(key), form = formOfKey(key); if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), []);
   const boardContext = (project: string | undefined) => ({ account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) });
   const unfound = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
   const missing = (id: string) => { unfound(); openRows.current?.forget(id); };
@@ -929,7 +950,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   hear.current = follows.hear;
   const forms = useForms({ on: !personal && !!data, ctx, meId, canWrite: can.write, tasks, isGone }), asked = useRequestMarks(tasks, forms.requests);
   /** The request forms are open: on their list, or on the form a link named. */
-  const [formsOpen, setFormsOpen] = useState<{ start: string | null } | null>(null);
+  const [formsOpen, setFormsOpen] = useState<{ start: string | null } | null>(() => { const start = formParam(mini.view.params); return start ? { start } : null; });
   const commentsOnce = useCommentsOnce(api, tasks);
   const reads = useNewComments({ on: !personal, store: prefs, org: ctx.org, meId, tasks, boardId: data?.board.id, api: commentsOnce });
   const going = useBoardGoing({ on: !personal, store: prefs, org: ctx.org, meId, boardId: data?.board.id, api, reads: commentsOnce, tasks, columns, doneColumn, people, canWrite: can.write, onAsked: () => void sync(true) });
@@ -1698,12 +1719,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const setUpProject = async (plan: ProjectPlan): Promise<boolean> => {
     const make = local?.api.setUpProject;
     if (!make) return false;
+    const before = milestones.length;
     const made = await write(() => make(plan));
     if (!made || liveBoardApi.current !== api) return false;
     await load(true);
     for (const t of latestBoard.current?.tasks ?? []) if (made.added.includes(t.id)) since.own(undefined, t);
     showAllTasks();
     if (view !== "board") chooseView("board");
+    if (!before) setFirstProject({ id: made.milestoneId, name: made.name });
     setUndo({ kind: "project", id: made.milestoneId, title: made.name, made, expires: Date.now() + UNDO_DELETE_MS });
     say(`Added ${made.added.length} tasks for ${made.name}. Press Z to undo.`);
     return true;
@@ -1712,6 +1735,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const back = local?.api.undoProject;
     const done = back && await write(() => back(u.made));
     if (!done || liveBoardApi.current !== api) return;
+    setFirstProject(null);
     await load(true);
     if (done.kept) mini.ui.toast(`Kept ${done.kept} ${done.kept === 1 ? "task" : "tasks"} you have changed since.`);
     say(undoAnnouncement(u));
@@ -1978,6 +2002,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
   );
   // notices wait in one queue, most urgent first: one shows at a time, with "Show n more" for the rest
   const notices: { key: string; node: ComponentChildren }[] = [];
+  if (data && roomAsked && !personal && !labs.room) notices.push({ key: "room", node: (
+    <Banner key="room" icon="users" title="Who has room is off" onDismiss={() => setRoomAsked(false)} dismissLabel="Not now"
+      action={<Button size="sm" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-whohasroom" } })}>Open Labs</Button>}>
+      <span class="muted">Turn it on in Settings, under Labs.</span>
+    </Banner>
+  ) });
   if (checkStore && unreadableChecks === checkStore) notices.push({ key: "recovery", node: (
     <div class="tb-pad" key="recovery">
       <section aria-label="Saved completion check recovery" class="gate">
@@ -2291,12 +2321,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {data && !personal && formsOpen && (
         <RequestForms ctx={ctx} store={forms} place={place} addTo={addColumns} columns={columns} doneColumn={doneColumn} people={people} meId={meId} agents={allAgents} today={today} required={requiredDefs}
-          canWrite={can.write} tasks={tasks} start={formsOpen.start} onSend={sendRequest} onOpen={(id) => { setFormsOpen(null); setOpenId(id); }} onClose={() => { setFormsOpen(null); focusMore(); }} />
+          canWrite={can.write} tasks={tasks} start={formsOpen} onSend={sendRequest} onOpen={(id) => { setFormsOpen(null); setOpenId(id); }} onClose={() => { setFormsOpen(null); focusMore(); }} />
       )}
       {data && !can.write && <NoImport />}
       {data && can.write && (
         <BringTasks open={bringOpen} onOpen={() => setBringOpen(true)} onClose={() => setBringOpen(false)} data={data} api={api} change={local?.change ?? null} workspace={ctx.workspace} today={today} meId={meId}
-          required={requiredDefs} agents={allAgents} isTied={(id) => !!surface.linkOf(id) || (linked.links.get(id)?.length ?? 0) > 0} onRead={async () => (await api.board()).tasks} onFound={addCard}
+          required={requiredDefs} agents={allAgents} isTied={(id) => !!surface.linkOf(id) || (links.get(id)?.length ?? 0) > 0} onRead={async () => (await api.board()).tasks} onFound={addCard}
           onAdd={(c) => addListed({ title: c.title, column: c.column, person: null, due: c.due, notes: c.notes || null, labels: c.labels, fields: c.fields, via: IMPORT_VIA })}
           onGone={(id) => { since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); }}
           onChanged={(words) => { say(words); void load(true); void sync(true); }} />

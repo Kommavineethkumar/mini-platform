@@ -616,10 +616,17 @@ A question in an item's discussion belongs to that item. A poll is for everybody
 
 * **On Home** the first poll that waits for the person stands with its answers, and one press answers it. Others are rows, and what came of a closed one is a row until "Got it", for three days at most (`frame/HomePolls.tsx`). While Mini is open elsewhere a new poll is one quiet line with "Answer". Nothing of it shows while Mini is locked or the person is presenting.
 * **Names show, and the screen says so.** The Portal tells everybody in a place who wrote each entry, so a poll without names would be a promise Mini cannot keep. The form and each open poll say "Everyone in Design sees who picked what."
-* **Where it lives.** The core room `asked`: `poll:<id>:<who asks>` holds the question, `pick:<id>:<who picked>` one person's answers. Both count only when the Portal's stamp of who wrote them is the person the id names (`sdk/types/teamPolls.ts`).
+* **What came out becomes work.** "Make a task…" on a closed poll that somebody answered puts it on the board of the place, for whoever is picked, with one line on where it came from (`frame/PlaceTask.tsx`, which look backs share). The poll then shows the task and how it stands, read from the board, in place of the button. "How the week went" lists what a poll came to under Decided.
+* **Where it lives.** The core room `asked`: `poll:<id>:<who asks>` holds the question, `pick:<id>:<who picked>` one person's answers, `made:<id>:<who made it>:<task>` a task made of it. Each counts only when the Portal's stamp of who wrote it is the person the id names (`sdk/types/teamPolls.ts`).
 * **An answer is for the words it was given to.** A pick names a short form of the question and its answers, so words changed afterwards never turn somebody's answer into another.
 * **It ends.** A new poll closes at the furthest time offered, a week at most, unless whoever asks picks another or "When I close it"; then it is 30 days, as for any question. Whoever asked can close it, open it again and take it out, each with Undo.
+<<<<<<< HEAD
 * **Five at one time.** What closed can be read for 30 days, and is cleared when somebody asks the next one. Answers of a poll that was taken out wait until they are 30 days old, so that Undo brings all of it back.
+=======
+* **Five at one time.** The last 30 that closed can be read for 30 days, and the rest are cleared when somebody asks the next one. One that was asked more than 30 days ago can not be opened again.
+* **Asked once.** A poll, and a look back, gets its id before it is sent, so pressing the button again after an answer that was lost makes no second one.
+* **When the place changes.** Undo still works after a switch to another workspace, both dialogs close, and what was typed is kept. After a break in the connection the room is read again (`askedRoom.ts`).
+>>>>>>> origin/main
 * **View only.** A viewer or guest reads what others picked, and the poll says that only people who can make changes here can answer.
 
 ### A look back
@@ -629,10 +636,15 @@ Added 2026-12-24. When a piece of work is done, a look back asks everybody in th
 * **Write first, then read.** Somebody who has not written yet sees how many have, and is asked to write before reading, so that people say what they saw themselves. "Read them now" shows it all the same. What a person writes stays on their device until "Share with everyone", and the three parts go out together.
 * **Me too** says a note is true for somebody else as well. The order does not move while people read. Once the look back is closed, what most people said comes first.
 * **What to change becomes work.** "Make a task…" on any note puts it on the board of the place, for whoever is picked, with one line on where it came from. The look back shows how each next step stands, read from the board. The next look back in the same place starts with what came of the last one.
+* **Copy** puts all of it on the clipboard as text, for whoever can read it, since only the last eight stay (`frame/lookBackText.ts`).
 * **On Home** a row says who asks and how many wrote, and what came of a closed one until "Got it" (`frame/HomeLookBacks.tsx`). While Mini is open elsewhere a teammate's new one is one quiet line with "Write". Nothing of it shows while Mini is locked or the person is presenting.
 * **Names show, and the screen says so,** for the same reason as in a poll: "Everyone in Design sees who wrote what."
 * **Where it lives.** The core room `asked`: `look:<id>:<who asks>`, `note:<look>:<who wrote>:<id>`, `too:<look>:<who agrees>` and `next:<look>:<who made it>:<id>` (`sdk/types/lookBacks.ts`). Each counts only when the Portal's stamp of who wrote it is the person the id names.
+<<<<<<< HEAD
 * **Limits.** Three open at one time, 15 notes for one person, 300 characters for a note, 30 days open at most, and the last eight are kept. What people wrote in one that was taken out waits until it is 30 days old, so that Undo brings all of it back.
+=======
+* **Limits.** Three open at one time, 15 notes for one person, 300 characters for a note, 30 days open at most, and the last eight are kept. A line that is too long is said before it can be shared, and nothing is cut. When one closes while a person is still writing, their words stay with them to copy.
+>>>>>>> origin/main
 * **View only.** A viewer or guest reads all of it, and it says that only people who can make changes here can write.
 
 The room is kept live by `state/askedRoom.ts` for as long as the window shows the place, with one small read when it comes up.

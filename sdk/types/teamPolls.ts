@@ -1,17 +1,23 @@
 // A poll: one question for everybody in a workspace or project, about nothing that is open (docs/design/collaboration-framework.md,
 // "A poll for everyone"). It is counted as a question in an item's discussion is (itemQuestion.ts), and lives in the core room `asked`:
-// one entry for the question, written by whoever asks, and one for each person who picked, written by that person.
+// one entry for the question, written by whoever asks, one for each person who picked, written by that person, and one for each task
+// somebody made of what came out.
 //
 // Nothing is taken from what an entry says of others: a poll counts only when the Portal's stamp of who wrote it is the person its id
 // names, and so does a pick. A pick is also for the words it was given to: change them, and it is not counted any more.
 import type { CoreEntry, CoreOp } from "./coreRoom";
 import { ID, time, viaName } from "./discussionIndex";
-import { ANSWERS_MAX, OPEN_MS, parsePickSlot, pickId, questionText, readyQuestion, tallyOf, type AskedBy, type Question, type Slot, type Tally } from "./itemQuestion";
+import { goalLine } from "./teamGoals";
+import { ANSWERS_MAX, OPEN_MS, QUESTION_MAX, parsePickSlot, pickId, readyQuestion, tallyOf, type AskedBy, type Question, type Slot, type Tally } from "./itemQuestion";
 
 /** Open polls in one place. More than this and nobody answers any. */
 export const POLLS_MAX = 5;
 /** A closed poll can be read for this long, and is taken out when somebody asks the next one. */
 export const KEEP_MS = 30 * 86_400_000;
+/** Closed ones that can be read at one time: the room has a most it can hold, and every person here writes in every poll. */
+export const POLLS_KEPT = 30;
+/** One that was asked too long ago closes in the moment it is opened. */
+export const canReopen = (p: Pick<Poll, "asked">, now: number): boolean => now - p.asked < OPEN_MS;
 
 export interface Poll {
   /** The entry it is kept in. */
@@ -42,7 +48,7 @@ export const pollValue = (p: PollWords): Record<string, unknown> => ({
 export function parsePoll(e: CoreEntry): Poll | null {
   const v = e.value, [kind, id, user, more] = e.id.split(":");
   if (kind !== "poll" || more !== undefined || !id || !ID.test(id) || user !== e.by || !ID.test(e.by) || !isObj(v) || v.v !== 1 || typeof v.text !== "string" || !Array.isArray(v.answers) || v.answers.length > ANSWERS_MAX || v.answers.some((a) => typeof a !== "string")) return null;
-  const ready = readyQuestion(questionText(v.text, 1000), v.answers as string[], v.several === true), at = time(e.at) ?? 0;
+  const ready = readyQuestion(goalLine(v.text, QUESTION_MAX), v.answers as string[], v.several === true), at = time(e.at) ?? 0;
   if (!("question" in ready) || ready.question.answers.length !== v.answers.length) return null;
   const via = viaName(v.via);
   return {
@@ -64,7 +70,18 @@ export const pollPickId = (p: Pick<Poll, "id">, user: string): string => pickId(
 export const pollPickValue = (p: Pick<Poll, "id" | "by" | "asked" | "question">, picks: readonly number[], via?: string): Record<string, unknown> =>
   ({ v: 1, conversation: askedBy(p).conversation, place: 1, picks, ...(via ? { via } : {}) });
 
-export interface Counted { poll: Poll; tally: Tally; /** When it closed, for one that has. */ ended?: number }
+/** A task made of what came out. How it stands is the Board's to say. */
+export interface Made { key: string; by: string; at: number; task: string; title: string }
+export const madeKey = (poll: string, user: string, id: string): string => `made:${poll}:${user}:${id}`;
+export const madeValue = (m: { task: string; title: string }): Record<string, unknown> => ({ v: 1, task: m.task, title: goalLine(m.title, 200) });
+function parseMade(e: CoreEntry): (Made & { poll: string }) | null {
+  const [kind, poll, user, id, more] = e.id.split(":"), v = e.value;
+  if (kind !== "made" || more !== undefined || !poll || !id || !ID.test(poll) || !ID.test(id) || user !== e.by || !isObj(v) || v.v !== 1 || typeof v.task !== "string" || !ID.test(v.task)) return null;
+  const title = goalLine(v.title, 200);
+  return title ? { key: e.id, poll, by: e.by, at: time(e.at) ?? 0, task: v.task, title } : null;
+}
+
+export interface Counted { poll: Poll; tally: Tally; /** When it closed, for one that has. */ ended?: number; /** Tasks made of it, the first one first. */ made?: Made[] }
 const askSlot = (p: Poll): Slot => ({ id: p.key, seq: p.seq, by: p.by, at: p.at, kind: "ask", message: p.id, conversation: askedBy(p).conversation, place: 1, ...(p.closed ? { closed: p.closed } : {}), ...(p.until ? { until: p.until } : {}) });
 export function countPoll(p: Poll, picks: readonly Slot[], now: number): Counted {
   const tally = tallyOf(askedBy(p), p.question, [askSlot(p), ...picks], now);
@@ -73,28 +90,31 @@ export function countPoll(p: Poll, picks: readonly Slot[], now: number): Counted
 
 /** Is this one of the entries of a poll? The room holds other things that were asked, too. */
 const isPick = (e: CoreEntry): boolean => e.id.startsWith("pick:");
-export const isPollEntry = (id: string): boolean => /^(?:poll|pick):/.test(id);
+export const isPollEntry = (id: string): boolean => /^(?:poll|pick|made):/.test(id);
+const MADE_MAX = 5;
 
 export interface Polls { open: Counted[]; /** Closed, and not too long ago to read. The last one first. */ over: Counted[] }
 export function pollsOf(entries: Iterable<CoreEntry>, now: number): Polls {
   const all = [...entries], picks = all.filter(isPick).map(parsePickSlot);
   const polls = all.flatMap((e) => parsePoll(e) ?? []).map((p) => countPoll(p, picks, now));
+  const made = all.flatMap((e) => parseMade(e) ?? []).sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
+  if (made.length) for (const c of polls) { const of = made.filter((m) => m.poll === c.poll.id).slice(0, MADE_MAX); if (of.length) c.made = of; }
   return {
     open: polls.filter((c) => c.tally.open).sort((a, b) => b.poll.asked - a.poll.asked || (a.poll.key < b.poll.key ? -1 : 1)),
-    over: polls.filter((c) => c.ended !== undefined && now - c.ended < KEEP_MS).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)),
+    over: polls.filter((c) => c.ended !== undefined && now - c.ended < KEEP_MS).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).slice(0, POLLS_KEPT),
   };
 }
 
 const del = (e: { id: string; seq: number }): CoreOp => ({ op: "del", id: e.id, ifSeq: e.seq });
 /**
- * What goes when somebody asks: polls nobody reads any more with their picks, and what is neither. Picks of a poll that is not there
- * wait until none can be of an open one: whoever took it out may be about to undo that.
+ * What goes when somebody asks: polls nobody reads any more with their picks and tasks, and what is none of those. The picks and tasks
+ * of a poll that is not there wait until none can be of an open one: whoever took it out may be about to undo that.
  */
 export function tidyPolls(entries: Iterable<CoreEntry>, now: number): CoreOp[] {
   const all = [...entries].filter((e) => isPollEntry(e.id)), { open, over } = pollsOf(all, now), kept = [...open, ...over], keys = new Set(kept.map((c) => c.poll.key)), ids = new Set(kept.map((c) => c.poll.id));
-  const there = new Set(all.flatMap((e) => (isPick(e) ? [] : [e.id.split(":")[1]])));
-  const goes = (e: CoreEntry, id: string) => !ids.has(id) && (there.has(id) || parsePickSlot(e).kind === "unusable" || now - e.at >= OPEN_MS);
-  return all.filter((e) => (isPick(e) ? goes(e, e.id.split(":")[1]) : !keys.has(e.id))).map(del);
+  const there = new Set(all.flatMap((e) => (e.id.startsWith("poll:") ? [e.id.split(":")[1]] : [])));
+  const goes = (e: CoreEntry, id: string) => !ids.has(id) && (there.has(id) || (isPick(e) && parsePickSlot(e).kind === "unusable") || now - e.at >= OPEN_MS);
+  return all.filter((e) => (e.id.startsWith("poll:") ? !keys.has(e.id) : goes(e, e.id.split(":")[1]))).map(del);
 }
 /** What came after a poll closed and never counted: it goes before the poll is opened again, or it would count then. */
 export function lateWith(p: Poll, entries: Iterable<CoreEntry>, now: number): CoreOp[] {

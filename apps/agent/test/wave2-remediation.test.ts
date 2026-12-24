@@ -35,10 +35,10 @@ describe("saving a chat with images", () => {
     const saved = (await store.getConversation("c_img"))!;
     expect(bytes(saved)).toBeLessThanOrEqual(MAX_CONVERSATION_BYTES);
     expect(saved.items[0]).toMatchObject({ attachments: [{ kind: "image", label: "old" }] });
-    expect((saved.items[0] as { attachments: { data?: string }[] }).attachments[0]!.data).toBeUndefined();
-    expect((saved.items[1] as { attachments: { data?: string }[] }).attachments[0]!.data).toHaveLength(200_000);
-    expect(imagesIn(saved.history[0]!)).toEqual(["O"]); // enough was saved without touching what the model was shown
-    expect(imagesIn(saved.history[2]!)).toEqual(["N"]);
+    expect((saved.items[0] as { attachments: { data?: string }[] }).attachments[0].data).toBeUndefined();
+    expect((saved.items[1] as { attachments: { data?: string }[] }).attachments[0].data).toHaveLength(200_000);
+    expect(imagesIn(saved.history[0])).toEqual(["O"]); // enough was saved without touching what the model was shown
+    expect(imagesIn(saved.history[2])).toEqual(["N"]);
   });
 
   it("keeps the latest turn's images (and its run's screenshots) up to the hard limit, older ones first to go", () => {
@@ -61,10 +61,10 @@ describe("saving a chat with images", () => {
     // Everything older went; the latest turn (840 KB) stays whole, above the usual size but under the hard limit.
     expect(bytes(out)).toBeGreaterThan(MAX_CONVERSATION_BYTES);
     expect(bytes(out)).toBeLessThanOrEqual(MAX_LATEST_TURN_BYTES);
-    expect(blocks(out.history[0]!)[0]).toEqual({ type: "text", text: "[earlier image]" });
-    expect((out.items[0] as { attachments: { data?: string }[] }).attachments[0]!.data).toBeUndefined();
-    expect(imagesIn(out.history[2]!)).toEqual(["A", "B"]);
-    const shot = blocks(out.history[4]!)[0]!;
+    expect(blocks(out.history[0])[0]).toEqual({ type: "text", text: "[earlier image]" });
+    expect((out.items[0] as { attachments: { data?: string }[] }).attachments[0].data).toBeUndefined();
+    expect(imagesIn(out.history[2])).toEqual(["A", "B"]);
+    const shot = blocks(out.history[4])[0];
     expect(shot.type === "tool_result" && Array.isArray(shot.content) && shot.content.some((b) => b.type === "image")).toBe(true);
     expect((out.items[1] as { attachments: { data?: string }[] }).attachments.map((a) => a.data?.[0])).toEqual(["A", "B"]);
   });
@@ -78,7 +78,7 @@ describe("saving a chat with images", () => {
     const out = storableConversation(c);
     expect(bytes(out)).toBeLessThanOrEqual(MAX_LATEST_TURN_BYTES);
     expect((out.items[0] as { attachments: { data?: string }[] }).attachments.every((a) => a.data === undefined)).toBe(true);
-    expect(blocks(out.history[0]!).map((b) => (b.type === "image" ? b.data[0] : b.type === "text" ? b.text : b.type))).toEqual(["[earlier image]", "B", "C", "D", "four"]);
+    expect(blocks(out.history[0]).map((b) => (b.type === "image" ? b.data[0] : b.type === "text" ? b.text : b.type))).toEqual(["[earlier image]", "B", "C", "D", "four"]);
   });
 
   it("a small chat is stored as it is", () => {
@@ -92,13 +92,13 @@ describe("a turn with large images", () => {
     const p = new FakePlatform({ script: [[text("I compared all three."), done()]] });
     const attachments = ["A", "B", "C"].map((x) => ({ kind: "image" as const, label: `${x}.png`, text: "", mediaType: "image/png", data: x.repeat(260_000) }));
     const r = await runTurn(p, { text: "Compare these", attachments, options: opts() });
-    expect(imagesIn(p.requests[0]!.messages.at(-1)!)).toEqual(["A", "B", "C"]);
+    expect(imagesIn(p.requests[0].messages.at(-1)!)).toEqual(["A", "B", "C"]);
     // The thread shows all three while it is open; storage keeps what fits.
     const shown = p.events.filter((e) => e.type === "conversation").map((e) => (e.type === "conversation" ? e.conversation : undefined)).at(-1)!;
     expect(shown.items.find((i) => i.kind === "user")).toMatchObject({ attachments: attachments.map((a) => ({ label: a.label, data: a.data })) });
     const stored = (await new AgentStore(p.store).getConversation(r.conversation.id))!;
     expect(bytes(stored)).toBeLessThanOrEqual(MAX_LATEST_TURN_BYTES);
-    expect(imagesIn(stored.history[0]!)).toEqual(["A", "B", "C"]);
+    expect(imagesIn(stored.history[0])).toEqual(["A", "B", "C"]);
   });
 
   it("keeps the thumbnail of an image larger than 512 KB in the live thread", async () => {

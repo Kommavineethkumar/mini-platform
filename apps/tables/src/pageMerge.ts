@@ -13,8 +13,8 @@ export interface Followed {
   /** The columns that are followed: what the page calls them, and what the file does. */
   columns: { page: string; file: string }[];
   header: boolean;
-  /** How many columns the page's table had. */
-  wide: number;
+  /** All columns the page's table had, also those that are not followed. */
+  all: string[];
   /** The page's cells in these columns as they were, those of rows that are gone from it last (`gone` of them). */
   rows: string[][];
   gone: number;
@@ -26,6 +26,8 @@ export interface Followed {
   out: string[];
   /** What the file calls the column that says what happened. "": the person took it out. Left out: it did not have one yet. */
   mark?: string;
+  /** Short sums of the marks that Mini wrote and that are in the file: what the person wrote behind one makes it theirs. */
+  wrote?: string[];
 }
 export interface Said {
   changed: number; added: number; gone: number; back: number;
@@ -41,8 +43,9 @@ export type Merged = { why: Pause; words: string } | { why?: undefined; changes:
 
 export const MARK = "On the page";
 const MARKED = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} /, OUT_MAX = 5000;
+const sum = (s: string): string => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
 const fold = (s: string): string => s.replace(/\s+/g, " ").trim().toLowerCase();
-const quoted = (names: readonly string[]): string => names.slice(0, 3).map((n) => `“${n.length > 40 ? `${n.slice(0, 39)}…` : n}”`).join(", ") + (names.length > 3 ? " and more" : "");
+const quoted = (names: readonly string[]): string => { const some = names.slice(0, 3).map((n) => `“${n.length > 40 ? `${n.slice(0, 39)}…` : n}”`); return names.length > 3 ? `${some.join(", ")} and ${names.length - 3} more` : some.length > 1 ? `${some.slice(0, -1).join(", ")} and ${some.at(-1)}` : some.join(""); };
 
 /** Names that can be told apart: the second "Won" is "Won (2)". */
 export function namesApart(names: readonly string[]): string[] {
@@ -132,15 +135,14 @@ function byKey(keys: readonly string[]): Map<string, number[]> { const m = new M
 /** Where each followed column is in the page's table now, or why it cannot be told. */
 function layout(was: Followed, page: PageRows, anyway: boolean): { at: number[]; fresh: string[] } | { why: Pause; words: string } {
   const names = namesApart(page.columns), at = was.columns.map((c, i) => (was.header && page.header ? names.findIndex((n) => fold(n) === fold(c.page)) : i < names.length ? i : -1));
-  const known = new Set(was.columns.map((c) => fold(c.page)));
   // Columns the person did not tick at the start are not new.
-  const other = names.length !== was.wide || at.includes(-1) ? names.filter((n) => !known.has(fold(n))) : [];
+  const known = new Set(was.all.map(fold)), other = page.header ? names.filter((n) => !known.has(fold(n))) : [];
   if (anyway && at.some((c) => c >= 0)) return { at, fresh: [] };
   if (was.header !== page.header) return { why: "columns", words: was.header ? "The table on the page no longer names its columns." : "The table on the page names its columns now, and did not before." };
-  if (!was.header && names.length !== was.wide) return { why: "columns", words: `The table on the page had ${was.wide} columns and has ${names.length} now, without names to tell them apart by.` };
+  if (!was.header && names.length !== was.all.length) return { why: "columns", words: `The table on the page had ${was.all.length} columns and has ${names.length} now, without names to tell them apart by.` };
   const lost = was.columns.filter((_, i) => at[i] < 0).map((c) => c.page);
-  if (lost.length) return { why: "columns", words: `The table on the page has no column ${quoted(lost)} any more.${other.length ? ` It has ${quoted(other)} now.` : ""}` };
-  return { at, fresh: names.length > was.wide ? other : [] };
+  if (lost.length) return { why: "columns", words: `The table on the page has no ${lost.length > 1 ? "columns" : "column"} ${quoted(lost)} any more.${other.length ? ` It has ${quoted(other)} now.` : ""}` };
+  return { at, fresh: other };
 }
 
 const FEW = 5;
@@ -173,7 +175,7 @@ function holdsOther(was: Followed, before: readonly string[][], now: readonly st
 /** What is kept at the start: the page's table went into the file as it is. `took`: the columns the person ticked. */
 export function follow(page: PageRows, took: readonly number[], names: readonly string[], key?: readonly number[]): Followed {
   const apart = namesApart(page.columns), rows = page.rows.map((r) => took.map((c) => r[c] ?? "")), columns = took.map((c, i) => ({ page: apart[c], file: names[i] }));
-  return { v: 1, columns, header: page.header, wide: page.columns.length, rows, gone: 0, key: key?.length ? [...key] : keyOf(columns.map((c) => c.page), rows), names: [...names], out: [] };
+  return { v: 1, columns, header: page.header, all: apart, rows, gone: 0, key: key?.length ? [...key] : keyOf(columns.map((c) => c.page), rows), names: [...names], out: [] };
 }
 
 /**
@@ -246,9 +248,13 @@ export function merge(sheet: FileSheet, was: Followed, page: PageRows, stamp: st
   let mark = was.mark, at = mark ? placesOf([MARK], names, { as: { [MARK]: mark }, names: was.names })[0] : -1, columns: SheetChanges["columns"];
   if (mark) mark = at < 0 ? "" : names[at];
   if (marks.size && mark === undefined) { at = names.length; mark = namesApart([...names, MARK])[at]; columns = [...sheet.columns.map((c, col) => ({ col, name: c.name })), { col: at, name: mark }]; }
-  if (at >= 0) for (const [row, words] of marks) {
-    const have = columns || row >= sheet.rows ? "" : sheet.text(row, at).trim();
-    if (!have || MARKED.test(have)) cells.push({ row, col: at, text: `${stamp} ${words}` });
+  const ours = was.wrote && new Set(was.wrote), wrote = new Set<string>(), isOurs = (have: string): boolean => MARKED.test(have) && (!ours || ours.has(sum(have)));
+  if (at >= 0) {
+    if (!columns) for (let row = 0; row < sheet.rows; row++) { const have = marks.has(row) ? "" : sheet.text(row, at).trim(); if (have && isOurs(have)) wrote.add(sum(have)); }
+    for (const [row, words] of marks) {
+      const have = columns || row >= sheet.rows ? "" : sheet.text(row, at).trim(), text = `${stamp} ${words}`.trim();
+      if (!have || isOurs(have)) { cells.push({ row, col: at, text }); wrote.add(sum(text)); }
+    }
   }
   const file = columns ? columns.map((c) => c.name) : names;
   // A page's row with nothing in its key is not followed, and one that is only partly read keeps what it had.
@@ -256,8 +262,8 @@ export function merge(sheet: FileSheet, was: Followed, page: PageRows, stamp: st
   return {
     changes: cells.length ? { sheet: 0, cells, ...(columns ? { columns } : {}) } : null, said,
     next: {
-      ...was, columns: keep.map((i) => ({ page: followed[i].page, file: followed[i].file })), header: page.header, wide: page.columns.length, rows: [...now, ...goneNow].map((r) => keep.map((i) => r[i])), gone: goneNow.length,
-      key: was.key.map((k) => keep.indexOf(k)), names: file, out: [...left].slice(-OUT_MAX), ...(mark === undefined ? {} : { mark }),
+      ...was, columns: keep.map((i) => ({ page: followed[i].page, file: followed[i].file })), header: page.header, all: namesApart(page.columns), rows: [...now, ...goneNow].map((r) => keep.map((i) => r[i])), gone: goneNow.length,
+      key: was.key.map((k) => keep.indexOf(k)), names: file, out: [...left].slice(-OUT_MAX), ...(mark === undefined ? {} : { mark, wrote: [...wrote] }),
     },
   };
 }

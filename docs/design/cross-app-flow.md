@@ -1879,6 +1879,18 @@ view open. Only the person's press starts a log or chooses its place.
 | the same, `notes.create.v1` and `notes.append.v1` | "Start a log", New note or "A note you have…", then after a check | `{ text, kind: "note" }`, the page's title and address; `{ id, text, heading?, once: true }`, `text` one line for each check | Notes, which adds under the last line, or under the log's own heading in a note that was there | the page's words make no link, tag or code. A note in Trash, deleted or full is left alone and the lines wait | `log.test.ts`, `apps/notes/test/append.test.ts` |
 | the same `notesToChoose`, `notes.list.v1`, `notes.search.v1` | "A note you have…" | the words typed; with nothing typed, 40 | the Browser's list: id and title | the text | `apps/browser/src/ui/WatchLog.test.tsx` |
 
+### A table that follows a page
+
+"Keep it up to date in Tables" in the panel "Get a table from this page" ([page-tables.md](page-tables.md)). Only the person's press starts it.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/browser/src/watch/table/link.ts` `startTable`, `tables.page.start.v1` | "Make the table" | `{ id, url, title, name, when, table: { columns, header, rows, part? }, take }`: the page's address and title and its table, up to 2,000 rows and 60 columns | Tables (`apps/tables/src/pageLink.ts`), which makes a CSV file under a free name and answers `path` and `key` | nothing is written over. Never out of a private tab. Refused to an agent, a run and every app but the Browser (`forLog`) | `apps/browser/src/watch/table/link.test.ts`, `apps/tables/test/page-link.test.ts` |
+| the same `tableCheck`, `tables.page.update.v1` | after a check of the watch | `{ id, when, table }` | Tables, which writes only what changed and answers counts, or `why`, `words` and `wait` | what the file holds is never answered but for the words of a pause, which name columns. Not while there are changes that are not saved | the same, `tools/e2e/page-table.e2e.mjs` |
+| `apps/tables/src/Followed.tsx`, the same action | "Go on with the page as it is now", "Try again", after a save | `{ id, anyway? }`, no table: the one that waited | Tables' own worker | | `apps/tables/test/followed.ui.test.tsx` |
+| the same, and `link.ts` `forgetTable`, `putTableBack`: `tables.page.stop.v1` | Stop following, a watch removed, Undo | `{ id, back? }` | Tables | the file stays | `page-link.test.ts` |
+| the same, the intent `open.url` | "Open the page" | the page's address | whatever opens pages | | `followed.ui.test.tsx` |
+
 ## Schedule: my working hours (Labs, `labsWorkHours`)
 
 A person sets when they work once, in Schedule (`apps/schedule/src/workHours.ts`). It is kept as Schedule's own setting `workingHours`: on
