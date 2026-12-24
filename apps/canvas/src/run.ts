@@ -9,16 +9,38 @@ export interface RunNow {
   ask?: { request: string; prompt: string; choices: { id: string; label: string }[]; words?: boolean; elsewhere?: boolean };
   review?: { request: string; title: string };
   taken?: string[];
+  /** Percent of the agent's memory in use, and at which it compacts. Absent: not known for this model. */
+  memory?: { full: number; mark: number; /** The mark is Mini's own. */ usual?: boolean };
+  /** What its last compaction kept, line by line. `of` names that compaction: a change is for its lines and no others. */
+  kept?: { of: string; lines: string[] };
+  /** How many helpers work at once. Absent: this run can have none. */
+  atOnce?: number;
+  helpers?: RunHelper[];
+  /** Ids of the changes (`agent.run.tune.v1`) it has taken, and of those that came too late. */
+  heard?: string[];
+  late?: string[];
 }
+export const HELPER_STATES = ["waiting", "working", "done", "failed", "stopped"] as const;
+/** Someone who helps the run: put on a card by the person, or the agent's own. */
+export interface RunHelper { id: string; card?: string; title: string; state: (typeof HELPER_STATES)[number]; line?: string }
+/** The same as in the Agent (core/liveboard/tune.ts). */
+export const MARK = { min: 30, max: 90, usual: 75 } as const;
+export const AT_ONCE = { min: 1, max: 4 } as const;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+const ids = (v: unknown): boolean => v === undefined || Array.isArray(v) && v.length <= 20 && v.every((t) => str(t, 100));
 
 export function validNow(v: unknown): v is RunNow {
   if (!isObj(v) || !(RUN_STATES as readonly unknown[]).includes(v.state)) return false;
   const { ask, review, taken } = v;
   if (ask !== undefined && !(isObj(ask) && str(ask.request, 200) && str(ask.prompt, 600) && Array.isArray(ask.choices) && ask.choices.length <= 8 && ask.choices.every((c) => isObj(c) && str(c.id, 40) && str(c.label, 100)))) return false;
   if (review !== undefined && !(isObj(review) && str(review.request, 200) && str(review.title, 200))) return false;
-  if (taken !== undefined && !(Array.isArray(taken) && taken.length <= 20 && taken.every((t) => str(t, 100)))) return false;
+  if (!ids(taken) || !ids(v.heard) || !ids(v.late)) return false;
+  const { memory, kept, atOnce, helpers } = v, percent = (n: unknown) => typeof n === "number" && n >= 0 && n <= 100;
+  if (memory !== undefined && !(isObj(memory) && percent(memory.full) && percent(memory.mark))) return false;
+  if (kept !== undefined && !(isObj(kept) && str(kept.of, 100) && Array.isArray(kept.lines) && kept.lines.length <= 40 && kept.lines.every((l) => typeof l === "string" && l.length <= 300))) return false;
+  if (atOnce !== undefined && !(typeof atOnce === "number" && atOnce >= AT_ONCE.min && atOnce <= AT_ONCE.max)) return false;
+  if (helpers !== undefined && !(Array.isArray(helpers) && helpers.length <= 12 && helpers.every((h) => isObj(h) && str(h.id, 200) && str(h.title, 200) && (h.card === undefined || str(h.card, 100)) && (h.line === undefined || typeof h.line === "string" && h.line.length <= 300) && (HELPER_STATES as readonly unknown[]).includes(h.state)))) return false;
   return (v.state !== "asking" || ask !== undefined) && (v.state !== "approval" || review !== undefined);
 }
 
@@ -55,6 +77,19 @@ export function heardNotes(notes: readonly Note[], task: string, now: RunNow | u
 /** What a note says at its foot. */
 export const noteFoot = (n: Pick<Note, "state" | "file">, paused: boolean): string =>
   n.state === "taken" ? (n.file ? "Read" : "Taken") : n.state === "lost" ? "It ended before this" : paused ? "Waits until it goes on" : n.file ? "Reads it at the next step" : "Takes it at the next step";
+
+// ---------------------------------------------------------------- what it keeps, as the person changes it
+
+/** A kept line on its way to being changed. `line`: which one it was; absent on a line the person adds. */
+export interface KeptRow { key: string; line?: number; was: string; text: string }
+export const keptRows = (lines: readonly string[]): KeptRow[] => lines.map((l, i) => ({ key: `l${i}`, line: i, was: l, text: l }));
+/** Only what the person touched: a line that is shown cut short or masked is never written back as it is shown. */
+export function keptEdit(lines: readonly string[], rows: readonly KeptRow[]): { drop?: number[]; change?: { line: number; text: string }[]; add?: string[] } | null {
+  const by = new Map(rows.flatMap((r) => (r.line === undefined ? [] : [[r.line, r] as const])));
+  const drop = lines.flatMap((_, i) => (by.get(i)?.text.trim() ? [] : [i])), change = rows.flatMap((r) => (r.line !== undefined && r.text.trim() && r.text !== r.was ? [{ line: r.line, text: r.text.trim() }] : []));
+  const add = rows.flatMap((r) => (r.line === undefined && r.text.trim() ? [r.text.trim()] : []));
+  return drop.length || change.length || add.length ? { ...(drop.length ? { drop } : {}), ...(change.length ? { change } : {}), ...(add.length ? { add } : {}) } : null;
+}
 
 // ---------------------------------------------------------------- what can be given to a card
 

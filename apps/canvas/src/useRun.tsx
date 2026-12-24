@@ -13,6 +13,7 @@ import { toBoard, type LiveFilm } from "./film";
 import type { Rect, ShapeId } from "./model";
 import { addNote, giveFile, giveLink, giveWords, heardNotes, isLive, moodOf, NOTE_STAYS_MS, noteFoot, validNow, GIVE_MAX, type Given, type Note, type RunNow } from "./run";
 import type { Viewport } from "./tools";
+import { useTune, type TuneView } from "./useTune";
 import "./run.css";
 
 export const STEER = "agent.run.steer.v1", PAUSE = "agent.run.pause.v1", CANCEL = "agent.run.cancel.v1", GET = "agent.run.get.v1";
@@ -44,6 +45,10 @@ export interface RunView {
   /** A question or an approval is open on the board: the film holds still meanwhile. */
   asks: boolean;
   tools: ComponentChildren;
+  /** Its memory for the ring, the open tray, and when the pill folds (useTune.tsx). */
+  memory: TuneView["memory"];
+  tray: ComponentChildren;
+  folded(): void;
   /** Over the board: the paper notes and the question. */
   layer: ComponentChildren;
   /** Something the agent has to say about this. A new key is a new line. */
@@ -206,6 +211,12 @@ export function useRun(host: RunHost): RunView {
     return () => { el.removeEventListener("dragover", drag); el.removeEventListener("dragleave", leave); el.removeEventListener("drop", drop); setOver(null); };
   }, [going, host.stage.current]);
 
+  const tune = useTune({
+    film: mine ? film : null, now, going, paused, vp: host.vp, picked: host.picked, bounds: host.bounds, title: host.title, cardAt, tell,
+    over: (card) => setOver(card ? { card } : null), leave: () => live.current.leave(), newId: () => live.current.newId(),
+    ...(host.call ? { call: (action: string, input: unknown) => (live.current.call as NonNullable<RunHost["call"]>)(action, input) } : {}),
+  });
+
   const mood = moodOf(now), quiet = !request || folded === request;
   // The panel takes the keyboard with it when it goes, so the board gets it back. Read before it goes, and handed over after.
   const holds = () => !!panel.current?.contains(panel.current.ownerDocument.activeElement);
@@ -232,6 +243,7 @@ export function useRun(host: RunHost): RunView {
         </div>
       );
     })}
+    {tune.layer}
     {!quiet && (
       <section ref={panel} class="run-ask" role="group" aria-label={ask ? "The agent asks" : review ? "The agent needs your OK" : "The agent waits for you"} {...inside}
         onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); fold(); } }}>
@@ -264,6 +276,7 @@ export function useRun(host: RunHost): RunView {
       e.currentTarget.value = "";
       giveAll.current(card ?? null, files);
     }} />
+    {tune.tools}
     <IconButton icon="file" label="Give it a file" onClick={() => picker.current?.click()} />
     {paused || wish === "pause"
       ? <button type="button" class="dock-mode" disabled={wish === "go"} onClick={() => run("go")}><Icon name="play" size={14} />Go on</button>
@@ -271,7 +284,7 @@ export function useRun(host: RunHost): RunView {
     <IconButton icon="stop" label="Stop the agent" disabled={wish === "stop"} onClick={() => run("stop")} />
   </span>;
   return {
-    mood, live: going, paused, asks: !!request && !quiet, tools, layer: over && !drop ? <>{layer}<div class="run-drop" data-all="" aria-hidden="true" /></> : layer, line, noted,
+    mood, live: going, paused, asks: !!request && !quiet, tools, memory: tune.memory, tray: tune.tray, folded: tune.folded, layer: over && !drop ? <>{layer}<div class="run-drop" data-all="" aria-hidden="true" /></> : layer, line, noted,
     hear: (typed) => {
       if (!going) return false;
       const c = commandIn(typed);

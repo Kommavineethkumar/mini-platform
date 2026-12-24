@@ -41,6 +41,7 @@ import worker from "../../agent/src/worker";
 import { boardPane } from "../../agent/src/ui/boardModel";
 import { ON, call, fakeCtx, say, type CapArgs } from "../../agent/test/liveboardHost";
 import { CANCEL, GET, PAUSE, STEER } from "../src/useRun";
+import { TUNE } from "../src/useTune";
 
 const shell = vi.hoisted(() => ({ answer: undefined as unknown as (id: string, reply: { choiceId?: string; text?: string }) => Promise<{ ok: true } | { ok: false; error: string }>, reviewed: [] as string[] }));
 vi.mock("../src/askShell", () => ({ askShell: () => ({ answer: (id: string, r: { choiceId?: string }) => shell.answer(id, r), review: (id: string) => { shell.reviewed.push(id); } }) }));
@@ -53,7 +54,7 @@ const MOVE = {
   picture: { parts: [{ id: "orders", kind: "store", title: "Orders" }, { id: "reader", kind: "limit", title: "Reader", value: "At most 8" }], links: [["orders", "reader"]] },
 };
 type Ask = NonNullable<Parameters<typeof fakeCtx>[5]>;
-const OWN = [STEER, PAUSE, CANCEL, GET] as const;
+const OWN = [STEER, PAUSE, CANCEL, GET, TUNE] as const;
 /** Canvas's calls to the Agent reach the real worker, as Canvas. */
 const joined = () => {
   const calls: { action: string; input: Record<string, unknown> }[] = [], was = mocks.call;
@@ -84,6 +85,7 @@ const type = async (text: string) => {
   await act(async () => { el.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 };
 
+const MODELS = { models: [{ id: "m", provider: "host", kind: "openai", default: true, contextWindow: 100_000 }] };
 const DRAW = { board: MOVE }, BOARD = chatBoard(CHAT) as string;
 const face = () => decodeURIComponent($<HTMLImageElement>(".dock-face img, .dock-back img")?.src ?? "");
 const note = () => [...(join.pane()?.querySelectorAll(".run-note") ?? [])].map((n) => n.textContent);
@@ -169,5 +171,42 @@ describe("running the agent from its board", () => {
     });
     expect(out.status).toBe("done");
     expect(JSON.parse(`"${heard.replace(/\\?"/g, "'")}"`)).toContain("To the board, about 'Reader' (reader): use 4");
+  });
+
+  it("a helper is put on a card, works there, and its finding stands on the card and reaches the agent; the mark is set on the way", { timeout: 60_000 }, async () => {
+    const calls = joined();
+    let release: () => void = () => {}, heard = "", main = 0;
+    const helping = new Promise<void>((r) => { release = r; });
+    const made = fakeCtx((async (args: CapArgs) => {
+      if (JSON.stringify(args.messages).includes("Another agent works on this task")) { await helping; return say("Eight is too many. Use four."); }
+      const mine = main++;
+      if (mine === 0) return call("t0", "board_draw", DRAW);
+      if (mine === 1) {
+        await openBoard();
+        await until("its helpers are there", () => !!$('[aria-label="Helpers"]') && !!$('[aria-label^="Memory"]'));
+        await press("Helpers"); await press("Violet helper"); await press("Put it on Reader");
+        await until("it stands on the card", () => $(".tune-helper")?.dataset.state === "waiting");
+        await act(async () => { $<HTMLButtonElement>('[aria-label^="Memory"]')?.click(); });
+        await act(async () => { $("[role=slider]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
+        await until("the mark is on its way", () => calls.some((c) => c.input.compactAt === 90));
+        return call("t1", "notes__list__v1", {});
+      }
+      if (mine === 2) {
+        await until("it works there", () => $(".tune-helper")?.dataset.state === "working");
+        release();
+        return call("t2", "notes__list__v1", {});
+      }
+      heard = JSON.stringify(args.messages);
+      return say("Done.");
+    }) as never, ON, join.kv, join.toCanvas);
+    const cap = made.ctx.cap.bind(made.ctx);
+    made.ctx.cap = (async (c: string, op: string, a: CapArgs) => (c === "model" && op === "models" ? MODELS : cap(c, op, a))) as never;
+    const out = await (worker["agent.ask.v1"]({ prompt: "move the orders", conversationId: CHAT } as never, made.ctx as never) as Promise<{ status: string }>);
+    expect(out.status).toBe("done");
+    await until("what it found is on the card", () => $(".tune-helper")?.dataset.state === "done");
+    expect($(".tune-says p")?.textContent).toBe("Eight is too many. Use four.");
+    expect(heard).toContain("Eight is too many. Use four.");
+    expect(join.run<Run>([...join.kv.keys()].find((k) => k.startsWith("run:"))!.slice(4)).tune).toMatchObject({ mark: 90 });
+    expect(join.refused).toEqual([]);
   });
 });
