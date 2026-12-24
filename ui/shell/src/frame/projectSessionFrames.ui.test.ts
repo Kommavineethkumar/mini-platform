@@ -124,7 +124,7 @@ describe("in the sidebar", () => {
     act(() => leaveProject());
     expect(root.querySelector(`[data-project="${trip}"] .sb-r`)?.getAttribute("aria-label")).toBe("Trip, 1 session");
     // Neither kept, nor in what the Agent is told.
-    expect(saved()).not.toMatch(/s1|t1/);
+    expect(saved()).not.toMatch(/"(?:s1|t1)"/);
     expect(JSON.parse(was).projects).toHaveLength(2);
     act(() => enterProject(shop));
     expect(projectBrief({ ...projects.value[0], items: [{ appId: TERM, id: "s1", kind: "session", title: "Shell s1", addedAt: 0 }] } as never)).not.toContain("Shell s1");

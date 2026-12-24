@@ -4583,16 +4583,6 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.projects" },
     place: "sidebar",
   },
-  // On top of Projects: the Editor's and Terminal's tabs, kept apart by project (frame/projectDeskFrames.ts; docs/design/projects.md).
-  {
-    id: "projectdesk",
-    name: "A project keeps its files and terminals",
-    sentence: "Go into a project and the Editor shows the files you had open there, at the lines you left them, and Terminal shows that project's terminals. Leave, and your other tabs are back. Nothing is closed: unsaved edits are kept and commands keep running. The project's name is at the front of the tabs, and a press on it takes you to another one.",
-    where: "The front of the tabs in Editor and Terminal, once you have a project",
-    switch: { kind: "core", key: "labs.projectdesk" },
-    place: "sidebar",
-    alsoNeeds: "projects",
-  },
   // Core, because which project a thing is in is the shell's to know: it tells Schedule only its own events' ids (frame/projectFrames.ts). Off
   // by default: with it on, the shell asks Schedule when a project's events are, once a minute while that project is open.
   {
@@ -4601,6 +4591,16 @@ export const LABS: readonly Lab[] = [
     sentence: "Put events of your schedule in the projects of your sidebar, and see there when each one is next. In Schedule, one press shows only the project's events. It stays on this device: nobody else sees which events you put in, and the Agent is not told of them. It needs Projects to be on.",
     where: "Schedule: open an event, More, Add to project…",
     switch: { kind: "core", key: "labs.projectEvents" },
+    place: "sidebar",
+    alsoNeeds: "projects",
+  },
+  // On top of Projects: the Editor's and Terminal's tabs, kept apart by project (frame/projectDeskFrames.ts; docs/design/projects.md).
+  {
+    id: "projectdesk",
+    name: "A project keeps its files and terminals",
+    sentence: "Go into a project and its open files and terminals come back, with the cursor where it was; leave, and your other tabs are back. Nothing is closed, and commands keep running. Find, compare, copy setup files and run a command across your projects too. Names stay on this device, and the Agent is told nothing new.",
+    where: "The front of the tabs in Editor and Terminal, once you have a project",
+    switch: { kind: "core", key: "labs.projectdesk" },
     place: "sidebar",
     alsoNeeds: "projects",
   },
