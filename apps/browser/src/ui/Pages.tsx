@@ -324,17 +324,22 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     if (input.current) input.current.value = "";
   };
   const changed = (pick: Pick) => finishPick(pick, "The bookmarks workspace changed. Choose the bookmark file again.");
-  // The button is disabled while the file is read and the window is up, and a disabled button loses focus, so the window cannot
-  // return to it: when it closes, focus lands on the page body or on whatever control stands nearest. Put it back on the button.
+  // The button is disabled while the file is read and the window is up, so it cannot hold the keyboard then. Some engines drop its focus
+  // to the page body and others leave it there; `letGo` makes it the first in all of them, or the window would remember a button that
+  // is still off when it closes and hand the keyboard to the one beside it. Once the button works again it takes the keyboard back,
+  // unless something else has it by then.
   const root = useRef<HTMLSpanElement>(null);
-  const windowOpen = !!preview || !!tabPreview;
-  const wasOpen = useRef(false);
+  const opener = () => root.current?.querySelector<HTMLButtonElement>(":scope > button") ?? null;
+  const letGo = () => { const el = opener(); if (el && document.activeElement === el) el.blur(); };
+  const held = busy || !!preview || !!tabPreview;
+  const wasHeld = useRef(false);
   useLayoutEffect(() => {
-    const closed = wasOpen.current && !windowOpen;
-    wasOpen.current = windowOpen;
-    const opener = root.current?.querySelector<HTMLButtonElement>(":scope > button");
-    if (closed && opener && !opener.disabled) opener.focus({ preventScroll: true });
-  }, [windowOpen]);
+    const freed = wasHeld.current && !held;
+    wasHeld.current = held;
+    const at = document.activeElement;
+    const el = opener();
+    if (freed && (!at || at === document.body) && el && !el.disabled) el.focus({ preventScroll: true });
+  }, [held]);
   useLayoutEffect(() => {
     const off = mini.on("context", () => {
       const pick = activePick.current;
@@ -350,6 +355,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     const pick: Pick = { workspace: mini.context?.workspace };
     activePick.current = pick;
     setImported(undefined);
+    letGo();
     setBusy(true);
     try {
       const html = await file.text();
@@ -404,7 +410,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
       let removed = 0;
       await mutateBookmarks((s) => { const r = undoBookmarkImport(s, batch); removed = r.removed; return r.state; });
       // Undo goes away once it has worked: the keyboard goes back to the button that started the import.
-      if (focused) root.current?.querySelector<HTMLButtonElement>(":scope > button")?.focus({ preventScroll: true });
+      if (focused) opener()?.focus({ preventScroll: true });
       setImported(undefined);
       say(importUndone(removed), true);
     } catch {
@@ -436,7 +442,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
   };
   return (
     <span class="imp" ref={root}>
-      <Button size={size} kind={kind} icon="upload" disabled={busy || !!preview || !!tabPreview} onClick={() => input.current?.click()}>{label}</Button>
+      <Button size={size} kind={kind} icon="upload" disabled={held} onClick={() => input.current?.click()}>{label}</Button>
       <input ref={input} type="file" accept=".html,.htm,.json,.txt,text/html,application/json,text/plain" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
       <span class={`imp-status${status.done && !busy ? " done" : ""}`} role="status" aria-live="polite">{busy ? "Reading the file…" : status.text}</span>
       {imported && !busy && <Button size="sm" kind="ghost" title="Remove the bookmarks and folders this import added" onClick={(e) => void undoImport(imported, e.currentTarget)}>Undo</Button>}

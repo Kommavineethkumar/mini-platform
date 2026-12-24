@@ -3609,6 +3609,24 @@ describe("Import bookmarks or tabs…: open tabs", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("a file with nothing to import gives the keyboard back to the Import button", async () => {
+    await mount();
+    const opener = must(btn("Import bookmarks or tabs…"), "the Import button");
+    opener.focus();
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
+    let read!: (text: string) => void;
+    const file = new File([], "notes.txt");
+    vi.spyOn(file, "text").mockReturnValue(new Promise<string>((resolve) => { read = resolve; }));
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(opener.disabled).toBe(true);
+    // Chrome drops focus from a button the moment it becomes disabled.
+    if (document.activeElement === opener) opener.blur();
+    await act(async () => { read("just some words"); });
+    await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("No bookmarks or tabs found in that file"));
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("a bookmarks file still opens the folder window (unchanged)", async () => {
     await mount();
     await pickFile(CHROME, "bookmarks.html");
