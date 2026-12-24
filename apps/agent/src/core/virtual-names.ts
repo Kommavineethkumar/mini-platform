@@ -42,6 +42,12 @@ export const BOARD_OPEN_TOOL = "board_open";
 export const BOARD_GATE_TOOL = "board_gate";
 export const BOARD_TOOLS = new Set([BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, BOARD_EXPLAIN_TOOL, BOARD_OPEN_TOOL, BOARD_GATE_TOOL]);
 export const SELF_NOTE_TOOLS = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, REPORT_ISSUE, ...BOARD_TOOLS]);
+/**
+ * What the run does to its own list, plan and goal, and to what it already holds (a result it read, its list of tools). Such a
+ * step changes nothing and reaches nothing, in Mini or outside it. Nothing that starts a command, writes a bot's memory,
+ * draws on a board or messages a sub-agent belongs here.
+ */
+export const UPKEEP_TOOLS: ReadonlySet<string> = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, READ_OUTPUT_TOOL, ACTIVATE_TOOLS]);
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
 /** Labs (Wake me later): a bot's own run sets, lists or cancels its next runs (core/bot-wakes.ts). */
 export const WAKE_SET = "bot_wake_set";
@@ -84,4 +90,9 @@ export function toolNameWords(name: string): string {
 /** A step's title in words. A run recorded before the loop titled its own tools' steps holds the bare tool name ("todo"), with no action. */
 export function stepTitleWords(step: { kind?: string; action?: string; title: string }): string {
   return step.kind === "tool" && !step.action ? toolNameWords(step.title) : step.title;
+}
+
+/** Whether a step is the run's own upkeep (`UPKEEP_TOOLS`), by the loop's mark, or for an older record by its bare tool name. */
+export function isUpkeepStep(step: { kind: string; action?: string; title?: string; virtualKind?: string }): boolean {
+  return step.kind === "tool" && (step.virtualKind === "upkeep" || (!step.action && !!step.title && UPKEEP_TOOLS.has(step.title)));
 }
