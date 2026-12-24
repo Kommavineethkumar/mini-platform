@@ -116,6 +116,8 @@ describe("the sum", () => {
   });
 });
 
+// biome-ignore lint/suspicious/noExplicitAny: what comes back is looked at piece by piece
+type Loose = any;
 const HTML = page();
 const draft = (html = HTML): Draft => ({ ...draftOf("live"), id: "com.acme.shop", name: "Shop", app: { html, header: { name: "Shop", description: "Orders", icon: "users", permissions: [] }, turns: [], head: 0 } }) as unknown as Draft;
 function storage(seed: Record<string, unknown> = {}) {
@@ -136,8 +138,8 @@ function storage(seed: Record<string, unknown> = {}) {
 /** The package's own worker, as Mini runs it. */
 function worker(mini: ReturnType<typeof storage>) {
   const text = unzipStored(installPackage(draft()))["worker.js"] ?? "";
-  const all = new Function(`return ${text.replace(/^\/\/.*\nexport default /, "").replace(/;\s*$/, "")}`)() as Record<string, (i: unknown, c: unknown) => Promise<any>>;
-  return (name: string, input: unknown = {}) => (all[`com.acme.shop.${name}`] as (i: unknown, c: unknown) => Promise<any>)(input, { cap: mini.cap });
+  const all = new Function(`return ${text.replace(/^\/\/.*\nexport default /, "").replace(/;\s*$/, "")}`)() as Record<string, (i: unknown, c: unknown) => Promise<Loose>>;
+  return (name: string, input: unknown = {}) => (all[`com.acme.shop.${name}`] as (i: unknown, c: unknown) => Promise<Loose>)(input, { cap: mini.cap });
 }
 const kept = (id: string, more: object) => ({ id, createdAt: 1, updatedAt: 1, item: id, price: null, amount: null, due: null, first: "", last: "", ...more });
 
@@ -166,7 +168,7 @@ describe("other apps and the Agent", () => {
     expect((await run("orders.remove.v1", { id: item.id })).removed.total).toBe(10);
   });
   it("see it in what the list gives and not in what can be given", () => {
-    const m = draftToManifest(draft()) as unknown as { actions: { id: string; input: { properties: Record<string, any> }; output: any }[] };
+    const m = draftToManifest(draft()) as unknown as { actions: { id: string; input: { properties: Record<string, Loose> }; output: Loose }[] };
     expect(manifestProblems(m as never)).toEqual([]);
     const of = (id: string) => m.actions.find((a) => a.id === `com.acme.shop.orders.${id}.v1`) as (typeof m.actions)[0];
     expect(of("list").output.properties.items.items.properties).toMatchObject({ total: { type: ["number", "null"] }, who: { type: "string" } });
@@ -185,7 +187,7 @@ describe("other apps and the Agent", () => {
 });
 
 describe("the app's own page", () => {
-  interface T { all(): Record<string, any>[]; get(id: string): any; add(r: object): any; update(id: string, p: object, o?: object): any; remove(id: string): any; restore(r: object): any }
+  interface T { all(): Record<string, Loose>[]; get(id: string): Loose; add(r: object): Loose; update(id: string, p: object, o?: object): Loose; remove(id: string): Loose; restore(r: object): Loose }
   const open = async (mini: ReturnType<typeof storage>) => {
     const win = new Window();
     Object.defineProperty(win, "parent", { value: { postMessage: () => undefined } });

@@ -5,7 +5,7 @@ import type { WorkOp } from "../core/app/worked";
 import { type FieldRow, opsFor, type RowSide, sidesFor, withWork } from "../core/fieldRows";
 
 const NUMBER = " number", TODAY = " today";
-const valueOf = (s: RowSide) => (!s ? "" : "field" in s ? s.field : "typed" in s ? NUMBER : TODAY);
+const pickOf = (s: RowSide) => (!s ? "" : "field" in s ? s.field : "typed" in s ? NUMBER : TODAY);
 const sideFrom = (v: string): RowSide => (!v ? null : v === NUMBER ? { typed: "" } : v === TODAY ? { today: true } : { field: v });
 
 export function WorkedOut({ row, rows, onRow, focus, onDone }: { row: FieldRow; rows: readonly FieldRow[]; onRow: (to: FieldRow) => void; focus: (at: string) => void; onDone: () => void }) {
@@ -16,7 +16,7 @@ export function WorkedOut({ row, rows, onRow, focus, onDone }: { row: FieldRow; 
     const now = w[at], op = at === "b" ? w.op : undefined;
     const list = sidesFor(row, rows, op);
     const gone = now && "field" in now && !list.some((r) => r.id === now.field);
-    const value = gone ? "" : valueOf(now);
+    const value = gone ? "" : pickOf(now);
     const sums = !op || (op !== "days until" && op !== "joined with"), days = !op || op === "days until";
     const pick = (v: string) => { const to = sideFrom(v); if (v === NUMBER) focus(`typed-${at}-${row.id}`); onRow(withWork(row, rows, { [at]: to })); };
     return (
@@ -35,13 +35,13 @@ export function WorkedOut({ row, rows, onRow, focus, onDone }: { row: FieldRow; 
     );
   };
   return (
-    <div role="group" class="bd-calc" aria-label={`How ${name} is worked out`}>
+    <fieldset class="bd-calc" aria-label={`How ${name} is worked out`}>
       {side("a", "First part")}
       <select class="inp bd-calc-op" aria-label={`What ${name} does with them`} value={w.op} disabled={ops.length < 2} onChange={(e) => onRow(withWork(row, rows, { op: e.currentTarget.value as WorkOp }))}>
         {ops.map((o) => <option key={o} value={o} selected={o === w.op}>{o}</option>)}
       </select>
       {side("b", "Second part")}
       <Button size="sm" kind="ghost" onClick={onDone}>Done</Button>
-    </div>
+    </fieldset>
   );
 }
