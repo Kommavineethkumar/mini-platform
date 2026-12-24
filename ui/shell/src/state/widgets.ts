@@ -282,8 +282,9 @@ export async function loadSidebarWidgets(): Promise<void> {
 /** A change made before the settings were read knew of nothing that is stored: what it holds joins that, after it. */
 function joined(had: Placed, next: Partial<Placed>): Partial<Placed> {
   const add = (list: SidebarWidget[], more: SidebarWidget[], max: number, here: (w: SidebarWidget) => boolean) => {
-    const there = new Set(list.map(keyOf));
-    return parseSidebarWidgets(more.reduce((all, w) => (there.has(keyOf(w)) || widgetsFull(all, max, here) ? all : [...all, w]), list));
+    const there = new Set(list.map(keyOf)), all = list.slice();
+    for (const w of more) if (!there.has(keyOf(w)) && !widgetsFull(all, max, here)) all.push(w);
+    return parseSidebarWidgets(all);
   };
   return {
     ...next,
@@ -349,14 +350,23 @@ const saveTopbar = (top: SidebarWidget[]): void => keep({ top });
 export const setSidebarStack = (one: boolean): void => keep({ one });
 export const addToTopbar = (w: { app: string; widget: string; input?: Record<string, unknown> }) => saveTopbar(addTopbarWidget(topbarWidgets.value, w, chipHere));
 export const removeFromTopbar = (id: string) => saveTopbar(topbarWidgets.value.filter((x) => x.id !== id));
-export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }) => { unfold(WIDGETS_FOLD); return save(addSidebarWidget(sidebarWidgets.value, w, SIDEBAR_WIDGETS_MAX, widgetHere)); };
+/**
+ * What was just added at the end goes above the widget Mini put there itself, which nobody asked for. Not once the person has put
+ * something of theirs under it: then its place is their choice.
+ */
+function belowTheirs(before: SidebarWidget[], next: SidebarWidget[]): SidebarWidget[] {
+  const at = before.findIndex((w) => w.id === MINIS_OWN), own = before[at], added = next.filter((w) => !before.includes(w));
+  if (!own || !added.length || before.slice(at + 1).some(widgetHere)) return next;
+  return [...before.slice(0, at), ...added, ...before.slice(at)];
+}
+export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }) => { unfold(WIDGETS_FOLD); const was = sidebarWidgets.value; return save(belowTheirs(was, addSidebarWidget(was, w, SIDEBAR_WIDGETS_MAX, widgetHere))); };
 /** Add several at once, as one change (a ready-made set): the ones there already and the ones without room are left out. Returns the ids added. */
 export function addAllToSidebar(ws: { app: string; widget: string; size?: "s" | "m" }[]): string[] {
   const before = sidebarWidgets.value;
   const next = ws.reduce((list, w) => addSidebarWidget(list, w, SIDEBAR_WIDGETS_MAX, widgetHere), before);
   if (next === before) return [];
   unfold(WIDGETS_FOLD);
-  save(next);
+  save(belowTheirs(before, next));
   return next.filter((w) => !before.includes(w)).map((w) => w.id);
 }
 /** Take out exactly these (the Undo of `addAllToSidebar`); what the person changed since stays. */
