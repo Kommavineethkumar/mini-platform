@@ -110,6 +110,15 @@ describe("the time", () => {
     // the block for a task in the plan is that task's own time
     expect(freeMinutes([{ from: at(15), to: at(16) }], at(14), [{ from: at(15), to: at(16) }])).toBe(240);
   });
+  it("counts the person's own hours, without lunch, up to when their day ends", () => {
+    const at = (h: number, m = 0) => h * 60 + m, work = [{ from: at(10), to: at(13) }, { from: at(14), to: at(19) }];
+    expect(freeMinutes([], at(9), [], work)).toBe(480);
+    expect(freeMinutes([{ from: at(12), to: at(15) }], at(11), [], work)).toBe(300);
+    expect(freeMinutes([], at(13, 30), [], work)).toBe(300);
+    expect(freeMinutes([], at(9), [], [])).toBe(0);
+    expect(fitWords([], { kind: "free", minutes: 60, now: 600, end: at(19) }, "en-US")).toBe("You have 1 hr free before 7 PM.");
+    expect(fitWords([], { kind: "free", minutes: 60, now: 600, end: 1440 }, "en-US")).toBe("You have 1 hr free before midnight.");
+  });
   it("finds the time a task already has, and what of it is today", () => {
     const events = [{ task: "a", eventId: "2", start: "2026-12-25T09:00", end: "2026-12-25T10:00" }, { task: "a", eventId: "1", start: `${DAY}T14:00`, end: `${DAY}T15:00` }, { task: "b", eventId: "3", start: "2026-12-28T09:00", end: "2026-12-28T09:30" }, null, { task: "c", eventId: "4", start: "x" }];
     const next = plannedNext({ events }, ["a", "b", "c"], new Date(2026, 11, 24, 10).getTime());

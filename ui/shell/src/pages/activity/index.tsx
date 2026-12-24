@@ -8,7 +8,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Select, Sheet, Stat, Table, formatShortcut, textPx } from "@mini/kit";
+import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Select, Sheet, Stat, Table, formatShortcut } from "@mini/kit";
 import { api } from "../../api/client";
 import { appWords } from "../../state/askWords";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
@@ -234,14 +234,14 @@ export function ActivityPage(props: PageProps) {
         {/* The summary shows once there is something to sum: an empty or loading log shows the list's own state alone. */}
         {all.length > 0 && <div class="act-sum"><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-3)" }}>
           <div class="card" style={{ padding: "var(--sp-4)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Actions</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
+            <div class="act-h"><span>Actions</span><span class="muted">Last 20 weeks</span></div>
             <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.actions.toLocaleString()} unit={sum.actions === 1 ? "action" : "actions"} label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
             {/* Newest weeks last: where the card is narrower than the grid, the oldest weeks are the ones cut, never this week. */}
             <div style={{ marginTop: "var(--sp-3)", overflow: "hidden", ...(grid.length ? { display: "flex", justifyContent: "flex-end" } : {}) }}>{grid.length ? <HeatGrid days={grid} titles={gridTitles} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
           </div>
           {/* Counted from the events loaded below, in the time range picked there; a press narrows the list to that app, another lets go. */}
           <div class="card" style={{ padding: "var(--sp-4)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Most active apps</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>In the list below</span></div>
+            <div class="act-h"><span>Most active apps</span><span class="muted">In the list below</span></div>
             {top.length ? <ul class="act-top" aria-label="Most active apps">
               {top.map((t) => <li key={t.appId}>
                 <button type="button" aria-pressed={app === t.appId} aria-label={`${names[t.appId] ?? appWords(t.appId)}, ${plural(t.count, "event")}`} title={app === t.appId ? "Show every app again" : "Show only this app below"} onClick={() => setApp(app === t.appId ? "" : t.appId)}>
@@ -255,12 +255,12 @@ export function ActivityPage(props: PageProps) {
           </div>
           <div class="card act-pair" style={{ padding: "var(--sp-4)" }}>
             <div>
-              <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Your decisions</div>
+              <div class="act-h">Your decisions</div>
               <div style={{ marginTop: "var(--sp-2)" }}><Stat n={total} label={total ? `${sum.allowed} allowed · ${sum.denied} not allowed` : "Requests you answer are counted here"} /></div>
               {total > 0 && <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[sum.allowed, "var(--ink)"], [sum.denied, "var(--hair2)"]]} /></div>}
             </div>
             <div>
-              <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Agent runs</div>
+              <div class="act-h">Agent runs</div>
               <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.runs} label="In the list below" /></div>
             </div>
           </div>
@@ -339,7 +339,7 @@ export function ActivityPage(props: PageProps) {
             <div data-testid="activity-call">
               <h3 class="cap" style={{ margin: "0 0 var(--sp-15)" }}>Run it from a terminal</h3>
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-                <code id="activity-call-line" class="mono" style={{ flex: 1, minWidth: 0, fontSize: textPx(11.5), wordBreak: "break-all", userSelect: "text" }}>{callLineShown(selCall.line)}</code>
+                <code id="activity-call-line" class="mono" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-sm)", wordBreak: "break-all", userSelect: "text" }}>{callLineShown(selCall.line)}</code>
                 <Button size="sm" icon="copy" label={`Copy the call line for ${selCall.title}`} describedBy="activity-call-line" onClick={() => copyCallLine(selCall.line)}>Copy</Button>
               </div>
               <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>Values are placeholders, so the line holds nothing this call was given.</div>
@@ -365,7 +365,7 @@ export function ActivityPage(props: PageProps) {
               ...(selected.context?.workspace ? [["Workspace", <span class="mono" style={{ overflowWrap: "anywhere" }}>{selected.context.workspace}</span>] as [string, any]] : []),
             ]} />
             <h3 class="cap" style={{ margin: "0 0 var(--sp-15)" }}>Detail</h3>
-            <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{eventDetailShown(selected)}</pre>
+            <pre class="mono" style={{ margin: 0, fontSize: "var(--fs-sm)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{eventDetailShown(selected)}</pre>
           </details>
         </Sheet>
       )}
