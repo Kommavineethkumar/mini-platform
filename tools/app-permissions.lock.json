@@ -621,7 +621,7 @@
           "notes.list.v1",
           "notes.get.v1",
           "notes.append.v1",
-          "notes.revisions.restore.v1",
+          "notes.append.undo.v1",
           "schedule.time.open.v1",
           "schedule.event.create.v1",
           "schedule.event.undo.v1",

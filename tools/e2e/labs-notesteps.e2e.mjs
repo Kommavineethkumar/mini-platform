@@ -160,7 +160,7 @@ try {
     // Something else in between says nothing about it.
     await f.locator(".pane-term:visible").first().click();
     await type("ls\n");
-    await shows(f, "RELEASE.txt");
+    await shows(f, "RELEASE.txt  check.sh");
     await says(f, 4, "Failed · exit 3");
     await press(f, "Put it there again");
     await says(f, 4, "At the prompt");

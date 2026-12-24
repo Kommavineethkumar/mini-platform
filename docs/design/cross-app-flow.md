@@ -97,7 +97,7 @@ Tested in `apps/terminal/test/run-card.ui.test.tsx` (what crosses, a name that i
 |---|---|---|
 | `notes.list.v1` `{ limit }`, `notes.get.v1` `{ id }` | the panel is opened, a note is picked, Terminal comes back to the front | the notes are read; nothing of them is kept but how far each one is: a digest of each command that was dealt with and how it ended, for the 20 used last, on this device. A command that looks like a secret has no digest |
 | `notes.append.v1` `{ id, text, heading: "Runs", at: "top" }` | only on "Save the results to the note" | the time, how many steps were done and how long the commands took, and a line for each step that failed, was stopped, skipped or changed, with the command that ran. Values that look like secrets are covered whatever the person's setting is; never what a command printed (`apps/terminal/src/steps/noteRuns.ts`) |
-| the `undo` that append answers (`notes.revisions.restore.v1`) | only on "Undo save" | the note's id and version |
+| the `undo` that append answers (`notes.append.undo.v1`) | only on "Undo save" | what that answer says to take out again: the note's id and version, and where the entry stands |
 
 The whole way, with a real shell and the real Notes: `apps/terminal/test/note-steps.integration.test.tsx` (needs `MINI_E2E_BINARY`).
 

@@ -93,7 +93,7 @@ describe("terminal manifest and worker", () => {
   });
   it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off, model for the Labs that ask one, shell.sidebar for its sessions, to read (never write) the workspace folder for its scripts, and of other apps' actions only a new file for a table and four each of Notes, for the note it works through, and of Schedule, for a planned command", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "host.fs", "model", "actions.invoke", "shell.sidebar"]);
-    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["files.create.v1", "notes.list.v1", "notes.get.v1", "notes.append.v1", "notes.revisions.restore.v1", OPEN_TIME, ADD_EVENT, UNDO_EVENT, PLANNED] });
+    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["files.create.v1", "notes.list.v1", "notes.get.v1", "notes.append.v1", "notes.append.undo.v1", OPEN_TIME, ADD_EVENT, UNDO_EVENT, PLANNED] });
     expect(manifest.capabilities.find((c) => c.id === "host.fs")).toMatchObject({ mode: "r", roots: [WORKSPACE] });
     expect(manifest.requires).toEqual(["host.pty"]);
   });
