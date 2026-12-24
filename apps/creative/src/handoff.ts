@@ -85,7 +85,7 @@ export function toCanvas(s: SessionBack, board: Board, veiled: boolean, id: stri
 }
 
 /** The lanes whose cards say most about what to build, first: what was decided, to build or to change. */
-const LEAD: Record<Kind, readonly string[]> = {
+export const LEAD: Record<Kind, readonly string[]> = {
   brainstorm: ["decided", "shortlist", "ideas"],
   build: ["todo", "doing", "done"],
   review: ["change", "question", "good"],
@@ -180,13 +180,16 @@ export const addSeen = (seen: readonly string[], id: string): string[] => [...se
 
 export interface SendHost {
   request(method: string, path: string): Promise<unknown>;
-  openView(o: { app: string; view: string; params: unknown }): void;
+  openView(o: { app: string; view: string; slot?: string; params: unknown }): void;
 }
 export type Sent = { ok: true } | { ok: false; message: string };
-/** Where Creative can send: the apps it also takes work from, and Board, which only takes a link (addToTask.ts). */
-export type SendApp = AppKey | "board";
-const SEND_ID: Record<SendApp, string> = { ...APP_ID, board: "dev.mini.teamboard" };
-const SEND_NAME: Record<SendApp, string> = { ...APP_NAME, board: "Board" };
+/** Where Creative can send: the apps it also takes work from; Board, which only takes a link (addToTask.ts); and Notes, whose
+ *  "Save to Notes" sheet takes the recap (recapNote.ts). */
+export type SendApp = AppKey | "board" | "notes";
+const SEND_ID: Record<SendApp, string> = { ...APP_ID, board: "dev.mini.teamboard", notes: "dev.mini.notes" };
+const SEND_NAME: Record<SendApp, string> = { ...APP_NAME, board: "Board", notes: "Notes" };
+/** The view each opens in, where it is not the app's own `main`. */
+const SEND_VIEW: Partial<Record<SendApp, { view: string; slot: string }>> = { notes: { view: "capture", slot: "pane" } };
 export const APPS_PATH = "/api/v1/apps?context=current";
 export const notInstalled = (to: SendApp) => `${SEND_NAME[to]} is not installed here. Install it from the Library, then try again.`;
 export const turnedOff = (to: SendApp) => `${SEND_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
@@ -204,7 +207,7 @@ export async function sendTo(to: SendApp, params: unknown, host: SendHost): Prom
       if (!app) return { ok: false, message: notInstalled(to) };
       if (app.enabled === false) return { ok: false, message: turnedOff(to) };
     }
-    host.openView({ app: SEND_ID[to], view: "main", params });
+    host.openView({ app: SEND_ID[to], ...(SEND_VIEW[to] ?? { view: "main" }), params });
     return { ok: true };
   } catch (e) {
     return { ok: false, message: `${SEND_NAME[to]} could not be opened: ${e instanceof Error ? e.message : String(e)}` };

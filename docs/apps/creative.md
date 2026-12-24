@@ -106,11 +106,16 @@ One press hands a session's work to another app, with the same words and icons C
 - `Make an app from this` (`More`, the recap's foot, and each card's own `More`) opens Builder's Start screen with the prompt
   box filled in: for the session, a sentence and the cards as an outline, the lanes that say what to build first (Decided, To
   build, To change, Actions); for a card, its words. Builder makes nothing until the person presses `Make it` there.
+- `Make a note` (the recap's foot) opens Notes' `Save to Notes` sheet with the session as a note: the title; the kind, day and
+  tally; what the session came to (`Decided`, `To build` or `To change`); `Actions` as a checklist, each saying the lane it was
+  written in (a meeting's Actions lane, and any card labelled `Action` that is not in `Done`); then the other lanes, with votes.
+  Each card is in it once, lanes with no cards are left out, and `Reactions` and `Themes` follow when there are any. Notes
+  saves nothing until the person presses Save there, and a new note keeps a link back to the session. Hidden votes stay out.
 - `Add to a task…` (`More`, and the recap's foot) opens Board and asks which task keeps a link to this session. Only the
   session's title, its kind and the way back to it go, so it is there for a session with no cards yet, for one whose votes are
   hidden and for someone who can only look. Opened from the task weeks later, the session shows under the title and times the
   list has now: a link never puts an old title back.
-- When Canvas, Builder or Board is not installed or is turned off, the session says so in its message line, with what to do. Where
+- When Canvas, Builder, Notes or Board is not installed or is turned off, the session says so in its message line, with what to do. Where
   Creative may not read the list of installed apps, it opens the other app anyway and its own line says nothing: the shell
   says so if the open is refused.
 - `Start a session about this` (Canvas, with a frame or shapes selected) and `Get feedback in a session` (Builder) open the
