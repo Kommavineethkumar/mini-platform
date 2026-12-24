@@ -238,12 +238,12 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
           await refresh();
         }); return ok; }} />}
       {dlg?.kind === "renameWs" && <NameDialog title="Rename workspace" initialName={dlg.ws.name} initialSlug={dlg.ws.slug} confirmLabel="Save" onClose={() => setDlg(null)}
-        onSubmit={(v) => run({ done: `Renamed to ${v.name}` }, () => api.patchWorkspace(bare(dlg.ws.id), v), refresh)} />}
+        onSubmit={(v) => run({ done: `Renamed to ${v.name}` }, () => api.patchWorkspace(bare(dlg.ws.id), renamed(dlg.ws, v)), refresh)} />}
       {dlg?.kind === "team" && <TeamDialog ws={dlg.ws} onClose={() => setDlg(null)} onSaved={refresh} />}
       {dlg?.kind === "newProject" && <NameDialog title={`New project in ${dlg.ws.name}`} confirmLabel="Create project" onClose={() => setDlg(null)}
         onSubmit={(v) => run({ done: `${v.name} created` }, () => api.createProject(bare(dlg.ws.id), v), refresh)} />}
       {dlg?.kind === "renameProject" && <NameDialog title="Rename project" initialName={dlg.p.name} initialSlug={dlg.p.slug} confirmLabel="Save" onClose={() => setDlg(null)}
-        onSubmit={(v) => run({ done: `Renamed to ${v.name}` }, () => api.patchProject(bare(dlg.p.id), v), refresh)} />}
+        onSubmit={(v) => run({ done: `Renamed to ${v.name}` }, () => api.patchProject(bare(dlg.p.id), renamed(dlg.p, v)), refresh)} />}
 
       {projectSheet && (
         <Sheet title={projectSheet.p.name} sub={`Project in ${projectSheet.ws.name}`} onClose={() => setProjectSheet(null)}>
@@ -253,6 +253,9 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
     </Page>
   );
 }
+
+/** Only what was changed: the name or the short name that somebody else gave it meanwhile stays. */
+const renamed = (was: { name: string; slug: string }, now: { name: string; slug: string }): { name?: string; slug?: string } => ({ ...(now.name !== was.name ? { name: now.name } : {}), ...(now.slug !== was.slug ? { slug: now.slug } : {}) });
 
 /** What the team does and who leads it. The lead is one of the workspace's members. */
 function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => void; onSaved: () => Promise<void> }) {
