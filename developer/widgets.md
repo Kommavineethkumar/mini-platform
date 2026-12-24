@@ -25,7 +25,7 @@ Use a widget for something worth a glance. Use a [status line](surfaces.md) for 
 ```
 
 - **`placements`** says where the widget may go: `sidebar`, `dashboard` or `topbar`. Without it the widget is for the Dashboard only. The Widget Gallery will not place a widget where it lists no placement. In the top bar a widget is a chip with its `glance`; pressing the chip opens a card with the whole widget, its buttons and its box.
-- **`preview`** is sample `WidgetData` of up to 8 KB. The Widget Gallery shows it, also for an app the person has not installed yet, so it must be static and believable. Mini never calls your action to draw a gallery card.
+- **`preview`** is sample `WidgetData` of up to 8 KB. The Widget Gallery shows it, also for an app the person has not installed yet, so it must be static and believable. Mini never calls your action to draw a gallery card. The gallery also reads from it what a person can do in place ("Tick off, add a task") and offers that as a filter, so a preview without the `action`, `actions` or `add` your widget returns hides its best part.
 - **`detail`** (`{"view": "main", "params": {}}`) opens a view of your app when the widget is clicked; **`detailAction`** names a second `none` action that returns `WidgetData` for a sheet. Give at most one.
 - **`needs`** lists capabilities a run of this widget may use. It can only be a subset of what your app declares. A widget with no `needs` can use whatever the app has.
 

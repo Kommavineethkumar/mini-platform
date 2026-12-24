@@ -233,6 +233,20 @@ function saveTopbar(next: SidebarWidget[]): void {
 export const addToTopbar = (w: { app: string; widget: string; input?: Record<string, unknown> }) => saveTopbar(addTopbarWidget(topbarWidgets.value, w));
 export const removeFromTopbar = (id: string) => saveTopbar(topbarWidgets.value.filter((x) => x.id !== id));
 export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }) => { unfold(WIDGETS_FOLD); return save(addSidebarWidget(sidebarWidgets.value, w)); };
+/** Add several at once, as one change (a ready-made set): the ones there already and the ones without room are left out. Returns the ids added. */
+export function addAllToSidebar(ws: { app: string; widget: string; size?: "s" | "m" }[]): string[] {
+  const before = sidebarWidgets.value;
+  const next = ws.reduce((list, w) => addSidebarWidget(list, w), before);
+  if (next === before) return [];
+  unfold(WIDGETS_FOLD);
+  save(next);
+  return next.filter((w) => !before.includes(w)).map((w) => w.id);
+}
+/** Take out exactly these (the Undo of `addAllToSidebar`); what the person changed since stays. */
+export function removeAllFromSidebar(ids: string[]): void {
+  const next = sidebarWidgets.value.filter((w) => !ids.includes(w.id));
+  if (next.length !== sidebarWidgets.value.length) save(next);
+}
 export const removeFromSidebar = (id: string) => save(removeSidebarWidget(sidebarWidgets.value, id));
 export function moveInSidebar(id: string, delta: number) {
   const stored = sidebarWidgets.value;
