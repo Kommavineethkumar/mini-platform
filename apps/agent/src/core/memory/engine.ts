@@ -26,7 +26,7 @@ import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { usableNote } from "./notebook";
 import { findReplaced, relate } from "./slots";
-import { FORGOTTEN_DAYS, FORGOTTEN_MAX, forgottenMark, inOwnWords, unconfirmed } from "./upkeep";
+import { FORGOTTEN_DAYS, FORGOTTEN_MAX, forgottenMark, inOwnWords, pageTask, unconfirmed } from "./upkeep";
 import { HALLWAY_REFUSAL, inRoom, isHallway, roomTag, sameRoom } from "./rooms";
 import { stopFor, stopOf, wordMatch, type CustomsStop } from "./customs";
 import { PASTE_MIN_WORDS, PasteProbe, matchSources, type PasteMatches, type PasteSource } from "../customs-paste";
@@ -1099,7 +1099,7 @@ export class MemoryEngine {
   }
 
   /** A finished task as an episode (30 days, 90 when kept). A run the guard flagged only proposes it. */
-  async recordTask(r: { prompt: string; outcome: string; runId?: string; chatId?: string; kept?: boolean; flagged?: boolean; web?: string[]; private?: boolean }, ctx: MemoryContext): Promise<SaveResult> {
+  async recordTask(r: { prompt: string; outcome: string; runId?: string; chatId?: string; kept?: boolean; flagged?: boolean; web?: string[]; earlierWeb?: string[]; private?: boolean }, ctx: MemoryContext): Promise<SaveResult> {
     const clip = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
     let prompt = clip(r.prompt, 200) || "(task)";
     let outcome = clip(r.outcome, 400);
@@ -1107,7 +1107,7 @@ export class MemoryEngine {
     if (!v.ok) prompt = "(hidden: looked like a credential)";
     const o = screen(outcome);
     if (!o.ok && o.code !== "sensitive") outcome = o.code === "credential" ? "(hidden: looked like a credential)" : "(hidden: looked like an instruction)";
-    const res = await this.save({ text: prompt, detail: outcome || undefined, type: "episode", kept: r.kept }, ctx, { author: "agent", runId: r.runId, chatId: r.chatId ?? ctx.chatId, flagged: r.flagged, web: r.web, private: r.private });
+    const res = await this.save({ text: prompt, detail: outcome || undefined, type: "episode", kept: r.kept }, ctx, { author: "agent", runId: r.runId, chatId: r.chatId ?? ctx.chatId, flagged: r.flagged, web: r.web, ...(r.earlierWeb?.length ? { earlier: { web: r.earlierWeb } } : {}), private: r.private });
     return res;
   }
 
@@ -1639,7 +1639,7 @@ export class MemoryEngine {
             const ids = new Set(op.ids);
             const still = [...new Set(src.flatMap((i) => i.conflictWith ?? []))].filter((id) => !ids.has(id));
             if (still.length) item.conflictWith = still;
-            if (!src.some(unconfirmed)) item.cleared = now;
+            if (!src.some((i) => unconfirmed(i) || pageTask(i))) item.cleared = now;
             for (const old of src) {
               log(h.shard, "supersede", old, structuredClone(old));
               old.status = "superseded";
@@ -1746,7 +1746,7 @@ export class MemoryEngine {
       const r = await this.save(
         { text: op.text, type: op.type, ...(one && src[0].scope !== "chat" ? { scope: src[0].scope } : {}), ...(op.aliases ? { aliases: op.aliases } : {}), importance: Math.max(...src.map((i) => i.importance)) },
         ctx,
-        { author: "dream", runId: o.run, ...(web.length ? { web } : {}), ...(tools.length ? { tools } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}), ...(src.length && !src.some(unconfirmed) ? { confirmed: true } : {}), ...(mode === "propose" ? { hold: `Tidying up: a broader note drawn from ${src.map((i) => `“${i.text.slice(0, 80)}”`).join(", ")}.` } : {}) },
+        { author: "dream", runId: o.run, ...(web.length ? { web } : {}), ...(tools.length ? { tools } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}), ...(src.length && !src.some((i) => unconfirmed(i) || pageTask(i)) ? { confirmed: true } : {}), ...(mode === "propose" ? { hold: `Tidying up: a broader note drawn from ${src.map((i) => `“${i.text.slice(0, 80)}”`).join(", ")}.` } : {}) },
       );
       if (r.status === "saved") res.applied.push(op);
       else if (r.status === "proposed") res.proposed.push(op);
