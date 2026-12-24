@@ -3,7 +3,7 @@
 // its words go along. Only the chat's title and the answer: not the person's messages, nor what the run read or did, whose sources
 // Save to Notes adds by itself (`keptSources`). Pure: MessageMenu.tsx sends it, and the SDK's `makeAppRequest` cuts it to its limits.
 import { markdownBlocks } from "@mini/deck/markdown";
-import { SEED_LIMITS, sourceView, type AppSeedInput, type SeedItem, type SeedTable } from "@mini/sdk";
+import { sourceView, type AppSeedInput, type SeedItem, type SeedTable } from "@mini/sdk";
 
 const FOOTNOTE = /^ {0,3}\[\^([^\]\s]+)\]:.*$/gm;
 /** The ruled line under a table's heading row. */
