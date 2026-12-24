@@ -52,6 +52,7 @@ import { columnRoomKey, overBy, overNote } from "./columnRoom";
 import { applyDue } from "./dueAhead";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { PickBox, SelectBar, useSeveral } from "./SelectBar";
+import { StepsBadge, stepsIn } from "./StepsBadge";
 import type { Several } from "./SelectBar";
 import { confirms, patchOf } from "./severalTasks";
 import type { Change } from "./severalTasks";
@@ -884,10 +885,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     } catch (e) { if (liveBoardApi.current === api) mini.ui.toastError(explain(e)); }
     finally { if (shared) reschedulingSharedCards.delete(t.id); }
   };
-  const afterSave = (t: Task) => {
+  /** A step ticked in the open sheet: only its notes changed, so the sidebar's list has nothing new to read. */
+  const afterStep = (t: Task) => {
     const old = tasks.find((x) => x.id === t.id);
     if (old) since.own(old, t);
     replaceTask(t, { keepNewer: !personal });
+  };
+  const afterSave = (t: Task) => {
+    const old = tasks.find((x) => x.id === t.id);
+    afterStep(t);
     void sync(true);
     if (old && (old.column !== t.column || (old.milestoneId ?? null) !== (t.milestoneId ?? null))) reloadMilestones(); // its counts changed
   };
@@ -980,11 +986,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
     guard?.add(t.id);
     busy.current++;
     try {
-      // On a shared board a move goes with what the task was, so one that a teammate just moved is turned down, not moved again.
-      const saved = change.kind === "move"
-        ? now.board.personal ? await api.moveTask(t.id, { column: change.to, index })
-          : await api.updateTask(t.id, { column: change.to, ...(index === undefined ? {} : { index }), workflowRevision: now.board.reviewWorkflow?.revision, base: t })
-        : await api.updateTask(t.id, { ...patchOf(change, label), ...(now.board.personal ? {} : { base: t }) });
+      // It goes with what the task was, so one that a teammate, an agent or another window just changed is turned down, not changed again.
+      const saved = await api.updateTask(t.id, change.kind === "move"
+        ? { column: change.to, ...(index === undefined ? {} : { index }), workflowRevision: now.board.reviewWorkflow?.revision, base: t }
+        : { ...patchOf(change, label), base: t });
       if (!confirms(saved, t, change)) throw new Error("Board could not confirm this change. Check the task before trying again.");
       if (liveBoardApi.current !== api) return saved;
       since.own(t, change.kind === "move" ? { ...t, column: change.to } : change.kind === "due" ? { ...t, due: saved.due } : { ...t, assignee: saved.assignee, assigneeLabel: saved.assigneeLabel });
@@ -1775,7 +1780,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onReviewCompletion={(column) => {
+          onClose={() => setOpenId(null)} onSaved={afterSave} onStepSaved={afterStep} onMoveTo={(column) => void applyMove(open.id, column, undefined)} onReviewCompletion={(column) => {
             if (reviewWorkflow?.doneColumn !== column || open.column === column) {
               mini.ui.toast("The task or its review workflow changed. Open the current task again.");
               void load();
@@ -2156,6 +2161,7 @@ function Card({ task, completed, alsoOn = "", quietDays, since, several, cardDef
   const targetDate = completed && isDay(task.due) ? task.due : null;
   const who = assigneeName(task);
   const quietOwner = personal && !task.assignee && !task.assigneeLabel;
+  const steps = stepsIn(task);
   const titleId = `t-title-${task.id}`;
   const gate: AgentGate = agentGate(task, personal);
   const highRisk = task.risk === "high";
@@ -2179,16 +2185,17 @@ function Card({ task, completed, alsoOn = "", quietDays, since, several, cardDef
       <SinceLine words={since} />
       <QuietLine days={quietDays} comments={task.commentCount} />
       {/* On a personal board every task is yours, so an unassigned card names nobody instead of saying Unassigned on each line. */}
-      {(!quietOwner || milestone || task.work || targetDate || due || task.commentCount > 0) && <span class="t-meta">
+      {(!quietOwner || milestone || task.work || targetDate || due || steps || task.commentCount > 0) && <span class="t-meta">
         {quietOwner && milestone && <MilestoneBadge title={milestone} />}
         {!quietOwner && <><AssigneeMark task={task} />
         {isBotTask(task) ? <span class="who">{/^(a )?bot$/i.test(who) ? who : `Bot · ${who}`}</span>
           : /^\S{15}/.test(who) ? <span class="who" title={who}><span class="sr-only">Assigned to </span>{who}</span>
           : <span class="who words" title={who}>{who !== "Unassigned" && <span class="sr-only">Assigned to </span>}{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}</>}
         {task.work && <WorkPill work={task.work} />}
-        {(targetDate || due || task.commentCount > 0) && <span class="t-when">
+        {(targetDate || due || steps || task.commentCount > 0) && <span class="t-when">
           {targetDate ? <time class="due" dateTime={targetDate} title={`Target date ${targetDate}`}>Target {shortDay(targetDate)}</time>
             : due && <span class={`due ${due.tone}`}>{due.label}</span>}
+          <StepsBadge task={task} />
           {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} ${task.commentCount === 1 ? "comment" : "comments"}`}><Icon name="chat" size={12} /> {task.commentCount}<span class="sr-only"> {task.commentCount === 1 ? "comment" : "comments"}</span></span>}
         </span>}
       </span>}
