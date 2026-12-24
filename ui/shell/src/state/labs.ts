@@ -11,7 +11,7 @@ import type { LabGuestApp, LabPart } from "./labPlaces";
 import { hyperKeys, osOf } from "./shortcutsModel";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "helperstory" | "annotate" | "wipe" | "review" | "diagram" | "boardtalk" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "faces" | "teamspace" | "lightup" | "catchmeup" | "undotogether" | "catchup" | "activity" | "pins" | "reactions" | "livenotify" | "stacks" | "creativeprofile" | "marks" | "round" | "welcome" | "play" | "occasions" | "helper" | "hostplan" | "followhost" | "givefloor" | "holdmove" | "together" | "lanelife" | "thumbreach" | "sorttogether" | "kudos" | "buildalong" | "boardmap" | "mediacards" | "remix" | "huddle" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "practicerun" | "routineweek" | "rundetail" | "recipefile" | "stepfails" | "recipeideas" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "cmdlist" | "openerrors" | "stickycmd" | "localsite" | "outputfilter" | "coversecrets" | "termsetups" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "outsideboards" | "boardkits" | "projects" | "closedtabs" | "sitecards" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "pdfchanges" | "keyfacts" | "termsexplained" | "pagebeside" | "copytable" | "pdfreferences" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard" | "sinceyou" | "tasksfromlist" | "columnroom" | "severaltasks" | "dueahead" | "inboxbrief" | "messagesbrief" | "findnote" | "relatednotes" | "followup" | "notetables" | "comparefiles" | "foldernote" | "tidyfolder" | "filetree" | "twofiles" | "fileproblems" | "replacefiles" | "filelines" | "sharefree" | "everyonesday" | "whatholds" | "dayparts" | "notetodos" | "wrapupcreative" | "tactile" | "asks";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "helperstory" | "annotate" | "wipe" | "review" | "diagram" | "boardtalk" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "sessionlooks" | "invite" | "faces" | "teamspace" | "lightup" | "draw" | "catchmeup" | "undotogether" | "catchup" | "activity" | "pins" | "reactions" | "livenotify" | "stacks" | "creativeprofile" | "creativesound" | "marks" | "steady" | "actionitems" | "round" | "welcome" | "rewind" | "park" | "agree" | "coins" | "play" | "occasions" | "helper" | "hostplan" | "followhost" | "givefloor" | "holdmove" | "calmroom" | "launchcard" | "together" | "lanelife" | "thumbreach" | "sorttogether" | "kudos" | "buildalong" | "boardmap" | "mediacards" | "remix" | "huddle" | "breakout" | "pour" | "pourcreative" | "creativecommands" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "practicerun" | "routineweek" | "rundetail" | "recipefile" | "stepfails" | "recipeideas" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "cmdlist" | "openerrors" | "stickycmd" | "localsite" | "outputfilter" | "coversecrets" | "termsetups" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "outsideboards" | "boardkits" | "projects" | "closedtabs" | "sitecards" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "pdfchanges" | "keyfacts" | "termsexplained" | "pagebeside" | "copytable" | "pdfreferences" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard" | "sinceyou" | "tasksfromlist" | "columnroom" | "severaltasks" | "dueahead" | "inboxbrief" | "messagesbrief" | "findnote" | "relatednotes" | "followup" | "notetables" | "comparefiles" | "foldernote" | "tidyfolder" | "filetree" | "twofiles" | "fileproblems" | "replacefiles" | "filelines" | "sharefree" | "everyonesday" | "whatholds" | "dayparts" | "notetodos" | "wrapupcreative" | "tactile" | "asks";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -919,6 +919,15 @@ export const LABS: readonly Lab[] = [
     where: "Creative, the Team button at the top of the sessions list, in a workspace or project you share",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsTeamSpace" },
   },
+  // The five design revamps of Vinny's "Apps made together" prototype (midnight studio, gazette, sticker board, bubble float,
+  // ascii aurora), taken further: a look is the room's mood, picked by whoever runs it and seen by everyone, made of Mini's tokens.
+  {
+    id: "sessionlooks",
+    name: "Session looks",
+    sentence: "Whoever runs a Creative session can give it a look for everyone: Night studio, Newspaper, Sticker board, Bubbles or Aurora. The new look sweeps across the board from where it was picked and says its name for a moment. Each look works in light and dark, and More contrast keeps the plain look.",
+    where: "Creative, in a session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLooks" },
+  },
   // Creative: Light up (apps/creative/src/lightUp.ts).
   {
     id: "lightup",
@@ -926,6 +935,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Cards on a Creative board glow in the session's colour as they gather votes, the most-voted card brightest, with the faces of the people who voted pressed onto the card's edge. Dim cards without votes, in the session's More menu, lets the lit ones stand out on your screen only.",
     where: "Creative, the cards of a session and its More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsLightUp" },
+  },
+  // Creative: Draw together (apps/creative/src/ink.ts), sketching from Vinny's "Apps made together" prototype taken onto the
+  // cards: strokes travel live to everyone as they are drawn, and a sketch can become a card in one move.
+  {
+    id: "draw",
+    name: "Draw together",
+    sentence: "Draw on any Creative card with a pen that feels like one, or sketch a new card straight into a lane. In a live session everyone watches the strokes arrive as you draw, with a small dot and your name at the tip of the pen, and a faint card fills in where someone is sketching.",
+    where: "Creative, a card's menu (Draw on this card) and Sketch beside a lane's add field",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsDraw" },
   },
   // Creative: Catch me up (apps/creative/src/catchMeUp.ts), from the "catch up" on the home of Vinny's "Apps made
   // together" prototype. Worked out on this device; nothing is sent.
@@ -996,6 +1014,14 @@ export const LABS: readonly Lab[] = [
     sentence: "Similar Creative cards can sit in a pile under one card, so a crowded lane reads as a few themes. Drag a card onto another, or use Stack onto in its menu; the top card counts what is under it and opens to show the pile.",
     where: "Creative, on each lane's cards",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsStacks" },
+  },  // Creative: Sound for live moments (apps/creative/src/sound.ts): tones made on the spot, tuned to the session's kind, each
+  // person with a two-note motif from their presence colour; calmer, not louder, as the room fills.
+  {
+    id: "creativesound",
+    name: "Sound for live moments",
+    sentence: "Creative plays small, soft sounds for what other people do in a live session: someone joining is heard as two notes of their own, cards land from the side of their lane, and votes shown, the start and the end each have a moment. Every sound is in the session's own key, and a busy room gets quieter, not louder. Loudness is in Creative's settings, and More › Play sounds in a session is the same switch.",
+    where: "Creative, in a session (Quiet, Medium or Loud in Creative's settings)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsSound" },
   },
   // Creative: Your Creative profile (profile.ts in the Creative app), from the "Apps made together" prototype's profile page:
   // the sessions a person was in, what they made there, who they made it with, and remixes.
@@ -1014,6 +1040,25 @@ export const LABS: readonly Lab[] = [
     sentence: "Each Creative session gets a small mark of its own, a field of glyphs in its kind's colour. One glyph lights for each card, so an empty session is an outline and a busy one glows; a live session's mark twinkles and one still to come is faint.",
     where: "Creative, on the list of sessions and beside a session's title",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsMarks" },
+  },
+  // The "Apps made together" prototype's "what we leave with", taken past a list: any card becomes an action item with
+  // who and by when, stamped on the card for everyone, and goes to the Board as a task that says where it came from.
+  {
+    id: "actionitems",
+    name: "Action items to Tasks",
+    sentence: "Any card in a Creative session can become an action item: who does it and by when, guessed from its words and set with a press. It shows as a small stamp on the card for everyone, and Send to Tasks puts the items on your Board, each saying which session it came from.",
+    where: "Creative, a card's menu and the action items line in a session",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsActionItems" },
+  },
+  // "Apps made together" (Vinny's live-building prototype) assumes everyone stays connected; a live session has to hold
+  // up when someone's link drops. The room already keeps offline changes; this is how it feels: what is waiting and that
+  // it is safe, each change ticking in when the link is back, and both versions shown when two people changed one card.
+  {
+    id: "steady",
+    name: "Calm when the connection drops",
+    sentence: "When your link to a live Creative session drops, a small pill says how many of your changes are kept on this device, and cards waiting to send have a dashed edge. Coming back, each one ticks in, the cards others added meanwhile glow once, and if someone changed the same card, both versions show side by side so you choose which to keep.",
+    where: "Creative, at the top of a session's board",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsSteady" },
   },
   // vibrant.design's "Letterfield Lamp-Lit Writing" (Anirudh Pareek), taken further for a group: a timed round of quiet writing
   // in which other people's cards wait face down and turn over together at the end.
@@ -1096,6 +1141,15 @@ export const LABS: readonly Lab[] = [
     sentence: "On a touch screen, rest a finger on a card in a Creative session and it lifts, leans as you carry it, and drops into the lane you let go over. With one lane shown at a time, hold it over another lane's name, or at the side of the screen, and that lane opens under your finger. Over the middle of another card it joins that card's stack when Card stacks is on. Let go in its own lane to put it back.",
     where: "Creative, holding a card in a session on a touch screen",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsHoldMove" },
+  },
+  // "Apps made together" (Vinny's live-building prototype): its publish flow turned into a launch card for a finished
+  // session, drawn from the board itself and crediting everyone from what they did, on a Launches shelf of the workspace.
+  {
+    id: "launchcard",
+    name: "Launch cards",
+    sentence: "Turn a Creative session into a card that credits everyone who took part, worked out from who wrote, voted and reacted. The card's picture is the session drawn small, with its top pick as a sticker. Post it to the Launches shelf on Creative's Home, where everyone in the workspace sees it; nothing leaves Mini.",
+    where: "Creative, in a session's recap (Make a launch card) and on Home",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLaunchCard" },
   },
   // Narrow windows and touch, part two: with one lane at a time the other lanes are out of sight, and so is what happens
   // in them. Their tabs say it instead (laneLife.ts, LaneLifeWatch.tsx).
@@ -1213,6 +1267,60 @@ export const LABS: readonly Lab[] = [
     where: "Creative, in a live session (More › Join the huddle)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsHuddle" },
   },
+  // Breakout groups from Vinny's "Apps made together" prototype: a host splits a session into small tables, each with its
+  // own colour, patch of the board and timer, then brings everyone back with each table's cards landing in turn (breakout.ts).
+  {
+    id: "breakout",
+    name: "Breakout groups",
+    sentence: "Split a Creative session into small tables for a few minutes. People are dealt to tables with a shuffle, each table works on its own patch of the board against one timer, and the host can float between them, add time or send a note to every table. When everyone comes back, each table's cards land on the shared board in turn, still wearing their table's colour.",
+    where: "Creative, in a session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsBreakout" },
+  },
+  // From vibrant.design's "Earth Deep-Time Scroll Timeline" by manu (ideas only): a session's own rhythm as a line of ticks
+  // that puts the board back as it was at any moment. Creative's own switch (rewind.ts).
+  {
+    id: "rewind",
+    name: "Rewind a session",
+    sentence: "Look back through a Creative session on a line of ticks, each as tall as the writing then. Your board goes back to that moment, read only and for you alone, and Play walks the whole session again in a few seconds.",
+    where: "Creative, in a session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsRewind" },
+  },
+  // From vibrant.design's "Sardine Tin Mini-Projects" by Anni Wang (ideas only): a session's parking lot, cards set aside
+  // as numbered tickets that come back when their time comes. Creative's own switch (park.ts).
+  {
+    id: "park",
+    name: "Parking lot",
+    sentence: "Park a Creative card for later instead of deleting it. It waits as a numbered ticket under the lanes, votes and all, until you bring it back, and Surprise me brings one back at random.",
+    where: "Creative, in a card's menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsPark" },
+  },
+  // From vibrant.design's "Hold to Delete Confirmation" by aadi (ideas only): a hold button cut into segments, turned
+  // into a group's agreement, one segment per person here. Creative's own switch (agree.ts).
+  {
+    id: "agree",
+    name: "Agree together",
+    sentence: "Put one Creative card on the table and let everyone here hold a button to agree, one segment each, so the room sees who is still to say. Decide moves it to Decided with the names of those who agreed.",
+    where: "Creative, in a card's menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsAgree" },
+  },
+  // From vibrant.design's "Skeuomorphic Swipe Action Buttons" by Adi. (ideas only): a coin slid into a slot to pay,
+  // turned into votes as coins a person spends, up to three on one card. Creative's own switch (coins.ts).
+  {
+    id: "coins",
+    name: "Several votes on a card",
+    sentence: "In a Creative session with a vote limit, put up to three of your votes on one card, so the board shows how strongly people feel as well as how many. Your votes show as coins.",
+    where: "Creative, beside a card's vote",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsCoins" },
+  },
+  // Moderation for a live Creative session (stream 48 of Vinny's "Apps made together" work): calm tools a host keeps out
+  // of sight until something goes wrong. Each one is a courtesy every Creative screen honours (calm.ts), not a permission.
+  {
+    id: "calmroom",
+    name: "Keep the room calm",
+    sentence: "When a live Creative session gets out of hand, the host can pause the board or lock one lane while votes still count, pause one person's reactions, ask someone to step out, keep the session to the people already here, and hide a card from everyone. Each turns back with one press, and nobody is told who was paused or asked to leave.",
+    where: "Creative, in a session's More menu (host only)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsCalmRoom" },
+  },
   // Not from the hub's ranking: a browser's hovering "+ Add" pill whose new panes pour out of it (Dia's Splits). One menu
   // in the kit (pour.tsx), built on the shared springs; one switch per app, as each app reads its own.
   {
@@ -1228,6 +1336,15 @@ export const LABS: readonly Lab[] = [
     sentence: "A small Add pill rests at the top of a session's board. Pick a lane and its Add box pours out of the pill, ready to type; cards dragged onto the pill are kept in its pocket to pour back as new cards.",
     where: "Creative, the top of a session's board (or Alt+A)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsPour" },
+  },
+  // Mini's own ⌘K stays the shell's palette; a session gets its own bar on K that reaches what the session already does,
+  // with the keys it teaches as it is used (commands.ts in Creative).
+  {
+    id: "creativecommands",
+    name: "Session commands",
+    sentence: "Press K in a Creative session to find any action, card or person by typing, or to write a card straight into a lane. 1 to 5 react and H raises your hand while the session runs, and each command shows its own key so the next time is one key away.",
+    where: "Creative, in a session (press K, or More › Commands)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsCommands" },
   },
   {
     id: "pourbuilder",

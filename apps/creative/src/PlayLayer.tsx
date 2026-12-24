@@ -260,7 +260,7 @@ export function PlayTray({ live, room, me }: { live: LiveSession; room: PlayRoom
           act: s.back ? undefined : { label: "Wave back", to: p.id, name: p.name },
         });
         say(s.text);
-        cue(s.back ? fiveCue(p.hue) : waveCue(p.hue));
+        cue(s.back ? fiveCue(p.hue) : waveCue(p.hue), "wave");
       }
       for (const k of [...heard.current.keys()]) if (!here.has(k)) heard.current.delete(k);
       // Someone who comes in after I settled can be waved hello. One note per person, never for my own other windows.

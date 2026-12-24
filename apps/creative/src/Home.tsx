@@ -25,6 +25,8 @@ import { useRemixLab } from "./RemixLine";
 import { Asks, useAsksLab } from "./OpenAsks";
 import { FollowBell } from "./LiveNotify";
 import { hasTeam, TeamButton, TeamSpace, useTeamSpaceLab } from "./TeamSpace";
+import { LaunchShelf } from "./LaunchShelf";
+import { useLaunchCardLab } from "./LaunchSheet";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -283,6 +285,8 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const teamButton = useRef<HTMLElement | null>(null);
   useEffect(() => { if (!teamable) setTeamOpen(false); }, [teamable, room]);
   const closeTeam = () => { setTeamOpen(false); requestAnimationFrame(() => teamButton.current?.focus()); };
+  // Launch cards (Labs): the workspace's Launches shelf, under the sessions.
+  const launchOn = useLaunchCardLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
@@ -720,6 +724,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         {section("Coming up", untiled(next.rest))}
         {section("Earlier", untiled(earlier.rest))}
       </div>
+      {launchOn && room && <LaunchShelf onOpen={(o) => onOpen(o)} />}
       {count > 0 && searching && found === 0 && (
         <div class="no-match">
           <Empty icon="search" title="No sessions match" sub={query.trim() === "" ? "No session of that kind is on the list." : "No session title has those words."} action={<Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>} />

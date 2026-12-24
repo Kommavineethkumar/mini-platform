@@ -172,7 +172,7 @@
       "key": "labsPlay",
       "type": "boolean",
       "title": "Labs: Playful sessions",
-      "description": "Playful sessions in a live Creative session: reactions rise from the card each person is looking at, each kind with its own motion (a nod, a clap, a slow float for love, a wobble for a laugh, a hesitant tilt for not sure), and quick repeats from one person count up on one mark (×3). When several people send the same reaction within a couple of seconds it becomes a chorus, one larger mark ringed with their colours. More › Wave at everyone waves at the room; a small note at the foot of the screen says who waved (Wave back) or who just arrived (Wave hello), and goes by itself; a wave that answers yours is a high five. More › Say something puts a short line (80 characters) in a bubble on the card you are on for a few seconds, with writing dots there while you type. When everyone here has added a card, everyone has voted, or the board reaches 10, 25, 50 or 100 cards, one line at the top says so and small cards in everyone's colours pop out of it. More › Play sounds adds soft sounds, off unless you turn it on, kept on this device: each person has a note of their own, so reactions, a chorus and a moment play as a small tune. Under reduced motion nothing moves and the same words are said once. Off by default; also in Settings › Labs.",
+      "description": "Playful sessions in a live Creative session: reactions rise from the card each person is looking at, each kind with its own motion (a nod, a clap, a slow float for love, a wobble for a laugh, a hesitant tilt for not sure), and quick repeats from one person count up on one mark (×3). When several people send the same reaction within a couple of seconds it becomes a chorus, one larger mark ringed with their colours. More › Wave at everyone waves at the room; a small note at the foot of the screen says who waved (Wave back) or who just arrived (Wave hello), and goes by itself; a wave that answers yours is a high five. More › Say something puts a short line (80 characters) in a bubble on the card you are on for a few seconds, with writing dots there while you type. When everyone here has added a card, everyone has voted, or the board reaches 10, 25, 50 or 100 cards, one line at the top says so and small cards in everyone's colours pop out of it. More › Play sounds turns on Creative's one sound switch (Sound for live moments): each person has a note of their own, so reactions, a chorus and a moment play as a small tune. Under reduced motion nothing moves and the same words are said once. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -341,6 +341,105 @@
       "type": "boolean",
       "title": "Labs: Open asks",
       "description": "Open asks on Creative's home: say what you need help with and what kind (ideas, a co-builder, a second look or a quick talk), and others press to hop in. A small meter fills as people join, and once enough have, the asker starts a session of the right kind with the ask as its first question card; everyone who hopped in sees it go live and can join with one press. The asker can mark an ask sorted or take it down, with undo. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLooks",
+      "type": "boolean",
+      "title": "Labs: Session looks",
+      "description": "Session looks for a Creative session: whoever runs it can give the session a look for everyone in it, from the session's More menu. Night studio dims the room with soft glows, Newspaper is ink on ruled paper with headlines, Sticker board has thick outlines and bright tilted cards, Bubbles is frosted glass on a pastel sky, and Aurora has glowing edges over a slow field of letters made from the session. A new look sweeps across the board from where it was picked and says its name for a moment; with less motion it just changes. Every look is made of Mini's own colours, so it works in light and dark, and More contrast keeps the plain look. Anyone with this off sees the plain look. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSound",
+      "type": "boolean",
+      "title": "Labs: Sound for live moments",
+      "description": "Small, soft sounds for what other people do in a live session, made on the spot with nothing downloaded: someone joining is heard as two notes of their own, picked from their colour; another person's card lands with a note from its lane's side; reactions, votes shown, the start and the end each have their moment. Every sound is in the session's own key (a brainstorm sparkles, a meeting is soft, a build is wooden, a review is glassy), so many at once still sound like one chord. What you do yourself makes no sound, and a busy room gets quieter, not louder. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSoundVolume",
+      "type": "enum",
+      "title": "Labs: How loud live moments are",
+      "description": "How loud Sound for live moments plays, when it is on. Even Loud stays soft.",
+      "options": ["Quiet", "Medium", "Loud"],
+      "default": "Quiet"
+    },
+    {
+      "key": "labsActionItems",
+      "type": "boolean",
+      "title": "Labs: Action items to Tasks",
+      "description": "Any card can become an action item: from its menu, Make it an action, or Who's on it? on a card labelled Action or in a meeting's Actions lane. Pick who does it and by when (both guessed from the card's words, such as \"Priya to send the deck by Friday\"); everyone sees a small stamp on the card with the owner's face and the day, and anyone can say I'll take it. The action items line under the session lists them by person, and Send to Tasks puts each on your Board as a task labelled creative that says which session it came from, assigned to its owner when the board knows them. When the session ends the line opens by itself. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSteady",
+      "type": "boolean",
+      "title": "Labs: Calm when the connection drops",
+      "description": "Calm when the connection drops, in a Creative session: while your link is down a small pill at the top of the board says how many of your changes are kept on this device (after a while it stops looking busy and says they are safe), and cards with a change waiting have a dashed edge. When the link is back it says Sending, then Back online with how many were sent; each waiting card ticks in one after another and the cards other people added meanwhile glow once, with a button to show them. If someone changed the same card and both changes can't stand, both versions show side by side with the differing words lit, and you choose: keep theirs, use yours, or keep both. Under reduced motion nothing moves. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDraw",
+      "type": "boolean",
+      "title": "Labs: Draw together",
+      "description": "Draw together in Creative: draw on any card (its menu: Draw on this card, or press its sketch) with a pen that smooths your line, follows a pen's pressure and tapers its ends, a see-through marker and an eraser, in five inks. Sketch beside a lane's empty add field makes a new card by drawing it, with an optional caption. In a live session everyone watches strokes arrive as they are drawn, with a dot and the drawer's name at the tip of the pen, and a faint card fills in where someone is sketching a new one. Deleting a card takes its drawing with it, and Undo brings both back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCalmRoom",
+      "type": "boolean",
+      "title": "Labs: Keep the room calm",
+      "description": "Keep the room calm in a Creative session: the host (only the host) gets one place under More for when things go wrong. Pause the board for a moment or lock one lane (votes and reactions still count; the host can still change things), pause one person's reactions, ask someone to step out of the session, keep it to the people here now, and hide a card from everyone. A small shield chip beside More counts what is in effect, and every one of them turns back with one press. Everyone sees a pause or a lock; nobody is told who was paused or asked to leave, and the person themselves gets a kind line. Every Creative screen honours what the host set, with or without this switch, but nothing here is a permission: it is a courtesy each screen keeps. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCommands",
+      "type": "boolean",
+      "title": "Labs: Session commands",
+      "description": "Session commands in Creative: K outside a field opens a bar over the session. Type to find any action (vote, label, move, react, raise your hand, start a timer, show people, copy the summary), a card by its words, or a person by name (or @ to list everyone here: Enter goes to the card they are looking at). Plain words become a new card in the lane you are in, or in the lane they start with (Risks: …). 1 to 5 send a reaction and H raises your hand while a session runs, N on a card goes to its lane's add field. Each row shows its key, and the first time you use one from the bar a small tip says which key does it next time. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLaunchCard",
+      "type": "boolean",
+      "title": "Labs: Launch cards",
+      "description": "Launch cards: turn a Creative session into a card that credits everyone who took part, worked out from who wrote cards, voted and reacted (the host first, then whoever wrote the top pick). The card's picture is the session drawn small: its lanes as columns, each card a tile that is brighter the more votes it got, and the top pick as a sticker. Make a launch card in the recap lets you change the title, the one-line pitch and the colour, then Post to Launches puts it on the Launches shelf on Creative's Home, where everyone in the workspace sees it (a personal workspace keeps it on this device). Nothing leaves Mini. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBreakout",
+      "type": "boolean",
+      "title": "Labs: Breakout groups",
+      "description": "Breakout groups in a Creative session: whoever runs it opens More › Breakout groups, picks 2 to 6 tables and 5, 10 or 15 minutes, and people are dealt to tables with a shuffle (the host can float between tables instead of sitting at one, and each table can start from a voted card). While the tables are on, each person's board shows the shared cards and their own table's new ones in the table's colour, a bar says who sits with them and the time left, and each table's row fills as it writes. The host can visit any table, add two minutes, send a note to every table or bring everyone back. Then each table's cards land on the shared board in turn, keeping a tag with their table's name, and a strip says what each table brought. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRewind",
+      "type": "boolean",
+      "title": "Labs: Rewind a session",
+      "description": "Rewind in a Creative session: from the session's More menu, a line of ticks, each as tall as the writing in its slice of time, puts your board back as it was at any moment. Cards written later leave, votes and reactions count only as far as then, and the session's moments (a writing round, the first vote) are marked. Play walks the whole session again in a few seconds. It is read only and for you alone; Back to now returns. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCoins",
+      "type": "boolean",
+      "title": "Labs: Several votes on a card",
+      "description": "Several votes on a card in a Creative session with a vote limit: once you vote for a card, a round + beside the vote puts another of your votes on it, up to 3, and pressing the vote takes one back. Your votes show as a small stack of coins on the card, and the vote line shows the ones you have left as coins. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAgree",
+      "type": "boolean",
+      "title": "Labs: Agree together",
+      "description": "Agree together in a Creative session: a card's menu has Put on the table, for whoever runs the session. Everyone here holds a button cut into one segment per person to say they agree, and their segment fills. Decide moves the card to Decided, where the kind of session has that lane, with a mark that says who agreed, and the summary lists what was agreed together. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPark",
+      "type": "boolean",
+      "title": "Labs: Parking lot",
+      "description": "Parking lot in a Creative session: a card's menu has Park for later, which takes the card off the board into a tray of numbered tickets under the lanes, with its votes and stack kept. Bring back returns a ticket to its lane, Surprise me brings one back at random, and in a session's last five minutes the lot points out what is still parked. The summary lists parked cards under their own heading. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

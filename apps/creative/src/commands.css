@@ -1,0 +1,62 @@
+/* Session commands (Labs, commands.ts and CommandBar.tsx). The bar drops in over the board with a little give, its rows
+   follow one by one, and one highlight glides between them. Every duration is a kit motion token, so Reduce Motion
+   (Mini's or the system's) reaches it; under it the bar and the highlight simply appear. */
+
+.creative-app .cmd-scrim { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: center; align-items: flex-start; padding: 14vh var(--sp-4) var(--sp-4); background: color-mix(in oklab, var(--ink) 16%, transparent); animation: cmd-scrim var(--dur-base) var(--ease) both; } /* style-ok: the bar sits over the board and its own popovers, under the kit's dialogs */
+.creative-app .cmd-bar { display: flex; flex-direction: column; width: min(600px, 100%); max-height: min(520px, 72vh); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--pop-shadow); overflow: hidden; transform-origin: 50% 0; } /* style-ok: the bar's width and height follow Mini's own palette */
+.creative-app .cmd-bar[data-arrive] { animation: cmd-drop var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+
+.creative-app .cmd-field { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--faint); }
+.creative-app .cmd-input { flex: 1; min-width: 0; height: var(--sp-12); padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-lead); outline: none; }
+.creative-app .cmd-input::placeholder { color: var(--faint); }
+.creative-app .cmd-on { display: flex; align-items: center; gap: var(--sp-1); margin: 0; padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); min-width: 0; }
+.creative-app .cmd-on b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: var(--fw-medium); }
+
+.creative-app .cmd-list { position: relative; flex: 1; min-height: 0; overflow: auto; padding: var(--sp-1) var(--sp-15) var(--sp-15); }
+.creative-app .cmd-hl { position: absolute; inset-inline: var(--sp-15); top: 0; height: var(--hl-h, 0); transform: translateY(var(--hl-y, 0)); border-radius: var(--r-lg); background: color-mix(in oklab, var(--accent) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 28%, transparent); pointer-events: none; transition: transform var(--dur-base) var(--ease-pop, var(--ease)), height var(--dur-base) var(--ease); } /* style-ok: a soft wash of the accent under the chosen row */
+.creative-app .cmd-head { padding: var(--sp-2) var(--sp-2) var(--sp-05); color: var(--faint); font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; }
+.creative-app .cmd-row { position: relative; display: flex; align-items: center; gap: var(--sp-25); width: 100%; min-height: var(--row); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.creative-app .cmd-row .kbd { flex: none; }
+.creative-app .cmd-bar[data-arrive] .cmd-row { animation: cmd-row var(--dur-base) var(--ease) both; animation-delay: calc(var(--i, 0) * var(--dur-fast) / 6); }
+.creative-app .cmd-lead { flex: none; display: grid; place-items: center; width: var(--sp-5); height: var(--sp-5); border-radius: var(--r-md); color: var(--ink2); }
+.creative-app .cmd-row[aria-selected="true"] .cmd-lead { color: var(--accent-text); }
+.creative-app .cmd-glyph { font-size: var(--fs-lead); line-height: var(--lh-flat, 1); transition: transform var(--dur-base) var(--ease-pop, var(--ease)); }
+.creative-app .cmd-row[aria-selected="true"] .cmd-glyph { transform: scale(1.18) rotate(-6deg); }
+.creative-app .cmd-dot { width: var(--sp-25); height: var(--sp-25); border-radius: var(--r-round); background: var(--peer, var(--accent)); box-shadow: 0 0 0 3px color-mix(in oklab, var(--peer, var(--accent)) 22%, transparent); } /* style-ok: a ring in the person's own colour */
+.creative-app .cmd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.creative-app .cmd-title, .creative-app .cmd-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .cmd-title { font-size: var(--fs-body); }
+.creative-app .cmd-sub { font-size: var(--fs-meta); }
+.creative-app .cmd-row[data-group="Add"] .cmd-title { font-weight: var(--fw-medium); }
+.creative-app .cmd-none { margin: 0; padding: var(--sp-3); font-size: var(--fs-sm); }
+.creative-app .cmd-foot { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin: 0; padding: var(--sp-15) var(--sp-35); border-top: 1px solid var(--hair); font-size: var(--fs-meta); }
+.creative-app .cmd-foot > span { display: inline-flex; align-items: center; gap: var(--sp-05); }
+
+/* The tip that teaches a key: once per command on this device, at the foot of the board. */
+.creative-app .cmd-tip { position: fixed; inset-inline: 0; bottom: var(--sp-6); z-index: 30; display: flex; align-items: center; gap: var(--sp-15); width: max-content; max-width: calc(100% - var(--sp-8)); margin-inline: auto; padding: var(--sp-15) var(--sp-3); border-radius: var(--r-pill); background: var(--ink); color: var(--ground); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); animation: cmd-tip calc(var(--dur-loop-slow) * 1.4) var(--ease) both; pointer-events: none; } /* style-ok: above the board, under the bar */
+.creative-app .cmd-tip .kbd { color: inherit; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ground) 45%, transparent); }
+.creative-app .cmd-tip-what { opacity: .75; }
+
+@keyframes cmd-scrim { from { opacity: 0; } }
+@keyframes cmd-drop { 0% { opacity: 0; transform: translateY(-10px) scale(.96); } 60% { opacity: 1; transform: translateY(2px) scale(1.005); } 100% { transform: none; } }
+@keyframes cmd-row { from { opacity: 0; transform: translateY(-3px); } }
+@keyframes cmd-tip { 0% { opacity: 0; transform: translateY(8px) scale(.94); } 8% { opacity: 1; transform: translateY(-2px) scale(1.02); } 12% { transform: none; } 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(6px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .cmd-scrim, .creative-app .cmd-bar[data-arrive], .creative-app .cmd-bar[data-arrive] .cmd-row { animation: none; }
+  .creative-app .cmd-hl, .creative-app .cmd-glyph { transition: none; }
+  .creative-app .cmd-row[aria-selected="true"] .cmd-glyph { transform: none; }
+  .creative-app .cmd-tip { animation: cmd-tip-still calc(var(--dur-loop-slow) * 1.4) linear both; }
+}
+:root[data-motion="reduced"] .creative-app .cmd-scrim, :root[data-motion="reduced"] .creative-app .cmd-bar[data-arrive],
+:root[data-motion="reduced"] .creative-app .cmd-bar[data-arrive] .cmd-row { animation: none; }
+:root[data-motion="reduced"] .creative-app .cmd-hl, :root[data-motion="reduced"] .creative-app .cmd-glyph { transition: none; }
+:root[data-motion="reduced"] .creative-app .cmd-row[aria-selected="true"] .cmd-glyph { transform: none; }
+:root[data-motion="reduced"] .creative-app .cmd-tip { animation: cmd-tip-still calc(var(--dur-loop-slow) * 1.4) linear both; }
+@keyframes cmd-tip-still { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
+
+@media (forced-colors: active) {
+  .creative-app .cmd-hl { forced-color-adjust: none; background: Highlight; opacity: .35; }
+  .creative-app .cmd-dot { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; box-shadow: none; }
+  .creative-app .cmd-tip { border: 1px solid CanvasText; }
+}

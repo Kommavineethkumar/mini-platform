@@ -65,8 +65,8 @@ export function catchUpOf(entries: readonly Entry<Item>[], board: Board, me: str
       if (v.at > since && v.by?.id !== me && onBoard.has(e.id)) { cards.add(e.id); if (v.by) who.push({ name: v.by.name, at: v.at }); }
     } else if (v.t === "vote" && !veiled) {
       if (v.at > since && v.by.id !== me && onBoard.has(v.card)) {
-        votes.set(v.card, (votes.get(v.card) ?? 0) + 1);
-        voteCount += 1;
+        votes.set(v.card, (votes.get(v.card) ?? 0) + (v.n ?? 1));
+        voteCount += v.n ?? 1;
         who.push({ name: v.by.name, at: v.at });
       }
     }

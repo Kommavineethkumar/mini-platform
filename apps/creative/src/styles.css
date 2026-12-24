@@ -1015,3 +1015,107 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .round-line { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .card.turning, :root:not([data-motion="full"]) .creative-app .face-back.drop { animation: none; } :root:not([data-motion="full"]) .creative-app .round-line { transition: none; } }
 @media (forced-colors: active) { .creative-app .round-bar { border: 1px solid CanvasText; } .creative-app .round-line { background: Highlight; } .creative-app .face-back { background: Canvas; border: 1px solid CanvasText; } .creative-app.round-on .lane:not(:focus-within) > :not(.lane-add, h2, .face-pile) { opacity: 1; } }
+
+/* Rewind (Labs, rewind.ts): a line of fine ticks under the header, each as tall as the writing in its slice of the session.
+   Moving along it puts the board back as it was then; the tick under the thumb stands tallest, like the hand on a dial,
+   and the session's moments sit above the ticks as small marks. The range input lies over the ticks for keys and readers. */
+.creative-app .rewind-bar { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 7%, var(--raised)); font-size: var(--fs-sm); }
+.creative-app .rewind-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.creative-app .rewind-icon { display: inline-grid; place-items: center; color: var(--accent); }
+.creative-app .rewind-when { font-variant-numeric: tabular-nums; }
+.creative-app .rewind-moment { color: var(--accent-text); font-size: var(--fs-meta); }
+.creative-app .rewind-track { position: relative; height: 40px; }
+.creative-app .rewind-ticks { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 var(--sp-05); }
+.creative-app .rewind-tick { flex: none; width: 2px; height: calc(4px + var(--h, 0) * 22px); border-radius: var(--r-xs); background: var(--muted); opacity: .35; transition: height var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
+.creative-app .rewind-tick.past { background: var(--ink); opacity: .7; }
+.creative-app .rewind-tick.here { height: 34px; background: var(--accent); opacity: 1; }
+.creative-app .rewind-mark { position: absolute; top: 0; left: calc(var(--sp-05) + var(--at, 0) * (100% - 2 * var(--sp-05))); width: 6px; height: 6px; translate: -50% 0; border-radius: var(--r-round); background: var(--warn); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a ring in the bar colour keeps the mark apart from the ticks */ }
+.creative-app .rewind-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.creative-app .rewind-track:has(.rewind-range:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.creative-app .rewind-ends { display: flex; justify-content: space-between; font-size: var(--fs-micro); }
+.creative-app.rewinding .lanes { background-image: linear-gradient(color-mix(in srgb, var(--accent) 4%, transparent), color-mix(in srgb, var(--accent) 4%, transparent)); }
+:root[data-motion="reduced"] .creative-app .rewind-tick { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .rewind-tick { transition: none; } }
+@media (forced-colors: active) { .creative-app .rewind-bar { border: 1px solid CanvasText; } .creative-app .rewind-tick { background: CanvasText; } .creative-app .rewind-tick.here, .creative-app .rewind-mark { background: Highlight; } .creative-app .rewind-tick.past { opacity: 1; } }
+
+/* Parking lot (Labs, park.ts): a tray under the lanes that holds the parked cards as numbered tickets, each with a
+   perforated line between its number and its words, set a little askew like tickets dropped in a tin. Bringing one
+   back sends it into its lane; under full motion the newest ticket drops into the tray. */
+.creative-app .park-lot { flex: none; margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 6%, var(--raised)); font-size: var(--fs-sm); }
+.creative-app .park-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.creative-app .park-toggle { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
+.creative-app .park-toggle:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.creative-app .park-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.creative-app .park-toggle:disabled { cursor: default; }
+.creative-app .park-icon { display: inline-grid; place-items: center; color: var(--warn); }
+.creative-app .park-title { font-weight: var(--fw-semibold); }
+.creative-app .park-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.creative-app .park-call { margin: var(--sp-1) 0 0; color: var(--warn-ink); }
+.creative-app .park-tickets { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--sp-3); }
+.creative-app .park-ticket { position: relative; display: grid; grid-template-columns: 1fr auto; gap: var(--sp-05) var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--raised); rotate: -.6deg; transition: rotate var(--dur-base) var(--ease), translate var(--dur-base) var(--ease); }
+.creative-app .park-ticket:nth-child(even) { rotate: .6deg; }
+.creative-app .park-ticket:hover, .creative-app .park-ticket:focus-within { rotate: 0deg; translate: 0 -2px; }
+.creative-app .park-no { font-variant-numeric: tabular-nums; font-size: var(--fs-meta); letter-spacing: .06em; color: var(--warn-ink); font-weight: var(--fw-semibold); }
+.creative-app .park-lane { justify-self: end; font-size: var(--fs-micro); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.creative-app .park-text { grid-column: 1 / -1; margin: 0; padding-top: var(--sp-1); border-top: 1px dashed var(--hair); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.creative-app .park-by { font-size: var(--fs-micro); align-self: center; }
+.creative-app .park-ticket .btn { justify-self: end; }
+.creative-app .park-ticket { animation: creative-ticket-in var(--dur-slow) var(--ease) calc(min(var(--i, 0), 6) * var(--t-stagger) * 3) both; }
+@keyframes creative-ticket-in { from { opacity: 0; translate: 0 -12px; } }
+:root[data-motion="reduced"] .creative-app .park-ticket, :root[data-motion="reduced"] .creative-app .park-ticket:nth-child(even) { transition: none; animation: none; rotate: 0deg; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .park-ticket, :root:not([data-motion="full"]) .creative-app .park-ticket:nth-child(even) { transition: none; animation: none; rotate: 0deg; } }
+@media (forced-colors: active) { .creative-app .park-lot { border: 1px solid CanvasText; } .creative-app .park-ticket { border-color: CanvasText; } }
+
+/* Agree together (Labs, agree.ts): the card on the table, and a hold button cut into one segment per person here.
+   Each person's segment fills as they agree; the one being held fills over the hold time. */
+.creative-app .agree-bar { flex: none; display: grid; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm); transition: border-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+.creative-app .agree-bar.all { border-color: color-mix(in srgb, var(--ok) 55%, var(--hair)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent); /* style-ok: the room's agreement as a soft halo */ }
+.creative-app .agree-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.creative-app .agree-mark { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-round); background: var(--ok-wash); color: var(--ok-ink); }
+.creative-app .agree-words { display: grid; gap: var(--sp-05); min-width: 0; }
+.creative-app .agree-label { font-size: var(--fs-meta); }
+.creative-app .agree-card { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.creative-app .agree-row { display: grid; gap: var(--sp-05); }
+.creative-app .agree-hold, .creative-app .agree-meter { position: relative; display: grid; place-items: center; min-height: 40px; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); color: var(--ink); font: inherit; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.creative-app .agree-hold { cursor: pointer; }
+.creative-app .agree-hold:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.creative-app .agree-segs { position: absolute; inset: var(--sp-05); display: flex; gap: var(--sp-05); }
+.creative-app .agree-seg { position: relative; flex: 1; border-radius: var(--r-sm); background: color-mix(in srgb, var(--ink) 5%, transparent); overflow: hidden; }
+.creative-app .agree-seg::after { content: ""; position: absolute; inset: 0; background: var(--ok-fill, var(--ok)); transform: scaleX(0); transform-origin: left center; transition: transform var(--dur-base) var(--ease); transition-delay: calc(min(var(--i, 0), 11) * var(--t-stagger)); }
+.creative-app .agree-seg.part::after { transform: scaleX(var(--part, 0)); opacity: .6; }
+.creative-app .agree-seg.yes::after { transform: scaleX(1); }
+.creative-app .agree-seg.mine { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 45%, transparent); /* style-ok: marks this person's own segment */ }
+.creative-app .agree-seg.filling::after { transition: transform 900ms linear; transform: scaleX(1); /* style-ok: the hold time, HOLD_MS in agree.ts */ }
+.creative-app .agree-hold-words { position: relative; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--raised) 82%, transparent); font-weight: var(--fw-semibold); }
+.creative-app .agree-how:empty { display: none; }
+.creative-app .agree-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.creative-app .agree-count { font-variant-numeric: tabular-nums; color: var(--muted); }
+.creative-app .agree-bar.all .agree-count { color: var(--ok-ink); font-weight: var(--fw-semibold); }
+.creative-app .seal-mark { display: inline-flex; align-items: center; gap: var(--sp-05); flex: none; max-width: 100%; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--ok-wash); color: var(--ok-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-flat); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root[data-motion="reduced"] .creative-app .agree-seg:not(.filling)::after { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .agree-seg:not(.filling)::after { transition: none; } }
+@media (forced-colors: active) { .creative-app .agree-bar, .creative-app .agree-hold, .creative-app .agree-meter { border: 1px solid CanvasText; } .creative-app .agree-seg { border: 1px solid CanvasText; } .creative-app .agree-seg::after { background: Highlight; } .creative-app .seal-mark { border: 1px solid CanvasText; } }
+
+/* Several votes on a card (Labs, coins.ts). The vote line's dots read as coins in a purse: each unspent one is a full
+   coin and a spent one leaves an empty ring where it was. On a card, this person's votes sit as a small stack of coins
+   in the vote, the newest dropping in last, and a round + beside it puts another on. */
+.creative-app .vote-meter.coins .vote-dot { width: 12px; height: 12px; background: var(--k); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--k-ink) 35%, transparent); } /* style-ok: the inset ring draws the coin's rim, not a raised shadow */
+.creative-app .vote-meter.coins .vote-dot.on { background: none; border-style: dashed; box-shadow: none; transform: scale(.85); }
+.creative-app .coin-stack { display: inline-flex; align-items: center; }
+.creative-app .coin { width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--k-ink); border-radius: var(--r-round); background: var(--k); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--raised) 45%, transparent); animation: creative-coin-in var(--dur-base) var(--ease, ease-out) both; animation-delay: calc(min(var(--i, 0), 2) * var(--t-stagger) * 4); } /* style-ok: the inset ring draws the coin's rim, not a raised shadow */
+.creative-app .coin + .coin { margin-left: calc(var(--sp-1) * -1); }
+.creative-app .vote-more { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-left: calc(var(--sp-1) * -1); padding: 0; border: 1px dashed var(--k); border-radius: var(--r-round); background: none; color: var(--k-ink); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.creative-app .vote-more:hover { background: var(--k-wash); border-style: solid; }
+.creative-app .vote-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .vote-more.spent { border-color: var(--hair); color: var(--muted); cursor: default; }
+.creative-app .vote-more.spent:hover { background: none; border-style: dashed; }
+@keyframes creative-coin-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (pointer: coarse) { .creative-app .vote-more { width: 44px; height: 44px; margin-left: 0; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .coin { animation: none; } :root:not([data-motion="full"]) .creative-app .vote-more { transition: none; } }
+:root[data-motion="reduced"] .creative-app .coin { animation: none; }
+:root[data-motion="reduced"] .creative-app .vote-more { transition: none; }
+@media (forced-colors: active) {
+  .creative-app .coin, .creative-app .vote-meter.coins .vote-dot { forced-color-adjust: none; background: CanvasText; border-color: CanvasText; box-shadow: none; }
+  .creative-app .vote-meter.coins .vote-dot.on { background: Canvas; }
+  .creative-app .vote-more { border-color: ButtonText; color: ButtonText; }
+}

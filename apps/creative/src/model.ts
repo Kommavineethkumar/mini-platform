@@ -6,6 +6,9 @@
 
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { isCardMedia, type CardMedia } from "./media";
+import { breakoutPlaceProblem, breakoutProblem, joinProblem, type Breakout, type BreakoutJoin } from "./breakout";
+import { LOOK_ID, lookProblem, type SessionLook } from "./looks";
+import { inkIdProblem, inkProblem, type Ink } from "./ink";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 import { isTogetherKind, togetherIdProblem, togetherProblem, type TogetherItem } from "./together";
 import { PLAN_ID, planProblem, type Plan } from "./hostPlan";
@@ -14,6 +17,10 @@ import { LEAD_ID, leadProblem, type Lead } from "./lead";
 import { kudosProblem, type Kudos } from "./kudos";
 import { alongPlaceProblem, alongProblem, isAlongKind, type Along, type AlongMe, type AlongShow } from "./along";
 import { SHELF_PREFIX, shelfProblem, type Shelf } from "./history";
+import { actionEntryProblem, actionProblem, type ActionItem } from "./actionItems";
+import { parkId, parkProblem, type Park } from "./park";
+import { agreePlaceProblem, agreeProblem, type Agree, type Call, type Sealed } from "./agree";
+import { calmPlace, calmProblem, isCalmKind, type CalmItem } from "./calm";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -196,7 +203,12 @@ export interface ChangedMark { at: number; app?: string }
 /** The longest app name a mark keeps. */
 export const MAX_CHANGED_APP = 80;
 /** One person's vote for one card. Each vote is an entry of its own, so two people voting at once never collide. */
-export interface Vote { t: "vote"; card: string; by: Person; at: number }
+export interface Vote { t: "vote"; card: string; by: Person; at: number; n?: number }
+/**
+ * Several votes on a card (Labs; coins.ts): the most votes one person can put on one card. A vote without `n` is one
+ * vote, so a board counts the same whichever version wrote it.
+ */
+export const VOTE_STACK_MAX = 3;
 /**
  * How the session votes, set by whoever runs it: how many votes each person has (0: as many as there are cards), and
  * whether the counts stay hidden until they are shown. One entry under `RULES_ID`; a room without it votes freely.
@@ -243,7 +255,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -298,7 +310,10 @@ export function itemProblem(x: unknown): string | null {
     if (!isFromApp(x.fromApp) || !isTime(x.at)) return "The card does not say which app wrote it.";
   } else if (x.fromApp !== undefined) return "A card is written by a person or by an app, not both.";
   else if (!isPerson(x.by) || !isTime(x.at)) return "The card does not say who wrote it.";
-  if (x.t === "vote") return isText(x.card, LIMITS.id) ? null : "The vote does not say which card it is for.";
+  if (x.t === "vote") {
+    if (!isText(x.card, LIMITS.id)) return "The vote does not say which card it is for.";
+    return x.n === undefined || (typeof x.n === "number" && Number.isSafeInteger(x.n) && x.n >= 1 && x.n <= VOTE_STACK_MAX) ? null : `Put between 1 and ${VOTE_STACK_MAX} votes on a card.`;
+  }
   if (x.t === "react") return isText(x.card, LIMITS.id) && isReaction(x.kind) ? null : "Choose one of the reactions for a card.";
   if (x.t === "stack") return isText(x.card, LIMITS.id) && isText(x.onto, LIMITS.id) && x.card !== x.onto ? null : "Choose another card to stack this one on.";
   if (x.t === "stackname") return isText(x.card, LIMITS.id) && isText(x.name, STACK_NAME_MAX) ? null : `Give the stack a name of up to ${STACK_NAME_MAX} characters.`;
@@ -319,6 +334,21 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "kudos") return kudosProblem(x);
   // Build-alongs (Labs; along.ts): the host's steps, each person's place and the tries they show.
   if (isAlongKind(x.t)) return alongProblem(x);
+  // Breakout groups (Labs; breakout.ts): the tables, and a person moving themselves to one.
+  if (x.t === "breakout") return breakoutProblem(x);
+  if (x.t === "bjoin") return joinProblem(x);
+  // Action items (Labs; actionItems.ts): who does a card and by when, and where it went in Tasks.
+  if (x.t === "todo") return actionProblem(x);
+  // Parking lot (Labs; park.ts): which card is parked.
+  if (x.t === "park") return parkProblem(x);
+  // Agree together (Labs; agree.ts): the card on the table, who agrees, and what was decided.
+  if (x.t === "call" || x.t === "agree" || x.t === "sealed") return agreeProblem(x);
+  // Session looks (Labs; looks.ts): which look, who picked it and when.
+  if (x.t === "look") return lookProblem(x);
+  // Draw together (Labs; ink.ts): one person's strokes on one card.
+  if (x.t === "ink") return inkProblem(x);
+  // Keep the room calm (Labs; calm.ts): the board's locks, a person paused or asked to leave, a hidden card.
+  if (isCalmKind(x.t)) return calmProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -435,6 +465,26 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // A removed card kept to put back (Undo together, Labs) lives under its own ids, and they hold nothing else.
   if (((value as { t?: unknown }).t === "shelf") !== id.startsWith(SHELF_PREFIX)) return id.startsWith(SHELF_PREFIX) ? "This place holds a removed card." : "A removed card has its own place in a session.";
   if (id.startsWith(SHELF_PREFIX) && id !== `${SHELF_PREFIX}${(value as Shelf).card}`) return "A removed card has its own place in a session.";
+  // Breakout groups: the breakout under its own id, a person's move under their own.
+  const breakoutPlace = breakoutPlaceProblem(id, value as { t?: unknown; by?: unknown });
+  if (breakoutPlace !== null) return breakoutPlace;
+  // An action item lives under its card's own id, and that id holds nothing else.
+  const action = actionEntryProblem(id, value);
+  if (action !== null) return action;
+  // A parked card's ticket lives under that card's own place in the lot.
+  if ((value as { t?: unknown }).t === "park" && id !== parkId((value as Park).card)) return "A parked card has its own place in a session.";
+  // The card on the table, each agreement and each decided card live at their own places.
+  const agreePlace = agreePlaceProblem(id, value as { t?: unknown });
+  if (agreePlace !== null) return agreePlace;
+  // A session look lives under its own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "look") !== (id === LOOK_ID)) return id === LOOK_ID ? "This place holds the session's look." : "The session's look has its own place in a session.";
+  // A person's drawing on a card lives under its own id (ink:<card>:<who>), and that id holds nothing else.
+  const ink = (value as { t?: unknown }).t === "ink";
+  if (ink !== id.startsWith("ink:")) return ink ? "A drawing has its own place on its card." : "This place holds a drawing on a card.";
+  if (ink) return inkIdProblem(id, value as Ink);
+  // The board's locks, a person's pause and a hidden card each live under their own id (calm.ts).
+  const calm = calmPlace(id, value as { t?: unknown });
+  if (calm !== null) return calm;
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -544,20 +594,20 @@ export const sessionCount = (list: SessionList): number => list.now.length + lis
 
 export const voteId = (card: string, person: string): string => `v:${card}:${person}`;
 
-export interface CardView { id: string; card: Card; votes: number; mine: boolean; voters: string[] }
+export interface CardView { id: string; card: Card; votes: number; mine: boolean; voters: string[]; /** How many of this person's votes are on the card, when more than one (Labs; coins.ts). */ mineN?: number }
 export interface LaneView { lane: Lane; cards: CardView[] }
 export interface Board { lanes: LaneView[]; cards: number; votes: number }
 
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** What goes with each card when it is deleted: its votes, its reactions, its place in a stack and its stack's name, by entry id. */
+/** What goes with each card when it is deleted: its votes, its reactions, its place in a stack, its stack's name and its drawings, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
   let idx = votesByCardCache.get(entries);
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname") {
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "ink") {
       let list = idx.get(e.value.card);
       if (!list) {
         list = [];
@@ -573,8 +623,8 @@ function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]
 /**
  * A room's entries as the board of a session of this kind. Cards keep the order they were written in, or go by
  * votes when asked. A card whose lane this kind does not have (the kind was changed, or another version wrote it)
- * is shown in the first lane rather than lost. A person counts once per card, and a vote for a card that is gone
- * counts for nothing.
+ * is shown in the first lane rather than lost. A person counts once per card, with as many votes as they put on it,
+ * and a vote for a card that is gone counts for nothing.
  */
 export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, byVotes = false): Board {
   const isArr = Array.isArray(entries);
@@ -599,9 +649,10 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
     const key = voteId(v.card, v.by.id);
     if (seen.has(key)) continue;
     seen.add(key);
-    view.votes++; counted++;
+    const weight = v.n ?? 1;
+    view.votes += weight; counted += weight;
     view.voters.push(v.by.name);
-    if (v.by.id === me) view.mine = true;
+    if (v.by.id === me) { view.mine = true; if (weight > 1) view.mineN = weight; }
   }
   const lanes = LANES[kind].map((lane): LaneView => ({ lane, cards: [] }));
   const laneById = new Map<string, LaneView>();
@@ -657,7 +708,7 @@ export function labelCounts(board: Board): Record<Label, number> {
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.votes, c.mine ? (c.mineN ?? 1) : 0, ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -748,7 +799,7 @@ export function rulesOf(entries: Iterable<Entry<Item>>): VoteRules {
 /** How many of a person's votes are on the board's cards now: a vote for a deleted card is free again. */
 export function votesUsed(board: Board): number {
   let n = 0;
-  for (const l of board.lanes) for (const c of l.cards) if (c.mine) n++;
+  for (const l of board.lanes) for (const c of l.cards) if (c.mine) n += c.mineN ?? 1;
   return n;
 }
 
@@ -776,7 +827,7 @@ export const budgetText = (n: number): string => n === 0 ? "No vote limit" : n =
 export function veil(board: Board): Board {
   const lanes = board.lanes.map((l): LaneView => ({
     lane: l.lane,
-    cards: l.cards.map((c) => ({ id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [] })),
+    cards: l.cards.map((c) => (c.mineN === undefined ? { id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [] } : { id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [], mineN: c.mineN })),
   }));
   return { lanes, cards: board.cards, votes: 0 };
 }
@@ -801,7 +852,7 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "ink") && e.value.card === card) ops.push({ op: "del", id: e.id });
   return ops;
 }
 
