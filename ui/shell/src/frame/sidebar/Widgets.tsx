@@ -19,6 +19,7 @@ import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsMode
 import { recordWidgetUse } from "../../state/usage";
 import { runWidgetButton } from "../../state/widgetButton";
 import { fixWidget, widgetLine } from "../../state/widgetLine";
+import { canChoose, choiceAsk, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { instanceKey, pausedByAppOff, type SidebarWidget } from "../../state/widgetsModel";
 import { WIDGETS_FOLD } from "../../state/sidebar";
 import { RedactedView, WidgetView } from "../WidgetView";
@@ -51,9 +52,10 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
   const expanded = opened || !!one;
   // Every row of a list, until the card is folded. A line typed into the card's own box shows them too: what it added may be the last.
   const [all, setAll] = useState(false);
-  const hold = !!menu || detail;
+  const ask = choiceAsk.value;
+  const hold = !!menu || detail || (ask?.kind === "placed" && ask.id === w.id);
   useEffect(() => { one?.onHold(hold); return () => one?.onHold(false); }, [hold]);
-  const title = def?.title ?? w.widget;
+  const title = titleWithChoice(w, def?.title ?? w.widget);
   // The time left is brought up to now before the filter, so what the filter leaves of it are the app's own words.
   const live = useCountdown(st?.data);
   const f = live ? audienceFilter(live, def?.privacy, "sidebar") : null;
@@ -131,7 +133,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
         ) : (
           <div class="wv wv-empty">Loading</div>
         )}
-        {app && interactive && !(data?.footer?.open && !def?.detail && !def?.detailAction) && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
+        {app && interactive && (def?.detail || def?.detailAction || (!data?.footer?.open && !!app.manifest.views?.length)) && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
       </div>}
       {line && !inline && (
         <div class={`sw-status ${line.tone}${taken ? " sw-status-wrap" : ""}`} role="status" data-widget-taken={taken ? "" : undefined}>
@@ -142,6 +144,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
       {menu?.sets && <Popover x={menu.x} y={menu.y} width={240} onClose={() => setMenu(null)} label="My sets"><WidgetSetRows onDone={() => setMenu(null)} /></Popover>}
       {menu && !menu.sets && (
         <Popover x={menu.x} y={menu.y} width={200} onClose={() => setMenu(null)} label={`${title} options`}>
+          {canChoose(w) && <><MenuItem icon="sliders" onClick={() => { setMenu(null); openChoices("sidebar", w.id); }}>Choose what it shows…</MenuItem><MenuSep /></>}
           {index > 0 && <MenuItem icon="up" onClick={() => { setMenu(null); moveInSidebar(w.id, -1); }}>Move up</MenuItem>}
           {index < count - 1 && <MenuItem icon="down" onClick={() => { setMenu(null); moveInSidebar(w.id, 1); }}>Move down</MenuItem>}
           <MenuItem icon="list" check={size === "s"} onClick={() => { setMenu(null); resizeInSidebar(w.id, "s"); }}>Compact</MenuItem>
