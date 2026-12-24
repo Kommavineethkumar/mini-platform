@@ -16,10 +16,12 @@ import { bare, fmtDate, plural } from "../util";
 import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
+import { StartProject } from "./StartLike";
 import { NewMark, useProjectNews } from "./SinceLooked";
 import { WorkspaceUnavailable } from "./WorkspaceUnavailable";
 import { WriteUpProjects } from "./WriteUp";
 import { toWrite } from "../portfolioDigest";
+import { placesToStart } from "../projectLike";
 import type { AccessNotice, Project, ProjectSummary } from "../types";
 import { Panel, Rows } from "../moves";
 
@@ -53,6 +55,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const org = bare(s.org.id);
   const today = isoDay();
   const [importing, setImporting] = useState(false);
+  const [starting, setStarting] = useState(false);
   const headEnd = useRef<HTMLDivElement>(null);
   const [writeFrom, setWriteFrom] = useState<Element | null>(null);
   const wsKey = JSON.stringify(s.org.workspaces.map(w => [w.id, w.projects.map(p => p.id).sort()]));
@@ -121,6 +124,11 @@ function ScopedProjects({ session: s }: { session: Session }) {
     ...(writable ? [{ label: writable === 1 ? "Write up this project…" : "Write up these projects…", icon: "edit", onClick: () => { setTimeout(() => setWriteFrom(headEnd.current)); } }] : []),
     ...(s.isAdmin ? [{ label: "Import project…", icon: "upload", onClick: () => setImporting(true) }] : []),
   ];
+  // Where they may create a project, the workspace the list is narrowed to first.
+  const places = placesToStart(s.role, s.org.workspaces, ws);
+  const newProject = <Button kind="primary" icon="plus" onClick={() => setStarting(true)}>New project</Button>;
+  // With no project yet, the empty page has the button.
+  const startsHere = places.length > 0 && all.length > 0;
   const inCards = view === "cards" && rows.length > 0;
   const live = rows.filter((r) => r.status !== "archived");
   const archived = rows.filter((r) => r.status === "archived");
@@ -131,9 +139,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
   return (
     <Page>
       <PageHead title="Projects" sub={projectsLine(all.filter((r) => r.kind === "project").length)}
-        right={more.length > 0 && <div ref={headEnd} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-          {s.isAdmin && <Button kind={all.length > 0 ? "primary" : undefined} icon="plus" onClick={() => s.go("adminws")}>New project</Button>}
-          <MoreMenu items={more} />
+        right={(startsHere || more.length > 0) && <div ref={headEnd} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          {startsHere && newProject}
+          {more.length > 0 && <MoreMenu items={more} />}
         </div>} />
       <WriteUpProjects from={writable ? writeFrom : null} onClose={() => setWriteFrom(null)} input={{
         rows, filter: { scope, q: typed, workspace: s.org.workspaces.find((w) => ws && bare(w.id) === bare(ws))?.name }, manyWorkspaces,
@@ -175,8 +183,8 @@ function ScopedProjects({ session: s }: { session: Session }) {
         <ul class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></ul>
       )}
       {loadingCounts && all.length === 0 ? <LoadingRows rows={4} /> : all.length === 0 ? (
-        <EmptyState icon="kanban" title="No projects yet" sub={s.isAdmin ? "Create a workspace and a project, then add the people who work on it." : "You have not been added to a project. A workspace admin can add you."}
-          action={s.isAdmin ? <Button kind="primary" onClick={() => s.go("adminws")}>Create a project</Button> : undefined} />
+        <EmptyState icon="kanban" title="No projects yet" sub={places.length ? "Start one, then add the people who work on it." : s.isAdmin ? "A project lives in a workspace, so make that first." : "You have not been added to a project. A workspace admin can add you."}
+          action={places.length ? newProject : s.isAdmin ? <Button kind="primary" onClick={() => s.go("adminws")}>Make a workspace</Button> : undefined} />
       ) : rows.length === 0 ? (
         <EmptyState icon="filter" title="No projects match" sub="Clear the search or show all projects." action={<Button onClick={() => { setQ(""); setScope("all"); setWs(""); }}>Show all projects</Button>} />
       ) : view === "roadmap" ? (
@@ -194,6 +202,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       )}
       </Panel>
 
+      {starting && <StartProject projects={all} places={places} onClose={() => setStarting(false)} onChanged={reloadAll} />}
       {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
       {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} ready={settled} initialTab={openKey?.tab} initialMilestone={openKey?.milestone} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
     </Page>
