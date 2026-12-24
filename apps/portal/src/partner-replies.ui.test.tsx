@@ -20,7 +20,7 @@ import { PartnerShares } from "./sections/PartnerReview";
 
 const MARA = "user:mara@riverbend.example";
 const dateInRecord = (ms: number) => new Date(ms).toLocaleString(undefined, {
-  year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
 });
 const share = (over: Record<string, unknown> = {}) => ({
   id: "psh_1", snapshotId: "snap", title: "Atlas retro", recipient: MARA, conversationId: "dm_1", createdBy: { id: "owner", name: "Owner" },

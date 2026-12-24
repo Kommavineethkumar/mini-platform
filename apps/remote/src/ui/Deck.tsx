@@ -180,7 +180,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
           {routines.map((r) => (
             <li key={`${r.kind}:${r.id}`} class="rout-row">
               <Icon name={r.kind === "schedule" ? "clock" : "server"} size={14} />
-              <span class="rout-text"><strong>{r.label}</strong><span class="muted">{r.describe ?? r.kind}{r.lastStatus ? ` · last ${r.lastStatus}` : ""}{r.nextAt ? ` · next ${new Date(r.nextAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span></span>
+              <span class="rout-text"><strong>{r.label}</strong><span class="muted">{r.describe ?? r.kind}{r.lastStatus ? ` · last ${r.lastStatus}` : ""}{r.nextAt ? ` · next ${new Date(r.nextAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</span></span>
               {!r.enabled && <Badge>Off</Badge>}
               <button type="button" class="tb-btn sm" onClick={() => { ctl.haptic(); void ctl.send({ op: "run_routine", appId: r.appId, kind: r.kind, id: r.id }, `rout:${r.id}`); }}>
                 <FeedbackIcon state={fb(`rout:${r.id}`)} icon="play" size={12} />Run now
