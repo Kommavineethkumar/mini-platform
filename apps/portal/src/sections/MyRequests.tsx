@@ -68,7 +68,7 @@ function ScopedMyRequests() {
   return (
     <Page>
       <PageHead title="Requests" sub={waiting ? `${waitingComplete ? "" : "At least "}${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."} />
-      <div ref={tabs} class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: offered ? `Run handoffs (${offered})` : "Run handoffs" }]} /></div>
+      <div ref={tabs} class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Asked by my agent" }, { value: "handoffs", label: offered ? `Handed-over work (${offered})` : "Handed-over work" }]} /></div>
       <MyAiSpend org={org} />
       <Panel shows={tab} box={box}>
       {tab === "all" ? (
@@ -88,7 +88,7 @@ function ScopedMyRequests() {
               {rows.length > 0 ? <AllRequests rows={rows} account={s.account} org={org} accessReady={!!accessFresh} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} status={status} setStatus={setStatus} onChanged={reloadAll} />
                 : loading ? <p role="status">Loading request lists…</p>
                 : unavailable.length === 0 ? <EmptyState icon="send" title="No workspace, app or device requests"
-                  sub={agentRequests?.length ? "Your Agent requests are listed in the Agent requests tab."
+                  sub={agentRequests?.length ? "What your agent asked for is under Asked by my agent."
                     : "Requests to join a workspace, apps you submit and devices waiting for approval show up here."} />
                 : null}
             </>;
@@ -116,10 +116,10 @@ function ScopedMyRequests() {
       ) : tab === "handoffs" ? (
         <RunHandoffs key={JSON.stringify([s.account, org])} account={s.account} org={org} />
       ) : (
-        <Async res={agent} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="agent" title="No agent requests" sub="When your agent needs an admin's approval, the request is routed there and shows up here." />}>
+        <Async res={agent} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="agent" title="Your agent has asked for nothing" sub="When it needs an admin's approval, you can see here what came of it." />}>
           {(all) => { const choices = statusChoices(all.map((r) => r.status), AGENT_STATUS), picked = statusPicked(status, choices); return (<>
             <StatusChips choices={choices} value={picked} total={all.length} onChange={setStatus} />
-            <Table label="Agent requests" rows={picked ? all.filter((r) => r.status === picked) : all} columns={narrow ? [
+            <Table label="Asked by my agent" rows={picked ? all.filter((r) => r.status === picked) : all} columns={narrow ? [
               { key: "what", title: "Request", render: (r: AgentRequest) => <div class="portal-cell"><b>{r.summary}</b><span class="muted">{ago(r.createdAt)}</span>{r.note && <span class="muted">Note: {r.note}</span>}</div> },
               { key: "risk", title: "Risk", width: 76, render: (r: AgentRequest) => <RiskPill risk={r.risk} /> },
               { key: "status", title: "Status", width: 104, render: agentStatus },
