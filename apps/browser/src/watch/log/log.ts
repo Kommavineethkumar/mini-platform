@@ -1,6 +1,7 @@
 // A log's life: set up by the person's press, given a row by the watcher after a check, and sent to Tables or Notes. The row is kept in
 // one write before it is sent and leaves only once the other app said that it has it, so a crash, a file that is open elsewhere or an
 // app that is missing costs no row. A row that is sent again carries `once`: the other app leaves out what is there already.
+import { cut } from "../core/page";
 import { type StoreCtx, get, readMemory } from "../store";
 import type { TellCtx } from "../tell";
 import type { Check, Watch } from "../core/types";
@@ -61,33 +62,62 @@ async function send(ctx: LogCtx, watch: Pick<Watch, "url">, log: PageLog, rows: 
   } catch (e) { return refused(to, e); } finally { clearTimeout(timer); }
 }
 
-/** Sends what waits. The person is told once when a log cannot go on without them. */
-export async function sendWaiting(ctx: LogCtx, watch: Pick<Watch, "id" | "url" | "title">, log: PageLog): Promise<LogState> {
+/** This log cannot go on without the person, and they were not told yet. */
+const stuck = (s: LogState): boolean => !!s.problem && !s.problem.wait && !s.problem.told;
+const setTold = (s: LogState, told: boolean): LogState => { if (!s.problem) return s; const { told: _t, ...problem } = s.problem; return { ...s, problem: told ? { ...problem, told: true } : problem }; };
+
+/** Sends what waits. What stands in the way is kept, and told by `tellLogs`. `here`: the person pressed for this and reads the answer on screen. */
+export async function sendWaiting(ctx: LogCtx, watch: Pick<Watch, "id" | "url" | "title">, log: PageLog, here = false): Promise<LogState> {
   let s = await readState(ctx, watch.id);
   while (s.waiting.length) {
     const rows = s.waiting.slice(0, BATCH), r = await send(ctx, watch, log, rows);
     if (r.ok) { s = await change(ctx, watch.id, (now) => wrote(now, rows)); continue; }
-    s = await change(ctx, watch.id, (now) => held(now, r.words, r.wait, Date.now()));
-    if (!r.wait && s.problem && !s.problem.told) {
-      const shown = await ctx.cap("notify", "toast", { text: `The log of ${logName(watch)} waits. ${heldWords(log, s)}`, action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params: { url: watch.url } }, deliver: true }).then(() => true, () => false);
-      if (shown) s = await change(ctx, watch.id, (now) => (now.problem ? { ...now, problem: { ...now.problem, told: true } } : now));
-    }
+    s = await change(ctx, watch.id, (now) => { const next = held(now, r.words, r.wait, Date.now()); return here && !r.wait ? setTold(next, true) : next; });
     break;
   }
   return s;
 }
 
+/**
+ * Tells of the logs that cannot go on without the person: each once, all of them in one notice. `silentUntil` says when quiet hours or
+ * Do Not Disturb end. Until then nothing is sent, and that time is answered: what still stands in the way then is told then.
+ */
+export async function tellLogs(ctx: LogCtx, watches: readonly Watch[], silentUntil: () => Promise<number | null>): Promise<number | null> {
+  if (!watches.length) return null;
+  const { values } = (await ctx.cap("storage.kv", "getMany", { keys: watches.map((w) => LOG_KV.state(w.id)) })) as { values: Record<string, LogState | undefined> };
+  const waiting = watches.filter((w) => stuck(soundState(values[LOG_KV.state(w.id)])));
+  if (!waiting.length) return null;
+  const silent = await silentUntil();
+  if (silent !== null) return silent;
+  // Kept as told first, and only by the run that gets to it, so two runs at once never say it twice.
+  const mine: { watch: Watch; words: string }[] = [];
+  for (const watch of waiting) {
+    const log = await readLog(ctx, watch.id);
+    if (!log) continue;
+    let got = false;
+    const s = await change(ctx, watch.id, (now) => { got = stuck(now); return got ? setTold(now, true) : now; });
+    if (got) mine.push({ watch, words: heldWords(log, s) });
+  }
+  const [first] = mine;
+  if (!first) return null;
+  const text = mine.length === 1 ? `The log of ${logName(first.watch)} waits. ${first.words}` : `${mine.length} logs of pages you watch cannot go on: ${mine.slice(0, 3).map((m) => cut(logName(m.watch), 30)).join(", ")}${mine.length > 3 ? " and more" : ""}. Open one to see why.`;
+  try {
+    await ctx.cap("notify", "toast", { text, action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params: mine.length === 1 ? { url: first.watch.url } : {} }, deliver: true });
+  } catch { for (const m of mine) await change(ctx, m.watch.id, (now) => setTold(now, false)); } // the next look tells
+  return null;
+}
+
 // ------------------------------------------------------------------ the watcher's side
 
-/** After every check of a watch: a row for it when it is worth one, and another try for those that wait. Never throws. */
-export async function logCheck(ctx: LogCtx, watch: Watch, check: Check): Promise<void> {
+/** After every check of a watch: a row for it when it is worth one, and another try for those that wait. Never throws. True: the person is to be told (`tellLogs`). */
+export async function logCheck(ctx: LogCtx, watch: Watch, check: Check): Promise<boolean> {
   try {
     const log = await readLog(ctx, watch.id);
-    if (!log) return;
+    if (!log) return false;
     const lines = check.result === "failed" || check.result === "again" ? undefined : (await readMemory(ctx, watch.id))?.lines;
     const s = await change(ctx, watch.id, (now) => withCheck(now, log.when, check.at, rowValue(watch, check, lines, log.when), check.result === "match" && !isValue(lines)));
-    if (s.waiting.length) await sendWaiting(ctx, watch, log);
-  } catch (e) { ctx.log?.("page watch: a log failed", String((e as { code?: string })?.code ?? "error")); }
+    return s.waiting.length > 0 && stuck(await sendWaiting(ctx, watch, log));
+  } catch (e) { ctx.log?.("page watch: a log failed", String((e as { code?: string })?.code ?? "error")); return false; }
 }
 /** The watch is gone: so is what was kept for its log. The table or the note stays as it is, the person's. */
 export const forgetLog = async (ctx: StoreCtx, id: string): Promise<void> => { for (const key of [LOG_KV.log(id), LOG_KV.state(id)]) await ctx.cap("storage.kv", "delete", { key }).catch(() => {}); };
@@ -135,7 +165,7 @@ export async function keepLog(ctx: LogCtx, watch: Watch, choice: LogChoice, when
   const now = memory && !was ? rowValue(watch, { at: memory.at, result: "first", ms: 0 }, memory.lines, "changes") : null;
   await change(ctx, watch.id, (s) => { const { problem: _p, missed: _m, ...rest } = s, first = withCheck(rest, "changes", memory?.at ?? 0, now); return was ? { ...first, written: 0, lastAt: undefined } : first; });
   if (watch.once) await ctx.invoke?.("browser.watch.edit.v1", { id: watch.id, once: false }).catch(() => {});
-  return { log, state: await sendWaiting(ctx, watch, log) };
+  return { log, state: await sendWaiting(ctx, watch, log, true) };
 }
 export async function setWhen(ctx: LogCtx, id: string, when: LogWhen): Promise<void> {
   const log = await readLog(ctx, id);
