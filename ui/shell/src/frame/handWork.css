@@ -13,5 +13,6 @@
 .handed-words { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-body); line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
 .handed-things { background: transparent; box-shadow: none; border: var(--bw) solid var(--hair-0); }
 .handed-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+:is(.new-here, .handed, .first-day) ~ .work-left, .work-left ~ :is(.season-card, .mise, .next-thing:not(.work-left), .starter-offer) { display: none; }
 .handed ~ :is(.first-day, .season-card, .mise, .next-thing, .starter-offer) { display: none; }
 @media (forced-colors: active) { .handed { border: var(--bw) solid CanvasText; } }
