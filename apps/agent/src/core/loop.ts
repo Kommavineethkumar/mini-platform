@@ -4159,6 +4159,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
       step.status = "error";
       step.error = errMessage(e);
+      if (code === "invalid_input" || code === "invalid_argument") step.malformed = true;
       step.endedAt = now();
       await saveRun();
       const failure = readFailure(e);
@@ -4298,7 +4299,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
       }
       // Did it hold? The app's answer says so for nothing; only a file is read back, by Mini, and no text of it goes to the model.
-      if (!simulated && !blocked && !step.unsettled) {
+      if (!simulated && !blocked && !failedInside && !step.unsettled) {
         const answer = withoutEnvelope(res.output);
         if (action.sideEffect !== "none") {
           const sent = before?.kind === "path" && afterText !== undefined ? afterText : undefined;
@@ -4450,6 +4451,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (res.status === "denied") {
       step.status = "denied";
       step.error = res.error?.message || "Not allowed.";
+      if (["invalid_input", "invalid_argument"].includes(errorCode(res.error) ?? "")) step.malformed = true;
       await afterResult(action.id, input, res, step);
       await saveRun();
       const code = errorCode(res.error);

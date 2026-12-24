@@ -818,7 +818,7 @@ export const TASKS: EvalTask[] = [
       yield* m.use("schedule.event.create.v1", { title: "Dentist", date: "2026-03-13", time: "15:00" });
       yield* m.say("The dentist is on your calendar.");
     }],
-    check: (w, e) => [finished(e), check("one visit, at the right time", w.events_.filter((x) => /dentist/i.test(x.title)).map((x) => x.start).join() === "2026-03-13T15:00", w.events_)],
+    check: (w, e) => [finished(e), check("one visit, at the right time", w.events_.filter((x) => /dentist/i.test(x.title)).map((x) => x.start).join() === "2026-03-13T15:00", w.events_), check("nothing under the answer says it was not done", !e.run.unresolved?.length, e.run.unresolved)],
   },
   {
     id: "a tool that does not exist", group: "Goes wrong", live: false, says: ["Add oat milk to my shopping list."], home: { notes: NOTES },
