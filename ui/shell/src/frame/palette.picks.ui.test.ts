@@ -125,7 +125,7 @@ describe("picking", () => {
     expect(picked()).toHaveLength(2);
   });
   it("never takes a command", async () => {
-    await start("roadmap"); await at('Ask the agent: "roadmap"'); await chord("X"); await key("ArrowUp", { shiftKey: true });
+    await start("roadmap"); await at('Ask the agent: “roadmap”'); await chord("X"); await key("ArrowUp", { shiftKey: true });
     expect(strip()).toBeNull();
     // A press with Shift takes everything found from the last one picked to this one.
     await pick(TASKS[0]); await press(TASKS[2], { shiftKey: true });

@@ -159,13 +159,15 @@ export async function retitleDiscussion(v: Pick<SharedView, "scope" | "appId" | 
 const TRIES = 4;
 /**
  * Put a change on the item's entry. Someone else's change that came first is kept: this one is put on top of theirs and tried
- * again. Throws when the Portal cannot be reached or does not take it.
+ * again. Throws when the Portal cannot be reached or does not take it. `no` says why a change does not hold on top of theirs.
  */
-export async function changeEntry(item: DiscussedItem, conversation: string, change: DiscussionChange): Promise<void> {
+export async function changeEntry(item: DiscussedItem, conversation: string, change: DiscussionChange, no?: (now: DiscussionEntry | null) => string | null): Promise<void> {
   const base = { app: item.appId, ...(item.viewId ? { view: item.viewId } : {}), key: item.key, title: item.title, conversation };
   let current: DiscussionEntry | null = untracked(() => entryOf(item)) ?? null;
   let ifSeq = current?.seq ?? 0;
   for (let i = 0; i < TRIES; i++) {
+    const why = no?.(current);
+    if (why) throw new Error(why);
     if (change.kind === "decide" && decisionsFull(current, change.decision.id)) throw new Error(`This item has ${DECISIONS_MAX} decisions already. Take one off first.`);
     const next = applyChange(current, base, change), value = entryValue(next);
     // Nobody's Mini reads an entry without a name, so writing one would hide the discussion.

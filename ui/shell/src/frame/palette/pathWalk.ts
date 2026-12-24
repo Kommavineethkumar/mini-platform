@@ -124,9 +124,11 @@ export interface Walked {
   items: PaletteItem[];
 }
 
-/** What the list shows for `typed` once its folder is known; null when there is nothing to say about it. */
-export function walked(typed: TypedPath, folder: Folder, workspace: string, now: number, can: (action: string) => boolean): Walked | null {
-  const found = matching(folder.entries, typed.part), place = folder.path || "In this workspace's folder";
+/** What the list shows for `typed` once its folder is known; null when there is nothing to say about it. `whole`: a full path was
+ *  pasted, so its last name is all there is, and the one thing of that name is the only one meant. */
+export function walked(typed: TypedPath, folder: Folder, workspace: string, now: number, can: (action: string) => boolean, whole = false): Walked | null {
+  const like = matching(folder.entries, typed.part), named = whole && typed.part ? like.filter((e) => e.name.toLowerCase() === typed.part.toLowerCase()) : [];
+  const found = named.length ? named : like, place = folder.path || "In this workspace's folder";
   if (found.length) return { how: "folder", title: found.length > PATH_ROWS ? `${place}: the first ${PATH_ROWS} of ${found.length}` : place, items: found.slice(0, PATH_ROWS).map((e) => entryRow(e, workspace, now)) };
   // "/word" at the start may be a skill, or nothing: only a path that got somewhere, or "./word", is a name to make.
   if (!typed.folders.length && typed.lead !== "./" && typed.part) return null;

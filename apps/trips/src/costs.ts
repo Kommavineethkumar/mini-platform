@@ -15,6 +15,8 @@ export interface CostGroup {
   /** The person's own balance, in words. */
   mine: string;
   shared?: { with: string; by: string; mine: boolean; notRead?: boolean };
+  /** What the group wants to spend in all, once somebody set it there. */
+  budget?: { amount: number; left: number; text: string };
 }
 export interface CostLine { id: string; kind: string; date: string; what: string; about: string; amount: number; currency: string }
 export interface TripCosts {
