@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -612,6 +612,13 @@
       }
     ]
   },
+  "intents": [
+    {
+      "intent": "share.text",
+      "title": "Add to your calendar",
+      "view": "main"
+    }
+  ],
   "widgets": [
     {
       "id": "next",
