@@ -17,7 +17,7 @@ const price = (p: string) => ({ body: html(`<table><tr><th>Day pass</th><td>${p}
 function host(o: { site?: Site; model?: (body: any) => unknown; page?: () => unknown } = {}) {
   const kv = new Map<string, unknown>(), calls: { cap: string; op: string; args: any }[] = [], state = { site: o.site ?? price("£8.50"), model: o.model, page: o.page };
   const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
-  const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
+  const cap = async (capability: string, op: string, args: any = {}): Promise<unknown> => {
     calls.push({ cap: capability, op, args });
     switch (`${capability}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };
@@ -194,7 +194,7 @@ describe("on a schedule", () => {
     expect(g.toasts()).toEqual([]);
   });
   it("asks the model again only when the page is different, with its last answer beside it", async () => {
-    const seen: any[] = [], h = host({ model: (q) => { seen.push(q); return { found: "yes", parts: [{ line: q.lines.find((l: any) => /slide/.test(l.text)).n, text: "green" }] }; } });
+    const seen: unknown[] = [], h = host({ model: (q) => { seen.push(q); return { found: "yes", parts: [{ line: q.lines.find((l: any) => /slide/.test(l.text)).n, text: "green" }] }; } });
     h.state.site = { body: html("<p>The slide is green</p>") };
     await every(h, { ask: "colour of the slide", allowModel: true });
     await later(h); await later(h);

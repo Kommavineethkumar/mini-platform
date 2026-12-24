@@ -16,7 +16,7 @@ export interface Mood {
   still: boolean;
 }
 
-function fit(canvas: HTMLCanvasElement, w: number, h: number) {
+function sizeTo(canvas: HTMLCanvasElement, w: number, h: number) {
   w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
 }
@@ -35,7 +35,7 @@ function blob(c: CanvasRenderingContext2D, cx: number, cy: number, rx: number, r
 /** The bar's light: two big lights drifting slowly, and a third that sits at the orb and swells with the voice. */
 export function drawAurora(canvas: HTMLCanvasElement, cssW: number, cssH: number, hues: Hues, m: Mood, orbX: number) {
   const scale = 0.3;
-  fit(canvas, cssW * scale, cssH * scale);
+  sizeTo(canvas, cssW * scale, cssH * scale);
   const c = canvas.getContext("2d");
   if (!c) return;
   const w = canvas.width, h = canvas.height;
@@ -60,7 +60,7 @@ export function drawAurora(canvas: HTMLCanvasElement, cssW: number, cssH: number
 
 /** The voice as a waveform in the bar, between the words and the "Mic in use" chip (`waveSpan`). `levels` is the recent input level, newest last. */
 export function drawWave(canvas: HTMLCanvasElement, cssW: number, cssH: number, dpr: number, hues: Hues, m: Mood, levels: ArrayLike<number>, mode: "level" | "speaking" | "thinking" | "idle") {
-  fit(canvas, cssW * dpr, cssH * dpr);
+  sizeTo(canvas, cssW * dpr, cssH * dpr);
   const c = canvas.getContext("2d");
   if (!c || canvas.width < 4) return;
   const w = canvas.width, h = canvas.height;
@@ -93,7 +93,7 @@ export function drawWave(canvas: HTMLCanvasElement, cssW: number, cssH: number, 
 /** The stage's night: a deep navy with two faint lights drifting through it, and the orb's glow where the orb is. */
 export function drawNight(canvas: HTMLCanvasElement, cssW: number, cssH: number, hues: Hues, m: Mood, orb: { x: number; y: number; d: number } | null, energy: number) {
   const scale = 0.18;
-  fit(canvas, cssW * scale, cssH * scale);
+  sizeTo(canvas, cssW * scale, cssH * scale);
   const c = canvas.getContext("2d");
   if (!c) return;
   const w = canvas.width, h = canvas.height;

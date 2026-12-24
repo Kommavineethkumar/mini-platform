@@ -75,7 +75,7 @@ describe("team-sum product entry", () => {
     expect(r.run.status).toBe("stopped");
     expect(r.text).not.toContain("winner among completed responses");
     expect(p.invocations).toEqual([]);
-    releases.forEach((release) => release());
+    releases.forEach((release) => { release(); });
   });
   it("rejects malformed or unconstrained verifier requests before calling a model", async () => {
     for (const json of ["{", "[]", '{"task":"t"}', '{"task":"t","mustInclude":null}', '{"task":"t","mustInclude":[""]}', '{"task":"t","mustInclude":["x"],"extra":1}', JSON.stringify({ task: "t", mustInclude: Array(21).fill("x") })]) {
@@ -113,7 +113,7 @@ describe("team-sum product entry", () => {
     const r = await pending;
     expect(r.run.status).toBe("stopped");
     expect(p.invocations).toEqual([]);
-    releases.forEach((release) => release());
+    releases.forEach((release) => { release(); });
   });
   it("rejects allocations below the four-member minimum", async () => {
     const p = new FakePlatform();

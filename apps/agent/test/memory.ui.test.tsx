@@ -225,6 +225,7 @@ describe("Memory · customs-crossing", () => {
       canAsk = false;
       root = document.createElement("div");
       document.body.appendChild(root);
+      canAsk = false;
     });
     afterEach(() => {
       render(null, root);

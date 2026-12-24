@@ -15,7 +15,7 @@ import { ariaKeyShortcuts } from "./platform";
 import { IN_FRONT, markBehind, stacksMarkThemselves } from "./toastsBehind";
 
 export interface ToastAction {
-  label: string; kind?: "" | "primary" | "danger" | "ghost"; run: () => void | Promise<unknown>;
+  label: string; kind?: "" | "primary" | "danger" | "ghost"; run: () => unknown;
   /** True: drawn but not pressable yet. The owner clears it when the action may act (the shell's click-through guard on a
    *  request's Approve, TRUST-SPEC 5.10), so a press is never taken and then silently dropped. */
   disabled?: boolean;
