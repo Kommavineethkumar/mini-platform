@@ -389,7 +389,7 @@ export function AppSettings(props: {
                   {props.openLedger && <UndrawnLedger appId={a.id} appName={m.name} areas={undrawn} opened={props.focus?.at} open={props.openLedger} toast={props.toast} onRestored={(back) => { setRestored({ areas: back }); void app.reload(); }} />}
                 </div>
               )}
-              <CapabilityMap lines={mapLines} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }} onAllow={setAllowing}
+              <CapabilityMap brief keep={props.focus?.areas} lines={mapLines} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }} onAllow={setAllowing}
                 recent={mapRevoke.recent} taken={mapRevoke.taken} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
               {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
               <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
