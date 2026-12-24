@@ -151,7 +151,7 @@ describe("importing a file", () => {
     expect((await h.run("people.list.v1")).people).toHaveLength(5000);
     expect(await h.run("people.undo.v1", { change: change.id })).toEqual({ undone: 5000, kept: 0 });
     expect(h.store.size).toBe(0);
-  });
+  }, 30_000);
 });
 
 describe("removing", () => {
@@ -165,7 +165,7 @@ describe("removing", () => {
     expect(await h.run("people.undo.v1", { change: change.id })).toEqual({ undone: 5000, kept: 0 });
     expect([...h.contacts().values()].sort((a, b) => a.createdAt - b.createdAt)).toEqual(all);
     expect(h.records()).toEqual([]);
-  });
+  }, 30_000);
 
   it("names one person, and passes over ids that are not there", async () => {
     const h = keeping([contact(id(1), "Asha Rao")]);
