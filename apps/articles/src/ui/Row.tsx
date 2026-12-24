@@ -17,7 +17,7 @@ export interface RowProps {
 }
 export function Row({ id, side, title, children, current, dim, end, onOpen }: RowProps) {
   return (
-    <li class="row" data-dim={dim ? "" : undefined}>
+    <li class="row" data-flip-key={id} data-dim={dim ? "" : undefined}>
       <div class="row-side">{side}</div>
       <div class="row-main">
         <button type="button" class="row-hit" data-row={id} aria-current={current ? "true" : undefined} onClick={onOpen}>
