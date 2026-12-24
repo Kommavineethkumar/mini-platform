@@ -77,6 +77,10 @@
       "types": "./src/openItems.ts",
       "default": "./src/openItems.ts"
     },
+    "./broughtFile": {
+      "types": "./src/broughtFile.ts",
+      "default": "./src/broughtFile.ts"
+    },
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
