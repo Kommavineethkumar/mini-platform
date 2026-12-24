@@ -8,6 +8,6 @@
 .take-words svg { flex: none; }
 .tab-drop-zone.take { flex: 2; }
 /* A row dragged out of the sidebar can also take the pane's place: "Replace" keeps the middle and the lower part, this is above it. */
-.zone.xz.take { z-index: 46; align-self: start; height: 38%; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); }
+.zone.xz.take { z-index: 46; /* style-ok: over the edge zones of the pane it takes, under the dock (48) */ align-self: start; height: 38%; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); }
 .zone.xz.take.hot { background: color-mix(in srgb, var(--progress) 26%, var(--raised)); }
 .zone.xz.under-take { align-self: end; height: calc(62% - var(--sp-2)); }

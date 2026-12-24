@@ -345,15 +345,17 @@ describe("the reminder tick", () => {
     ]);
   });
 
-  it("names an Only me event to Recipes only once the person lets others read those, and never on its card", async () => {
+  it("names an Only me event to Recipes only once the person lets recipes read those, never on a yes to Chat alone, and never on its card", async () => {
+    for (const [settings, title] of [[{ chatReadsPrivate: true }, "A private event"], [{ recipesReadPrivate: true }, "Budget review"]] as const) {
     clock(NOW);
     const sent: { payload: unknown }[] = [];
-    const h = harness({ settings: { meetingReminders: true, chatReadsPrivate: true }, kv: { [`${ONLY_ME}/e/a`]: saved({ ...SOON, title: "Budget review" }) } });
+    const h = harness({ settings: { meetingReminders: true, ...settings }, kv: { [`${ONLY_ME}/e/a`]: saved({ ...SOON, title: "Budget review" }) } });
     const plain = h.ctx as unknown as { cap: (c: string, op: string, a: Record<string, unknown>) => Promise<unknown> };
     h.ctx = { ...plain, actor: { kind: "app", appId: "dev.mini.schedule" }, cap: async (c: string, op: string, a: Record<string, unknown>) => (c === "actions.invoke" ? { actions: [{ id: "recipes.trigger.event.v1" }] } : plain.cap(c, op, a)), invoke: async (_: string, i: { payload: unknown }) => { sent.push(i); } } as never;
     await tick(h);
-    expect(sent.map((s) => s.payload)).toEqual([{ title: "Budget review", startsAt: SOON.start }]);
+    expect(sent.map((s) => s.payload)).toEqual([{ title, startsAt: SOON.start }]);
     expect(h.cards()).toMatchObject([{ title: "A private event" }]);
+    }
   });
 
   it("PRIVACY: an Only me event puts no title or name in the island, the log or anything it writes", async () => {
@@ -404,7 +406,7 @@ describe("the reminder tick", () => {
     await tick(h);
     await tick(h);
     expect(h.cards().slice(3)).toEqual([{ op: "end", id: "meeting-reminder", final: { title: "The planned time is up", subtitle: "Your event was planned to end now", icon: "clock" }, dismissAfterMs: 20_000 }]);
-    expect(h.kv.get(SENT_KEY)).toEqual({ sent: { [`t|${SOON.start}`]: SOON.start } });
+    expect(h.kv.get(SENT_KEY)).toEqual({ sent: { [`t|${SOON.start}`]: SOON.start }, asked: expect.anything() });
     // PRIVACY: nothing that names the meeting stays up while it runs (a screen is often shared then).
     expect(JSON.stringify(h.cards().slice(1))).not.toMatch(/Layoffs|Rico/);
     for (const c of h.cards()) expect(parseActivityCall(c)).toMatchObject({ ok: true, ignored: [] });
@@ -471,7 +473,7 @@ describe("the reminder tick", () => {
     await tick(h);
     expect(h.writes().length).toBeGreaterThan(0);
     for (const key of h.writes()) expect([ME_KEY, SENT_KEY]).toContain(key);
-    expect(h.calls.every((c) => ["storage.kv", "notify", "schedule"].includes(c.cap))).toBe(true);
+    expect(h.calls.every((c) => ["storage.kv", "notify", "schedule"].includes(c.cap) || (c.cap === "actions.invoke" && c.op === "list"))).toBe(true);
   });
 
   it("ignores events of other accounts", async () => {
