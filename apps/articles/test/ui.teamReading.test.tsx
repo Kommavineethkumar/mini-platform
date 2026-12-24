@@ -80,6 +80,25 @@ it("shares the open article with a line on why, says first what goes along, and 
   expect([document.querySelector(".team-line"), shown.at(-1)]).toEqual([null, null]);
 });
 
+it("leaves a teammate's share, and what a teammate changed since, as they are", async () => {
+  await begin();
+  const share = async () => { await press("More for this article"); await press(must(item("Share with Flat 4…"))); await say("Mine"); await press(inDialog("Share")); };
+  await press(row("post:tidepoolnotes:limpet"));
+  // Asha shares it in the moment before Ben's gets there.
+  const page = by("https://tidepoolnotes.example/limpet", "Limpets", "Hers");
+  team.state.first = () => put(page);
+  await share();
+  expect(team.all("reading").map((e) => e.value.why)).toEqual(["Hers"]);
+  await press(inDialog("Cancel"));
+  // Taken off and shared by Ben; then Asha shares it anew, and his Undo is of what he wrote.
+  await act(async () => { team.drop("reading", articleKey(page.id)); });
+  await share();
+  expect(team.all("reading").map((e) => e.value.why)).toEqual(["Mine"]);
+  await act(async () => { team.drop("reading", articleKey(page.id)); put(page); });
+  await undo();
+  expect(team.all("reading").map((e) => e.value.why)).toEqual(["Hers"]);
+});
+
 it("lists what the team shares, not read first, and opens one without keeping it", async () => {
   put(RIVER); put(SEA); team.put("reading", "me1", readKey(SEA.id, "me1"), { name: "Ben" }); team.put("reading", "asha", readKey(SEA.id, "cy"), { name: "Cy" });
   await begin();
