@@ -1,6 +1,8 @@
 // Where a thing sent to Schedule came from ("From Notes: Launch plan"). Pure. It is kept on the event beside what the event says
-// itself, so an event without one, and an older Schedule that has never heard of it, read as they always did. What is stored may
-// have been written by another version or another person's device, so it is read again, strictly, wherever it is shown.
+// itself, so an event without one, and an older Schedule that has never heard of it, read as they always did. On an event others
+// see it is never kept: the way back to a private note must not reach the team, so the person's own device remembers it beside the
+// event instead (`ORIGINS_KEY`). What is stored may have been written by another version, so it is read again, strictly, wherever
+// it is shown.
 
 /** The view params that open the thing again in the app that sent it (docs/CONTRACT.md § 3.8, `back`): ids only, never content. */
 export interface Back { view: string; params: Record<string, unknown> }
@@ -60,6 +62,19 @@ export function readOrigin(v: unknown): Origin | null {
   const back = readBack(v.back), url = webAddress(v.url);
   return { app, title, ...(back ? { back } : {}), ...(url ? { url } : {}) };
 }
+
+/** Where the events others see came from, by the event's id: on this device only, the last 200. */
+export const ORIGINS_KEY = "schedule.origins.v1", ORIGINS_MAX = 200;
+export type Origins = [id: string, from: Origin][];
+export function readOrigins(v: unknown): Origins {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((x): Origins => {
+    const from = Array.isArray(x) && typeof x[0] === "string" && x[0] ? readOrigin(x[1]) : null;
+    return from ? [[x[0], from]] : [];
+  }).slice(-ORIGINS_MAX);
+}
+export const withOrigin = (list: Origins, id: string, from: Origin | undefined): Origins =>
+  [...list.filter(([k]) => k !== id), ...(from ? [[id, from] as [string, Origin]] : [])].slice(-ORIGINS_MAX);
 
 export interface AppHere { id: string; name: string; enabled: boolean }
 

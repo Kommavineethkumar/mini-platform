@@ -34,7 +34,7 @@ import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
-import { appName, appsHere, opensWith, type AppHere, type Origin } from "./origin";
+import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigins, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
 import { DONE_KEY, handoffKey, readDone, readEventRef, readSent, sentDraft, withDone, type EventRef, type Sent } from "./sentIn";
 import { NOTES_KEY, eventBack, eventText, noteAbout, noteKey, notesAreNear, occurrenceOn, readNoteIds, withNoteId } from "./sendOut";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
@@ -263,6 +263,13 @@ export function App() {
   const gathered = ownsOverlayRoom() ? overlayResult : null;
   /** The apps here, as the overlays' own reading found them: the name of the one an event came from, and whether Notes can take notes. */
   const [apps, setApps] = useState<AppHere[] | null>(null);
+  /** Where the events others see were made from, which only this device knows (origin.ts). */
+  const [origins, setOrigins] = useState<Origins>([]);
+  useEffect(() => {
+    let alive = true;
+    mini.cap<{ value?: unknown }>("storage.kv", "get", { key: ORIGINS_KEY }).then((r) => { if (alive) setOrigins(readOrigins(r?.value)); }, () => { /* the lines are not shown */ });
+    return () => { alive = false; };
+  }, []);
   // Polls and More menu reads share one freshness counter per source.
   const overlayReads = useRef({ board: 0, focus: 0, capital: 0, notes: 0 });
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
@@ -857,6 +864,12 @@ export function App() {
   };
   const closeNew = (request: NewEvent) => { if (request.sent) settleArrival(request.sent.key); setOpen(null); };
 
+  /** The event with where it was made from, when that is kept beside it on this device. */
+  const withFrom = (s: Stored): ScheduleEvent => {
+    const from = s.value.from ?? origins.find(([id]) => id === s.id)?.[1];
+    return from ? { ...s.value, from } : s.value;
+  };
+
   /** Opens what an event was made from: the thing in its own app, else the page it was about. */
   const openOrigin = (o: Origin) => {
     try {
@@ -929,7 +942,24 @@ export function App() {
     });
   };
 
-  const saveNew = async (request: NewEvent, value: ScheduleEvent, visibility: Visibility) => {
+  const othersSee = (visibility: Visibility) => scope.kind !== "personal" && !(visibility === "me" && chooseVisibility);
+  /** What an event may say where it is kept: one others see never says where it was made from. */
+  const forRoom = (value: ScheduleEvent, visibility: Visibility): ScheduleEvent => {
+    if (!othersSee(visibility)) return value;
+    const { from: _from, ...rest } = value;
+    return rest;
+  };
+  /** Remember, or forget, on this device where an event others see was made from. */
+  const keepOrigin = (id: string, from: Origin | undefined) => {
+    if (!from && !origins.some(([k]) => k === id)) return;
+    setOrigins((list) => withOrigin(list, id, from));
+    mini.cap<{ value?: unknown }>("storage.kv", "get", { key: ORIGINS_KEY })
+      .then((r) => mini.cap("storage.kv", "set", { key: ORIGINS_KEY, value: withOrigin(readOrigins(r?.value), id, from) }))
+      .catch(() => { /* kept for this session only */ });
+  };
+
+  const saveNew = async (request: NewEvent, asked: ScheduleEvent, visibility: Visibility) => {
+    const value = forRoom(asked, visibility);
     if (roomContext.current !== scheduleContext()) throw new Error("This workspace changed. Reopen the event in the current schedule.");
     const target = roomFor(visibility === "me" && chooseVisibility);
     if (!target) throw new Error("Your Only me events are not available right now.");
@@ -944,6 +974,7 @@ export function App() {
     }
     createAttempts.current.set(request, target);
     const saved = await target.update(request.id, value, { ifSeq: 0 });
+    if (othersSee(visibility)) keepOrigin(request.id, asked.from);
     if (saved?.pending) throw new Error(awaitingSync);
     setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
   };
@@ -959,8 +990,10 @@ export function App() {
   };
 
   /** Save over the reviewed event. Changing visibility copies first, but never removes a newer source. */
-  const saveEdit = async (s: Stored, seq: number, value: ScheduleEvent, visibility: Visibility,
+  const saveEdit = async (s: Stored, seq: number, asked: ScheduleEvent, visibility: Visibility,
     check: TimingReview | undefined): Promise<QueuedEditCheck | undefined> => {
+    const value = forRoom(asked, visibility);
+    const remember = () => keepOrigin(s.id, othersSee(visibility) ? asked.from : undefined);
     const toPrivate = chooseVisibility ? visibility === "me" : s.private;
     const source = reviewedRoom(s, seq);
     if (toPrivate === s.private) {
@@ -969,6 +1002,7 @@ export function App() {
         source.capabilities.canRead && !source.readOnly;
       const comparable = visibility === "everyone" && !s.private && oneOff(s.value) && oneOff(value) && currentEdit();
       const saved = await source.update(s.id, value, { ifSeq: seq });
+      remember();
       if (!saved?.pending) { setSpoken(`Saved “${value.title}”.`); return; }
       if (!comparable || !currentEdit()) {
         throw new Error("The event change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
@@ -992,6 +1026,7 @@ export function App() {
     if (!delivered || delivered.pending || delivered.seq !== written.seq || roomFor(toPrivate) !== destination || roomFor(s.private) !== source) {
       throw new Error("The destination copy could not be confirmed. The original event was kept.");
     }
+    remember();
     let removed = false;
     try {
       await source.batch([{ op: "del", id: s.id, ifSeq: seq }], { onApplied: () => { removed = true; } });
@@ -1014,6 +1049,7 @@ export function App() {
     }
     let removed = false;
     await source.batch([{ op: "del", id: s.id, ifSeq: seq }], { onApplied: () => { removed = true; } });
+    if (removed) keepOrigin(s.id, undefined);
     if (!removed) throw new Error("The deletion has not been confirmed. It may still sync. Closing the editor does not cancel it.");
     setSpoken("Event deleted.");
   };
@@ -1593,7 +1629,7 @@ export function App() {
       {open?.mode === "edit" && editing && (
         <EventDialog
           key={`${editing.private ? "me:" : ""}${editing.id}`}
-          mode="edit" initial={draftOf(editing.value, editing.private ? "me" : "everyone")} host={editing.value.host} known={known}
+          mode="edit" initial={draftOf(withFrom(editing), editing.private ? "me" : "everyone")} host={editing.value.host} known={known}
           audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={editing.readOnly} hour12={hour12}
           base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()} selectedOccurrence={selectedSeriesTime()}
           sharedEvent={!editing.private && scope.kind !== "personal"}

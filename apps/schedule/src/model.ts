@@ -57,8 +57,8 @@ export interface ScheduleEvent {
   skipped?: string[];
   /** Held as a live session inside Mini (never set on an "Only me" event: nobody else could join). */
   live?: boolean;
-  /** Where it was made from, when another app sent it here ("From Notes: Launch plan"). Never refused for what it holds: it is read
-   *  with `readOrigin` wherever it is shown, and an event without it, or a Schedule that does not know it, is as before. */
+  /** Where it was made from, when another app sent it here ("From Notes: Launch plan"), on an event only this person sees (origin.ts).
+   *  Never refused for what it holds: it is read with `readOrigin` wherever it is shown, and an event without it is as before. */
   from?: Origin;
 }
 

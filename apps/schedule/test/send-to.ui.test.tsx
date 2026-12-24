@@ -38,13 +38,45 @@ it("opens the form filled in, says what was read, and saves only on Create event
   expect(field("Notes").value).toBe("Mon 28 Dec, 10:00-11:00\nBook the room");
   expect(dialog()?.textContent).toMatch(/Read from the text: Mon, Dec 28, /);
   expect(origin()?.textContent).toBe("From Notes: Launch plan");
-  // A shared schedule: the line goes with the event, and says so before it is saved.
-  expect(dialog()?.textContent).toContain("Everyone who sees the event sees this line.");
+  expect(dialog()?.textContent).toContain("Only you see this line.");
   expect(document.activeElement).toBe(field("Title"));
   expect(saved()).toEqual([]);
   await press("Create event");
-  expect(saved()).toEqual([expect.objectContaining({ title: "Launch plan", start: on(28, 10), end: on(28, 11), from: { app: "dev.mini.notes", title: "Launch plan", back } })]);
+  expect(saved()).toEqual([expect.objectContaining({ title: "Launch plan", start: on(28, 10), end: on(28, 11) })]);
   expect(dialog()).toBeNull();
+});
+
+it("a team's event never says where it came from: this device remembers it, through an edit, until it is taken off", async () => {
+  await start();
+  await handOver(shared);
+  await press("Create event");
+  expect(JSON.stringify(saved())).not.toMatch(/n_1|dev\.mini\.notes/);
+  await act(() => render(null, root));
+  await start();
+  await press("Next week");
+  await pressEvent("Launch plan");
+  expect(origin()?.textContent).toBe("From Notes: Launch plan");
+  await type("Title", "Launch day");
+  await press("Save");
+  expect(JSON.stringify(saved())).not.toMatch(/n_1|dev\.mini\.notes/);
+  await pressEvent("Launch day");
+  await click(origin(), "the origin");
+  expect(lab.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", ...back });
+  await press("Leave out where it came from");
+  await press("Save");
+  await pressEvent("Launch day");
+  expect(origin()).toBeFalsy();
+  expect(lab.kv.get("schedule.origins.v1")).toEqual([]);
+});
+
+it("an Only me event keeps it on itself", async () => {
+  await start();
+  await handOver(shared);
+  await press("Only me");
+  expect(dialog()?.textContent).not.toContain("Only you see this line.");
+  await press("Create event");
+  expect(lab.mine.update.mock.calls[0]?.[1]).toMatchObject({ title: "Launch plan", from: { app: "dev.mini.notes", title: "Launch plan", back } });
+  expect(lab.kv.has("schedule.origins.v1")).toBe(false);
 });
 
 it("closing saves nothing, and the same params after a reload do not open it again", async () => {
@@ -111,7 +143,7 @@ it("a viewer of the schedule gets it as an Only me event", async () => {
   await start();
   await handOver(shared);
   expect(dialog()?.textContent).toContain("Only you, on this device");
-  expect(dialog()?.textContent).not.toContain("Everyone who sees the event");
+  expect(dialog()?.textContent).not.toContain("Only you see this line.");
   await press("Create event");
   expect(lab.shared.update).not.toHaveBeenCalled();
   expect(lab.mine.update).toHaveBeenCalledOnce();

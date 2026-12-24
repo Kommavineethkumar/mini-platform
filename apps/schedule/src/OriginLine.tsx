@@ -4,7 +4,7 @@ import { appName, opensWith, type AppHere, type Origin } from "./origin";
 
 export function OriginLine({ origin, apps, shared, onOpen, onRemove }: {
   origin: Origin; apps: AppHere[] | null;
-  /** Others will see the event, and this line with it. */
+  /** Others see the event; this line stays on this device. */
   shared?: boolean;
   onOpen: (origin: Origin) => void;
   onRemove?: (() => void) | undefined;
@@ -17,7 +17,7 @@ export function OriginLine({ origin, apps, shared, onOpen, onRemove }: {
         ? <button type="button" class="origin-open" title={how === "back" ? `Open in ${name}` : "Open the page"} onClick={() => onOpen(origin)}><Icon name="link" size={12} />{words}<Icon name="right" size={11} /></button>
         : <span class="origin-open still"><Icon name="link" size={12} />{words}</span>}
       {onRemove && <IconButton icon="x" size={12} label="Leave out where it came from" onClick={onRemove} />}
-      {shared && <p class="when-said">Everyone who sees the event sees this line.</p>}
+      {shared && <p class="when-said">Only you see this line.</p>}
     </div>
   );
 }

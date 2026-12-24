@@ -34,6 +34,8 @@ export function cutTo(s: string, max: number): string {
 /** An address as the browser would open it: http(s), no user name or password, and not too long. Null for anything else. */
 export function webAddress(v: unknown): string | null {
   if (typeof v !== "string" || v.length > ORIGIN_LIMITS.url) return null;
+  // The worker's runtime has no URL: there an address is only kept when it has the shape of one, and the screen reads it again.
+  if (typeof URL === "undefined") return /^https?:\/\/[^\s/?#@\\]+(?:[/?#]\S*)?$/i.test(v) ? v : null;
   try {
     const u = new URL(v.trim());
     if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return null;

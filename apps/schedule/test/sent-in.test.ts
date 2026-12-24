@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { draftOf, eventOf, newDraft } from "../src/form";
 import { parseIcs, planImport, toIcs } from "../src/ics";
 import { eventProblem, shiftSeries, skipDay, type ScheduleEvent } from "../src/model";
-import { appName, appsHere, opensWith, readBack, readOrigin } from "../src/origin";
+import { ORIGINS_MAX, appName, appsHere, opensWith, readBack, readOrigin, readOrigins, withOrigin } from "../src/origin";
 import { DONE_MAX, findWhen, handoffKey, readDone, readEventRef, readSent, sentDraft, whenSaid, withDone } from "../src/sentIn";
 
 // Thursday 24 December 2026, 10:07.
@@ -225,5 +225,15 @@ describe("one event to open, and hand-offs already dealt with", () => {
     expect(readDone("x")).toEqual([]);
     expect(withDone(Array.from({ length: DONE_MAX }, (_, i) => `k${i}`), "new")).toHaveLength(DONE_MAX);
     expect(withDone(["a", "b"], "a")).toEqual(["b", "a"]);
+  });
+});
+
+describe("what this device remembers of a team's events", () => {
+  it("reads only what it can use, and keeps the last ones", () => {
+    const from = { app: "dev.mini.notes", title: "Launch plan" };
+    expect(readOrigins([["e1", from], ["e2", { app: 3 }], ["", from], 4, null, [5, from]])).toEqual([["e1", from]]);
+    expect(readOrigins("x")).toEqual([]);
+    expect(withOrigin([["e1", from]], "e1", undefined)).toEqual([]);
+    expect(withOrigin(Array.from({ length: ORIGINS_MAX }, (_, i) => [`e${i}`, from] as [string, typeof from]), "new", from)).toHaveLength(ORIGINS_MAX);
   });
 });

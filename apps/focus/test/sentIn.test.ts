@@ -1,5 +1,5 @@
 // What another app may send to Focus, read as untrusted, and where a block says it came from (sentIn.ts, worker.ts).
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { host } from "./labHost";
 import { blockOrigin, handoffKey, readBack, readDone, readOrigin, readSent, withDone, DONE_MAX } from "../src/sentIn";
 
@@ -53,6 +53,7 @@ describe("whose word it is where a block came from", () => {
 
 describe("the worker", () => {
   beforeEach(() => host.reset());
+  afterEach(() => { vi.unstubAllGlobals(); });
   type Answer = { session?: { startedAt: string; title: string }; from?: unknown };
   const start = (input: Record<string, unknown>) => host.mini.call("focus.session.start.v1", { minutes: 25, ...input }) as Promise<Answer>;
   const status = () => host.mini.call("focus.session.status.v1") as Promise<Answer>;
@@ -66,6 +67,14 @@ describe("the worker", () => {
     // The next block did not come from there.
     await start({ title: "Other" });
     expect((await status())).not.toHaveProperty("from");
+  });
+
+  it("keeps a page's address in the worker's own runtime, which has no URL", async () => {
+    vi.stubGlobal("URL", undefined);
+    const page = { app: "dev.mini.browser", title: "Launch week", url: "https://example.com/launch?x=1" };
+    await start({ title: "Launch week", from: page });
+    expect((await status()).from).toEqual(page);
+    for (const bad of ["javascript:alert(1)", "https://a:b@example.com", "https://", "file:///x"]) expect(readOrigin({ ...page, url: bad })).not.toHaveProperty("url");
   });
 
   it("tells nobody but Focus's own screen", async () => {

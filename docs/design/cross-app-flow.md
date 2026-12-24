@@ -151,6 +151,29 @@ boards it was put on (`boards`, `work.feedback.canvas` 1.7), so its "Where this 
 board" where the board lacks newer cards ("Where this session is" in [trail.md](trail.md)); Update on such a row opens the board with
 its own "Bring them in" offer ready ("Update from the session" in [trail.md](trail.md)). See [trail.md](trail.md).
 
+## Schedule and Focus
+
+Both take anything sent with "Send to…" (CONTRACT § 3.8) and open filled in; the person presses the button that makes the event or
+starts the block. What arrives is read as untrusted by `apps/schedule/src/sentIn.ts` and `apps/focus/src/sentIn.ts`: only the named
+fields, each cut to a length, http(s) addresses only, the sending app only from the host's `from`.
+
+**In.** Schedule (`create.event`, `share.text`, `share.url`, "Add to Schedule") opens New event with the title, the notes, the link and the
+time: the one that was sent, else the first day and time still ahead that the words name, read with the same reader as a typed event
+(`typeEvent.ts`) and said in one line. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
+Start. `focus.start` from another app may carry `back`. View params come back when a frame reloads, so a hand-off that was dealt with is
+remembered by its pane and a sum of its params (`schedule.sent.v1`, `focus.sent.v1`) and not shown again.
+
+**The way back** ("From Notes: Launch plan") is `{ app, title, back?, url? }`. On an event only the person sees it is kept on the event (`from`);
+for an event others see it stays on this device beside it (`schedule.origins.v1`), since a link to a private note must not reach the team. It is
+never in a calendar file, nor in what `schedule.events.list.v1` answers. Focus keeps it beside the block (`focus.from`, by the block's start)
+and tells only its own screen, never another app or an agent that asks for the timer.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/sendOut.ts` `eventText`, `eventBack`, `App.tsx` `sendEvent` | an event's More, "Send to…" (as the form shows it, on the day that was opened) | `share.text`: `title`, `text` (when it is, how it repeats, the join link, the notes), `back: { view: "main", params: { event, day? } }` | the app the person picks | who hosts it, who is on it, who can see it, where it came from | `apps/schedule/test/send-out.test.ts`, `send-to.ui.test.tsx` |
+| `apps/schedule/src/App.tsx` `writeNotes` | an event that starts within half an hour, is on or is over: "Write notes about it"; any other event: the same in its More | `notes.create.v1` `{ text, expectedWorkspace? }`: the title, when it is, an empty line; then Notes opens at that note. The note's id is remembered per time of the event (`schedule.eventNotes.v1`), so the next press opens the same one | Notes | the event's notes, link and people | as above |
+| the way back: Schedule `App.tsx` `openOrigin`, Focus `FromLine.tsx` | the "From …" line | `openView` with the sender's own `back` params, else `open.url` with the page's address | the app it came from; the app that opens links | nothing but those params | as above; `apps/focus/test/sentIn.ui.test.tsx` |
+
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.
