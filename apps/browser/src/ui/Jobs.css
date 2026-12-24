@@ -14,7 +14,7 @@
 .job-answer[data-short] { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .job-was { margin-inline-start: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
 .job-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
-.job-proof { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); }
+.job-proof { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
 .job-proof q { color: var(--muted); overflow-wrap: anywhere; quotes: "“" "”"; }
 .job-problem { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .job-pages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); }
