@@ -26731,14 +26731,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.29.1",
+    "version": "0.29.2",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.29.1",
+      "version": "0.29.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26805,7 +26805,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks, the ones a shape was added to and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
+          "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks, the ones a shape was added to and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; when you make a card larger, also what is inside: a note's words, the first rows of a table, a picture, the start of a text file, a task's notes, who is invited to an event; and move a task to another column of its Board when you choose one on its card. Only a card's title is kept on the board: the rest stays in memory while the card is there, and never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
         },
         {
           "id": "model",
@@ -26813,7 +26813,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Write up as a note or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event, file or other thing a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Write up as a note or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
         },
         {
           "id": "shell.sidebar",
@@ -28669,7 +28669,7 @@
           "key": "labsThings",
           "type": "boolean",
           "title": "Labs: Cards from your other apps",
-          "description": "Put a task from Board, a note, an event from Schedule or a file on a board as a card that shows how it is now and opens the real thing. Add from your apps… is in the shapes menu, in the board's right-click menu and in the command menu. On a board other people can open, only tasks from that board's own Board can be added. Canvas reads your other apps only to list what you can add and to show the cards on the open board, and keeps nothing but each card's title. Off by default; also in Settings › Labs.",
+          "description": "Put a task from Board, a note, an event from Schedule or a file on a board as a card that shows how it is now and opens the real thing. Add from your apps… is in the shapes menu, in the board's right-click menu and in the command menu. You can also drag a note, a task, a file, a chat or another board from Mini's sidebar onto the board, or paste a link to a task or a note. On a board other people can open, only tasks from that board's own Board can be added. Make a card larger to see what is inside: a note's words, the first rows of a table, a picture. On a task's card you can move the task to another column. Canvas reads your other apps only to list what you can add and to show the cards on the open board; what is inside is read only for a large card in sight. It keeps nothing but each card's title. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -28697,7 +28697,7 @@
           "key": "labsGaps",
           "type": "boolean",
           "title": "Distances while moving",
-          "description": "While you move a shape, see how far it is from the nearest shapes. In a row or a column it also settles where the spaces are equal, and marks them. Also in Settings › Labs, as Even gaps.",
+          "description": "While you move a shape, see how far it is from the nearest shapes. In a row or a column it also settles where the spaces are equal, and marks them.",
           "default": true
         },
         {
@@ -61437,14 +61437,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.64.0",
+    "version": "1.65.1",
     "sha256": "6fa1891150bea720ffe3f1630c641949b3914963b4e0e7757ade5e9493caf567",
     "size": 1125877,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.64.0",
+      "version": "1.65.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62632,13 +62632,17 @@
         {
           "id": "notes.meeting.team.v1",
           "title": "Find a team's shared notes of a meeting",
-          "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. Never a note's words. The note opens with the view's params, like any other.",
+          "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. No word of the note but its open to-dos, and those only when asked for. The note opens with the view's params, like any other.",
           "input": {
             "type": "object",
             "properties": {
               "key": {
                 "type": "string",
                 "description": "The event's id, with @YYYY-MM-DD after it for one time of a repeating event"
+              },
+              "todos": {
+                "type": "boolean",
+                "description": "Also answer with the note's open to-dos, for the event's next steps"
               }
             },
             "required": [
@@ -62654,6 +62658,25 @@
               "noteId": {
                 "type": "string",
                 "description": "The shared note. Left out when there is none yet"
+              },
+              "todos": {
+                "type": "array",
+                "description": "Only when asked for: the first 20 open to-dos of that note, in the order written",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "due": {
+                      "type": "string",
+                      "description": "The day the words name, as YYYY-MM-DD"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                }
               }
             },
             "required": [
@@ -65631,7 +65654,8 @@
           "result": {
             "view": "main",
             "params": {
-              "noteId": "$.id"
+              "noteId": "$.id",
+              "made": "app"
             }
           }
         }
@@ -65764,7 +65788,7 @@
           "key": "labsConnections",
           "type": "boolean",
           "title": "Labs: How your notes connect",
-          "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
+          "description": "Adds Connections to the notes list once a note links to another, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -65792,7 +65816,7 @@
           "key": "labsAsk",
           "type": "boolean",
           "title": "Labs: Ask your notes",
-          "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
+          "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). When no note has the words, Enter alone asks too. The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -96024,14 +96048,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.43.0",
+    "version": "1.43.1",
     "sha256": "7d421f2637b4929e3a35fd44b2ef03d4c9a9829996560bdc1bc3f07c1c6185e3",
     "size": 707307,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.43.0",
+      "version": "1.43.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"

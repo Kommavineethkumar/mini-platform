@@ -833,7 +833,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Roll call (Labs, RollList.tsx): the faces at the top of the board are one button; it opens a short list of who is here,
    what each person is doing and where, with Go and Follow. Presenters sit first on a faint wash. */
 .canvas-app .rollcall { position: relative; display: inline-flex; }
-.canvas-app .rollcall-open { display: inline-flex; align-items: center; padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.canvas-app .rollcall-open { display: inline-flex; align-items: center; min-height: var(--icon-hit); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .canvas-app .rollcall-open:hover, .canvas-app .rollcall-open[aria-expanded="true"] { background: var(--hover); color: var(--ink2); }
 .canvas-app .rollcall-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .canvas-app .rollcall-open .peer-chip + .peer-chip { margin-left: calc(-1 * var(--sp-1)); }
