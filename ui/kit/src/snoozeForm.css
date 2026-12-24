@@ -10,7 +10,6 @@
 .snz-days .btn[aria-pressed="true"] { font-weight: var(--fw-semibold); }
 .snz-days .btn[aria-pressed="false"] { color: var(--muted); }
 .snz-line { font-size: var(--fs-sm); color: var(--ink2); line-height: 1.45; }
-.snz-line strong { color: var(--ink); font-weight: var(--fw-semibold); }
 .snz-line.err { color: var(--danger-ink); }
 .snz-note { font-size: var(--fs-meta); color: var(--muted); }
 .snz-acts { display: flex; align-items: center; gap: var(--sp-15); padding-top: var(--sp-05); }

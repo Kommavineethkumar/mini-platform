@@ -1,6 +1,6 @@
 // "Pick a time…" (flow TAB-08): the picker's logic. Times are local, like the clock the person sees.
 import { describe, expect, it } from "vitest";
-import { PICK_MAX_AHEAD_MS, checkPick, dateValue, defaultPick, parsePick, pickAhead, pickWords, timeValue, zoneName } from "./snoozePick";
+import { PICK_MAX_AHEAD_MS, checkPick, dateValue, defaultPick, parsePick, pickSaid, pickWords, timeValue } from "./snoozePick";
 
 // Thursday, December 10 2026, 3:42 PM local time.
 const NOW = new Date(2026, 11, 10, 15, 42).getTime();
@@ -41,19 +41,20 @@ describe("snooze picker", () => {
     expect(checkPick("2026-12-12", "", NOW)).toEqual({ ok: false, why: "empty", line: "Choose a date and a time." });
   });
 
-  it("says the moment in the person's own clock and zone, and how far ahead it is", () => {
+  it("says the moment in the person's own clock, and beside its fields the day it is and how far off", () => {
     const t = new Date(2026, 11, 12, 14, 30).getTime();
     const words = pickWords(t);
     // The runtime's own locale and zone decide the words: the same formatter, asked here, must agree.
-    expect(words).toBe(new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(t));
+    expect(words).toBe(new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(t));
     expect(words).toContain("12");
-    expect(zoneName()).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
-    expect(pickAhead(NOW + 45 * 60_000, NOW)).toBe("in 45 min");
-    expect(pickAhead(NOW + 20_000, NOW)).toBe("in 1 min");
-    expect(pickAhead(NOW + 60 * 60_000, NOW)).toBe("in 1 hour");
-    expect(pickAhead(NOW + 5 * 3_600_000, NOW)).toBe("in 5 hours");
-    expect(pickAhead(NOW + 3 * 86_400_000, NOW)).toBe("in 3 days");
-    expect(pickAhead(NOW + 86_400_000 * 1.6, NOW)).toBe("in 2 days"); // 38 hours
+    const said = (...d: [number, number, number, number]) => pickSaid(new Date(2026, ...d).getTime(), NOW).replace(/\u202f/g, " ");
+    // NOW is Thursday, December 10 at 15:42.
+    expect(said(11, 10, 16, 27)).toMatch(/^Today at .*, in 45 min$/);
+    expect(said(11, 10, 16, 42)).toMatch(/^Today at .*, in 1 hour$/);
+    expect(said(11, 10, 20, 42)).toMatch(/^Today at .*, in 5 hours$/);
+    expect(said(11, 11, 9, 0)).toMatch(/^Tomorrow at 9:00[^,]*$/);
+    expect(said(11, 12, 9, 0)).toMatch(/^Saturday at .*, in 2 days$/);
+    expect(said(11, 26, 9, 0)).toMatch(/^Saturday at .*, in 16 days$/);
   });
 });
 
