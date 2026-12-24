@@ -45,8 +45,8 @@ async function readTab(id: string): Promise<TabAnswer> {
   } finally { clearTimeout(timer); }
 }
 
-/** The search is open, with the words it starts from; without them, the find bar's own when that is open (ui/Main.tsx). */
-export const findTabs = signal<{ text?: string } | null>(null);
+/** The search is open, with the words it starts from (ui/Main.tsx). */
+export const findTabs = signal<{ text: string } | null>(null);
 
 export function openTabSearch(): TabSearch {
   const plan = planSearch(tabs.peek().tabs, pageAt);

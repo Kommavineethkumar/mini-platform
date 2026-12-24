@@ -13,16 +13,22 @@
 .fit-row[aria-selected="true"] { background: var(--sel); }
 .fit-row:active { background: var(--press); }
 .fit-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.fit-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
-.fit-meta { flex: 1 0 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); text-align: end; }
+.fit-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.fit-meta { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); text-align: end; }
 /* Under the title, not under the site's icon. */
-.fit-text { padding-inline-start: calc(16px + var(--sp-2)); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
+.fit-text { padding-inline-start: calc(var(--sp-4) + var(--sp-2)); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
 .fit-text .found { color: var(--ink); font-weight: var(--fw-medium); }
 .fit-skipped { flex: none; display: flex; flex-direction: column; gap: var(--sp-05); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .fit-about { flex: none; }
 @media (max-width: 520px) {
   .fit-head { flex-wrap: wrap; row-gap: 0; }
   .fit-title { flex: 1 1 60%; }
-  .fit-meta { flex: 1 1 100%; max-width: 100%; text-align: start; padding-inline-start: calc(16px + var(--sp-2)); }
+  .fit-meta { flex: 1 1 100%; max-width: 100%; text-align: start; padding-inline-start: calc(var(--sp-4) + var(--sp-2)); }
+}
+/* The find bar with "In all tabs" in it: in a narrow pane its picture steps aside, and what still does not fit goes on a second line instead of out of sight. */
+@media (max-width: 420px) {
+  .br .find-bar { height: auto; min-height: 34px; padding-block: var(--sp-05); }
+  .find-bar > :first-child:not(input) { display: none; }
+  .find-bar > .find-all { padding-inline: var(--sp-1); }
 }
 @media (forced-colors: active) { .fit-row[aria-selected="true"] { outline: 1px solid CanvasText; outline-offset: -1px; } .fit-field { border: 1px solid CanvasText; } }

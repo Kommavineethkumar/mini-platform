@@ -202,5 +202,5 @@ export function resultLine(s: { query: string; asked: number; answered: number; 
   const names = s.names ? ` ${tabsWord(s.names)} not loaded now ${s.names === 1 ? "has" : "have"} it in the title or address.` : "";
   if (!s.asked) return `No loaded tabs to search.${names}`;
   if (s.answered < s.asked) return s.hits ? `Found in ${tabsWord(s.hits)} so far. Still searching…` : `Searching ${tabsWord(s.asked)}…`;
-  return (s.hits ? `Found in ${s.hits} of ${tabsWord(s.asked)}.` : `Not found in the ${s.asked === 1 ? "tab" : tabsWord(s.asked)} searched.`) + names;
+  return (s.hits ? (s.asked === 1 ? "Found in the tab searched." : `Found in ${s.hits} of ${tabsWord(s.asked)}.`) : `Not found in the ${s.asked === 1 ? "tab" : tabsWord(s.asked)} searched.`) + names;
 }

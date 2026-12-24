@@ -2774,26 +2774,6 @@
       "handler": "ui"
     },
     {
-      "id": "browser.tabs.find.v1",
-      "title": "Find in all tabs",
-      "description": "Opens a search for a word or phrase in every tab that is loaded, with a short passage from each. Private tabs, the agent's tabs and tabs that are asleep are not searched. Only a person can run this, from the command bar.",
-      "input": {
-        "type": "object",
-        "properties": {}
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          }
-        }
-      },
-      "preview": { "kind": "text", "template": "Opens a search across your open tabs" },
-      "sideEffect": "local",
-      "handler": "ui"
-    },
-    {
       "id": "browser.media.control.v1",
       "title": "Pause or resume playing tabs",
       "description": "Pauses the tabs that are playing sound, or resumes the ones Mini paused. Tabs that are private, asleep or the assistant's are left alone. Only a person can run this, from the command bar.",

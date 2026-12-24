@@ -56,7 +56,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.agentStorage", label: "Agent Storage", shortcut: "Alt+k" },
 ];
 
-const BROWSER_MENU_DUPLICATES = new Set(["browser.page.copyMarkdownLink.v1", "browser.tabs.find.v1"]);
+const BROWSER_MENU_DUPLICATES = new Set(["browser.page.copyMarkdownLink.v1"]);
 
 export function buildNativeAppMenu(
   f: ViewItem | null | undefined,

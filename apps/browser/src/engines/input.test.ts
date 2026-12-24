@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, backToPinShortcut, buttonName, inspectShortcut, isAppShortcut, keyEvent, markdownLinkShortcut, modifiers, mouseEvent, newTabInGroupShortcut, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
+import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, backToPinShortcut, buttonName, findInTabsShortcut, inspectShortcut, isAppShortcut, keyEvent, markdownLinkShortcut, modifiers, mouseEvent, newTabInGroupShortcut, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
 
 const mods = (o: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>> = {}) => ({ altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...o });
 
@@ -303,5 +303,18 @@ describe("native editing and Browser shortcuts", () => {
     await vi.waitFor(() => expect(queue.sent).toBe(400));
     expect(send.mock.calls.map(([events]) => events.length)).toEqual([128, 128, 128, 16]);
     expect(send.mock.calls.flatMap(([events]) => events).map((e) => (e as { text: string }).text)).toEqual(Array.from({ length: 400 }, (_, i) => String(i)));
+  });
+});
+
+describe("Find in all tabs", () => {
+  it("is ⌥⌘F or Ctrl+Alt+F by the physical key, kept from the page, and never ⌘F, ⇧⌥⌘F or AltGr+F", () => {
+    const f = { key: "ƒ", code: "KeyF" }, none = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
+    for (const mod of [{ metaKey: true }, { ctrlKey: true }]) {
+      expect(findInTabsShortcut({ ...none, ...mod, altKey: true, ...f })).toBe(true);
+      expect(isAppShortcut({ ...none, ...mod, altKey: true, ...f })).toBe(true);
+      expect(findInTabsShortcut({ ...none, ...mod, ...f })).toBe(false);
+      expect(findInTabsShortcut({ ...none, ...mod, altKey: true, shiftKey: true, ...f })).toBe(false);
+    }
+    expect(findInTabsShortcut({ ...none, ctrlKey: true, altKey: true, ...f, getModifierState: (k) => k === "AltGraph" })).toBe(false);
   });
 });
