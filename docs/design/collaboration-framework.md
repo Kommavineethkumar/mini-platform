@@ -468,6 +468,7 @@ Added 2026-12-24. The few items a workspace or project is working from, on one s
 - **Who may.** Whoever may write in the workspace or project. A viewer or guest sees the shelf without the controls.
 - **Offline** the last shelf seen is shown, with a line that says so. It is kept in local storage for the last 12 workspaces and projects, and goes when the account leaves this computer.
 - **Where.** The home page shows the first three things under "With your team" ([home.md](home.md)). "Team shelf" in the workspace menu, in a team's workspace or project, opens the sheet. The menu has it where a personal workspace has Rename and Remove, so it is no longer than there, and the sidebar gets no new row. View options ("Keep for the team", "Take off the team shelf") and the command bar (the same two, "Team shelf", and each item by name, see "Finding an item") have it as before. Another page shows it from `shelfRows`: rows in order, each with `open()`, empty in a personal workspace. Until the Portal was asked they are what this computer saw last, so a page drawn at the start has them from its first paint.
+- **On the phone** a phone paired with this Mini has "Team shelf" on its Controls while something is on it: the same things in the same order, with their lines. A press opens one on the computer. Nothing is there while Mini is locked, and a phone that may only read opens nothing. `ui/shell/src/state/phoneShelf.ts`, `apps/remote/src/teamshelf.ts`.
 
 ### Ticking off a shared list
 
