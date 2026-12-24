@@ -10,7 +10,7 @@ import { useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { askerOf, checkDecision, decideTask, readable, reasonProblem, sentBackBody, underReview, type Decided, type TaskRead, type Verdict } from "../answerHere";
-import { answerAt, begin, checkAnswer, finish, sendAnswer, setAnswer, useAnswer } from "../answerStore";
+import { answerAt, begin, checkAnswer, finish, sendAnswer, setAnswer, useAnswer } from "@mini/briefs/answer-store";
 import { Actions, Done, Under, answerKey, busy, holds, useFollow, useKeep, type Draw } from "./answerParts";
 import { commentPorts, namesOf } from "./answerPorts";
 
