@@ -143,6 +143,8 @@ const SCOPES: { value: PaletteScope; label: string }[] = [
   { value: "snippets", label: "Snippets" },
   { value: "emoji", label: "Emoji" },
 ];
+/** How many of them show before More. palette.css hides the rest: change both. */
+const SCOPES_SHOWN = 5;
 /** One entry per Settings section, read from the Settings nav model (pages/settings/nav.ts): every section is offered,
  *  titled by where it is ("Agent › Models"), and found by its tab's name, its item's name and the nav's own keywords. */
 export function settingsSectionItems(flags: NavFlags): PaletteItem[] {
@@ -471,7 +473,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const scopesRef = useRef<HTMLDivElement>(null);
   const placeholder = useFittingPlaceholder(input, PLACEHOLDERS);
   const placePlaceholder = useFittingPlaceholder(input, PLACE_PLACEHOLDERS);
-  useScrollCue(scopesRef, 'button[aria-selected="true"]', scope);
+  // Five scopes show; the rest are behind More, and come out by themselves while one of them is on.
+  const [allScopes, setAllScopes] = useState(false);
+  const fewScopes = !allScopes && SCOPES.findIndex((s) => s.value === scope) < SCOPES_SHOWN;
+  useScrollCue(scopesRef, 'button[aria-selected="true"]', `${scope} ${fewScopes}`);
   const listRef = useRef<HTMLDivElement>(null);
   useVScrollCue(listRef);
   const firstField = useRef<HTMLElement | null>(null);
@@ -2159,7 +2164,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); openRowActions(); }
         }}>
         <div class="pal-head">
-          <Icon name="search" size={17} color="var(--muted)" />
+          <Icon name="search" size={18} color="var(--muted)" />
           {anchor && <span class="pal-anchor" title={wholeWindow ? "Acts on the whole window" : `Acts on the focused pane: ${anchor}`}>{wholeWindow && <span class="pal-anchor-ico" aria-hidden="true"><Icon name="window" size={12} /></span>}{place && pane && <span class="pal-anchor-ico" aria-hidden="true">{pane.appId === CORE ? <Icon name={itemTitle(pane).icon} size={12} /> : <AppIcon src={api.iconUrl(pane.appId)} size={13} fallback={itemTitle(pane).icon} />}</span>}in {anchor}</span>}
           {reelOn && <ReelWord stops={stops} source={source} dir={rollDir} onRoll={roll} />}
           {seedSel && (
@@ -2179,7 +2184,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               {pillText}
             </span>
           )}
-          <div class="scopes" ref={scopesRef}><Segmented items={SCOPES} value={scope} onChange={(v) => { paletteScoped.value = false; setScope(v); }} label="Scope" /></div>
+          <div class="scopes" ref={scopesRef} data-few={fewScopes ? "" : undefined}>
+            <Segmented items={SCOPES} value={scope} onChange={(v) => { paletteScoped.value = false; setScope(v); }} label="Scope" />
+            {/* A press puts typing back in the field; from the keyboard it goes on to the tabs, where the arrows reach the rest. */}
+            {fewScopes && <button type="button" class="pal-scopes-more" aria-expanded={false} aria-label="More places to search" onClick={(e) => { setAllScopes(true); (e.detail ? input.current : scopesRef.current?.querySelector<HTMLElement>('[aria-selected="true"]'))?.focus(); }}>More</button>}
+          </div>
         </div>
         {scopedOn && (
           <div class="pal-extra-actions pal-scoped">

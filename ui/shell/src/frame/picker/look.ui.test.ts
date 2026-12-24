@@ -93,3 +93,24 @@ describe("the foot", () => {
     expect(foot().textContent).toContain("Actions"); // the scope that is on
   });
 });
+
+describe("the scopes", () => {
+  const strip = () => root.querySelector<HTMLElement>(".scopes")!;
+  const tab = (name: string) => [...strip().querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === name)!;
+  const press = async (el: HTMLElement) => { await act(async () => { el.click(); }); await flush(); };
+  it("show five and More; More brings out the rest", async () => {
+    expect(strip().hasAttribute("data-few")).toBe(true);
+    expect(readFileSync(`${process.cwd()}/src/frame/palette.css`, "utf8")).toContain('.scopes[data-few] [role="tab"]:nth-of-type(n + 6) { display: none; }');
+    await press(strip().querySelector<HTMLElement>(".pal-scopes-more")!);
+    expect(strip().hasAttribute("data-few")).toBe(false);
+    expect(strip().querySelector(".pal-scopes-more")).toBeNull();
+    expect(strip().querySelectorAll('[role="tab"]')).toHaveLength(9);
+  });
+  it("never hide the one that is on: the arrow keys reach the rest without More", async () => {
+    await press(tab("Settings"));
+    expect(strip().hasAttribute("data-few")).toBe(true);
+    await act(async () => { tab("Settings").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); }); await flush();
+    expect(tab("Clipboard").getAttribute("aria-selected")).toBe("true");
+    expect(strip().hasAttribute("data-few")).toBe(false);
+  });
+});
