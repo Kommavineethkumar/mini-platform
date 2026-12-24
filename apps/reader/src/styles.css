@@ -298,7 +298,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .reflow p.small { color: var(--ink-soft); }
 .reflow .rh { font-family: var(--font-display); line-height: 1.25; margin: 1.5em 0 .5em; letter-spacing: -.005em; }
 .reflow h2.rh { font-size: 1.5em; } .reflow h3.rh { font-size: 1.25em; } .reflow h4.rh { font-size: 1.08em; }
-.reflow ul, .reflow ol { margin: 0 0 1em; padding-left: 1.4em; } .reflow li { margin: .2em 0; }
+.reflow ul, .reflow ol { margin: 0 0 1em; padding-inline-start: 1.4em; } .reflow ol { padding-inline-start: calc(var(--digits, 1) * 1ch + 1.2em); } .reflow li { margin: .2em 0; }
 .reflow blockquote { margin: 1em 0; padding: .1em 0 .1em 1em; border-left: 3px solid var(--rule); color: var(--ink-soft); font-style: italic; }
 .reflow pre { margin: 1em 0; padding: .8em 1em; overflow: auto; border-radius: var(--r-md); background: var(--code-bg); font: .8em/1.5 var(--mono); hyphens: none; tab-size: 2; }
 .reflow pre code { font: inherit; white-space: pre; }
