@@ -326,6 +326,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
   commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
+  runandfix: "Run your tests from the file you write in, and step through what failed.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
 };

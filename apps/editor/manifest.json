@@ -643,7 +643,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Find in files, rename and compare with checkpoints through the Files app, and ask the agent about selected code"
+      "reason": "Find in files, rename and compare with checkpoints through the Files app, ask the agent about selected code, and run the commands you pick in Terminal"
     },
     {
       "id": "storage.kv",
@@ -745,6 +745,13 @@
       "type": "boolean",
       "title": "Labs: Review and commit",
       "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRun",
+      "type": "boolean",
+      "title": "Labs: Run and fix",
+      "description": "Run… in the status bar lists what this project can run, such as its tests, and shows the whole command before you press it. It runs in Terminal, in a tab named after it. When it fails, the errors are listed under your text and marked on their lines, F8 goes from one to the next, and you can ask the agent about any of them. F9 runs it again, or tick Run again each time I save. Nothing runs until you press it. Needs Terminal. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

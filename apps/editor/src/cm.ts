@@ -14,6 +14,7 @@ import { matchCount } from "./matchCount";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
 import { rewindGhostExtension } from "./rewindGhostField";
+import { runSlot } from "./run/runField";
 
 export const langCompartment = new Compartment();
 /** "Wrap long lines" (the Editor's `wrapLines` setting): reconfigured in place when the setting changes. */
@@ -193,6 +194,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     changesSlot.of([]),
     problemsSlot.of([]),
     guidesSlot.of([]),
+    runSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
