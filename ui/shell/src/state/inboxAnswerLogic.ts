@@ -1,7 +1,7 @@
 // Answering from the inbox, as pure functions (no signals, no fetch): what a row says, which answers it offers, who an answer
 // tells, and the words that are sent. `inboxAnswer.ts` does the reading and the sending; the Portal checks every rule again.
 import { canWrite, itemsWords, mentionToken, outsideHosts, splitItems, type Names } from "@mini/sdk/conversations";
-import { giveBackBody, handoverState, isHandoverNote, outcomeNote, requestNote, takeBody, wantsBack, type HandoverComment } from "@mini/briefs/handover";
+import { giveBackBody, handoverState, isHandoverNote, outcomeNote, readComment, requestNote, takeBody, wantsBack, type HandoverComment } from "@mini/briefs/handover";
 import { addressParts, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { parseItemLink, withoutItemLinks, type ItemLink } from "@mini/types/itemLink";
@@ -78,13 +78,8 @@ export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id:
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
 /** A task's comment as the Portal answers it, or null for anything else. */
-export function commentIn(v: unknown): HandoverComment | null {
-  if (!isObj(v) || !str(v.id)) return null;
-  const a = isObj(v.author) ? v.author : {}, t = isObj(v.thread) ? v.thread : null, id = str(a.id);
-  return { id: str(v.id), author: { id: id.slice(id.lastIndexOf("/") + 1), name: str(a.name) || "Someone" }, from: str(v.from) || null, body: str(v.body), createdAt: Number(v.createdAt) || 0, thread: t && { parentId: str(t.parentId) || null } };
-}
+export const commentIn = readComment;
 
 /** Whether a thumbs up is seen where it was written: on a task and in Portal's Messages, and not yet beside an item, in a Canvas room's chat or at the place in an item that an app told of. */
 const showsMarks = (n: OrgNotification): boolean => n.kind === "task" || (n.kind === "message" && !parseDiscussionTitle(n.title) && !n.title?.startsWith("canvas:") && !linkedIn(n));

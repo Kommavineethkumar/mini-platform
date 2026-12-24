@@ -15,6 +15,7 @@ import { inTurn, type NamedPlace } from "../teamItems";
 import type { OrgTask, Person } from "../types";
 import { bare } from "../util";
 import { openBoard } from "./Projects";
+import { StatusSays } from "./StatusSays";
 
 /** Member lists read at the same time. */
 const AT_ONCE = 4;
@@ -100,6 +101,7 @@ export function GiveTask({ person, boards, tasks, draft, onDraft, onClose, onGiv
     <Dialog title={`Give ${person.name} a task`} width={440} onClose={close}
       footer={form ? <><Button disabled={busy} onClick={close}>Cancel</Button>
         <Button kind="primary" disabled={busy || waiting} busy={busy} onClick={() => void give()}>{busy ? "Giving…" : "Give task"}</Button></> : <Button onClick={close}>Close</Button>}>
+      <StatusSays s={s} id={person.userId} name={person.name} place={chosen && boardAt(boardValue(chosen), s.org.workspaces)?.workspace} />
       {none && !failed && <p style={{ margin: 0 }}>There is no board yet where you and {person.name} both work. Once they can work in one of your projects, you can give them a task there.</p>}
       {none && failed && <ErrorState error="Could not read who is in your projects" onRetry={() => void read.reload()} read />}
       {form && <Field label="Title" value={draft.title} onInput={(title) => edit({ title })} onEnter={() => void give()} disabled={busy} autoFocus placeholder="What needs doing" />}
