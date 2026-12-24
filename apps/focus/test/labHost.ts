@@ -97,6 +97,8 @@ export function createLabHost() {
   };
   return {
     mini, state, store, emit,
+    /** A block was finished before today: Focus is not new to this person. */
+    finishedBefore: () => { store().set("focus.digests", [{ id: "d0", title: "Earlier", completedAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), focusedMin: 25, summary: "25 min on Earlier" }]); },
     /** Hand the open view new params, as `openView` from another app does. */
     hand: (params: Args, handoff = { initial: false, resume: false }) => { for (const fn of [...paramsFns]) fn(params, handoff); },
     onInvoke: (fn: (args: Args) => unknown) => { invoke = fn; },
