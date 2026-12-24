@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Many small steps in one go (see [agent-scripts.md](design/agent-scripts.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D171 | A script over many items | (Builder's call; the owner asked for more of what an agent can do across apps, at a lower cost.) (1) The Agent may write one short script in place of a call for each item. The script only looks, and lists what it would change. (2) The list is whole and shown before the first change, and each change on it is then an ordinary call: the same rules, questions, guard, limits and way back. (3) Where a plan would come first, one question about the list takes its place. (4) A no, or a new message, leaves the rest of the list alone. (5) Web pages, commands and the Agent's own memory stay out of scripts. | A script cannot use what a change gives back: that takes a second one. Its language is MoldScript, now a package that Moldable and the Agent share. |
+
 ## 2026-12-24: Whose skills the Agent follows (see [apps/agent.md](apps/agent.md))
 
 | # | Topic | Decision | Consequence |

@@ -73,6 +73,8 @@ In Work mode a small request goes straight ahead. For a big one the Agent looks 
 
 The loop holds the run itself: from the moment a job turns out to be big, the run may only look, and Mini's host refuses a change too. How big is big, what "done" is checked against, and where none of this applies: [A plan before a big job](../design/agent-plan-first.md). The code is `apps/agent/src/core/plan-first.ts`, `src/core/plan-check.ts` and `src/ui/PlanCard.tsx`; the tests are `test/plan-first.test.ts`, `test/plan-first.ui.test.tsx` and `test/plan-card.test.tsx`.
 
+**Many small steps in one go.** For the same thing done to many items the Agent writes one short script (`run_script`) in place of a call for each. The script only looks, and lists what it would change; the list is shown whole before the first change, and each change is then a call like any other, with the same rules, questions, limits and way back: [Many small steps in one go](../design/agent-scripts.md). The code is `apps/agent/src/core/script.ts` and its neighbours; the tests are `test/script.test.ts`, `test/script-thread.test.ts` and `test/ui-script-steps.test.tsx`.
+
 ## What is coming up
 
 Ask "What's coming up?" or "What do I have on Friday?" and the agent looks once in every app that holds dates: Schedule, Trips, Reminders, Board, Notes, Bills, Keep in touch, Belongings, Chores, Cookbook and Habits. The answer says what matters most, and a card under it has the whole list by day, with what is late first. Press a row to open it in its app. An app that could not be read is named on the card. How it handles time zones, whole days and things that repeat is in [agent-coming-up.md](../design/agent-coming-up.md).
