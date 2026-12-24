@@ -1,6 +1,6 @@
 // The top-bar inbox: one button with the unread count, the panel of the team's Portal notifications. Beside it
 // stand the teammates who are here (PeopleHere.tsx). State is in state/inbox.ts, the rules in state/inboxLogic.ts; answering a row
-// where it is, InboxAnswer.tsx.
+// where it is, InboxAnswer.tsx; muting, InboxMuted.tsx.
 
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
@@ -12,12 +12,14 @@ import { AppIcon } from "../pages/common/ui";
 import { StainHint } from "../pages/common/StainHint";
 import { useRowMotion } from "../pages/common/hooks";
 import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab, wireAgentAttention } from "../state/agentAttention";
-import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, wireInbox } from "../state/inbox";
+import { connectToTeam, inboxError, inboxHeard, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, wireInbox } from "../state/inbox";
+import { wireCatchUp } from "../state/inboxCatchUp";
 import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
 import { openAnswer } from "../state/inboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
 import { InboxAnswer, answerState, answerable } from "./InboxAnswer";
+import { MuteButton, MuteChoice, MutedGroup, closeMuteChoice } from "./InboxMuted";
 import { BAND_ICON } from "./PaneCount";
 import { FramePeopleHere, PresenceStack } from "./PeopleHere";
 import { wireJoinMe } from "../state/joinMe";
@@ -81,7 +83,7 @@ const J_K: Record<string, string> = { j: "ArrowDown", k: "ArrowUp" };
 
 function InboxPanel({ onClose }: { onClose: () => void }) {
   const team = inboxTeam.value;
-  const items = inboxItems.value;
+  const items = inboxHeard.value;
   const groups = group(contexts.value, items, Date.now(), rowWords);
   const agents = agentInbox.value;
   const agentRows = agents.flatMap((g) => g.rows);
@@ -124,13 +126,13 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   };
   const triage = (key: string) => { const next = follow(key); void markInboxRead(key); next(); };
   const canReply = (key: string) => { const v = flatten(groups).find((x) => x.item.key === key); return !!v && v.unread && answerable(v.item).reply; };
-  /** Everything under New at once; focus stays in the panel, on the first row. */
+  /** Everything under New at once, and never what waits on the person; focus stays in the panel, on the first row. */
   const readAll = () => {
-    for (const v of flatten(groups)) if (v.unread) void markInboxRead(v.item.key);
+    for (const v of flatten(groups)) if (v.unread && !v.yours) void markInboxRead(v.item.key);
     requestAnimationFrame(() => rowEls()[0]?.focus());
   };
-  /** A press anywhere on a row does what its button does; a press on a button in the row, or in the box an answer is written in, is its own. */
-  const onRow = (run: () => void) => (e: MouseEvent) => { if (!(e.target as HTMLElement).closest("button, a, form")) run(); };
+  /** A press anywhere on a row does what its button does; a press on a button in the row, or around what it offers there, is its own. */
+  const onRow = (run: () => void) => (e: MouseEvent) => { if (!(e.target as HTMLElement).closest("button, a, form, fieldset")) run(); };
   /** An agent row's one action: a request opens its review (where it is allowed or declined), anything else opens the agent. */
   const openRow = (r: AgentRow) => {
     onClose();
@@ -183,6 +185,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
     }
   };
 
+  useEffect(() => closeMuteChoice, []);
   // First row takes focus once there is one, so the keyboard lands inside the panel.
   const focused = useRef(false);
   useEffect(() => {
@@ -246,7 +249,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                 </div>
                 <ul class="inbox-list" role="list">
                   {g.items.map((v) => (
-                    <li key={v.id} data-flip-key={v.item.key} class={`inbox-row inbox-work${v.unread ? " unread" : ""}`} data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={`Enter${v.unread ? " M" : ""}${canReply(v.item.key) ? " R" : ""}`} onClick={onRow(() => openInboxItem(v.item.key))}>
+                    <li key={v.id} data-flip-key={v.item.key} class={`inbox-row inbox-work${v.unread ? " unread" : ""}`} data-rest-scope="" data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={`Enter${v.unread ? " M" : ""}${canReply(v.item.key) ? " R" : ""}`} onClick={onRow(() => openInboxItem(v.item.key))}>
                       <span class="inbox-lead" aria-hidden="true"><Avatar name={v.who} size={28} />{v.unread && <span class="inbox-dot" />}</span>
                       <div class="inbox-text">
                         <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}>{v.who} {v.what}</div>
@@ -255,10 +258,12 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                         <div class="inbox-foot">
                           <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.where} · {v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
                           <InboxAnswer it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
+                          <MuteChoice it={v.item} title={v.title} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
                         </div>
                       </div>
                       <div class="inbox-actions">
                         {v.unread && <IconButton icon="check" label="Mark read" size={15} onClick={() => triage(v.item.key)} />}
+                        <MuteButton it={v.item} title={v.title} follow={() => follow(v.item.key)} />
                         <Button size="sm" label={v.openLabel} title={v.openLabel} onClick={() => openInboxItem(v.item.key)}>Open</Button>
                       </div>
                     </li>
@@ -268,6 +273,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
             ))}
           </>
         )}
+        {tab === "team" && team && <MutedGroup back={() => rowEls()[0]?.focus()} />}
       </div>
     </div>
   );
@@ -276,7 +282,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
 /** The inbox under a theme frame, which has no top bar: it keeps the inbox fed, and when the frame shows no inbox button of
  *  its own, "Open inbox" (palette) opens the panel at the window's top right. */
 export function FrameInbox() {
-  useEffect(() => { wireInbox(); wireAgentAttention(); }, []);
+  useEffect(() => { wireInbox(); wireCatchUp(); wireAgentAttention(); }, []);
   return <><FramePeopleHere />{buttons.value === 0 && inboxOpen.value && <LoneInbox />}</>;
 }
 
@@ -289,6 +295,6 @@ function LoneInbox() {
 
 /** The one mount point in the top bar. */
 export function TopbarInbox() {
-  useEffect(() => { wireInbox(); wireAgentAttention(); wirePeopleHere(); wireJoinMe(); }, []);
+  useEffect(() => { wireInbox(); wireCatchUp(); wireAgentAttention(); wirePeopleHere(); wireJoinMe(); }, []);
   return <span class="tb-inbox-wrap nodrag" data-rest-scope=""><PresenceStack /><InboxButton quiet /></span>;
 }

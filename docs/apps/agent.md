@@ -41,7 +41,9 @@ The code of the rest is `apps/agent/src/core/sources.ts`, `src/ui/AnswerSources.
 
 ## Adding a skill from a file
 
-Drop a `SKILL.md`, or the folder it is in, on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.
+Drop a `SKILL.md`, the folder it is in, or a package (`.skill` or `.zip`) on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.
+
+**From a package.** A package goes through the same review. When it holds several skills, Mini lists them and you pick the one to read; Back returns to the list. Other files in the package are not added. A package can come from anyone, so only its `SKILL.md` files are unpacked, in memory, and nothing in it is written to disk. Limits: 10 MB, 2,000 files, 40 skills, 64 KB for each skill as it is unpacked (what the file claims about its size is not trusted), 8 folders deep. A package with a password, damage, another way of packing, or file names that step outside it is refused with the reason. macOS 13.0 to 13.2 cannot unpack a compressed one in the window; there Mini says to unpack it and drop the folder.
 
 ## A skill as a runbook
 
@@ -62,6 +64,12 @@ Under `Last 7 days` on the Tasks page, a week over 200,000 tokens shows where mo
 ## A bot that introduces itself
 
 When a task you type again and again also happens at about the same time on three different days, the card that offers a skill offers a bot too. `Meet the bot` shows its name, what it would be asked, when, which actions it would use and what each time has cost. `Add this bot` makes it; until then nothing exists. It may use only the actions those runs used, asking first, and it runs on its own only after `Turn on schedule` in its chat. If one of your bots already does this work, the card names that bot instead. No model call is made. The code is `apps/agent/src/core/bot-offer.ts`; the tests are `test/bot-offer.test.ts` and `test/bot-offer-card.test.tsx`.
+
+### A bot your team already has
+
+When that card offers a new bot and you are signed in to an organisation, Mini looks at the bots published there (Portal › Team bots). If one does this work, the card names it, and `Meet the bot` says who published it, what it is for, what it may use and when it is meant to run; its instructions can be read first. `Add this bot` makes your own copy in this workspace through the same action as the Portal's `Add to my agent`. It gets no more than its published actions, and its schedule stays off until you turn it on. `Make my own instead` and `Not now` are beside it. If you have a copy already, the card offers yours.
+
+The card never waits for this: a portal that is slow (5 seconds), refuses or is not reachable leaves the card as it was. Nothing is asked before a bot is on offer, the requests say nothing about your work, and nothing a team wrote reaches a model before you add the bot. In a team workspace, `See the bots your team publishes` on the Bots page opens the Portal's list. The code is `apps/agent/src/core/team-bot-offer.ts` and `src/ui/controllerTeamBots.ts`; the tests are `test/team-bot-offer.test.ts` and `test/team-bot-offer-card.test.tsx`.
 
 ## Tests and outside agents
 

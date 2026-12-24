@@ -282,6 +282,13 @@ describe("when nothing can be changed", () => {
   });
 });
 
+it("opens a shared thing chosen in the launcher or the widget", async () => {
+  team.put("u1", "i:1", drill);
+  await mount();
+  await does(() => shell.listeners.get("params")?.forEach((fn) => { fn({ shared: "i:1" }); }));
+  expect(text()).toContain("Everyone in Studio sees this page.");
+});
+
 it("opens the thing a teammate sent, or says that it is gone", async () => {
   team.put("u1", "i:1", drill);
   await mount();

@@ -33,6 +33,15 @@ it("opens and snoozes inbox entries without closing anything", () => {
   expect(sidebarCommand).not.toHaveBeenCalledWith(expect.anything(), "close");
 });
 
+it("is called what the layout is called, and a cut title can be read in its tip", () => {
+  sidebarEntries.value = [entry("t", { title: "How tides work, and why the bay fills twice a day", url: "https://science.example/tides" })];
+  act(() => render(h(InboxList, { onMenu: vi.fn() }), root));
+  expect(root.querySelector(".sb-inbox-title")?.textContent).toBe("To do 1");
+  expect(root.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("To do list");
+  expect(root.textContent).not.toContain("Inbox");
+  expect(root.querySelector<HTMLElement>(".sb-inbox-open")?.title).toBe("How tides work, and why the bay fills twice a day\nscience.example");
+});
+
 it("offers direct Done only for supported open entries", () => {
   const tab = entry("Tab");
   sidebarEntries.value = [tab, entry("Task", { kind: "task" }), entry("Later tab", { snoozedUntil: 1000 })];
