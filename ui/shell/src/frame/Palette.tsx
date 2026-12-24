@@ -108,7 +108,8 @@ import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemComm
 import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueItems, recallHereCommand, recallPaletteItems, recallRowForget, recallThingItems, recallThingRowNotIt } from "./recallCommands";
 import { intentTilePaletteItems } from "./intentTileCommands";
 import { labPaletteItems } from "./labsPalette";
-import { RecallClue, RecallNarrowHint } from "./RecallClue";
+import { RecallNarrowHint } from "./RecallNarrowHint";
+import "./recallClue.css";
 import { RecallForgotLine, RecallRowForgetButton, alreadyGoneLine, forgetFromPalette, isRecallForgetKey, undoPaletteForget, type PaletteForgot } from "./recallPaletteForget";
 import { RecallNotItButton, RecallNotItOffer, RecallNotItSaidLine, RecallThingNotItButton, RecallThingNotItOffer, isRecallNotItKey, notItFromPalette, recallHiddenHere, recallRowNotIt, recallThingsHiddenHere, resetRecallNotIt, takeBackFromPalette, takeBackThingFromPalette, thingNotItFromPalette, undoNotItFromPalette, type PaletteNotItChange } from "./recallPaletteNotIt";
 import { refreshRecallForFloating } from "../state/layoutRecallStore";
@@ -136,7 +137,8 @@ import { hitMenu } from "./palette/hitMenu";
 import { groupMenu } from "./palette/groupMenu";
 import { pointerRests } from "./palette/pickState";
 import { PickMark, PicksFoot, PicksStrip, keepField, usePicks } from "./palette/Picks";
-import { Places, type Place, type PlaceHost } from "./picker/Place";
+import type { Place, PlaceHost } from "./picker/Place";
+import { lateParts, loadLateParts } from "./palette/late";
 import { liftNamed } from "./picker/named";
 import { appSearches, splitThings, useAppThings } from "./picker/appThings";
 import { thingMenu } from "./picker/thingMenu";
@@ -228,6 +230,9 @@ const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1",
 /** How long a key bound to a row waits for the launcher to list it (its own set-up and the apps are read as it opens). */
 const PRESS_WAIT_MS = 3000;
 const NO_ANSWERS: BarAnswer[] = [];
+/** One list for no pins: a new one each time would rank every row again on each arrow key. */
+const NO_PINS: string[] = [];
+const NO_PLACES: Place[] = [];
 /** The text size in use, as a multiplier (the kit writes it on <html>; a phone's own size may be there too). */
 const textScaleNow = (): number => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
 // The bar switched off: its one undo goes with it.
@@ -596,9 +601,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const launching = useRef(false);
   const pressing = useRef(new Set<string>());
   const layers = useRef<Layers>([]);
-  const push = (p: Place) => { if (!locked) setPlaces((l) => [...l, p]); };
+  // Drawn only once picked, so read after the launcher itself (palette/late.ts); until it is here the list stays as it is.
+  const late = lateParts.value, waits = !late && (places.length > 0 || clue);
+  const stepped = late ? places : NO_PLACES;
+  useEffect(() => { if (waits) loadLateParts().catch((e) => { setPlaces([]); setClue(false); failToast(e); }); }, [waits]);
+  const push = (p: Place) => { if (!locked) setPlaces((l) => (late || !l.length ? [...l, p] : l)); };
   const pop = () => setPlaces((l) => l.slice(0, -1));
-  const inFront = places.length > 0 || !!rowActions;
+  const inFront = stepped.length > 0 || !!rowActions;
   const wasInFront = useRef(false);
   useEffect(() => { if (wasInFront.current && !inFront) input.current?.focus(); wasInFront.current = inFront; }, [inFront]);
   const custom = launcherSettings.value;
@@ -693,7 +702,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { if (!standalone) void refreshWeek(); }, [standalone]);
   useEffect(() => {
     const query = q.trim();
-    if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length || source === "themes") { setCross({ q: "", workspace: ws, hits: [], failed: [] }); return; }
+    if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length || source === "themes") { setCross((c) => (!c.q && c.workspace === ws && !c.hits.length && !c.failed.length ? c : { q: "", workspace: ws, hits: [], failed: [] })); return; }
     let live = true;
     typedAt.current = Date.now();
     // An answer for a workspace the person has since left is dropped (here and in `currentHits` below).
@@ -771,7 +780,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // pick a row and Escape clears before it closes (SRC-17). A risky row waiting for a second press (SRC-06) is not the lab's:
   // it holds in every bar, the floating one too.
   const pinsOn = barOn && !locked;
-  const pinIds = pinsOn ? palettePins.value : [];
+  const pinIds = pinsOn ? palettePins.value : NO_PINS;
   useEffect(() => { if (pinsOn) reloadPalettePins(); }, [pinsOn]);
   const [seedState, setSeedSel] = useState<BarSelection | null>(() => (barOn && !locked && !paletteSeed.peek() ? readBarSelection(focused.peek()?.id) : null));
   // The lab going off while the bar is open takes the attachment (and its rows) away with it.
@@ -1269,9 +1278,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // person types on; the other fields keep what they hold (the pane's fill, the person's own edits).
   const wordsNow = useMemo(() => (barOn && !locked && cur && isWordsRow(cur.id) ? wordsSeed(cur.data as ActionInfo, q) : null), [barOn, locked, cur, q]);
   useEffect(() => {
-    setValues(pastedForm ? pastedForm.values : seededValues(initialValues(fields), wordsNow));
+    // From one row with no form to another nothing changes, so the launcher is not drawn a second time for it.
+    setValues((v) => (!fields.length && !pastedForm && !wordsNow && !Object.keys(v).length ? v : pastedForm ? pastedForm.values : seededValues(initialValues(fields), wordsNow)));
     setTouchedFields((touched) => touched.size ? new Set() : touched);
-    setErrors({});
+    setErrors((e) => (Object.keys(e).length ? {} : e));
   }, [cur?.id, fetched !== null, pastedForm]);
   useEffect(() => {
     if (wordsNow) setValues((v) => (v[wordsNow.key] === wordsNow.text ? v : { ...v, [wordsNow.key]: wordsNow.text }));
@@ -2511,8 +2521,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         data-bar-pane={place ? anchoredTo ?? undefined : undefined}
         style={place ? { left: `${place.centre}px`, width: `${place.width}px`, "--pal-top": `${place.top}px` } : undefined}>
         {place && <span class="pal-bar-tail" aria-hidden="true" style={{ left: `${place.tail}px` }} />}
-        <LayersContext.Provider value={layers}><Places places={places} host={host} push={push} pop={pop} /></LayersContext.Provider>
-        <div class="pal-root" hidden={places.length > 0} onKeyDown={(e) => {
+        <LayersContext.Provider value={layers}>{late && <late.Places places={stepped} host={host} push={push} pop={pop} />}</LayersContext.Provider>
+        <div class="pal-root" hidden={stepped.length > 0} onKeyDown={(e) => {
           // From the detail's fields too: ⌘K is the row's actions here, not the key that closes the launcher.
           if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); openRowActions(); }
         }}>
@@ -2594,7 +2604,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           {filling ? <SnippetFill key={filling.snippet.id} snippet={filling.snippet} fields={filling.fields} clipboard={latestClipboard(clipEntries) ?? ""}
             target={whereTextGoes() ? "insert" : "copy"} onBack={() => { setFilling(null); input.current?.focus(); }}
             onDone={(values) => finishSnippet(filling.snippet, values)} />
-          : clue ? <RecallClue seed={q} workspace={scopedClue} hidden={recallHiddenHere.value.sigs} notItSaid={recallHiddenHere.value.query === q}
+          : clue && late ? <late.RecallClue seed={q} workspace={scopedClue} hidden={recallHiddenHere.value.sigs} notItSaid={recallHiddenHere.value.query === q}
             hiddenThings={recallThingsHiddenHere.value.keys} thingNotItSaid={recallThingsHiddenHere.value.query === q} onBack={() => { setClue(false); input.current?.focus(); }} onPick={(id) => {
             close();
             // From the floating palette the main window restores it (its own undoable path and toast).

@@ -59,9 +59,22 @@ async function searchMeant(q: string, meant: FoundWords["meant"], search: (q: st
   return { ...first, hits: [...first.hits, ...more], failed: [...new Set([...first.failed, ...again.failed])] };
 }
 
+/** `invoke` for one search: the same question to an app is asked once, and its answer shared. An app that gives its whole list (the
+ *  open tabs) is asked the same for the words as typed, for what the sentence is about and for the word that was meant. */
+export function askOnce(invoke: Invoke): Invoke {
+  const asked = new Map<string, ReturnType<Invoke>>();
+  return (r) => {
+    const key = JSON.stringify([r.action, r.input]);
+    const answer = asked.get(key) ?? invoke(r);
+    asked.set(key, answer);
+    return answer;
+  };
+}
+
 /** `searchWorkspace` for what was typed (`hits`) and for what the sentence is about (`led`). */
 export async function searchFound(q: string, actions: readonly ActionInfo[], invoke: Invoke, context: Context | undefined, kinds: ReadonlySet<CrossKind> | undefined, onResults: (r: CrossResult) => void, perKind: number | undefined, { lead, meant }: FoundWords): Promise<CrossResult> {
-  const search = (words: string, on?: Search[5]) => searchWorkspace(words, actions, invoke, context, kinds, on, perKind);
+  const once = askOnce(invoke);
+  const search = (words: string, on?: Search[5]) => searchWorkspace(words, actions, once, context, kinds, on, perKind);
   if (!lead) return searchMeant(q, meant, search, onResults);
   let typed: CrossResult | undefined, led: CrossResult | undefined;
   const both = (): CrossResult => {
