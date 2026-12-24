@@ -1,14 +1,14 @@
 import { useEffect, useRef, useMemo, useState } from "preact/hooks";
-import { Button, Card, Pill, Section, Tile, textPx } from "@mini/kit";
+import { Button, Card, LinkButton, Pill, Section, Tile, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { isForbidden, toPortalError } from "../host";
 import { Async, EmptyState, Page, Who, useResource } from "../kitx";
 import { useSession } from "../session";
 import { ROLE_LABEL, canOpenSection } from "../perms";
-import { bare, firstName, greeting } from "../util";
+import { bare, firstName, greeting, plural } from "../util";
 import { PackageIcon } from "../PackageIcon";
 import { ago } from "@mini/kit";
-import type { AuditRow } from "../types";
+import type { AuditRow, MeWorkspace } from "../types";
 import { scopeLabel } from "./common";
 import { evidenceIsCurrent } from "../projectHome";
 import { dueText, isOverdue, isoDay, myWork } from "../projects";
@@ -43,6 +43,31 @@ function announcementOf(r: AuditRow, nameOf: (id?: string | null) => string): Ne
   const d = r.detail ?? {};
   const who = r.actor?.name ?? nameOf(r.actorUserId);
   return { id: r.id, at: r.at, who, kind: "Announcement", title: String(d.title ?? "Announcement"), body: String(d.message ?? d.body ?? d.text ?? "") };
+}
+
+const isArchived = (archived: ReadonlySet<string> | undefined) => (p: { id: string }) => !!archived?.has(bare(p.id));
+
+/** "3 projects", counting what is still going on: the archived ones are said on their own line. */
+function projectsWords(w: MeWorkspace, archived: ReadonlySet<string> | undefined): string {
+  const live = w.projects.filter((p) => !isArchived(archived)(p)).length;
+  return live ? plural(live, "project") : w.projects.length ? "No open projects" : "No projects";
+}
+
+/** A workspace's projects, with the archived ones folded into one line that opens. */
+function ProjectLinks({ workspace: w, archived }: { workspace: MeWorkspace; archived: ReadonlySet<string> | undefined }) {
+  const s = useSession();
+  const [open, setOpen] = useState(false);
+  const old = w.projects.filter(isArchived(archived)), live = w.projects.filter((p) => !old.includes(p));
+  const row = (list: typeof live, label: string) => (
+    <ul class="portal-projectlinks" aria-label={label}>
+      {list.map((p) => <li key={p.id}><Button size="sm" kind="ghost" icon="folder" title={p.name} style={{ maxWidth: "100%" }} onClick={() => s.go("projects", { project: bare(p.id) })}><span class="ell">{p.name}</span></Button></li>)}
+    </ul>
+  );
+  return <>
+    {live.length > 0 && row(live, `Projects in ${w.name}`)}
+    {old.length > 0 && <div class="portal-projectlinks-old"><LinkButton tone="muted" expanded={open} onClick={() => setOpen(!open)}>{plural(old.length, "archived project")}</LinkButton></div>}
+    {old.length > 0 && open && row(old, `Archived projects in ${w.name}`)}
+  </>;
 }
 
 function useScopedApps<T>(key: string, read: () => Promise<T>, skip = false) {
@@ -153,6 +178,12 @@ function HomeContent({ needs }: InboxLayoutProps) {
 
   const names = new Map((catalog.data ?? []).map((c) => [c.packageId, c.name]));
   const icons = new Map((catalog.data ?? []).map((c) => [c.packageId, c.iconSvg]));
+  // Which projects are archived is not in the session. A read that fails leaves every project in its place.
+  const projectKey = JSON.stringify(wsList.map((w) => [w.id, w.projects.map((p) => p.id)]));
+  const archived = useResource(async () => {
+    const lists = await Promise.all(wsList.filter((w) => w.projects.length > 0).map((w) => api.projects(bare(w.id)).catch(() => [])));
+    return new Set(lists.flat().filter((p) => p.status === "archived").map((p) => bare(p.id)));
+  }, [org, projectKey], false, ["tree"]).data;
   const work = useMemo(() => myWork(tasks.data ?? [], s.me.user.id, today), [tasks.data, s.me.user.id, today]);
   const checkingEmptyWork = tasks.data !== undefined && work.open === 0 && (tasks.loading || !!tasks.error);
   const visibleWork = checkingEmptyWork ? { ...tasks, data: undefined, loadedAt: undefined } : tasks;
@@ -227,15 +258,11 @@ function HomeContent({ needs }: InboxLayoutProps) {
                   <Tile icon="layers" size={30} />
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: textPx(13.5) }}>{w.name}</span>
-                    <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{w.projects.length ? `${w.projects.length} project${w.projects.length === 1 ? "" : "s"}` : "No projects"}</span>
+                    <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{projectsWords(w, archived)}</span>
                   </span>
                   {w.role === "admin" && <Pill kind="progress">Workspace admin</Pill>}
                 </button>
-                {w.projects.length > 0 && (
-                  <div style={{ display: "flex", gap: "0 var(--sp-15)", flexWrap: "wrap", paddingLeft: 36 }}>
-                    {w.projects.map((p) => <Button key={p.id} size="sm" kind="ghost" icon="folder" title={p.name} style={{ maxWidth: "100%" }} onClick={() => s.go("projects", { project: bare(p.id) })}><span class="ell">{p.name}</span></Button>)}
-                  </div>
-                )}
+                {w.projects.length > 0 && <ProjectLinks workspace={w} archived={archived} />}
               </li>
             ))}
           </ul>

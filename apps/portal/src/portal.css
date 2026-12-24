@@ -64,6 +64,11 @@
 .pt-need-presence { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .pt-need-empty { margin: 0; font-size: var(--fs-sm); }
 
+/* Home › Your workspaces and projects: a workspace's projects under its name, on its own left edge. */
+.portal-projectlinks { display: flex; flex-wrap: wrap; gap: 0 var(--sp-15); margin: 0; padding: 0 0 0 calc(var(--sp-8) + var(--sp-1)); list-style: none; min-width: 0; }
+.portal-projectlinks > li { max-width: 100%; min-width: 0; }
+.portal-projectlinks-old { padding-left: calc(var(--sp-8) + var(--sp-3)); font-size: var(--fs-sm); }
+
 /* List on the left, detail on the right; stacks in narrow panes. */
 .portal-split {
   display: grid;
