@@ -246,7 +246,7 @@ fn valid_request_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn eligible_reviewer(tx: &mut dyn Tx, user: &User, team: &Workspace) -> MiniResult<bool> {
+fn eligible_reviewer(tx: &mut Tx<'_>, user: &User, team: &Workspace) -> MiniResult<bool> {
     let belongs = team.lead_user_id.as_deref() == Some(user.id.as_str())
         || tx
             .scope_members(MemberScope::Workspace, &team.id)?
@@ -268,7 +268,7 @@ fn missing() -> MiniError {
 }
 
 fn current_owned_service(
-    tx: &mut dyn Tx, user: &User, ws: &str, id: &str, rev: i64,
+    tx: &mut Tx<'_>, user: &User, ws: &str, id: &str, rev: i64,
 ) -> MiniResult<ServiceRevision> {
     let service = tx
         .latest_service(id)?
@@ -295,7 +295,7 @@ pub struct ReviewerQuery {
 /// Only the current service owner can discover named leads of this eligible receiving team.
 /// This lookup exposes no member email, role, contact, policy, or comparison data.
 pub fn reviewers(
-    tx: &mut dyn Tx, user: &User, ws: &str, id: &str, rev: i64, query: ReviewerQuery,
+    tx: &mut Tx<'_>, user: &User, ws: &str, id: &str, rev: i64, query: ReviewerQuery,
 ) -> MiniResult<Value> {
     let service = current_owned_service(tx, user, ws, id, rev)?;
     if query.reviewer_workspace_id == ws || !service.spec.requester_workspace_ids.contains(&query.reviewer_workspace_id) {
@@ -336,7 +336,7 @@ pub fn reviewers(
 }
 
 fn previous_review(
-    tx: &mut dyn Tx, user: &User, service: &ServiceRevision, input: &PreviewIn, id: &str, digest: &str,
+    tx: &mut Tx<'_>, user: &User, service: &ServiceRevision, input: &PreviewIn, id: &str, digest: &str,
 ) -> MiniResult<Value> {
     if !valid_request_id(id) { return Err(missing()); }
     let prior = tx.service_rehearsal(id)?.filter(|row|
@@ -358,7 +358,7 @@ fn previous_review(
 }
 
 pub fn preview(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     ws: &str,
     id: &str,
@@ -414,7 +414,7 @@ pub fn preview(
 
 /// Share one explicitly reviewed projection, with no execution or settings effects.
 pub fn publish(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     ws: &str,
     service: &str,
@@ -484,13 +484,13 @@ pub fn publish(
 }
 
 /// A saved version is visible only to its author or its designated, still-eligible reviewer.
-pub fn read(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn read(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let saved = readable_rehearsal(tx, user, id)?;
     let decision = decision_view(tx, &saved)?;
     Ok(json!({"publication":saved.snapshot,"decision":decision,"feedbackVersion":1,"followUpVersion":1,"pilotPlanVersion":1}))
 }
 
-fn readable_rehearsal(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Publication> {
+fn readable_rehearsal(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Publication> {
     let saved = tx.service_rehearsal(id)?.ok_or_else(missing)?;
     let can_read = if saved.author_id == user.id {
         in_ws(tx, user, Perm::ViewWorkspace, &saved.provider_workspace_id)?
@@ -542,19 +542,19 @@ fn decision_json(saved: &Publication, action: &str, recorded_at: i64, feedback: 
     result
 }
 
-fn decision_view(tx: &mut dyn Tx, saved: &Publication) -> MiniResult<Option<Value>> {
+fn decision_view(tx: &mut Tx<'_>, saved: &Publication) -> MiniResult<Option<Value>> {
     Ok(tx.service_rehearsal_decision(&saved.id)?
         .map(|(action, at, feedback)| decision_json(saved, &action, at, feedback.as_deref())))
 }
 
 /// Advisory only: an eligible rehearsal can enter a separate human pilot review, never a rollout.
-pub fn pilot_readiness(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn pilot_readiness(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let (_, _, _, readiness) = reviewed_pilot_evidence(tx, user, id)?;
     Ok(readiness)
 }
 
 fn reviewed_pilot_evidence(
-    tx: &mut dyn Tx, user: &User, id: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str,
 ) -> MiniResult<(Publication, Comparison, Option<Value>, Value)> {
     let saved = tx.service_rehearsal(id)?.filter(|row| row.author_id == user.id)
         .ok_or_else(missing)?;
@@ -609,7 +609,7 @@ fn reviewed_pilot_evidence(
 
 /// Turn verified availability and a passing synthetic comparison into a proposal, not an approval.
 /// No draft is persisted, no team is invited, and no run, budget reservation or Gateway write is made.
-pub fn pilot_plan_preview(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn pilot_plan_preview(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let (saved, comparison, decision, readiness) = reviewed_pilot_evidence(tx, user, id)?;
     if readiness["state"] != "ready_for_pilot_review" {
         return Err(conflict("This exact rehearsal is not ready for a pilot-plan preview.")
@@ -648,7 +648,7 @@ pub fn pilot_plan_preview(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<
 }
 
 /// The designated lead can make one decision on the exact publication, with no service effects.
-pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecisionIn) -> MiniResult<Value> {
+pub fn decide(tx: &mut Tx<'_>, user: &User, id: &str, input: DecisionIn) -> MiniResult<Value> {
     let saved = tx
         .service_rehearsal(id)?
         .filter(|row| row.reviewer_id == user.id && row.author_id != user.id)
@@ -692,7 +692,7 @@ pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecisionIn) -> Mini
 
 /// Private check of the author's exact publication. It is not a publication or a decision.
 pub fn receipt(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     ws: &str,
     id: &str,
@@ -734,7 +734,7 @@ pub struct ReviewSummary {
 }
 
 /// List just this actor's own rehearsal summaries in the selected workspace.
-pub fn list(tx: &mut dyn Tx, user: &User, ws: &str, query: ListQuery) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, ws: &str, query: ListQuery) -> MiniResult<Value> {
     let allowed = match query.direction {
         ReviewDirection::Sent => in_ws(tx, user, Perm::ViewWorkspace, ws)?,
         ReviewDirection::Received => {

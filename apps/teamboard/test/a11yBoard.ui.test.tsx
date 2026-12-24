@@ -125,7 +125,7 @@ describe("the task sheet", () => {
 
   it("asks aloud before it drops edits", async () => {
     await open();
-    const title = must(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]'));
+    const title = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Task title"]'));
     await act(async () => { title.value = "Release checklist 2"; title.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { button("Cancel").click(); });
     expect([...root.querySelectorAll('[role="alert"]')].map(words)).toContain("Discard your changes?");

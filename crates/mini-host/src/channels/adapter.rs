@@ -391,6 +391,39 @@ pub trait ChannelAdapter: Send + Sync {
     }
 }
 
+/// Transient error reported when a channel file exceeds `max_bytes`.
+pub(super) fn too_large(platform: &str, max_bytes: u64) -> ChannelError {
+    ChannelError::Transient(format!("the {platform} file is larger than {max_bytes} bytes"))
+}
+
+/// Replace `token` in `text` with `"[token]"` when non-empty.
+pub(super) fn redact_secret(text: &str, token: &str) -> String {
+    if token.is_empty() {
+        return text.to_owned();
+    }
+    text.replace(token, "[token]")
+}
+
+/// Read an HTTP response body up to `max_bytes`, failing early on `Content-Length` or while streaming.
+pub(super) async fn read_bounded_body(
+    mut response: reqwest::Response,
+    max_bytes: u64,
+    platform: &str,
+    failed: impl Fn(reqwest::Error) -> ChannelError,
+) -> Result<Vec<u8>, ChannelError> {
+    if response.content_length().is_some_and(|length| length > max_bytes) {
+        return Err(too_large(platform, max_bytes));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(&failed)? {
+        if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
+            return Err(too_large(platform, max_bytes));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

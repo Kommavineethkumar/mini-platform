@@ -30,7 +30,7 @@ import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
 import type { EditConfirmation } from "./edits";
-import { frameTitle, layerName, shapeName, threadsAt } from "./review";
+import { frameTitle, layerName, layerRowName, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
   isBox, isConnector, type End, type Rect, type Shape, type ShapeId, type Tree,
@@ -264,6 +264,10 @@ export interface BoardViewProps {
   textConflicts: readonly { id: number; text: string; reason: "changed" | "removed" | "unconfirmed"; dismiss(): void }[];
   toast: string | null;
   togglePin: () => Promise<void>;
+  /** The name of a board of the person's own (BoardName.tsx); absent on the shared board. */
+  boardName?: ComponentChildren;
+  /** Make another board and go to it; absent where boards can't be kept. */
+  newBoard?: () => void;
   tool: Tool;
   travel: (dir: "undo" | "redo") => void;
   views: ThreadView[];
@@ -674,13 +678,14 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     moreDaily.push({ label: "Make an app from this", icon: "puzzle", run: () => send("builder") });
     moreDaily.push({ label: "Start a session about this", icon: "users", run: () => send("creative") });
   }
+  if (p.newBoard) moreDaily.push({ label: "New board", icon: "plus", run: p.newBoard });
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "play", run: nav.startPresent });
   if (!readOnly) moreDaily.push({ label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker(true) });
   if (!readOnly) moreDaily.push({ label: "New mind map", icon: "plus", run: mind.start });
   if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
   moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
   // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
-  if (narrow && room) moreDaily.push({ label: "Comments", icon: "pin", check: feedbackOpen, sub: openThreads > 0 ? `${openThreads} open` : undefined, run: toggleFeedback });
+  if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openThreads > 0 ? `${openThreads} open` : undefined, run: toggleFeedback });
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
   if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
   if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "edit", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
@@ -786,7 +791,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />}
           {room && !narrow && (
-            <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
+            <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
               Comments{openThreads > 0 && <span ref={countRef} class="fb-count"><Badge kind="progress">{openThreads}</Badge></span>}
             </Button>
           )}
@@ -796,6 +801,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             </Button>
           )}
         </span>
+        {p.boardName}
         <span class="grow" />
         {room && team && (rs.status === "loading" || rs.status === "closed") && <Pill kind={status.kind} dot>{status.text}</Pill>}
         {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
@@ -817,7 +823,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
             aria-describedby={!unavailable && boardHint ? BOARD_HINT_ID : undefined}
-            onPointerDown={(e) => { setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
+            onBlur={(e) => { delete e.currentTarget.dataset.pressed; }}
+            onPointerDown={(e) => { e.currentTarget.dataset.pressed = ""; setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
             onPointerUp={(e) => { onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
           {!unavailable && boardHint && <span id={BOARD_HINT_ID} hidden>{boardHint}</span>}
@@ -1059,7 +1066,8 @@ function LayersList({
   const [findFocused, setFindFocused] = useState(false);
   useEffect(() => { setQuery(""); setFindFocused(false); }, [boardKey]);
   const all = order.length ? [...order].reverse() : order;
-  const reversed = filterLayers(all, query, (id) => store.current.doc.get(id));
+  const nameOf = (id: ShapeId) => layerRowName(store.current.doc.get(id), (at) => store.current.doc.get(at));
+  const reversed = filterLayers(all, query, (id) => store.current.doc.get(id), nameOf);
   const findRef = useRef<HTMLDivElement>(null);
   const actor = room?.scope.self?.id;
   const lastBoard = useRef({ room, boardKey, actor });
@@ -1080,12 +1088,12 @@ function LayersList({
   const chunk = useAutoChunk(reversed.length, { initial: 60, step: 60, resetKey: `${boardKey}\n${query}` });
   const visible = chunk.hasMore ? reversed.slice(0, chunk.shown) : reversed;
   const selectedSet = new Set(selection);
-  // What the eye reads off the board and the indent: the frame a shape is in, and the two ends of a connector.
+  // What the eye reads off the board and the indent: the frame a shape is in, and the ends of a connector whose name does not say both.
   const where = (id: ShapeId, s: Shape): string => {
     const { doc, tree } = store.current;
     const named = (of: ShapeId) => { const at = doc.get(of); return at ? layerName(at) : "a removed shape"; };
     const end = (e: End) => ("shape" in e ? named(e.shape) : "");
-    const ends = isConnector(s) ? [end(s.from), end(s.to)] : [];
+    const ends = isConnector(s) && !nameOf(id).startsWith(`${layerName(s)}: `) ? [end(s.from), end(s.to)] : [];
     const joins = ends[0] && ends[1] ? `, from ${ends[0]} to ${ends[1]}` : ends[0] ? `, from ${ends[0]}` : ends[1] ? `, to ${ends[1]}` : "";
     const parent = tree.parents.get(id);
     return `${joins}${parent && parent !== "root" ? `, in ${named(parent as ShapeId)}` : ""}`;
@@ -1123,7 +1131,7 @@ function LayersList({
       {visible.map((id) => {
         const s = store.current.doc.get(id);
         if (!s) return null;
-        return <LayerRow key={id} id={id} shape={s} on={selectedSet.has(id)} depth={depth(store.current.tree, id)} where={where(id, s)} pick={pick} />;
+        return <LayerRow key={id} id={id} shape={s} name={nameOf(id)} on={selectedSet.has(id)} depth={depth(store.current.tree, id)} where={where(id, s)} pick={pick} />;
       })}
       {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
     </ul>
@@ -1135,18 +1143,24 @@ function LayersList({
 const BOARD_HINT_ID = "canvas-board-hint";
 
 /** The layers whose name has every word typed, in any order and any case; all of them when nothing is typed. */
-export function filterLayers<S extends { kind: string; text?: unknown }>(ids: readonly ShapeId[], query: string, get: (id: ShapeId) => S | undefined): ShapeId[] {
+export function filterLayers<S extends { kind: string; text?: unknown }>(ids: readonly ShapeId[], query: string, get: (id: ShapeId) => S | undefined, nameOf?: (id: ShapeId) => string): ShapeId[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return ids as ShapeId[];
   return ids.filter((id) => {
     const s = get(id);
     if (!s) return false;
-    const name = layerName(s).toLowerCase();
+    const name = (nameOf?.(id) ?? layerName(s)).toLowerCase();
     return words.every((w) => name.includes(w));
   });
 }
 
-interface LayerRowProps { id: ShapeId; shape: { kind: string; text?: unknown }; on: boolean; depth: number; where: string; pick: (id: ShapeId, additive: boolean) => void }
+/** A row's name: its glyph already says the kind, so a shape with words of its own shows only those. A screen reader still hears both. */
+function LayerName({ name }: { name: string }) {
+  const cut = name.indexOf(": ") + 2;
+  return cut < 2 ? <span class="layer-name">{name}</span> : <span class="layer-name"><span class="sr-only">{name.slice(0, cut)}</span>{name.slice(cut)}</span>;
+}
+
+interface LayerRowProps { id: ShapeId; shape: { kind: string; text?: unknown }; name: string; on: boolean; depth: number; where: string; pick: (id: ShapeId, additive: boolean) => void }
 /**
  * One row of Layers. With thousands of rows shown, a change of selection or one shape re-renders only the rows it
  * changed: the others keep their shape (the doc's own object), selection and depth, and are skipped.
@@ -1154,12 +1168,14 @@ interface LayerRowProps { id: ShapeId; shape: { kind: string; text?: unknown }; 
 class LayerRow extends Component<LayerRowProps> {
   override shouldComponentUpdate(next: LayerRowProps): boolean {
     const was = this.props;
-    return next.id !== was.id || next.shape !== was.shape || next.on !== was.on || next.depth !== was.depth || next.where !== was.where;
+    return next.id !== was.id || next.shape !== was.shape || next.name !== was.name || next.on !== was.on || next.depth !== was.depth || next.where !== was.where;
   }
-  override render({ id, shape, on, depth, where }: LayerRowProps) {
+  override render({ id, shape, name, on, depth, where }: LayerRowProps) {
     return (
       <li style={{ paddingLeft: 8 + depth * 12 }}>
-        <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => this.props.pick(id, e.shiftKey)}>{layerName(shape)}{where && <span class="sr-only">{where}</span>}</button>
+        <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => this.props.pick(id, e.shiftKey)}>
+          <ToolIcon tool={shape.kind} /><LayerName name={name} />{where && <span class="sr-only">{where}</span>}
+        </button>
       </li>
     );
   }

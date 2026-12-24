@@ -106,7 +106,7 @@ it.each(["still open", "newer teammate edit", "replaced after refresh"] as const
     expect(row(replacement)?.querySelector(".t-title")?.textContent).toBe(replacement.title);
     expect(fx.sync).toHaveBeenCalledTimes(beforeSync + 1);
     await act(() => must(row(newer)).click());
-    expect(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe(newer.title);
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value).toBe(newer.title);
     expect(notes()?.value).toBe(saved.notes);
   } else {
     // Another teammate's confirmed Board change removed the first row, not the same-title second task.

@@ -147,13 +147,14 @@ describe("Layers", () => {
       "me1:2": rect({ text: "Start", parent: pos("V", "me1:1") }),
       "me1:3": rect({ text: "Done", x: 600, parent: pos("W") }),
       "me1:4": { kind: "connector", parent: { id: "root", pos: "X" }, from: { shape: "me1:2" as ShapeId, side: "auto" }, to: { shape: "me1:3" as ShapeId, side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: "accent" },
+      "me1:5": { kind: "connector", text: "yes", parent: { id: "root", pos: "Y" }, from: { shape: "me1:2" as ShapeId, side: "auto" }, to: { shape: "me1:3" as ShapeId, side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: "accent" },
     });
     await boardAction("Layers");
     await tick();
     const list = el.querySelector<HTMLElement>("ul.layers");
     expect(list?.getAttribute("role")).toBe("list");
     const rows = [...(list?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
-    expect(rows).toEqual(["Connector, from Rectangle: Start to Rectangle: Done", "Rectangle: Done", "Rectangle: Start, in Frame: Plan", "Frame: Plan"]);
+    expect(rows).toEqual(["Connector: yes, from Rectangle: Start to Rectangle: Done", "Connector: Start to Done", "Rectangle: Done", "Rectangle: Start, in Frame: Plan", "Frame: Plan"]);
   });
 });
 

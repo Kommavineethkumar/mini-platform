@@ -126,7 +126,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </path>
 </svg>
 </button>
-<button type="button" class="ib mini-ib" aria-label="Export" title="Export as PNG or SVG" aria-expanded="false" aria-haspopup="menu">
+<button type="button" class="ib mini-ib" aria-label="Export" title="Export as a picture or slides" aria-expanded="false" aria-haspopup="menu">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M12 15V3">
 </path>
@@ -138,9 +138,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </button>
 <button type="button" class="btn ghost sm" aria-label="Comments" aria-pressed="false">
 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M12 17v5">
-</path>
-<path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z">
+<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719">
 </path>
 </svg>Comments</button>
 </span>
@@ -227,10 +225,22 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </div>
 <ul class="layers" role="list" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
 <li style="padding-left: 8px;">
-<button type="button" data-layer-id="*" aria-pressed="false">Rectangle</button>
+<button type="button" data-layer-id="*" aria-pressed="false">
+<svg class="tool-ico" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<rect x="2.5" y="4" width="11" height="8" rx="1.5">
+</rect>
+</svg>
+<span class="layer-name">Rectangle</span>
+</button>
 </li>
 <li style="padding-left: 8px;">
-<button type="button" data-layer-id="*" aria-pressed="true">Rectangle</button>
+<button type="button" data-layer-id="*" aria-pressed="true">
+<svg class="tool-ico" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<rect x="2.5" y="4" width="11" height="8" rx="1.5">
+</rect>
+</svg>
+<span class="layer-name">Rectangle</span>
+</button>
 </li>
 </ul>
 </div>
@@ -323,7 +333,7 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 </path>
 </svg>
 </button>
-<button type="button" class="ib mini-ib" aria-label="Export" title="Export as PNG or SVG" aria-expanded="false" aria-haspopup="menu">
+<button type="button" class="ib mini-ib" aria-label="Export" title="Export as a picture or slides" aria-expanded="false" aria-haspopup="menu">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M12 15V3">
 </path>
@@ -335,9 +345,7 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 </button>
 <button type="button" class="btn ghost sm" aria-label="Comments" aria-pressed="false">
 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M12 17v5">
-</path>
-<path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z">
+<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719">
 </path>
 </svg>Comments</button>
 </span>
@@ -494,13 +502,10 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 <p class="first-run-keys">
 <span class="first-run-key">
 <span class="kbd">S</span> Sticky note</span>
-<span class="first-run-dot" aria-hidden="true">·</span>
 <span class="first-run-key">
 <span class="kbd">R</span> Rectangle</span>
-<span class="first-run-dot" aria-hidden="true">·</span>
 <span class="first-run-key">
 <span class="kbd">T</span> Text</span>
-<span class="first-run-dot" aria-hidden="true">·</span>
 <span class="first-run-key">
 <span class="kbd">Ctrl+J</span> Command menu</span>
 </p>

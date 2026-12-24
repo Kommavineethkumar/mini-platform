@@ -173,7 +173,7 @@ function ReviewRow({ r, onOpen }: { r: ReviewItem; onOpen: (t: OrgTask) => void 
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
-            {r.kind === "approval" ? "Agent run approval" : `In ${t.columnName ?? "review"}`} · {t.assigneeLabel || "Unassigned"}
+            {r.kind === "approval" ? "Agent run approval" : (t.columnName ?? "In review")} · {t.assigneeLabel || "Unassigned"}
             {t.updatedAt ? ` · ${ago(t.updatedAt)}` : ""}
           </span>
         </span>

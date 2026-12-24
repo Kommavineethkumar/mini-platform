@@ -36,17 +36,32 @@ const groupOf = (e: SbEntry) => e.group?.id ?? null;
 
 /**
  * Where `src` goes when dropped `pos` of `target`; null when the drop makes no sense (another app, another kind,
- * itself, or no change). `idx` gives positions in the visible list for apps that publish no `order`.
+ * itself, or no change). `idx` gives positions in the visible list for apps that publish no `order`. The row takes the group
+ * it is dropped among, unless `keepGroup` says this is only a change of place.
  */
-export function planMove(src: SbEntry, target: SbEntry, pos: Exclude<DropPos, "into">, idx?: { src: number; target: number }): MoveArgs | null {
+export function planMove(src: SbEntry, target: SbEntry, pos: Exclude<DropPos, "into">, idx?: { src: number; target: number }, keepGroup = false): MoveArgs | null {
   if (src.appId !== target.appId || keyOf(src) === keyOf(target) || src.kind !== target.kind || src.redacted || target.redacted) return null;
   const s = src.order ?? idx?.src, t = target.order ?? idx?.target;
   if (s === undefined || t === undefined) return null;
   const order = Math.max(0, pos === "before" ? (s < t ? t - 1 : t) : (s < t ? t : t + 1));
   const out: MoveArgs = { order };
-  if (groupOf(src) !== groupOf(target)) out.groupId = groupOf(target);
+  if (!keepGroup && groupOf(src) !== groupOf(target)) out.groupId = groupOf(target);
   else if (order === s) return null;
   return out;
+}
+
+/**
+ * The lists (`data-sibs`) that draw their rows with no group headings: Thread's Tabs view and its folds, the Browser layout's
+ * "Earlier today", Day, and a room. A drop there changes the place only. Where a group's rows sit under its heading, a drop
+ * among them joins the group and a drop outside leaves it, as the person can see.
+ */
+const FLAT_LISTS = /^(?:thread:(?:tabs|earlier|hour)$|earlier$|later$|day$|rooms?:)/;
+const keepsGroup = (el: HTMLElement) => FLAT_LISTS.test(el.dataset.sibs ?? "");
+
+/** The words for a move that also changed the group (", into Trip"), or none. */
+export function groupWords(src: SbEntry, target: SbEntry, args: MoveArgs): string {
+  if (args.groupId === undefined) return "";
+  return args.groupId === null ? `, out of ${src.group?.title || "its group"}` : `, into ${target.group?.title || "its group"}`;
 }
 
 /** Dropping `src` onto a folder (`groupId`) of `appId`; null when it is already there or belongs elsewhere. */
@@ -60,13 +75,13 @@ export function dropPos(clientY: number, rect: { top: number; height: number }):
   return clientY < rect.top + rect.height / 2 ? "before" : "after";
 }
 
-/** The keyboard move: one step up or down within `list` (the row's siblings, in screen order). */
+/** The keyboard move: one step up or down within `list` (the row's siblings, in screen order). It never changes the group. */
 export function stepMove(list: readonly SbEntry[], src: SbEntry, dir: -1 | 1): { target: SbEntry; pos: "before" | "after"; args: MoveArgs } | null {
   const i = list.findIndex((e) => keyOf(e) === keyOf(src));
   const target = list[i + dir];
   if (i < 0 || !target) return null;
   const pos = dir < 0 ? "before" : "after";
-  const args = planMove(src, target, pos, { src: i, target: i + dir });
+  const args = planMove(src, target, pos, { src: i, target: i + dir }, true);
   return args ? { target, pos, args } : null;
 }
 
@@ -128,7 +143,7 @@ export function overRow(target: SbEntry, ev: DragEvent, el: HTMLElement) {
     return;
   }
   const pos = dropPos(ev.clientY, rect);
-  if (!planMove(src, target, pos, indexPair(src, target))) { if (sbDrop.value?.key === keyOf(target)) sbDrop.value = null; return; }
+  if (!planMove(src, target, pos, indexPair(src, target), keepsGroup(el))) { if (sbDrop.value?.key === keyOf(target)) sbDrop.value = null; return; }
   ev.preventDefault();
   if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
   if (sbDrop.value?.key !== keyOf(target) || sbDrop.value.pos !== pos) sbDrop.value = { key: keyOf(target), pos };
@@ -157,8 +172,8 @@ export function dropOnRow(target: SbEntry, ev: DragEvent, el: HTMLElement) {
   const rect = el.getBoundingClientRect();
   if (tabPairable(src, target) && midRow(ev.clientY, rect)) { pairTabs(src, target); return; }
   const pos = dropPos(ev.clientY, rect);
-  const args = planMove(src, target, pos, indexPair(src, target));
-  if (args) void send(src, args, `Moved ${src.title} ${pos === "before" ? "above" : "below"} ${target.title}.`);
+  const args = planMove(src, target, pos, indexPair(src, target), keepsGroup(el));
+  if (args) void send(src, args, `Moved ${src.title} ${pos === "before" ? "above" : "below"} ${target.title}${groupWords(src, target, args)}.`);
 }
 
 export function dropOnFolder(appId: string, groupId: string, title: string, ev: DragEvent) {
@@ -236,12 +251,12 @@ export function liftDrop(l: KeyLift): { key: string; pos: "before" | "after" } |
   return { key, pos: l.at < l.from ? "before" : "after" };
 }
 
-/** What dropping sends (the same `MoveArgs` a pointer drop there would), or null when nothing changes. */
+/** What dropping sends (the row's new place; its group stays), or null when nothing changes. */
 export function liftArgs(l: KeyLift, byKey: ReadonlyMap<string, SbEntry>): { src: SbEntry; target: SbEntry; pos: "before" | "after"; args: MoveArgs } | null {
   const d = liftDrop(l);
   const src = byKey.get(l.key), target = d ? byKey.get(d.key) : undefined;
   if (!d || !src || !target) return null;
-  const args = planMove(src, target, d.pos, { src: l.from, target: l.at });
+  const args = planMove(src, target, d.pos, { src: l.from, target: l.at }, true);
   return args ? { src, target, pos: d.pos, args } : null;
 }
 

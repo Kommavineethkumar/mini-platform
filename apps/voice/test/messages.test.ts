@@ -66,7 +66,7 @@ describe("what is kept", () => {
     expect(unheardCount(list)).toBe(2);
     expect(spokenOf(list[0]!)).toBe("Check the build");
     expect(spokenOf(list[1]!)).toBe("Green.");
-    expect(messageLine(msg({ tries: 1 }))).toBe("Scout is busy. It is next.");
+    expect(messageLine(msg({ tries: 1 }))).toBe("Busy now. This is next.");
   });
 
   it("changes the list again on what another view wrote meanwhile", async () => {

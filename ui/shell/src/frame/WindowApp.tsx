@@ -6,6 +6,7 @@ import { Frame, Gate, hasOnboardingPage } from "./Frame";
 import { lazyComponent } from "./lazy";
 import { installUiInvoke } from "./uiInvoke";
 import { IntentChooser, installIntents } from "./IntentChooser";
+import { installAddOns } from "./addOnsBridge";
 import { Lasso } from "./Lasso";
 import { LassoCapture } from "./LassoCapture";
 import { TalkPointOverlay } from "./TalkPointOverlay";
@@ -14,12 +15,14 @@ import { Rehearse } from "./Rehearse";
 import { wireLassoPrefs } from "../state/lasso";
 import "../state/developerMode"; // answers the bridge message `developerMode.ask`
 import { pushAllSettings, pushSettingsNow } from "./settingsPush";
-import { firstRun, hooks, isRuntimeWindow, isStandaloneWindow } from "../state/store";
+import { firstRun, hooks, isRuntimeWindow, isStandaloneWindow, toast } from "../state/store";
 import { wireRemoteSync } from "../state/remoteSync";
 import { wireAudience } from "../state/audience";
 import { wireSuggestions } from "../state/suggestions"; // widget suggestions (AK10)
 import { wireGlance } from "../state/glanceBoot";
-import { isDesktop } from "../state/popWindows";
+import { wireMenubarKey } from "../state/menubarKey";
+import { shortcutOs } from "../state/shortcuts";
+import { isDesktop, postDesktop } from "../state/popWindows";
 import { whenIdle } from "../state/idle";
 
 const RuntimeWindow = lazyComponent(() => import("./PopWindow").then((m) => m.RuntimeWindow));
@@ -33,6 +36,7 @@ export function installWindow() {
   installed = true;
   installUiInvoke();
   installIntents();
+  installAddOns();
   hooks.afterApps = (ids) => { void pushAllSettings(ids); };
   hooks.pushSettings = pushSettingsNow;
 }
@@ -44,6 +48,7 @@ export function WindowApp() {
     wireLassoPrefs(); // the Lasso shortcuts (core setting `lasso`)
     if (!isRuntimeWindow) wireRemoteSync();
     if (!isRuntimeWindow && isDesktop()) wireGlance(); // the menu bar popover and the notch island draw what this window publishes
+    if (!isRuntimeWindow && isDesktop()) wireMenubarKey(postDesktop, (text) => toast(text, { icon: "warn" }), shortcutOs); // its key, from any app
     if (!isRuntimeWindow) wireFirstLook(); // Labs: First look, Builder's switch
     // Suggestions only ever add a quiet offer to the widget gallery: they wait until the first app view has had the
     // processor and the connections to itself.

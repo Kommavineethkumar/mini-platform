@@ -8,6 +8,9 @@
   const bridge = {
     log: g.__mini_log,
     cap: g.__mini_cap,
+    streamOpen: g.__mini_stream_open,
+    streamNext: g.__mini_stream_next,
+    streamClose: g.__mini_stream_close,
     invoke: g.__mini_invoke,
     widgetUpdate: g.__mini_widget_update,
     sleep: g.__mini_sleep,
@@ -20,7 +23,7 @@
     intl: g.__mini_intl,
   };
   for (const k of [
-    "__mini_log", "__mini_cap", "__mini_invoke", "__mini_widget_update", "__mini_sleep", "__mini_uuid", "__mini_random",
+    "__mini_log", "__mini_cap", "__mini_stream_open", "__mini_stream_next", "__mini_stream_close", "__mini_invoke", "__mini_widget_update", "__mini_sleep", "__mini_uuid", "__mini_random",
     "__miniUtf8Decode", "__miniUtf8Encode", "__mini_tz", "__mini_tz_default", "__mini_intl",
   ]) {
     delete g[k];
@@ -212,6 +215,38 @@
       app: Object.freeze(meta.app),
       action,
       cap: async (capability, op, args) => unwrap(await bridge.cap(String(capability), String(op), args)),
+      // The same call as `cap`, read as it comes: `for await (const chunk of ctx.capStream("model", "complete", req))`. Leaving
+      // the loop (or `return()`) stops the host's side at once. An op that answers one value gives that one value.
+      capStream(capability, op, args) {
+        const id = unwrap(bridge.streamOpen(String(capability), String(op), args));
+        let parts = [], at = 0, over = false;
+        const end = (value) => ({ value, done: true });
+        return {
+          [Symbol.asyncIterator]() { return this; },
+          async next() {
+            if (at >= parts.length && !over) {
+              let got = null;
+              try {
+                got = unwrap(await bridge.streamNext(id));
+              } catch (e) {
+                if (over) return end();
+                over = true;
+                throw e;
+              }
+              if (got === null) over = true;
+              else if (!over) { parts = got; at = 0; }
+            }
+            return at < parts.length ? { value: parts[at++], done: false } : end();
+          },
+          async return(value) {
+            over = true;
+            parts = [];
+            at = 0;
+            bridge.streamClose(id);
+            return end(value);
+          },
+        };
+      },
       invoke: async (target, input) => unwrap(await bridge.invoke(String(target), input)),
       log: (...args) => bridge.log("info", fmt(args)),
       // Push new WidgetData for one of this app's own widgets (AK19): `await ctx.widgets.update("pinned", data)`. The host checks

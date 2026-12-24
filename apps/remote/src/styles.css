@@ -58,7 +58,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb-pill:hover, .tb-btn:hover:not(:disabled) { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
 .tb-pill:active, .tb-btn:active:not(:disabled) { transform: scale(.96); background: var(--press); }
 .tb-pill:focus-visible, .tb-btn:focus-visible, .chip[role="option"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.tb-btn:disabled { opacity: .45; }
+.tb-btn:disabled { opacity: var(--op-disabled); }
 .tb-btn.sm { height: 24px; padding: 0 var(--sp-2); font-size: var(--fs-meta); border-radius: var(--c-btn-r, var(--r-md)); gap: var(--sp-1); }
 .tb-btn.icon { width: var(--touch); padding: 0; justify-content: center; position: relative; }
 .tb-btn.sm.icon { width: 24px; }
@@ -67,7 +67,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 /* In the strip, More's rows take the bar's place and run along it. */
 .tb-scrub.tb-menu .mi { width: auto; }
 .tb-scrub.tb-menu .mi-sep { width: 1px; height: auto; align-self: stretch; margin: var(--sp-1) var(--sp-05); }
-.tb-btn.on, .tb-pill.on { background: var(--accent); color: var(--on-accent); }
+.tb-btn.on, .tb-pill.on { background: var(--accent-fill); color: var(--on-accent); }
 .tb-btn.ok { color: var(--ok-ink); }
 .tb-btn.danger { color: var(--danger-ink); }
 .tb-btn.act .more { color: var(--faint); margin-left: -2px; }
@@ -91,7 +91,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .mini-bar { width: 42px; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
 .mini-bar > span { display: block; height: 100%; background: var(--tint, var(--progress)); }
 
-.fb-ok { color: var(--ok); display: inline-flex; animation: remote-pop var(--dur-enter) var(--ease-pop); }
+.fb-ok { color: var(--ok-ink); display: inline-flex; animation: remote-pop var(--dur-enter) var(--ease-pop); }
 .fb-err { color: var(--danger); display: inline-flex; }
 @keyframes remote-pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
 
@@ -106,8 +106,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .switcher:not(.compact) .group-label { width: 100%; padding-top: var(--sp-1); }
 .chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .chip[role="option"] { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--touch); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--tb-pill); box-shadow: var(--c-chip-sh, var(--pill-shadow)); font-size: var(--fs-sm); white-space: nowrap; flex: none; }
-.chip.on { background: var(--accent); color: var(--on-accent); }
-.chip.follow.on { background: var(--ok-wash); color: var(--ok-ink); box-shadow: inset 0 0 0 1px var(--ok-wash); }
+.chip.on { background: var(--accent-fill); color: var(--on-accent); }
+.chip.follow.on { background: var(--ok-wash); color: var(--ok-ink); box-shadow: inset 0 0 0 1px currentColor; }
 .tb-btn.follow-toggle.on { background: var(--ok-wash); color: var(--ok-ink); }
 .lo-follow { align-self: flex-start; margin-bottom: var(--sp-2); }
 
@@ -276,7 +276,6 @@ textarea { resize: vertical; min-height: 64px; }
 .actv { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .actv.compact { flex-direction: row; align-items: center; flex: none; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xl); background: var(--fill); }
 .actv.compact .bar { width: 40px; }
-.actv.stale { opacity: .6; }
 .actv.prio-urgent, .actv.prio-high { box-shadow: inset 3px 0 0 var(--warn-ink), var(--card-shadow); }
 .actv-main { display: flex; align-items: center; gap: var(--sp-2); border: 0; background: none; padding: 0; text-align: left; min-width: 0; }
 .actv-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -292,7 +291,7 @@ textarea { resize: vertical; min-height: 64px; }
 /* notice */
 .notice { position: fixed; left: 50%; bottom: calc(12px + var(--safe-bottom)); transform: translate(-50%, 12px); opacity: 0; pointer-events: none; z-index: 40; padding: 7px var(--sp-3); border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease); max-width: calc(100% - 24px); }
 .notice.show { opacity: 1; transform: translate(-50%, 0); }
-.notice.err { background: var(--danger); color: #fff; }
+.notice.err { background: var(--badge-red); color: var(--on-badge); }
 .layout-strip .notice { bottom: auto; top: 4px; }
 .layout-mobile .notice { bottom: calc(150px + var(--safe-bottom)); }
 
@@ -312,9 +311,10 @@ textarea { resize: vertical; min-height: 64px; }
 .m-strip .app-pill > svg:last-child { display: none; }
 .m-tabs { display: flex; border-top: 1px solid var(--hair); padding-bottom: var(--safe-bottom); background: var(--tb-bg); }
 .m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); }
-.m-tabs button.on { color: var(--accent); }
+/* The open tab: the readable accent, a heavier word and a bar over it, so it is not told by its colour alone. */
+.m-tabs button.on { color: var(--accent-text); font-weight: var(--fw-semibold); box-shadow: inset 0 2px 0 var(--accent); } /* style-ok: the bar over the open tab */
 .m-tab-ic { position: relative; display: inline-flex; }
-.m-badge { position: absolute; top: -5px; right: -10px; min-width: 16px; height: 16px; padding: 0 var(--sp-1); border-radius: var(--c-badge-r, var(--r-md)); background: var(--danger); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+.m-badge { position: absolute; top: -5px; right: -10px; min-width: 16px; height: 16px; padding: 0 var(--sp-1); border-radius: var(--c-badge-r, var(--r-md)); background: var(--badge-red); color: var(--on-badge); font-size: 10px; line-height: 16px; text-align: center; }
 .m-forget { align-self: flex-start; }
 
 .pair-entry { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: calc(24px + var(--safe-top)) var(--sp-4) calc(24px + var(--safe-bottom)); }
@@ -325,9 +325,9 @@ textarea { resize: vertical; min-height: 64px; }
 .pair-status { align-self: center; font-size: var(--fs-sm); }
 .pair-err { display: flex; align-items: flex-start; justify-content: center; gap: var(--sp-15); text-align: left; }
 .pair-err > :first-child { flex: none; margin-top: var(--sp-05); }
-.pair-logo { align-self: center; width: 48px; height: 48px; border-radius: var(--r-2xl); display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: var(--on-accent); }
-.big-btn { min-height: 48px; border: 0; border-radius: var(--c-btn-r, var(--r-xl)); background: var(--accent); color: var(--on-accent); font-weight: var(--fw-semibold); font-size: var(--fs-lg); }
-.big-btn:disabled { opacity: .5; }
+.pair-logo { align-self: center; width: 48px; height: 48px; border-radius: var(--r-2xl); display: inline-flex; align-items: center; justify-content: center; background: var(--accent-fill); color: var(--on-accent); }
+.big-btn { min-height: 48px; border: 0; border-radius: var(--c-btn-r, var(--r-xl)); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); font-size: var(--fs-lg); }
+.big-btn:disabled { opacity: var(--op-disabled); }
 
 @media (max-width: 420px) {
   .deck { grid-template-columns: 1fr; }
@@ -350,7 +350,7 @@ textarea { resize: vertical; min-height: 64px; }
 .sl-chip { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--tb-pill); box-shadow: var(--c-chip-sh, var(--pill-shadow)); color: var(--ink); font-size: var(--fs-sm); }
 .sl-chip.ok { background: var(--ok-wash); color: var(--ok-ink); box-shadow: none; }
 .sl-chip.unsure { background: var(--warn-wash); color: var(--warn-ink); box-shadow: inset 0 0 0 1px currentColor; }
-.sl-chip.on { background: var(--accent); color: var(--on-accent); }
+.sl-chip.on { background: var(--accent-fill); color: var(--on-accent); }
 .sl-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sl-why { margin: 0; min-height: 1.4em; font-size: var(--fs-sm); color: var(--muted); }
 .sl-send { align-self: stretch; justify-content: center; }
@@ -362,7 +362,7 @@ textarea { resize: vertical; min-height: 64px; }
 .sl-item.st-waiting .sl-state, .sl-item.st-parked .sl-state { color: var(--warn-ink); }
 .sl-item.st-landed .sl-state { color: var(--ok-ink); }
 .sl-item.st-held .sl-state { color: var(--danger-ink); }
-.sl-item.st-undone { opacity: .7; }
+.sl-item.st-undone .sl-line { color: var(--muted); text-decoration: line-through; }
 .mobile .sl-chip { min-height: 44px; }
 
 /* Pocket Mini (Labs: labsPocket): one button under the thumb, a fan of the likeliest commands on an arc, a search sheet.
@@ -375,7 +375,7 @@ textarea { resize: vertical; min-height: 64px; }
 .pocket.floating.hand-left { right: auto; left: calc(var(--sp-3) + var(--safe-left)); }
 .pocket.docked { position: relative; flex: none; }
 .pocket.open { z-index: 21; /* style-ok: the fan and its scrim above the page, below the modal sheet (30) and the notice (40) */ }
-.pocket-k { position: relative; width: 52px; height: 52px; border: 0; border-radius: var(--r-round); background: var(--accent); color: var(--on-accent); font-weight: var(--fw-semibold); font-size: var(--fs-lead); box-shadow: var(--pop-shadow); display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation; }
+.pocket-k { position: relative; width: 52px; height: 52px; border: 0; border-radius: var(--r-round); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); font-size: var(--fs-lead); box-shadow: var(--pop-shadow); display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation; }
 .pocket.docked .pocket-k { width: 44px; height: 44px; font-size: var(--fs-body); box-shadow: var(--pill-shadow); }
 .pocket-k.on { background: var(--ink-fill); color: var(--on-ink); }
 .pocket-scrim { position: fixed; inset: 0; z-index: -1; /* style-ok: inside the open pocket's own layer (21), behind its button and stops; at 20 it lay over them and took every press */ background: var(--scrim-dark); animation: pocket-fade var(--dur-base) var(--ease); }
@@ -383,12 +383,12 @@ textarea { resize: vertical; min-height: 64px; }
 .pocket-arc { position: absolute; left: 50%; top: 50%; width: 0; height: 0; min-width: 0; margin: 0; padding: 0; border: 0; }
 .pocket-stop, .pocket-opts { position: absolute; left: 0; top: 0; transform: translate(calc(var(--dx) - 50%), calc(var(--dy) - 50%)); }
 .pocket-stop { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 44px; max-width: 168px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: var(--sheet); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-body); white-space: nowrap; animation: remote-in var(--dur-base) var(--ease); touch-action: manipulation; }
-.pocket-stop.search { background: var(--accent); color: var(--on-accent); }
+.pocket-stop.search { background: var(--accent-fill); color: var(--on-accent); }
 .pocket-more { color: var(--faint); }
 .pocket-label { overflow: hidden; text-overflow: ellipsis; }
 .pocket-opts { display: flex; gap: var(--sp-15); white-space: nowrap; }
 .pocket-opt { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 36px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--sheet); color: var(--ink2); box-shadow: var(--pill-shadow); font-size: var(--fs-sm); }
-.pocket-opt[aria-pressed="true"] { color: var(--accent); }
+.pocket-opt[aria-pressed="true"] { color: var(--accent-text); font-weight: var(--fw-semibold); box-shadow: inset 0 0 0 1.5px currentColor; } /* style-ok: the chosen option's edge */
 .pocket-sheet { display: flex; flex-direction: column; gap: var(--sp-2); max-height: min(70vh, 560px); }
 .pocket-sheet-head { display: flex; align-items: center; gap: var(--sp-2); }
 .pocket-field { flex: 1; min-width: 0; }
@@ -406,7 +406,8 @@ textarea { resize: vertical; min-height: 64px; }
 .rh { display: flex; flex-direction: column; gap: var(--sp-25); }
 .rh-pad { position: relative; min-height: 260px; /* style-ok: a pad tall enough for a thumb's drag */ border-radius: var(--r-xl); background: var(--tb-pill); box-shadow: inset 0 0 0 1px var(--line); touch-action: none; user-select: none; -webkit-user-select: none; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); font-size: var(--fs-sm); overflow: hidden; }
 .rh-pad:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.rh-pad.off { opacity: .55; }
+.rh-pad.off { background: transparent; box-shadow: none; outline: 1px dashed var(--muted); outline-offset: -1px; }
+.rh-pad.off:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rh-dot { position: absolute; width: 10px; height: 10px; transform: translate(-50%, -50%); border-radius: var(--r-round); background: var(--progress); pointer-events: none; }
 .rh-last { margin: 0; min-height: 1.4em; font-size: var(--fs-sm); color: var(--muted); }
 .rh-last.st-refused, .rh-last.st-changed { color: var(--warn-ink); }
@@ -432,7 +433,7 @@ textarea { resize: vertical; min-height: 64px; }
 .rc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .rc-panel { margin: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--tb-pill); }
 .rc-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.tb-btn.rc-stop { background: var(--danger); color: var(--on-accent); }
+.tb-btn.rc-stop { background: var(--badge-red); color: var(--on-badge); }
 .rc-last { margin: 0; min-height: 1.4em; font-size: var(--fs-sm); color: var(--muted); }
 .rc-last.st-approval, .rc-last.st-denied, .rc-last.st-ended, .rc-last.st-failed { color: var(--warn-ink); }
 .rc-last.st-steered, .rc-last.st-stopping { color: var(--ok-ink); }
@@ -463,8 +464,32 @@ textarea { resize: vertical; min-height: 64px; }
 .req-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 
 /* Progress percent beside a live activity card's title. */
-.actv-pct { flex: none; font-size: 12px; color: var(--text-muted, inherit); font-variant-numeric: tabular-nums; }
+.actv-pct { flex: none; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Activity progress moves smoothly between updates instead of jumping. */
 .actv .bar:not(.indet) > span { transition: width .3s ease-out; }
 @media (prefers-reduced-motion: reduce) { .actv .bar:not(.indet) > span { transition: none; } }
+
+/* An activity its app stopped updating keeps readable words; the "Out of date" badge says so, and the bar goes grey. */
+.actv.stale .actv-title { color: var(--muted); }
+.actv.stale .bar > span { background: var(--muted); }
+
+/* Reduced motion chosen in Mini (html[data-motion]), not only in the system: the slides, the pop and the bars that glide. */
+:root[data-motion="reduced"] :is(.panel, .pocket-stop, .pocket-scrim, .fb-ok) { animation: none; }
+:root[data-motion="reduced"] :is(.rc-bar > i, .actv .bar > span) { transition: none; }
+:root[data-motion="reduced"] .notice { transition: opacity var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.panel, .fb-ok) { animation: none; }
+  :root:not([data-motion="full"]) .notice { transition: opacity var(--dur-fast) var(--ease); }
+}
+
+/* Windows contrast themes take fills and shadows away, and here they were the only sign of what is on, open or running. */
+@media (forced-colors: active) {
+  .tb-btn, .tb-pill, .chip[role="option"], .sl-chip, .big-btn, .seg button, .pocket-k, .pocket-stop, .pocket-opt { border: 1px solid ButtonText; }
+  .tb-btn.on, .tb-btn.follow-toggle.on, .tb-pill.on, .chip.on, .chip.follow.on, .sl-chip.on, .seg button.on, .pocket-opt[aria-pressed="true"], .tb-btn.rc-stop { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .m-tabs button.on { border-top: 3px solid Highlight; }
+  .panel, .notice, .rh-pad, .rc-card, .sl-item, .actv { border: 1px solid CanvasText; }
+  .mini-bar, .rc-bar { border: 1px solid CanvasText; }
+  .mini-bar > span, .rc-bar > i, .actv .bar > span, .live-dot, .pulse, .rh-dot { forced-color-adjust: none; background: Highlight; }
+  .m-badge { border: 1px solid CanvasText; }
+}

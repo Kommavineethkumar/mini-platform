@@ -394,11 +394,17 @@ export interface PaneMap {
 
 const weightOf = (it: ViewItem) => (typeof it.size === "number" && Number.isFinite(it.size) && it.size > 0 ? it.size : 1);
 
-/** `appName(appId, viewId)` names a pane with no active row: the app's name, or a core page's own title (Settings, Library). */
-export function paneMap(layout: ShellLayout, focusedId: string | null | undefined, entries: readonly SbEntry[], appName: (appId: string, viewId: string) => string = (a) => a): PaneMap {
+/** `appName(appId, viewId)` names a pane with no active row: the app's name, or a core page's own title (Settings, Library).
+ *  The pane itself comes third, for a page that shows something of its own (an app of another workspace). `shows` is the row each
+ *  view says it shows (state/viewRows.ts): with it two panes on one row both carry its title. */
+export function paneMap(layout: ShellLayout, focusedId: string | null | undefined, entries: readonly SbEntry[], appName: (appId: string, viewId: string, item: ViewItem) => string = (a) => a, shows?: ReadonlyMap<string, string | null>): PaneMap {
   const cols = layout.mode;
   const slots = columnSlots(layout, cols);
-  const titleOf = (it: ViewItem) => entries.find((e) => e.ownerInstance === it.id && e.state?.active)?.title || appName(it.appId, it.viewId);
+  const rowOf = (it: ViewItem) => {
+    const id = shows?.get(it.id);
+    return entries.find((e) => (id ? e.appId === it.appId && e.id === id : e.ownerInstance === it.id && !!e.state?.active));
+  };
+  const titleOf = (it: ViewItem) => rowOf(it)?.title || appName(it.appId, it.viewId, it);
   const cell = (it: ViewItem, col: number, pane: PaneName): PaneCell => ({
     id: it.id, appId: it.appId, col, weight: pane === "dock" ? 1 : weightOf(it), pane, dock: pane === "dock", focused: it.id === focusedId, title: titleOf(it),
   });

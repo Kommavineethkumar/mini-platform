@@ -128,13 +128,14 @@ const drag = async (from: [number, number], to: [number, number]) => {
 };
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ?? [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) ?? null;
 /** A row of Layers by its visible words; for a screen reader it goes on with the frame it is in. */
-const layerRow = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find((b) => b.firstChild?.textContent === label) ?? null;
+const layerRow = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find((b) => b.querySelector(".layer-name")?.textContent === label) ?? null;
 const tab = (label: string) => [...host.querySelectorAll('button[role="tab"]')].find((b) => b.textContent === label) ?? null;
 const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(); };
 /** A toolbar control as a person reaches it: on the bar, or a row of the shape picker or the More menu. */
 const reachButton = async (label: string) => button(label) ?? await reach(label, host);
 const key = async (k: string, o: KeyboardEventInit = {}) => { await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })); }); await tick(); };
-const rectsDrawn = () => drawn.filter((d) => d[0] === "rect").map((d) => d.slice(1));
+// A stroked edge is drawn on the middle of its screen pixel (render.ts `crispRect`): the pixel is where the shape is.
+const rectsDrawn = () => drawn.filter((d) => d[0] === "rect").map((d) => d.slice(1).map((v) => Math.floor(v as number)));
 const peerOf = (room: CanvasRoom, id: string) => room.presence().find((p) => p.id === id);
 
 describe("Canvas in a team workspace", () => {
@@ -5870,7 +5871,7 @@ describe("Comments on frames", () => {
     await asha.update(id, shared);
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.firstChild?.textContent === "Text: Original shared text");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Text: Original shared text");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -5995,7 +5996,7 @@ describe("Comments on frames", () => {
     await relabel("Original sticky label");
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.firstChild?.textContent === "Sticky note: Original sticky label");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Sticky note: Original sticky label");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -6059,7 +6060,7 @@ describe("Comments on frames", () => {
     const notes = await notesOf();
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.firstChild?.textContent === "Rectangle");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -6105,7 +6106,7 @@ describe("Comments on frames", () => {
     const notes = await notesOf();
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.firstChild?.textContent === "Rectangle");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -6165,7 +6166,7 @@ describe("Comments on frames", () => {
     });
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.firstChild?.textContent === "Rectangle");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -6655,7 +6656,7 @@ describe("Comments on frames", () => {
     await mount(teamScope(role));
     const before = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
     await click(await reachButton("Comments"));
-    await waitFor(() => expect(host.textContent).toContain("No comments yet."));
+    await waitFor(() => expect(host.textContent).toContain("No comments yet"));
     expect(host.textContent).toContain(role === "viewer" ? "Comments on this board appear here." : "Select a frame on the board to comment on it.");
     if (role === "viewer") {
       expect(host.textContent).toContain("You can read these comments but not add to them");
@@ -6667,14 +6668,14 @@ describe("Comments on frames", () => {
   it("does not call an offline Canvas comment list empty", async () => {
     await mount(teamScope("member"));
     await click(button("Comments"));
-    await waitFor(() => expect(host.textContent).toContain("No comments yet."));
+    await waitFor(() => expect(host.textContent).toContain("No comments yet"));
     const relay = net.room(FEEDBACK_ROOM);
     const before = relay.log.length;
     await act(() => relay.status("offline"));
     expect(host.textContent).toContain("Comments may be out of date.");
-    expect(host.textContent).not.toContain("No comments yet.");
+    expect(host.textContent).not.toContain("No comments yet");
     await act(() => relay.status("live"));
-    expect(host.textContent).toContain("No comments yet.");
+    expect(host.textContent).toContain("No comments yet");
     expect(relay.log).toHaveLength(before);
   });
 

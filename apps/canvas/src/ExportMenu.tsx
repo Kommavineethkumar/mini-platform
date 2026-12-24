@@ -1,11 +1,12 @@
 // Export: the toolbar's control. One button opens a menu: what to export (the selection, one frame, the whole board),
-// whether the background is painted, and what to do with it (PNG file, SVG file, PNG on the clipboard, and the same
-// shapes as a Mermaid flowchart on the clipboard).
+// whether the background is painted, and what to do with it (PNG file, SVG file, the frames as a PowerPoint file, PNG on
+// the clipboard, and the same shapes as a Mermaid flowchart on the clipboard).
 // It reads the board when an item is chosen and never changes it, so it is there for someone who can only look, too.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { CanvasRoom } from "./collab";
-import { copyPng, downloadPng, downloadSvg, type ExportResult } from "./exportImage";
+import { copyPng, downloadPng, downloadSlides, downloadSvg, type ExportResult } from "./exportImage";
+import { slidesIn } from "./exportSlides";
 import { boardText } from "./copyText";
 import { exportName, scopeIds, type ExportScope } from "./exportScope";
 import { buildTree, textOf, type Doc, type ShapeId } from "./model";
@@ -45,7 +46,7 @@ export function frameInFocus(doc: Doc, selection: readonly ShapeId[]): ShapeId |
   return parent && parent !== "root" && doc.get(parent)?.kind === "frame" ? parent : null;
 }
 
-type Format = "png" | "svg" | "copy";
+type Format = "png" | "svg" | "pptx" | "copy";
 
 /** How long the "Saved as …" notice stays before it leaves by itself (the same as the note after a delete). */
 export const EXPORT_NOTICE_MS = 5000;
@@ -109,6 +110,8 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
   const offer = { selection: can.selection || kind === "selection", frame: can.frame || kind === "frame" };
   const offerScopes = offer.selection || offer.frame;
   const working = busy && at && busy.id === at.id ? busy.what : null;
+  // Frames are what slides are made of, so the row is there only when what is being exported holds one.
+  const slides = now && canExport ? slidesIn(now, buildTree(now), kind === "frame" && frame ? { kind, id: frame } : kind === "selection" ? { kind, ids: selected } : { kind: "board" }).length : 0;
 
   const close = (id: symbol | undefined): boolean => {
     if (!id || openReview.current !== id) return false;
@@ -155,9 +158,10 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
       // The earlier export may finish normally; only its announcement is superseded.
       if (announcement === latestAnnouncement.current && current()) say(exportSaid(what, result, name), result === "ok");
     };
-    const done = what === "png" ? downloadPng(d, scope, opts, name, current)
+    const done = what === "pptx" ? downloadSlides(d, scope, pal, scope.kind === "frame" ? named : "Canvas", name)
+      : what === "png" ? downloadPng(d, scope, opts, name, current)
       : what === "svg" ? downloadSvg(d, scope, opts, name) : copyPng(d, scope, opts, current);
-    // An SVG is written at once: there is nothing to wait for, so the menu simply closes.
+    // An SVG or a deck is written at once: there is nothing to wait for, so the menu simply closes.
     if (typeof done === "string") { close(id); finish(done); return; }
     setBusy({ what, id });
     void done.then((result) => {
@@ -192,7 +196,7 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
 
   return (
     <>
-      <IconButton icon="download" label="Export" title="Export as PNG or SVG" expanded={at !== null} haspopup="menu" onClick={open} />
+      <IconButton icon="download" label="Export" title="Export as a picture or slides" expanded={at !== null} haspopup="menu" onClick={open} />
       {at && (
         <Popover x={at.x} y={at.y} width={250} onClose={() => close(at.id)} label="Export">
           {offer.selection && <MenuItem check={selectionReviewed} selected={selectionReviewed} disabled={!can.selection} onClick={() => { if (openReview.current === at.id) setPicked("selection", null, selected); }}
@@ -214,6 +218,7 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
               {working === what ? <span class="export-busy" style={BUSY_STYLE}><span aria-hidden="true" style={SPIN_STYLE}><Spinner size={12} color="var(--muted)" /></span>Exporting…</span> : label}
             </MenuItem>
           ))}
+          {slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`PowerPoint, ${slides} ${slides === 1 ? "slide" : "slides"}`}>Download slides</MenuItem>}
           <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyText}>Copy as text<span class="canvas-new" aria-hidden="true">New</span></MenuItem>
           {onCopyMermaid && <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
         </Popover>

@@ -158,9 +158,9 @@ const n = (id: string, text: string, over: Partial<Note> = {}): Note => ({ id, t
 
 describe("pinned notes as places in the sidebar", () => {
   it("uses the Browser's place action ids, and says when the kept spot moved", () => {
-    expect(placeActions(null).map((a) => a.id)).toEqual(["unpin", "spot"]);
-    expect(placeActions("kept")).toEqual([{ id: "place", label: "Back to where you were" }, { id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" }, { id: "addPlace", label: "Keep another place in this note" }]);
-    expect(placeActions("moved").map((a) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
+    expect(placeActions(null).map((a) => a.id)).toEqual(["unpin", "rename", "spot"]);
+    expect(placeActions("kept")).toEqual([{ id: "place", label: "Back to where you were" }, { id: "unpin", label: "Unpin" }, { id: "rename", label: "Rename…" }, { id: "spot", label: "Remember this spot" }, { id: "addPlace", label: "Keep another place in this note" }]);
+    expect(placeActions("moved").map((a) => a.id)).toEqual(["unpin", "rename", "spot", "forgetSpot"]);
     const [kept, moved] = sidebarEntries([n("n_k", "Kept\nbody", { updatedAt: 2 }), n("n_m", "Moved\nbody")], (x) => (x.id === "n_k" ? "kept" : "moved"));
     expect(kept!.subtitle).toBe("body");
     expect(moved!.subtitle).toBe("Your spot here moved · body");
@@ -180,10 +180,10 @@ describe("pinned notes as places in the sidebar", () => {
     // The view keeps the spot (storage.kv, `spot:<id>`) before it pins.
     f.store.set(spotKey(id), spotAt(NOTE, at(NOTE, "Fsync every")));
     await w["notes.update.v1"]({ id, pinned: true }, f.ctx);
-    expect(published.at(-1)[0].actions.map((a: { id: string }) => a.id)).toEqual(["place", "unpin", "spot", "addPlace"]);
+    expect(published.at(-1)[0].actions.map((a: { id: string }) => a.id)).toEqual(["place", "unpin", "rename", "spot", "addPlace"]);
     // An edit that removes the heading and its words: the entry now says the spot moved.
     await w["notes.update.v1"]({ id, text: NOTE.replace("## Durable queues\nFsync every batch of 64 entries.\n", "") }, f.ctx);
-    expect(published.at(-1)[0].actions.map((a: any) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
+    expect(published.at(-1)[0].actions.map((a: any) => a.id)).toEqual(["unpin", "rename", "spot", "forgetSpot"]);
     expect(published.at(-1)[0].subtitle).toMatch(/^Your spot here moved/);
     // The spot never reaches the entry itself.
     expect(JSON.stringify(published.at(-1))).not.toContain("Fsync");

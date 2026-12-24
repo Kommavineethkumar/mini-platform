@@ -6,6 +6,7 @@ import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, a
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
+import type { UsageTip } from "../core/usage-advice";
 import type { Controller, UiState } from "./controller";
 import { inShell, openRunInPane } from "./common";
 import { runErrorShown, runTitleShown } from "./numbersShown";
@@ -37,7 +38,43 @@ function Group({ title, sub, label, count, tools, children }: { title: string; s
   );
 }
 
-function Usage({ s }: { s: UiState }) {
+/** Where the week went, and up to three things that would use fewer tokens. Each opens the place; none changes it. */
+function Advice({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: () => void }) {
+  const a = s.tasks.advice;
+  if (!a) return null;
+  const go = async (t: UsageTip["target"]) => {
+    if (t.kind === "issues") { c.toggleInspector(true, "issues"); onOpenChat(); return; }
+    await c.open(t.id);
+    if (c.state.conv?.id !== t.id) return; // it could not be opened, or the person moved on; the reason is on screen
+    if (t.kind === "bot") c.openBotStudio(t.id);
+    onOpenChat();
+  };
+  const small = { fontSize: "var(--fs-sm)" };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+      <div style={small}>
+        {a.growth ? <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.growth} times the week before. </b> : null}
+        Most went to {a.parts.map((p) => `${p.name} (${Math.round(p.share * 100)}%)`).join(", ")}.
+      </div>
+      {a.tips.length > 0 && (
+        <ul aria-label="Ways to use fewer tokens" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          {a.tips.map((t) => (
+            <li key={`${t.id}:${t.title}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}>
+              <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                <div>{t.title}</div>
+                <div class="muted" style={small}>{t.why}</div>
+              </div>
+              <Button size="sm" label={`${t.action}: ${t.title}`} onClick={() => void go(t.target)}>{t.action}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div><Button size="sm" kind="ghost" icon="agent" onClick={() => { c.askAboutUsage(); onOpenChat(); }}>Ask the Agent about this…</Button></div>
+    </div>
+  );
+}
+
+function Usage({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: () => void }) {
   const { days, totals, readError } = s.tasks;
   const today = days.length - 1;
   return (
@@ -51,6 +88,7 @@ function Usage({ s }: { s: UiState }) {
         <caption>Runs and tokens per day</caption>
         <tbody>{days.map((d) => <tr><th>{d.day}</th><td>{d.runs} runs</td><td>{d.tokens} tokens</td></tr>)}</tbody>
       </table>
+      <Advice c={c} s={s} onOpenChat={onOpenChat} />
     </Card>
     </Group>
   );
@@ -333,7 +371,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
                 {interrupted.map(runRow)}
               </Group>
             )}
-            <Usage s={s} />
+            <Usage c={c} s={s} onOpenChat={onOpenChat} />
             {recent.length > 0 && (
               <Group title="Recent" label="tasks-recent" count={recent.length} tools={recent.some((r) => r.status !== "done") && (
                 <span class="tasks-picks" role="group" aria-label="Show recent runs">

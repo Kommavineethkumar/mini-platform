@@ -3,7 +3,7 @@ import type { Doc, DocOp, SketchedPart } from "./model";
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, serveWorkHere, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts } from "@mini/sdk";
+import { CollabConflictError, mini, serveWorkHere, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type MiniSidebar, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts } from "@mini/sdk";
 import { doorwayLab, frameHidden, keepTrail, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, TrailArrive, armTrailSendOff, trailSendOff, useCollabRoom, useDoorway, useTrailHere, withTrail, withTrailFrom, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
@@ -26,12 +26,12 @@ import {
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, TOOL_ENTRIES, } from "./kinds";
-import { STARTERS, starterOps, starterSize, type StarterId } from "./starters";
+import { STARTERS, clearMiddle, starterOps, starterRoom, starterSize, type StarterId } from "./starters";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { fitViewport } from "./fit";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { readPalette } from "./palette";
-import type { Palette } from "./render";
+import { selectionBounds, type Palette } from "./render";
 import { Layout } from "./spatial";
 import { useBoardRoom } from "./useBoardRoom";
 import { useDrawLoop } from "./useDrawLoop";
@@ -39,6 +39,9 @@ import { BoardView } from "./BoardView";
 import { useBoardPour } from "./BoardPour";
 import { boardEdits } from "./edits";
 import { usePins } from "./usePins";
+import { useBoardViews } from "./useBoardViews";
+import { useBoards } from "./useBoards";
+import { BoardName } from "./BoardName";
 import { TEXT_SIZE } from "./textLayout";
 import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
@@ -149,7 +152,7 @@ const kvApi = (): Kv | undefined => { try { return (mini as { kv?: Kv }).kv; } c
 type Portal = { request<T>(account: string, method: string, path: string, body?: unknown): Promise<T> };
 const portalApi = (): Portal | undefined => { try { return (mini as { portal?: Portal }).portal; } catch { return undefined; } };
 /** Pins as places publish to Mini's sidebar (`shell.sidebar`, which the host checks); absent in an older Mini. */
-type Sidebar = { set(entries: unknown[]): Promise<unknown>; on(command: string, fn: (args: { id: string; action?: string }) => unknown): () => void };
+type Sidebar = Partial<Pick<MiniSidebar, "list" | "remove">> & { upsert?(entries: unknown[]): Promise<unknown>; set(entries: unknown[]): Promise<unknown>; on(command: string, fn: (args: { id: string; action?: string }) => unknown): () => void };
 const sidebarApi = (): Sidebar | undefined => { try { return (mini as { sidebar?: Sidebar }).sidebar; } catch { return undefined; } };
 const workspaceNow = (): string => { try { return mini.context?.workspace ?? ""; } catch { return ""; } };
 const contextNow = (): unknown => { try { return mini.context; } catch { return null; /* not hosted yet */ } };
@@ -596,12 +599,23 @@ export function App() {
       return c.room<Shape, Coords>(name, { validate: validShape, scope: "personal" });
     },
   };
+  /** A copy is a board of the person's own: it is on their list too, under the name the shell was told (useBoards.ts). */
+  const noteCopy = useRef<(board: string, title: string) => void>(() => {});
+  const dropCopy = useRef<(board: string) => void>(() => {});
   const dupActs = useMemo(() => makeCanvasDuplicate(() => dupDeps.current as DuplicateDeps), []);
   useEffect(() => {
     // Optional: an older SDK, or a test double, may have no `duplicate`.
     const dup = (mini as { duplicate?: typeof mini.duplicate }).duplicate;
-    const offDup = dup?.handle((req) => dupActs.duplicate(req)) ?? (() => {});
-    const offDiscard = dup?.onDiscard((req) => dupActs.discard(req)) ?? (() => {});
+    const offDup = dup?.handle(async (req) => {
+      const made = await dupActs.duplicate(req), board = copyBoardOf(made?.params);
+      if (made && board) noteCopy.current(board, made.title ?? "");
+      return made;
+    }) ?? (() => {});
+    const offDiscard = dup?.onDiscard(async (req) => {
+      const r = await dupActs.discard(req), board = copyBoardOf(req.params);
+      if (r.deleted && board) dropCopy.current(board);
+      return r;
+    }) ?? (() => {});
     return () => { offDup(); offDiscard(); };
   }, [dupActs]);
 
@@ -729,17 +743,20 @@ export function App() {
   /** The empty board's first step: a sticky note in the middle of the view, open for typing, as one undo step. */
   const firstSticky = () => {
     if (readOnly || mode.current.kind !== "idle") return;
+    // An empty board can be left far zoomed out by what was on it: the first note opens at a size that can be read.
+    if (vpRef.current.zoom < 1) zoomBy(1 / vpRef.current.zoom);
     const m = viewMiddle(), { w, h } = DEFAULT_SIZE.sticky;
     const id = create("sticky", { x: m.x - w / 2, y: m.y - h / 2, w, h });
     if (!id) return;
     fresh.current = id;
     dispatch({ type: "edit", id });
   };
-  /** A starter layout (starters.ts) in the middle of the view: one commit, so one undo step; then selected and brought into view. */
+  /** A starter layout (starters.ts) in the middle of the view, or beside what is there already: one commit, so one undo step; then selected and brought into view. */
   const startLayout = (id: StarterId) => {
     if (readOnly || mode.current.kind !== "idle" || !fits(starterSize(id))) return;
     const { doc, tree } = store.current;
-    const placed = starterOps(id, { doc, tree, anchor: viewMiddle(), nextId });
+    const taken = [...doc.keys()].flatMap((k) => { const b = isBox(doc.get(k)) ? store.current.bounds(k) : undefined; return b ? [b] : []; });
+    const placed = starterOps(id, { doc, tree, anchor: clearMiddle(viewMiddle(), starterRoom(id), taken), nextId });
     if (!commit(placed.ops)) return;
     for (const t of placed.top) arrive(t);
     setTool("select");
@@ -1440,8 +1457,15 @@ export function App() {
     setToast, say, setViewport, setSelection, commit,
   });
 
+  // More boards (boards.ts): the person's own, beside the shared one, each a row in Mini's sidebar.
+  const boards = useBoards({
+    room, roomRef, copyBoard, openBoard: setCopyBoard, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
+    kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, explain,
+  });
+  noteCopy.current = boards.can ? boards.note : () => {};
+  dropCopy.current = boards.can ? boards.drop : () => {};
   const { stageSize, boundsNow, boardReady, togglePin, pinnedNow } = usePins({
-    room, entries: rs.entries, roomRef, store, mode, vpRef, selRef, canvasRef, stageRef, kvApi, workspaceNow, sidebarApi,
+    room, entries: rs.entries, roomRef, store, mode, vpRef, selRef, canvasRef, stageRef, kvApi, workspaceNow, sidebarApi: boards.sidebar,
     fit, setViewport, setSelection, setToast, tell, explain,
   });
 
@@ -1492,6 +1516,12 @@ export function App() {
     viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
+    show: (ids) => {
+      const b = selectionBounds(store.current, new Map(), ids) ?? (ids[0] ? store.current.bounds(ids[0]) : undefined), s = stageRef.current, v = vpRef.current;
+      if (!b || !s?.clientWidth || !s.clientHeight) return;
+      const seen = b.x >= v.x && b.y >= v.y && b.x + b.w <= v.x + s.clientWidth / v.zoom && b.y + b.h <= v.y + s.clientHeight / v.zoom;
+      if (!seen) easeTo(viewToShow(b, s.clientWidth, s.clientHeight, v, ZOOM_MIN, ZOOM_MAX));
+    },
   });
   // Notes from a list (useListNotes.ts, Labs): a plain list pasted on the board becomes sticky notes, and notes copy out as a list.
   useListNotes({
@@ -1531,6 +1561,7 @@ export function App() {
     viewport: () => vpRef.current, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, toast: setToast, say,
   });
   // Command menu, presenting and links (navigation.tsx). Its commands are the toolbar's, so they share these conditions.
+  useBoardViews({ room, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", vpRef, setViewport, fit });
   const nav = useNavigation({
     boardOffline: rs.status === "offline",
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
@@ -2379,6 +2410,8 @@ export function App() {
         trail: trailOn && landed.trail && <Trail stops={landed.trail.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(landedHere[i] ? { here: landedHere[i] } : {}), ...(s.back ? { onOpen: () => void openStop(s) } : {}) }))}
           here={{ app: "Canvas", icon: TRAIL_APP_ICON.canvas, title: landed.title ?? landed.text }} />,
       }}
+      boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
+      {...(boards.can ? { newBoard: () => void boards.create() } : {})}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       madeMarks={<>
         {trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })}

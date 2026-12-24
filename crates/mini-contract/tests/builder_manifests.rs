@@ -70,7 +70,7 @@ fn the_all_surfaces_variants_carry_each_surface_they_promise() {
 fn the_manifests_of_described_apps_are_valid_with_and_without_their_surfaces() {
     let golden = read("apps/builder/test/fixtures/app-manifests.golden.json");
     let cases = golden.as_object().unwrap();
-    assert_eq!(cases.len(), 5);
+    assert_eq!(cases.len(), 6);
     for (name, raw) in cases {
         let m: Manifest = serde_json::from_value(raw.clone()).unwrap_or_else(|e| panic!("{name}: {e}"));
         m.validate().unwrap_or_else(|e| panic!("{name}: {}", e.message));
@@ -96,6 +96,9 @@ fn the_manifests_of_described_apps_are_valid_with_and_without_their_surfaces() {
     let all: Manifest = serde_json::from_value(golden["app/all"].clone()).unwrap();
     assert_eq!((all.actions.len(), all.widgets.len()), (3, 1));
     assert_eq!(all.background.as_ref().map(|b| b.triggers.len()), Some(2));
+    // Scheduled jobs (apps/builder/src/core/app/jobs.ts): an action and two triggers each.
+    let jobs: Manifest = serde_json::from_value(golden["app/jobs"].clone()).unwrap();
+    assert_eq!((jobs.actions.len(), jobs.background.as_ref().map(|b| b.triggers.len())), (2, Some(4)));
     // A package from outside Mini starts with its background work off, and the install review says so.
     assert!(all.background_review_lines(false).iter().any(|l| l.contains("Settings, Running")));
 }
