@@ -1,10 +1,12 @@
 // The room of a workspace that holds the commands and snippets its people shared (commandShare.ts holds the rules for them).
 // Something goes there only when a person presses Share in the dialog. There is no live view of a terminal in it and no way to type
-// into one: it holds texts that were finished when they were sent. What people say about a command is in Mini's own discussion of it
+// into one: it holds texts that were finished when they were sent. The team's runbooks are in it too (runbookRoom.ts). What people say about a command is in Mini's own discussion of it
 // (teamShare.tsx).
 import type { CollabRoomOptions, CollabStatus, MiniCollab } from "@mini/sdk";
 import type { CollabEntry } from "@mini/types";
 import { isOldReply, isShareKey, isSnippetKey, plainName, plainText, plainWords, readShared, readSharedSnippet, shareKey, snippetKey, stored, NOTE_MAX, type SharedCommand, type SharedSnippet } from "./commandShare";
+import { readMark, readRunbook } from "./runbook";
+import { runbooksOf, type RunbookRoom, type Shared } from "./runbookRoom";
 
 export const SHARES_ROOM = "shared-commands";
 /** The most that one entry of a room may hold. */
@@ -35,7 +37,7 @@ export interface TeamShare extends Pick<SharedCommand, "command" | "output" | "l
 export interface TeamSnippet { key: string; by: string; mine: boolean; name: string; text: string; /** Kept on this device until there is a connection. */ waiting: boolean }
 export type Outgoing = Pick<SharedCommand, "command" | "output" | "left" | "run" | "note">;
 
-export interface ShareRoom {
+export interface ShareRoom extends RunbookRoom {
   /** The workspace or project it belongs to (`CollabScope.key`). */
   readonly scope: string;
   readonly status: CollabStatus;
@@ -50,7 +52,7 @@ export interface ShareRoom {
   snippets(): TeamSnippet[];
   /** Share a snippet, or change the one of mine at `key`, which keeps its place. True when it waits for a connection. */
   shareSnippet(what: Pick<TeamSnippet, "name" | "text">, key?: string): Promise<boolean>;
-  /** Stop sharing one of mine, a command or a snippet; the answer puts it back. */
+  /** Stop sharing one of mine, a command, a snippet or a runbook; the answer puts it back. */
   stop(key: string): Promise<() => Promise<void>>;
   onChange(f: () => void): () => void;
   /** Something I sent while away was refused later; `f` gets the words for it. */
@@ -62,12 +64,12 @@ export interface ShareRoom {
 export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">): Promise<ShareRoom | null> {
   const scope = collab.scope(), me = scope.self?.id;
   if (scope.kind === "personal" || !me) return null;
-  const options: CollabRoomOptions<SharedCommand | SharedSnippet> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, notifySetConfirmation: true /* "waits for a connection" ends then */, validate: (id, v) => (readShared(v) || readSharedSnippet(v) || isOldReply(id) ? null : "not a shared command") };
-  const room = await collab.room<SharedCommand | SharedSnippet, never>(SHARES_ROOM, options);
+  const options: CollabRoomOptions<Shared> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, notifySetConfirmation: true /* "waits for a connection" ends then */, validate: (id, v) => (readShared(v) || readSharedSnippet(v) || readRunbook(v) || readMark(v) || isOldReply(id) ? null : "not a shared command") };
+  const room = await collab.room<Shared, never>(SHARES_ROOM, options);
   const name = plainName(scope.self?.name) || "A teammate";
   // A value stays the same object until it changes: reading 100 outputs again for every press of a key would be felt.
   const known = new WeakMap<object, SharedCommand | null>();
-  const read = (e: CollabEntry<SharedCommand | SharedSnippet>) => {
+  const read = (e: CollabEntry<Shared>) => {
     let s = known.get(e.value);
     if (s === undefined) { s = readShared(e.value); known.set(e.value, s); }
     return s;
@@ -121,6 +123,7 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
   const oldReplies = () => (room.status === "live" ? room.entries().filter((e) => e.by === me && isOldReply(e.id)).map((e) => e.id) : []);
 
   const does = async <T>(f: () => Promise<T>): Promise<T> => { try { return await f(); } catch (e) { throw said(e); } };
+  const { leftovers, ...books } = runbooksOf(room, { me, name, called, since, fair, does });
   return {
     scope: scope.key,
     get status() { return room.status; },
@@ -129,11 +132,12 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
     makesWay,
     share: (what) => does(async () => {
       const value: SharedCommand = { v: 1, kind: "command", by: name, at: Date.now(), command: plainText(what.command).trim(), output: plainText(what.output), left: what.left, run: what.run, note: plainWords(what.note, NOTE_MAX) };
-      const go = [...makesWay(stored(value)).map((s) => s.key), ...oldReplies()];
+      const go = [...makesWay(stored(value)).map((s) => s.key), ...oldReplies(), ...leftovers()];
       // The old ones go first, so the room has the space when the new one comes.
       if (go.length) await room.batch(go.map((id) => ({ op: "del" as const, id })));
       return !!(await room.update(shareKey(me), value)).pending;
     }),
+    ...books,
     snippets,
     async shareSnippet(what, key = snippetKey(me)) {
       const was = readSharedSnippet(room.get(key)?.value);

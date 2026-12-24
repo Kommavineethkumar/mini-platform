@@ -2,6 +2,7 @@
 // Each write starts with the exact version this view opened or last persisted.
 import type { DraftStore, Draft } from "./drafts";
 import type { SessionKv } from "./session";
+import { notReached, whenBack } from "@mini/kit/src/whenBack";
 
 interface HostKv extends SessionKv {
   compareExchange?(key: string, expected: unknown, next: unknown, workspace?: string): Promise<boolean | undefined>;
@@ -28,8 +29,26 @@ export class HostDraftStore {
   private base = new Map<string, FileDraft | undefined>();
   private pending = new Map<string, Promise<void>>();
   private failed = new Set<string>();
+  /** Drafts that did not reach Mini, by file: kept again once it answers. The newest text only. */
+  private owed = new Map<string, () => void>();
+  private stopAsking: (() => void) | undefined;
   constructor(private kv: HostKv | undefined, private legacy: DraftStore,
-    private report: (ws: string, path: string, problem: string | null) => void) {}
+    private report: (ws: string, path: string, problem: string | null) => void,
+    private heard?: (cb: () => void) => (() => void) | undefined) {}
+
+  /** No more asking for Mini (the view is gone). */
+  stop() { this.stopAsking?.(); this.stopAsking = undefined; this.owed.clear(); }
+
+  private owe(id: string, again: () => void) {
+    this.owed.set(id, again);
+    this.stopAsking ??= whenBack(() => this.kv?.get("mini.editor.reach"), () => {
+      this.stopAsking?.();
+      this.stopAsking = undefined;
+      const all = [...this.owed.values()];
+      this.owed.clear();
+      for (const keep of all) keep();
+    }, this.heard);
+  }
 
   async load(ws: string, path: string): Promise<FileDraft | null> {
     const id = entry(ws, path);
@@ -87,6 +106,7 @@ export class HostDraftStore {
 
   private enqueue(ws: string, path: string, value: FileDraft | undefined) {
     if (path.startsWith("draft:")) return; // snippets have no path to reopen
+    this.owed.delete(entry(ws, path));
     const id = entry(ws, path), key = fileDraftKey(path), kv = this.kv;
     const write = async () => {
       if (!kv) {
@@ -100,7 +120,9 @@ export class HostDraftStore {
       if (value || previous) {
         if (kv.compareExchange) {
           const swapped = await kv.compareExchange(key, previous, value, ws);
-          if (swapped !== true) throw new Error("Could not confirm draft revision.");
+          // The answer to an earlier try may have been lost on the way: then what is there is this view's own.
+          const own = swapped !== true && value ? await kv.get(key, ws) : undefined;
+          if (swapped !== true && !(valid(own) && own.text === value?.text)) throw new Error("Could not confirm draft revision.");
         } else if (value) await kv.set(key, value, ws);
         else await kv.delete(key, ws);
       }
@@ -111,9 +133,12 @@ export class HostDraftStore {
     // With no preceding save, issue the host request immediately, including on pagehide.
     const next: Promise<void> = (previous ? previous.then(write) : write()).then(() => {
       this.failed.delete(id);
+      this.owed.delete(id);
       this.report(ws, path, null);
-    }, () => {
+    }, (error: unknown) => {
       this.failed.add(id);
+      // Unless a newer text is on its way already.
+      if (value && notReached(error) && this.pending.get(id) === next) this.owe(id, () => { if (!this.pending.has(id)) this.enqueue(ws, path, { ...value, at: Date.now() }); });
       this.report(ws, path, value
         ? "Could not save a recovery draft. Save the file or a copy before closing this view."
         : "Could not clear the recovery draft. Check both versions when reopening this file.");

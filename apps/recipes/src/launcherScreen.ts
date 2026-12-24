@@ -1,7 +1,9 @@
 // "Search recipes" and "Show my routines" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher
 // screens"): each with what can be done with it. Data only: Mini draws it. Pure.
 import type { LauncherAnswer, LauncherItem } from "@mini/types";
-import { CATEGORIES, describeSchedule, describeWhen, formatWhen, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
+import { CATEGORIES, appInfo, describeSchedule, describeWhen, formatWhen, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
+import { missingApps, searchRecipes } from "./gallery";
+import { type HereFrom, recipesUsing } from "./usesApp";
 
 /** Rows on a screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
 export const LAUNCHER_ROWS = 150;
@@ -34,6 +36,42 @@ export function recipesScreen(recipes: readonly Recipe[]): LauncherAnswer {
   // One's own first: a person looks for what they made.
   const mine = recipes.filter((r) => !r.builtin), rest = recipes.filter((r) => r.builtin);
   return { screen: "list", placeholder: "Search recipes", items: [...mine, ...rest].slice(0, LAUNCHER_ROWS).map(recipeItem), empty: { title: "No recipes yet", text: "Open Recipes to make one." } };
+}
+
+// ---------------------------------------------------------------- Labs, "Recipes for the app you're in"
+
+/** This many show before "See all". */
+export const HERE_ROWS = 5;
+const NAME_MAX = 30, TAG_MAX = 40;
+
+/** The recipes that use one app (usesApp.ts), the ones run last first: a few with the way to all of them, every one, or what `query` finds among them. */
+export function hereScreen(from: HereFrom, appId: string, { all = false, query = "" }: { all?: boolean; query?: string } = {}): LauncherAnswer {
+  const known = oneLine(from.actions.find((a) => a.appId === appId && typeof a.appName === "string")?.appName as string | undefined, NAME_MAX), plain = appInfo(appId).name;
+  const app = known || plain.charAt(0).toUpperCase() + plain.slice(1, NAME_MAX) || "this app";
+  const using = recipesUsing(from, appId), installed = new Set(from.actions.flatMap((a) => (typeof a.appId === "string" ? [a.appId] : [])));
+  const item = ({ recipe }: { recipe: Recipe }): LauncherItem => {
+    const needs = missingApps(recipe, installed);
+    return { ...recipeItem(recipe), tags: [...(needs.length ? [{ text: `Needs ${needs.join(" and ")}`.slice(0, TAG_MAX), tone: "warn" as const }] : []), ...(recipe.builtin ? [{ text: "Ready-made" }] : [])] };
+  };
+  const placeholder = `Search recipes for ${app}`;
+  if (all) return { screen: "list", title: `All recipes for ${app}`, placeholder, items: using.slice(0, LAUNCHER_ROWS).map(item) };
+  // Mini would only look through the few that were sent, so with more than those Recipes looks itself.
+  const more = using.length > HERE_ROWS, search = more ? { search: "app" as const } : {};
+  if (query.trim() && more) {
+    const found = new Set(searchRecipes(using.map((u) => u.recipe), query));
+    return { screen: "list", placeholder, ...search, items: [...found].slice(0, LAUNCHER_ROWS).map((recipe) => item({ recipe })) };
+  }
+  const few = using.slice(0, HERE_ROWS), ran = few.filter((u) => u.ranAt !== undefined), rest = few.filter((u) => u.ranAt === undefined);
+  const seeAll: LauncherItem = { id: "all:recipes", title: `See all ${using.length}`, icon: "list", actions: [{ do: "screen", title: "See all", action: "recipes.launcher.recipes.v1", input: { app: appId, all: true } }] };
+  return {
+    screen: "list", placeholder, ...search,
+    sections: [
+      ...(ran.length ? [{ title: "Run lately", items: ran.map(item) }] : []),
+      ...(rest.length ? [{ ...(ran.length ? { title: "Others" } : {}), items: rest.map(item) }] : []),
+      ...(more ? [{ items: [seeAll] }] : []),
+    ],
+    empty: { title: `No recipe uses ${app} yet`, text: `Open Recipes to make one with what ${app} can do.` },
+  };
 }
 
 function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId: string) => string | undefined, now: number): LauncherItem {

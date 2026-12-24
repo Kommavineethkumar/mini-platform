@@ -46,7 +46,7 @@ export function waitingIn(found: Found, meId: string, today: string): Waiting {
     if (!isWaiting(it)) continue;
     if (it.type === "approvals") w.approvals += it.count;
     else if (it.type === "unread") w.messages += it.unread.count;
-    else if (it.due) w.due++;
+    else if ((it.type === "task" || it.type === "notice") && it.due) w.due++;
     else if (it.type === "notice") w[it.kind]++;
   }
   return w;
