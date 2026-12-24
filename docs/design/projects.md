@@ -43,7 +43,7 @@ to drop on, so loose things are sorted without going back and forth. What is put
 
 While the sidebar is a project, the apps that list things show the project's first, under "In <its name>": the notes in Notes, the apps in
 Builder, the sessions in Creative (after what is on now), the PDFs in Reader, the files on the Editor's welcome screen, and its pages on
-the Browser's new tab page. The Browser and the Editor show closed ones too. Canvas keeps no list of its own: its boards are the
+the Browser's new tab page. The Browser and the Editor show closed ones too. Board keeps its columns, and has a filter instead (below). Canvas keeps no list of its own: its boards are the
 sidebar's rows, which the project already lists. A search still looks through everything.
 
 Files keeps a tray. At the workspace's top folder, with no search running, the project's files and folders lie above the list as
@@ -56,6 +56,15 @@ The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 The Browser also hears the folder of the project's environment, as a path from the workspace's folder and only when it is in there, so a
 copy of a download from one of the project's pages can go in its `downloads` folder.
+
+### One project's tasks on the board
+
+While the board has a task of the project, its filters have "In <name>". Off until pressed, it shows those tasks alone, and the search and the other
+filters still narrow them. It goes, and every task is back, on leaving the project or when none of its tasks are on the board. It is not
+remembered. This is the person's own project in the sidebar, not the Portal's project the board belongs to, so nothing of it is
+written to the board, its room or a task, and "Share snapshot" leaves the filter out and says so. A task goes by the id of its row: its own id for
+one of "My tasks", else `open:` and the id. Board reads either as the same task, since a task that changes hands changes its row. A task
+added while the filter is on is not put in the project; Board says that it does not show. Code: `apps/teamboard/src/inProject.ts`, `InProjectChip.tsx`.
 
 ### One project's pages in the Browser's lists
 
@@ -90,7 +99,7 @@ from its own storage: no action hands them out. Code: `apps/reader/src/shelf/`.
 ## From inside an app
 
 A thing goes into a project from where the person sees it, not only from the sidebar. "Add to project…" is in Files (a row's menu, the More of
-the open file and of several picked rows) and in Reader's More for a PDF of the workspace. Mini's own picker takes the menu's place, with
+the open file and of several picked rows), in Reader's More for a PDF of the workspace and in an open task's More in Board. Mini's own picker takes the menu's place, with
 the projects of that workspace, a mark on those that have all of it already, and "New project". A row of the Files list can also be dragged onto
 a project in the sidebar.
 

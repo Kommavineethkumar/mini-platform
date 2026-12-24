@@ -3,7 +3,7 @@ import { costNote, costTip } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Condensed, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, textPx, useZoomLevel } from "@mini/kit";
+import { Banner, Button, Condensed, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
 import { createContext, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -50,7 +50,8 @@ import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
 import { AgentSaid, Noticed } from "./Noticed";
-import { PlanCard, ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
+import { PlanCard, type PlanActions } from "./PlanCard";
+import { ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
@@ -174,7 +175,7 @@ function Clip({ text, lines, more = "Show more", term }: { text: string; lines: 
   const rows = body.split("\n");
   const cut = rows.length > lines;
   const pre: JSX.CSSProperties = term
-    ? { margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.5, maxHeight: all ? 420 : undefined, overflow: "auto" }
+    ? { margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)", maxHeight: all ? 420 : undefined, overflow: "auto" }
     : { margin: 0, maxHeight: all ? 420 : undefined, overflow: "auto" };
   return (
     <>
@@ -1081,8 +1082,8 @@ function carriedAttachments(run: Run, c: Controller): boolean {
 /** What the thread can do with a run's plan and review, and with the run itself. Each is optional: without it, nothing is offered. */
 export interface RunHooks {
   shareAnswer?: boolean;
-  onApprovePlan?: (run: Run, mode?: Mode) => boolean | Promise<boolean>;
-  onRevisePlan?: (run: Run, feedback: string) => boolean | Promise<boolean>;
+  /** What can be done with the plan of the chat's last run. */
+  plan?: PlanActions;
   onApplyFix?: (run: Run, prompt: string) => ReviewFixOutcome | Promise<ReviewFixOutcome>;
   /** The ⋯ menu under a finished run (Save to Notes, Fork from here; the copy icon is beside it), given the run and its reply as text. */
   menu?: (run: Run, reply: string) => ComponentChildren;
@@ -1221,7 +1222,7 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
 /** Why a run failed, as the kit's `ErrorNote` draws it but silent: `RunAnnouncer` says it once when it happens, and an old failure
  *  must not raise an alert each time its chat is opened. */
 const RunError = ({ text }: { text: string }) => (
-  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5), overflowWrap: "anywhere" }}><Icon name="warn" size={14} style={{ marginTop: "var(--icon-top-14)" }} />{text}</div>
+  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}><Icon name="warn" size={14} style={{ marginTop: "var(--icon-top-14)" }} />{text}</div>
 );
 
 /** The reply a run is writing right now: its text flows in frame by frame (`useFlowedText`) with the caret at the end. */
@@ -1314,7 +1315,23 @@ function AnsweredLines({ lines }: { lines: readonly string[] }) {
   );
 }
 
-export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, next, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+/**
+ * A run's plan. One that was only shown follows the chat's own copy while the person changes it; once it was started, sent
+ * back or replaced, the later card has the news and this one is a line that opens.
+ */
+function RunPlan({ run, c, live, actions }: { run: Run; c: Controller; live: boolean; actions?: PlanActions }) {
+  const kept = run.plan!;
+  const st = c.state as Controller["state"] | undefined;
+  const chat = st?.conv?.id === run.conversationId ? st.conv : undefined;
+  const now = chat?.activePlan?.id === kept.id ? chat.activePlan : undefined;
+  const asNow = now && (kept.status === "draft" || now.status === "dropped") ? now : kept;
+  const card = <PlanCard plan={asNow} busy={live} noAsk={st?.mode === "full"} {...(actions ? { actions } : {})} />;
+  if (kept.status !== "draft" || !chat || (now?.status === "draft" && chat.lastRunId === run.id)) return card;
+  const what = now?.status === "dropped" ? "Plan not used" : now && now.status !== "draft" && now.status !== "revised" ? "Plan started" : "Earlier plan";
+  return <details class="ag-fold plan-past"><summary>{what}: {kept.title}</summary>{card}</details>;
+}
+
+export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, menu, next, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -1363,9 +1380,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         ),
       )}
       <RecipeOffers run={run} c={c} />
-      {!compact && run.plan && (
-        <PlanCard key={run.plan.id} plan={run.plan} busy={live} onApprovePlan={onApprovePlan && ((mode) => onApprovePlan(run, mode))} onRevisePlan={onRevisePlan && ((feedback) => onRevisePlan(run, feedback))} />
-      )}
+      {!compact && run.plan && <RunPlan run={run} c={c} live={live} actions={planActions} />}
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {heldElse.map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
       {status === "running" && !lastIsText && (
