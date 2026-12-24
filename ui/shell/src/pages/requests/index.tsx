@@ -200,7 +200,7 @@ export function RequestsPage(props: PageProps) {
                   ? <Settled on={wentByAnswer}><Empty icon="check" title="Nothing waiting" sub="When an app or the agent needs you, it shows here and at the top of the window." /></Settled>
                   : shownPending.length === 0 ? <NoMatch onClear={() => setFilter({})} />
                   : shownPending.slice(0, fill.upTo).map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} stop={stopId === r.id} pick={setSel} />)
-              ) : allGroups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="Requests you allow or deny are kept here." />
+              ) : allGroups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="What you allow and do not allow is kept here." />
               : groups.length === 0 ? <NoMatch onClear={() => setFilter({})} />
               : drawnGroups(groups, fill.upTo).map((g) => (
                 <div key={g.heading}>

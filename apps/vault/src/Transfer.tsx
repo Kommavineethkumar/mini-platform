@@ -1,4 +1,4 @@
-// The two cards behind More → "Import…" and "Export list…". The reading, planning and writing rules are in
+// The two cards behind More → "Import…" and "Save a list without passwords…". The reading, planning and writing rules are in
 // transferCore.ts; this file is the steps a person sees. A password read from a file lives in this component's state only
 // between "here is what I found" and the end of the import, is never drawn, and is dropped when the app is hidden.
 import { BringFiles, type BroughtFile } from "@mini/bring/drop";
@@ -275,8 +275,8 @@ export function ExportCard({ items, onClose }: { items: Item[]; onClose: () => v
   }
   return <section ref={card} tabIndex={-1} class="create-card transfer-card" aria-labelledby="export-title" onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
     <div class="card-head">
-      <h2 id="export-title">Export list</h2>
-      <IconButton icon="x" label="Close export" onClick={onClose} />
+      <h2 id="export-title">Save a list without passwords</h2>
+      <IconButton icon="x" label="Close" onClick={onClose} />
     </div>
     {result ? <>
       {result.ok
@@ -286,10 +286,10 @@ export function ExportCard({ items, onClose }: { items: Item[]; onClose: () => v
     </> : <>
       <Banner tone="warn" role="note" icon="warn" title="This file is not encrypted">Anyone who can open the file can read it. Keep it somewhere private and delete it when you are done.</Banner>
       <p class="transfer-text">The file lists the name, kind, site and username of your {count(items.length, "item", "items")}, as a CSV file a spreadsheet can open.</p>
-      <p class="transfer-note">It does not hold passwords, keys, note text or 2FA setup keys. Mini keeps those inside the vault and never hands them to apps, so Vault cannot export them.</p>
+      <p class="transfer-note">It is not a backup: passwords, keys, note text and 2FA setup keys are not in it. To back those up, open Settings › Privacy and security › Privacy and data and choose Make a backup.</p>
       <div class="form-actions">
         <Button kind="ghost" onClick={onClose}>Cancel</Button>
-        <Button kind="primary" onClick={exportNow}>Export unencrypted file</Button>
+        <Button kind="primary" onClick={exportNow}>Save unencrypted list</Button>
       </div>
     </>}
   </section>;

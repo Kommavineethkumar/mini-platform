@@ -993,7 +993,7 @@ export function App() {
             <MenuSep />
             {hasItems && <MenuItem icon="wand" onClick={() => { setMenuAt(null); openPanel("tidy"); }}>Tidy up…</MenuItem>}
             <MenuItem icon="upload" onClick={() => { setMenuAt(null); openPanel("import"); }}>Import…</MenuItem>
-            {hasItems && <MenuItem icon="download" onClick={() => { setMenuAt(null); openPanel("export"); }}>Export list…</MenuItem>}
+            {hasItems && <MenuItem icon="download" onClick={() => { setMenuAt(null); openPanel("export"); }}>Save a list without passwords…</MenuItem>}
           </>}
         </Popover>}
 

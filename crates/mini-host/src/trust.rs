@@ -1299,7 +1299,7 @@ pub fn created(state: &HostState, line_id: &str, action: &str, r: &ApprovalReque
         r.app_id.as_deref(),
         "trust.created",
         Some(action),
-        format!("Always allowed: {}", r.summary),
+        format!("Permission given: {}", r.summary),
         "ok",
         json!({ "line": line_id, "createdFrom": { "requestId": r.id, "via": via } }),
         None,

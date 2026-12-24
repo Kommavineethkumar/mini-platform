@@ -1114,14 +1114,15 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
         }
     }
     state.emit(Event::new("request.decided", json!({ "request": r })));
+    let ends_at = lasting.as_ref().filter(|_| decision == Decision::AllowAlways).and_then(|l| l.ms).map(|ms| now + ms);
     state.log(
         &Actor::User,
         r.app_id.as_deref(),
         "request.decided",
         r.action.as_deref().or(r.capability.as_deref()),
-        format!("{}: {}", decision_label(decision), r.summary),
+        format!("{}: {}", decision_label(decision, ends_at.is_some()), r.summary),
         if decision == Decision::Deny { "denied" } else { "ok" },
-        json!({ "request": r.id, "decision": decision, "actor": r.actor, "by": by }),
+        json!({ "request": r.id, "decision": decision, "actor": r.actor, "by": by, "endsAt": ends_at }),
         r.task.as_deref(),
         None,
     );
@@ -1269,15 +1270,17 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
     Ok(Some(Lasting { ms: Some(ms), place, kind, risk: crate::card::of(r).map_or(risk, |c| c.risk.max(risk)) }))
 }
 
-fn decision_label(d: Decision) -> &'static str {
+/// `ends`: the lasting yes has an end, as every one but a network address or a saved key has.
+fn decision_label(d: Decision, ends: bool) -> &'static str {
     match d {
         Decision::AllowOnce => "Allowed once",
         Decision::AllowTask => "Allowed for this task",
         Decision::AllowTaskSite => "Allowed for this task on this site",
         Decision::AllowTaskWhere => "Allowed for this task at this place",
+        Decision::AllowAlways if ends => "Allowed for a while",
         Decision::AllowAlways => "Always allowed",
         Decision::Answer => "Answered",
-        Decision::Deny => "Denied",
+        Decision::Deny => "Not allowed",
     }
 }
 

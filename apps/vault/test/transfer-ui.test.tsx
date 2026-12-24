@@ -223,7 +223,7 @@ it("exports to CSV only after a warning that the file is not encrypted", async (
   const clicks: string[] = [];
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { clicks.push(this.download); });
   await start();
-  await choose("Export list…");
+  await choose("Save a list without passwords…");
   expect(cardText()).toContain("This file is not encrypted");
   expect(cardText()).toContain("It does not hold passwords");
   expect(createUrl).not.toHaveBeenCalled();
@@ -231,8 +231,8 @@ it("exports to CSV only after a warning that the file is not encrypted", async (
   expect(host.querySelector(".transfer-card")).toBeNull();
   expect(createUrl).not.toHaveBeenCalled();
 
-  await choose("Export list…");
-  await press("Export unencrypted file");
+  await choose("Save a list without passwords…");
+  await press("Save unencrypted list");
   expect(createUrl).toHaveBeenCalledTimes(1);
   expect(clicks).toHaveLength(1);
   expect(clicks[0]).toMatch(/^vault-list-\d{4}-\d{2}-\d{2}\.csv$/);
@@ -249,7 +249,7 @@ it("offers import and export only when they apply", async () => {
   await start();
   await openMenu();
   expect(menuRow("Import…")).toBeDefined();
-  expect(menuRow("Export list…")).toBeUndefined();
+  expect(menuRow("Save a list without passwords…")).toBeUndefined();
   await closeMenu();
   render(null, host);
   mock.locked = true;
@@ -257,7 +257,7 @@ it("offers import and export only when they apply", async () => {
   await openMenu();
   expect(menuRow("Refresh")).toBeDefined();
   expect(menuRow("Import…")).toBeUndefined();
-  expect(menuRow("Export list…")).toBeUndefined();
+  expect(menuRow("Save a list without passwords…")).toBeUndefined();
   await closeMenu();
 });
 
