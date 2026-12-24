@@ -944,6 +944,8 @@ export async function wakeSnoozed(now = Date.now()): Promise<Tab[]> {
   snoozedSeen = cur;
   return back;
 }
+/** Those of `back` that this view's own save brought back, at `now`. The worker, or another open view, that was first has told the person. */
+export const backByThisView = (back: readonly Tab[], now: number): Tab[] => back.filter((t) => t.lastActive === now);
 /** Remember what is snoozed so a later return is noticed. */
 export const noteSnoozed = () => { snoozedSeen = snoozedNow(); };
 

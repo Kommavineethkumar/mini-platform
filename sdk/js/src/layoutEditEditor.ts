@@ -172,7 +172,7 @@ export class EditSession {
     this.modeSheet.remove();
     this.host.remove();
     const f = this.focused as HTMLElement | null;
-    if (f && f.isConnected) try { f.focus({ preventScroll: true }); } catch { /* not focusable any more */ }
+    if (f?.isConnected) try { f.focus({ preventScroll: true }); } catch { /* not focusable any more */ }
   }
 
   // ---------------------------------------------------------------- discovery and scope
@@ -240,7 +240,7 @@ export class EditSession {
   private sendSelected() {
     const r = this.sel[this.sel.length - 1] ?? null;
     this.lastSelectedAt = Date.now();
-    this.d.send({ type: "layoutEdit.selected", region: r && r.el.isConnected ? regionInfo(r, this.d.owner(), this.d.measure) : null });
+    this.d.send({ type: "layoutEdit.selected", region: r?.el.isConnected ? regionInfo(r, this.d.owner(), this.d.measure) : null });
   }
   canHide(r: Region): boolean { return canHideElement(r.el); }
   /** Reorderable siblings in their on-screen order, or null when one of them cannot take an `order`. */
@@ -274,12 +274,12 @@ export class EditSession {
     const path = typeof e.composedPath === "function" ? e.composedPath() : [];
     const i = path.indexOf(this.host);
     if (i <= 0) return null;
-    for (let k = 0; k < i; k++) { const n = path[k] as HTMLElement; if (n && n.dataset && n.dataset.kind) return n; }
+    for (let k = 0; k < i; k++) { const n = path[k] as HTMLElement; if (n?.dataset?.kind) return n; }
     return null;
   }
   private regionAt(e: Event): Region | null {
     const t = (typeof e.composedPath === "function" ? e.composedPath()[0] : e.target) as Node | null;
-    let el: Element | null = t && t.nodeType === 1 ? (t as Element) : (t?.parentElement ?? null);
+    const el: Element | null = t && t.nodeType === 1 ? (t as Element) : (t?.parentElement ?? null);
     if (!el || el === this.host || this.host.contains(el)) return null;
     for (let r = nearestRegion(this.disc, el); r; r = r.parent) if (this.editable(r)) return r;
     return null;
@@ -619,7 +619,7 @@ export class EditSession {
       if (this.mode === "ghost") this.padBands(this.hover, b, true);
     }
     for (const r of this.sel) if (r !== primary) this.put("sel", this.d.measure(r.el));
-    if (!primary || !primary.el.isConnected) return;
+    if (!primary?.el.isConnected) return;
     const b = this.d.measure(primary.el);
     const info = regionInfo(primary, this.d.owner(), this.d.measure);
     const hidden = !!this.draft[primary.id]?.hidden;

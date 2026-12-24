@@ -99,7 +99,7 @@ describe("editor worker", () => {
     expect(manifest.actions.find((a) => a.id === "editor.write.v1")!.sideEffect).toBe("local");
     expect(manifest.actions.find((a) => a.id === "editor.read.v1")!.sideEffect).toBe("none");
     expect(manifest.actions.find((a) => a.id === "editor.open.v1")!.handler).toBe("ui");
-    expect(manifest.capabilities).toEqual([{ id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "host.git", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "model", reason: expect.stringMatching(/nothing in your file changes until you press Keep/) }, { id: "actions.invoke", reason: expect.any(String) }, { id: "storage.kv", reason: expect.any(String) }, { id: "host.service", commands: SERVERS.flatMap((x) => x.commands.map((c) => c.command)), reason: expect.any(String) }, { id: "shell.sidebar", reason: expect.any(String), privacy: "private" }]);
+    expect(manifest.capabilities).toEqual([{ id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "host.git", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "model", reason: expect.stringMatching(/nothing in your file changes until you press Keep/) }, { id: "actions.invoke", reason: expect.any(String) }, { id: "storage.kv", reason: expect.any(String) }, { id: "shell.views", reason: expect.any(String) }, { id: "host.service", commands: SERVERS.flatMap((x) => x.commands.map((c) => c.command)), reason: expect.any(String) }, { id: "shell.sidebar", reason: expect.any(String), privacy: "private" }]);
   });
   it("reads relative paths through host.fs with the workspace placeholder", async () => {
     const { ctx, calls } = ctxWith({ "src/a.ts": "export {}" });
@@ -119,7 +119,7 @@ describe("editor worker", () => {
     expect(await worker["editor.write.v1"]({ path: "notes/é.md", content: "héllo", createDirs: true }, ctx)).toEqual({ path: "notes/é.md", bytes: 6 });
     expect(files["notes/é.md"]).toBe("héllo");
     expect(calls[0].args).toEqual({ path: "${workspace}/notes/é.md", content: "héllo", createDirs: true });
-    await expect(worker["editor.write.v1"]({ path: "a", content: 5 as any }, ctx)).rejects.toThrow(/content/);
+    await expect(worker["editor.write.v1"]({ path: "a", content: 5 as never }, ctx)).rejects.toThrow(/content/);
   });
 });
 

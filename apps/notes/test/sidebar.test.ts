@@ -27,7 +27,7 @@ describe("worker publishes pinned notes", () => {
       if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { published.push({ op, args }); return { count: args.entries.length }; }
       return base(capability, op, args);
-    }) as any;
+    }) as never;
     const w = worker as any;
     const { id } = await w["notes.create.v1"]({ text: "Plain" }, f.ctx);
     // Unpinned, it is a recent row (flow TAB-30): its title only, no preview.
@@ -86,7 +86,7 @@ describe("the worker publishes cites", () => {
       if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { published.push(args.entries); return { count: args.entries.length }; }
       return base(capability, op, args);
-    }) as any;
+    }) as never;
     const w = worker as any;
     const { id: dq } = await w["notes.create.v1"]({ text: "Durable queues", pinned: true }, f.ctx);
     const { id: plan } = await w["notes.create.v1"]({ text: "Plan", pinned: true }, f.ctx);

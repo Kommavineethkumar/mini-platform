@@ -341,9 +341,13 @@ describe("App with Start", () => {
   });
 });
 
-it("with apps of the person's own, a narrow window shows two ideas until More ideas is pressed", async () => {
+it("with apps of the person's own, a narrow window shows one row of ideas until More ideas is pressed", async () => {
   const css = (await import("node:fs")).readFileSync("src/styles.css", "utf8");
   expect(css).toMatch(/@media \(max-width: 720px\) \{ \.bd-start-col:has\(> \.bd-apps\) > \.bd-start-ideas:not\(\[data-more\]\) \.bd-start-cards > li:nth-child\(n \+ 3\) \{ display: none; \} \}/);
+  // Two in a row, or three: the third is back at the very width the cards stand three across.
+  const three = /@container bd-start-ideas \((min-width: \d+px)\) \{ \.bd \.bd-start-cards \{ grid-template-columns: repeat\(3,/.exec((await import("node:fs")).readFileSync("src/ui/StarterPictures.css", "utf8"))?.[1];
+  expect(three).toBeTruthy();
+  expect(css).toContain(`@container bd-start-ideas (${three}) { .bd-start-col:has(> .bd-apps) > .bd-start-ideas:not([data-more]) .bd-start-cards > li:nth-child(3) { display: flex; } }`);
   const at = document.body.appendChild(document.createElement("div"));
   await act(async () => { render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, apps: [{ id: "a", name: "Tally", blueprint: "quick", updatedAt: 1 }] }), at); });
   const ideas = () => at.querySelector(".bd-start-ideas");

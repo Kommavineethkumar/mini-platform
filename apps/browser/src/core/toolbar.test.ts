@@ -117,6 +117,12 @@ it("offers a page's dates only where they can be read and Schedule is here", () 
   expect(toolbarMenu({ ...base, dates: true, web: false }).some((m) => m.id === "menu:dates")).toBe(false);
 });
 
+it("offers a booking for Trips only where the page can be read and Trips is here", () => {
+  expect(toolbarMenu({ ...base, booking: true }).find((m) => m.id === "menu:booking")).toEqual({ id: "menu:booking", label: "Add a booking to Trips…", icon: "map" });
+  expect(toolbarMenu(base).some((m) => m.id === "menu:booking")).toBe(false);
+  expect(toolbarMenu({ ...base, booking: true, web: false }).some((m) => m.id === "menu:booking")).toBe(false);
+});
+
 describe("toolbarMenu, Lasso a region (BRW-22)", () => {
   it("offers Lasso a region only for a page the person may picture", () => {
     expect(toolbarMenu({ ...base, lassoRegion: true }).some((m) => m.id === "menu:lassoRegion")).toBe(true);
@@ -372,7 +378,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, watchPart: true, tables: true, dates: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, watchPart: true, tables: true, dates: true, booking: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     // The shell cuts from the end: the row that closes the private tabs is still there, and in no group.
     expect(full.slice(-2).map((x) => x.id)).toEqual(["s6", "menu:closePrivate"]);

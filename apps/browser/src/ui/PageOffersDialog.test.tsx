@@ -22,7 +22,7 @@ const { mayUsePage, offersTab } = await import("../offersOpen");
 const { notOlder, readPageOffers } = await import("../pageOffers");
 
 const URL_A = "https://hall.example/spring";
-const APPS = { "dev.mini.schedule": "0.20.0", "dev.mini.tables": "0.4.0", "dev.mini.teamboard": "1.12.0", "dev.mini.cookbook": "0.4.0", "dev.mini.people": "0.2.0", "dev.mini.trips": "0.2.0", "dev.mini.notes": "1.27.0" };
+const APPS = { "dev.mini.schedule": "0.20.0", "dev.mini.tables": "0.4.0", "dev.mini.teamboard": "1.12.0", "dev.mini.cookbook": "0.4.0", "dev.mini.people": "0.2.0", "dev.mini.trips": "0.2.0", "dev.mini.notes": "1.27.0", "dev.mini.bills": "0.32.0" };
 const NAMES: Record<string, string> = { "dev.mini.schedule": "Schedule", "dev.mini.tables": "Tables", "dev.mini.cookbook": "Cookbook", "dev.mini.people": "People", "dev.mini.trips": "Trips", "dev.mini.notes": "Notes", "dev.mini.teamboard": "Board" };
 const install = (apps: Record<string, string>, off: string[] = []) => request.mockResolvedValue(Object.entries(apps).map(([id, version]) => ({ id, version, name: NAMES[id], enabled: !off.includes(id) })));
 const event = (name: string, startDate = "2099-03-28T10:00") => ({ "@type": "Event", name, startDate });
@@ -155,7 +155,7 @@ it("counts an answer only for the page that was asked, and drops the list when t
 it("says what it looks for when there is nothing, and what to do when a page can't be read", async () => {
   page([]); await open();
   expect(text()).toContain("Nothing on this page that Mini can hand on");
-  expect(text()).toContain("Mini looks for events, recipes, people and businesses, addresses and tables.");
+  expect(text()).toContain("Mini looks for events, recipes, people and businesses, addresses, subscriptions, bills and tables.");
   evalIn.mockResolvedValue(null); await press("Look again");
   expect(text()).toContain("Mini couldn't read this page");
 });
@@ -175,4 +175,17 @@ it("draws a page's words as letters, never as markup", async () => {
   page([{ ...event("&lt;img src=x onerror=alert(1)&gt;"), location: "&lt;b&gt;Hall&lt;/b&gt;" }]); await open();
   expect(document.querySelector(".po-row img, .po-row b")).toBeNull();
   expect(document.querySelector(".po-row strong")?.textContent).toBe("<img src=x onerror=alert(1)>");
+});
+
+it("hands a subscription to Bills with what the page says and where, and reads none of it in a private tab's row but Copy", async () => {
+  const plain = evalIn.getMockImplementation(), soon = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+  evalIn.mockImplementation(async (id: string, script: string) => (script.includes("struck") ? { v: 1, url: URL_A, title: "Harbour Hall", lines: ["Solo", "₹119 / month", `Next payment ${soon}`], lang: "en-IN" } : plain?.(id, script)));
+  await open();
+  expect(text()).toContain("Bill or subscription"); expect(text()).toContain("₹119 every month");
+  await press("Add to Bills: Hall");
+  expect(send.mock.calls).toEqual([[{ intent: "create.bill", data: { title: "Hall", prices: [{ plan: "Solo", amount: 11900, currency: "INR", every: 1, unit: "month" }], next: soon, url: URL_A } }]]);
+  install({ ...APPS, "dev.mini.bills": "0.30.0" }); await act(async () => { offersTab.value = null; }); await open();
+  expect(buttons()).toContain("Copy Hall"); expect(buttons()).not.toContain("Add to Bills: Hall");
+  install(APPS); await act(async () => { offersTab.value = null; tabs.value = { ...tabs.value, activeId: "p" }; }); await open("p");
+  expect(buttons().every((b) => b?.startsWith("Copy"))).toBe(true);
 });

@@ -31,7 +31,7 @@ const add = async (input: Actions["habits.add.v1"]["input"]) => (await run("habi
 it("leaves a year of ticks it cannot read as it is, and says so", async () => {
   const h = await add({ name: "Read" }), key = `ticks:${h.id}:2026`, year = { v: 2, marks: [["2026-01-05", 1]] };
   host.kv.set(key, structuredClone(year));
-  await expect(worker["habits.tick.v1"]({ id: h.id }, host.ctx)).rejects.toThrow("The ticks of this year could not be read. Nothing was changed, and what was kept is still there. An update of Habits, or a backup, may bring them back.");
+  await expect(worker["habits.tick.v1"]({ id: h.id }, host.ctx)).rejects.toThrow("The ticks of “Read” this year could not be read. Nothing was changed, and what was kept is still there. An update of Habits, or a backup, may bring them back.");
   expect(host.kv.get(key)).toEqual(year);
 });
 
@@ -164,6 +164,18 @@ describe("changing a habit", () => {
     await refused("habits.tick.v1", { id }).toThrow("You stopped tracking Read. Start it again to tick it.");
     await refused("habits.add.v1", { name: "Read" }).toThrow("You stopped tracking Read. Start it again from Stopped habits, or give this one another name.");
     expect((await run("habits.update.v1", { id, stopped: false })).habit).toMatchObject({ status: "active", run: { count: 9 } });
+  });
+  it("says how to take a change back, and that does", async () => {
+    const { id } = await add({ name: "Read", from: back(9), amount: 20, unit: "pages" });
+    await run("habits.update.v1", { id, pausedFrom: back(-10), pausedUntil: back(-12) });
+    const now = async () => (await run("habits.list.v1", {})).habits[0], before = await now();
+    for (const change of [{ name: "Read more" }, { times: 3 }, { days: ["mon"], amount: 1, unit: "" }, { from: back(3) }, { ticksWith: { app: "focus" } }, { paused: true }, { pausedUntil: back(-4) }, { pausedUntil: back(-11) }, { pausedFrom: null }, { pausedFrom: back(-3) }, { stopped: true }, { name: "Books", paused: true }] as Actions["habits.update.v1"]["input"][]) {
+      const { undo } = await run("habits.update.v1", { id, ...change });
+      expect(undo, JSON.stringify(change)).toMatchObject({ action: "habits.update.v1", input: { id }, title: "Put “Read” back as it was" });
+      await run("habits.update.v1", undo?.input as Actions["habits.update.v1"]["input"]);
+      expect(await now(), JSON.stringify(change)).toEqual(before);
+    }
+    expect((await run("habits.update.v1", { id, name: "Read" })).undo).toBeNull();
   });
   it("keeps the order it is given, with the rest after", async () => {
     const [a, b, c] = [await add({ name: "A" }), await add({ name: "B" }), await add({ name: "C" })];

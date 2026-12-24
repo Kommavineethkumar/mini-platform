@@ -6,6 +6,10 @@
 //! for [`TOMBSTONE_MS`] so a late write cannot bring it back unnoticed. Who may do what follows the scope:
 //! anyone who can see it reads, guests and viewers never write (design § 2, D1 and D3).
 
+#[path = "collab_asked.rs"]
+mod collab_asked;
+#[path = "collab_picks.rs"]
+mod collab_picks;
 #[path = "collab_merge.rs"]
 mod collab_merge;
 #[path = "collab_workshop.rs"]
@@ -482,6 +486,10 @@ fn send_with_limit(
     let now = now_ms();
     let room_generation = generation(tx, &room.key)?;
     let mut head = tx.collab_room_head(&room.key)?;
+    let asked = collab_asked::is_asked_room(p);
+    let asked_room = if asked && collab_asked::needs_room(&ops, &user.id) { tx.collab_entries_since(&room.key, 0)? } else { Vec::new() };
+    let picks = collab_picks::is_picks_room(p);
+    let mut picks_full = None;
     let (mut applied, mut rejected, mut numbered) = (Vec::new(), Vec::new(), Vec::new());
     // Creative: whether votes are hidden, and whether what this request did may say who did it (collab_unsigned).
     let creative = is_creative_room(p);
@@ -520,6 +528,26 @@ fn send_with_limit(
             continue;
         }
         let live = previous.as_ref().filter(|row| !row.tomb);
+        if asked && ns == "e" && !collab_asked::theirs(&asked_room, &user.id, &key, live, tomb, now) {
+            rejected.push(json!({"i": i, "code": "not_yours"}));
+            continue;
+        }
+        if let Some((message, person)) = collab_picks::about(&key).filter(|(_, person)| picks && ns == "e" && *person != Some(user.id.as_str())) {
+            let ask = if person.is_some() { tx.collab_entry(&room.key, "e", &format!("ask:{message}"))?.filter(|row| !row.tomb) } else { live.cloned() };
+            let full = match picks_full {
+                Some(full) => full,
+                None => *picks_full.insert(collab_picks::is_full(tx.collab_entries_since(&room.key, 0)?.iter().filter(|e| !e.tomb).count())),
+            };
+            let question = collab_picks::Question { message: tx.message_by_id(message)?.filter(|m| m.removed_at.is_none()), ask, full };
+            if !collab_picks::theirs(&question, &user.id, &key, live, tomb, now) {
+                rejected.push(json!({"i": i, "code": "not_yours"}));
+                continue;
+            }
+        }
+        if picks && ns == "e" && !tomb && collab_picks::ends_before_now(&key, live, &value, now) {
+            rejected.push(json!({"i": i, "code": "invalid"}));
+            continue;
+        }
         // A restore must see the exact row from GET. A new tombstone is a concurrent deletion, even
         // if the backup contained no live row. Ordinary creates still treat tombstones as absent.
         let observed = if raw["op"] == "restore" { previous.as_ref() } else { live };
@@ -631,8 +659,9 @@ fn send_with_limit(
     Ok((answer, Some(draft)))
 }
 
-/// Whether an entry is `user`'s to write. Every entry is, but a person's own switch among the team's rules
-/// (`off-<userId>`, docs/design/team-rules.md): only they say whether rules run for what they do.
+/// Whether an entry is `user`'s to write. Every entry is, but what a person said in a poll or a look back (collab_asked.rs), what
+/// belongs to a question in a discussion (collab_picks.rs) and
+/// their own switch among the team's rules (`off-<userId>`, docs/design/team-rules.md): only they say whether rules run for what they do.
 fn theirs(p: &RoomPath, ns: &str, key: &str, user: &User) -> bool {
     p.app_id != "core" || p.room != "rules" || ns != "e" || key.strip_prefix("off-").is_none_or(|id| id == user.id)
 }

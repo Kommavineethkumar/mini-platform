@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/" }] });
-const owners = signal<any>({}), pages = signal<any>({});
+const owners = signal<any>({}), pages = signal<unknown>({});
 const reopenClosedTab = vi.fn(async (): Promise<unknown> => ({ url: "https://back.example/" }));
 const activate = vi.fn(), openTab = vi.fn(), takePage = vi.fn(), openBrowserView = vi.fn();
 vi.mock("./pages", () => ({ owners, pages, takePageCommitted: takePage }));

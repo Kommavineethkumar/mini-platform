@@ -208,4 +208,13 @@ describe("kept", () => {
     const video = (savedScreen([{ id: "p", url: "https://v.example/1", title: "V", site: "S", excerpt: "", savedAt: 1, words: 9, bytes: 1, pictures: 0, picturesFound: 0, plays: { kind: "watch", url: "https://v.example/1" } } satisfies SavedPage]) as { items: LauncherItem[] }).items[0];
     expect(video?.actions?.map((a) => a.title)).toEqual(["Open in Articles", "Watch", "Copy address", "Remove page"]);
   });
+  it("says the day a page was saved by the person's own clock", () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      const page = { id: "p", url: "https://v.example/1", title: "V", site: "S", excerpt: "", savedAt: Date.parse("2026-12-25T02:00:00Z"), words: 9, bytes: 1, pictures: 0, picturesFound: 0 } satisfies SavedPage;
+      const item = (savedScreen([page]) as { items: LauncherItem[] }).items[0];
+      expect(item?.detail?.facts?.[0]).toEqual({ label: "Saved", value: "2026-12-24" });
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+  });
 });

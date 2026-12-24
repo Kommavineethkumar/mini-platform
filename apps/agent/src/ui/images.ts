@@ -103,7 +103,7 @@ export function imageAttachment(label: string, img: ImageData): ContextAttachmen
 
 /** `data:` URL of an image attachment (or of a stored message attachment), for a thumbnail. */
 export function imageSrc(a: { kind?: string; mediaType?: string; data?: string } | undefined): string | undefined {
-  if (!a || a.kind !== "image" || !isImageType(a.mediaType) || typeof a.data !== "string" || !a.data) return undefined;
+  if (a?.kind !== "image" || !isImageType(a.mediaType) || typeof a.data !== "string" || !a.data) return undefined;
   return `data:${a.mediaType};base64,${a.data}`;
 }
 

@@ -69,7 +69,7 @@ import { useTeamShare, type TeamShareApp } from "./teamShare";
 import { useRunTime, type RunTime } from "./runtime/useRunTime";
 import { useNoteSteps, type NoteSteps } from "./steps/useNoteSteps";
 import { terminalAsks, type TerminalAsks } from "./openTerminal";
-import { EndedRun, putBack } from "./endedRun";
+import { EndedHere, EndedRun, putBack } from "./endedRun";
 import { endedName, keepRuns, type LastRun, readRuns } from "./keptRun";
 import { useAgentChanges, type AgentChanges } from "./agentChangesBar";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
@@ -891,8 +891,12 @@ export function App() {
       return cwd ? [[id, { cwd, ...(name ? { name } : {}) }]] : [];
     })),
   });
-  const didClose = (c: ClosedTab) => { closedTabs.current = [...closedTabs.current, c].slice(-MAX_CLOSED); };
+  // Drawn again for it: the button that brings a tab back is on the page the last one leaves.
+  const [, setClosedSaid] = useState(0);
+  const didClose = (c: ClosedTab) => { closedTabs.current = [...closedTabs.current, c].slice(-MAX_CLOSED); setClosedSaid((n) => n + 1); };
 
+  /** What the sidebar's × needs of the question below, as it is now. */
+  const closeFor = useRef<{ running(ids: readonly string[]): string[]; ask(id: string): void }>({ running: () => [], ask: () => {} });
   const closing = useRef(new Map<string, Promise<boolean>>());
   const close = useCallback((id: string): Promise<boolean> => {
     const pending = closing.current.get(id);
@@ -930,6 +934,29 @@ export function App() {
     try { for (const id of panes(t.layout)) await close(id); } finally { closingTabs.current.delete(key); }
     if (!tabsRef.current.some((x) => x.key === key)) didClose(kept);
   };
+  /** A command that still runs would stop with its shell, and nothing brings that back: asked first. */
+  const [closeAsk, setCloseAsk] = useState<{ what: "tab" | "pane"; names: string[]; go: () => void } | null>(null);
+  /** The programs that run in these shells now, by name where Mini knows it. What the shell itself reported is newer than the host's list. */
+  const stillRunning = (ids: readonly string[]): string[] => ids.flatMap((id) => {
+    const v = sessionsRef.current.find((s) => s.id === id), own = cmdRunsRef.current[id];
+    if (!v || v.ended || live.current.get(id)?.ended || !(own ? own.took === undefined : v.running || v.fg)) return [];
+    return [v.agent?.label ?? v.fg ?? ""];
+  });
+  /** Does `go`, or asks first while something runs in one of `ids`. True when it asked. */
+  const askToClose = (what: "tab" | "pane", ids: readonly string[], go: () => void): boolean => {
+    const names = ptyTaken() ? [] : stillRunning(ids);
+    if (names.length) setCloseAsk({ what, names, go }); else go();
+    return names.length > 0;
+  };
+  const askCloseTab = (key: string, go: () => void = () => void closeTab(key)) => {
+    const t = tabsRef.current.find((x) => x.key === key);
+    if (t) askToClose("tab", panes(t.layout), go);
+  };
+  const askClosePane = (id: string) => {
+    const t = tabOf(tabsRef.current, id);
+    askToClose(t && panes(t.layout).length > 1 ? "pane" : "tab", [id], () => void close(id));
+  };
+  closeFor.current = { running: stillRunning, ask: askClosePane };
   /** The tab closed last, in a project the last of its own. */
   const lastClosed = () => closedTabs.current.filter((c) => !desk.here || c.tab.project === desk.here.id).at(-1);
   /** The tab closed last comes back where it stood, with new shells in the folders its panes were in. */
@@ -964,7 +991,8 @@ export function App() {
     if (ptyTaken()) { setHeld("start"); return; }
     if (!endedRef.current.has(id)) {
       const cwd = folderOf(id), name = sessionsRef.current.find((s) => s.id === id)?.customName;
-      try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return; }
+      // A shell that ended by itself may be gone from the host's list already: there is nothing left to stop.
+      try { await mini.pty.kill(id); } catch (e) { if (!live.current.get(id)?.ended) { setError(explain(e)); return; } }
       closedIds.current.add(id);
       live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id);
       places.current = { ...places.current, [id]: { cwd, ...(name ? { name } : {}) } };
@@ -1252,7 +1280,7 @@ export function App() {
     else if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     else if (e.key === "Enter" || e.key === " ") { if (t.key === activeTabRef.current) activeLive()?.focus(); else setTabs(tabsRef.current, t.key); }
     else if (e.key === "F2") setRenaming({ key: t.key, value: ownName(t) });
-    else if (e.key === "Delete") void closeTabByKey(t.key, i);
+    else if (e.key === "Delete") askCloseTab(t.key, () => void closeTabByKey(t.key, i));
     else {
       const to = tabStep(e.key, i, list.length);
       if (to === null) return;
@@ -1306,7 +1334,7 @@ export function App() {
       case "splitDown": void newSession({ split: "col" }); break;
       case "fillPane": fillPane(); break;
       case "reopenTab": void reopenClosed(); break;
-      case "closePane": if (activeRef.current) void close(activeRef.current); break;
+      case "closePane": if (activeRef.current) askClosePane(activeRef.current); break;
       case "nextPane": case "prevPane": if (t) focusPane(cycle(t.layout, t.focus, sc === "nextPane" ? 1 : -1)); break;
       case "focusLeft": case "focusRight": case "focusUp": case "focusDown": {
         const dir = ({ focusLeft: "left", focusRight: "right", focusUp: "up", focusDown: "down" } as const)[sc];
@@ -1571,7 +1599,7 @@ export function App() {
       ready = true;
       await update(initialList);
     })();
-    mini.actions.list().then((l) => {
+    mini.actions.list({ apps: [AGENT_APP] }).then((l) => {
       if (dead) return;
       const listed = l.some((a) => a.appId === AGENT_APP);
       // This is the current action list, not an app installation or permission check.
@@ -1810,7 +1838,12 @@ export function App() {
     if (!mini.sidebar) return;
     const offs = [
       mini.sidebar.on("activate", ({ id }) => { if (sessionsRef.current.some((s) => s.id === id)) { select(id); return { shown: true }; } return { shown: false }; }),
-      mini.sidebar.on("close", async ({ id }) => ({ closed: await close(id) })),
+      mini.sidebar.on("close", async ({ id }) => {
+        if (!closeFor.current.running([id]).length || ptyTaken()) return { closed: await close(id) };
+        select(id); // the question is asked where the command can be seen
+        closeFor.current.ask(id);
+        return { closed: false };
+      }),
       // The plus on Terminal's row. A Terminal that opens for it with no shell starts one by itself: that is the one asked for.
       (mini.sidebar.on as (command: string, fn: () => unknown) => () => void)("create", async () => {
         if (!plus.current.ready) { plus.current.asked = true; return { ok: true }; }
@@ -1822,7 +1855,7 @@ export function App() {
   }, [select, close, newSession]);
 
   // The running clock ticks once a second, and only while the focused session runs a command.
-  const ticking = !!activeId && cmdRuns[activeId]?.took === undefined && !!cmdRuns[activeId];
+  const ticking = !!activeId && !!cmdRuns[activeId] && cmdRuns[activeId].took === undefined && !sessions?.find((s) => s.id === activeId)?.ended;
   useEffect(() => {
     if (!ticking) return;
     setClock(Date.now());
@@ -1900,13 +1933,14 @@ export function App() {
     const heads = ids.flatMap((id) => { const l = live.current.get(id), view = sessions?.find((s) => s.id === id); const at = placeOf.get(id); return l && view && !ended.has(id) ? [{ id, el: l.el, view, nth: at?.name === view.title ? at.dup : 0, focused: tab?.focus === id, filled: !!tab && isFilled(tab) }] : []; });
     const moved = work.heads(heads, {
       noStart, keys: { split: sk("splitRight"), fill: sk("fillPane"), close: sk("closePane") },
-      split: (id) => { focusPane(id); void newSession({ split: "row" }); }, fill: (id) => { focusPane(id); fillPane(); }, close: (id) => { void close(id); },
+      split: (id) => { focusPane(id); void newSession({ split: "row" }); }, fill: (id) => { focusPane(id); fillPane(); }, close: (id) => askClosePane(id),
     });
     if (moved) live.current.forEach((s) => { if (s.shown) s.scheduleFit(); });
   });
 
   const empty = sessions !== null && sessions.length === 0;
-  const run = activeId ? cmdRuns[activeId] : undefined;
+  // Nothing runs in a shell that is over. `exit` is a command that never says it ended, and its clock would go on for good.
+  const run = activeId && !active?.ended ? cmdRuns[activeId] : undefined;
   // A command that ends says so, for the session in front only, and never for one that had ended before it came to the front.
   const [cmdSaid, setCmdSaid] = useState("");
   const running = useRef<{ id: string; since: number } | null>(null);
@@ -2077,7 +2111,7 @@ export function App() {
           <div key={t.key} class="tab-cell" role="presentation"
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveShown(tabsRef.current, desk.shown(tabsRef.current), dragTab.current, i)); dragTab.current = null; }}
-            onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeTab(t.key); } }}
+            onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); askCloseTab(t.key); } }}
             onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}>
           <div role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state: work.on ? "idle" : state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : work.word(named), broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids), project: mark?.said })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
             draggable onDragStart={() => { dragTab.current = i; }}
@@ -2119,7 +2153,7 @@ export function App() {
             {repeats.repeats(ids) && <RepeatMark />}
             {ids.length > 1 && <span class="tcount" title={isFilled(t) ? `1 of ${ids.length} panes shows. ${sk("fillPane")} shows them all` : `${ids.length} sessions in this tab`}>{isFilled(t) ? `1/${ids.length}` : ids.length}</span>}
           </div>
-          <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { if (e.detail === 0) void closeTabByKey(t.key, i); else void closeTab(t.key); }}><Icon name="x" size={11} /></button>
+          <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { if (e.detail === 0) askCloseTab(t.key, () => void closeTabByKey(t.key, i)); else askCloseTab(t.key); }}><Icon name="x" size={11} /></button>
           </div>
         );
       })}
@@ -2202,6 +2236,7 @@ export function App() {
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}
             {say.panel}
             {tries.strip && activeId && tab && panes(tab.layout).length === 1 && !ended.has(activeId) && !active?.agent && !chatPanes.has(activeId) && !find.open && !histOpen && !snipOpen && !scriptsLab.open && tries.strip}
+            {activeId && tab && active?.ended && !ended.has(activeId) && !chatPanes.has(activeId) && <EndedHere at={rects(onScreen(tab)).get(activeId)} disabled={noStart} one={panes(tab.layout).length === 1} onStart={() => void restart(activeId)} onClose={() => void close(activeId)} />}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {dryRun && <BarDryRunView run={dryRun} gap={GAP} />}
             {sessions !== null && tab && [...rects(onScreen(tab))].filter(([id]) => ended.has(id)).map(([id, r]) => (
@@ -2233,7 +2268,7 @@ export function App() {
             {!(empty && busy && !error) && (empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
               <div class="overlay" style={{ zIndex: 2 }}>
                 <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : projectTabs.none?.title ?? "No terminal sessions"}
-                  body={error ? "No shell was started. The reason is above." : projectTabs.none ? projectTabs.none.body : "Start a shell in your workspace folder; it keeps running when you close this view."}
+                  body={error ? "No shell was started. The reason is above." : projectTabs.none ? projectTabs.none.body : "Start one in your workspace folder. It keeps running when you leave Terminal."}
                   actions={<>
                     <Button kind="primary" icon={error ? "refresh" : "plus"} disabled={noStart} onClick={() => void newSession()}>{error ? "Try again" : "New session"}</Button>
                     {!error && closedName() && <Button icon="refresh" disabled={noStart} onClick={() => void reopenClosed()}>Reopen closed tab</Button>}
@@ -2269,6 +2304,11 @@ export function App() {
         </aside>
       )}
 
+      {closeAsk && (
+        <Dialog title={closeAsk.names.length > 1 ? `Stop ${closeAsk.names.length} commands and close this ${closeAsk.what}?` : `Stop ${closeAsk.names[0] ? `“${closeAsk.names[0]}”` : "the command"} and close this ${closeAsk.what}?`}
+          sub={closeAsk.names.length > 1 ? "They are still running, and stop when it closes." : "It is still running, and stops when this closes."} width={400} onClose={() => { setCloseAsk(null); activeLive()?.focus(); }}
+          footer={<><Button onClick={() => { setCloseAsk(null); activeLive()?.focus(); }}>Keep it open</Button><Button kind="danger" onClick={() => { const { go } = closeAsk; setCloseAsk(null); go(); }}>Stop and close</Button></>} />
+      )}
       {pasteAsk && (
         <Dialog
           title={`Paste ${lineCount(pasteAsk.text)} lines?`}
@@ -2384,7 +2424,7 @@ export function App() {
           <MenuItem icon="download" onClick={() => { setTabMenu(null); void exportSession(menuTab.focus); }} shortcut={sk("export")}>Export output…</MenuItem>
           {projectTabs.row(menuTab, tabMenu, () => setTabMenu(null))}
           <MenuSep />
-          <MenuItem icon="x" onClick={() => { setTabMenu(null); void closeTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
+          <MenuItem icon="x" onClick={() => { setTabMenu(null); askCloseTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
           {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
         </Popover>
       )}
@@ -2419,7 +2459,7 @@ export function App() {
           send={hasSelection || hasLastOutput ? () => { setMenu(null); void sendOutput(); } : undefined}
           leave={() => { setMenu(null); requestAnimationFrame(() => focusTab(activeTabRef.current)); }}
           fill={tab && tab.layout.kind === "split" ? { on: isFilled(tab), toggle: () => { setMenu(null); fillPane(); } } : undefined}
-          closePane={activeId ? () => { setMenu(null); void close(activeId); } : undefined} />
+          closePane={activeId ? () => { setMenu(null); askClosePane(activeId); } : undefined} />
       ); })()}
     </div>
   );

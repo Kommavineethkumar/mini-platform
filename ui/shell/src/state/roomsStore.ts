@@ -11,7 +11,7 @@ import { announce } from "./announce";
 import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode, type ShellLayout } from "./layout";
 import {
   MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
-  PANE_KEYS, isPrivate, kinEntries, kinGraph, kinAnnouncement, kinThreadListed, panesShowing, parseRooms, roomsRead, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, tabsToRestore, unpinRoom, viewAt, visitRoom,
+  PANE_KEYS, isPrivate, kinEntries, kinGraph, kinAnnouncement, kinThreadListed, mergeRooms, panesShowing, parseRooms, refKey, roomRefs, roomsRead, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, tabsToRestore, unpinRoom, viewAt, visitRoom,
   snapWeight, zoomRoom, type KinRelative, type PaneKey, type Room, type RoomOrigin, type RoomsState,
 } from "./rooms";
 import { bundleEnv, suggestName } from "./savedLayouts";
@@ -41,9 +41,26 @@ export const roomsKey = (ws: string) => `${ROOMS_KEY}.${ws || "default"}`;
 
 /** Rooms that do not read are copied aside before a save goes over them. Throws when there is no room for the copy. */
 const keepUnread = (ws: string) => keepDamaged(roomsKey(ws), roomsRead, "your saved rooms");
-function read(ws: string): RoomsState {
+/** What was stored when this window last read or wrote it, and those words: another window's change is measured from it. */
+let stored: { raw: string | null; state: RoomsState } = { raw: null, state: emptyRooms() };
+function look(ws: string): { raw: string | null; state: RoomsState } {
   try { keepUnread(ws); } catch { /* storage is off, or no room for the copy: `flushRooms` does not write over it */ }
-  try { return parseRooms(local?.getItem(roomsKey(ws)) ?? null); } catch { return emptyRooms(); }
+  try {
+    const raw = local?.getItem(roomsKey(ws)) ?? null;
+    return { raw, state: parseRooms(raw) };
+  } catch { return { raw: null, state: emptyRooms() }; }
+}
+/** The rooms of the workspace that is open, or opening. */
+function read(ws: string): RoomsState { stored = look(ws); return stored.state; }
+/** What another window saved since this one last looked, laid under the change made here that is not written yet. */
+function takeInOther(ws: string): void {
+  try {
+    const raw = local?.getItem(roomsKey(ws)) ?? null;
+    // Taken off this device, or not read whole: nothing in it says what the other window meant to leave out.
+    if (raw === stored.raw || raw === null || !roomsRead(JSON.parse(raw))) return;
+  } catch { return; }
+  const was = stored.state, theirs = read(ws);
+  roomsState.value = mergeRooms(was, roomsState.peek(), theirs);
 }
 function readCurrent(ws: string): string | null {
   try {
@@ -133,12 +150,31 @@ export function flushRooms() {
   writeTimer = undefined;
   try {
     keepUnread(writeWs);
-    local?.setItem(roomsKey(writeWs), serializeRooms(roomsState.peek()));
+    takeInOther(writeWs);
+    const raw = serializeRooms(roomsState.peek());
+    local?.setItem(roomsKey(writeWs), raw);
+    stored = { raw, state: roomsState.peek() };
     saidFull = false;
   } catch { // private mode or full: rooms keep working in memory
     if (!saidFull) toast("This change to your rooms is not saved, because Mini's storage on this device is full.", { icon: "warn" });
     saidFull = true;
   }
+}
+/** The rooms of a workspace, also of one that is not open. */
+export const roomsIn = (ws: string): readonly Room[] => (roomsKey(ws) === roomsKey(loadedWs) ? roomsState.peek() : look(ws).state).rooms;
+/**
+ * Puts rooms from a kept copy (state/keptCopies.ts) after the ones here. What a room of now holds stays its own: a tab or a note is
+ * in one room. Throws, with nothing changed, when they cannot be saved.
+ */
+export function addRooms(ws: string, back: readonly Room[]): void {
+  const open = roomsKey(ws) === roomsKey(loadedWs);
+  if (open) flushRooms();
+  const now = open ? roomsState.peek() : look(ws).state, held = new Set(now.rooms.flatMap(roomRefs).map(refKey));
+  const next = { ...now, rooms: [...now.rooms, ...back.map((r) => ({ ...r, members: r.members.filter((m) => !held.has(refKey(m))) }))] };
+  keepUnread(ws);
+  const raw = serializeRooms(next);
+  localStorage.setItem(roomsKey(ws), raw);
+  if (open) { stored = { raw, state: next }; roomsState.value = next; }
 }
 function commit(next: RoomsState) {
   if (next === roomsState.peek()) return;
@@ -154,10 +190,10 @@ function setCurrent(id: string | null) {
 }
 
 if (typeof window !== "undefined") {
-  // Another window saved: follow it (our own pending change, if any, is written first and the other window's read wins).
+  // Another window saved: follow it. A change made here that is not written yet is laid together with it, and written in its time.
   window.addEventListener("storage", (e) => {
     if (e.key !== roomsKey(loadedWs)) return;
-    roomsState.value = read(loadedWs);
+    if (writeTimer) takeInOther(loadedWs); else roomsState.value = read(loadedWs);
     if (currentRoomId.peek() && !roomsState.peek().rooms.some((r) => r.id === currentRoomId.peek())) setCurrent(null); // deleted elsewhere (E9)
   });
   window.addEventListener("pagehide", saveRoomsNow);

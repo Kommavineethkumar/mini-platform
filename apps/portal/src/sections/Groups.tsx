@@ -90,7 +90,7 @@ function MembershipPanel({ editable }: { editable: boolean }) {
   const loaded = useResource(async () => ({ workspace: ws, rows: await api.projects(ws) }), [ws], !ws);
   const projects = { ...loaded, data: loaded.data?.workspace === ws ? loaded.data : undefined };
   const rows = projects.data?.rows;
-  const selected = rows?.find(p => bare(p.id) === project);
+  const selected = rows?.find(p => bare(p.id) === project), at = wsRes.data?.find(w => bare(w.id) === ws);
   useEffect(() => { if (rows && !selected) setProject(bare(rows[0]?.id)); }, [rows, selected]);
 
   return (
@@ -106,7 +106,7 @@ function MembershipPanel({ editable }: { editable: boolean }) {
             </Async>
           )}
           {level === "workspace" && ws && <MembershipEditor key={ws} kind="workspace" id={ws} editable={editable} />}
-          {level === "project" && selected && <MembershipEditor key={project} kind="project" id={project} editable={editable} />}
+          {level === "project" && selected && <MembershipEditor key={project} kind="project" id={project} workspace={at && { id: ws, name: at.name }} editable={editable} />}
           </Panel>
         </div>
       )}

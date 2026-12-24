@@ -320,7 +320,7 @@ const text = (id, sel) => evalIn(id, `(document.querySelector(${JSON.stringify(s
   await sleep(500);
   await call('navigate', { id, url: `${B}/pixel?probe=control` });
   await sleep(500);
-  let seen0 = await seenB();
+  const seen0 = await seenB();
   const ctrl = seen0.find((r) => r.path.includes('probe=control'));
   check(!!ctrl && ctrl.cookie.includes('control'), 'control: a first-party cookie on the second origin is kept', ctrl ?? seen0);
   await call('navigate', { id, url: `${A}/cookie.html?set=tpblocked` });
