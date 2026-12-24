@@ -7,6 +7,7 @@
 // the person's first ask, and its headings, buttons and fields, as a frame on Canvas). The app's code, its data and its other
 // turns stay here.
 import { readWorkScreen, type WorkScreen } from "@mini/sdk";
+import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
 import type { Part } from "./app/changes";
 import { readSketchReview, type SketchReviewRef } from "./reviewFollows";
 
@@ -41,6 +42,9 @@ export function handoffId(random: () => number = Math.random): string {
   for (let i = 0; i < 16; i++) out += Math.floor(random() * 36).toString(36);
   return out;
 }
+
+/** "Add to a task…": the app's name and the params that open it here again (`projectParam`). Nothing else of the app travels. */
+export const toTask = (name: string, project: string): TaskLink => taskLink(name.trim() || "Untitled app", { view: "main", params: { project } });
 
 // ------------------------------------------------------------------ arriving: a prompt from Canvas or Creative
 

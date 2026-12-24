@@ -45,6 +45,14 @@ describe("the message", () => {
 });
 
 describe("whose a pick is", () => {
+  it("says which agent picked for someone, until they pick themselves", () => {
+    const by = (via?: unknown) => tally([parsePickSlot({ id: pickId("msg_1", "me"), value: { ...pickValue(ask, [0]), via }, seq: 1, by: "me", at: AT })]);
+    expect(pickValue(ask, [0], "Claude")).toMatchObject({ picks: [0], via: "Claude" });
+    expect(by("Claude").via).toEqual({ me: "Claude" });
+    expect([by().via, by(7).via, by("").via]).toEqual([{}, {}, {}]);
+    expect(withMine(by("Claude"), "me", [1])).toMatchObject({ picked: [[], ["me"]], via: {} });
+  });
+
   it("goes by the Portal's stamp, not by the entry", () => {
     const forged = picked("leo", [0], { id: pickId("msg_1", "me") });
     expect(forged.kind).toBe("unusable");
@@ -72,7 +80,7 @@ describe("closing", () => {
     const early = picked("leo", [0]);
     expect(tally([early, asked("leo", 1)]).open).toBe(true);
     const end = asked("priya", 1);
-    expect(tally([early, end, picked("me", [1])])).toEqual({ open: false, people: 1, lost: false, picked: [["leo"], []] });
+    expect(tally([early, end, picked("me", [1])])).toEqual({ open: false, people: 1, lost: false, picked: [["leo"], []], via: {} });
   });
 
   it("happens by itself after 30 days", () => {
@@ -120,6 +128,7 @@ describe("picking", () => {
     expect(answerWords("Blue", ["priya", "leo"], namesOf(["priya", "leo"], "me", nameOf))).toBe("Blue, 2: Priya and Leo");
     expect(answerWords("Blue", [], "")).toBe("Blue, no one yet");
     expect(namesOf(["leo", "me"], "me", nameOf)).toBe("you and Leo");
+    expect(namesOf(["leo", "me"], "me", nameOf, { leo: "Claude" })).toBe("you and Leo via Claude");
     expect(namesOf(Array.from({ length: 14 }, (_, i) => `u${i}`), "me", nameOf)).toMatch(/, and 2 others$/);
   });
 });

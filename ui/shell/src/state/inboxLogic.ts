@@ -4,7 +4,8 @@
 
 import { addressParts, appNotificationWords, isAppNotification, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
-import { askedOf, handedOver, isQuestion, outcomeOf, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
+import type { ItemLink } from "@mini/types/itemLink";
+import { askedOf, handedOver, isQuestion, linkedIn, outcomeOf, requestIn, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
 import { dueWords } from "./crossSources";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
@@ -75,6 +76,13 @@ export const isCanvasChat = (n: InboxNote): boolean => n.kind === "message" && t
 /** A mention in the discussion of an item (`comments:<app>:<key>`, @mini/types/itemDiscussion), which its app can open. */
 const discussed = (n: InboxNote) => (n.kind === "message" ? parseDiscussionTitle(n.title) : null);
 export const isDiscussion = (n: InboxNote): boolean => { const d = discussed(n); return !!d && d.appId !== "core"; };
+
+/** The item a message leads to: the place its last line links to, when that is in a team and its app is here. Null opens the conversation. */
+export function leadsTo(n: InboxNote, words?: NoteWords): ItemLink | null {
+  if (n.kind !== "message" || isDiscussion(n) || isCanvasChat(n)) return null;
+  const link = linkedIn(n)?.link;
+  return link?.workspace && words?.app(link.app) ? link : null;
+}
 
 /** Whether a notification waits on this person: it is given to them, so it comes first and no mute keeps it back. */
 export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
@@ -187,7 +195,7 @@ export function placeText(tree: ContextsTree | null, item: InboxItem): string {
 
 /** An app nobody here can name is left out of the button's words. */
 const openInApp = (appId: string, words?: NoteWords): string => { const name = words?.app(appId)?.trim(); return name ? `Open in ${name}` : "Open"; };
-const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) ? openInApp(discussed(n)?.appId ?? "core", words) : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
+const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
 /** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben finished". */
 const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", finished: "finished" };
@@ -201,17 +209,18 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   // What a teammate has or finished since is with them: an older "gave back" under it asks for nothing any more.
   const settled = all.find((i) => { const n = i.note; return !isAppNotification(n) && ["taken", "finished"].includes(outcomeOf(n, words?.me?.(i.account))?.came ?? ""); });
   const open = fresh.filter((i) => !(settled && settled.note.createdAt > i.note.createdAt));
-  // A question waits too, though a mute still keeps it back; work that was given leads it, since it has answers of its own.
-  const given = open.find((i) => waitsOnMe(i.note, words?.me?.(i.account))) ?? open.find((i) => !isAppNotification(i.note) && isQuestion(i.note));
+  // A question waits too, as does a request to read something, though a mute still keeps it back; work that was given leads it, since it has answers of its own.
+  const given = open.find((i) => waitsOnMe(i.note, words?.me?.(i.account))) ?? open.find((i) => !isAppNotification(i.note) && (isQuestion(i.note) || requestIn(i.note) !== null));
   const item = answered("open") ?? given ?? fresh[0] ?? answered("done") ?? all[0];
   const n = item.note;
   const me = words?.me?.(item.account);
   const { who, action: did } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
   const came = isAppNotification(n) ? undefined : outcomeOf(n, me)?.came;
   const asks = isAppNotification(n) ? undefined : askedOf(n, me)?.asks;
-  const action = came ? CAME[came] : asks ? ASKS[asks] : isAppNotification(n) ? did : handedOver(n, me) ? "handed you" : isQuestion(n) ? "asked you in" : did;
+  const request = isAppNotification(n) ? null : requestIn(n);
+  const action = request ? `asks you to ${request.to}` : came ? CAME[came] : asks ? ASKS[asks] : isAppNotification(n) ? did : handedOver(n, me) ? "handed you" : isQuestion(n) ? "asked you in" : did;
   const said = isAppNotification(n) ? undefined : saidIn(n, me);
-  const title = noteTitle(item, words);
+  const title = request?.what ?? noteTitle(item, words);
   const where = placeText(tree, item);
   const when = whenText(n.createdAt, now);
   const unreadCount = fresh.length;

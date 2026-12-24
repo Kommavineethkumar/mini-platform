@@ -1,7 +1,7 @@
 // Apps that someone in the team asks for: who may say what about an ask, and what the list makes of it.
 import { describe, expect, it } from "vitest";
 import { openTeamApps, type TeamApps } from "../src/core/teamApps";
-import { askLine, makingLine, MAX_ASK } from "../src/core/teamAsks";
+import { askLine, changesFor, makingLine, MAX_ASK } from "../src/core/teamAsks";
 import { fakeTeam } from "./fakeTeam";
 
 async function three() {
@@ -9,6 +9,38 @@ async function three() {
   return { team, asha: await open("ua", "Asha"), ben: await open("ub", "Ben"), chen: await open("uc", "Chen") };
 }
 const page = { header: { name: "Keys", description: "", icon: "", permissions: [] }, html: "<!doctype html><html><head><title>Keys</title></head><body>Keys</body></html>" };
+
+describe("suggesting a change to an app that the team uses", () => {
+  const app = "com.acme.sales-0a1b2c";
+  it("stays with that app, until whoever keeps it says that the change is in it", async () => {
+    const { asha, ben, chen } = await three();
+    await ben.ask("A due date on every deal", { app, name: "Sales" });
+    const [ask] = asha.asks();
+    expect(ask).toMatchObject({ text: "A due date on every deal", by: "Ben", about: { app, name: "Sales" }, makers: [] });
+    expect(ask.doneBy).toBeUndefined();
+    await chen.want(ask.id, true);
+    expect(changesFor(asha.asks(), app).map((a) => a.id)).toEqual([ask.id]);
+    expect(changesFor(asha.asks(), "com.acme.other-0a1b2c")).toEqual([]);
+    // One's own suggestion is no news to oneself.
+    expect(changesFor(ben.asks(), app)).toEqual([]);
+    await asha.changed(ask.id, "P-1");
+    expect(ben.asks()[0]).toMatchObject({ doneBy: "Asha", mine: true });
+    expect(makingLine(ben.asks()[0])).toBe("Asha says that it is in the newest version");
+    expect(makingLine(asha.asks()[0])).toBe("You say that it is in the newest version");
+    expect(changesFor(asha.asks(), app)).toEqual([]);
+    // Nobody waits for an app to be made.
+    expect(asha.waitingFor("P-1")).toEqual([]);
+  });
+  it("takes an app only by a proper id and name, and a finished change only for a suggestion", async () => {
+    const { team, asha, ben } = await three();
+    await ben.ask("Bigger", { app: "../x", name: "Sales" });
+    expect(asha.asks()[0]).toMatchObject({ text: "Bigger" }); expect(asha.asks()[0].about).toBeUndefined();
+    await asha.changed(asha.asks()[0].id, "P-1");
+    expect(ben.asks()[0].makers).toEqual([]);
+    team.put("team-apps", "ask~zz~uc", "uc", { v: 1, text: "Odd", by: "Chen", about: { app, name: { a: 1 } } });
+    expect(asha.asks().find((a) => a.text === "Odd")?.about).toBeUndefined();
+  });
+});
 
 describe("asking the team for an app", () => {
   it("says what is needed, who else wants it and who makes it, and leads to the app once it is shown", async () => {

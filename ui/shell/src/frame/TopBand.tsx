@@ -2,9 +2,9 @@ import { stageInstant } from "./instantSidebar";
 import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { batch, effect, signal } from "@preact/signals";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
-import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
+import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, itemTitle, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
 import { sidebarGlidingIn, sidebarGlidingOut } from "./sidebarSlide";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
@@ -59,7 +59,7 @@ import { packById, themePackPref } from "../state/themePack";
 import { frameSupports } from "./frames/capabilities";
 import { isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
-import { centredRoom } from "./voice/geometry";
+import { TITLE_NAME_MAX, centredRoom, titleTaken } from "./voice/geometry";
 import { SeasonChip } from "./SeasonChip";
 import { TabletRoomsButton } from "./TabletRooms";
 
@@ -170,6 +170,8 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
   // The window count is drawn for the eye only; the same news reaches assistive tech as the button's description.
   const note = !live && others > 0 ? `${others} other window${others === 1 ? "" : "s"} open` : "";
   const noteId = useId();
+  // The kit's tip, as on the buttons beside it: the system's own came up over the open menu.
+  const { anchor: { ref: tipRef, ...anchor }, tip } = useTooltip({ label: "Controls: presenting, Do Not Disturb, windows" });
   const close = () => { setAt(null); setDndPick(false); setQuietPick(false); };
   const place = (el: HTMLElement) => { const r = el.getBoundingClientRect(); setAt({ x: r.right - 248, y: r.bottom + 6 }); };
   const open = (e: MouseEvent) => {
@@ -186,11 +188,12 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
   }, [ask]);
   return (
     <span class="tb-ctl nodrag">
-      <button ref={btn} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-describedby={note ? noteId : undefined} aria-haspopup="menu" aria-expanded={!!at} title="Controls: presenting, Do Not Disturb, windows" onClick={(e) => open(e as unknown as MouseEvent)}>
+      <button ref={(el) => { btn.current = el; tipRef(el); }} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-haspopup="menu" aria-expanded={!!at} {...anchor} aria-describedby={note ? noteId : undefined} onClick={(e) => open(e as unknown as MouseEvent)}>
         <Icon name="sliders" size={BAND_ICON} />
         {live && <span class="tb-ctl-dot" aria-hidden="true" />}
-        {others > 0 && !live && <span class="tb-act-n num" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
+        {others > 0 && !live && <span class="quiet-n" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
       </button>
+      {tip}
       {note && <span id={noteId} hidden>{note}</span>}
       {at && (
         <Popover x={at.x} y={at.y} width={248} label="Controls" onClose={close}>
@@ -379,6 +382,7 @@ export function TopBand() {
   const bandFit = useBandFit(bv, bandRoom);
   const hideLayouts = bandHidesLayouts.value;
   const stripApp = topbarStrip.value?.appId;
+  const measureTitle = useRef<(() => void) | null>(null);
   // The shell's microphone chip sits left of the band's right-hand controls, wherever they end up (voice/voice.css `.vi-mic`).
   useEffect(() => {
     const el = rightRef.current;
@@ -387,6 +391,8 @@ export function TopBand() {
     const free = spaceRef.current, band = headerRef.current;
     let lastRight = -1;
     let lastRoom = -1;
+    let lastTitle = "";
+    const pill = band?.querySelector<HTMLElement>(".tb-center > *");
     const write = (entries?: ResizeObserverEntry[]) => {
       if (band?.parentElement?.classList.contains("sb-anim")) return;
       const checkRight = !entries || entries.some((e) => e.target === el);
@@ -400,7 +406,26 @@ export function TopBand() {
       // The widest pill that fits in the middle of the band without covering the buttons either side (styles.css `.island-wrap`).
       // Written on the band itself (not :root) so resizing the band during sidebar transitions never invalidates the whole shell's styles.
       if (free && band) {
-        const room = centredRoom(band.getBoundingClientRect(), free.getBoundingClientRect());
+        const b = band.getBoundingClientRect(), f = free.getBoundingClientRect();
+        // The title takes all the band has left of the pill (styles.css `.tb-title`), but the pill's own room only leaves it the
+        // view's name: otherwise a long title would hold the pill at the width it has now.
+        const title = band.querySelector<HTMLElement>(".tb-title");
+        let left = f.left;
+        if (title && b.width > 0 && title.getClientRects().length) {
+          const t = title.getBoundingClientRect(), after = f.left - t.right;
+          const name = title.querySelector<HTMLElement>(".app, .a");
+          const named = name ? Math.min(TITLE_NAME_MAX, Math.ceil(name.getBoundingClientRect().left - t.left + name.scrollWidth) + 1) : 0;
+          left = Math.min(f.left, t.left + named + after);
+          const taken = titleTaken({ lead: t.left - b.left, after, pill: pill?.getBoundingClientRect().width ?? 0 });
+          // Half the band is a percentage, so the title follows a gliding sidebar or a resize without another measure. Under Liquid
+          // Glass the title's box is its own capsule, not the band, so there it is written out.
+          const cs = getComputedStyle(band), pads = (Number.parseFloat(cs.paddingLeft) || 0) + (Number.parseFloat(cs.paddingRight) || 0);
+          const boxed = title.parentElement !== band && getComputedStyle(title.parentElement!).display !== "contents";
+          const most = boxed ? `${Math.floor(b.width / 2 - taken)}px` : `calc(50% - ${Math.ceil(taken - pads / 2)}px)`;
+          const next = `max(${named}px, ${most})`;
+          if (next !== lastTitle) { lastTitle = next; band.style.setProperty("--tb-title-w", next); }
+        }
+        const room = centredRoom(b, { left, right: f.right });
         if (room !== lastRoom) {
           lastRoom = room;
           band.style.setProperty("--tb-room-w", `${room}px`);
@@ -408,16 +433,21 @@ export function TopBand() {
       }
     };
     write();
+    measureTitle.current = () => write([]);
     // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.
-    const clear = () => { root.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); };
+    const clear = () => { root.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); band?.style.removeProperty("--tb-title-w"); measureTitle.current = null; };
     const onSettled = () => write();
     window.addEventListener("mini:sidebar-settled", onSettled);
     if (typeof ResizeObserver === "undefined") return () => { window.removeEventListener("mini:sidebar-settled", onSettled); clear(); };
     const ro = new ResizeObserver((entries) => write(entries));
     ro.observe(el);
     if (free) ro.observe(free);
+    if (pill) ro.observe(pill);
     return () => { window.removeEventListener("mini:sidebar-settled", onSettled); ro.disconnect(); clear(); };
   }, []);
+  // Another view may have a longer name while its title keeps the same width, which no observer sees.
+  const named = solo ? itemTitle(solo).app : title;
+  useLayoutEffect(() => { measureTitle.current?.(); }, [named, solo?.id, bv?.itemId]);
   return (
     <>
     <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" {...swipe} onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
@@ -439,8 +469,8 @@ export function TopBand() {
           </>
         ) : title ? (
           <div class="tb-title" aria-live="off" data-mini-region="shell.topband.title" data-mini-region-label="Title">
-            <div class="a">{title}</div>
-            {sub && <div class="b">{sub}</div>}
+            <div class="a" dir="auto">{title}</div>
+            {sub && <div class="b" dir="auto">{sub}</div>}
           </div>
         ) : null}
       </div>

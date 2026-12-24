@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.11.0",
+  "version": "0.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2767,6 +2767,79 @@
       "handler": "worker"
     },
     {
+      "id": "belongings.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: the last day to return something, the day a warranty ends and the day a loan is due back. Schedule asks only when the person picked Belongings there; other apps and assistants are refused. To answer a question, use belongings.coming.v1 or belongings.search.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "belongings.remind.v1",
       "title": "Morning reminder",
       "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked. Nobody else can call it.",
@@ -2854,6 +2927,14 @@
                 "wrong": {
                   "type": "string",
                   "description": "Only when it does not work: who said so, when, and what is wrong"
+                },
+                "lastSeen": {
+                  "type": "string",
+                  "description": "The last day somebody said where it is, and who"
+                },
+                "notFound": {
+                  "type": "string",
+                  "description": "Only when somebody looked for it and did not find it: who, and when"
                 },
                 "keptIn": {
                   "type": "string"
@@ -3125,6 +3206,10 @@
       "features": [
         "list"
       ]
+    },
+    {
+      "id": "dates.items",
+      "version": "1.0.0"
     }
   ],
   "settings": [
