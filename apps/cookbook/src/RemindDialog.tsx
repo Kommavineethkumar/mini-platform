@@ -5,9 +5,6 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import { words } from "./api";
 import { isClock, keepReminder, readReminder, type Reminder } from "./remind";
 
-/** A time as the person's own clock writes it: "9:00 AM" or "09:00". */
-export const clock = (at: string): string => new Date(2000, 0, 1, Number(at.slice(0, 2)), Number(at.slice(3))).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-
 /** The reminder as it is set, here or in Settings, with its place in Mini's schedule kept right while this view is open. */
 export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
   const [reminder, setReminder] = useState(() => readReminder(mini.settings));

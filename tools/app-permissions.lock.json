@@ -164,7 +164,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.12.0",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -178,7 +178,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.23.0",
+    "version": "0.24.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -477,7 +477,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.10.0",
+    "version": "1.11.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},

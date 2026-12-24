@@ -178,6 +178,58 @@ describe("shopping together", () => {
   });
 });
 
+describe("who goes shopping", () => {
+  const goes = async (person: string, value: object): Promise<void> => { await act(async () => { team.put("trips", person, `t:${person}`, value); }); await settle(); };
+  it("is said for oneself, seen by all, changed, and taken off again", async () => {
+    await open();
+    await press("More"); await press("Say when you go shopping");
+    expect(text()).toContain("Everyone in Flat 4 sees it above the list");
+    await write("Time", "18:00"); await press("Save");
+    expect(team.all("trips")).toMatchObject([{ id: "t:me1", by: "me1", value: { name: "Ben", date: "2026-12-24", time: "18:00" } }]);
+    expect(text()).toMatch(/You go shopping today at 6:00\sPM/);
+    expect(text()).not.toContain("Add what you need before then.");
+    expect(h.did).toHaveBeenLastCalledWith("said when they go shopping");
+    await press("Change");
+    expect((find("Time") as HTMLInputElement).value).toBe("18:00");
+    await write("Time", ""); await press("Save");
+    expect(text()).toContain("You go shopping today");
+    await press("I’m back");
+    expect(team.all("trips")).toEqual([]);
+    await press("Undo");
+    expect(team.all("trips")).toMatchObject([{ value: { date: "2026-12-24" } }]);
+  });
+  it("names someone else's trip and asks for what is still needed until then", async () => {
+    await open();
+    await goes("asha", { name: "Asha", date: "2026-12-24", time: "18:00" });
+    expect(text()).toMatch(/Asha goes shopping today at 6:00\sPM/);
+    expect(text()).toContain("Add what you need before then.");
+    expect(has("I’m back")).toBe(false);
+    await goes("asha", { name: "Asha", date: "2026-12-24", time: "09:00" });
+    expect(text()).toMatch(/Asha was going shopping today at 9:00\sAM/);
+    expect(text()).not.toContain("Add what you need before then.");
+    await press("Yours");
+    expect(text()).not.toContain("Asha was going shopping");
+  });
+  it("is refused for a time that is over, and says so when it could not be saved", async () => {
+    await open();
+    await press("More"); await press("Say when you go shopping");
+    await write("Time", "09:00"); await press("Save");
+    expect(document.querySelector("[role=alert]")?.textContent).toMatch(/9:00\sAM is over for today/);
+    team.state.refuse = new Error("No answer.");
+    await write("Time", "11:00"); await press("Save");
+    expect(document.querySelector("[role=alert]")?.textContent).toBeTruthy();
+    expect(team.all("trips")).toEqual([]);
+  });
+  it("is not offered to someone who only looks, who still sees who goes", async () => {
+    team.say(team.scope({ role: "viewer" }));
+    await open();
+    await goes("asha", { name: "Asha", date: "2026-12-25" });
+    expect(text()).toContain("Asha goes shopping tomorrow");
+    expect(text()).not.toContain("Add what you need before then.");
+    expect(has("More")).toBe(false);
+  });
+});
+
 describe("moving one's own list", () => {
   const plan = async (): Promise<void> => {
     await run("cookbook.dish.add.v1", { name: "Palak paneer", ingredients: ["200 g paneer", "salt"], steps: ["Cook."] });
