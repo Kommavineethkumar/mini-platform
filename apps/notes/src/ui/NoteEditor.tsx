@@ -40,6 +40,7 @@ import { checklistOf, madeSaid } from "../insert/tickRules";
 import { useLabSwitch } from "../labSwitch";
 import { LiveMarks } from "../livemarks/LiveMarks";
 import { Markdown } from "../markdown";
+import { SharedVersion } from "../past/SharedVersion";
 import { OutlineButton, OutlineColumn } from "../outline/NoteOutline";
 import { useOutline } from "../outline/useOutline";
 import type { GoWay } from "../gothrough/useGoThrough";
@@ -347,7 +348,7 @@ export function NoteEditor({
               <OutlineButton outline={outlineShown} />
               <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} title={readOnly ? "View only: you can't pin notes here" : undefined} active={!!current?.pinned} color={current?.pinned ? "var(--ink)" : undefined} onClick={togglePin} disabled={!current || readOnly || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />
               <KindMenu current={current} disabled={deleting !== null} fixed={readOnly ? "View only: you can't change kinds here" : undefined} onChange={(k) => void changeKind(k)} />
-              <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-label="History" aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current || !!room} title={room ? "History is kept for notes in a personal workspace" : "History"}>
+              <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-label="History" aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current || (!!room && !history.shared)} title={room && !history.shared ? "History is kept for the team's own notes, not for your copy" : "History"}>
                 <Icon name="history" size={14} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
@@ -385,6 +386,7 @@ export function NoteEditor({
             <RunBlock key={`${workspace.current}:${current.id}`} kind={runKind} noteId={current.id} text={draft} shared={team} />
           )}
           {previewing ? (
+            history.shared ? <SharedVersion key={previewing.id} version={previewing} draft={draft} drawn={mode === "preview"} fixed={locked || readOnly || !!conflict} onInput={onInput} announce={announce} /> :
             // In Preview an earlier version is drawn like the note it is compared with, not as its Markdown.
             <div class={`body rev-preview${mode === "preview" ? " drawn" : ""}`} role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{mode === "preview" ? <Markdown note text={previewing.text} readOnly pictures={pictures.draw} /> : previewing.text}</div>
           ) : (
