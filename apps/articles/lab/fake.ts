@@ -38,7 +38,7 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     "articles.posts.list.v1": ({ scope, siteId, keep = [] }) => ({ posts: data.posts.filter((p) => (scope === "site" ? p.siteId === siteId : keep.includes(p.id) || (!p.old && !p.readAt && Date.now() - p.seenAt < NEW_DAYS))) }),
     "articles.post.get.v1": ({ id }) => ({ post: need(data.posts.find((p) => p.id === id)), body: data.bodies[id] === undefined ? null : { html: data.bodies[id] } }),
     "articles.posts.mark.v1": ({ items, read }) => { const ids = new Set(items.map((i) => i.id)); data.posts = data.posts.map((p) => { if (!ids.has(p.id)) return p; const { readAt: _r, ...rest } = p; return read ? { ...rest, readAt: Date.now() } : rest; }); return { changed: ids.size }; },
-    "articles.page.fetch.v1": ({ url }) => ({ url, html: data.pages[url] ?? `<html><head><title>A page of its own</title></head><body><p>This text was fetched from the page itself.</p></body></html>` }),
+    "articles.page.fetch.v1": ({ url }) => ({ url, html: data.pages[url] ?? `<html><head><title>A page of its own</title></head><body><p>This text was fetched from the page itself. It is long enough to count as something to read, as a real page would be, so that the preview shows what a person sees after they press the button.</p></body></html>` }),
     "articles.picture.fetch.v1": ({ url }) => ({ src: need(data.pictures[url]) }),
     "articles.saved.put.v1": ({ url, title, site: from, byline, blocks, picturesFound = 0, fromPost, auto }) => {
       const id = `page${++made}`, words = JSON.stringify(blocks).split(/\s+/).length;

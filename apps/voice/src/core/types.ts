@@ -84,6 +84,8 @@ export interface Session {
   call: Call | null;
   /** Who the words of this session are kept for as a voice message, or null (core/messages.ts). */
   leaving: CallWith | null;
+  /** The chat this session goes on in ("Ask more" on a recent request), or "" (core/ownCalls.ts `more`). */
+  follow: string;
   /** Bumped on every `open`, so a late callback of a previous session can be told apart. */
   n: number;
 }

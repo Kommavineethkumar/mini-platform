@@ -123,6 +123,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .note-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .note-link > svg { flex: none; }
 .note-link b { color: var(--ink); font-weight: var(--fw-medium); }
+/* The steps in the notes (TaskSteps.tsx): each on a row of its own to press, and quieter once it is done. */
+.steps { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-1); }
+.steps-add > .btn { margin-left: calc(-1 * var(--sp-2)); }
+.steps > ul { list-style: none; margin: 0; padding: 0; }
+.steps .mini-check { min-height: var(--hit-sm); box-sizing: border-box; padding: var(--sp-1) 0; overflow-wrap: anywhere; }
+.steps li[data-done] { color: var(--muted); }
 /* A sheet's "nothing here" lines start where their section's caption starts. */
 .mini-empty-panel.tb-flush[data-size="inline"] { padding-inline: 0; }
 .kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-25) var(--sp-3); align-items: center; font-size: calc(12.5px * var(--text-scale)); }
@@ -172,6 +178,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .panel .sec { padding: var(--sp-25) var(--sp-15) var(--sp-1); }
 .panel-skel { display: flex; flex-direction: column; gap: var(--sp-35); padding: var(--sp-25) var(--sp-25); }
 .mine { display: flex; align-items: center; gap: var(--sp-2); width: 100%; box-sizing: border-box; text-align: left; border: 0; background: transparent; border-radius: var(--c-row-r, var(--r-sm)); padding: var(--sp-15) var(--sp-2); color: var(--ink); }
+.handed { margin-top: var(--sp-2); }
+.handed > summary { padding: 0 var(--sp-15); gap: var(--sp-15); }
 .mine:hover { background: var(--c-row-hov-c, var(--hover)); }
 .mine > svg { color: var(--faint); flex: none; }
 .mine-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
