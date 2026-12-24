@@ -311,6 +311,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Notes
   findnote: "Find a word in the open note, see every match, and change one or all.",
   relatednotes: "Shows other notes that share this one's unusual words, ready to link.",
+  noteconnections: "See which notes link to each other and why, and fix links that lead nowhere.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
   notetemplates: "Turn a note into a template, and fill in only what changes.",
