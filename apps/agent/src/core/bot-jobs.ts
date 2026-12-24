@@ -58,8 +58,11 @@ export const jobDueNow = (j: BotJob, today: string): boolean => j.state === "goi
 
 export type KeptJob = { job: BotJob; made: boolean } | { error: string };
 
-/** What the bot gave `keep_job`, kept: a new job, or the whole of one it has (`id`). The person stopped one: it stays stopped. */
-export async function keepJob(kv: KvStore, botId: string, input: unknown, now: number, newId: (p: string) => string): Promise<KeptJob> {
+/**
+ * What the bot gave `keep_job`, kept: a new job, or the whole of one it has (`id`). The person stopped one: it stays stopped.
+ * `change`: only one it has (a look by itself starts no job: work begins with the person).
+ */
+export async function keepJob(kv: KvStore, botId: string, input: unknown, now: number, newId: (p: string) => string, o: { change?: boolean } = {}): Promise<KeptJob> {
   const i = isRecord(input) ? input : {};
   const title = line(i.title, JOB_LIMITS.title), steps = stepsOf(i.steps);
   if (!title) return { error: "title is required: what will be true when it is finished." };
@@ -73,6 +76,7 @@ export async function keepJob(kv: KvStore, botId: string, input: unknown, now: n
     const cur = typeof i.id === "string" && i.id ? list.find((j) => j.id === i.id) : list.find((j) => j.state === "going" && j.title.toLowerCase() === title.toLowerCase());
     if (i.id !== undefined && i.id !== "" && !cur) { out = { error: "There is no job with that id. Leave id out to start a new one." }; return undefined; }
     if (cur?.state === "stopped") { out = { error: "They stopped this job. Leave it, unless they ask for it again as a new one." }; return undefined; }
+    if (!cur && o.change) { out = { error: "You can only move on a job you have. Bring them the idea with bring_update instead." }; return undefined; }
     if (!cur && list.filter((j) => j.state === "going").length >= JOB_LIMITS.going) { out = { error: `${JOB_LIMITS.going} jobs are going already. Finish one first, or ask which can stop.` }; return undefined; }
     const finished = steps.every((s) => s.done);
     const job: BotJob = {

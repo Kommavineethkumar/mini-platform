@@ -403,4 +403,17 @@ describe("in the worker", () => {
     await ask(g, await g.make());
     expect((g.models()[0].tools as Loose[]).map((t) => t.name)).not.toContain("keep_job");
   });
+
+  it("moves a job on and brings the step that is the person's, in one look", async () => {
+    const JOB = { title: "Get the photos in time", steps: [{ text: "Write to Asha", who: "me" }, { text: "Send it", who: "you" }] };
+    const f = fakeCtx((_, n) => (n === 0 ? use("c1", "keep_job", JOB) : n === 1 ? say("It is kept.")
+      : n === 2 ? use("c2", "keep_job", { ...JOB, steps: [{ ...JOB.steps[0], done: true }, JOB.steps[1]] })
+      : n === 3 ? use("c3", "bring_update", UPDATE) : use("c4", "finish_quiet_check", { summary: "ok" })));
+    const id = await f.make({});
+    await worker["agent.ask.v1"]({ prompt: "Get the photos here in time", conversationId: id } as never, f.ctx as never);
+    expect(await f.fire(id)).toMatchObject({ reason: "brought" });
+    const [job] = await readBotJobs(f.store, id);
+    expect(job!.steps.map((x) => !!x.done)).toEqual([true, false]);
+    expect(await readBotUpdates(f.store, id)).toHaveLength(1);
+  });
 });

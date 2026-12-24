@@ -40,6 +40,7 @@ describe("keeping a job", () => {
   it("says plainly what is wrong with one it cannot keep, and writes nothing", async () => {
     const kv = new MemoryKv();
     for (const bad of [{}, { title: "x" }, { title: "x", steps: [STEPS[0]] }, { title: "x", steps: [{ text: "a", who: "them" }, { text: "b", who: "me" }] }, { title: "x", steps: STEPS, due: "Friday" }, { title: "x", steps: STEPS, id: "gone" }]) expect(await keepJob(kv, "b1", bad, NOW, newId)).toHaveProperty("error");
+    expect(await keepJob(kv, "b1", { title: "x", steps: STEPS }, NOW, newId, { change: true })).toHaveProperty("error"); // a look starts no job
     expect(await readBotJobs(kv, "b1")).toEqual([]);
     for (let i = 0; i < JOB_LIMITS.going; i++) await keep(kv, { title: `Job ${i}`, steps: STEPS });
     expect(await keepJob(kv, "b1", { title: "One more", steps: STEPS }, NOW, newId)).toHaveProperty("error");

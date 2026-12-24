@@ -22,6 +22,14 @@ It ran at the times someone had set, whether or not anything had happened, and n
   message under the bot's ordinary rules, so what must ask still asks. The same matter is not brought again for two weeks.
 - **It comes to them** as a small card that opens the bot, once. Outside the hours, while it is quiet or on Do Not Disturb it waits for the first look after.
 
+## A longer job
+
+Asked for something that takes days, a started bot keeps the job with one tool: what will be true at the end, its steps, whose turn each is
+(the bot's, the person's, or someone else's), when it has to be finished and when to look again. A look goes on with it when something
+changed, when its day came, or when the bot's own step is next (four times a day at most when nothing changed). Looks only read, so a step
+that sends, pays or changes something is the person's: the bot gets it ready and brings it. A look can move a job on and never start one: work
+begins with the person. They see the steps in its chat, change the plan by saying so, and stop it with one press; stopped, it stays stopped.
+
 ## What holds it back
 
 Quality first (the short question, what they said), then their hours, "quiet for now", and an optional number a day, off by default. All of it is
@@ -36,4 +44,4 @@ A bot on an outside agent (Claude Code, Codex) cannot look by itself: Mini canno
 ## Parts
 
 `core/bot-looks.ts` (terms, hours, what is read, compare, the question), `core/bot-look-run.ts` (the order, the limit), `core/bot-updates.ts`
-(what it brings), `botLook` in `worker.ts` (Mini's host or the person asks; nobody else can).
+(what it brings), `core/bot-jobs.ts` (longer jobs), `botLook` in `worker.ts` (Mini's host or the person asks; nobody else can).

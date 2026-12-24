@@ -2409,7 +2409,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (tu.name === KEEP_JOB) {
       if (!carries) return res("Longer jobs are kept by a bot its person started. Do what you can now, and say what is left.", true);
       if (botMemSandboxed) return res("Dry run: the job was not kept.");
-      const r = await keepJob(p.store, conv!.id, tu.input, now(), newId);
+      const r = await keepJob(p.store, conv!.id, tu.input, now(), newId, { change: !!looking });
       if ("error" in r) return res(r.error, true);
       jobKept = r.job.state === "going";
       return res(`${r.job.state === "done" ? "The job is finished." : r.made ? "Kept. They see its steps, and you go on with it by yourself." : "Kept."} Its id is ${r.job.id}.`);
