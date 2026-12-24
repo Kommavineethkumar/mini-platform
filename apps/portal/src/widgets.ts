@@ -15,7 +15,7 @@ export interface PortalWidget {
   unit?: string;
   items?: { id: string; title: string; subtitle?: string; badge?: string; time?: number; tint?: Tint; icon: string; private?: boolean; open: Open }[];
   footer?: { text: string; open: Open };
-  empty?: { text: string };
+  empty?: { text: string; icon?: string };
   glance?: { text: string; icon: string; tint?: Tint };
 }
 
@@ -58,7 +58,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 /** No signed-in portal account (a local workspace), or no organisation in the context. */
 export function notConnected(title: string, reason: "account" | "org", now = Date.now()): PortalWidget {
   return {
-    kind: "empty", title, updatedAt: now, empty: { text: reason === "account" ? "Connect an account in Mini to see this." : "Open a team workspace in Mini to see this." },
+    kind: "empty", title, updatedAt: now, empty: { text: reason === "account" ? "Connect an account in Mini to see this." : "Open a team workspace in Mini to see this.", icon: reason === "account" ? "user" : "org" },
     ...(reason === "account" ? { footer: { text: "Connect an account", open: { app: "core", view: "settings", params: { section: "accounts" } } } } : {}),
   };
 }
@@ -73,7 +73,7 @@ export function approvalsWidget(rows: RequestRow[], orgName: string | undefined,
     .filter((r) => r && typeof r === "object" && r.status === "pending" && !(num(r.expiresAt) !== undefined && (r.expiresAt as number) <= now))
     .sort((a, b) => (RISK_RANK[String(b.risk)] ?? 0) - (RISK_RANK[String(a.risk)] ?? 0) || (num(a.createdAt) ?? 0) - (num(b.createdAt) ?? 0));
   const org = oneLine(orgName, 60) || undefined;
-  if (!waiting.length) return { kind: "empty", title, subtitle: org, updatedAt: now, empty: { text: "Nothing is waiting for your approval." }, glance: { text: "None waiting", icon: "hand", tint: "ok" } };
+  if (!waiting.length) return { kind: "empty", title, subtitle: org, updatedAt: now, empty: { text: "Nothing is waiting for your approval.", icon: "check" }, glance: { text: "None waiting", icon: "hand", tint: "ok" } };
   const worst = waiting.some((r) => r.risk === "high") ? "danger" : waiting.some((r) => r.risk === "medium") ? "warn" : "accent";
   const decides = role !== "member" && role !== "guest";
   const mine = section("requests", { tab: "agent" });
@@ -113,7 +113,7 @@ const ROLE: Record<string, string> = { owner: "Owner", admin: "Admin", approver:
 export function organisationWidget(f: OrgFacts, now = Date.now()): PortalWidget {
   const title = "Organisation";
   const name = oneLine(f.name, 60);
-  if (!name) return { kind: "empty", title, updatedAt: now, empty: { text: "No organisation found on this portal." } };
+  if (!name) return { kind: "empty", title, updatedAt: now, empty: { text: "No organisation found on this portal.", icon: "org" } };
   const role = ROLE[String(f.role)] ?? undefined;
   const items: NonNullable<PortalWidget["items"]> = [];
   const row = (id: string, label: string, n: number | undefined, icon: string, sec: string, tint?: Tint) => {

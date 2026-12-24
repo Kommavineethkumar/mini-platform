@@ -1,5 +1,6 @@
 // Pure rules for the Platform tools worker: what an agent may ask for, and how answers are cut to size. No I/O.
-import { readDays } from "@mini/types/reminderDays";
+import { dayKept, readDays, readRepeats, wallAt, type InZone, type Repeats } from "@mini/types/reminderDays";
+import { canonicalZone } from "@mini/types/zones";
 
 export const COMMANDS = ["git", "node", "npm", "pnpm", "python3", "cargo", "make", "ls", "cat", "grep", "rg", "wc", "head", "tail", "date", "uname", "which"] as const;
 /** Longest text one shorten call takes, as the host's condense capability sets it. */
@@ -79,7 +80,7 @@ export function commandRun(input: { command?: unknown; args?: unknown; cwd?: unk
 
 /** Programs a project may run, held to its folder with no network (`host.process` `confined`). `mini` checks and packs. */
 export const PROJECT_COMMANDS = ["node", "npm", "python3", "mini"] as const;
-export const STACKS = ["react-python", "react-node"] as const;
+export const STACKS = ["react-python", "react-node", "react-web"] as const;
 const PROJECT = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
 /** npm's own rule for a name, with an optional version: never an address, a path or an option. */
 const PACKAGE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(@[\^~]?[0-9a-z][0-9a-z.+-]*)?$/;
@@ -199,6 +200,20 @@ export function reminderAt(at: unknown, now: number): number | null {
   if (t <= now - MINUTE_MS) throw invalid("That time has already passed. Pick a later one.");
   if (t > now + 366 * 24 * 60 * MINUTE_MS) throw invalid("Pick a time within a year.");
   return t;
+}
+/** How a reminder for a moment comes again: by the month or the year, on which day of the month, at which minute of the day, and where. */
+export interface Again { repeats: Repeats; day: number; minute: number; zone: InZone }
+export function reminderAgain(input: { at?: unknown; repeats?: unknown; day?: unknown; timeZone?: unknown }, at: number | null): Again | null {
+  if (input.repeats == null || input.repeats === "") return null;
+  const repeats = readRepeats(input.repeats);
+  if (!repeats) throw invalid('repeats is "month" or "year".');
+  if (at === null || typeof input.at !== "string") throw invalid("repeats goes with at, the first time it shows.");
+  if (input.day != null && !(Number.isInteger(input.day) && Number(input.day) >= 1 && Number(input.day) <= 31)) throw invalid("day is a day of the month, from 1 to 31.");
+  const named = input.timeZone == null || input.timeZone === "" ? undefined : typeof input.timeZone === "string" ? canonicalZone(input.timeZone) : null;
+  if (named === null) throw invalid('timeZone is a time zone such as "Asia/Kolkata".');
+  const [, sign, h, m] = /([+-])(\d{2}):(\d{2})$/.exec(input.at) ?? [];
+  const zone = named ?? (sign ? (Number(h) * 60 + Number(m)) * (sign === "-" ? -1 : 1) : 0), wall = wallAt(at, zone);
+  return { repeats, day: dayKept(wall, input.day == null ? undefined : Number(input.day)), minute: wall.minute, zone };
 }
 /** How many minutes the timer waits: to the moment itself, or as far towards it as one wait goes. The host counts from the start of this minute. */
 export const reminderWait = (at: number, now: number): number => Math.max(1, Math.min(ONCE_MAX_MINUTES, Math.ceil(at / MINUTE_MS) - Math.floor(now / MINUTE_MS)));

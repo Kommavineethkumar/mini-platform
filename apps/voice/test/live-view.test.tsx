@@ -308,7 +308,7 @@ describe("a card for something that can be tried again", () => {
   });
   it("offers Say it again beside Try again only while the recording is still there", async () => {
     const calls = heardCalls();
-    const error = { kind: "transcribe" as const, message: "The speech provider took too long." };
+    const error = { kind: "transcribe" as const, message: "The speech service took too long." };
     const el = await mount({ phase: "error", face: "error", error: stillHeard(error) });
     expect(el.querySelector('[role="alert"]')?.textContent).toContain("Voice still has what you said, for 5 minutes");
     await press(el, "Try again");

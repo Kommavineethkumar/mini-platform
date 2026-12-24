@@ -40,10 +40,13 @@ beforeEach(() => {
 afterEach(() => { act(() => { resetLayoutEditForTests(); }); act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 describe("entry points", () => {
-  it("has a top-band button with the shortcut in its tooltip, outside every hideable region", () => {
+  it("has a top-band button while editing, with the shortcut in its tooltip, outside every hideable region", async () => {
+    expect(q(".topband .tb-edit")).toBeNull(); // at rest the layout menu has it
+    modShiftE();
+    await settle();
     const b = q<HTMLButtonElement>(".topband .tb-edit")!;
-    expect(b.getAttribute("aria-label")).toBe("Edit layout");
-    expect(b.title).toMatch(/Edit layout \((⌘⇧E|Ctrl\+Shift\+E)\)/);
+    expect(b.getAttribute("aria-label")).toBe("Stop editing the layout");
+    expect(b.title).toMatch(/Stop editing the layout \((⌘⇧E|Ctrl\+Shift\+E)\)/);
     expect(b.hasAttribute("data-mini-edit-keep")).toBe(true);
     expect(b.closest('[data-mini-region="shell.topband.right"]')).not.toBeNull();
   });
@@ -71,8 +74,11 @@ describe("entry points", () => {
     expect(document.documentElement.hasAttribute("data-mle-mode")).toBe(false);
   });
 
-  it("opens from the top-band button, and the scope bar's Pane waits for a pick", async () => {
-    act(() => q<HTMLButtonElement>(".topband .tb-edit")!.click());
+  it("opens from the layout menu, and the scope bar's Pane waits for a pick", async () => {
+    act(() => q<HTMLButtonElement>(".topband .lp-btn")!.click());
+    const row = (t: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes(t))!;
+    act(() => row("More…").click());
+    act(() => row("Edit layout").click());
     await settle();
     expect(phase.value).toBe("scope");
     const pane = [...document.querySelectorAll<HTMLButtonElement>('.ed-scopebar [role="radio"]')].find((b) => b.textContent?.includes("Pane"))!;
