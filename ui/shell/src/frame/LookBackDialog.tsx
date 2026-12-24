@@ -12,14 +12,17 @@ import type { Actor } from "../state/itemDiscussionsLogic";
 import { closeChoices, closesWords } from "../state/itemQuestionLogic";
 import { canMakeTask, openTask } from "../state/itemTask";
 import { LONG, changeNote, closeLook, closeLooks, draftLines, draftOf, dropLook, dropNote, hasDraft, keepDraft, looksHere, looksSheet, makeNext, mayWrite, nextMoved, STANDS, pressToo, readNext, reopenLook, sawLooks, shareNotes, sinceLast, standsOf, startLook, waitsForWords, type LookAt, type Looks } from "../state/lookBackStore";
+import { writesWords } from "../state/pollWaits";
 import { placeName, placeWord } from "../state/starters";
 import { randomWord } from "../state/starterValues";
 import { eventTaps, toast } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { focusFrontView } from "./focusReturn";
+import { LookBackFacts } from "./LookBackFacts";
 import { PlaceTask } from "./PlaceTask";
 import { lookText } from "./lookBackText";
 import { cameWords, some, starterWords, wroteWords } from "./lookBackWords";
+import { useWhoCanAnswer } from "./useWhoCanAnswer";
 import "./teamSheet.css";
 import "./lookBack.css";
 
@@ -36,9 +39,14 @@ export function LookBackDialog() {
 }
 
 type View = { at: "list" } | { at: "start" } | { at: "one"; id: string } | { at: "write"; id: string; step: number } | { at: "words"; id: string; note: Note } | { at: "task"; id: string; note: Note | null };
+const same = (text: string): string => cut(text, ABOUT_MAX).trim().replace(/\s+/g, " ").toLowerCase();
+/** The open one about these very words: a finished project or a reached goal gets one look back, not one from each person who presses. */
+const openAbout = (all: Looks | null, words: string): Looked | undefined => (words.trim() ? all?.open.find((l) => same(l.look.about) === same(words)) : undefined);
+/** Where one that is there opens: at its questions for somebody who has not written yet. */
+const into = (l: Looked, scope: CollabScope): View => (waitsForWords(l, scope) ? { at: "write", id: l.look.id, step: 0 } : { at: "one", id: l.look.id });
 /** Where it opens: at what was pressed, else at the only one there is. */
-const first = (how: LookAt, all: Looks | null, may: boolean): View => {
-  if (how.start !== undefined && may) return { at: "start" };
+const first = (how: LookAt, all: Looks | null, may: boolean, scope: CollabScope): View => {
+  if (how.start !== undefined && may) { const there = openAbout(all, how.start); return there ? into(there, scope) : { at: "start" }; }
   if (how.at) return how.write && may && all?.open.some((l) => l.look.id === how.at) ? { at: "write", id: how.at, step: 0 } : { at: "one", id: how.at };
   return all && all.open.length === 1 && !all.over.length ? { at: "one", id: all.open[0].look.id } : { at: "list" };
 };
@@ -48,7 +56,7 @@ const BOX = "box", WORDS = "textarea, input";
 
 function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
   const place = placeName(scope), word = placeWord(scope), may = mayWrite(scope), all = looksHere(scope);
-  const [view, setView] = useState<View>(() => first(how, all, may)), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [read, setRead] = useState("");
+  const [view, setView] = useState<View>(() => first(how, all, may, scope)), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [read, setRead] = useState("");
   const live = useRef(true), box = useRef<HTMLDivElement>(null), go = useRef(view.at === "start" || view.at === "write" ? WORDS : BOX), goIn = useRef(view);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   // Not before the view it is meant for is drawn: what teammates write draws the one before once more.
@@ -60,7 +68,10 @@ function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
     setBusy(true); setError(undefined);
     try { await what(); } catch (e) { if (live.current) setError((e as Error).message); else toast((e as Error).message, { icon: "warn" }); } finally { if (live.current) setBusy(false); }
   };
-  const l = "id" in view ? [...(all?.open ?? []), ...(all?.over ?? [])].find((x) => x.look.id === view.id) : undefined;
+  const there = "id" in view ? [...(all?.open ?? []), ...(all?.over ?? [])].find((x) => x.look.id === view.id) : undefined, had = useRef(there);
+  if (there) had.current = there;
+  // What somebody is writing stays up when a teammate closes the look back or takes it out: sending it says what happened.
+  const writing = view.at === "words" || view.at === "task" || (view.at === "write" && hasDraft(scope, view.id)), l = there ?? (writing && all && had.current?.look.id === view.id ? had.current : undefined);
 
   // The tasks as the board has them: read when there are any, and again when one moves.
   const tasks = (all ? [...all.open, ...all.over] : []).flatMap((x) => x.next.map((n) => n.task)).join(" ");
@@ -71,8 +82,8 @@ function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
   useEffect(() => { if (ended.length) sawLooks(scope, ended); }, [ended.map((x) => x.look.key + x.look.seq).join(" ")]);
 
   const shut = busy ? undefined : closeLooks, parts = { scope, busy, act, show, error, box, shut };
-  if (view.at === "start" && may) return <Start {...parts} words={how.start ?? ""} place={place} />;
-  if (view.at === "write" && l && may && (l.open || hasDraft(scope, l.look.id))) return <Write {...parts} l={l} step={view.step} place={place} />;
+  if (view.at === "start" && may) return <Start {...parts} words={how.start ?? ""} place={place} all={all} />;
+  if (view.at === "write" && l && may && (l.open || hasDraft(scope, l.look.id))) return <Write {...parts} l={there ?? { ...l, open: false }} step={view.step} place={place} />;
   if (view.at === "words" && l && may) return <Words {...parts} l={l} note={view.note} />;
   if (view.at === "task" && l && may) return <NextForm {...parts} l={l} note={view.note} place={place} />;
 
@@ -117,9 +128,10 @@ function Rows({ list, label, scope, onOpen }: { list: readonly Looked[]; label?:
 
 // ------------------------------------------------------------------ starting one
 
-function Start({ scope, busy, act, show, error, box, shut, words, place }: Parts & { words: string; place: string }) {
+function Start({ scope, busy, act, show, error, box, shut, words, place, all }: Parts & { words: string; place: string; all: Looks | null }) {
   const [now] = useState(() => Date.now()), [id] = useState(() => randomWord(12)), times = closeChoices(now);
   const [about, setAbout] = useState(() => cut(words, ABOUT_MAX)), [closes, setCloses] = useState(times.at(-1)?.id ?? "");
+  const there = busy ? undefined : openAbout(all, about);
   const ideas = [...new Set([...reachedHere(scope).map((g) => cut(g.title, ABOUT_MAX)), ...(scope.kind === "project" ? [place] : [])])].slice(0, 3);
   const start = () => act(async () => {
     await startLook(scope, about, scope.self?.name || "A teammate", times.find((c) => c.id === closes)?.until, id);
@@ -135,6 +147,7 @@ function Start({ scope, busy, act, show, error, box, shut, words, place }: Parts
         <div class="look-about">
           <Field label="What do you want to look back on?" value={about} disabled={busy} placeholder="The spring launch" onInput={(v) => setAbout(cut(v, ABOUT_MAX))} onEnter={() => { if (about.trim()) void start(); }} />
           {!about.trim() && ideas.length > 0 && <div class="look-ideas">{ideas.map((i) => <Button key={i} size="sm" label={`Look back on ${i}`} disabled={busy} onClick={() => { setAbout(i); box.current?.querySelector("input")?.focus(); }}>{i}</Button>)}</div>}
+          <div role="status" class="look-there">{there && <p class="look-line">{there.look.by === scope.self?.id ? "You" : there.look.byName || "A teammate"} already started a look back on this. <Button size="sm" kind="ghost" onClick={() => show(into(there, scope))}>Open it</Button></p>}</div>
         </div>
         <Select label="Closes" value={closes} disabled={busy} onChange={setCloses} options={[...times.map((c) => ({ value: c.id, label: c.label })), { value: "", label: "When I close it" }]} />
         <p class="look-line">Everyone in {place} sees who wrote what.</p>
@@ -170,6 +183,7 @@ function Write({ scope, busy, act, show, error, box, shut, l, step, place }: Par
         <StepsBar done={step} current={step} total={PARTS.length} label={`Question ${step + 1} of ${PARTS.length}`} />
         <TextArea key={part} ariaLabel={w.ask} rows={6} value={draft.text[part]} disabled={busy} placeholder={w.hint} hint="One thing on each line. Leave it empty if nothing comes to mind." onInput={change} />
         <p class="look-line" role="status">{ended ? "This look back closed before you shared this, so only you have it. Copy it to keep it." : long ? LONG : over ? `${NOTES_MAX} lines are the most for one person. Take ${some(mine + n - NOTES_MAX, "line")} out.` : last ? `Everyone in ${place} sees who wrote what.` : "Nobody sees this until you share it."}</p>
+        {!ended && <LookBackFacts scope={scope} asked={l.look.asked} />}
         <ErrorNote error={error} />
       </div>
     </Dialog>
@@ -224,6 +238,7 @@ function One({ scope, busy, act, show, error, box, shut, l, all, may, place, mor
   const copies = !held && l.notes.length > 0, heads = Object.fromEntries(PARTS.map((p) => [p, PART_WORDS[p].head])) as Record<Part, string>;
   const copy = () => copyText(lookText(l, place, heads, (n) => { const s = standsOf(n, scope); return { title: s.title, stands: STANDS[s.is] }; }), "The look back is copied.");
   const old30 = t - l.look.asked >= LOOK_OPEN_MS;
+  const asked = useWhoCanAnswer(scope, own && l.open), wait = own && writesWords(l, asked, me);
   return (
     <Dialog class="look" title={l.look.about} sub={`${starterWords(l, scope)} asked how it went ${agoInline(l.look.asked)}. ${l.open ? (l.look.until ? closesWords(l.look.until, t) : "") : `Closed ${agoInline(l.ended ?? l.look.at)}.`}`} width={820} onClose={shut} footer={<>
       {more && <Button class="look-aside" kind="ghost" disabled={busy} onClick={() => show({ at: "list" })}>All look backs</Button>}
@@ -262,6 +277,7 @@ function One({ scope, busy, act, show, error, box, shut, l, all, may, place, mor
             {may && board && <Button size="sm" kind="ghost" icon="plus" disabled={busy} onClick={() => show({ at: "task", id, note: null })}>Add a next step</Button>}
           </section>
         )}
+        {wait && <p class="look-line" data-look-waits="">{wait}</p>}
         {(own || copies) && (
           <div class="look-acts">
             {copies && <Button size="sm" kind="ghost" icon="copy" onClick={copy}>Copy</Button>}

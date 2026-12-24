@@ -7,13 +7,20 @@ import { activeTeamScope } from "./itemDiscussions";
 import { PREVIEW } from "./packPreview";
 import { momentTaps, type DoneItem } from "./sharedItems";
 import { contexts, eventTaps, isRuntimeWindow } from "./store";
+import { OWED_KEY } from "./teamRulesOwed";
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** Whose rules the dialog shows, and whether it opens at what they did; null when it is closed. */
 export const rulesSheet = signal<{ scope: CollabScope; did?: boolean } | null>(null);
 export function openRules(scope = activeTeamScope.peek(), did = false): void { if (scope?.self) rulesSheet.value = { scope, ...(did ? { did } : {}) }; }
+/** An app asked for them, as the Board does: `settings {section: "team-rules", did?}`. An older shell opens Settings. False: there is no team in front. */
+export function openRulesFor(params: unknown): boolean {
+  if (!isObj(params) || params.section !== "team-rules" || !activeTeamScope.peek()?.self) return false;
+  openRules(undefined, params.did === true);
+  return true;
+}
 export const closeRules = (): void => { rulesSheet.value = null; };
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const TASK = /^task\.(created|moved|updated|assigned)$/;
 /** This person did something to a task that a rule may start with. What a rule did never starts one. */
 export const ruleMayStart = (ev: MiniEvent): boolean => {
@@ -30,6 +37,8 @@ const engine = () => import("./teamRulesRun"), store = () => import("./teamRules
 let loaded: Awaited<ReturnType<typeof store>> | null = null;
 function onEvent(ev: MiniEvent): void {
   if (rulesMayDiffer(ev)) { loaded?.rulesChanged(ev); rulesHeard.value++; }
+  // The Portal is back: what it did not answer about is looked at now.
+  if (ev.type === "portal.resync" || (ev.type === "portal.feed" && (ev as { open?: unknown }).open === true)) resume();
   // A second window hears the same events: the main one sees to them.
   else if (!isRuntimeWindow && ruleMayStart(ev)) void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.heard(ev); }, () => undefined);
 }
@@ -38,10 +47,14 @@ function onMoment(item: DoneItem, moment: Moment | null): void {
   if (item.scope.kind === "personal" || RULES_LEAVE.has(item.appId)) return;
   void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.happened(item, moment); }, () => undefined);
 }
-/** A task becomes late by itself, so the main window looks: soon after it opens, then each hour. */
+/** A task becomes late by itself, and a day comes, so the main window looks: soon after it opens, then each hour. */
 const LATE_FIRST_MS = 20_000, LATE_EVERY_MS = 3600_000;
-function lookForLate(): void {
-  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), store()]).then(([m, s]) => { loaded = s; return m.lookForLate(); }).catch(() => undefined);
+function lookAtDays(): void {
+  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), import("./teamRulesTime"), store()]).then(async ([late, time, s]) => { loaded = s; await late.lookForLate(); await time.lookForDays(); }).catch(() => undefined);
+}
+/** What was done just before Mini was closed, or while the Portal was away. Most often there is nothing, and nothing is loaded. */
+function resume(): void {
+  if (!isRuntimeWindow && localStorage.getItem(OWED_KEY)) void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.resumeRules(); }, () => undefined);
 }
 let wired = false;
 /** Once in every window. */
@@ -50,5 +63,5 @@ export function wireRules(): void {
   wired = true;
   eventTaps.add(onEvent);
   momentTaps.add(onMoment);
-  if (!isRuntimeWindow) { setTimeout(lookForLate, LATE_FIRST_MS); setInterval(lookForLate, LATE_EVERY_MS); }
+  if (!isRuntimeWindow) { setTimeout(() => { resume(); lookAtDays(); }, LATE_FIRST_MS); setInterval(lookAtDays, LATE_EVERY_MS); }
 }

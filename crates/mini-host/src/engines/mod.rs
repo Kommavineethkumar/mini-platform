@@ -2626,7 +2626,7 @@ impl WebviewRouter {
                     "setBlocked" => cr.set_blocked(&id, &app, view_of(&args), crate::engines::sites::parse_block_hosts(args.get("hosts").unwrap_or(&Value::Null)).map_err(MiniError::invalid)?).await?,
                     "setMuted" => cr.set_muted(&id,&app,view_of(&args),opt_bool(&args,"muted")?.ok_or_else(|| MiniError::invalid("muted is required."))?,opt_request(&args)?).await?,
                     "edit" => cr.edit(&id,&app,acting_of(&call.actor,&args)?,&args).await?,
-                    "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?).await?,
+                    "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?,opt_bool(&args,"menu")?.unwrap_or(false)).await?,
                     "cancelDownload" => cr.cancel_download(&id,&app,arg_str(&args,"downloadId")?).await?,
                     "answerDownload" => {
                         let a = mini_contract::webview_download::DownloadAnswer::parse(&args)?;
@@ -3629,7 +3629,7 @@ mod tests {
         }
         // The bundled pack's build date is only so many days from refusal; this test is about the download, not the date.
         let mut app = state.store.app_get(PACK, &user).unwrap().unwrap();
-        app.manifest.engine.as_mut().and_then(Value::as_object_mut).expect("an engine block").remove("minUpstream");
+        Arc::make_mut(&mut app.manifest).engine.as_mut().and_then(Value::as_object_mut).expect("an engine block").remove("minUpstream");
         state.store.app_upsert(&app).unwrap();
 
         // The current version is on disk, so the pack starts and is the default.
@@ -3656,7 +3656,7 @@ mod tests {
 
         // An update lands with a new engine version that has not been downloaded.
         let mut app = state.store.app_get(PACK, &user).unwrap().unwrap();
-        app.manifest.engine.as_mut().and_then(Value::as_object_mut).unwrap().insert("version".into(), json!("999.0.0.1"));
+        Arc::make_mut(&mut app.manifest).engine.as_mut().and_then(Value::as_object_mut).unwrap().insert("version".into(), json!("999.0.0.1"));
         state.store.app_upsert(&app).unwrap();
 
         let err = usable(&state, PACK).expect_err("the new version is not on disk");

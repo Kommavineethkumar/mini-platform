@@ -978,10 +978,15 @@ describe("App keys act on the state the previous key left", () => {
       expect(host.querySelector(".side")).not.toBeNull();
       await close();
       expect(host.querySelector(".side")).toBeNull();
+      // Opened again, or never closed, the panel shows what it did before: the results of no search are an empty tab.
+      const front = () => host.querySelector('.side [role="tab"][aria-selected="true"]')?.textContent;
       await pressAll("s");
+      expect(front()).toBe("Contents");
+      await act(() => { must([...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')].find((t) => t.textContent === "Pages")).click(); });
       await act(() => { key("f", { ctrlKey: true }); });
+      expect(front()).toBe("Results");
       await close();
-      expect(host.querySelector(".side")).not.toBeNull();
+      expect(front()).toBe("Pages");
     } finally { globalThis.ResizeObserver = real; }
   });
 
@@ -1370,7 +1375,7 @@ it.each(["current page", "previous page", "outside stage", "moved outside while 
       await vi.waitFor(() => expect(saveToNotes().textContent).toContain(label), { timeout:400 });
       await act(() => saveToNotes().click());
       expect(h.send).toHaveBeenCalledExactlyOnceWith({
-        intent:"share.text", data:{ title:"Long", sourceTitle:"Long", app:"Reader", path, page:2, text:wanted },
+        intent:"share.text", to:"dev.mini.notes", data:{ title:"Long", sourceTitle:"Long", app:"Reader", path, page:2, text:wanted },
       });
     } finally {
       selection.removeAllRanges();
@@ -1420,7 +1425,7 @@ it("sends Save to Notes once and does not close a reopened menu when it finishes
   expect(saveToNotes().disabled).toBe(false);
   await act(() => { const item = saveToNotes(); item.click(); item.click(); });
   // Notes' capture sheet opens with the page; a PDF with no workspace path is cited by title and page in the text.
-  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", data: { text: "[Long, p. 1]\n\nA synthetic passage", title: "Long", sourceTitle: "Long", app: "Reader" } });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", to: "dev.mini.notes", data: { text: "[Long, p. 1]\n\nA synthetic passage", title: "Long", sourceTitle: "Long", app: "Reader" } });
   expect(saveToNotes()).toBeUndefined();
 
   await act(() => more().click());
@@ -2091,7 +2096,7 @@ it("continues Reader Reading view Find from the chosen sidebar result", async ()
 it("discloses the limit when Reader Find can only step through the first matches in reflow", async () => {
   const model = buildModel(Array.from({ length: 201 }, (_, i) => ({
     pageNumber: i + 1, width: 612, height: 792, items: [
-      { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
+      { str: Array(10).fill("fixture").join(" "), width: 480, transform: [12, 0, 0, 12, 20, 700] },
     ],
   })));
   await act(() => {
@@ -2107,18 +2112,37 @@ it("discloses the limit when Reader Find can only step through the first matches
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   const count = () => host.querySelector(".findbar .count")?.textContent;
-  await vi.waitFor(() => expect(count()).toBe("1 of 200 shown"));
+  await vi.waitFor(() => expect(count()).toBe("1 of 2000 shown"));
   // The count shows a moment before the effect that starts a new search at its first match; a step must come after both.
   await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
   const step = (shiftKey: boolean) => field.dispatchEvent(new KeyboardEvent("keydown", {
     key: "Enter", bubbles: true, cancelable: true, shiftKey,
   }));
   await act(() => { step(true); });
-  expect(count()).toBe("200 of 200 shown");
+  expect(count()).toBe("2000 of 2000 shown");
   expect(session().state.page).toBe(200);
   await act(() => { step(false); });
-  expect(count()).toBe("1 of 200 shown");
+  expect(count()).toBe("1 of 2000 shown");
   expect(session().state.page).toBe(1);
+});
+
+it("starts Find in the reading view at the page being read, and goes round to the start from the last match", async () => {
+  const model = buildModel(Array.from({ length: 6 }, (_, i) => ({
+    pageNumber: i + 1, width: 612, height: 792, items: [{ str: i === 3 ? "Nothing of it here" : "A fixture passage", width: 110, transform: [12, 0, 0, 12, 20, 700] }],
+  })));
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => { reader.state = { ...reader.state, model }; reader.goto(4); key("r"); key("f", { ctrlKey: true }); });
+    const field = must(host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')), count = () => host.querySelector(".findbar .count")?.textContent;
+    const type = (text: string) => act(() => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await type("fixture");
+    await vi.waitFor(() => expect(count()).toBe("4 of 5"));
+    await vi.waitFor(() => expect(reader.state.page).toBe(5));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    const enter = () => act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await enter(); expect([count(), reader.state.page]).toEqual(["5 of 5", 6]);
+    await enter(); expect([count(), reader.state.page]).toEqual(["1 of 5", 1]);
+  } finally { await act(() => { reader.state = before; reader.observe(149); }); }
 });
 
 it("shows how far through the document the reader is, in words and as a bar", async () => {

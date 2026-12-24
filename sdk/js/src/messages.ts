@@ -30,7 +30,7 @@ export interface MessagesHost {
   kv: Kv;
   request<R = unknown>(method: string, path: string, body?: unknown): Promise<R>;
   target(): MessagesTarget;
-  /** Host events (`portal.message.created`, `portal.resync`). May throw while the socket is not ready. */
+  /** Host events (`portal.message.created`, `portal.resync`, `portal.feed`). May throw while the socket is not ready. */
   hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
   /** Resolves once kv and host events can be used; a queue left by an earlier run is sent from then on. Default: now. */
   ready?(): Promise<unknown>;
@@ -156,6 +156,8 @@ function validQueued(x: unknown): x is QueuedSend {
   return x.k === "mail" && str(x.subject) && Array.isArray(x.to) && x.to.every((a) => parseAddress(a) !== null);
 }
 const readQueue = (v: unknown): QueuedSend[] => (Array.isArray(v) ? v.filter(validQueued) : []);
+/** Tries at one write of the queue while other windows write it too. */
+const SAVE_TRIES = 12;
 const targetKey = (t: Target) => `${t.account ?? ""}\n${t.org ?? ""}`;
 
 const sameTarget = (a: Target, b: Target) => a.account === b.account && a.org === b.org;
@@ -239,11 +241,18 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   let saving: Promise<void> = Promise.resolve();
   const save = (): Promise<void> => (saving = saving.then(async () => {
     try {
-      const mine = queue ?? [];
-      const ids = new Set(mine.map((i) => i.clientId));
-      const others = readQueue(await host.kv.get<unknown>(MESSAGES_QUEUE_KEY)).filter((i) => !ids.has(i.clientId) && !done.has(i.clientId));
-      await host.kv.set(MESSAGES_QUEUE_KEY, [...mine, ...others]);
-      for (const id of ids) kept.add(id);
+      for (let tries = 1; ; tries++) {
+        const raw = await host.kv.get<unknown>(MESSAGES_QUEUE_KEY);
+        const mine = queue ?? [];
+        const ids = new Set(mine.map((i) => i.clientId));
+        const next = [...mine, ...readQueue(raw).filter((i) => !ids.has(i.clientId) && !done.has(i.clientId))];
+        // Written only over what was just read: another window may have queued a message since, and a plain write would drop it.
+        const swapped = await host.kv.compareExchange?.(MESSAGES_QUEUE_KEY, raw ?? undefined, next);
+        if (swapped === false) { if (tries < SAVE_TRIES) continue; throw new Error("another window kept changing it"); }
+        if (swapped === undefined) await host.kv.set(MESSAGES_QUEUE_KEY, next); // a host without the atomic write
+        for (const id of ids) kept.add(id);
+        return;
+      }
     } catch (e) { console.error("[mini] could not save the message queue", e); }
   }));
   const take = async (q: QueuedSend[], item: QueuedSend) => {
@@ -455,7 +464,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
           confirmed(item, m);
         }
         offline.clear();
-        blocked.forEach((k) => offline.add(k));
+        for (const k of blocked) offline.add(k);
         if (offline.size) schedule();
         else { retries = 0; if (timer) { clearTimeout(timer); timer = null; } }
       } finally { flushing = null; }
@@ -536,6 +545,11 @@ export function makeMessages(host: MessagesHost): MiniMessages {
         host.hostEvent("portal.resync", catchUpOpenChats),
         host.hostEvent("hello", catchUpOpenChats),
         host.hostEvent("events.lagged", catchUpOpenChats),
+        // The portal answers again: what waits goes out now, not when the back-off ends. The feed itself brings what was missed.
+        host.hostEvent("portal.feed", (e) => {
+          const d = isRecord(e.data) ? e.data : (e as unknown as Record<string, unknown>);
+          if (d.open === true) { retries = 0; void reconnect(); }
+        }),
       ];
     } catch { offs = null; /* the event socket is not open yet: the next call tries again */ }
   }

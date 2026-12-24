@@ -51,13 +51,13 @@ type BoardRoom = Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "stat
 
 type OpenFollowedTask = (id: string) => boolean;
 
-export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; onOpen: OpenFollowedTask }) {
+export function BoardCollaboration({ room, onOpen, offlineSaid = false }: { room: BoardRoom | null; onOpen: OpenFollowedTask; /** The board says so itself. */ offlineSaid?: boolean }) {
   if (!room) return null;
   const { account, orgId, workspaceId, projectId, key } = room.scope;
-  return <ScopedBoardCollaboration key={JSON.stringify([account, orgId, workspaceId, projectId, key])} room={room} onOpen={onOpen} />;
+  return <ScopedBoardCollaboration key={JSON.stringify([account, orgId, workspaceId, projectId, key])} room={room} onOpen={onOpen} offlineSaid={offlineSaid} />;
 }
 
-function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: OpenFollowedTask }) {
+function ScopedBoardCollaboration({ room, onOpen, offlineSaid }: { room: BoardRoom; onOpen: OpenFollowedTask; offlineSaid: boolean }) {
   const activeRoom = useRef<BoardRoom>();
   const state = useCollabRoom(room);
   const [following, follow] = useState("");
@@ -144,7 +144,7 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
   // The row shows only what applies: the status pill when the room needs attention, the follow picker when someone is here
   // (or a follow is running or just ended), and recent activity once something happened. Alone and live, it takes no space.
   // It stands in the board's head line and keeps to it: the list of activity opens over the board.
-  const pill = state.status === "offline" || state.status === "access-removed" || state.status === "closed";
+  const pill = (state.status === "offline" && !offlineSaid) || state.status === "access-removed" || state.status === "closed";
   const canFollow = state.peers.length > 0 || !!following || followEnded;
   if (!pill && !canFollow && !activity.length) return null;
   return (

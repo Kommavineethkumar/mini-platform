@@ -1,6 +1,7 @@
 // Small shared pieces of the Agent UI with no other UI imports: the state hook, opening views, formatting, the checklist.
 // `parts.tsx`, `Composer.tsx` and `AskCard.tsx` build on these (and `parts.tsx` re-exports them for older imports).
 import { Avatar, Icon, LinkButton, Pill, SETTLE_SM, useUnfold } from "@mini/kit";
+import { createContext } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ChangeSet } from "../core/change-set";
 import { REF_ICON } from "../core/sources";
@@ -279,7 +280,9 @@ export function checklistOverBox(items: readonly TodoItem[], run: Pick<Run, "tod
 }
 
 export interface ChecklistHelp { on: ReadonlyMap<string, Helper>; /** Puts words for the agent in the message box. */ tell: (text: string, name: string) => void }
-function HelpLine({ item, help }: { item: TodoItem; help: ChecklistHelp }) {
+/** The same, for the steps of the open chat's plan. */
+export const PlanHelp = createContext<ChecklistHelp | undefined>(undefined);
+export function HelpLine({ item, help }: { item: Pick<TodoItem, "text" | "status">; help: ChecklistHelp }) {
   const who = item.status === "done" ? undefined : help.on.get(item.text);
   if (!who) return null;
   return <span class="todo-help">

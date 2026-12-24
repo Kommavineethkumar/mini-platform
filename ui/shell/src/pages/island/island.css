@@ -14,10 +14,10 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 }
 .isl.notch { height: min(100%, var(--isl-top)); }
 .isl.open { width: 100%; height: 100%; transition: width var(--dur-base) var(--ease), height var(--dur-base) var(--ease), border-radius var(--dur-base) var(--ease); }
-:root[data-motion="reduced"] .isl.open { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .isl.open { transition: none; } }
 .isl.pill { border-radius: 14px; }
 .isl.open { border-radius: 0 0 22px 22px; }
+:root[data-motion="reduced"] .isl.open { transition: none; }
 .isl.pill.open { border-radius: 18px; }
 .isl:empty { background: transparent; }
 

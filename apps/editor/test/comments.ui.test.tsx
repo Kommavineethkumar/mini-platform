@@ -10,14 +10,14 @@ import { problemWith } from "../src/comments/model";
 import { FakeRoom, Shared } from "./fakeComments";
 
 const mocks = vi.hoisted(() => ({
-  write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), watch: vi.fn(),
+  write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), watch: vi.fn(),
   settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), context: { workspace: "ws-a" }, kept: new Map<string, unknown>(),
   collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(),
   call: vi.fn(), cap: vi.fn(), did: vi.fn(),
 }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  fs: mocks, context: mocks.context, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: mocks.toast, toastError: mocks.toastError },
+  fs: mocks, context: mocks.context, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: mocks.toast, toastError: mocks.toastError, openView: mocks.openView },
   kv: { get: async (k: string) => mocks.kept.get(k) ?? null, set: async (k: string, v: unknown) => { mocks.kept.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { mocks.kept.delete(k); } },
   get settings() { return mocks.settings; },
   get collab() { return mocks.collab; },
@@ -1020,10 +1020,8 @@ describe("a task from a comment", () => {
     await until(() => expect(document.activeElement).toBe(button("More for this comment")));
     expect(tasks).toEqual([{ id: "task_1", columnId: "todo", title: "Round this up", notes: `From a comment on plan.txt, line 2.\n\nOpen the comment: mini://open?app=dev.mini.editor&item=comment%3A${id}&ws=ws-a` }]);
     expect(text(threads()[0])).toContain("Task made by you");
-    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-    await press(button("Copy link to task"));
-    expect(copy).toHaveBeenLastCalledWith("mini://open?app=dev.mini.teamboard&item=task%3Atask_1&ws=ws-a");
-    expect(mocks.toast).toHaveBeenLastCalledWith("Link copied. Paste it in Mini's search to open the task.");
+    await press(button("Open the task on the Board"));
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "task_1" } });
     expect((await menuOf()).map((x) => text(x))).toEqual(["Copy link"]);
   });
   it("sends the lines and the person only when chosen", async () => {

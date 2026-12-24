@@ -94,25 +94,39 @@ export const isPollEntry = (id: string): boolean => /^(?:poll|pick|made):/.test(
 const MADE_MAX = 5;
 
 export interface Polls { open: Counted[]; /** Closed, and not too long ago to read. The last one first. */ over: Counted[] }
+const latest = (a: Counted, b: Counted): number => (b.ended ?? 0) - (a.ended ?? 0);
+const readable = (c: Counted, now: number): boolean => c.ended !== undefined && now - c.ended < KEEP_MS;
+function countAll(all: readonly CoreEntry[], now: number): Counted[] {
+  const picks = all.filter(isPick).map(parsePickSlot);
+  return all.flatMap((e) => parsePoll(e) ?? []).map((p) => countPoll(p, picks, now));
+}
 export function pollsOf(entries: Iterable<CoreEntry>, now: number): Polls {
-  const all = [...entries], picks = all.filter(isPick).map(parsePickSlot);
-  const polls = all.flatMap((e) => parsePoll(e) ?? []).map((p) => countPoll(p, picks, now));
+  const all = [...entries], polls = countAll(all, now);
   const made = all.flatMap((e) => parseMade(e) ?? []).sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
   if (made.length) for (const c of polls) { const of = made.filter((m) => m.poll === c.poll.id).slice(0, MADE_MAX); if (of.length) c.made = of; }
   return {
     open: polls.filter((c) => c.tally.open).sort((a, b) => b.poll.asked - a.poll.asked || (a.poll.key < b.poll.key ? -1 : 1)),
-    over: polls.filter((c) => c.ended !== undefined && now - c.ended < KEEP_MS).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).slice(0, POLLS_KEPT),
+    over: polls.filter((c) => readable(c, now)).sort(latest).slice(0, POLLS_KEPT),
   };
 }
 
 const del = (e: { id: string; seq: number }): CoreOp => ({ op: "del", id: e.id, ifSeq: e.seq });
-/** What goes when somebody asks: polls nobody reads any more, and the picks and tasks of polls that are not there. */
-export function tidyPolls(entries: Iterable<CoreEntry>, now: number): CoreOp[] {
-  const all = [...entries].filter((e) => isPollEntry(e.id)), { open, over } = pollsOf(all, now), kept = [...open, ...over], keys = new Set(kept.map((c) => c.poll.key)), ids = new Set(kept.map((c) => c.poll.id));
-  return all.filter((e) => (e.id.startsWith("poll:") ? !keys.has(e.id) : !ids.has(e.id.split(":")[1]))).map(del);
+/**
+ * What goes when somebody asks: polls nobody reads any more with their picks and tasks, and what is none of those. The picks and tasks
+ * of a poll that is not there wait until none can be of an open one: whoever took it out may be about to undo that. One that a full
+ * list left out goes at once when `me` asked it, and else once it is old: the Portal keeps to the same.
+ */
+export function tidyPolls(entries: Iterable<CoreEntry>, now: number, me: string): CoreOp[] {
+  const all = [...entries].filter((e) => isPollEntry(e.id)), polls = countAll(all, now), over = polls.filter((c) => readable(c, now)).sort(latest);
+  const kept = [...polls.filter((c) => c.tally.open), ...over.filter((c, i) => i < POLLS_KEPT || c.poll.by !== me)], keys = new Set(kept.map((c) => c.poll.key)), ids = new Set(kept.map((c) => c.poll.id));
+  const there = new Set(all.flatMap((e) => (e.id.startsWith("poll:") ? [e.id.split(":")[1]] : [])));
+  const goes = (e: CoreEntry, id: string) => !ids.has(id) && (there.has(id) || (isPick(e) && parsePickSlot(e).kind === "unusable") || now - e.at >= OPEN_MS);
+  return all.filter((e) => (e.id.startsWith("poll:") ? !keys.has(e.id) : goes(e, e.id.split(":")[1]))).map(del);
 }
-/** What came after a poll closed and never counted: it goes before the poll is opened again, or it would count then. */
+/** What came after a poll closed and never counted: it goes before the poll is opened again, or it would count then. What would not count then either stays. */
 export function lateWith(p: Poll, entries: Iterable<CoreEntry>, now: number): CoreOp[] {
-  const picks = [...entries].filter((e) => isPick(e) && e.id.split(":")[1] === p.id), counted = new Set(countPoll(p, picks.map(parsePickSlot), now).tally.picked.flat());
-  return picks.filter((e) => !counted.has(e.by)).map(del);
+  const picks = [...entries].filter((e) => isPick(e) && e.id.split(":")[1] === p.id), slots = picks.map(parsePickSlot);
+  const who = (t: Tally) => new Set(t.picked.flat()), counted = who(countPoll(p, slots, now).tally);
+  const could = who(tallyOf({ ...askedBy(p), at: now }, p.question, slots, now));
+  return picks.filter((e) => could.has(e.by) && !counted.has(e.by)).map(del);
 }

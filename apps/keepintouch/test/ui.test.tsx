@@ -283,6 +283,17 @@ describe("home", () => {
     await press("Talked to Leena today");
     expect(text()).toContain("Try again in a moment.");
     expect(has("Talked to Leena today")).toBe(true);
+    // The end of a long one says what to do, so it stands on lines of its own, where nothing is cut.
+    shell.call = (a, i) => (a === "keepintouch.talked.v1" ? Promise.reject(new Error("What you wrote about Dr. Leena could not be read. Nothing was changed. A backup may bring it back.")) : real(a, i));
+    await press("Talked to Leena today");
+    const last = document.querySelector(".mini-toast");
+    expect(last?.querySelector(".tt")?.textContent).toBe("What you wrote about Dr. Leena could not be read.");
+    expect(last?.querySelector(".td")?.textContent).toBe("Nothing was changed. A backup may bring it back.");
+  });
+  it("offers Talked today once for each person", async () => {
+    await mount();
+    const offered = [...root.querySelectorAll("button")].map(nameOf).filter((n) => n.startsWith("Talked to "));
+    expect(offered).toEqual(["Talked to Leena today", "Talked to Priya today", "Talked to Hannah today"]);
   });
   it("reads a person's page again when the first try failed", async () => {
     const real = shell.call;

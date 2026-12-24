@@ -218,6 +218,15 @@ it.each([1, 2])("offers comparison when disk changed during eviction at mtime %i
   expect(mocks.write).not.toHaveBeenCalled();
 });
 
+it("keeps what was typed last when a new version of the Editor comes in, before the draft's own moment", async () => {
+  const { fileDraftKey } = await import("../src/hostDrafts");
+  await click('.trow[title="a.txt"]');
+  act(() => { const v = view(); v.dispatch({ changes: { from: 0, insert: "the last words " } }); });
+  // Nothing of the frame runs after this but what it does at once: the shell gives it 300 ms.
+  await act(async () => { listeners.get("lifecycle")?.({ state: "discarding" }); }); await flush();
+  expect((kvHost.data.get(`ws-a|${fileDraftKey("a.txt")}`) as { text?: string } | undefined)?.text).toMatch(/^the last words /);
+});
+
 const checkpoint = async () => {
   const check = handlers.get("view.checkpoint.v1");
   if (!check) throw new Error("Missing Editor checkpoint handler");

@@ -85,7 +85,6 @@ describe("LookAgain · links", () => {
     await visit(id, FRONT, P("Front"), P("Page"), P("Today"));
   };
 
-  let root: HTMLDivElement;
   const onOpen = vi.fn();
   const paint = (id: string) => render(h(Fragment, null, h(() => h(LookAgainLinksChip, { tab: tabs.value.tabs.find((x) => x.id === id) }), null),
     h(() => h(LookAgainLinksPanel, { tab: tabs.value.tabs.find((x) => x.id === id), onOpen, now: () => t }), null)), env.root);

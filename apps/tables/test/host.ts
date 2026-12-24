@@ -136,6 +136,12 @@ export class FakeHost {
         get: async (k: string, ws?: string) => { guard(ws); return structuredClone(host.kv.get(key(k))); },
         set: async (k: string, v: unknown, ws?: string) => { guard(ws); host.kv.set(key(k), structuredClone(v)); },
         delete: async (k: string, ws?: string) => { guard(ws); host.kv.delete(key(k)); },
+        compareExchange: async (k: string, was: unknown, next: unknown, ws?: string) => {
+          guard(ws);
+          if (JSON.stringify(host.kv.get(key(k))) !== JSON.stringify(was)) return false;
+          if (next === undefined) host.kv.delete(key(k)); else host.kv.set(key(k), structuredClone(next));
+          return true;
+        },
         getPrefix: async (p: string, _n?: number, ws?: string) => { guard(ws); return [...host.kv].filter(([k]) => k.startsWith(key(p))).map(([k, value]) => ({ key: k.slice(host.workspace.length + 1), value: structuredClone(value) })); },
       },
       on: (name: string, fn: (v: never) => void) => listen(host.listeners, name, fn),

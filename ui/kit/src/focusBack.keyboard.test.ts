@@ -54,3 +54,13 @@ it("asks nothing of a control that is gone or off, or that was left inside the a
   await back();
   expect(document.activeElement).toBe(document.body);
 });
+
+it("loads where a stand-in for the window has no page, and watches a frame that has one", async () => {
+  const load = async (win: object) => { vi.resetModules(); vi.stubGlobal("window", win); await import("./focusBack"); };
+  try {
+    await expect(load({ addEventListener: () => {} })).resolves.toBeUndefined();
+    const heard = vi.fn(), page = { document: { addEventListener: heard }, addEventListener: heard, parent: {} };
+    await load(page);
+    expect(heard.mock.calls.map(([type]) => type)).toContain("focusout");
+  } finally { vi.unstubAllGlobals(); }
+});

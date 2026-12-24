@@ -5,7 +5,7 @@ import { mini } from "@mini/sdk";
 import { Banner, BotAvatar, Button, Dialog, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, personActed, settle, textPx } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import { DEFAULTS, LANGUAGES, RATES, readSettings } from "../core/settings";
-import { chooseEngine, chooseSpeaker, nameOf, type Speaker, type SpeechProvider } from "../core/providers";
+import { chooseEngine, chooseSpeaker, nameOf, NO_ENGINE, type Speaker, type SpeechProvider } from "../core/providers";
 import { anyInstalling, installable, packStatus, percent, type SpeechPack, type SpeechPacks } from "../core/installs";
 import type { BotTarget } from "../core/handoff";
 import type { VoiceSettings } from "../core/types";
@@ -388,7 +388,7 @@ function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload
   return (
     <section class="vcard setup">
       <Empty icon="mic" title={<h2 style={{ font: "inherit", margin: 0 }}>{NEEDS_MODEL}</h2>}
-        sub={canDownload ? "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Download one and your voice never leaves this computer, or use an AI service you already have." : "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Add one in Settings › Models, such as OpenAI or Whisper on this computer."}
+        sub={canDownload ? "With one, say what you need and your words go to the Agent. Download one and your voice never leaves this computer, or use an AI service you already have." : "With one, say what you need and your words go to the Agent. Add one in Settings › Models, such as OpenAI or Whisper on this computer."}
         action={canDownload
           ? <div class="btns"><Button kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button icon="gear" onClick={openModels}>Open Settings › Models</Button></div>
           : <Button kind="primary" icon="gear" onClick={openModels}>Open Settings › Models</Button>} />
@@ -442,7 +442,7 @@ function Live({ v, speech, host, cfg, platform, agentOk, bots, pictures, target,
   const label = shortcutLabel(cfg.shortcut, platform);
   const down = v.status.state === "down";
   const idle = s.phase === "off";
-  const noModel = idle && s.engineLabel === "No voice model";
+  const noModel = idle && s.engineLabel === NO_ENGINE;
   const arrived = useModelArrived(host, noModel);
   const setup = noModel && !arrived;
   // Who Call rings: whoever Talk to names.

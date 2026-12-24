@@ -28,11 +28,11 @@ function makeMarkdownReply(chatIdx: number, turnIdx: number): string {
 function makeHarness(chatCount: number, turnsPerChat: number) {
   const data = new Map<string, unknown>();
   const stats = { kvGets: 0, kvSets: 0, stateNotifications: 0 };
-  const listeners = new Map<string, Set<(v: any) => void>>();
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
   const mini = {
     context: { workspace: "ws-bench" },
     settings: { runHealth: false },
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
       return () => listeners.get(ev)!.delete(cb);

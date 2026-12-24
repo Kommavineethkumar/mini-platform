@@ -77,6 +77,26 @@ it("goes to the first who takes it, and only they or the chat's owner can let it
   await expect(takePart(v.desk, v.parts, chat.id, HALL)).rejects.toThrow("not change them");
 });
 
+it("stays with the teammate who took it while the connection of somebody else who tried was gone", async () => {
+  const a = await seat(amy), b = await seat(ben), c = await seat(team.person("usr_cy", "Cy")), chat = await shared(a);
+  await calm();
+  ben.online(false);
+  await expect(takePart(b.desk, b.parts, chat.id, HALL)).rejects.toThrow();
+  expect(b.seen(chat.id)).toBeUndefined();
+  await takePart(c.desk, c.parts, chat.id, HALL);
+  ben.online(true);
+  await expect.poll(() => b.seen(chat.id)?.by.name).toBe("Cy");
+  await calm();
+  expect([a, b, c].map((s) => s.seen(chat.id)?.by.name)).toEqual(["Cy", "Cy", "Cy"]);
+  // And with nobody else there, what didn't work doesn't happen later by itself.
+  ben.online(false);
+  await expect(takePart(b.desk, b.parts, chat.id, "Print the badges")).rejects.toThrow();
+  ben.online(true);
+  await expect.poll(() => b.parts.status).toBe("live");
+  await calm();
+  expect(team.held(PARTS_ROOM)).toHaveLength(1);
+});
+
 it("tells the owner when it is done, once, and stays theirs when that can't be told", async () => {
   const a = await seat(amy), b = await seat(ben), chat = await shared(a);
   await calm();
@@ -104,6 +124,8 @@ it("tells which line of the owner's own checklist someone is on, by the words th
   expect(helpersOf(list, [], at).size).toBe(0);
   expect(asked.join()).not.toContain(key);
   expect(leaveIt(HALL, "Ben")).toBe("Ben is doing “Book the hall” on the checklist. Leave that part to Ben and go on with the rest.");
+  expect(leaveIt(HALL, "Ben", "plan")).toBe("Ben is doing “Book the hall” in the plan. Leave that part to Ben and go on with the rest.");
+  expect(leaveIt(HALL, "Ben", "draft")).toBe("Ben is doing “Book the hall”. Take that step out of the plan and show me the plan again. Don't start it yet.");
 });
 
 it("goes with the chat, from the owner's device and from their own", async () => {

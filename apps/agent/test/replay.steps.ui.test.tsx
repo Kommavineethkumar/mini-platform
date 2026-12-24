@@ -1039,7 +1039,6 @@ describe("Replay · peek", () => {
 });
 
 describe("Replay · recipes", () => {
-  type Handler = (input: Record<string, unknown>, ctx: unknown) => Promise<unknown>;
   type Answer = Record<string, unknown> & { routine?: { id: string; updatedAt: number } };
 
   // The real Recipes worker, loaded at run time from its own app (not compiled with this app's settings).
@@ -1332,8 +1331,6 @@ describe("Replay · recipes", () => {
       expect(app.recipe(id)?.title).toBe("Edited by hand");
     });
   });
-
-  function must<T>(v: T | null | undefined): T { if (v == null) throw new Error("missing value"); return v; }
 });
 
 describe("Replay · scrub-apps", () => {

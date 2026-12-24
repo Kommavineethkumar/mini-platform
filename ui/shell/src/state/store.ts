@@ -23,6 +23,7 @@ import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forward
 import { createEventClient, eventsUrl } from "./events";
 import { renewFrameTokens } from "./frameTokens";
 import { mini } from "./mini";
+import { REGION_KEY, settleRegion } from "./region";
 import { recordOpen } from "./usage";
 import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
@@ -834,7 +835,8 @@ function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 600);
 }
-export function flushSave() {
+/** Write the layout that waits now. `going`: the page goes away, so the request has to outlive it. */
+export function flushSave(going?: unknown) {
   if (!saveTimer) return;
   clearTimeout(saveTimer);
   saveTimer = undefined;
@@ -846,7 +848,7 @@ export function flushSave() {
     ls.set(relayLayoutKey(rsid, saveWs), toLayout(layout.value));
     return;
   }
-  api.saveLayout(saveWs, toLayout(layout.value)).catch((e) => console.warn("[mini] could not save layout", e));
+  (going === undefined ? api.saveLayout(saveWs, toLayout(layout.value)) : api.saveLayout(saveWs, toLayout(layout.value), true)).catch((e) => console.warn("[mini] could not save layout", e));
 }
 
 const recentsKey = () => `mini.recents.${activeWorkspaceId.value}`;
@@ -2647,6 +2649,7 @@ export async function init() {
     trackOwnInstalls(api as never);
     await loadContext(false, readSetting<boolean>(settings, "general.reopenWindowsAndTabs", true), tree, prefetched);
     boot.value = { state: "ready" };
+    settleRegion(readSetting<unknown>(settings, REGION_KEY, null), firstRun.peek(), (r) => void api.saveCoreSettings({ [REGION_KEY]: r }).catch(() => {}));
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
     const start = readSetting<string>(settings, "general.startPage", "restore");

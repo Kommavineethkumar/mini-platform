@@ -8,7 +8,7 @@ import worker from "../src/worker";
 import { portableShortcut, recentWidget, voiceWidget } from "../src/widgets";
 
 type Invoke = (action: string, input?: unknown) => Promise<unknown>;
-const ctx = (settings: Record<string, unknown>, kv: Record<string, unknown>, calls: { capability: string; op: string; args: any }[] = [], invoke: Invoke = async () => { throw new Error("unused"); }) => ({
+const ctx = (settings: Record<string, unknown>, kv: Record<string, unknown>, calls: { capability: string; op: string; args: unknown }[] = [], invoke: Invoke = async () => { throw new Error("unused"); }) => ({
   actor: { kind: "app", appId: "dev.mini.voice" }, context: {}, settings, log: () => {}, invoke,
   async cap(capability: string, op: string, args: any) { calls.push({ capability, op, args }); if (capability !== "storage.kv") throw new Error(`not declared: ${capability}`); return { value: kv[args.key] ?? null } as never; },
 }) as unknown as WorkerCtx;
@@ -28,7 +28,7 @@ describe("voice widget", () => {
   });
 
   it("reads the real settings and the chosen bot (only whether one is set, never its id)", async () => {
-    const calls: { capability: string; op: string; args: any }[] = [];
+    const calls: { capability: string; op: string; args: unknown }[] = [];
     const d = await worker["voice.widget.status.v1"]({}, ctx({ shortcut: "Ctrl+Alt+KeyV", language: "de_DE", autoSend: false, speakReplies: false }, { "voice.target": "conv_secret_42" }, calls));
     expect(checkWidgetData(d)).toBeNull();
     expect(calls).toEqual([{ capability: "storage.kv", op: "get", args: { key: "voice.target" } }]);

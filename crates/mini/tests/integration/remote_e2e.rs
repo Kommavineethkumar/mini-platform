@@ -250,16 +250,25 @@ async fn real_host_and_real_portal_relay_end_to_end() {
         .filter_map(|s| s.split('"').next())
         .find(|src| src.starts_with("assets/index-"))
         .expect("Vite script src");
-    let (js_st, js_body) = http_call(
-        "GET",
-        format!("{portal_url}/remote/{session_id}/{js_rel}"),
-        None,
-        vec![("Origin", "http://192.168.1.42:7420".into())],
-        None,
-    )
-    .await;
-    assert_eq!(js_st, 200);
-    assert!(js_body.as_str().unwrap_or_default().len() > 10_000, "Expected non-trivial Vite JS bundle");
+    // The entry may be a few lines that import the page's shared pieces, so the bundle is the entry and every piece the page preloads.
+    let pieces = html
+        .split("rel=\"modulepreload\" crossorigin href=\"./")
+        .skip(1)
+        .filter_map(|s| s.split('"').next());
+    let mut js_len = 0;
+    for rel in std::iter::once(js_rel).chain(pieces) {
+        let (js_st, js_body) = http_call(
+            "GET",
+            format!("{portal_url}/remote/{session_id}/{rel}"),
+            None,
+            vec![("Origin", "http://192.168.1.42:7420".into())],
+            None,
+        )
+        .await;
+        assert_eq!(js_st, 200, "{rel}");
+        js_len += js_body.as_str().unwrap_or_default().len();
+    }
+    assert!(js_len > 10_000, "Expected non-trivial Vite JS bundle");
 
     // 5. Mobile exchanges `#pair=` code against the Portal Relay.
     let relay_api = format!("{portal_url}/portal/v1/relay/sessions/{session_id}");

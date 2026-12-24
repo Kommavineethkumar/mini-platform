@@ -9,6 +9,7 @@ import { check, type Check, type Ended } from "./checks";
 import { checkInput } from "./host-rules";
 import type { Job } from "./jobs";
 import { refuse } from "./refuse";
+import { lookOver, takenBack } from "./taken-back";
 import type { EvalTask, Group } from "./tasks";
 import { WholeMini } from "./whole";
 import { World } from "./world";
@@ -82,19 +83,20 @@ export async function runTask(task: EvalTask | Job, o: How = {}): Promise<Score>
   const w = new WholeMini(task);
   const close = await w.open();
   try {
+    const was = await lookOver(w);
     task.prepare?.(w);
     // Whatever a job made fail is mended before its checks look at the apps.
-    const s = await play(task, "Across apps", w, (ended) => { w.before = w.after = undefined; return waysBack(w, task.check(w, ended)); }, o);
+    const s = await play(task, "Across apps", w, (ended) => { w.before = w.after = undefined; return waysBack(w, task.check(w, ended), was); }, o);
     return { ...s, apps: w.apps };
   } finally { close(); }
 }
 
 /** An app's answer can carry the call that takes it back. The host has to take that call as it is given, or Undo does nothing. */
-async function waysBack(w: WholeMini, checks: Check[] | Promise<Check[]>): Promise<Check[]> {
+async function waysBack(w: WholeMini, checks: Check[] | Promise<Check[]>, was: ReadonlyMap<string, string>): Promise<Check[]> {
   const refused = w.undos.flatMap(({ of, action, input }) => {
     try { checkInput(w.actions.find((a) => a.id === action) ?? refuse("not_found", `there is no ${action}`), input); return []; } catch (e) { return [`${of}: ${(e as Error).message}`]; }
   });
-  return [...(await checks), check("every undo an app gave is one that Mini takes", refused.length === 0, refused)];
+  return [...(await checks), check("every undo an app gave is one that Mini takes", refused.length === 0, refused), await takenBack(w, was)];
 }
 
 async function play(task: Pick<EvalTask, "id" | "says" | "newChatFrom" | "mode" | "options" | "play" | "helper" | "reaches">, group: Group, w: World, check: (e: Ended) => Check[] | Promise<Check[]>, o: How): Promise<Score> {

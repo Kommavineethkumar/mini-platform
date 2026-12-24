@@ -255,7 +255,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a change or an Undo never takes away wh
     await t.of("Ben").offline(); await ben.says("You are offline.");
     await ben.press("More for Dal"); await item("Take off the plan"); await until("Ben's week without the dal", () => !ben.control("More for Dal"));
     await ben.press("More for Eating out"); await item("Take off the plan"); await until("Ben's week without the other", () => !ben.control("More for Eating out"));
-    await ben.press("Undo"); await until("Ben's week with it again", () => ben.control("More for Eating out"));
+    // The dal's message stands there, with its own Undo, until this one has come.
+    await ben.says("Took Eating out off today."); await ben.press("Undo"); await until("Ben's week with it again", () => ben.control("More for Eating out"));
     await ben.press("Shopping"); await ben.press("What Leeks is for, and changes"); await ben.press("Remove"); await until("Ben's list without them", () => !ben.control("Leeks"));
     // Meanwhile Asha makes the dal for six, and says how many leeks.
     await asha.press("More for Dal"); await item("Change servings"); await fill("For how many", "6"); await inDialog("Save"); await quiet(); await asha.says("for 6");

@@ -7,7 +7,7 @@ import { planText, type TripEvent } from "./plan";
 import { enterSaves, useSaving } from "./parts";
 import { daysText, readTripLine } from "./readTrip";
 import { addToSchedule } from "./schedule";
-import { copyText } from "./shared";
+import { copyText } from "@mini/kit/src/copyText";
 import type { TripList, TripOut } from "./worker";
 
 /** What moving the plan along does, before it is done. */

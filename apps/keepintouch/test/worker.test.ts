@@ -36,6 +36,27 @@ describe("the manifest", () => {
   });
 });
 
+it("takes along one person, one note or one field it cannot read, also through deleting and bringing back", async () => {
+  const { id } = await add("Ravi", { note: "Children: Meera" }), part = `cards:${id.slice(-1)}`, page = `page:${id}`;
+  const person = { id: `odd${id.slice(-1)}`, fullName: "Priya" }, note = { id: "n_odd", rich: ["Allergic to nuts"] }, birthday = { month: 3, day: 9 }, gifts = { ideas: ["Tea"] };
+  const shard = host.kv.get(part) as { people: object[] }, kept = host.kv.get(page) as { notes: object[] };
+  host.kv.set(part, { v: 1, people: [person, ...shard.people.map((c) => ({ ...c, birthday }))] });
+  host.kv.set(page, { ...kept, notes: [note, ...kept.notes], gifts, instagram: "@ravi" });
+  await run("keepintouch.note.add.v1", { id, text: "Likes tea" });
+  await expect(run("keepintouch.gift.add.v1", { id, idea: "Scarf" })).rejects.toThrow("What you wrote about Ravi could not be read. Nothing was changed");
+  for (let i = 0; i < 2; i++) {
+    expect((host.kv.get(part) as { people: unknown[] }).people).toContainEqual(person);
+    expect((host.kv.get(part) as { people: unknown[] }).people).toContainEqual(expect.objectContaining({ name: "Ravi", birthday }));
+    expect(host.kv.get(page)).toMatchObject({ gifts, instagram: "@ravi" });
+    expect((host.kv.get(page) as { notes: unknown[] }).notes).toContainEqual(note);
+    expect((await get(id)).notes.map((n) => n.text)).toEqual(["Children: Meera", "Likes tea"]);
+    if (i) break;
+    await run("keepintouch.person.delete.v1", { ids: [id] });
+    expect((host.kv.get(part) as { people: unknown[] }).people).toEqual([person]);
+    await run("keepintouch.person.restore.v1", { ids: [id] });
+  }
+});
+
 it("leaves people and pages it cannot read as they are, and says so", async () => {
   const { id } = await add("Ravi", { note: "Children: Meera" }), page = [...host.kv.keys()].find((k) => k.endsWith(id)) ?? "", kept = { v: 2, lines: ["Children: Meera"] };
   host.kv.set(page, structuredClone(kept));
@@ -66,6 +87,17 @@ describe("people", () => {
     await expect(run("keepintouch.coming.v1", { days: 0 })).rejects.toThrow("from 1 to 366");
     await expect(run("keepintouch.notnow.v1", { name: "x" })).rejects.toThrow("week or month");
   });
+  it("all that was changed can be taken back, the last first, also once they were deleted", async () => {
+    const { id } = await add("Mia"), states = [await get(id)], undos = [];
+    for (const step of [() => run("keepintouch.person.update.v1", { id, phone: "1" }), () => run("keepintouch.note.add.v1", { id, text: "Likes tea" }), () => run("keepintouch.gift.add.v1", { id, idea: "Book" }),
+      () => run("keepintouch.promise.add.v1", { id, text: "Send the photo" }), () => run("keepintouch.talked.v1", { id }), () => run("keepintouch.person.update.v1", { id, phone: "2" }), () => run("keepintouch.note.add.v1", { id, text: "Moved" })]) {
+      undos.push((await step()).undo);
+      states.push(await get(id));
+    }
+    undos.push((await run("keepintouch.person.delete.v1", { id })).undo);
+    for (const back of undos.reverse()) { await undo(back); expect(await get(id)).toEqual(states.pop()); }
+    expect(states).toEqual([]);
+  });
   it("change field by field, and one change can be taken back after another", async () => {
     const { id } = await add("Ravi", { phone: "111", circles: ["Work"] });
     const phone = await run("keepintouch.person.update.v1", { id, phone: "222" });
@@ -73,7 +105,7 @@ describe("people", () => {
     await undo(phone.undo);
     expect(await get(id)).toMatchObject({ how: "Climbing", contact: { phone: "111" } });
     expect((await get(id)).circles).toBeUndefined();
-    await expect(undo(phone.undo)).rejects.toThrow("changed again since");
+    await expect(undo(phone.undo)).rejects.toThrow("taken back already");
     await expect(run("keepintouch.undo.v1", { id, change: "x" })).rejects.toThrow("too long ago to take back");
     const a = await run("keepintouch.person.update.v1", { id, name: "Ravi M" });
     await run("keepintouch.person.update.v1", { id, name: "Ravi Menon" });

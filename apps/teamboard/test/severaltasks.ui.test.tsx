@@ -39,7 +39,7 @@ const root = document.createElement("div");
 document.body.append(root);
 
 beforeEach(() => {
-  h.settings = { labsSeveralTasks: true }; h.kv.clear(); write = true; review = false; readable = true; hold = null; refuse = null; lose = null; saves.length = 0; boardReads = 0; h.set.mockImplementation(async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); });
+  h.settings = { labsSeveralTasks: true }; h.kv.clear(); write = true; review = false; readable = true; hold = null; refuse = null; lose = null; saves.length = 0; boardReads = 0; h.set.mockImplementation(async (k: string, v: unknown) => { if (k.startsWith("teamboard.offline.")) throw new Error("no room"); h.kv.set(k, structuredClone(v)); });
   tasks = [task("a"), task("b", { order: 1 }), task("c", { order: 2 }), task("d", { column: "doing" }), task("e", { column: "review" })];
   h.request.mockImplementation(async (_a: string, method: string, path: string, body?: Body) => {
     if (method === "GET" && path.endsWith("/board")) {

@@ -3,7 +3,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ago, Banner, Button, Dialog, EmptyPanel, formatShortcut, IconButton, MenuItem, Popover, PresenceStack, Segmented, Spinner, TextArea, useExit, useListMotion, useMakesRoom, useUnfold } from "@mini/kit";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { DiffView } from "../DiffView";
 import { ChangesList } from "../looks/ChangesList";
 import type { Looks } from "../looks/desk";

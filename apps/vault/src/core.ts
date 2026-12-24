@@ -6,8 +6,8 @@ const passes = (item: Item, filter: Filter): boolean => filter === "all" || (fil
 const matchesQuery = (item: Item, q: string): boolean => {
   if (!q) return true;
   if (item.name.toLocaleLowerCase().includes(q)) return true;
-  if (item.site && item.site.toLocaleLowerCase().includes(q)) return true;
-  if (item.username && item.username.toLocaleLowerCase().includes(q)) return true;
+  if (item.site?.toLocaleLowerCase().includes(q)) return true;
+  if (item.username?.toLocaleLowerCase().includes(q)) return true;
   return false;
 };
 export function filterItems(items: Item[], query: string, filter: Filter): Item[] {
@@ -58,6 +58,12 @@ export function siteLabel(site: string): string {
     const host = new URL(site.trim()).hostname;
     return host ? host.replace(/^www\./, "") : site;
   } catch { return site; }
+}
+/** The line under a name in the list: the site, or for a login named after its site the username, which the name does not say. */
+export function itemLine(item: Pick<Item, "name" | "site" | "username" | "kind">): string {
+  const site = item.site ? siteLabel(item.site) : "";
+  if (item.kind === "login" && site && item.name.toLowerCase() === site.toLowerCase()) return item.username || kindLabel(item.kind);
+  return site || item.username || (item.kind === "login" ? kindLabel(item.kind) : "");
 }
 /** The address Open site goes to: a web page only, "github.com" as https. Null for anything else a site field can hold. */
 export function siteUrl(site: string | undefined): string | null {

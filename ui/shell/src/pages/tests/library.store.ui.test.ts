@@ -1047,7 +1047,7 @@ describe("Library · libstore", () => {
       apps.value = [installed() as never];
       await act(async () => { resolve({ status: "installed", app: installed() }); });
       await flush();
-      expect(toast).toHaveBeenCalledWith("Terminal Buddy installed");
+      expect(toast).not.toHaveBeenCalled(); // its own screen says so
       expect(document.body.textContent).toContain("Terminal Buddy is ready");
       const added = document.body.querySelector<HTMLDetailsElement>('[data-testid="install-added"]');
       expect(added?.textContent).toContain("1 screen: Terminal");
@@ -1291,6 +1291,13 @@ describe("Library · local build", () => {
     expect(done).not.toHaveBeenCalled();
     await press("Done");
     expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("an update of one that is here does not say it is not shared: it may well be", async () => {
+    const manifest = { name: "Focus timer", capabilities: [] };
+    act(() => render(h(LocalDoneDialog, { app: { id: "com.acme.focus", version: "0.1.1", scope: { kind: "user" }, manifest } as never, had: manifest as never, name: "Focus timer", onDone: () => {} }), env.root));
+    expect(text()).toContain("Updated on this computer only.");
+    expect(text()).not.toContain("not shared");
   });
 
   it("an app from the catalogue keeps the scope question", () => {

@@ -39,4 +39,5 @@ export function keepFocusOver(win: Window = window): () => void {
   return () => { stop.abort(); left = null; };
 }
 
-if (typeof window !== "undefined" && typeof document !== "undefined" && window.parent !== window) keepFocusOver();
+// Only a page inside another one has a way back to keep. A test may stand in for the window with no page and no parent in it.
+if (typeof window !== "undefined" && window.document && window.parent && window.parent !== window) keepFocusOver();

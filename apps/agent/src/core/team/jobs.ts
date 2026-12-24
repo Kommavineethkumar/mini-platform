@@ -13,6 +13,8 @@ import { checkPart, type Part, partId, partsIn, staleParts } from "./parts";
 import { checkPrompt, mayRemove, MAX_PROMPTS, PROMPT_CHARS, PROMPT_NAME_CHARS, promptsOf, type TeamPrompt } from "./prompts";
 import { checkTop, MAX_TOP, staleTop, type Top, topOf } from "./top";
 import { answerId, checkTip, staleTips, type Tip, TIP_CHARS, tipsOf, type Used, WAITING_EACH } from "./tips";
+import { checkWant, staleWants, type Want, wantId } from "./wants";
+import { checkWatch, staleWatches, type Watch, watchesIn, watchId } from "./watch";
 
 /** The list's room: the parts of it used here. */
 export interface ListRoom extends CopyRoom {
@@ -56,14 +58,15 @@ const must = (desk: Desk, room = desk.list) => {
   if (room.readOnly) throw new ShareProblem(LOOK_ONLY);
   if (room.status !== "live") throw new ShareProblem(OFFLINE);
 };
-/** Add one entry, now or not at all. */
+/** Add one entry, now or not at all. `only`: any teammate could add this one, and the first has it. */
 async function add(room: ListRoom, id: string, value: unknown, only?: "new"): Promise<void> {
   let stored = false;
   await room.batch([{ op: "set", id, value, ...(only ? { ifSeq: 0 } : {}) }], { onApplied: () => { stored = true; } });
   if (stored) return;
   // It only waits on this device. The person is told it did not work, so it must not go out by itself later.
-  await room.batch([{ op: "del", id }]).catch(() => {});
-  throw new ShareProblem(OFFLINE);
+  // Where a teammate may have added it meanwhile, only an entry that nobody has is taken back: anything else there is theirs.
+  await room.batch([{ op: "del", id, ...(only ? { ifSeq: 0 } : {}) }]).catch(() => {});
+  throw new ShareProblem(only ? UNSURE : OFFLINE);
 }
 const nowOf = (desk: Desk) => (desk.now ?? Date.now)();
 const loosen = (desk: Desk, room: string, drop?: true) => desk.device.change("loose", (all) => { all[room] = { at: nowOf(desk), ...(drop ? { drop } : {}) }; });
@@ -365,15 +368,49 @@ export async function sweepParts(desk: Desk, room: ListRoom): Promise<void> {
   if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
 }
 
+// ------------------------------------------------------------------ asking someone to take a part on
+
+/** Ask a teammate to take a line of the person's own shared chat on. Whoever was asked before, or can't, makes way. */
+export async function askMate(desk: Desk, room: ListRoom, chatId: string, text: string, to: Person): Promise<void> {
+  must(desk);
+  must(desk, room);
+  if (listed(desk, chatId).by.id !== desk.me.id) throw new ShareProblem("Only the person who shared this chat can ask someone.");
+  if (to.id === desk.me.id) throw new ShareProblem("Pick a teammate to ask.");
+  const id = wantId(chatId, text), row = room.get(id), value: Want = { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk), is: "asked", to };
+  await (row ? change(desk, { op: "set", id, value, ifSeq: row.seq ?? 0 }, room) : add(room, id, value, "new"));
+}
+/** The one who is asked says that they can't, in their own name. */
+export async function cantDo(desk: Desk, room: ListRoom, want: Want): Promise<void> {
+  must(desk);
+  must(desk, room);
+  const row = room.get(want.id), now = row && checkWant(want.id, row.value) === null ? row.value as Want : undefined;
+  if (!row || now?.is !== "asked" || now.to.id !== desk.me.id || row.by !== want.by.id) throw new ShareProblem("You are no longer asked to do this.");
+  await change(desk, { op: "set", id: want.id, value: { v: 1, id: want.id, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk), is: "no" } satisfies Want, ifSeq: row.seq ?? 0 }, room);
+}
+/** The chat's owner asks nobody any more, or has seen who can't. */
+export async function dropWant(desk: Desk, room: ListRoom, want: Want): Promise<void> {
+  must(desk);
+  must(desk, room);
+  if (listed(desk, want.id.slice(0, want.id.indexOf("-"))).by.id !== desk.me.id) throw new ShareProblem("Only the person who shared this chat can change this.");
+  const row = room.get(want.id);
+  // Something else was said since this was on the screen: that is still to be seen.
+  if (row && row.by === want.by.id) await change(desk, { op: "del", id: want.id, ifSeq: row.seq ?? 0 }, room);
+}
+export async function sweepWants(desk: Desk, room: ListRoom): Promise<void> {
+  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
+  await hush(room, staleWants(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
+}
+
 // ------------------------------------------------------------------ what teammates say about an answer
 
 /** A suggestion of this person's own that no longer holds. It goes when it can, so what it came from doesn't wait for it. */
 const letGo = (tips: ListRoom, tip: Tip) => tips.batch([{ op: "del", id: tip.id }]).catch(() => {});
 /**
  * Say that an answer in a shared chat is right, or what is wrong with it. A correction also reaches the chat's owner as a suggestion for
- * their message box, while there is room for one more from this person. A person's newer word takes the place of their earlier one.
+ * their message box, while there is room for one more from this person: that suggestion, if it made one. A person's newer word takes the
+ * place of their earlier one.
  */
-export async function checkAnswer(desk: Desk, room: ListRoom, tips: ListRoom, chatId: string, answer: string, wrong?: string): Promise<void> {
+export async function checkAnswer(desk: Desk, room: ListRoom, tips: ListRoom, chatId: string, answer: string, wrong?: string): Promise<Tip | undefined> {
   must(desk);
   must(desk, room);
   const chat = listed(desk, chatId), text = wrong === undefined ? undefined : cleanText(wrong), on = answerMark(answer), me = desk.me.id;
@@ -394,6 +431,7 @@ export async function checkAnswer(desk: Desk, room: ListRoom, tips: ListRoom, ch
   }
   // An earlier correction that still waits would say the old words beside the new ones. The new word counts whether or not it goes.
   if (before) await uncheckAnswer(desk, room, tips, before).catch(() => {});
+  return tip;
 }
 /** Take back what this person said about an answer, and the suggestion that came of it unless the owner used it already. */
 export async function uncheckAnswer(desk: Desk, room: ListRoom, tips: ListRoom, check: Check): Promise<void> {
@@ -443,6 +481,27 @@ export async function dropTop(desk: Desk, room: ListRoom, chatId: string): Promi
 export async function sweepTop(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
   await hush(room, staleTop(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
+}
+
+// ------------------------------------------------------------------ who hears of an update
+
+/** Follow a teammate's chat, or stop that. Doing the same twice changes nothing. */
+export async function watchChat(desk: Desk, room: ListRoom, chatId: string, on: boolean): Promise<void> {
+  must(desk);
+  must(desk, room);
+  const id = watchId(chatId, desk.me.id), row = room.get(id), there = !!row && checkWatch(id, row.value) === null && row.by === desk.me.id;
+  if (!on) { if (there) await change(desk, { op: "del", id, ifSeq: row.seq ?? 0 }, room); return; }
+  if (listed(desk, chatId).by.id === desk.me.id) throw new ShareProblem("This is your own chat, so you know when it is updated.");
+  if (there) return;
+  const value: Watch = { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk) };
+  // One that someone else wrote in this person's place gives way.
+  if (row) return change(desk, { op: "set", id, value, ifSeq: row.seq ?? 0 }, room);
+  await add(room, id, value, "new");
+}
+export const clearWatches = (room: ListRoom, chatId: string): Promise<void> => hush(room, watchesIn(room.entries(), chatId)).catch(() => {});
+export async function sweepWatches(desk: Desk, room: ListRoom): Promise<void> {
+  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
+  await hush(room, staleWatches(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
 }
 
 // ------------------------------------------------------------------ prompts a team shares
@@ -547,8 +606,8 @@ export async function askTeam(room: ListRoom, me: Person, q: { text: string; cho
   return value;
 }
 
-/** Answer a teammate's question, or change the answer given before. The asker decides what to tell their agent. */
-export async function answerAsk(room: ListRoom, me: Person, askId: string, a: { picks?: readonly number[]; text?: string }, signal: AbortSignal, at = Date.now()): Promise<void> {
+/** Answer a teammate's question, or change the answer given before: then false. The asker decides what to tell their agent. */
+export async function answerAsk(room: ListRoom, me: Person, askId: string, a: { picks?: readonly number[]; text?: string }, signal: AbortSignal, at = Date.now()): Promise<boolean> {
   ready(room);
   const { ask } = askAt(room, askId), text = cleanText(a.text ?? ""), picks = [...(a.picks ?? [])];
   if (ask.by.id === me.id) throw new ShareProblem("This is your own question.");
@@ -560,6 +619,7 @@ export async function answerAsk(room: ListRoom, me: Person, askId: string, a: { 
   const id = before?.id ?? `r${newToken()}`, value: Reply = { v: 1, id, ask: askId, by: { id: me.id, name: me.name }, at, ...(picks.length ? { picks } : {}), ...(text ? { text } : {}) };
   if (checkAsk(id, value) !== null) throw new ShareProblem("This answer can't be sent.");
   await (row ? changeNow(room, signal, { op: "set", id, value, ifSeq: row.seq ?? 0 }) : add(room, id, value)).catch((e) => { throw roomy(e); });
+  return !before;
 }
 
 /** The asker has what they needed. It stays for a day, closed, for those who answered. */

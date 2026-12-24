@@ -985,6 +985,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "person": {
             "type": "object",
             "properties": {
@@ -1050,7 +1051,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
@@ -1113,6 +1114,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "person": {
             "type": "object",
             "properties": {
@@ -1178,7 +1180,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
@@ -1809,6 +1811,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "person": {
             "type": "object",
             "properties": {
@@ -1874,7 +1877,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
@@ -3339,7 +3342,7 @@
     {
       "id": "keepintouch.reminder.set.v1",
       "title": "Turn the morning reminder for birthdays and promises on or off",
-      "description": "Turns Keep in touch's own morning reminder on or off, and sets its time. It says, without names, when a birthday, another date or a promise is today or tomorrow, and on Mondays, if they want, how many people to say hello to. Use this when the person asks to be told each morning about birthdays or people to talk to. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "description": "Turns Keep in touch's own morning reminder on or off, and sets its time. It says, without names, when a birthday, another date or a promise is near, and on Mondays, if they want, how many people to say hello to. Use this when the person asks to be told each morning about birthdays or people to talk to. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
       "input": {
         "type": "object",
         "properties": {

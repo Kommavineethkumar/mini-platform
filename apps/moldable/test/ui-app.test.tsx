@@ -93,6 +93,20 @@ describe("errors", () => {
     expect(current!.q(".mo-debugger .mo-line[aria-current]")!.textContent).toContain("f(null)");
   });
 
+  it("keep what the script printed before it stopped, and leave that out when it printed nothing", async () => {
+    await open('console.log("Best city", "Pune");\nprint([1, 2]);\nnull.x');
+    runKey();
+    await settle();
+    expect(current!.q('[role="alert"]')!.textContent).toContain("Line 3.");
+    expect(current!.q(".mo-debugger .mo-printed")!.textContent).toBe("Best city Pune\nArray(2)");
+    current!.unmount();
+    await open("null.x");
+    runKey();
+    await settle();
+    expect(current!.q(".mo-debugger")).not.toBeNull();
+    expect(current!.q(".mo-debugger .mo-printed")).toBeNull();
+  });
+
   it("offers Copy error from the debugger's More, and Run runs again", async () => {
     const { services } = await open("null.x");
     runKey();

@@ -1,5 +1,6 @@
 // The To-dos page (labs): open checkboxes from the notes shown, by when. A ticked one stays in its place, struck through and
 // with Undo, for a few seconds, then fades and the rows below move up.
+import { homeWeek } from "@mini/types/region";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Checkbox, Empty, Field, IconButton, Skeleton, useFlip, useKeepFocus } from "@mini/kit";
 import type { NoteView } from "../core";
@@ -16,12 +17,7 @@ const PAGE = 200;
 type Held = { todo: Todo; state: "saving" | "done" | "leaving" };
 
 /** The first day of the week where the person is: 1 for Monday to 7 for Sunday. */
-function firstDay(): number {
-  try {
-    const l = new Intl.Locale(navigator.language) as Intl.Locale & { weekInfo?: { firstDay?: number }; getWeekInfo?: () => { firstDay?: number } };
-    return (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1;
-  } catch { return 1; }
-}
+const firstDay = (): number => homeWeek().first;
 
 /** A day in the person's words: Tomorrow, or the weekday and date (with the year when it is far off). */
 export function dayWords(day: string, today: string): string {

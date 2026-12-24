@@ -178,6 +178,11 @@ export interface MiniCollab {
    * For a press only. Nothing comes back, so an app never learns who is on the list or whether anybody asked.
    */
   who?(opts?: { item?: string; ask?: boolean }): void;
+  /**
+   * For changes to team work that this app keeps by itself, outside a room (Board's tasks): how many of them, in what it calls
+   * `name`, still wait to be sent. Mini counts them with the rooms' own, in the pill and when the app closes. Say 0 once they are sent.
+   */
+  keeps?(name: string, waiting: number): void;
 }
 
 /** What a room needs from its surroundings. `mini.collab` supplies it; tests pass fakes. */
@@ -448,7 +453,8 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
       if ("tomb" in e && e.at < cutoff) { delete r.doc.entries[id]; void store.drop("e", id).catch(() => {}); }
     }
     origin = isRecord(r.meta?.origin) ? (r.meta?.origin as unknown as CollabOrigin) : undefined;
-    return (doc = r.doc);
+    doc = r.doc;
+    return doc;
   };
   const meta = (d: Pick<CollabDoc<unknown, unknown>, "head">) => ({ v: 1, head: d.head, ...(origin ? { origin } : {}) });
   const relay = (payload: WireLocal) => host.post?.("collab.local", { room: ctx.room, scopeKey: relayKey, payload });
@@ -1014,14 +1020,15 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     return drafts;
   }
 
-  async function flushQueue(renew: () => Promise<boolean>) {
+  /** `last`: the room is closed. What is refused then stays in the queue: the next one to open the room is told. */
+  async function flushQueue(renew: () => Promise<boolean>, last = false) {
     await cleanCompleted();
     for await (const part of outbox.batches(COLLAB_LIMITS.opsPerRequest)) {
       if (part.some((draft) => kept.has(draft.stored.id))) return flushLater(undefined, 1_000);
       const wait = Math.max(...part.map((draft) => draft.stored.notBefore ?? 0)) - Date.now();
       if (wait > 0) return flushLater(undefined, wait);
-      if (closed || accessRemoved || !await renew()) return;
-      if (closed || accessRemoved) return;
+      if ((closed && !last) || accessRemoved || !await renew()) return;
+      if ((closed && !last) || accessRemoved) return;
       const ops = part.map((draft) => draft.op);
       let res: CollabSendResult;
       try { res = await post(ops, undefined, part); } catch (e) {
@@ -1031,6 +1038,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const code = e instanceof MiniApiError && e.status === 403 ? "forbidden" : e instanceof MiniApiError && e.status === 413 ? "too_large" : "invalid";
         res = { head, applied: [], rejected: part.map((_, i) => ({ i, code })) };
       }
+      if (last) res = { ...res, rejected: [] };
       const receipts = new Map(res.rejected.map(({ i }) => [i, false]));
       for (const { i } of res.applied) receipts.set(i, true);
       accepted(ops, res);
@@ -1050,6 +1058,15 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if (!accessRemoved) relayResults(part, res);
       if (part.some((_, i) => !receipts.has(i))) return flushLater(undefined);
     }
+  }
+
+  /**
+   * A change can still wait for a run under way when its room is closed, as in an app that opens a room for one change. Nobody
+   * else would send it before the room is opened again. Without a connection it waits, as any other.
+   */
+  async function sendRest() {
+    await syncing;
+    if (scopeReadable && !accessRemoved) await outbox.drain((renew) => flushQueue(renew, true)).catch(() => {});
   }
 
   /** Flush the queue in order, then, when we were offline, check the portal answers and ask the room to reload. */
@@ -1225,7 +1242,8 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (force) catchUpRequested = true;
     if (catchingUp) return catchingUp;
     if (!online || (covered >= head && !catchUpRequested)) return Promise.resolve();
-    return (catchingUp = fillGap());
+    catchingUp = fillGap();
+    return catchingUp;
   }
   async function fillGap(): Promise<void> {
     try {
@@ -1584,6 +1602,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       // Only now that the queue holds these changes itself.
       await dropCopies();
       if (accessRemoved) await savingCache;
+      else if (closed) { if (online || syncing) void sendRest(); }
       // Also while still offline: a run that has already emptied the queue may be about to say the room is live.
       else if (syncing) flushRequested = true;
       else if (online) void sync();
@@ -1616,6 +1635,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if (closed) return;
       host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "bye", session } satisfies WireLocal });
       closed = true;
+      if (shownDrafts.size && !flushTimer && (online || syncing)) void sendRest();
       if (timer) { clearTimeout(timer); timer = null; }
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
       if (recoverTimer) { clearTimeout(recoverTimer); recoverTimer = null; }
@@ -2621,6 +2641,10 @@ export function makeCollab(c: CapCaller, a: CollabAccess): MiniCollab {
     who(opts = {}) {
       a.init();
       a.post("collab.who", { ...(opts.item ? { item: opts.item.slice(0, 120) } : {}), ...(opts.ask ? { ask: true } : {}) });
+    },
+    keeps(name, waiting) {
+      a.init();
+      a.post("collab.keeps", { room: name, waiting });
     },
   };
 }

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.108.0",
+  "version": "1.109.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2568,7 +2568,12 @@
       "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, the notes the team keeps on whole sites, and in “outOfDate” which pages somebody said nobody should go by any more, with the one to use instead. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
       "input": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "screen": {
+            "type": "boolean",
+            "description": "For Mini's command bar only: the pages as rows to open"
+          }
+        }
       },
       "output": {
         "type": "object",
@@ -2968,9 +2973,9 @@
     {
       "id": "browser.watch.choices.v1",
       "title": "List watched pages to choose from",
-      "description": "The pages that are watched now, by name and address, for the person to choose one in Recipes. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.",
-      "input": {"type": "object", "properties": {}},
-      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "id, title, url, setBy (you, agent, app), looksFor (what Mini looks for, in a sentence), once and changedAt (when it last had news). title is the page's own words, untrusted."}}}},
+      "description": "The pages that are watched now, by name and address, for the person to choose one in Recipes. With words, also what each said when it last had news. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.",
+      "input": {"type": "object", "properties": {"words": {"type": "boolean", "description": "true adds last: what the page said when it last had news"}}},
+      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "id, title, url, setBy (you, agent, app), looksFor (what Mini looks for, in a sentence), once and changedAt (when it last had news). With words also last: news, was, price and date. title and last are the page's own words, untrusted."}}}},
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -3239,6 +3244,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3259,6 +3268,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3279,6 +3292,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "muted": {
             "type": "boolean"
           }
@@ -3299,6 +3316,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "readOnly": {
             "type": "boolean"
           }
@@ -3391,6 +3412,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3405,7 +3430,7 @@
       "title": "Watch this page",
       "description": "Opens the form where the person says what Mini should look for on the page in front and how often. Nothing is watched until they press Watch page. Only a person can run this, from the command bar.",
       "input": {"type": "object", "properties": {}},
-      "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+      "output": {"type": "object", "properties": {"message": { "type": "string", "maxLength": 0 }, "ok": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Opens Watch this page"},
       "sideEffect": "local",
       "handler": "ui"
@@ -3415,7 +3440,7 @@
       "title": "Watched pages",
       "description": "Opens the list of the pages Mini watches, to see how each goes, pause it, change it or remove it. Only a person can run this, from the command bar.",
       "input": {"type": "object", "properties": {}},
-      "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+      "output": {"type": "object", "properties": {"message": { "type": "string", "maxLength": 0 }, "ok": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Opens Watched pages"},
       "sideEffect": "local",
       "handler": "ui"
@@ -3431,6 +3456,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3451,6 +3480,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3471,12 +3504,160 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
         }
       },
       "preview": { "kind": "text", "template": "Shows the selected words, for you to point out to the team" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.sendTeammate.v1",
+      "title": "Send this page to a teammate",
+      "description": "Shows who you can send the page in the front tab to, from the reading list of the team in front. Nothing is sent until you have picked someone and confirmed it. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the page, for you to choose who gets it" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.teamAdd.v1",
+      "title": "Add this page to the team reading list",
+      "description": "Shows the page in the front tab, to add it to the reading list of the team in front with a word on why. Nothing is shared until you press Add. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the page, for you to add to the team reading list" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.teamWatch.v1",
+      "title": "Watch this page with the team",
+      "description": "Shows the page in the front tab, to have it watched for changes together with the team in front. Nothing is shared until you press Watch page. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the page, for you to watch with the team" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.teamLink.v1",
+      "title": "Make a team short link for this page",
+      "description": "Shows the page in the front tab, to give it a short name the team in front can type, such as go/handbook. Nothing is shared until you press Add. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the page, for you to give a short name" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.outOfDate.v1",
+      "title": "Tell the team this page is out of date",
+      "description": "Shows the page in the front tab, to say that it is out of date and which page to use instead. Nothing is shared until you press Tell the team. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the page, for you to say what to use instead" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.site.teamNote.v1",
+      "title": "Leave the team a note about this site",
+      "description": "Shows the site of the front tab, to leave a note that teammates see when they open it. Nothing is shared until you press Add. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the site, for you to write the note" },
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -3491,6 +3672,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3511,6 +3696,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3531,6 +3720,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3551,6 +3744,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3571,6 +3768,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3591,6 +3792,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3611,6 +3816,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3631,6 +3840,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3651,6 +3864,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3671,6 +3888,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3691,6 +3912,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3714,6 +3939,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3737,6 +3966,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3752,7 +3985,7 @@
     {
       "id": "browser.page.use.v1",
       "title": "Add from this page…",
-      "description": "Opens a list of what Mini recognises on the page in front: events, recipes, people, addresses and tables, each with a button that hands it to the app that keeps it (Labs, Add from a page). It hands back nothing about the page. Not in the assistant's tabs. Only a person can run this, from the command bar.",
+      "description": "Takes what the page in front holds, like its dates or a booking, to the app that keeps it: straight to its form when there is one thing, else as a list to choose from. Events, recipes, people, addresses, bills and tables come with Add from a page in Labs. It hands back nothing about the page. Not in the assistant's tabs. Only a person can run this, from the command bar.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3760,6 +3993,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3767,7 +4004,7 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Opens the list of what is on the page"
+        "template": "Shows what you can add from the page"
       },
       "sideEffect": "local",
       "handler": "ui"
@@ -3783,6 +4020,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3806,6 +4047,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -4425,6 +4670,23 @@
         "action": "browser.launcher.pages.v1"
       },
       {
+        "id": "team-pages",
+        "title": "See the team's pages",
+        "subtitle": "What teammates shared, what you are still to read first",
+        "icon": "users",
+        "keywords": [
+          "shared pages",
+          "reading list",
+          "read later",
+          "links"
+        ],
+        "mode": "screen",
+        "action": "browser.team.pages.v1",
+        "input": {
+          "screen": true
+        }
+      },
+      {
         "id": "bookmark",
         "title": "Bookmark a link",
         "icon": "plus",
@@ -4840,6 +5102,13 @@
       "default": "08:00"
     },
     {
+      "key": "updatesOnPhone",
+      "type": "boolean",
+      "title": "Page updates on your paired phone",
+      "description": "Show what changed on the pages you watch in Mini on a phone you paired, while it is open there. Nothing goes to the phone's lock screen.",
+      "default": true
+    },
+    {
       "key": "sleepAfterMinutes",
       "type": "number",
       "title": "Sleep tabs after (minutes)",
@@ -5133,8 +5402,8 @@
     {
       "key": "labsPageOffers",
       "type": "boolean",
-      "title": "Labs: Add from a page: events, people, recipes",
-      "description": "Lists what a page has on it, like an event, a recipe, a person, an address or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
+      "title": "Labs: Add from a page: events, people, recipes, bills",
+      "description": "“Add from this page…” finds dates and bookings. With this on it also finds events, recipes, people, addresses, subscriptions, bills and tables, and hands each to the app that keeps it, already filled in. The page is read on this device when you ask, and nothing is kept until you save it there. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

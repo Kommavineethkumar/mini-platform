@@ -25,6 +25,8 @@ export const OTHER_WORDS: Readonly<Record<string, readonly string[]>> = {
   "page:settings/appearance": ["dark mode", "light mode", "night mode", "wallpaper"],
   "page:library": ["app store", "plugins", "add-ons"],
   "command:lasso.capture": ["screenshot", "screen shot"],
+  // The Browser's "Add from this page…": what two of its rows were called while each was one of its own.
+  "action:browser.page.use.v1": ["add dates from this page", "add a booking to trips"],
 };
 
 /** What people type for an action by another name, by how its title begins: "delete" for "Move to Trash". The more exact beginning stands first. */

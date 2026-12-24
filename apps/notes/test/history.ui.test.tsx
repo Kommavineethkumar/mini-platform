@@ -9,12 +9,12 @@ const REVS = [
   { id: "r_a", text: "Plan\nfirst", at: 1_000, savedAt: 1_500, title: "Plan", words: 2 },
 ];
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]),
+  list: vi.fn(async () => [] as unknown[]),
   search: vi.fn(async () => []),
   create: vi.fn(),
   update: vi.fn(async (id: string, patch: { text?: string }) => ({ id, text: patch.text ?? "", title: "Plan", pinned: false, createdAt: 1, updatedAt: 4_000 })),
   remove: vi.fn(),
-  revisions: vi.fn(async (_id: string) => [] as any[]),
+  revisions: vi.fn(async (_id: string) => [] as unknown[]),
   restoreRevision: vi.fn(async (id: string, revisionId: string, _ws?: string) => ({ id, text: revisionId === "r_a" ? "Plan\nfirst" : "Plan\nsecond draft", title: "Plan", pinned: false, createdAt: 1, updatedAt: 5_000 })),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
@@ -33,7 +33,7 @@ vi.mock("@mini/sdk", () => ({
 import { mini } from "@mini/sdk";
 import { App } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
 const host = document.createElement("div");
 document.body.append(host);
 afterEach(() => render(null, host));
@@ -371,7 +371,7 @@ describe("Notes history", () => {
     await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { must(button(/^History$/)).click(); });
     await tick();
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Plan\nunsaved words" }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Plan\nunsaved words" }, "local:ws_1", expect.any(Number));
   });
 
   it.each(["older result", "older error"])("does not replace a newer revision list after History reopens (%s)", async (late) => {
@@ -446,6 +446,6 @@ it("keeps the newer title in the note list when an earlier restore reply arrives
     await tick();
     expect(current.value).toBe(newer.text);
     expect(rowTitle()).toBe(newer.title);
-    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(NOTE.id, { text: newer.text }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(NOTE.id, { text: newer.text }, "local:ws_1", expect.any(Number));
   } finally { finish(); }
 });

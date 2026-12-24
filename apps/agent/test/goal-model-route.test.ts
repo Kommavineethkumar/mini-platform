@@ -8,11 +8,11 @@ import { Controller } from "../src/ui/controller";
 
 function stub() {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
-  const views: any[] = [];
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const views: unknown[] = [];
   const mini = {
     context: { workspace: "test" }, settings: {},
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       let set = listeners.get(ev);
       if (!set) { set = new Set(); listeners.set(ev, set); }
       const mine = set;
@@ -113,18 +113,18 @@ it("does not dispatch a goal if the reviewed provider disappears while waiting f
     releaseFirst();
     await c.session.idle();
     expect(c.state.conv?.goal?.status).toBe("paused");
-    for (let i = 0; i < c.state.slots.limit; i++) releaseSlots.push((await c["slots"].acquire(`fixture-${i}`))!);
+    for (let i = 0; i < c.state.slots.limit; i++) releaseSlots.push((await c.slots.acquire(`fixture-${i}`))!);
     await c.send("/goal resume");
     await vi.waitFor(() => expect(c.session.snapshot.waiting).toBe(true));
     catalogue = [other];
     await c.loadModels();
     expect(c.state.model).toBe("fixture_route_B::same-model");
-    releaseSlots.splice(0).forEach(release => release());
+    releaseSlots.splice(0).forEach(release => { release(); });
     await c.session.idle();
     expect({ status:c.state.conv?.goal?.status, streams:stream.mock.calls.length }).toEqual({ status:"paused", streams:1 });
   } finally {
     releaseFirst();
-    releaseSlots.forEach(release => release());
+    releaseSlots.forEach(release => { release(); });
     c.dispose();
   }
 });
