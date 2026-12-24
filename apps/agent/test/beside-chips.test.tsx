@@ -229,10 +229,14 @@ describe("a task, an event, an app, a PDF or a file beside", () => {
     for (const bad of [null, "x", [], { id: 5 }, { id: "t_2", title: "Another" }]) expect(await say(TASK, async () => ok(bad))).toContain("It may be gone");
   });
 
-  it("never puts an event on the message that only the person can see", async () => {
-    const { c } = here([], async () => ok({ ...(answers["schedule.event.get.v1"] as object), private: true }));
-    await c.attachBeside(EVENT);
-    expect(c.state.attachments).toEqual([]);
+  it("marks an event that only the person can see, when Schedule gives its words, and never takes a busy block", async () => {
+    const event = (o: object) => async () => ok({ ...(answers["schedule.event.get.v1"] as object), ...o });
+    const mine = here([], event({ private: true })).c;
+    await mine.attachBeside(EVENT);
+    expect(mine.state.attachments).toMatchObject([{ private: true, untrusted: true }]);
+    const busy = here([], event({ private: true, busy: true })).c;
+    await busy.attachBeside(EVENT);
+    expect(busy.state.attachments).toEqual([]);
   });
 
   it("asks only the app a thing belongs to, whatever other apps call their actions", async () => {
