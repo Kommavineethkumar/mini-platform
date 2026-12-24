@@ -3,6 +3,7 @@
 import { Avatar, Button, IconButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type TeamAsk, replyWords } from "../../core/team/asks";
+import { planDecided } from "../../core/team/planAsk";
 import { shareWords } from "../../core/team/jobs";
 import { cleanLine } from "../../core/team/shared";
 import type { Controller, UiState } from "../controller";
@@ -20,8 +21,10 @@ export function AnswerLine({ c, s, door, chatId }: { c: Controller; s: UiState; 
     return ask ? [{ ask, from, step: Object.values(s.runs).flatMap((r) => r.conversationId === from.chat ? r.steps : []).find((x) => x.id === from.step) }] : [];
   });
 
+  // A plan is decided in its own chat, so it is looked at while that is on screen.
+  const conv = s.conv, plans = asked.filter((x) => conv && x.from.chat === conv.id && planDecided(x.from.step, conv, Object.values(s.runs).filter((r) => r.conversationId === conv.id)));
   // The person answered, or cancelled: no one needs to think about it any more. One that ran out of time stays open for an answer.
-  const settled = asked.filter((x) => x.step && (x.step.status === "ok" || x.step.status === "denied"));
+  const settled = [...asked.filter((x) => x.step && (x.step.status === "ok" || x.step.status === "denied")), ...plans];
   const over = settled.map((x) => x.ask.id).join(" ");
   useEffect(() => {
     if (!over || !live || desk.readOnly) return;

@@ -42,10 +42,10 @@
 .cmp-t { min-width: 0; padding-right: var(--sp-3); overflow-wrap: anywhere; white-space: pre-wrap; }
 .cmp-row:not(.differs) .cmp-t { color: var(--ink2); }
 .cmp-text.alone .cmp-row { grid-template-columns: 4.5ch 3ch minmax(0, 1fr); }
+.cmp-none { grid-column: span 3; background: var(--fill); }
 .cmp-text.alone .cmp-none { display: none; }
 .differs .left { background: var(--danger-wash); }
 .differs .right { background: var(--ok-wash); }
-.cmp-none { grid-column: span 3; background: var(--fill); }
 .cmp-text del, .cmp-text ins, .cmp-table del, .cmp-table ins { border-radius: var(--r-xs); color: inherit; font-weight: var(--fw-semibold); }
 .cmp-text del, .cmp-table del { background: color-mix(in srgb, var(--danger) 18%, transparent); text-decoration: line-through; text-decoration-thickness: 1px; }
 .cmp-text ins, .cmp-table ins { background: color-mix(in srgb, var(--ok) 20%, transparent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }

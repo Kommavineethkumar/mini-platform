@@ -238,7 +238,7 @@ function roomPanesOf(raw: unknown): RoomPanes[] | undefined {
 export function createMini(envOverride?: Partial<MiniEnv>) {
   if (!envOverride && typeof window !== "undefined") watchThrown(window); // before the app's code: what it throws later can be said
   nameShiftTab(); // an app without the kit, too: Shift+Tab is "Tab" for every key listener it adds after this
-  let env: MiniEnv | null = envOverride?.bridge && envOverride.fetch ? (envOverride as MiniEnv) : null;
+  let env: MiniEnv | null = envOverride && envOverride.bridge && envOverride.fetch ? (envOverride as MiniEnv) : null;
   const getEnv = (): MiniEnv => (env ??= { ...defaultEnv(), ...envOverride } as MiniEnv);
   /** Living seams: `mini.seam`, and the drops the SDK reports by itself (`watchDrops`, installed with the handshake). */
   const seam = makeSeam((payload) => bridge?.post("seam.crossed", payload), Date.now, () => getEnv().document, (payload) => bridge?.post("seam.changed", payload));
@@ -1152,7 +1152,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (sc) return sidebar.on(sc, cb);
     if (LOCAL_EVENTS.has(event)) {
       let set = local.get(event);
-      if (!set) { set = new Set(); local.set(event, set); }
+      if (!set) local.set(event, (set = new Set()));
       set.add(cb);
       if (event === "intent" && !initialIntentSeen && state) {
         const it = intentOf(initParams);

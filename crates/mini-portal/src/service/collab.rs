@@ -6,6 +6,8 @@
 //! for [`TOMBSTONE_MS`] so a late write cannot bring it back unnoticed. Who may do what follows the scope:
 //! anyone who can see it reads, guests and viewers never write (design § 2, D1 and D3).
 
+#[path = "collab_asked.rs"]
+mod collab_asked;
 #[path = "collab_merge.rs"]
 mod collab_merge;
 #[path = "collab_workshop.rs"]
@@ -471,6 +473,8 @@ fn send_with_limit(
     let now = now_ms();
     let room_generation = generation(tx, &room.key)?;
     let mut head = tx.collab_room_head(&room.key)?;
+    let asked = collab_asked::is_asked_room(p);
+    let asked_room = if asked && collab_asked::needs_room(&ops, &user.id) { tx.collab_entries_since(&room.key, 0)? } else { Vec::new() };
     let (mut applied, mut rejected, mut numbered) = (Vec::new(), Vec::new(), Vec::new());
     let (mut batch_delta_count, mut batch_delta_bytes) = (0i64, 0i64);
     for (i, op) in ops.into_iter().enumerate() {
@@ -501,6 +505,10 @@ fn send_with_limit(
         let original_value = value.clone();
         let previous = tx.collab_entry(&room.key, ns, &key)?;
         let live = previous.as_ref().filter(|row| !row.tomb);
+        if asked && ns == "e" && !collab_asked::theirs(&asked_room, &user.id, &key, live, tomb, now) {
+            rejected.push(json!({"i": i, "code": "not_yours"}));
+            continue;
+        }
         // A restore must see the exact row from GET. A new tombstone is a concurrent deletion, even
         // if the backup contained no live row. Ordinary creates still treat tombstones as absent.
         let observed = if raw["op"] == "restore" { previous.as_ref() } else { live };
@@ -584,8 +592,8 @@ fn send_with_limit(
     Ok((answer, Some(room.draft(user, data))))
 }
 
-/// Whether an entry is `user`'s to write. Every entry is, but a person's own switch among the team's rules
-/// (`off-<userId>`, docs/design/team-rules.md): only they say whether rules run for what they do.
+/// Whether an entry is `user`'s to write. Every entry is, but what a person said in a poll or a look back (collab_asked.rs) and
+/// their own switch among the team's rules (`off-<userId>`, docs/design/team-rules.md): only they say whether rules run for what they do.
 fn theirs(p: &RoomPath, ns: &str, key: &str, user: &User) -> bool {
     p.app_id != "core" || p.room != "rules" || ns != "e" || key.strip_prefix("off-").is_none_or(|id| id == user.id)
 }

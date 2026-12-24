@@ -373,7 +373,7 @@ describe("Prompt 12: parent with two workers on a disposable repo", () => {
         yield text("Worker B timed out and was cancelled; no patch."); yield done();
       }
     }, {
-      "WORKER-B": async function* (req, signal) {
+      "WORKER-B": async function* (_req, signal) {
         await waitAbort(signal);
         bAborted = !!signal?.aborted;
         yield done();

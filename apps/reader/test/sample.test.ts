@@ -42,7 +42,7 @@ describe("the sample document", () => {
 });
 
 describe("PDFs in the workspace folder", () => {
-  const entry = (name: string, mtime = 1, kind: FsEntry["kind"] = "file"): FsEntry => ({ name, kind, size: 1, mtime });
+  const entry = (name: string, mtime = 1, kind: FsEntry["kind"] = "file"): FsEntry => ({ name, kind, size: 1, mtime: mtime * 60_000 });
   const disk: Record<string, FsEntry[]> = {
     "": [entry("old.pdf", 1), entry("notes.md", 9), entry(".hidden.pdf", 9), entry("papers", 5, "dir"), entry("Documents", 9, "dir"), entry(".ssh", 9, "dir"), entry("empty", 6, "dir")],
     papers: [entry("a.pdf", 2), entry("b.PDF", 3), entry("c.pdf", 1)], empty: [],
@@ -51,6 +51,11 @@ describe("PDFs in the workspace folder", () => {
     const asked: string[] = [];
     expect(await folderPdfs(async (p) => { asked.push(p); return disk[p] ?? []; })).toEqual(["old.pdf", "papers/b.PDF", "papers/a.pdf"]);
     expect(asked).toEqual(["", "empty", "papers"]);
+  });
+  it("counts numbers as numbers in files that came together", async () => {
+    const came = ["paper-10.pdf", "paper-2.pdf", "Paper-1.pdf"].map((name, i) => ({ ...entry(name, 7), mtime: 7 * 60_000 + 3 - i }));
+    expect(await folderPdfs(async () => came)).toEqual(["Paper-1.pdf", "paper-2.pdf", "paper-10.pdf"]);
+    expect((await folderPdfs(async () => [...came, entry("aaa.pdf", 6), entry("zzz.pdf", 8)]))[0]).toBe("zzz.pdf");
   });
   it("passes over a folder it cannot list, and stops once it is not wanted", async () => {
     expect(await folderPdfs(async (p) => { if (p) throw new Error("no"); return disk[""]; })).toEqual(["old.pdf"]);

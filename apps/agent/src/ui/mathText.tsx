@@ -262,7 +262,7 @@ export function mathNodes(source: string, display = false): ComponentChildren[] 
       if (ch === " ") continue;
       if (ch === ",") { out.push(source[i] === " " ? ", " : ","); continue; }
       const before = out[out.length - 1];
-      const opens = before === undefined || (typeof before === "string" && /[\s(\[/]$/.test(before));
+      const opens = before === undefined || (typeof before === "string" && /[\s([/]$/.test(before));
       // The sign a line is lined up at starts its column, and keeps its distance from what follows.
       if (/[=<>]/.test(ch) && end === "cell" && !out.length) { out.push(`${ch} `); continue; }
       if (/[=+<>-]/.test(ch) && !small && !opens) { out.push(` ${ch === "-" ? "−" : ch} `); continue; }

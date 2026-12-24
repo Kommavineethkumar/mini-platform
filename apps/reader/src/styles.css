@@ -151,11 +151,13 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pop { top: calc(54px + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(310px, calc(100% - 20px)); }
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-25); }
 .pop.more { width: min(250px, calc(100% - 20px)); }
-.pop.more .lg-body { padding: 5px; gap: 1px; }
 /* The rest of the menu fades in where its More… row stood; nothing travels past the resting pointer. */
 .pop.more .fold { display: flex; flex-direction: column; align-items: stretch; gap: 1px; animation: mini-fade var(--dur-enter) var(--ease); }
+.stepper button, .segs button { height: 24px; min-width: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-thumb-r, 5px); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
 .pop.more button { display: flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 9px; border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.stepper button:hover:not(:disabled), .segs button:hover { background: var(--lg-active); }
 .pop.more button:hover:not(:disabled) { background: var(--lg-hover); }
+.stepper button:disabled { opacity: var(--op-disabled); }
 .pop.more button:disabled { opacity: var(--op-disabled); }
 /* A menu's checked items (the zoom menu's fit) carry the kit's check icon at the end of the row. */
 .pop.more .tick { display: inline-flex; margin-left: auto; }
@@ -177,10 +179,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .mode.auto .swatch .aa { background: linear-gradient(115deg, var(--sw-light-ink) 50%, var(--sw-dark-ink) 50%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .stepper, .segs { display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, 7px); background: var(--lg-hover); }
 .stepper output { min-width: 2.6ch; text-align: center; font-variant-numeric: tabular-nums; }
-.stepper button, .segs button { height: 24px; min-width: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-thumb-r, 5px); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
 .segs button > svg { display: block; margin: auto; }
-.stepper button:hover:not(:disabled), .segs button:hover { background: var(--lg-active); }
-.stepper button:disabled { opacity: var(--op-disabled); }
 .segs button.on { background: var(--lg-ink); color: var(--stage); }
 .hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 /* The Appearance popover: a small heading over the colours, rows that wrap when their choices are wide, and the rarely
@@ -194,17 +193,18 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .more-opts > summary, .review details > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: 24px; color: var(--muted); font-size: var(--fs-sm); cursor: default; border-radius: var(--r-sm); }
 .more-opts > summary::-webkit-details-marker, .review details > summary::-webkit-details-marker { display: none; }
 .more-opts > summary::before, .review details > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.lg .more-opts > summary::before { border-color: currentColor; }
 .more-opts[open] > summary::before, .review details[open] > summary::before { transform: rotate(45deg); }
 .more-opts > summary:hover { color: var(--lg-ink); }
 .review details > summary:hover { color: var(--ink); }
 .more-opts > summary:focus-visible, .review details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* The popovers sit on the reading paper, which need not match the app's theme, so their quiet text takes the paper's soft ink. */
 .lg .hint, .appearance .pop-head, .lg .more-opts > summary:not(:hover) { color: var(--ink-soft); }
-.lg .more-opts > summary::before { border-color: currentColor; }
 .appearance .more-opts > .pop-sec { margin-top: var(--sp-1); }
 
 .findbar { top: calc(54px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(calc(100% - 20px), 400px); border-radius: 9px; }
 .findbar > .lg-body { flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); }
+.pop.more .lg-body { padding: 5px; gap: 1px; }
 /* Page view's options, and how far a search has got, on a row of their own that wraps rather than overflowing. */
 .findbar .opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-35); flex-basis: 100%; min-width: 0; padding: 0 0 var(--sp-1) var(--sp-5); font-size: var(--fs-sm); }
 .findbar .scan { margin: 0; }
@@ -391,8 +391,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   box-shadow: var(--c-card-sh, var(--card-shadow));
   overflow: hidden;
 }
-.recent li + li { border-top: 1px solid var(--hair-0); }
 .recent li { display: flex; align-items: center; position: relative; }
+.recent li + li { border-top: 1px solid var(--hair-0); }
 .recent .ropen {
   display: flex;
   align-items: center;
@@ -703,6 +703,14 @@ button.reader-at:hover { background: var(--hover); }
 .studyDot:hover, .studyDot:focus-visible, .studyMarks[data-focused] .studyDot { opacity: 1; }
 .studyDot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .studyDot::after { content: ""; position: absolute; inset: -8px; }
+/* The same in the reading view, where the dot stands before the paragraph (.note-side, labs.css). */
+.reflow .study-words { border-radius: var(--r-2xs); background: var(--study-wash); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.reflow .study-words[data-focused] { text-decoration: underline solid var(--study-ink) 2px; text-underline-offset: .2em; }
+.reflow [data-kept]:not(:has(.study-words)) { border-inline-start: 3px solid var(--study-ink); padding-inline-start: var(--sp-2); }
+.study-spot { position: relative; width: 10px; height: 10px; margin: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-round); background: var(--study-ink); opacity: .85; cursor: pointer; }
+.study-spot:hover, .study-spot:focus-visible, .study-spot[data-focused] { opacity: 1; }
+.study-spot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.study-spot::after { content: ""; position: absolute; inset: -8px; }
 
 .side.study { left: auto; right: 0; width: min(340px, 92%); border-right: 0; border-left: 1px solid var(--hair); }
 .study-title { margin: 0; flex: none; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -773,10 +781,10 @@ button.reader-at:hover { background: var(--hover); }
 @keyframes study-arrive { 0% { opacity: 0; transform: translateX(-24px) scale(.96); background: var(--study-wash); } 60% { opacity: 1; } }
 @media (forced-colors: active) {
   .studyMark { forced-color-adjust: none; background: transparent; mix-blend-mode: normal; box-shadow: inset 0 -2px 0 Highlight; /* style-ok: system colour underline in forced colours */ }
-  .studyDot { forced-color-adjust: none; background: Highlight; opacity: 1; }
+  .studyDot, .study-spot { forced-color-adjust: none; background: Highlight; opacity: 1; }
   .study-card::before, .study-swatch { forced-color-adjust: none; background: CanvasText; }
 }
-@media print { .studyMarks, .studyDot, .excerpt-chip, .recall-bar { display: none; } }
+@media print { .reflow .study-words { background: transparent; text-decoration: none; } .reflow [data-kept] { border: 0; padding: 0; } .studyMarks, .studyDot, .excerpt-chip, .recall-bar { display: none; } }
 
 /* ------------------------------------------------------------------ Study review (Labs: labsRecall; src/study/recall.ts) */
 /* The passage being recalled is covered where it was read: an opaque wash of its card's colour over each line. */

@@ -588,7 +588,7 @@ describe("host-enforced adoption fencing", () => {
   });
 
   it("on a host that does not fence adoption, no take under a transaction adopts the live page, not even the first", async () => {
-    const { source, destination } = await pair();
+    const { destination } = await pair();
     const host = pageHost({ fencing: false });
     host.bind("source-page", "source");
     destination.wv.adopt.mockImplementation(host.adopter("destination"));
@@ -603,7 +603,7 @@ describe("host-enforced adoption fencing", () => {
   });
 
   it("old host: a mover delayed before its first adoption cannot take the page from a later winner", async () => {
-    const { source, destination } = await pair();
+    const { destination } = await pair();
     const other = await frame("other");
     await other.state.refreshTabs();
     const host = pageHost({ fencing: false });

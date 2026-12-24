@@ -47,6 +47,19 @@ async function setup(names: string[], extra: never[] = []) {
 }
 
 describe("frame lifecycle", () => {
+  it("keeps a layout changed just before Mini quits, without its usual moment's wait", async () => {
+    const { s, f } = await setup(["a.one"]);
+    s.flushSave(); // whatever the tests before left waiting
+    const puts: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: { method?: string; body?: string }) => { if (init?.method === "PUT") puts.push(`${url} ${init.body}`); return { ok: true, status: 200, statusText: "OK", text: async () => "{}" }; });
+    s.contexts.value = { active: { account: null, org: null, workspace: "local:ws_q", project: null }, local: [{ id: "local:ws_q", name: "Mine" }], accounts: [] } as never;
+    s.openView({ appId: "a.one" });
+    void f.quitPrep();
+    await vi.advanceTimersByTimeAsync(300); // what the desktop waits before it closes the windows
+    expect(puts.filter((p) => p.includes("/api/v1/layout") && p.includes("a.one"))).toHaveLength(1);
+    s.contexts.value = null as never;
+  });
+
   it("replacing a view parks its frame and opening it again re-uses the same item (no new iframe)", async () => {
     const { s, f } = await setup(["a.one", "a.two"]);
     const one = must(s.openView({ appId: "a.one" }));
