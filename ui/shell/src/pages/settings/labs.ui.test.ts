@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, HostError } from "../../api/client";
-import { BUILDER_APP, CREATIVE_APP, LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
+import { BUILDER_APP, CANVAS_APP, CREATIVE_APP, LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
 import { labShort } from "../../state/labShort";
 import { apps, boot } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../state/updates";
@@ -187,9 +187,76 @@ describe("Settings › Labs", () => {
     await settle();
     act(() => must(root.querySelector<HTMLButtonElement>(".lab-back button"), "Put them back").click());
     await settle(); await settle();
-    expect(props.toast.mock.lastCall?.[0]).toBe(`${labOf("paper").name} is back to how it came.`);
+    expect(props.toast.mock.lastCall?.[0]).toBe(`${labOf("paper").name} is back to how it came. 1 switch could not be put back.`);
     expect(row("pond").querySelector('[role="alert"]')?.textContent).toContain("is still on");
     expect(toggle("pond").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("brings the row of a default-on switch that could not be put back into sight, and says so when none could", async () => {
+    core = { "labs.kin": false, "labs.paper": true };
+    await mount();
+    vi.mocked(api.saveCoreSettings).mockRejectedValue(new TypeError("Failed to fetch"));
+    act(() => chip("Turned on").click());
+    await settle();
+    expect(shown()).not.toContain(labRowId("kin"));
+    act(() => must(root.querySelector<HTMLButtonElement>(".lab-back button"), "Put them back").click());
+    await settle(); await settle();
+    expect(props.toast.mock.calls).toEqual([["2 switches could not be put back."]]);
+    expect(row("kin").querySelector('[role="alert"]')?.textContent).toContain("is still off");
+  });
+
+  it("puts back once however often the button is pressed, and hands the keyboard to the filter when the button goes", async () => {
+    core = { "labs.kin": false, "labs.paper": true, "labs.tape": true };
+    await mount();
+    act(() => chip("Turned on").click());
+    await settle();
+    const back = must(root.querySelector<HTMLButtonElement>(".lab-back button"), "Put them back");
+    back.focus();
+    act(() => back.click());
+    for (let i = 0; i < 4; i++) { await act(async () => { await Promise.resolve(); }); if (back.isConnected) act(() => back.click()); }
+    await settle(); await settle();
+    expect(props.toast.mock.calls.map((c) => c[0])).toEqual(["3 switches are back to how they came."]);
+    expect(api.saveCoreSettings).toHaveBeenCalledTimes(3);
+    expect(document.activeElement).toBe(chip("Turned on"));
+  });
+
+  it("shows what Undo did when the person left Labs and came back before pressing it", async () => {
+    core = { "labs.paper": true };
+    await mount();
+    act(() => chip("Turned on").click());
+    await settle();
+    act(() => must(root.querySelector<HTMLButtonElement>(".lab-back button"), "Put it back").click());
+    await settle(); await settle();
+    const undo = props.toast.mock.lastCall?.[1] as { run: () => void } | undefined;
+    act(() => render(null, root));
+    await mount();
+    expect(toggle("paper").getAttribute("aria-checked")).toBe("false");
+    act(() => must(undo, "Undo").run());
+    await settle(); await settle();
+    expect(core).toMatchObject({ "labs.paper": true });
+    expect(toggle("paper").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("gives a searched-for switch the keyboard once it can be used, unless the person has moved on", async () => {
+    let answer: () => void = () => undefined;
+    vi.mocked(api.coreSettings).mockImplementation(() => new Promise((done) => { answer = () => done({}); }));
+    const field = document.body.appendChild(document.createElement("input"));
+    const wait = () => act(async () => { await new Promise((done) => setTimeout(done, 40)); });
+    for (const movesOn of [false, true]) {
+      field.focus();
+      await mount();
+      const stop = focusSettingSoon(labRowId("paper"), root, { every: 5, focus: true, tries: 400 });
+      await wait();
+      expect(toggle("paper").disabled).toBe(true);
+      expect(document.activeElement).toBe(field);
+      if (movesOn) find().focus();
+      answer();
+      await wait(); await wait();
+      expect(document.activeElement).toBe(movesOn ? find() : toggle("paper"));
+      stop();
+      act(() => render(null, root));
+    }
+    field.remove();
   });
 
   it("marks labs that came with a newer Mini as new, on their group and behind one filter, and nothing on a first visit", async () => {
@@ -334,12 +401,23 @@ describe("Settings › Labs", () => {
     const offer = () => [...row("fork").querySelectorAll("button")].find((b) => b.textContent === `Turn on ${labOf("tape").name} too`);
     expect(offer()).toBeUndefined();
     await press("fork");
+    must(offer(), "the offer").focus();
     act(() => must(offer(), "the offer").click());
     await settle();
+    expect(document.activeElement).toBe(toggle("fork"));
     expect(core).toMatchObject({ "labs.fork": true, "labs.tape": true });
     expect(toggle("tape").getAttribute("aria-checked")).toBe("true");
     expect(offer()).toBeUndefined();
     expect(row("fork").querySelector(".su")?.textContent).toBe(`Where: ${labOf("fork").where}.`);
+  });
+
+  it("says a lab waits only while neither of the two labs that would do is on", async () => {
+    perApp[CANVAS_APP] = { labsFollow: true };
+    apps.value = [app(CANVAS_APP)];
+    await mount();
+    expect(row("follow").querySelector(".su")?.textContent).toContain(`Needs ${labOf("edgemarks").name} on too`);
+    await press("rollcall");
+    expect(row("follow").querySelector(".su")?.textContent).toBe(`Where: ${labOf("follow").where}.`);
   });
 
   it("offers the other app's switch when a lab waits on one, and says so instead when that app is not here", async () => {

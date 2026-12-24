@@ -2,6 +2,7 @@
 // desktop, and doing what a presenter (menu bar popover, notch island) said the person pressed. glanceBoot.ts connects them to state.
 import { glanceAllows, parseGlanceAct, type GlanceKeep, type GlanceModel, type GlanceSwitch, type GlanceTarget } from "./glanceModel";
 import type { GlanceAskTo } from "./glanceChat";
+import type { GlanceFile } from "./glanceFiles";
 import { refusalWords } from "./refusalWords";
 import { decideRefusal, type OfferId } from "./trustModel";
 
@@ -71,7 +72,7 @@ export interface GlanceEnv {
   invokeAction(appId: string, id: string): Promise<void>;
   open(target: GlanceTarget): void;
   /** The menu bar's box and what it made (state/glanceAsk.ts). Only the menu bar has a box, so only it may ask. */
-  ask?(to: GlanceAskTo, text: string, bot?: string): void;
+  ask?(to: GlanceAskTo, text: string, bot?: string, files?: GlanceFile[]): void;
   chat?(op: "stop" | "clear"): void;
   /** Hands words to the run that is going. Rejects when it did not take them. */
   steer?(text: string): Promise<void>;
@@ -99,7 +100,7 @@ export async function performGlanceAct(model: GlanceModel, raw: unknown, env: Gl
       case "activity": if (env.routeActivity(act.key, act.action) !== "ok") return { ok: false, message: GONE }; break;
       case "action": await env.invokeAction(act.appId, act.id); break;
       case "open": env.open(act.target); break;
-      case "ask": env.ask?.(act.to, act.text, act.bot); break;
+      case "ask": env.ask?.(act.to, act.text, act.bot, act.files); break;
       case "chat": env.chat?.(act.op); break;
       case "steer": await env.steer?.(act.text); break;
       case "made": env.clearMade?.(); break;

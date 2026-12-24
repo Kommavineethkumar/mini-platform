@@ -9,6 +9,7 @@ import { AssigneeMark, BlockedPill, RiskPills } from "./parts";
 import { FieldReadout } from "./fields";
 import { blockedByServer } from "./triage";
 import { isDay, shortDay } from "./plan";
+import { SinceLine } from "./SinceYou";
 
 /** The most custom fields shown as their own columns; the rest are in the task. */
 const MAX_FIELD_COLUMNS = 4;
@@ -23,6 +24,8 @@ export function TableView(p: {
   filtered: boolean; total: number; addSlot?: ComponentChildren; milestones?: Milestone[]; personal?: boolean; doneColumn?: string;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn?: (taskId: string) => string;
+  /** Since you last looked (Labs): a few words by task id while only those tasks are shown. */
+  since?: ReadonlyMap<string, string> | null;
   onSort: (key: string) => void; onOpen: (t: Task) => void; onStatus: (t: Task, column: string) => void;
 }) {
   const defs = p.defs.slice(0, MAX_FIELD_COLUMNS);
@@ -91,6 +94,7 @@ export function TableView(p: {
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
+                  <SinceLine words={p.since?.get(t.id)} />
                   <span class="tv-sub">{unowned ? null : who}{due || target ? <>{unowned ? null : " · "}{date()}</> : null}{milestone ? <>{unowned && !due && !target ? null : " · "}{milestone}</> : null}</span>
                 </td>
                 <td class="tv-c-status">

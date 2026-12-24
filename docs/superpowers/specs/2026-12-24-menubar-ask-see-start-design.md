@@ -39,10 +39,19 @@ A press can take the keyboard from the window before it is reported (a click on 
 
 A press on the head sends `menubar.drag` and then the window op `startDrag` (`pages/menubar/tearOff.tsx`). The desktop knows where it last put the window: more than 8 points away during a drag, the person has torn it off (D131), and `menubarShown` says `kept: true`. More › Keep this window open (`menubar.keep`) does the same without a drag, for the keyboard and for Wayland, where a window cannot know its place. Kept, its top stays where the person put it while its height follows its content. `menubar.close` puts it back on the icon.
 
+## What you copied, with a message (D122)
+
+- Three ways in, all the person's own: paste a picture into the box, press Add what you copied, or drop a picture on it. Copied words of more than 1,200 characters become a file beside the message instead of filling the box; shorter ones are pasted as words.
+- Each waits as a chip that can be removed. Up to three go with one message, to Chat only, and only once there are words that say what to do.
+- A picture is redrawn at most 1,568 pixels long and made lighter until it is under 450 KB. Copied text is cut at 40,000 characters, which is what the Agent reads of one file, and the chip says so.
+- They travel inside the `ask` act (`files`, base64) and reach `agent.ask.v1` as `attachments`, which the Agent marks as untrusted. The desktop takes a `glance.act` up to 2 MB only when it is a message to the Agent with files; every other limit is as it was. The main shell checks type, count and size again.
+- The conversation here keeps the names, never the bytes. A lock drops what was waiting.
+- The clipboard is read when the person presses the button, never before. When the system refuses, the box says which keys paste.
+
 ## Privacy
 
 Locked: counts only, and what was asked and made is forgotten. Presenting: no titles, chats, notes or box; the switches stay, so Presenting can be turned off. A private sidebar row is never named. An answer's links are shown as words. The island can neither ask nor switch.
 
 ## Not in this change
 
-Files or pictures with a message, the window on Linux, and calls with bots.
+The window on Linux, and calls with bots.

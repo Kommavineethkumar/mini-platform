@@ -1,0 +1,133 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { useRef, useState } from "preact/hooks";
+import type { GlanceAskTo } from "../../state/glanceChat";
+import { GLANCE_FILES_MAX, GLANCE_PASTE_LONG } from "../../state/glanceFiles";
+import * as presenter from "../../state/glancePresenter";
+import { ATTACH_WORDS, attachCopied, type Attachment } from "./attach";
+import { AskBox } from "./AskBox";
+
+const png = () => new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1])], { type: "image/png" });
+let root: HTMLElement;
+let send: ReturnType<typeof vi.fn>;
+
+function Rig({ start = "agent", busy }: { start?: GlanceAskTo; busy?: boolean }) {
+  const [mode, setMode] = useState<GlanceAskTo>(start), [text, setText] = useState(""), [files, setFiles] = useState<readonly Attachment[]>([]);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  return h(AskBox, { modes: ["agent", "builder", "notes"], mode, onMode: setMode, text, onText: setText, files, onFiles: setFiles, inputRef, ...(busy ? { busy, hold: "going" as const } : {}) });
+}
+const mount = (start?: GlanceAskTo) => act(() => { render(h(Rig, { start }), root); });
+const box = () => root.querySelector("textarea") as HTMLTextAreaElement;
+const wait = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
+const paste = async (o: { files?: Blob[]; text?: string }) => {
+  const e = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(e, "clipboardData", { value: { files: o.files ?? [], getData: () => o.text ?? "" } });
+  await act(() => { box().dispatchEvent(e); });
+  await wait();
+  return e.defaultPrevented;
+};
+const type = (t: string) => act(() => { box().value = t; box().dispatchEvent(new Event("input", { bubbles: true })); });
+const submit = async () => { await act(() => { root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await wait(); };
+const chips = () => [...root.querySelectorAll(".mb-file-t")].map((x) => x.textContent);
+const button = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.append(root);
+  send = vi.fn(async () => ({ ok: true }));
+  vi.spyOn(presenter, "sendGlanceAct").mockImplementation(send as never);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe("what you copied, with a message to Mini", () => {
+  it("a pasted picture waits as a chip, goes with the words once, and is gone after", async () => {
+    await mount();
+    expect(await paste({ files: [png()] })).toBe(true);
+    expect(chips()).toEqual(["Copied picture"]);
+    expect(box().placeholder).toBe("What should Mini do with it?");
+    await submit();
+    expect(send).not.toHaveBeenCalled(); // words say what to do with it
+    await type("What is this?");
+    await submit();
+    expect(send).toHaveBeenCalledWith({ kind: "ask", to: "agent", text: "What is this?", files: [{ name: "Copied picture", mimeType: "image/png", data: expect.stringMatching(/^iVBORw0KGgo/) }] });
+    expect(chips()).toEqual([]);
+  });
+
+  it("short pasted words go in the box; long ones become a chip that says how long", async () => {
+    await mount();
+    expect(await paste({ text: "short" })).toBe(false);
+    expect(await paste({ text: "x".repeat(GLANCE_PASTE_LONG + 1) })).toBe(true);
+    expect(chips()).toEqual(["Copied text"]);
+    expect(root.querySelector(".mb-file-s")?.textContent).toMatch(/^1.?201 characters$/);
+    // A cell copied from a sheet brings a picture of itself: the words are what was meant.
+    expect(await paste({ text: "42", files: [png()] })).toBe(false);
+    expect(chips()).toEqual(["Copied text"]);
+  });
+
+  it("the button reads the last copy, and says how to paste when the system will not let it", async () => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { read: async () => [{ types: ["text/plain"], getType: async () => new Blob(["Hello"]) }] } });
+    await mount();
+    await act(() => { button("Add what you copied")?.click(); });
+    await wait();
+    expect(chips()).toEqual(["Copied text"]);
+    await act(() => { button("Remove Copied text")?.click(); });
+    expect(chips()).toEqual([]);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { read: async () => { throw new DOMException("Read permission denied.", "NotAllowedError"); } } });
+    await act(() => { button("Add what you copied")?.click(); });
+    await wait();
+    expect(root.querySelector(".mb-err")?.textContent).toMatch(/^Mini could not read what you copied\. Click in the box and press .+V instead\.$/);
+  });
+
+  it("carries only so much, and refuses other kinds of file in plain words", async () => {
+    await mount();
+    for (let i = 0; i <= GLANCE_FILES_MAX; i++) await paste({ files: [png()] });
+    expect(chips().length).toBe(GLANCE_FILES_MAX);
+    expect(root.querySelector(".mb-err")?.textContent).toBe(ATTACH_WORDS.tooMany);
+    await paste({ files: [new Blob(["x"], { type: "image/tiff" })] });
+    expect(root.querySelector(".mb-err")?.textContent).toBe(ATTACH_WORDS.type);
+  });
+
+  it("only Chat takes files: a picture pasted into Note turns the box to Chat, and a note never carries one", async () => {
+    await mount("notes");
+    expect(button("Add what you copied")).toBeNull();
+    await paste({ files: [png()] });
+    expect(root.querySelector("form")?.getAttribute("data-mode")).toBe("agent");
+    await act(() => { ([...root.querySelectorAll<HTMLElement>("[role=radio]")].find((x) => x.textContent === "Note"))?.click(); });
+    expect(chips()).toEqual([]);
+    await type("Milk");
+    await submit();
+    expect(send).toHaveBeenCalledWith({ kind: "ask", to: "notes", text: "Milk" });
+  });
+
+  it("while Mini works, a message with a picture waits for the answer: only words can join what it is doing", async () => {
+    await act(() => { render(h(Rig, { busy: true }), root); });
+    await type("Look");
+    await submit();
+    const now = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Send now");
+    expect(now()).toBeDefined();
+    await paste({ files: [png()] });
+    expect(root.querySelector(".mb-held")).not.toBeNull();
+    expect(now()).toBeUndefined();
+    await act(() => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true })); });
+    await wait();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("a send that fails keeps the words and the files", async () => {
+    send.mockResolvedValueOnce({ ok: false, message: "Mini is not open" });
+    await mount();
+    await paste({ files: [png()] });
+    await type("Look");
+    await submit();
+    expect(chips()).toEqual(["Copied picture"]);
+    expect(box().value).toBe("Look");
+  });
+
+  it("reads a picture before the words copied with it, and says when there is nothing", async () => {
+    const item = (o: Record<string, Blob>) => ({ types: Object.keys(o), getType: async (t: string) => o[t] });
+    expect((await attachCopied({ read: async () => [item({ "text/plain": new Blob(["alt"]), "image/png": png() })] } as never)).file.mimeType).toBe("image/png");
+    await expect(attachCopied({ read: async () => [] } as never)).rejects.toThrow(ATTACH_WORDS.nothing);
+    await expect(attachCopied({ readText: async () => " " } as never)).rejects.toThrow(ATTACH_WORDS.nothing);
+  });
+});

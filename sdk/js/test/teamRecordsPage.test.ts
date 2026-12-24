@@ -20,7 +20,7 @@ function setup(rows: RecordRow[] = []) {
     subscribe: (cb) => { subs.add(cb); return () => subs.delete(cb); },
   };
   const state = { using: "mine" as TeamState["using"], offline: false }, say = vi.fn();
-  const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
+  const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), people: () => [], me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
   return { page: pageStore(own, team, ["leads"]), kept, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
 }
 

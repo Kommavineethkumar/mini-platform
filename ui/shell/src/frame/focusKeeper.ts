@@ -5,7 +5,7 @@
 // place; elsewhere in the sidebar its first control; otherwise the view in front.
 import { focused } from "../state/store";
 import { noteFocus } from "./focusReturn";
-import { LIST_STOPS, LISTS, stopsOf } from "./sidebar/listStops";
+import { LISTS, stopAt, stopsOf } from "./sidebar/listStops";
 
 const STOPS = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]';
 /** A layer that looks after its own focus while it is open (and gives it back when it closes). */
@@ -64,7 +64,7 @@ const stopOf = (el: HTMLElement): Stop => ({ el, key: el.matches(".sb-r, .sb-inb
 function placeOf(el: HTMLElement): Place | null {
   const sidebar = el.closest(LISTS) && el.closest(".sidebar");
   if (!sidebar) return null;
-  const at = el.matches(LIST_STOPS) ? el : el.closest(".sb-item, .sb-secrow, .sb-loose")?.querySelector<HTMLElement>(LIST_STOPS);
+  const at = stopAt(el);
   if (!at) return null;
   const all = stopsOf(sidebar);
   const i = all.indexOf(at);
@@ -84,6 +84,16 @@ function placeNow(p: Place): HTMLElement | null {
   if (same) return same;
   for (const s of p.near) { const el = live(s); if (el) return el; }
   return null;
+}
+
+/** Put focus in the view in front, waiting for one that is still being opened or for a dialog on its way out; with no view, on the shell's own controls. */
+export function focusFront(until = Date.now() + FRONT_VIEW_WAIT_MS): void {
+  const waiting = Date.now() < until;
+  if (waiting && document.querySelector('[aria-modal="true"]')) { requestAnimationFrame(() => focusFront(until)); return; }
+  const to = frontView(!waiting || !focused.peek());
+  if (to) giveFocus(to);
+  else if (waiting && focused.peek()) requestAnimationFrame(() => focusFront(until));
+  else giveFocus(firstStop(document.querySelector(".topband")) ?? firstStop(document.querySelector(".sidebar")));
 }
 
 /** Watch `root` (the shell). Returns the function that stops. */

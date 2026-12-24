@@ -13276,14 +13276,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.3.0",
+    "version": "1.1.0",
     "sha256": "9c3e04a23289dea346a14d157cfabc3189bed2dda9ae3c6c8258c4e8c417f354",
     "size": 202995,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.3.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13976,43 +13976,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Keep your recent files, edits you have not saved yet and bounded file checkpoints on this device"
-        },
-        {
-          "id": "shell.sidebar",
-          "create": "Open another folder",
-          "reason": "List the folders and files you have open in Mini's sidebar",
-          "privacy": "private"
-        }
-      ],
-      "settings": [
-        {
-          "key": "labsPreviews",
-          "type": "boolean",
-          "title": "Labs: See files, not just names",
-          "description": "Pictures show as pictures in the preview, Markdown is laid out as a page with its raw text one press away, and a folder that holds pictures can show them as a grid. Nothing in your files changes. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsTables",
-          "type": "boolean",
-          "title": "Labs: Sort and add up a table",
-          "description": "A CSV or TSV file opens as a table you can work with: press a heading to sort, type to keep only the rows you want, and read the total, average, lowest and highest of each number column under it. The file itself never changes. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsPick",
-          "type": "boolean",
-          "title": "Labs: Pick several files",
-          "description": "Pick several files and folders at once, with the tick box on a row, with ⌘ or Ctrl, Shift or Space, then move, copy, rename or move them all to Trash. It shows how far it is, can be stopped, and one Undo takes the whole job back. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsSpace",
-          "type": "boolean",
-          "title": "Labs: Where the space goes",
-          "description": "Adds “What takes up space” to the More menu in Files. It looks through the folder on screen and shows its folders and files by size, the biggest files, and files kept more than once, each of which you can open or move to Trash. Off by default; also in Settings › Labs.",
-          "default": false
+          "reason": "Keep your recent files and bounded file checkpoints on this device"
         }
       ]
     }
@@ -18709,24 +18673,7 @@
               "recipes": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "description": {
-                      "type": "string"
-                    },
-                    "category": {
-                      "type": "string"
-                    },
-                    "prompt": {
-                      "type": "string"
-                    }
-                  }
+                  "type": "object"
                 }
               }
             },
@@ -19882,8 +19829,7 @@
         },
         {
           "id": "shell.sidebar",
-          "create": "New recipe",
-          "reason": "Show your running and recently run recipes, and the ones you have not saved yet, in Mini's sidebar",
+          "reason": "Show your running and recently run recipes in Mini's sidebar",
           "privacy": "private"
         }
       ],
@@ -19899,9 +19845,32 @@
             "none"
           ],
           "default": "toast"
+        },
+        {
+          "key": "labsPractice",
+          "type": "boolean",
+          "title": "Labs: Practice run",
+          "description": "A Practice button beside Run in a recipe goes through its steps without changing anything. Steps that only read are really read; every other step shows what it would send. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRoutineWeek",
+          "type": "boolean",
+          "title": "Labs: Your week of routines",
+          "description": "A List and Week switch in Routines. Week shows the next seven days with each routine at its time, what ran earlier today and how it ended, and says when several start together. It only shows; nothing is moved. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRunDetail",
+          "type": "boolean",
+          "title": "Labs: What this run found",
+          "description": "A run in a routine's history opens to show what each step returned, in readable form, and what is different from the last good run before it. Only what the history already keeps. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
+        "desktop",
+        "server",
         "desktop",
         "server"
       ],
@@ -21093,8 +21062,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.3.0",
-    "sha256": "bf48b49682dfc33cac50650b561be7ada4788d47c73c5ebfb2a7ce1165e40f55",
-    "size": 569243,
+    "sha256": "623cdffbeb1cc27a87af236ffd27a853c4828ca3816d9fd904b06b03abf0f29d",
+    "size": 612388,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -21841,6 +21810,27 @@
           "type": "boolean",
           "title": "Labs: Cards gone quiet",
           "description": "A card that was started and has not changed for a while says so with a quiet line, such as No change in 9 days, and a Gone quiet quick filter appears under Filters while there is one. Choose 3, 5, 7 or 14 days there, remembered on this device. It goes by the last edit or move, so comments do not count as a change. Cards in the first column, finished cards, tasks a bot is working on and decisions with a review date are left out. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSinceYou",
+          "type": "boolean",
+          "title": "Labs: Since you last looked",
+          "description": "When you come back to a board after half an hour or more, one line says what changed since this device last had it open, such as 3 new tasks, 2 moved to Done, 1 now yours. Show them keeps only those cards on screen, each with a few words on what changed. It goes by new and removed tasks and by column, person and due date, not by notes or comments, and it says what changed, not who did it. What you change here yourself is not counted. It compares with a small list kept on this device for each board, and the first visit only makes that list. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTasksFromList",
+          "type": "boolean",
+          "title": "Labs: Tasks from a list",
+          "description": "Adds Add from a list to the board's More menu. Paste or type several lines, from a meeting note or a spreadsheet column, and check them as tasks before any is added: change a title, leave a line out, choose the column. Bullets, numbers and checkboxes are taken off, and lines already ticked are left out unless you say otherwise. A line that ends with @name goes to that person on this board, and due Fri or a date sets its due date; what is not certain stays in the title. Up to 50 are added at a time, one after another, stopping at the first that fails. The lines are read on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsColumnRoom",
+          "type": "boolean",
+          "title": "Labs: Room in a column",
+          "description": "Press the count in a column's header to say how many cards that column should hold at once. The header then reads 4 of 3, with 1 over in words, an icon and a soft tint when it holds more. Nothing is blocked: a card can still go into a full column, and the line that says it moved adds how many it is over. The number is yours alone, kept on this device for each board, and nobody else sees it. It counts every card in the column, also while the board is filtered. The Done column is left out. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
