@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, DateTimeField, Icon, KV, Pill, Select, Sheet, Table, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource, useWidth, PageHead } from "../kitx";
 import { ROLE_LABEL, can, type OrgRole } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, fmtTime, whenOptions } from "../util";
@@ -20,6 +20,11 @@ export function Offboarding() {
   const scheduled = (res.data ?? []).filter((m) => m.status === "offboarding");
   const eligible = (res.data ?? []).filter((m) => m.status === "active" && m.userId !== s.me.user.id);
 
+  // Under 600 px the person and the button keep the row; the rest goes under the name.
+  const [box, width] = useWidth<HTMLDivElement>();
+  const narrow = width > 0 && width < 600;
+  const role = (m: Member) => ROLE_LABEL[m.role as OrgRole] ?? m.role;
+
   return (
     <Page>
       <PageHead title="Offboarding" sub="Move someone's work to a teammate and end their access on a schedule." />
@@ -28,10 +33,14 @@ export function Offboarding() {
       <Async res={res}>
         {() => (
           <>
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+            <div ref={box} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
               <div class="cap">Scheduled</div>
               {scheduled.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nobody is being offboarded.</div> : (
-                <TableRows keys={scheduled.map((m) => m.userId)}><Table label="Scheduled offboarding" rows={scheduled} columns={[
+                <TableRows keys={scheduled.map((m) => m.userId)}><Table label="Scheduled offboarding" rows={scheduled} columns={narrow ? [
+                  { key: "who", title: "Person", render: (m: Member) => <div class="portal-cell"><b>{m.name || m.email}</b><span class="muted">{m.offboardAt ? `Access ends ${fmtTime(m.offboardAt)}` : "No end date set"}</span>
+                    <span class="muted">{m.transferTo ? `Work moves to ${s.nameOf(m.transferTo)}` : "Nobody takes over their work yet"}</span></div> },
+                  { key: "st", title: <span class="sr-only">Status</span>, width: 110, render: () => <Pill kind="warn" dot>Scheduled</Pill> },
+                ] : [
                   { key: "who", title: "Person", render: (m) => <Who name={m.name} sub={m.email} /> },
                   { key: "at", title: "Access ends", width: 160, render: (m) => m.offboardAt ? fmtTime(m.offboardAt) : <span class="muted">Not set</span> },
                   { key: "to", title: "Work moves to", render: (m) => m.transferTo ? s.nameOf(m.transferTo) : <span class="muted">Not set</span> },
@@ -43,8 +52,8 @@ export function Offboarding() {
               <div class="cap">Members</div>
               {eligible.length === 0 ? <EmptyState icon="users" title="No one else to offboard" sub="You are the only active member." /> : (
                 <TableRows keys={eligible.map((m) => m.userId)}><Table label="Members who can be offboarded" rows={eligible} columns={[
-                  { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={m.email} /> },
-                  { key: "role", title: "Role", width: 130, render: (m) => ROLE_LABEL[m.role as OrgRole] ?? m.role },
+                  { key: "who", title: "Person", render: (m) => narrow ? <div class="portal-cell"><b>{m.name || m.email}</b><span class="muted">{[m.name ? m.email : "", role(m)].filter(Boolean).join(" · ")}</span></div> : <Who name={m.name || m.email} sub={m.email} /> },
+                  ...(narrow ? [] : [{ key: "role", title: "Role", width: 130, render: role }]),
                   { key: "act", title: <span class="sr-only">Actions</span>, width: 120, align: "right", render: (m) => manage ? <Button size="sm" onClick={() => setTarget(m)}>Offboard…</Button> : null },
                 ]} /></TableRows>
               )}
@@ -136,7 +145,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
           `Their access to ${s.org.name} ends at the time you choose.`,
           `Personal data on their devices is never touched.`,
           `The action is written to the activity log.`,
-        ].map((t) => <div key={t} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-body)" }}><span style={{ color: "var(--ok)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="check" size={13} /></span>{t}</div>)}
+        ].map((t) => <div key={t} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-body)" }}><span style={{ color: "var(--ok)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="check" size={14} /></span>{t}</div>)}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-3)" }}>
         <Select label="When" value={when} options={options.map((o) => ({ value: o.value, label: o.label }))} onChange={when => edit({ when })} />

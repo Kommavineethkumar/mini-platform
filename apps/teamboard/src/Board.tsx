@@ -1941,7 +1941,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         {!personal && <BoardCollaboration room={presenceRoom} onOpen={followTask} />}
         <div class="tb-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           <span class="tb-ctl tb-find" data-mini-region="search-bar" data-mini-region-label="Search">
-            <span class="tb-find-icon" aria-hidden="true"><Icon name="search" size={13} /></span>
+            <span class="tb-find-icon" aria-hidden="true"><Icon name="search" size={14} /></span>
             <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
               onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
               onKeyDown={(e) => {
@@ -1965,7 +1965,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
           {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
           <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
-            items={[{ value: "board", label: <><Icon name="kanban" size={13} /> Board</> }, { value: "table", label: <><Icon name="list" size={13} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={13} /> Timeline</> }]} />
+            items={[{ value: "board", label: <><Icon name="kanban" size={14} /> Board</> }, { value: "table", label: <><Icon name="list" size={14} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={14} /> Timeline</> }]} />
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu((m) => m ? null : { x: Math.max(8, r.right - 240), y: r.bottom + 4 }); }} />
         </div>
@@ -1976,7 +1976,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         </fieldset>}
         <section class="tb-bar tb-filters mini-settle-sm" id="tb-filters" aria-label="Filters" hidden={!filtersShown}>
           <Segmented<Filter> kind="choice" label="Show tasks for" value={filter} onChange={setFilter}
-            items={[{ value: "everyone", label: <><Icon name="users" size={13} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={13} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={13} /> Agents</> }]} />
+            items={[{ value: "everyone", label: <><Icon name="users" size={14} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={14} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={14} /> Agents</> }]} />
           {/* What the board has none of is not offered, unless it is on. */}
           {(kind !== "all" || hasDecisions) && <Segmented<KindFilter> kind="choice" label="Show tasks or decisions" value={kind} onChange={setKind}
             items={[{ value: "all", label: "All" }, { value: "tasks", label: "Tasks" }, { value: "decisions", label: "Decisions" }]} />}
@@ -1990,7 +1990,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <QuietChoice quiet={quiet} />
           {filterDefs.length > 0 && (
             <span class="tb-ctl" role="group" aria-label="Filter by a field">
-              <Icon name="filter" size={13} />
+              <Icon name="filter" size={14} />
               <select class="inp sm" aria-label="Filter by field" value={ffDef?.id ?? ""} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; setFieldFilter(v ? { id: v, value: "" } : null); }}>
                 <option value="">Filter by…</option>
                 {filterDefs.map((f) => <option value={f.id}>{f.name}</option>)}
@@ -2005,7 +2005,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           )}
           {milestones.length > 0 && (
             <span class="tb-ctl" role="group" aria-label="Milestone">
-              <Icon name="flag" size={13} />
+              <Icon name="flag" size={14} />
               <select class="inp sm" aria-label="Filter by milestone" value={effMs} onChange={(e) => setMsFilter((e.target as HTMLSelectElement).value)}>
                 <option value="">All milestones</option>
                 <option value="none">No milestone</option>
@@ -2016,7 +2016,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           )}
           {groupDefs.length > 0 && view === "board" && (
             <span class="tb-ctl" role="group" aria-label="Group cards">
-              <Icon name="layers" size={13} />
+              <Icon name="layers" size={14} />
               <select class="inp sm" aria-label="Group cards by" value={groupDef?.id ?? ""} onChange={(e) => setGroupId((e.target as HTMLSelectElement).value)}>
                 <option value="">No grouping</option>
                 {groupDefs.map((f) => <option value={f.id}>Group by {f.name}</option>)}
@@ -2035,9 +2035,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && <MenuSep />}
           {labs.list && data && can.write && <MenuItem icon="list" onClick={() => { closeMore(); if (!keepPendingAdd()) labs.show("list"); }}>Add from a list</MenuItem>}
           {several.on && tasks.length > 0 && view !== "timeline" && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
-          {data && can.write && <MenuItem icon="download" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
-          {data && tasks.length > 0 && <MenuItem icon="upload" onClick={() => { closeMore(); exportTasks(data, milestones); }}>Export tasks</MenuItem>}
-          {data && !personal && <MenuItem icon="send" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
+          {data && can.write && <MenuItem icon="upload" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
+          {data && tasks.length > 0 && <MenuItem icon="download" onClick={() => { closeMore(); exportTasks(data, milestones); }}>Export tasks</MenuItem>}
+          {data && !personal && <MenuItem icon="share" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
           {data && personal && <MenuItem icon="layers" onClick={() => { closeMore(); setProjectOpen(true); }}>Set up a project</MenuItem>}
           {data && <MenuSep />}
           {canConfigure && <MenuItem icon="gear" onClick={() => { closeMore(); setSettingsOpen(true); }}>Board settings</MenuItem>}
@@ -2631,7 +2631,7 @@ function Card({ task, completed, alsoOn = "", linked, from, quietDays, since, se
         {hasFields && <span class="t-cf">{cardDefs.map((d) => <CardField key={d.id} def={d} value={task.fields?.[d.id]} people={people} today={today} />)}</span>}
       </span>}
       {milestone && !quietOwner && <MilestoneBadge title={milestone} />}
-      {alsoOn && <span class="t-also"><Icon name="link" size={11} /> {alsoOn}</span>}
+      {alsoOn && <span class="t-also"><Icon name="link" size={12} /> {alsoOn}</span>}
       <SinceLine words={since} />
       <QuietLine days={quietDays} comments={task.commentCount} />
       <HowLine taskId={task.id} />
@@ -2660,7 +2660,7 @@ function Card({ task, completed, alsoOn = "", linked, from, quietDays, since, se
     {quietDays !== undefined && <AskQuiet task={task} />}
     <button type="button" class="t-run" aria-label={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : "Approval needed before running with Agent"} aria-describedby={titleId}
       title={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : gate === "pending" ? "Approval pending" : "Needs approval before an agent runs it"} onClick={() => onRun(task)}>
-      <Icon name={gate === "open" ? "agent" : "shield"} size={13} />
+      <Icon name={gate === "open" ? "agent" : "shield"} size={14} />
     </button>
     </li>
   );

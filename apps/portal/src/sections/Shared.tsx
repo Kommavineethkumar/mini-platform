@@ -275,13 +275,13 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
     <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={close}
       footer={snap ? <>
         {/* With somebody to send it to, that is the main thing here, and the rarest sits under More. */}
-        {maySendIt && canShare && <MoreMenu label={`More for ${snap.title}`} up items={[{ label: "Share with a partner", icon: "link", onClick: () => setSharing(true) }]} />}
+        {maySendIt && canShare && <MoreMenu label={`More for ${snap.title}`} up items={[{ label: "Share with a partner", icon: "share", onClick: () => setSharing(true) }]} />}
         {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>{snap.kind === "page" ? "Take down" : "Delete"}</Button>}
         <span style={{ flex: 1 }} />
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
         <UseMenu snap={snap} use={using} main={!maySendIt} />
         {maySendIt ? <Button kind="primary" icon="send" onClick={() => setSending(true)}>Send to a teammate…</Button>
-          : canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
+          : canShare && <Button icon="share" onClick={() => setSharing(true)}>Share with a partner</Button>}
         {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
         {using.said && <p role={using.said.bad ? "alert" : "status"} class="muted" style={{ flexBasis: "100%", order: -1, margin: 0, fontSize: "var(--pt-fs-sm)" }}>{using.said.text}</p>}
       </> : undefined}>

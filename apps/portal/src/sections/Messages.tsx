@@ -630,7 +630,7 @@ export function Messages() {
           <span class="msg-row-main">
             <span class="msg-row-top">
               <span class="msg-row-title ell">{about ? about.name ?? "Discussion" : c.kind === "channel" ? `# ${title}` : title}</span>
-              {remote && <Icon name="globe" size={11} color="var(--muted)" />}
+              {remote && <Icon name="globe" size={12} color="var(--muted)" />}
               <span class="msg-row-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>
             </span>
             {place && <small class="msg-row-place muted ell" title={place}>{place}</small>}
@@ -1352,7 +1352,7 @@ function LinkedItem({ link, names }: { link: ItemLink; names: ItemNames }) {
   const s = useSession();
   const { words, label } = names.words(link);
   useEffect(() => { names.want(link); }, [names.want, link.app, link.key, link.workspace, link.project]);
-  return <button type="button" class="msg-item-link" aria-label={label} onClick={() => { const why = openLinked(s, link); if (why) toast(why, "error"); }}><Icon name="link" size={13} /><span class="ell">{words}</span></button>;
+  return <button type="button" class="msg-item-link" aria-label={label} onClick={() => { const why = openLinked(s, link); if (why) toast(why, "error"); }}><Icon name="link" size={14} /><span class="ell">{words}</span></button>;
 }
 
 /** A message carrying a partner share reference (Prompt 40) gets an "Open" action; the origin checks every open. */
@@ -1537,7 +1537,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
         <div class="msg-compose-actions">
           <span class="msg-compose-feedback" role="status">
             {busyFor === owner ? "Sending…" : confirmedFor === owner
-              ? <><span class="msg-sent-icon" aria-hidden="true"><Icon name="check" size={13} /></span>Sent to Portal</>
+              ? <><span class="msg-sent-icon" aria-hidden="true"><Icon name="check" size={14} /></span>Sent to Portal</>
               : null}
           </span>
           {kind === "mail" && !withSubject && <Button kind="ghost" title={thread ? `This reply keeps the subject "${thread}"` : undefined}
@@ -1640,8 +1640,8 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
           const host = address?.host;
           return <span key={c.address} class="msg-chip" title={c.address}>
             {c.label}{identity ? <span class="muted ell">· {identity}</span> : host ? <span class="muted">@{host}</span> : null}
-            <button type="button" class="msg-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`}
-              onClick={e => remove(e, c.address)}><Icon name="x" size={11} /></button>
+            <button type="button" class="msg-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`} title={`Remove ${c.label}`}
+              onClick={e => remove(e, c.address)}><Icon name="x" size={12} /></button>
           </span>;
         })}
         <input ref={input} id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}

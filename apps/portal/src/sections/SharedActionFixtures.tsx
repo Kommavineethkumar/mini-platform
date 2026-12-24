@@ -48,12 +48,12 @@ export function SharedActionFixtures({ account, workspace, workspaceName, canMan
     const data = await withFreshPortalReads(() => sharedActionFixtures.preview(account, workspace, row));
     if (!current()) return;
     if (data?.reference?.ownerTeamId !== row.ownerTeamId || data.reference.revision !== row.revision || data.grantsAccess !== false) {
-      throw new Error("Portal did not return the selected action revision.");
+      throw new Error("Portal did not return the selected action version.");
     }
     const detail = [data.reference.actionId, data.contract?.input, data.contract?.output, data.contract?.sideEffect,
       data.contract?.scope, data.contract?.description];
     if (detail.some(value => typeof value !== "string" || !value.trim())) {
-      throw new Error("Portal did not return a complete action contract. Preview this revision again.");
+      throw new Error("Portal did not return a complete action contract. Preview this version again.");
     }
     setView({ row, data });
   });
@@ -77,11 +77,11 @@ export function SharedActionFixtures({ account, workspace, workspaceName, canMan
     {error && <p role="alert">{error}</p>}
     {failedPage && <Button disabled={busy} onClick={() => void load(failedPage)}>Retry action page</Button>}
     {page && <>
-      {page.offered.length === 0 ? <p>No action revisions are shared with this workspace.</p> :
-        <ul class="portal-list gap" aria-label="Offered action revisions">
+      {page.offered.length === 0 ? <p>No action versions are shared with this workspace.</p> :
+        <ul class="portal-list gap" aria-label="Offered action versions">
           {page.offered.map(row => <li key={JSON.stringify([row.ownerTeamId, row.revision])}>
             <Button disabled={busy} onClick={() => void open(row)}>
-              Preview {row.ownerTeamName} · revision {row.revision}
+              Preview {row.ownerTeamName} · version {row.revision}
             </Button>
           </li>)}
         </ul>}
@@ -91,7 +91,7 @@ export function SharedActionFixtures({ account, workspace, workspaceName, canMan
       </div>
     </>}
     {view && <section aria-label="Exact action contract">
-      <h4>{view.row.ownerTeamName} · revision {view.data.reference.revision}</h4>
+      <h4>{view.row.ownerTeamName} · version {view.data.reference.revision}</h4>
       <p>{view.data.contract.description}</p>
       <dl>
         <dt>Action</dt><dd>{view.data.reference.actionId}</dd>

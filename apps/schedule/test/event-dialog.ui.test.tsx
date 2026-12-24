@@ -196,7 +196,28 @@ it("Escape leaves delete review instead of dropping the draft, and returns focus
   await act(() => {
     title().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   });
+  // What was typed is asked about first, whoever can see the event.
+  expect(onClose).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("Discard unsaved changes to this event?");
+  await act(() => { button("Discard draft").click(); });
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("keeps what was typed in an Only me event when Escape is pressed, and closes one that was not touched at once", async () => {
+  const onClose = vi.fn();
+  const initial = { ...newDraft(new Date(2026, 11, 8, 10).getTime(), undefined, "me"), title: "Dentist" };
+  const pressEscape = () => act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  await show({ onClose, initial });
+  title().focus();
+  await pressEscape();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  await show({ onClose, initial }, "typed");
+  await act(() => { title().focus(); title().value = "Dentist, bring the form"; title().dispatchEvent(new Event("input", { bubbles: true })); });
+  await pressEscape();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  await act(() => { button("Keep editing").click(); });
+  expect(title().value).toBe("Dentist, bring the form");
+  expect(document.activeElement).toBe(title());
 });
 
 it("does not create an event while Enter confirms composed text or is held", async () => {
@@ -463,7 +484,7 @@ it("Not now closes the question, opens nothing and returns focus to the links bu
 it("Escape or the close button while the question is open closes only the question", async () => {
   const openLinks = vi.fn<OpenLinks>(async () => done());
   const onClose = vi.fn();
-  await show({ ...withNotes(LINKS), openLinks, onClose, protectNewDraft: true });
+  await show({ ...withNotes(LINKS), openLinks, onClose });
   await act(() => { title().value = "Unsent revised title"; title().dispatchEvent(new Event("input", { bubbles: true })); });
   await pressLinks();
   await pressEscape();
@@ -713,6 +734,19 @@ it("says what is wrong with every N next to the field and does not save", async 
   expect(onSave).not.toHaveBeenCalled();
 });
 
+it("moves the end with the start, so an hour stays an hour", async () => {
+  const onSave = vi.fn(async (_value: ScheduleEvent) => {});
+  await show({ onSave, initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Call the bank" } });
+  await type(field("Starts"), "");
+  await type(field("Starts"), "16:00");
+  expect(field("Ends").value).toBe("17:00");
+  expect(root.textContent).toContain("Tuesday, 1 hr");
+  await type(field("Ends"), "16:20");
+  await type(field("Starts"), "18:00");
+  expect(field("Ends").value).toBe("18:20");
+  await act(() => { button("Create event").click(); });
+  expect(onSave.mock.calls[0]?.[0]).toMatchObject({ start: new Date(2026, 11, 8, 18).getTime(), end: new Date(2026, 11, 8, 18, 20).getTime() });
+});
 it("puts the contact picked in Mini's own list after the names typed, and offers none to a viewer", async () => {
   let say: (cmd: { name: string; args?: unknown }) => void = () => {};
   const off = watchContactPick({ on: (_e, f) => { const had = say; say = (c) => { had(c); f(c); }; return () => {}; } });

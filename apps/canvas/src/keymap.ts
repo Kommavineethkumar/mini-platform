@@ -5,8 +5,8 @@ import { useEffect, useRef } from "preact/hooks";
 import type { CanvasRoom } from "./collab";
 import type { Dir } from "./connectorOps";
 import type { ToolEntry } from "./kinds";
-import { selectable } from "./layerFlags";
-import type { ShapeId } from "./model";
+import { isLocked, selectable, type LayerFlag } from "./layerFlags";
+import { isKnown, type ShapeId } from "./model";
 import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
 import type { OrderSide } from "./stacking";
@@ -64,6 +64,10 @@ export interface KeyActs {
   openThing?(id: ShapeId): boolean;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
+  /** Shift+L locks the selection in place or lets it go; Shift+H hides it, or shows what is hidden of it. */
+  flag?(flag: LayerFlag): void;
+  /** A key that would change a locked shape was pressed on it: says that it stays as it is. */
+  stays?(): void;
   /** Escape: puts a drawing tool down and goes back to Select; false when Select is in hand already. */
   putToolDown?(): boolean;
 }
@@ -172,11 +176,11 @@ export function useBoardKeys(host: KeyHost): void {
       if (dir && onStage && !selRef.current.length && a.pan) { e.preventDefault(); a.pan(dir, e.shiftKey); return; }
       const [one, more] = selRef.current;
       if (e.key === "Enter" && !e.shiftKey && onStage && one && !more && a.openThing?.(one)) { e.preventDefault(); return; }
-      // Enter on one selected sticky, text box or session board card types into it, as a double-click does, with the caret after
-      // its words; on a frame it types the frame's name.
+      // Enter on one selected shape types into it, as a double-click does, with the caret after its words: a line's label, a
+      // frame's name, a session board card's fields.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
         const id = selRef.current[0]!, s = store.current.doc.get(id);
-        if (s && (s.kind === "sticky" || s.kind === "text" || s.kind === "frame" || cardOf(s))) { e.preventDefault(); a.dispatch({ type: "edit", id }); return; }
+        if (s && (isKnown(s) || cardOf(s))) { e.preventDefault(); if (isLocked(s)) a.stays?.(); else a.dispatch({ type: "edit", id }); return; }
       }
       const by = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
@@ -189,6 +193,9 @@ export function useBoardKeys(host: KeyHost): void {
       // C means one thing, a comment for the Agent (Labs) on the one selected shape, and nothing otherwise:
       // it is no tool's key, so what it does never depends on a setting or on the selection. The Connector is L.
       if (k === "c") { if (annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); } return; }
+      // Shift+L and Shift+H act on the selection: the shell keeps ⇧⌘L and ⇧⌘H for itself. With nothing selected they are the tools L and H are.
+      const flag = !e.shiftKey || !selRef.current.length ? null : k === "l" ? "locked" : k === "h" ? "hidden" : null;
+      if (flag && a.flag) { e.preventDefault(); if (writes && !e.repeat) a.flag(flag); return; }
       const found = tools.find((x) => x.key === k);
       if (found && !roomRef.current?.readOnly) a.setTool(found.value);
     };

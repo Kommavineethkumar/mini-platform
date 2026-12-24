@@ -156,18 +156,18 @@ describe("the agent request being read", () => {
     await open();
     state.listings = [listing("l1", "Focus timer")];
     await reread();
-    await findText("4 waiting.");
+    await findText("3 agent requests of 4 waiting.");
     expect(shown()).toBe("Ask a");
   });
 
-  it("with the last one gone, says nothing waits here and opens the filters when another kind does", async () => {
+  it("with the last one gone, says nothing waits here and offers the kinds when another kind does", async () => {
     state.agent = [ask("a", 50)];
     await open();
     state.agent = []; state.listings = [listing("l1", "Focus timer")];
     await reread();
     expect(root.textContent).toContain("Nothing waiting");
     expect(root.querySelector(".pt-queue-detail")).toBeNull();
-    expect([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Filters")?.getAttribute("aria-expanded")).toBe("true");
+    expect(root.querySelector('[aria-label="Kind of request"]')?.textContent).toContain("Listings");
   });
 
   it("opens the next kind once the last one here is decided", async () => {

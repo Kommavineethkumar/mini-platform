@@ -93,7 +93,7 @@ export function TimelineView(p: {
               <h3 class="tl-day-h">{s.label}</h3>
               <ul>
                 {s.entries.map((e) => e.kind === "milestone"
-                  ? <li key={`m-${e.milestone.id}`}><button type="button" class="tl-ag tl-ag-ms" onClick={() => p.onOpenMilestone(e.milestone)}><Icon name="flag" size={13} /><span class="ell">{e.milestone.title}</span><span class="muted">Milestone target</span></button></li>
+                  ? <li key={`m-${e.milestone.id}`}><button type="button" class="tl-ag tl-ag-ms" onClick={() => p.onOpenMilestone(e.milestone)}><Icon name="flag" size={14} /><span class="ell">{e.milestone.title}</span><span class="muted">Milestone target</span></button></li>
                   : <li key={e.task.id}><AgendaTask task={e.task} also={alsoOn(e.task.id)} done={e.done} today={p.today} selected={p.selected === e.task.id} onOpen={p.onOpen} /></li>)}
               </ul>
             </section>
@@ -112,7 +112,7 @@ export function TimelineView(p: {
                 <li key={t.id}>
                   <button type="button" class={`tl-chip${p.selected === t.id ? " sel" : ""}${t.column === doneColumn ? " done" : ""}`} data-task={t.id} data-unscheduled={t.id} onClick={() => p.onOpen(t)}
                     title={also ? `${t.title}. ${also}` : undefined} aria-label={also ? `${t.title}. ${also}` : undefined}>
-                    {also && <Icon name="link" size={11} />}<span class="ell">{t.title}</span>
+                    {also && <Icon name="link" size={12} />}<span class="ell">{t.title}</span>
                   </button>
                 </li>
               );
@@ -279,7 +279,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                         const gesture = liveDrag.current ?? releasedDrag.current;
                         if (gesture?.id !== it.task.id || !gesture.moved) onOpen(it.task);
                       }}>
-                      {also && <Icon name="link" size={11} />}<span class="ell">{dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : it.task.title}</span>
+                      {also && <Icon name="link" size={12} />}<span class="ell">{dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : it.task.title}</span>
                     </button>
                   );
                 })}
@@ -308,7 +308,7 @@ function AgendaTask({ task, also = "", done, today, selected, onOpen }: { task: 
   return (
     <button type="button" class={`tl-ag${selected ? " sel" : ""}${done ? " done" : ""}`} data-task={task.id} data-agenda-task={task.id} onClick={() => onOpen(task)}>
       <span class="tl-ag-t">{task.title}</span>
-      {also && <span class="t-also tl-also"><Icon name="link" size={11} /> {also}</span>}
+      {also && <span class="t-also tl-also"><Icon name="link" size={12} /> {also}</span>}
       <span class="tl-ag-m">
         <BlockedPill task={task} />
         <RiskPills task={task} />

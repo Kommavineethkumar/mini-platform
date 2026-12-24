@@ -437,7 +437,7 @@ export function SearchBox({ value, onInput, placeholder = "Search", page = false
   const slash = usePageSearch(field, page);
   return (
     <div style={{ position: "relative", flex: 1, minWidth: 160, maxWidth: 320 }}>
-      <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--muted)", pointerEvents: "none" }}><Icon name="search" size={15} /></span>
+      <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--muted)", pointerEvents: "none" }}><Icon name="search" size={16} /></span>
       <input ref={field} class="inp" type="search" aria-label={placeholder} placeholder={placeholder} value={value} onInput={(e) => onInput((e.target as HTMLInputElement).value)} style={{ paddingLeft: 30, paddingRight: slash && value === "" ? 34 : undefined }}
         // Esc empties a search that has words in it, and stays in the field; an empty search lets Esc through (a sheet closes).
         onKeyDown={(e) => { if (e.key === "Escape" && value !== "" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onInput(""); } }} />
