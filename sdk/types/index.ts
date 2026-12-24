@@ -828,7 +828,11 @@ export interface ApprovalRequest {
 
 /** Who made a browsing-history visit (D7). A private tab is never recorded, so there is no `private` value. */
 export interface HistoryActor { kind: "person" | "agent"; run?: string; app?: string }
-export interface HostHistoryEntry { id: string; url: string; title: string; visitedAt: number; actor: HistoryActor }
+export interface HostHistoryEntry {
+  id: string; url: string; title: string; visitedAt: number; actor: HistoryActor;
+  /** The workspace the visit was made in, when the Browser said it (Labs: History by workspace). Answered to the shell and the Browser only, never to an agent. */
+  workspace?: string;
+}
 
 export interface ActivityEvent {
   id: string; at: number; actor: Actor; appId?: string; kind: string; action?: string; summary: string;
@@ -984,6 +988,8 @@ export type BridgeMessage =
   | { mini: 1; type: "beside.list"; id: string }
   | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string })[] }
   | { mini: 1; type: "beside.note"; note: { id: string; title: string } | null }
+  // The Browser only (Labs `labs.pieces`, docs/design/live-pieces.md): its live pieces, how many the sidebar has and how tall, an address for a tab, or that a piece's window can close.
+  | { mini: 1; type: "pieces"; side?: number; height?: number; open?: { url: string; profile?: string }; close?: true }
   // An app's own shared room in the person's other workspaces and projects (`mini.places`, CONTRACT § 5): app → shell `places.count` asks
   // how many there are, `places.read` reads `room` in them, on the person's press; shell → app the answers. Only for the apps the shell lists.
   | { mini: 1; type: "places.count"; id: string }

@@ -127,7 +127,8 @@ describe("Home", () => {
     await show();
     expect(card()?.textContent).toMatch(/^Atlas has startedBen kicked it off just now\.Ship the new siteFirst meetingTomorrow at .*Done by.*February.*Open the meetingGot it$/);
     // Moved, or taken out of Schedule: it says what is there now.
-    portal.rooms.schedule = {}; await act(async () => { kickCame({ type: "portal.collab.ops", account: "acc", target: { id: `${SCHEDULE}/schedule`, kind: "project", scope: "p" } } as never); }); await flush();
+    portal.rooms.schedule = {}; await act(async () => { kickCame({ type: "portal.collab.ops", account: "acc", orgId: "org", target: { id: `${SCHEDULE}/schedule` }, scope: { kind: "project", projectId: "p" } } as never); }); await flush();
+    expect(card()?.textContent).not.toContain("First meeting");
     await click(button("Got it: Atlas has started", root)); expect(card()).toBeNull();
     await again(); expect(card()).toBeNull();
     // Said again: news again.

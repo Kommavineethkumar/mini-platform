@@ -331,24 +331,33 @@ function PortfolioTable({ data, rows, lead, selected, onSelect, detailPhase }: {
         <caption class="tb-sr">Shared commitments across {data.projects.length} projects, with waits and risks. Use the up and down arrow keys to move between rows.</caption>
         <thead>
           <tr>
-            <th scope="col">Project</th><th scope="col" class="tv-c-title">Commitment</th><th scope="col">Due</th><th scope="col">Status</th>
-            {lead && <th scope="col">Since last review</th>}
-            <th scope="col">Waits on</th><th scope="col">Blocks</th>
-            {lead && <th scope="col">At risk</th>}
+            <th scope="col" class="pf-more">Project</th><th scope="col" class="tv-c-title">Commitment</th><th scope="col">Due</th><th scope="col">Status</th>
+            {lead && <th scope="col" class="pf-more">Since last review</th>}
+            <th scope="col" class="pf-more">Waits on</th><th scope="col" class="pf-more">Blocks</th>
+            {lead && <th scope="col" class="pf-more">At risk</th>}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.key} class={`${selected === r.key ? "sel" : ""}${r.causes.length || r.exposed ? " pf-risk" : ""}`}>
-              <td class="pf-c-project">{r.projectName}</td>
-              <td class="tv-c-title"><button type="button" class="tv-open pf-open" data-key={r.key} data-share={r.item.shareId} data-project={r.item.projectId} aria-current={selected === r.key} onClick={() => onSelect(r.key)}>{r.item.title}</button><span class="muted pf-kind">{r.item.kind}</span></td>
+              <td class="pf-c-project pf-more">{r.projectName}</td>
+              <td class="tv-c-title"><button type="button" class="tv-open pf-open" data-key={r.key} data-share={r.item.shareId} data-project={r.item.projectId} aria-current={selected === r.key} onClick={() => onSelect(r.key)}>{r.item.title}</button><span class="muted pf-kind">{r.item.kind}</span>
+                {/* In a slim pane the columns that do not fit are said here instead (styles.css shows one or the other). */}
+                <div class="pf-sub">
+                  <div class="pf-where">{r.item.kind} · {r.projectName}</div>
+                  {lead && r.changes.length > 0 && <div>{r.changes.map((c) => <Pill key={c} kind="warn">{c}</Pill>)}</div>}
+                  {r.waitsOn.length > 0 && <div>Waits on {r.waitsOn.join(", ")}</div>}
+                  {r.blocks.length > 0 && <div>Blocks {r.blocks.join(", ")}</div>}
+                  {lead && r.causes.map((c) => <div key={`${c.dependentTitle}${c.reasons.join()}`} class="pf-cause"><strong>{c.reasons.join("; ")}</strong> for {c.dependentTitle}. <span class="pf-owner">Decision: {c.owner}</span></div>)}
+                  {lead && !r.causes.length && r.exposed && <div>Waits on something at risk</div>}
+                </div></td>
               <td class="tv-c-due num">{r.item.due ? shortDay(r.item.due) : "No date"}</td>
               <td><Pill kind={r.status === "done" ? "ok" : r.status === "late" ? "danger" : "neutral"}>{r.status === "done" ? "Done" : r.status === "late" ? "Late" : "Open"}</Pill></td>
-              {lead && <td>{r.changes.length ? r.changes.map((c) => <Pill kind="warn">{c}</Pill>) : <span class="muted">{data.review ? "No change" : "—"}</span>}</td>}
-              <td>{r.waitsOn.length ? <div class="pf-c-link">{r.waitsOn.join(", ")}</div> : <span class="muted">—</span>}</td>
-              <td>{r.blocks.length ? <div class="pf-c-link">{r.blocks.join(", ")}</div> : <span class="muted">—</span>}</td>
+              {lead && <td class="pf-more">{r.changes.length ? r.changes.map((c) => <Pill kind="warn">{c}</Pill>) : <span class="muted">{data.review ? "No change" : "—"}</span>}</td>}
+              <td class="pf-more">{r.waitsOn.length ? <div class="pf-c-link">{r.waitsOn.join(", ")}</div> : <span class="muted">—</span>}</td>
+              <td class="pf-more">{r.blocks.length ? <div class="pf-c-link">{r.blocks.join(", ")}</div> : <span class="muted">—</span>}</td>
               {lead && (
-                <td>
+                <td class="pf-more">
                   {r.causes.map((c) => (
                     <div class="pf-cause"><strong>{c.reasons.join("; ")}</strong> for {c.dependentTitle}. <span class="pf-owner">Decision: {c.owner}</span></div>
                   ))}

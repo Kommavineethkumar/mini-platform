@@ -72,6 +72,8 @@ body { overflow: hidden; background: var(--ground); }
 .search-bar > :first-child { flex: 1; min-width: 0; }
 .found-line { min-height: calc(var(--fs-sm) * 1.5); padding: var(--sp-2) 0 var(--sp-3); font-size: var(--fs-sm); }
 .first-note { font-size: var(--fs-sm); text-align: center; }
+.first-ways { display: grid; gap: var(--sp-3); justify-items: center; padding-top: var(--sp-4); }
+.first-ways > div { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- dialogs */
 .fields { display: grid; gap: var(--sp-35); }
