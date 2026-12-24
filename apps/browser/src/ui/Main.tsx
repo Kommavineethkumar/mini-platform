@@ -83,7 +83,7 @@ import { CutQuick } from "./CutQuick";
 import { historyFor, identityOf, labelOf, sameIdentity, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
 import { handleOpenUrlIntent } from "../openUrlIntent";
-import { goToOpenPage, type HandoffMeta } from "../viewHandoff";
+import { goToOpenPage, type HandoffMeta, tabAgain } from "../viewHandoff";
 import { peekFromIntent } from "../peekLink";
 import type { OpenedBy } from "../core/kinOpened";
 import { APP_ID } from "../widgets";
@@ -222,6 +222,9 @@ import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
 import { markUp, markupOn } from "../markup/door";
 import { guideBegun, guideOn, makeGuide } from "../guide/door";
+import { codeOfPart, offersPartCode } from "../partcode/door";
+import { lookOfPage, offersPageLook } from "../pagelook/door";
+import { offersPageWords, wordsOfPage } from "../pagewords/door";
 import { canCollect, collectBegun, collectFrom, collectOn } from "../collect/door";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
@@ -280,7 +283,7 @@ import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../cor
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import { DATES_ITEM, DATES_LABEL } from "../core/toolbar";
 import { PAGE_LINKS_ITEM } from "../core/toolbar";
-import { TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, READ_ALOUD_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, READ_ALOUD_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { COLLECT_ITEM, COLLECTIONS_ITEM, COLLECT_LABEL } from "../core/toolbar";
 import { WATCHED_ITEM, WATCH_PAGE_ITEM } from "../core/toolbar";
 import { postShell } from "../shell";
@@ -809,7 +812,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
     // A link that names a project opens in that project's profile, or asks; never in another profile's accounts.
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => {
-      void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, peekFromIntent, showLocal: showLocalTab, ask: setProfileDialog,
+      void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, peekFromIntent, showLocal: showLocalTab, ask: setProfileDialog, again: tabAgain,
         // Notes on a video (Labs): a link to a moment goes there in the tab that has the video open already.
         openIn: async (url, id, opts) => (id.kind === "personal" && await goToMoment(url)) || openIn(url, id, opts),
         ...(settings.peek().labsSameTab ? { goToOpen: async (url, id, openedBy) => (id.kind === "personal" && await goToMoment(url)) || goToOpenPage(url, id, openedBy, say) } : {}) });
@@ -1529,6 +1532,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   // Hide parts of a site (Labs): only where Mini draws the page itself, and not over Reader.
   const canHideParts = hidePartsOn.value && web && !rd && mode.value !== "iframe" && mayHideParts(tab), hidden = web ? hiddenHere(tab?.id) : null;
   const canPicture = mode.value !== "iframe" && !!tab && canLassoRegion(tab);
+  /** A page that shows here, for what is only offered on one the person is building. */
+  const mine = !standalone && mode.value !== "iframe" ? tab : undefined;
   const canMarkPage = markupOn.value && canPicture, canGuide = guideOn.value && canPicture;
   const darkNow = rd ? undefined : darkOffer(tab);
   const toolbarInput: ToolbarInput = {
@@ -1542,6 +1547,9 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, print: canSavePdf(engInfo, tab, info) ? printLabel(engInfo) : undefined, standalone, canShare: !!shareData(tab), teamPage: canAskTeamPage(tab), pick: pickLabel(tab),
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
+    partCode: mode.value !== "iframe" && !covered && offersPartCode(tab),
+    pageWords: mode.value !== "iframe" && !covered && offersPageWords(tab),
+    pageLook: mode.value !== "iframe" && !covered && offersPageLook(tab),
     practice: canPractice,
     pageChecks: !settings.value.labsPageChecks ? undefined : web && tab && !tab.private && !tab.agent ? "record" : "list",
     pageCalls: settings.value.labsPageCalls,
@@ -1738,6 +1746,9 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "menu:watchPart": if (tab) void pickWatched(tab.id); break;
         case "menu:cardParts": if (tab) void pickCard(tab.id); break;
         case "menu:liveCard": if (tab) void editCard(tab.id); break;
+        case PART_CODE_ITEM: case "menu:partCode": if (tab) void codeOfPart(tab.id); break;
+        case "menu:pageWords": if (tab) void wordsOfPage(tab.id); break;
+        case "menu:pageLook": if (tab) void lookOfPage(tab.id); break;
         case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
         case "menu:markPage": if (tab) markUp(tab.id); break;
@@ -1931,6 +1942,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         {web && zoomed !== 1 && <Chip class="zoom-chip" label={`Zoom ${Math.round(zoomed * 100)}%. Go back to 100%`} title="Go back to 100%" onClick={() => changePageZoom("reset")}>{narrow ? "" : "Zoom "}{Math.round(zoomed * 100)}%</Chip>}
         {rd?.state === "ready" && <Chip icon="sliders" label="Reader appearance" title="Reader appearance" onClick={(e) => openReaderSettings(anchorBelow(e.currentTarget as Element, 280), true)}>{narrow ? "" : "Appearance"}</Chip>}
         {rd && <IconButton icon="reader" label="Leave reader mode" active onClick={() => void toggleReader()} disabled={!web} />}
+        {tab && !standalone && mode.value !== "iframe" && !covered && offersPartCode(tab) && <IconButton icon="code" label="Open the code for a part of this page" onClick={() => void codeOfPart(tab.id)} />}
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
         <IconButton icon="star" label={bookmarked ? "Edit bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--accent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
         {(unseen > 0 || busy > 0) && <span class="tb-dl">
@@ -2306,7 +2318,10 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               {canCloseUnpinned() && <MenuItem icon="x" danger onClick={() => { setMenu(null); void closeUnpinnedWithUndo(); }}>Close unpinned tabs</MenuItem>}
               {canCloseDuplicateTabs() && <MenuItem icon="x" danger onClick={() => { setMenu(null); void closeDuplicatesWithUndo(); }}>Close duplicate tabs</MenuItem>}
             </MenuGroup>
-            {(inspectable || settings.value.labsPageChecks || (settings.value.labsPageCalls && web)) && <MenuGroup {...MENU_GROUPS.dev} groups={menuGroups} flat={!inspectable && !settings.value.labsPageChecks}>
+            {(inspectable || settings.value.labsPageChecks || (settings.value.labsPageCalls && web) || (mine && (offersPartCode(mine) || offersPageWords(mine) || offersPageLook(mine)))) && <MenuGroup {...MENU_GROUPS.dev} groups={menuGroups} flat={!inspectable && !settings.value.labsPageChecks}>
+              {mine && offersPartCode(mine) && <MenuItem icon="code" onClick={() => { setMenu(null); void codeOfPart(mine.id); }}>Open the code for a part…</MenuItem>}
+              {mine && offersPageWords(mine) && <MenuItem icon="edit" onClick={() => { setMenu(null); void wordsOfPage(mine.id); }}>Change words on this page…</MenuItem>}
+              {mine && offersPageLook(mine) && <MenuItem icon="sliders" onClick={() => { setMenu(null); void lookOfPage(mine.id); }}>Change how a part looks…</MenuItem>}
               {inspectable && <>
                 <MenuItem icon="code" shortcut={formatShortcut("Mod+Alt+I")} onClick={() => { setMenu(null); runCommand("browser.inspect"); }}>Developer tools</MenuItem>
                 <MenuItem icon="cursor" shortcut={formatShortcut("Mod+Shift+C")} onClick={() => { setMenu(null); runCommand("browser.inspectPick"); }}>Inspect element…</MenuItem>

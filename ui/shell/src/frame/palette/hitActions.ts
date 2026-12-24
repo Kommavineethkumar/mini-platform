@@ -17,6 +17,9 @@ type Input = Record<string, unknown>;
 /** Words picked from an answer: what is copied, and what is said when it is not all of it. */
 export interface Picked { text: string; said?: string }
 
+/** `still`: read just before it is taken back, and whether the thing is as this change left it. What somebody did since is never undone. */
+export interface Back { input: Input; said: string; still?: { action: string; input: Input; so: (out: unknown) => boolean } }
+
 export type HitDo =
   | { do: "copy"; text: string; said: string }
   /** Ask its app for the words first (an action that only reads), then copy them. `none`: what is said when there are none. */
@@ -27,9 +30,9 @@ export type HitDo =
     /** Read this first: the input depends on what is there now. */
     first?: { action: string; input: Input; add: (out: unknown) => Input };
     /** The way back when the app's own answer names none: the same action again, with what was there before. */
-    back?: { input: Input; said: string };
+    back?: Back;
     /** The way back that only the answer names (what it was put away as). */
-    backFrom?: (out: unknown) => { action: string; input: Input; said: string } | null;
+    backFrom?: (out: unknown) => { action: string; input: Input; said: string; /** Read this first, as above; what it throws is why nothing is taken back. */ first?: { action: string; input: Input; add: (out: unknown) => Input } } | null;
   }
   /** Close the tab through the Browser's own rows, which keep it in recently closed tabs. */
   | { do: "close" }
@@ -47,7 +50,7 @@ export interface HitVerb { id: string; title: string; icon: string; key?: string
 export interface HitContext { actions: readonly Pick<ActionInfo, "id">[]; installed: (appId: string) => boolean; now: number }
 
 const COPY = "Mod+Shift+C", DONE = "Mod+Shift+D", PIN = "Mod+Shift+P", BOOKMARK = "Mod+Shift+B", RUN = "Mod+Shift+R";
-const TASK_UPDATE = "teamboard.task.update.v1", NOTE_UPDATE = "notes.update.v1", NOTE_GET = "notes.get.v1", NOTE_CREATE = "notes.create.v1",
+const TASK_UPDATE = "teamboard.task.update.v1", TASK_GET = "teamboard.task.get.v1", NOTE_UPDATE = "notes.update.v1", NOTE_GET = "notes.get.v1", NOTE_CREATE = "notes.create.v1",
   BOOKMARK_ADD = "browser.bookmark.add.v1", FOCUS_START = "focus.session.start.v1", CHAT_READ = "agent.conversations.read.v1",
   EVENT_JOIN = "schedule.event.join.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
 /** Columns offered at once; the menu has a field that finds one by name. */
@@ -97,7 +100,7 @@ const task: Rows = (h, c) => {
   const done = !!at && at.id === doneColumn && columns.length > 1;
   if (at && f && !f.readOnly && c.has(TASK_UPDATE)) {
     const change = (input: Input, before: Input, said: string, question: string): HitDo =>
-      ({ do: "run", action: TASK_UPDATE, input: { id: h.ref, ...input }, said, question, back: { input: { id: h.ref, ...before }, said: `Put ${name} back.` } });
+      ({ do: "run", action: TASK_UPDATE, input: { id: h.ref, ...input }, said, question, back: { input: { id: h.ref, ...before }, said: `Put ${name} back.`, still: { action: TASK_GET, input: { id: h.ref }, so: (o) => (input.column === undefined || obj(o).columnId === input.column) && (input.due === undefined || (obj(o).due ?? null) === input.due) } } });
     const move = (to: { id: string; name: string }): HitDo => change({ column: to.id }, { column: at.id }, `Moved ${name} to ${line(to.name)}.`, `Move ${name} to ${line(to.name)}?`);
     const last = columns.find((x) => x.id === doneColumn), first = columns[0];
     if (done && first) out.push({ id: "undone", title: "Mark as not done", icon: "undo", key: DONE, does: change({ column: first.id }, { column: at.id }, `${name} is open again.`, `Mark ${name} as not done?`) });

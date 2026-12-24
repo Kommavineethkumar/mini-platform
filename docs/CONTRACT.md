@@ -1034,7 +1034,7 @@ Standard intents and their `data`:
 | `share.text` | `{text, title?}` |
 | `share.url` | `{url, title?, excerpt?}` |
 | `share.file` | `{path}` (host.fs path) or `{name, mime, base64, title?, url?, back?}` (≤ 2 MB. A picture is sent as a small copy drawn by the sender, with `url`, the page it is on, or `back`, what opens it again; build and read it with `@mini/sdk/picture`. `title`, `url` and `back` added 2026-12-24, additive) |
-| `open.url` | `{url, kinFrom?, peek?}` (`kinFrom`: Kin, the sender's own entry the link was followed from; the Browser's new tab names it. `peek: true` asks for a temporary preview over the page the Browser is showing; only honoured for a personal profile and a live web page in front, otherwise a normal tab opens in front) |
+| `open.url` | `{url, kinFrom?, peek?, again?, quote?}` (`again: true`, added 2026-12-24, additive: the Browser goes to the person's own tab that shows the page already, at the words in `quote`, and opens a tab only when there is none; an older Browser opens a tab. `kinFrom`: Kin, the sender's own entry the link was followed from; the Browser's new tab names it. `peek: true` asks for a temporary preview over the page the Browser is showing; only honoured for a personal profile and a live web page in front, otherwise a normal tab opens in front) |
 | `open.file` | `{path, mime?, page?, source?}` (`source`: where on the web the file is from, a page source of [`docs/design/sources.md`](design/sources.md), read with `parseSource`; the Browser sends it for a PDF it downloaded, never from a private tab. `page`: where in it, `{line, column?}` for text, the Reader's own page for a PDF. `path` is a full path on this computer, or `${workspace}/…` with that placeholder as written. For text and code send `mime: "text/plain"`: a name such as `Makefile` does not say it. For a CSV or TSV file the person asked to see as a table send `mime: "application/csv"`: `text/csv` fits an app for text too, and the person is asked which. A PDF opens in the Reader, text and code in the Editor) |
 | `open.table` | `{name, columns, rows, source?}` (a whole table that is no file: `columns` holds the names, `""` for one without; `rows` holds lists of text, at most 50,000 rows of 200, and all of it under 850 KB of JSON, for a larger one may not reach the view although the host answers `opened`; `source` says where it was read: `{url, title?, at?, part?}`, `part` when there was more. Every cell is text and none is ever run as a formula, and the address is shown and never opened. Tables opens it as a new table that is not saved; the Browser sends one for a table on a page, never from a private tab, and for a comparison of pages, with no `source` since it is from several. It is delivered once: a pane that starts again does not get it again) |
 | `show.file` | `{path}` (the file chosen in its folder, or the folder itself; the same path forms. Files handles it) |
@@ -1542,6 +1542,26 @@ An error it throws goes back to the caller and nobody is asked. No answer in 15 
 **What a yes covers.** One run. The request takes `allow_once` and `deny` only, in Mini's main window; the phone, the island, the menu bar, the lock screen, the Dashboard and the command line may only say no (`needs_full_card`). No allow rule, trust line, mode, leash, grant or earlier yes counts; a block still blocks. The yes is bound to a hash of the input and the plan: the host asks for the description again when the run starts, and a plan that differs is a new question. The run then gets `input.$asked = {plan}`, which the worker must hold itself to (a caller may not send `$asked`), and every `net.fetch` of that run has `onlyTo` set to the described servers by the host, redirects included.
 
 First user: `testing.run.v1` ([agent-runs-tests.md](design/agent-runs-tests.md)).
+
+### 4.3 One yes for several changes (`actions.invoke/together`; implemented in `mini-host/src/together.rs`)
+
+An agent run that is about to change several things can list them first. The person sees one card with every change in Mini's own words, and one yes covers exactly that list.
+
+`actions.invoke/together {task, mode?, context?, changes: [{action, input, stays?}]}` → `{request?, expiresAt?, changes: [{asks}]}`, 1 to 12 changes, for an agent run and its own task only. `asks` says what each change will do when it is made:
+
+* `no`: it runs without a question (Full mode, a standing yes).
+* `list`: the yes to `request` covers it.
+* `itself`: it has a question of its own when it is made, whatever the person says to the list.
+
+There is a `request` only when something is covered by it. Wait for it with `actions.invoke/wait`, then make each change with an ordinary `actions.invoke/invoke`.
+
+**What a yes covers.** The same action, app and whole input, in the same run and place, once each, for 30 minutes. Never more than Full mode would allow: only a change with `sideEffect: "local"` that asks because of the mode. One that sends, deletes for good, pays, shares, runs a command or installs, one declared `asks: "every-time"`, and one that a rule, a check, the organization or a stain asks about are always `itself`. Rules and the mode are read again when the change is made. A list is kept in memory only: after a restart, or once the run ends, each change asks as usual.
+
+**A value from an earlier change.** `"{{1.trip.id}}"`, alone as a value, stands for `trip.id` in what change 1 answered. The host puts it in from the answer it saw itself, so the yes still fits one exact input. The caller sends the finished input.
+
+**`stays: true`** marks a change that the caller knows no way to put back; the card lists those apart, as it does every change that goes out of Mini.
+
+Mini does not make the changes as one transaction. The caller makes them one by one and puts back what it can when one fails, with each app's own `undo` ("Undo from the bar", above). An error that is about one change has its number in `detail.change`.
 
 ## 5. Bridge (app UI ⇄ shell ⇄ host)
 
