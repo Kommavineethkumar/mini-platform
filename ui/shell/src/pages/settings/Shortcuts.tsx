@@ -1,6 +1,7 @@
 // Settings › Shortcuts (design hub settings.html#hyper, flow SET-04): every action the bar can search, with its key,
 // grouped by app. Find an action, record a new chord (a conflict is resolved while you press it), remove or reset a key.
 // With the Hyper key lab on: a Hyper chord per action, Caps Lock as Hyper inside this window, and the Hyper map.
+// Gestures (Gestures.tsx) sit above the list: they run the same actions.
 // The keys and the dispatch live in state/shortcuts.ts; the rules in state/shortcutsModel.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, ChipGroup, Field, Kbd, Section, Segmented, Toggle, textPx } from "@mini/kit";
@@ -16,6 +17,7 @@ import {
 import { loadCommands } from "../../frame/commandsLoader";
 import type { PageProps } from "../common/shell";
 import { RowMenu, Setting, SettingGroup } from "./SettingsUi";
+import { Gestures } from "./Gestures";
 import { isTyping, useSlashFind } from "./slashFind";
 import "./shortcuts.css";
 
@@ -255,6 +257,8 @@ export function Shortcuts(props: PageProps) {
             control={<Button onClick={() => props.navigate("settings", { section: "labs", row: "lab-hyper" })}>Open Labs</Button>} />
         )}
       </SettingGroup>
+
+      <Gestures catalog={catalog} toast={(text) => props.toast(text)} />
 
       <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Apps add their own actions here as they bring them. The standard keys for jumping to a workspace, making a stack and full screen work inside an app or a page too. A workspace or stack key you change works inside an app too, but not on a web page. Other keys you change work while the sidebar or Mini's own window has the keyboard.">
         <div class="sc-find" data-setting="find-action" ref={findBox}

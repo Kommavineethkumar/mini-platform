@@ -9,3 +9,8 @@
 @media (prefers-reduced-motion: reduce) { .voice .history .hist-more { transition: none; } }
 :root[data-motion="reduced"] .voice .history .hist-more { transition: none; }
 .voice .hist-empty { margin: 0; }
+
+/* Voice messages (Messages.tsx): the answer is there to read as well as to play, in a box that scrolls when it is long. */
+.voice .messages .msg-reply { font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12lh; overflow: auto; margin: var(--sp-1) 0; }
+.voice .messages .msg-dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--accent); margin-right: var(--sp-15); }
+@media (forced-colors: active) { .voice .messages .msg-dot { background: Highlight; } }
