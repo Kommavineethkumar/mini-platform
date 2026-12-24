@@ -93,8 +93,8 @@ export function newest(text: string, max = MAX_CONTEXT): string {
 }
 
 /** Hand the Agent one attachment, in the Agent pane on screen or a new one beside what is open. Never sent. */
-export function handToAgent(attachment: { kind: "terminal" | "text"; title: string; text: string } | { kind: "terminal" | "text"; title: string; text: string }[], prefill?: string): boolean {
-  const params = { attachments: Array.isArray(attachment) ? attachment : [attachment], source: "pair", ...(prefill ? { prefill } : {}) };
+export function handToAgent(attachment: { kind: "terminal" | "text"; title: string; text: string } | { kind: "terminal" | "text"; title: string; text: string }[], prefill?: string, source = "pair"): boolean {
+  const params = { attachments: Array.isArray(attachment) ? attachment : [attachment], source, ...(prefill ? { prefill } : {}) };
   const shown = onScreen().find((i) => i.appId === AGENT_APP);
   const views = appById.peek().get(AGENT_APP)?.manifest.views ?? [];
   const view = shown?.viewId ?? (views.find((v) => v.id === "panel") ?? views[0])?.id;
