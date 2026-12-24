@@ -216,11 +216,10 @@
 }
 
 .mb-ask-in {
-  min-height: 1lh;
   display: block;
   width: 100%;
   box-sizing: border-box;
-  min-height: 22px;
+  min-height: 1lh;
   max-height: 120px;
   padding: 0;
   border: 0;
@@ -1127,6 +1126,11 @@ button.mb-stat:hover {
   font-size: var(--fs-md);
   font-weight: var(--fw-semibold);
 }
+
+/* Linux: a solid card with nothing around its corners, as the floating palette (frame/palette.css). */
+html.mini-linux:has(.mb-pop), html.mini-linux:has(.mb-pop) body { background: transparent; }
+/* biome-ignore lint/style/noDescendingSpecificity: only the card's background, which the mood rules above never set */
+html.mini-linux .mb-pop { background: var(--sheet); }
 
 /* Copied text and pictures waiting to go with the next message, and the names of those that went. */
 .mb-files {

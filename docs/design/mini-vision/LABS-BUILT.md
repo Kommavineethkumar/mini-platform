@@ -63,6 +63,8 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | When a step fails | Recipes app setting `labsStepRetry` | Recipes, edit a recipe: under each step | Off: waiting and trying again checked with a stand-in clock; not yet seen in a running Mini |
 | Keep a page beside | Reader app setting `labsPageBeside` | Reader, More › Keep this page beside | Off: the layout around 800 px needs a look; not yet seen in a running Mini |
 | Copy a table as cells | Reader app setting `labsCopyTable` | Reader, point at a table, and More › Tables in this PDF | Off: small tables can be missed; not yet seen in a running Mini |
+| Project set-ups | Terminal app setting `labsSetups` | Terminal, More › Save these tabs as a set-up… and Open a set-up… | Off: profiles and SSH connections are not saved; not yet seen in a running Mini |
+| Ideas from what you repeat | Recipes app setting `labsRecipeIdeas` | Recipes, a fold above the recipes when something repeats | Off: not yet tried on a real activity log; not yet seen in a running Mini |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |

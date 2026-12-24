@@ -256,9 +256,20 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const needsMore = !!(repeatProblem || everyError || countError || linkProblem || leavesSkippedDates);
   useEffect(() => { if (needsMore) setMoreOpen(true); }, [needsMore]);
 
+  // The form is off while it is written, which takes focus from whatever was pressed. When the write is refused the dialog
+  // stays, so focus goes back there: Enter tries again, Tab goes on from the same place.
+  const pressed = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const el = pressed.current;
+    if (busy || !el) return;
+    pressed.current = null;
+    const now = document.activeElement;
+    if (el instanceof HTMLElement && el.isConnected && !el.matches(":disabled") && (!now || now === document.body) && document.hasFocus()) el.focus({ preventScroll: true });
+  }, [busy]);
   const submit = async (kind: "save" | "delete", write: () => Promise<QueuedEditCheck | undefined> | Promise<void>) => {
     if (readOnly || writing.current || currentDiscard.current || !active.current) return;
     writing.current = true;
+    pressed.current = document.activeElement;
     setBusy(kind);
     setFailure(null);
     try {

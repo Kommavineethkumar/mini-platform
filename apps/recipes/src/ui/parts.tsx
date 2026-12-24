@@ -1,8 +1,9 @@
 import { Button, Field, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
+import { focusFell } from "./focus";
 
 /** What the existing action lookup established for display, not whether an app is installed or allowed to run. */
 export type CatalogueStatus = "pending" | "checked" | "unavailable";
@@ -101,9 +102,17 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS }: { value
   const groups = useMemo(() => eventGroups(events, q), [events, q]);
   const now = value ? eventChoice(value) : null;
   const typed = q.trim();
+  // The picker closes with the choice pressed in it: focus goes to the event's name to type it, else back to the button above.
+  const box = useRef<HTMLFieldSetElement>(null);
+  const wasOpen = useRef(open);
+  useLayoutEffect(() => {
+    const closed = wasOpen.current && !open;
+    wasOpen.current = open;
+    if (closed && focusFell()) box.current?.querySelector<HTMLElement>(other ? "input" : "button")?.focus();
+  }, [open]);
   const pick = (v: string) => { onChange(v); setOther(false); setOpen(false); setQ(""); };
   return (
-    <fieldset class="rc-evt">
+    <fieldset ref={box} class="rc-evt">
       <legend class="lbl">Event trigger (optional)</legend>
       <div class="rc-evt-now">
         <span class="rc-evt-what">{now ? <>{now.app} · {now.label}</> : "No event"}{now && now.label !== now.event ? <code class="rc-mono"> {now.event}</code> : null}</span>

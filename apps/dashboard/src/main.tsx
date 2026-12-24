@@ -10,6 +10,7 @@ import { DashWriter } from "./dashWriter";
 import { App } from "./ui/App";
 import { watchSuggestions, wireSuggestions } from "./ui/Suggested";
 import { watchCopyCall } from "./ui/copyCall";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { wirePastedTile } from "./ui/pastedTile";
 import { watchPointParts } from "./pointParts";
 import { watchStart } from "./startPublisher";
@@ -21,7 +22,7 @@ const root = document.getElementById("app")!;
 
 mini.ready().then(async () => {
   const host = createHost(bridge);
-  const store = new Store({ host, kv: mini.kv, settings: mini.settings, workspace: () => mini.context.workspace, inOrg: () => !!(mini.context.account || mini.context.org),
+  const store = new Store({ host, kv: mini.kv, settings: mini.settings, workspace: () => mini.context.workspace, inOrg: () => isTeamWorkspace(mini.context),
     contextKey: () => {
       const { account, org, workspace, project } = mini.context;
       return JSON.stringify([account, org, workspace, project]);

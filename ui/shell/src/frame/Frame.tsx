@@ -64,6 +64,7 @@ import {
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
 import { setAppMenuHandler } from "../state/desktopBridge";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
+import { onLinuxDesktop, setNativeTitle } from "../state/popWindows";
 import { installGlassBridge } from "../state/glassBridge";
 import { installWindowBackdrop } from "../state/windowBackdrop";
 import { effectiveLook } from "../state/glass";
@@ -480,6 +481,8 @@ export function Frame() {
     // gets the short line the sidebar gives a row whenever the sidebar would.
     const shown = cur ? glanceWindowTitle(t, itemTitle(cur).app, glanceAudience.value) : t;
     document.title = [shown, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
+    // Linux shows the title in the title bar, the taskbar and the window switcher: the desktop makes it "Notes - Mini".
+    if (onLinuxDesktop()) setNativeTitle(shown);
   }), []);
 
   const sliding = sidebarSliding.value;

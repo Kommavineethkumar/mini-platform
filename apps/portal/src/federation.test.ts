@@ -31,7 +31,7 @@ describe("the form", () => {
     const on = { enabled: true, host: "mini.acme.com" };
     expect(policySummary({ enabled: false, host: null }, saved)).toMatch(/does not exchange/);
     expect(policySummary(on, DEFAULT_POLICY)).toMatch(/nobody outside/);
-    expect(policySummary(on, { enabled: true, allow: ["*"], deny: ["bad.test"] })).toBe("Mail with any organization except bad.test.");
+    expect(policySummary(on, { enabled: true, allow: ["*"], deny: ["bad.test"] })).toBe("Mail with any organisation except bad.test.");
     expect(policySummary(on, saved)).toBe("Mail with portal.example.com, local/beta, except portal.example.com/evil.");
   });
 });

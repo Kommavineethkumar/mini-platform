@@ -41,7 +41,7 @@ const cmdZ = { key: "z", code: "KeyZ", metaKey: true, ctrlKey: true };
 
 let part: HTMLElement;
 const accentAtStart = accentPref.value;
-/** Open a part's panel, change Density and Sidebar color in place, and close it: the notice is up. */
+/** Open a part's panel, change Density and Sidebar colour in place, and close it: the notice is up. */
 const changeAndClose = () => {
   expect(startPointing()).toBe(true);
   openPart(part);

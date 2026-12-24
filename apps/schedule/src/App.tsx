@@ -30,6 +30,7 @@ import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
 import { WeekGrid, type WeekGridProps } from "./WeekGrid";
 import { countedKeys, placeSig } from "./gridMotion";
+import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
@@ -45,6 +46,7 @@ import {
 } from "./overlays";
 import { useGravitySoon } from "./gravitySoon";
 import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
@@ -206,6 +208,8 @@ export function App() {
     document.querySelector<HTMLElement>(".schedule-app .notice .banner-more")?.focus();
   }, [bannerPick]);
   const searchRegion = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLElement>(null);
+  useKeepFocus(page);
   const focusAgendaSearch = useRef(false);
   useLayoutEffect(() => {
     if (!focusAgendaSearch.current) return;
@@ -308,7 +312,7 @@ export function App() {
       setNotice(null);
       setQueuedGridRoom(undefined);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
-      const expectTeam = scopeKind ? scopeKind !== "personal" : !!(ctx?.account && ctx.workspace && !ctx.workspace.startsWith("local:"));
+      const expectTeam = scopeKind ? scopeKind !== "personal" : isTeamWorkspace(ctx);
       const openPrivate = () => c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent })
         .then((p) => ({ ok: true as const, room: p }), (e) => ({ ok: false as const, error: e }));
       const privatePromise = expectTeam ? openPrivate() : null;
@@ -1162,7 +1166,7 @@ export function App() {
   const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming");
 
   return (
-    <main class="schedule-app">
+    <main ref={page} class="schedule-app">
       <header class="bar">
         <div class="group">
           <IconButton icon="left" label={`Previous ${period}`} shortcut="ArrowLeft" onClick={() => stepBy(-1)} />
@@ -1286,7 +1290,7 @@ export function App() {
         <section class="agenda" aria-label="Agenda" ref={agendaRoot}>
           {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={agendaEmptyTitle} body={canCreate && !q && agendaEmptyTitle === "Nothing is planned this week." ? "Choose New event to add one." : undefined} />}
           {agenda.map((g) => (
-            <div key={g.day} class="agenda-day">
+            <div key={g.day} class="agenda-day" data-day={dayKey(g.day)}>
               <h2 data-flip-key={`day/${g.day}`}>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
               {g.day === todayStart && todayFree > 0 && <p class="agenda-free" data-flip-key="free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
               <ul>
@@ -1317,7 +1321,7 @@ export function App() {
                   const status = statusOf(v, now);
                   return (
                     <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}`}>
-                      <button type="button" class="row-open" onClick={() => openOccurrence(o)}>
+                      <button type="button" class="row-open" data-event={o.eventId} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
                         <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span><Marks occ={o} /></span>
                         {v.end - v.start < DAY_MS && <span class="row-len">{shortLength(v.end - v.start)}</span>}
