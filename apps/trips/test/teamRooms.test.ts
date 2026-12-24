@@ -379,6 +379,61 @@ describe("who booked it", () => {
   });
 });
 
+describe("whom a booking is for", () => {
+  beforeEach(async () => { await bothHave(); await ben.trips.going(lisbon, true); await asha.trips.writer().fresh(lisbon); });
+  const there = async (who: Mini, title = "Flight to Lisbon") => { await who.trips.writer().fresh(lisbon); return (await who.full(lisbon)).bookings.find((b) => b.title === title); };
+  const flight = { trip: "", type: "flight" as const, title: "Flight to Lisbon", from: "2030-09-12", fromTime: "10:15", toTime: "12:40" };
+  const dates = async (who: Mini): Promise<string[]> => (await who.host.run(worker, "trips.dates.list.v1", { from: "2030-09-12", to: "2030-09-12" }, { actor: { kind: "app", appId: "dev.mini.schedule" } }) as { dates: { title: string }[] }).dates.map((d) => d.title);
+
+  it("is everyone, until somebody says otherwise: then it comes next for them alone, and the others still see it", async () => {
+    await asha.here("trips.booking.add.v1", { ...flight, trip: lisbon });
+    expect(await there(ben)).not.toHaveProperty("for");
+    const next = async (who: Mini) => (await who.run("trips.list.v1", {})).next?.plan.map((e) => e.text);
+    expect(await next(ben)).toEqual(["Flight to Lisbon"]);
+    const item = (await there(asha))?.id ?? "", { undo } = await asha.here("trips.booking.update.v1", { trip: lisbon, item, for: ["me"] });
+    expect(await there(ben)).toMatchObject({ for: ["u1"] });
+    expect([await next(asha), await next(ben)]).toEqual([["Flight to Lisbon"], []]);
+    expect((await ben.run("trips.next.v1", {})).plan).not.toContain("Flight to Lisbon");
+    expect(JSON.stringify(await ben.run("trips.widget.next.v1", {}))).not.toContain("Flight to Lisbon");
+    expect([await dates(asha), await dates(ben)]).toEqual([["Lisbon", "Flight to Lisbon"], ["Lisbon"]]);
+    // On the trip itself everyone reads it, with whom it is for.
+    expect((await ben.full(lisbon)).days[0]?.entries).toMatchObject([{ text: "Flight to Lisbon", forOthers: ["Asha"] }]);
+    expect((await asha.full(lisbon)).days[0]?.entries).toMatchObject([{ forYou: true }]);
+    await asha.undo(undo);
+    expect(await there(ben)).not.toHaveProperty("for");
+  });
+  it("takes in who says that it is for them too, also when several do at once", async () => {
+    const vic = mini("u3", "Vic");
+    await until(async () => (await vic.rows()).some((t) => t.id === lisbon && !t.shared?.unread));
+    await vic.trips.going(lisbon, true);
+    const { booking: { id: item } } = await asha.here("trips.booking.add.v1", { ...flight, trip: lisbon, for: ["me"] });
+    for (const who of [ben, vic]) await there(who);
+    await Promise.all([ben, vic].map((who) => who.here("trips.booking.update.v1", { trip: lisbon, item, forMe: true })));
+    for (const who of [asha, ben, vic]) expect((await there(who))?.for?.slice().sort()).toEqual(["u1", "u2", "u3"]);
+    await ben.here("trips.booking.update.v1", { trip: lisbon, item, forMe: false });
+    expect((await there(asha))?.for).not.toContain("u2");
+    // From one for everyone, all the others are left.
+    const hotel = idOf(await ben.full(lisbon), "Hotel Alma");
+    await ben.here("trips.booking.update.v1", { trip: lisbon, item: hotel, forMe: false });
+    expect((await there(asha, "Hotel Alma"))?.for?.slice().sort()).toEqual(["u1", "u3"]);
+  });
+  it("is never nobody, and only people on the trip", async () => {
+    const { booking: { id: item } } = await asha.here("trips.booking.add.v1", { ...flight, trip: lisbon, for: ["Ben", "u2"] });
+    expect((await there(ben))?.for).toEqual(["u2"]);
+    expect(await said(ben.here("trips.booking.update.v1", { trip: lisbon, item, forMe: false }))).toBe("It is for you alone. Say whom it is for instead.");
+    expect(await said(asha.here("trips.booking.update.v1", { trip: lisbon, item, for: ["Zoe"] }))).toBe("There is no person called “Zoe”.");
+    await asha.here("trips.booking.update.v1", { trip: lisbon, item, for: [] });
+    expect(await there(ben)).not.toHaveProperty("for");
+  });
+  it("means nothing on a trip of one's own, and goes when the sharing stops", async () => {
+    await asha.here("trips.booking.add.v1", { ...flight, trip: lisbon, for: ["Ben"] });
+    await asha.trips.stop(lisbon);
+    expect((await asha.full(lisbon)).bookings.every((b) => !("for" in b))).toBe(true);
+    const own = (await asha.run("trips.add.v1", { name: "Pisa" })).trip.id, { booking } = await asha.run("trips.booking.add.v1", { trip: own, title: "Bus", for: ["Ben"] });
+    expect(booking).not.toHaveProperty("for");
+  });
+});
+
 describe("what one person brings for everyone", () => {
   beforeEach(() => bothHave());
   const list = async (who: Mini) => { await who.trips.writer().fresh(lisbon); return ((await who.full(lisbon)).bring ?? []).map((b) => [b.name, b.amount, b.who, b.packed]); };
