@@ -30,6 +30,7 @@ import { usePlanTime } from "./PlanTime";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
 import { useHandOver } from "./HandOver";
+import { ViaPill } from "./ViaPill";
 import { COMMENT_BOX, MentionBox, TOLD_LINE, ToldLine } from "./MentionBox";
 import { EMPTY, addMention, bodyOf, replyTells, type Draft } from "./mentionPick";
 import { RISKS, addDays, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
@@ -964,7 +965,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
             </div>
             {planning.line}
             <span class="k">Created by</span>
-            <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
+            <span class="v">{task.createdBy.name}{task.via ? <> <ViaPill via={task.via} /></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
             <details class="set-disc kv-more" open={moreDetailsOpen || undefined}>
             <summary>More details</summary>
             <div class="kv">
@@ -1055,7 +1056,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
               <li class="cm" key={c.id}>
                 <Avatar name={c.author.name} size={22} />
                 <div class="cm-main">
-                  <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
+                  <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}<ViaPill via={c.via} /><span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {savedParentAuthors.get(c.thread.parentId) || "a comment"}</small>}
                   <div class="cm-body"><CommentText text={c.body} people={data.people} /></div>
                   {!personal && canEdit && <div class="cm-acts" style={{display:"flex",gap:"var(--sp-1)"}}><button type="button" class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button type="button" class={`btn ghost sm${c.thread?.reactions.some(r=>r.emoji===emoji) ? " has" : ""}`} aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}

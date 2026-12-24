@@ -92,6 +92,16 @@ Mini then draws, over any app: who else has the item open, its discussion with @
 
 The messages and their limits are in CONTRACT § 5, "Shared items".
 
+### Who is here
+
+Added 2026-12-24. The faces in the top bar open "Here now": each teammate in this workspace or project, what they have open, "Go there" and "Follow". Mini draws it from `mini.shared.show`; an app does nothing more for it.
+
+- Every window sends a heartbeat to the core room `core/people` (relayed by the Portal, never stored): within a second of a change, then every 20 s while the window is visible, and a `bye` when it is hidden, locked, closed or goes to another workspace. Rules in `ui/shell/src/state/peopleHereLogic.ts`, signals in `state/peopleHere.ts`.
+- `{ session, live?: { v: 1, app?, view?, key?, title?, since, via? } }`. `since` is when the person came there: of several windows, the one used last is shown. `via: "follow"` marks a place they were brought to by following someone; nobody follows that, so two people who follow each other stay put.
+- Privacy: `key` and `title` are only what the app said through `mini.shared.show`. Without a shared item only the app is named, and not even that for Mini's own pages, Vault, Capital, an app the person installed for themselves, or an app working in a personal copy.
+- Opt out: "Show teammates what I have open" (Settings, Privacy and data; also at the foot of the list; core setting `privacy.showOpenToTeam`, on by default). Off, or not read yet, the heartbeat has no `live`: the person is online and nothing else is said.
+- What comes in is checked field by field. An app that is not in this workspace reads "Online". Following opens items only through `openShared`, waits until the person has not typed or pressed for 3 s, and ends when they go elsewhere by hand.
+
 ## Membership
 
 - A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.

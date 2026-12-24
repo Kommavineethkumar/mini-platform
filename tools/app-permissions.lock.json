@@ -121,7 +121,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.9.0",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -189,8 +189,13 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.8.0",
+    "version": "1.9.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "agent.ask.v1"
+        ]
+      },
       "host.fs": {
         "mode": "rw",
         "roots": [
@@ -253,7 +258,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.17.0",
+    "version": "1.18.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -272,7 +277,9 @@
           "teamboard.fields.list.v1",
           "teamboard.task.create.v1",
           "portal.page.publish.v1",
-          "portal.page.takeDown.v1"
+          "portal.page.takeDown.v1",
+          "files.picture.keep.v1",
+          "files.picture.read.v1"
         ]
       },
       "shell.sidebar": {
@@ -386,7 +393,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.13.0",
+    "version": "0.14.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},

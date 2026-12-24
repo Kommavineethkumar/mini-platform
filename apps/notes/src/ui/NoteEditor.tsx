@@ -30,6 +30,7 @@ import { Markdown } from "../markdown";
 import { OutlineButton, OutlineColumn } from "../outline/NoteOutline";
 import { useOutline } from "../outline/useOutline";
 import { wordsLine } from "../readingTime";
+import { useNotePictures } from "../pictures/useNotePictures";
 import { RelatedNotes } from "../related/RelatedNotes";
 import { useFollowUp } from "../followup/useFollowUp";
 import { useBoardSend } from "../board/useBoardSend";
@@ -167,6 +168,7 @@ export function NoteEditor({
   const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
   const find = useFind({ on: useLabSwitch("labsFindInNote") && writable && !previewing, visit: shown.current.visit, taRef, previewRef });
   const boardSend = useBoardSend({ sel, draft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
+  const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, onInput, announce });
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
   const cited = useSourcesPanel({ sel, draft, text: previewDraft, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict, previewing: !!previewing, onInput, onOpen: openCited });
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
@@ -181,7 +183,7 @@ export function NoteEditor({
             <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ kind: "one", id: trashed.id, title: trashed.title, trashedAt: trashed.trashedAt })} disabled={!trashed || purging}>Delete permanently</Button>
           </div>
           {trashed ? (
-            <div key={trashed.id} class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown note text={trashed.text} readOnly /></div>
+            <div key={trashed.id} class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown note text={trashed.text} readOnly pictures={pictures.draw} /></div>
           ) : <div class="center"><span class="muted">This note is no longer in Trash.</span></div>}
           <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar"><Icon name="trash" size={11} /> In Trash{trashed?.trashedAt ? ` · deleted ${agoLow(trashed.trashedAt)}` : ""} · read only</div>
         </>
@@ -238,7 +240,7 @@ export function NoteEditor({
           )}
           {previewing ? (
             // In Preview an earlier version is drawn like the note it is compared with, not as its Markdown.
-            <div class={`body rev-preview${mode === "preview" ? " drawn" : ""}`} role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{mode === "preview" ? <Markdown note text={previewing.text} readOnly /> : previewing.text}</div>
+            <div class={`body rev-preview${mode === "preview" ? " drawn" : ""}`} role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{mode === "preview" ? <Markdown note text={previewing.text} readOnly pictures={pictures.draw} /> : previewing.text}</div>
           ) : (
             <>
             <BatonReviewSlot baton={baton} draft={draft} />
@@ -271,11 +273,13 @@ export function NoteEditor({
               {showWrite && <SourceBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} onOpen={openCited} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                  <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
+                  <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} pictures={pictures.draw} />
                 </div>
               )}
               <OutlineColumn outline={outline} />
+              {pictures.drop}
             </div>
+            {pictures.strip}
             </>
           )}
           {!previewing && backlinks.length > 0 && (
@@ -312,6 +316,7 @@ export function NoteEditor({
           </div>
         </>
       )}
+      {pictures.large}
     </section>
   );
 }
