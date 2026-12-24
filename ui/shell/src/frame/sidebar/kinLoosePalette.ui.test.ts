@@ -93,7 +93,7 @@ describe("the palette's loose sets, Kin on", () => {
     draw();
     const tray = offers().map((o) => btn(o, ".t").textContent);
     expect(tray).toEqual(["4 tabs from the Ring buffers thread", "3 tabs from the Durable queues thread", "2 tabs from the Back pressure thread"]);
-    expect(titles()).toEqual(tray.map((w) => `Stack ${w}`));
+    expect(titles()).toEqual(tray.map((w) => `Group ${w}`));
     expect(titles().join(" ")).not.toContain("Lunch");
     // Named by the set's key, never by its place; every row is available and unique.
     const names = rows().map((r) => r.name);
@@ -111,7 +111,7 @@ describe("the palette's loose sets, Kin on", () => {
     draw();
     act(() => btn(must(offers()[1], "second line"), ".kin-loose-not").click());
     expect(rows().map((r) => r.name)).toEqual([before[0], before[2]]);
-    expect(titles()).toEqual(["Stack 4 tabs from the Ring buffers thread", "Stack 2 tabs from the Back pressure thread"]);
+    expect(titles()).toEqual(["Group 4 tabs from the Ring buffers thread", "Group 2 tabs from the Back pressure thread"]);
     // The row the palette already drew for that set is no longer available, and a press on it does nothing.
     expect(press(must(before[1]))).toBe(false);
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
@@ -136,7 +136,7 @@ describe("the palette's loose sets, Kin on", () => {
       expect([...(extra as { with: string[] }).with].sort()).toEqual([...rest].sort());
       expect(JSON.stringify(extra)).not.toMatch(/Ring|Durable|Back|Lunch|Page/);
       const t = must(toasts.value.at(-1), "toast");
-      expect([t.text, t.action, t.ttl]).toEqual([`Stacked ${ids.length} tabs from this thread.`, "Undo", 10_000]);
+      expect([t.text, t.action, t.ttl]).toEqual([`Grouped ${ids.length} tabs from this thread.`, "Undo", 10_000]);
       vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true });
       act(() => must(t.onAction, "undo")());
       await flush();
@@ -157,7 +157,7 @@ describe("the palette's loose sets, Kin on", () => {
     const [ra, rb, rc] = rows().map((r) => r.name);
     // The order changes: Durable queues now has the most tabs. Ring buffers' row still stacks Ring buffers.
     sidebarEntries.value = [...sets(), tab("b4", from("b1")), tab("b5", from("b2"))];
-    expect(titles()[0]).toBe("Stack 5 tabs from the Durable queues thread");
+    expect(titles()[0]).toBe("Group 5 tabs from the Durable queues thread");
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_a", ids: ["a1", "a2", "a3", "a4"] });
     expect(press(must(ra))).toBe(true);
     await flush();
@@ -183,7 +183,7 @@ describe("the palette's loose sets, Kin on", () => {
       tab("p", { private: true, title: "Secret plans" }), tab("pa", { ...from("p"), title: "Secret a" }), tab("pb", { ...from("p"), title: "Secret b" }),
       ...sets(),
     ];
-    expect(titles()).toEqual(["Stack 4 tabs from the Ring buffers thread", "Stack 3 tabs from the Durable queues thread", "Stack 2 tabs from the Back pressure thread"]);
+    expect(titles()).toEqual(["Group 4 tabs from the Ring buffers thread", "Group 3 tabs from the Durable queues thread", "Group 2 tabs from the Back pressure thread"]);
     expect(rows().map((r) => decodeURIComponent(r.name.slice(KIN_LOOSE_PREFIX.length)).split("\u001f")[1])).toEqual(["a1", "b1", "c1"]);
     expect(titles().join(" ")).not.toContain("Secret");
   });
@@ -193,7 +193,7 @@ describe("the palette's loose sets, Kin on", () => {
     sidebarEntries.value = sets().map((e) => (e.id === "c1" ? { ...e, state: { active: true }, lastActiveAt: T } : e));
     focusedId.value = "b";
     expect(must(kinStackTarget(), "front plan").tabs.map((x) => x.id)).toEqual(["c1", "c2"]);
-    expect(titles()).toEqual(["Stack 4 tabs from the Ring buffers thread", "Stack 3 tabs from the Durable queues thread"]);
+    expect(titles()).toEqual(["Group 4 tabs from the Ring buffers thread", "Group 3 tabs from the Durable queues thread"]);
   });
 
   it("tells two sets with the same words apart by their tabs, as the tray names them, then by number", () => {
@@ -203,17 +203,17 @@ describe("the palette's loose sets, Kin on", () => {
       tab("z1", { title: "Ring buffers" }), tab("z2", from("z1")),
     ];
     expect(titles()).toEqual([
-      "Stack 2 tabs from the Research thread: Research, Queues",
-      "Stack 2 tabs from the Research thread: Research, Buffers",
-      "Stack 2 tabs from the Ring buffers thread",
+      "Group 2 tabs from the Research thread: Research, Queues",
+      "Group 2 tabs from the Research thread: Research, Buffers",
+      "Group 2 tabs from the Ring buffers thread",
     ]);
     sidebarEntries.value = [
       tab("x1", { title: "Research" }), tab("x2", { ...from("x1"), title: "Notes" }),
       tab("y1", { title: "Research" }), tab("y2", { ...from("y1"), title: "Notes" }),
     ];
     expect(titles()).toEqual([
-      "Stack 2 tabs from the Research thread: Research, Notes (1)",
-      "Stack 2 tabs from the Research thread: Research, Notes (2)",
+      "Group 2 tabs from the Research thread: Research, Notes (1)",
+      "Group 2 tabs from the Research thread: Research, Notes (2)",
     ]);
     expect(new Set(rows().map((r) => r.name)).size).toBe(2);
   });

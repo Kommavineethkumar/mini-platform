@@ -14,15 +14,17 @@ export type Inline =
   | { t: "strong" | "em" | "del"; children: Inline[] }
   | { t: "link"; href: string; children: Inline[] };
 
-export interface ListItem { /** Set for a task item (`- [ ]`, `- [x]`). */ checked?: boolean; children: Block[] }
-export type Block =
+/** The source lines a block came from, the first and the last, counted from 1. Only `parseMarkdown(src, true)` fills them in. */
+interface FromLines { line?: number; end?: number }
+export interface ListItem extends FromLines { /** Set for a task item (`- [ ]`, `- [x]`). */ checked?: boolean; children: Block[] }
+export type Block = FromLines & (
   | { t: "heading"; level: number; children: Inline[] }
   | { t: "para"; children: Inline[] }
   | { t: "code"; lang: string; text: string }
   | { t: "quote"; children: Block[] }
   | { t: "list"; ordered: boolean; start: number; items: ListItem[] }
   | { t: "rule" }
-  | { t: "table"; head: Inline[][]; rows: Inline[][][] };
+  | { t: "table"; head: Inline[][]; rows: Inline[][][] });
 
 /** The address when it is safe to make a link of, else null (`javascript:`, `data:`, relative paths and the rest stay text). */
 export function safeHref(href: string): string | null {
@@ -158,12 +160,16 @@ function cells(line: string): string[] {
   return out;
 }
 
-function blocks(lines: string[], depth: number): Block[] {
+/** `from`: the source line `lines[0]` is, to note on each block where it came from; 0 notes nothing. */
+function blocks(lines: string[], depth: number, from = 0): Block[] {
   const out: Block[] = [];
-  let i = 0;
+  let i = 0, began = 0;
+  /** The block that began at `began` and has just been read, up to line `i`. */
+  const add = (b: Block) => { out.push(from ? { ...b, line: from + began, end: from + i - 1 } : b); };
   while (i < lines.length) {
     const line = lines[i]!;
     if (!line.trim()) { i++; continue; }
+    began = i;
     let m: RegExpExecArray | null;
 
     if ((m = FENCE.exec(line))) {
@@ -171,16 +177,17 @@ function blocks(lines: string[], depth: number): Block[] {
       const body: string[] = [];
       for (i++; i < lines.length && !close.test(lines[i]!); i++) body.push(lines[i]!);
       i++; // the closing fence (or the end of the text: an unclosed fence runs to the end)
-      out.push({ t: "code", lang: m[2]!, text: body.join("\n") });
+      if (i > lines.length) i = lines.length;
+      add({ t: "code", lang: m[2]!, text: body.join("\n") });
       continue;
     }
-    if ((m = HEADING.exec(line))) { out.push({ t: "heading", level: m[1]!.length, children: parseInline(m[2] ?? "") }); i++; continue; }
-    if (RULE.test(line)) { out.push({ t: "rule" }); i++; continue; }
+    if ((m = HEADING.exec(line))) { i++; add({ t: "heading", level: m[1]!.length, children: parseInline(m[2] ?? "") }); continue; }
+    if (RULE.test(line)) { i++; add({ t: "rule" }); continue; }
 
     if (depth < MAX_DEPTH && QUOTE.test(line)) {
       const inner: string[] = [];
       for (; i < lines.length && (m = QUOTE.exec(lines[i]!)); i++) inner.push(m[1]!);
-      out.push({ t: "quote", children: blocks(inner, depth + 1) });
+      add({ t: "quote", children: blocks(inner, depth + 1, from && from + began) });
       continue;
     }
 
@@ -189,6 +196,7 @@ function blocks(lines: string[], depth: number): Block[] {
       const list: Block & { t: "list" } = { t: "list", ordered, start: ordered ? parseInt(m[2]!, 10) : 1, items: [] };
       for (;;) {
         const content = base + m[2]!.length + (m[3]!.length > 4 ? 1 : m[3]!.length);
+        const at = i; // every line read adds one to `body`, so line k of it is line at + k of these
         const body: string[] = [lines[i]!.slice(content)];
         for (i++; i < lines.length; i++) {
           const l = lines[i]!;
@@ -207,7 +215,8 @@ function blocks(lines: string[], depth: number): Block[] {
         const item: ListItem = { children: [] };
         const task = /^\[([ xX])\]\s+(.*)$/.exec(body[0]!);
         if (task) { item.checked = task[1] !== " "; body[0] = task[2]!; }
-        item.children = blocks(body, depth + 1);
+        item.children = blocks(body, depth + 1, from && from + at);
+        if (from) { item.line = from + at; item.end = from + i - 1; }
         list.items.push(item);
         let k = i;
         while (blank(lines[k])) k++;
@@ -216,7 +225,7 @@ function blocks(lines: string[], depth: number): Block[] {
         m = next;
         i = k;
       }
-      out.push(list);
+      add(list);
       continue;
     }
 
@@ -228,7 +237,7 @@ function blocks(lines: string[], depth: number): Block[] {
         while (row.length < head.length) row.push("");
         rows.push(row.map(parseInline));
       }
-      out.push({ t: "table", head, rows });
+      add({ t: "table", head, rows });
       continue;
     }
 
@@ -241,13 +250,14 @@ function blocks(lines: string[], depth: number): Block[] {
       para.push(l.trim());
     }
     const children = parseInline(para.join("\n"));
-    out.push(heading ? { t: "heading", level: heading, children } : { t: "para", children });
+    add(heading ? { t: "heading", level: heading, children } : { t: "para", children });
   }
   return out;
 }
 
-export function parseMarkdown(src: string): Block[] {
-  return blocks(src.replace(/\r\n?/g, "\n").split("\n"), 0);
+/** `lines`: also note on each block and list item the source lines it came from. */
+export function parseMarkdown(src: string, lines = false): Block[] {
+  return blocks(src.replace(/\r\n?/g, "\n").split("\n"), 0, lines ? 1 : 0);
 }
 
 export interface RenderOptions {
@@ -258,6 +268,10 @@ export interface RenderOptions {
    * a quiet mark that says where it came from (./stainMarks.ts); the text itself is never changed. Without it nothing is marked.
    */
   stain?: readonly StainMark[];
+  /** Mark each block, list item and table row with the source line it came from (`data-line`, `data-end`; beside/BesidePane.tsx). */
+  lines?: boolean;
+  /** With `lines`: a task's checkbox can be pressed, and this is told its source line and what it was pressed to. */
+  onTick?: (line: number, checked: boolean, box: HTMLInputElement) => void;
 }
 
 /** Inside a link, whose press opens the link: a mark there is not pressed on its own. */
@@ -298,27 +312,38 @@ export function renderInline(nodes: Inline[], o: Inner = {}): ComponentChildren[
   });
 }
 
+/** The words of `nodes` alone, for a name read out. */
+const wordsOf = (nodes: Inline[]): string => nodes.map((n) => (typeof n === "string" ? n : n.t === "code" ? n.text : wordsOf(n.children))).join("");
+
+/** Where `b` came from, as attributes, or nothing when the lines were not asked for. */
+const cameFrom = (b: FromLines): Record<string, unknown> | null => (b.line === undefined ? null : { "data-line": b.line, "data-end": b.end });
+
 function renderItem(item: ListItem, o: RenderOptions): VNode {
   const body = item.children.map((b, i) => (i === 0 && b.t === "para" ? renderInline(b.children, o) : renderBlock(b, o)));
-  const box = item.checked === undefined ? null : el("input", { type: "checkbox", checked: item.checked, disabled: true, "aria-label": item.checked ? "Done" : "Not done" });
-  return el("li", item.checked === undefined ? null : { class: "task" }, box, body);
+  const { onTick } = o, { line } = item, first = item.children[0];
+  const box = item.checked === undefined ? null : onTick && line !== undefined ? el("input", {
+    type: "checkbox", checked: item.checked, "aria-label": (first?.t === "para" && wordsOf(first.children).trim()) || "Task",
+    onChange: (e: Event) => { const at = e.currentTarget as HTMLInputElement; onTick(line, at.checked, at); },
+  }) : el("input", { type: "checkbox", checked: item.checked, disabled: true, "aria-label": item.checked ? "Done" : "Not done" });
+  return el("li", item.checked === undefined ? cameFrom(item) : { class: "task", ...cameFrom(item) }, box, body);
 }
 
 export function renderBlock(b: Block, o: RenderOptions = {}): VNode {
+  const at = cameFrom(b);
   switch (b.t) {
-    case "heading": return el(`h${b.level}`, null, renderInline(b.children, o));
-    case "para": return el("p", null, renderInline(b.children, o));
-    case "code": return el("pre", b.lang ? { "data-lang": b.lang } : null, el("code", null, marked(b.text, o)));
-    case "quote": return el("blockquote", null, b.children.map((c) => renderBlock(c, o)));
-    case "rule": return el("hr", null);
-    case "list": return el(b.ordered ? "ol" : "ul", b.ordered && b.start !== 1 ? { start: b.start } : null, b.items.map((it) => renderItem(it, o)));
-    case "table": return el("table", null,
+    case "heading": return el(`h${b.level}`, at, renderInline(b.children, o));
+    case "para": return el("p", at, renderInline(b.children, o));
+    case "code": return el("pre", b.lang ? { "data-lang": b.lang, ...at } : at, el("code", null, marked(b.text, o)));
+    case "quote": return el("blockquote", at, b.children.map((c) => renderBlock(c, o)));
+    case "rule": return el("hr", at);
+    case "list": return el(b.ordered ? "ol" : "ul", b.ordered && b.start !== 1 ? { start: b.start, ...at } : at, b.items.map((it) => renderItem(it, o)));
+    case "table": return el("table", at,
       el("thead", null, el("tr", null, b.head.map((c) => el("th", { scope: "col" }, renderInline(c, o))))),
-      el("tbody", null, b.rows.map((r) => el("tr", null, r.map((c) => el("td", null, renderInline(c, o)))))));
+      el("tbody", null, b.rows.map((r, i) => el("tr", b.line === undefined ? null : { "data-line": b.line + 2 + i, "data-end": b.line + 2 + i }, r.map((c) => el("td", null, renderInline(c, o)))))));
   }
 }
 
 /** The preview as vnodes, ready to place inside an element. */
 export function renderMarkdown(src: string, o: RenderOptions = {}): VNode[] {
-  return parseMarkdown(src).map((b) => renderBlock(b, o));
+  return parseMarkdown(src, o.lines).map((b) => renderBlock(b, o));
 }

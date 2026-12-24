@@ -33,6 +33,7 @@ export function ActivityRow({ ctl, a, compact }: { ctl: RemoteCtl; a: RemoteLive
         </span>
         {pct !== null && !compact && left === null && <span class="num actv-pct" aria-hidden="true">{Math.round(pct * 100)}%</span>}
         {left !== null && <span class="num actv-cd">{fmtCountdown(left)}</span>}
+        {a.stale && <Badge>Out of date</Badge>}
         {a.proactive && <Badge kind="agent">Proactive</Badge>}
       </button>
       {pct !== null ? <span class="bar" aria-label={`${Math.round(pct * 100)}%`}><span style={{ width: `${pct * 100}%` }} /></span> : a.kind === "progress" ? <span class="bar indet" aria-hidden="true"><span /></span> : null}

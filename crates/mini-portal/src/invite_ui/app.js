@@ -1,5 +1,14 @@
 const byId = id => document.getElementById(id);
 byId("host").textContent = location.host;
+// The organisation's colour on the main button, with whichever of black and white reads better on it (always over 4.5:1).
+const colour = document.querySelector('meta[name="org-colour"]')?.content;
+if (colour && /^#[0-9a-f]{6}$/i.test(colour)) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16) / 255)
+    .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  document.documentElement.style.setProperty("--accent", colour);
+  document.documentElement.style.setProperty("--accent-ink", light > 0.179 ? "#000" : "#fff");
+}
 if (byId("form")) {
   const token = decodeURIComponent(location.pathname.split("/").pop());
   const password = byId("password");

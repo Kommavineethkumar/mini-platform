@@ -70,6 +70,16 @@ afterEach(() => {
   rects.mockRestore(); vi.resetAllMocks(); vi.unstubAllGlobals();
 });
 
+it("watches the tab in what scrolls it: the list, or its app's own rows when they have more than fits", () => {
+  mount();
+  const roots = () => FakeObserver.all.map((o) => o.init?.root).filter(Boolean);
+  expect(roots()).toContain(nav());
+  const box = must(root.querySelector<HTMLElement>(".sb-appitems"), "the app's rows");
+  Object.defineProperties(box, { scrollHeight: { value: 900 }, clientHeight: { value: 200 } });
+  set([tab("Docs", { state: { active: true } }), tab("Spec"), tab("Mail"), tab("Plan")]);
+  expect(roots()).toContain(box);
+});
+
 it("shows no chip while the selected tab is in view, and one on the edge it left by", () => {
   mount();
   expect(chip()).toBeNull();

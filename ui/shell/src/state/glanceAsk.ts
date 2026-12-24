@@ -11,9 +11,9 @@ export const CHAT_READ = "agent.conversations.read.v1";
 export const RUN_GET = "agent.run.get.v1";
 export const RUN_CANCEL = "agent.run.cancel.v1";
 /** How often a run going from here is asked where it is. Only while one is. */
-export const ASK_POLL_MS = 1500;
+export const ASK_POLL_MS = 700;
 export const ASK_WORDS = {
-  thinking: "Thinking…", waiting: "Waiting for your answer", stopping: "Stopping…", stopped: "Stopped.", empty: "The agent gave no answer.",
+  thinking: "Thinking…", writing: "Writing…", waiting: "Waiting for your answer", stopping: "Stopping…", stopped: "Stopped.", empty: "The agent gave no answer.",
   failed: "That did not work.", approval: "This needs your approval first. It is under Needs you.",
 } as const;
 
@@ -77,7 +77,7 @@ export function createAsker(d: AskDeps): Asker {
   };
 
   const poll = async (at: number, id: string) => {
-    const r = await d.invoke({ action: RUN_GET, input: { task: id, card: true } }).catch(() => null);
+    const r = await d.invoke({ action: RUN_GET, input: { task: id, card: true, live: true } }).catch(() => null);
     if (at !== era || id !== runId || !unpoll || stopping || r?.status !== "ok") return;
     const conv = str(rec(r.output).conversationId);
     if (conv && !d.chat.value?.with) conversationId = conv;
@@ -85,13 +85,16 @@ export function createAsker(d: AskDeps): Asker {
     if (!card) return;
     const step = card.current >= 0 ? card.steps[card.current]?.title : "";
     const app = card.lastAction && !card.private ? d.appOfAction(card.lastAction) : undefined;
+    const had = d.chat.value?.turns.find((t) => t.id === turnId)?.text ?? "";
+    const text = str(rec(r.output).soFar) || had;
     const next: Partial<GlanceTurn> = {
+      text,
       state: card.waiting ? "waiting" : "working",
-      line: card.waiting ? ASK_WORDS.waiting : step || (app ? `Using ${app}…` : ASK_WORDS.thinking),
+      line: card.waiting ? ASK_WORDS.waiting : step || (text !== had ? ASK_WORDS.writing : app ? `Using ${app}…` : ASK_WORDS.thinking),
       ...(card.steps.length ? { done: card.done, total: card.total } : { done: undefined, total: undefined }),
     };
     const cur = d.chat.value?.turns.find((t) => t.id === turnId);
-    if (cur && cur.state === next.state && cur.line === next.line && cur.done === next.done && cur.total === next.total && d.chat.value?.canOpen === (conversationId ? true : undefined)) return;
+    if (cur && cur.text === next.text && cur.state === next.state && cur.line === next.line && cur.done === next.done && cur.total === next.total && d.chat.value?.canOpen === (conversationId ? true : undefined)) return;
     patch(next, true);
   };
 
@@ -110,7 +113,7 @@ export function createAsker(d: AskDeps): Asker {
     endPoll();
     unpoll = d.every(ASK_POLL_MS, () => { void poll(at, id); });
     try {
-      const r = await d.invoke({ action: ASK_ACTION.agent, input: { prompt: text, runId: id, ...(conversationId ? { conversationId } : {}), ...(bot ? { mustExist: true } : {}) } });
+      const r = await d.invoke({ action: ASK_ACTION.agent, input: { prompt: text, runId: id, live: true, ...(conversationId ? { conversationId } : {}), ...(bot ? { mustExist: true } : {}) } });
       if (at !== era || id !== runId) return;
       if (r.status === "pending") return settle({ text: ASK_WORDS.approval, state: "error" });
       if (r.status === "denied") return settle({ text: str(r.error?.message) || ASK_WORDS.failed, state: "error" });

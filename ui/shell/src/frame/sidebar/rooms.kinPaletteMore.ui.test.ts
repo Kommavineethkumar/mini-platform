@@ -334,7 +334,7 @@ describe("Show all, Show fewer and Not now from the palette", () => {
     layout.value = { mode: 2, items: [v("b", B), v("n", N)] };
     focusedId.value = "n";
     const notNow = rows().filter((c) => c.name.startsWith(KIN_NOT_NOW_PREFIX));
-    expect(notNow.map((c) => c.title)).toEqual(["Not now: Stack 3 tabs from the Ring buffers thread", "Not now: Stack 2 tabs from the Durable queues thread"]);
+    expect(notNow.map((c) => c.title)).toEqual(["Not now: Group 3 tabs from the Ring buffers thread", "Not now: Group 2 tabs from the Durable queues thread"]);
     for (const c of notNow) { expect(c.title).not.toMatch(/\bkin\b|a1|b1/i); expect(c.sub).not.toMatch(/\bkin\b/i); }
     const first = must(notNow[0]);
     resetAnnouncements();
@@ -349,7 +349,7 @@ describe("Show all, Show fewer and Not now from the palette", () => {
     expect(rows().some((c) => c.name === first.name)).toBe(true);
     // A set no longer offered says so.
     runCommand(`${KIN_NOT_NOW_PREFIX}gone`);
-    expect(await said()).toBe("Those tabs are no longer offered as a stack, so nothing changed.");
+    expect(await said()).toBe("Those tabs are no longer offered as a group, so nothing changed.");
   });
 
   it("offers none of them, and says nothing, with the lab off", async () => {
