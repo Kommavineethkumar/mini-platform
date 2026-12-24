@@ -37,6 +37,7 @@ import { closeDiscussions, discussionSheet } from "../state/itemDiscussions";
 import { contexts, paletteOpen, toasts } from "../state/store";
 import { activitySheet, closeActivity } from "../state/teamActivity";
 import { closeShelf, shelfSheet } from "../state/teamShelf";
+import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { askSheet, closeAsk } from "../state/whoToAskStore";
 import { FrameInbox, TopbarInbox } from "./Inbox";
 import { peoplePaletteCommands, runPeopleCommand, PEOPLE_PALETTE_COMMANDS } from "./peopleCommands";
@@ -262,17 +263,17 @@ describe("More", () => {
     expect([more().getAttribute("aria-expanded"), inside()]).toEqual(["false", []]);
     act(() => more().click());
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Meet your team…", "Who to ask…", "Hand over your work…", "Going away…"]);
+    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Meet your team…", "Who to ask…", "Who can see this…", "Hand over your work…", "Going away…"]);
     expect(document.activeElement?.textContent).toBe("Discussions");
     press("Escape");
     expect([dialog() !== null, inside(), document.activeElement === more()]).toEqual([true, [], true]);
   });
-  it.each([["Discussions", () => discussionSheet.value?.mode === "list"], ["What changed", () => activitySheet.value !== null], ["Team shelf", () => shelfSheet.value !== null], ["Who to ask…", () => askSheet.value !== null], ["Hand over your work…", () => handSheet.value !== null], ["Going away…", () => awaySheet.value !== null]])("%s opens in the list's place", (name, up) => {
+  it.each([["Discussions", () => discussionSheet.value?.mode === "list"], ["What changed", () => activitySheet.value !== null], ["Team shelf", () => shelfSheet.value !== null], ["Who can see this…", () => seeSheet.value !== null], ["Who to ask…", () => askSheet.value !== null], ["Hand over your work…", () => handSheet.value !== null], ["Going away…", () => awaySheet.value !== null]])("%s opens in the list's place", (name, up) => {
     openList();
     act(() => more().click());
     act(() => must([...must(dialog()).querySelectorAll<HTMLButtonElement>(".people-more button")].find((b) => b.textContent === name)).click());
     expect([dialog(), up()]).toEqual([null, true]);
-    act(() => { closeDiscussions(); closeActivity(); closeShelf(); closeAsk(); closeHand(); closeAway(); });
+    act(() => { closeDiscussions(); closeActivity(); closeShelf(); closeAsk(); closeWhoSees(); closeHand(); closeAway(); });
   });
   it("a person who may only look has no work to hand over, and choosing whom to ask puts More aside", () => {
     openList();
@@ -280,7 +281,7 @@ describe("More", () => {
     viewer.accounts[0].orgs[0].workspaces[0].role = "viewer";
     act(() => { contexts.value = viewer; });
     act(() => more().click());
-    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Meet your team…", "Who to ask…"]);
+    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Meet your team…", "Who to ask…", "Who can see this…"]);
     act(() => { joining.joinItem.value = { app: CANVAS.id, key: "plan", title: "Launch plan" } as never; joining.canAsk.value = [bo]; });
     act(() => button("Ask to join you").click());
     expect(must(dialog()).querySelector(".people-who")).toBeNull();

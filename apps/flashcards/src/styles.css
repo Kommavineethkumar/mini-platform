@@ -187,3 +187,9 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
   .side { font-size: calc(var(--fs-head) * 1.4); }
 }
 @media (hover: none) { :is(.answers, .choices) .kbd, .hint-keys { display: none; } }
+
+/* A card to try, before there is a deck: the look of one in a review, and smaller. */
+.try { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); box-sizing: border-box; width: min(400px, 100%); min-height: calc(236px * var(--text-scale)); margin: var(--sp-6) auto 0; padding: var(--sp-5); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--card-shadow); text-align: center; }
+.try > .muted { font-size: var(--fs-sm); }
+.try .answer { padding-top: var(--sp-3); }
+.try .do { justify-content: center; }

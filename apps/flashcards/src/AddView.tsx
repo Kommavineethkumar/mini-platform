@@ -6,6 +6,7 @@ import { type Added, addAll, call, takeBack, words } from "./api";
 import { counted, grouped } from "./days";
 import { editNote } from "./dialogs";
 import { type CardRow, type DeckRow, FIRST_DECK, NAME_MAX, nameProblem, type Pair, pairKey, pairProblem, planAdd, sameFront, TEXT_MAX, tidy, tidyName } from "./decks";
+import { isExample } from "./FirstDeck";
 import { Counted, useSettled } from "./motion";
 import { EditTwin, twinLine, Twins, useTwins } from "./Twins";
 import { siteOf, type WebPage } from "./page";
@@ -37,8 +38,9 @@ interface There { who: (card: CardRow) => string | undefined; note: (card: CardR
 interface JustAdded extends Pair { undo: Added["undo"] }
 
 /** Adding cards: one after the other, or a whole list. */
-export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, refresh, onHow, onDeck, onBack, onListAdded, onKeep }: {
+export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, refresh, onReview, onHow, onDeck, onBack, onListAdded, onKeep }: {
   deck: string; how: "one" | "list"; decks: DeckRow[]; stamp: number; draft: MutableRef<Draft>; team?: TeamDecks; tell: Tell; /** Said of a deck whose new cards go to others as well. */ forAll: (deck: DeckRow) => string; refresh: () => Promise<void>;
+  /** Straight on to the cards of the person's first deck. */ onReview?: () => void;
   onHow: (how: "one" | "list") => void; onDeck: (deck: string) => void; onBack: () => void; /** `left`: how many lines could not be read. They stay in the box, to be corrected. */ onListAdded: (r: Added, left: number) => void;
   /** The page the new cards are from is to be kept for everyone who has the deck. */ onKeep: (k: ToKeep) => void;
 }) {
@@ -51,6 +53,8 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
   const form = useRef<HTMLDivElement>(null);
   useKeepFocus(root);
   const chosen = decks.find((x) => x.id === deck);
+  /** The person has no deck yet, so a new one needs no name. */
+  const none = !decks.some((x) => !isExample(x));
   const making = !chosen, note = chosen ? forAll(chosen) : "";
   const ways = useWays(team, chosen?.team);
   const mayKeepPage = !!chosen && !!ways?.mayWrite;
@@ -72,9 +76,9 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
     tell(note ? `Saved for everyone in ${chosen.team?.where}.` : "Card saved.", async () => { await call("flashcards.cards.update.v1", { deck: chosen.id, card: card.id, front, back }); });
   } };
   useEffect(() => { set({ deck: chosen?.id ?? "" }); }, [chosen?.id]);
-  // The first field takes the focus: the name of a new deck, else the front or the list. Once it is drawn, since a pane that opens
-  // with a text from another app is not in sight yet.
-  useEffect(() => { const frame = requestAnimationFrame(() => focusField(form.current, 0)); return () => cancelAnimationFrame(frame); }, [how]);
+  // The first field takes the focus: the name of a new deck, else the front or the list. The very first
+  // deck has a name already. Once it is drawn, since a pane that opens with a text from another app is not in sight yet.
+  useEffect(() => { const frame = requestAnimationFrame(() => focusField(form.current, making && none ? 1 : 0)); return () => cancelAnimationFrame(frame); }, [how]);
 
   useEscape(onBack);
   useSettled(form, how);
@@ -82,7 +86,7 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
   /** The deck to add to, or null after saying what is missing. A new deck without a name is only let through when it is the first. */
   const target = (): string | null => {
     if (chosen) return chosen.id;
-    const name = tidyName(d.name) || (decks.length ? "" : FIRST_DECK);
+    const name = tidyName(d.name) || (none ? FIRST_DECK : "");
     const problem = nameProblem(name) ?? (decks.some((x) => x.name.toLowerCase() === name.toLowerCase()) ? `You already have a deck called “${name}”. Choose it above, or use another name.` : null);
     setNameError(problem ?? "");
     if (problem) focusField(form.current, 0);
@@ -114,11 +118,11 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
         <div class="deck-choice">
           {decks.length > 0 && <Select label="Deck" value={chosen ? chosen.id : NEW_DECK} onChange={(v) => { onDeck(v === NEW_DECK ? "" : v); setNameError(""); if (v === NEW_DECK) requestAnimationFrame(() => focusField(form.current, 0)); }}
             options={[...decks.map((x) => ({ value: x.id, label: x.name })), { value: NEW_DECK, label: "New deck" }]} />}
-          {making && <Field label="Name of the deck" value={d.name} error={nameError} placeholder={decks.length ? "" : FIRST_DECK} onInput={(v) => { set({ name: v.slice(0, NAME_MAX) }); setNameError(""); }} onEnter={() => focusField(form.current, 1)} />}
+          {making && <Field label="Name of the deck" value={d.name} error={nameError} placeholder={none ? FIRST_DECK : ""} onInput={(v) => { set({ name: v.slice(0, NAME_MAX) }); setNameError(""); }} onEnter={() => focusField(form.current, 1)} />}
         </div>
         {note && <p class="muted">{note}</p>}
         {how === "one"
-          ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} keepIn={mayKeepPage ? ways.place : undefined} cards={cards} there={there} refresh={refresh} />
+          ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} keepIn={mayKeepPage ? ways.place : undefined} cards={cards} there={there} refresh={refresh} onReview={onReview} />
           : <PasteList d={d} set={set} cards={cards} busy={busy} ask={ask && { ...ask, fronts: (fronts, back) => { setError(""); return ask.fronts(fronts, back).catch((e) => { setError(words(e)); throw e; }); } }} onAdd={(pairs, left) => add(pairs, (r) => { const list = left.join("\n"); set({ list, sent: list }); onListAdded(r, left.length); })} />}
         <ErrorNote error={error} />
       </div>
@@ -142,9 +146,9 @@ function useCards(deck: string, stamp: number, wanted: boolean): CardRow[] {
   return read.deck === deck ? read.cards : NONE;
 }
 
-function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, refresh }: {
+function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, refresh, onReview }: {
   d: Draft; set: SetDraft; form: RefObject<HTMLDivElement>; /** Which field of the form is the front. */ first: number; busy: boolean;
-  add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; /** In a deck that others fill too. */ ask?: Ask; /** Where the page a text is from can be kept for others. */ keepIn?: string; cards: CardRow[]; there: There; refresh: () => Promise<void>;
+  add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; /** In a deck that others fill too. */ ask?: Ask; /** Where the page a text is from can be kept for others. */ keepIn?: string; cards: CardRow[]; there: There; refresh: () => Promise<void>; onReview?: () => void;
 }) {
   const [missing, setMissing] = useState<{ side: "front" | "back"; text: string } | null>(null);
   const [recent, setRecent] = useState<JustAdded[]>([]);
@@ -207,7 +211,7 @@ function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, r
       <p class="said">{said}</p>
       <div ref={added} class="added">{recent.length > 0 && (
         <div class="block">
-          <h2><Counted text={`Added just now: ${counted(count, "card")}`} /></h2>
+          <div class="list-head"><h2><Counted text={`Added just now: ${counted(count, "card")}`} /></h2>{onReview && <Button onClick={onReview}>Review now</Button>}</div>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul role="list" class="pairs">
             {recent.map((c) => (

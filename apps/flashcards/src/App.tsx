@@ -1,18 +1,21 @@
+import { type BroughtFile, useBrought } from "@mini/bring";
 import { Button, Dialog, ErrorNote, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { startWithOf } from "@mini/sdk/startWith";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { AddView, type Draft, EMPTY_DRAFT } from "./AddView";
-import { addAll, call, takeBack, words } from "./api";
+import { call, takeBack, words } from "./api";
 import { counted } from "./days";
 import { type DeckRow, perDay } from "./decks";
 import { DecksView } from "./DecksView";
 import { DeckView } from "./DeckView";
 import { NewPerDay } from "./dialogs";
 import { ExportDialog } from "./ExportDialog";
+import { focusTry, isExample } from "./FirstDeck";
 import { ImportDialog } from "./ImportDialog";
 import { useSettled } from "./motion";
 import { ReviewView } from "./ReviewView";
-import { SAMPLE, SAMPLE_NAME } from "./sample";
 import { KeepPage, type ToKeep } from "./PageView";
 import { readSent, type Sent } from "./sent";
 import { RoundView } from "./RoundView";
@@ -31,7 +34,7 @@ type Page =
   | { at: "decks" }
   | { at: "deck"; id: string }
   /** `deck`: where the cards go; "" makes a new one. `from`: the deck to go back to. `turn`: goes up with every text another app hands over. */
-  | { at: "add"; deck: string; how: "one" | "list"; from?: string; turn?: number }
+  | { at: "add"; deck: string; how: "one" | "list"; from?: string; turn?: number; /** The person's first deck: once it has a card, it can be answered from here. */ first?: boolean }
   /** A live round of the shared deck `id`. */
   | { at: "round"; id: string; name: string; from?: string }
   /** The round of it that people take in their own time. */
@@ -51,7 +54,7 @@ export function App() {
   const [limit, setLimit] = useState(() => perDay(mini.settings));
   const [askingLimit, setAskingLimit] = useState(false);
   /** A file coming in or going out; `deck`: the one that is open. */
-  const [files, setFiles] = useState<{ way: "import" | "export"; deck?: string } | null>(null);
+  const [files, setFiles] = useState<{ way: "import" | "export"; deck?: string; brought?: BroughtFile[] } | null>(null);
   /** The deck the person was just in, or "" after another screen: the list of decks puts the focus there. Null when the app opens. */
   const [lastDeck, setLastDeck] = useState<string | null>(null);
   const draft = useRef<Draft>(EMPTY_DRAFT);
@@ -59,6 +62,14 @@ export function App() {
   const [sent, setSent] = useState<Sent | null>(null);
   /** Pages of cards just added, until the cards are in the shared deck. */
   const [keeping, setKeeping] = useState<ToKeep[]>([]);
+  /** "Start something" elsewhere in Mini asked for the first step. With decks here there is nothing to start. */
+  const [startAsked, setStartAsked] = useState(false);
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => {
+    // Which cards are here already is part of the preview, and something half done stays.
+    if (!library) return false;
+    if (files?.way === "export" || askingLimit || sent) return "Finish or close what is open in Flashcards first.";
+    setFiles({ way: "import", brought });
+  });
   const asked = useRef(0);
   const workspace = useRef(mini.context?.workspace);
 
@@ -111,6 +122,7 @@ export function App() {
         const given = readSent(params);
         // A pane that was drawn again is told what it was opened with once more: that text has been here already.
         if (given) { if (!handoff?.resume) setSent(given); }
+        else if (startWithOf(params) === "first") setStartAsked(true);
         else if (params.review === true) review(typeof params.deck === "string" ? params.deck : undefined);
         else if (typeof params.deck === "string") go({ at: "deck", id: params.deck });
       }),
@@ -196,18 +208,17 @@ export function App() {
   const screen = useRef<HTMLDivElement>(null);
   useSettled(screen, page.at === "deck" ? page.id : page.at === "review" ? page.sitting : page.at === "round" || page.at === "own" ? `${page.at} ${page.id}` : page.at === "decks" && library && !library.decks.length ? "first" : page.at);
 
-  async function addSample() {
-    try {
-      const r = await addAll(SAMPLE_NAME, SAMPLE, false);
-      await refresh();
-      go({ at: "deck", id: r.deck.id });
-      tell(`Added “${r.deck.name}”.`, r.undo.length ? () => takeBack(r.undo).then(() => go({ at: "decks" })) : undefined);
-    } catch (e) { tell(words(e)); }
-  }
+  useEffect(() => { if (startAsked && library) { setStartAsked(false); if (page.at === "decks" && !library.decks.length) focusTry(screen.current); } }, [startAsked, library]);
+  const tried = async (deck: string) => { await refresh(); review(deck); };
+  const removeExample = async (d: DeckRow) => {
+    try { await call("flashcards.deck.delete.v1", { deck: d.id }); tell("The example is removed.", () => call("flashcards.deck.restore.v1", { deck: d.id })); } catch (e) { tell(words(e)); }
+    await refresh();
+  };
 
-  /** Add cards from the list of decks goes to the deck used last, else the first one; "New deck" is a choice of its own. */
-  const usual = () => { const all = library?.decks ?? []; return (all.find((d) => d.id === draft.current.deck) ?? all.find((d) => d.id === lastDeck) ?? all.find((d) => d.id === library?.latest) ?? all[0])?.id ?? ""; };
-  const add = (deck: string, how: "one" | "list" = "one", from?: string) => go({ at: "add", deck, how, from });
+  /** Add cards from the list of decks goes to the deck used last, else the first one; "New deck" is a choice of its own. Never to the example. */
+  const own = () => (library?.decks ?? []).filter((d) => !isExample(d));
+  const usual = () => { const all = own(); return (all.find((d) => d.id === draft.current.deck) ?? all.find((d) => d.id === lastDeck) ?? all.find((d) => d.id === library?.latest) ?? all[0])?.id ?? ""; };
+  const add = (deck: string, how: "one" | "list" = "one", from?: string) => go({ at: "add", deck, how, from, first: !own().length });
 
   /** Something the person typed. A text that was handed over and left as it came is not. */
   const halfWritten = [draft.current.front, draft.current.back, draft.current.list].some((s) => s.trim() && s !== draft.current.sent);
@@ -228,7 +239,7 @@ export function App() {
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onSample={addSample} tell={tell} limit={limit} team={team} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
+          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onTried={tried} onRemoveExample={(d) => void removeExample(d)} tell={tell} limit={limit} team={team} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} limit={limit} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
@@ -240,7 +251,7 @@ export function App() {
       )}
       {page.at === "own" && team && <OwnRoundView key={`${team.key} ${page.id}`} id={page.id} name={page.name} team={team} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} />}
       {page.at === "add" && (
-        <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} team={team} tell={tell} forAll={forAll} refresh={refresh}
+        <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} team={team} tell={tell} forAll={forAll} refresh={refresh} onReview={page.first && page.deck ? () => review(page.deck) : undefined}
           onHow={(how) => setPage({ ...page, how })} onDeck={(deck) => setPage({ ...page, deck })}
           onBack={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())}
           onKeep={(k) => setKeeping((all) => [...all, k])}
@@ -254,7 +265,7 @@ export function App() {
           onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from, page.all)} />
       )}
       </div>
-      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} team={team} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
+      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} team={team} brought={files.brought} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
       {files?.way === "export" && <ExportDialog decks={library?.decks ?? []} deck={files.deck} tell={tell} onClose={() => setFiles(null)} />}
       {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {
         setLimit(perDay(await mini.updateSettings({ newPerDay: n })));

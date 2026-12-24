@@ -7,6 +7,7 @@ import { AskCheck, AskedLine, SeeCheck, useAsked, useListed } from "./CheckView"
 import { isAsked } from "./checks";
 import { capital, counted, dayOf } from "./days";
 import { Before, TakenOutCards, useEarlier } from "./EarlierView";
+import { ExampleLine, isExample } from "./FirstDeck";
 import { at, type Card, type CardRow, type DeckRow, findCards, MORE_NEW } from "./decks";
 import { EditCard, editNote, ExportDeck, MoveCard, RenameDeck } from "./dialogs";
 import { Counted, useScrolledOn } from "./motion";
@@ -140,6 +141,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         ]} />
       </Top>
       <SharedNote deck={deck} team={team} />
+      {isExample(deck) && <ExampleLine onRemove={removeDeck}>This is an example to try.</ExampleLine>}
       {team && deck.team?.place === team.key && <LiveRounds team={team} only={deck.team.id} onJoin={onJoin} />}
       {team && deck.team?.place === team.key && <RoundPlans team={team} only={deck.team.id} when="today" tell={tell} onStart={() => (mayStart ? () => run(() => onRound(deck)) : undefined)} />}
       {team && deck.team?.place === team.key && <OwnRounds team={team} only={deck.team.id} tell={tell} onOpen={onTake} onChange={() => setOpen({ kind: "own" })} />}

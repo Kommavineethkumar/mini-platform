@@ -1,10 +1,12 @@
 // The first screen: what is due today, each with one tick, and the rest folded away under it.
-import { Button, Chip, ChipGroup, Disclosure, Empty, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, Waiting } from "@mini/kit";
+import { Button, Disclosure, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, Waiting } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { type HabitView, isLeft, STARTERS, tally } from "./core";
+import { type HabitView, isLeft, tally } from "./core";
 import { longDate, parseDate, shortWeekday, weekdayOf } from "./days";
 import { changedNote } from "./changed";
 import { type OnDay, WeekStrip } from "./DayMarks";
+import { type OnStart, StartRows } from "./FirstHabits";
+import type { Details } from "./edits";
 import { HabitMenu, type OnCommand } from "./HabitMenu";
 import { Counted } from "./motion";
 import { moveRows } from "./rowStops";
@@ -50,19 +52,8 @@ function DayHeads({ habit }: { habit: HabitView }) {
   );
 }
 
-function Starters({ taken, first, onAdd }: { taken: readonly HabitView[]; first: boolean; onAdd: (name: string) => void }) {
-  const left = STARTERS.filter((s) => !taken.some((h) => h.name.toLowerCase() === s.toLowerCase()));
-  if (!left.length) return null;
-  return (
-    <div class="starters">
-      <p class="muted">{first ? "Or start with one of these, every day:" : "Add one more, every day:"}</p>
-      <ChipGroup label="Habits to start with">{left.map((s) => <Chip key={s} icon="plus" onClick={() => onAdd(s)}>{s}</Chip>)}</ChipGroup>
-    </div>
-  );
-}
-
-export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter, reminding, onSkipRest, onStopped, onImport, onExport, onDeleted, onRemind, onKeep, onAway, ...shared }: Omit<RowsProps, "habits" | "label" | "today"> & {
-  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: () => void; onStarter: (name: string) => void; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; onImport: () => void; onExport: () => void; onDeleted: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void; /** Asks when the person is back, from what they keep with others. */ onAway: () => void;
+export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStart, reminding, onSkipRest, onStopped, onImport, onExport, onDeleted, onRemind, onKeep, onAway, ...shared }: Omit<RowsProps, "habits" | "label" | "today"> & {
+  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: (from?: Details) => void; onStart: OnStart; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; onImport: () => void; onExport: () => void; onDeleted: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void; /** Asks when the person is back, from what they keep with others. */ onAway: () => void;
 }) {
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   if (!lists) return <Waiting class="loading" aria-hidden="true"><Skeleton width="40%" height={20} />{[0, 1, 2].map((i) => <Skeleton key={i} height={48} radius={10} />)}</Waiting>;
@@ -91,15 +82,15 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
   return (
     <>
       {habits.length === 0 ? (
-        <div class="first">
-          {(stopped.length > 0 || deleted > 0) && <div class="first-more">{menu}</div>}
-          <Empty level={1} icon="check" title="No habits yet" sub="Add something you want to do regularly, and tick it when it is done." action={<Button kind="primary" onClick={onAdd}>Add habit</Button>} />
-        </div>
+        <header class="head">
+          <div class="head-text"><h1 class="t-head" tabIndex={-1}>What do you want to do regularly?</h1><p class="muted">Tick what you did today, or add it for later.</p></div>
+          <span class="head-acts">{menu}</span>
+        </header>
       ) : (
         <>
           <header class="head">
             <div class="head-text"><h1 class="t-head num" tabIndex={-1}><Counted text={tally(habits).text} /></h1><p class="muted">{longDate(today, today)}{shared.together?.away ? ` · You are away, back on ${longDate(shared.together.away, today)}` : ""}</p></div>
-            <span class="head-acts"><Button icon="plus" label="Add habit" onClick={onAdd}><span>Add<span class="wide"> habit</span></span></Button>{menu}</span>
+            <span class="head-acts"><Button icon="plus" label="Add habit" onClick={() => onAdd()}><span>Add<span class="wide"> habit</span></span></Button>{menu}</span>
           </header>
           {head && <DayHeads habit={head} />}
           {due.length > 0 && <Rows habits={due} label="Today" {...rows} />}
@@ -111,7 +102,7 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
         </>
       )}
       {shared.together && <TogetherList together={shared.together} today={today} onKeep={onKeep} />}
-      {(starting || habits.length === 0) && <Starters taken={[...habits, ...stopped]} first={habits.length === 0} onAdd={onStarter} />}
+      {(starting || habits.length === 0) && <StartRows taken={[...habits, ...stopped]} first={habits.length === 0} onStart={onStart} onMore={onAdd} />}
       {habits.length === 0 && <p class="muted first-import">{"Do you have your habits in another app? "}<LinkButton size="inline" onClick={onImport}>Import them</LinkButton></p>}
     </>
   );
