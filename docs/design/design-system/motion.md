@@ -156,6 +156,7 @@ pink and violet to blue.
 - An app asks for it with `openView({ …, arrive: "glow" })` (CONTRACT § 5), for a pane it opens by itself and never for one
   the person pressed for. The shell keeps the ask until the pane is drawn (`state/glowOpen.ts`): it is used once and is soon
   too old, so a restored window or a later open never lights up.
+- The pane opens beside what is in front and never in its place, up to three columns: nobody asked for the chat to go away.
 - It plays only for a pane that is new on the stage and has another pane or an empty slot beside it. A narrow stage shows one
   pane at a time, with no divider to come to rest on, so there it is left out; the same goes for the dock, the side panel and
   the Agent side column. It comes from the pane's free side; between two others, from the end of the reading direction.

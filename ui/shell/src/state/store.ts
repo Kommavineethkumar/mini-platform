@@ -938,6 +938,9 @@ export function openView(req: OpenRequest): string | null {
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
     // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
     if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
+    // A pane that arrives with the light (state/glowOpen.ts) was opened by an app, not by the person: it comes beside what they
+    // are looking at, never in its place (the Agent's own chat, when that is the one pane open).
+    if (req.arrive && slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined) req = { ...req, placement: "beside" };
     // The Agent's panel is a companion (flow SHL-07): an app that opens it in a pane (the Browser's Ask, its Agent button)
     // gets it on the right of what is open, never in place of the page the person asked about.
     if (slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined &&

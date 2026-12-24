@@ -70,6 +70,17 @@ describe("openView", () => {
     expect(takeGlowPane("board")).toBe(false);
     expect(takeGlowAsk(CANVAS, "main")).toBe(false);
   });
+  it("comes beside the pane in front instead of taking its place, also when it is the only one; an open the person made still replaces", () => {
+    layout.value = { mode: 1, items: [chat] };
+    expectGlowOpen(CANVAS, "main");
+    const id = openView({ appId: CANVAS, viewId: "main", slot: "pane" });
+    expect(layout.value.mode).toBe(2);
+    expect(layout.value.items.map((i) => i.id)).toEqual(["chat", id]);
+    layout.value = { mode: 1, items: [chat] };
+    openView({ appId: CANVAS, viewId: "main", slot: "pane" });
+    expect(layout.value.mode).toBe(1);
+    expect(layout.value.items.map((i) => i.appId)).toEqual([CANVAS]);
+  });
   it("marks nothing in the side panel, which is no pane", () => {
     const id = openView({ appId: CANVAS, viewId: "side", slot: "sidebar-panel", arrive: "glow" });
     expect(id && takeGlowPane(id)).toBe(false);
