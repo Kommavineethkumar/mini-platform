@@ -5337,7 +5337,7 @@ describe("Comments on frames", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelector(".feedback")?.getAttribute("aria-label")).not.toMatch(/^Comments on Frame/);
     expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(change === "remove frame"
-      ? [before[0]! + 1, before[1]] : [before[0], before[1]! + 1]);
+      ? [before[0] + 1, before[1]] : [before[0], before[1] + 1]);
     if (change !== "remove frame") expect(row(2)?.disabled).toBe(false);
   });
 

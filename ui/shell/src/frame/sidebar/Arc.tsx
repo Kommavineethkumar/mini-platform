@@ -83,7 +83,7 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     // A run is the mark of its chat's row, not one more thing in the list.
     const listed = withoutCarriedRuns(live);
     const kinds = new Set(listed.map((e) => e.kind));
-    const noun = kinds.size === 1 ? NOUN[listed[0]!.kind] : "item";
+    const noun = kinds.size === 1 ? NOUN[listed[0].kind] : "item";
     return {
       count: listed.length, run: topPhase(live), selected: live.some((e) => e.selected), calls: live.some((e) => e.state?.unread || e.state?.asks), noun,
       body: () => (

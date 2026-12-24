@@ -303,7 +303,7 @@ import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../cor
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import { DATES_ITEM, DATES_LABEL } from "../core/toolbar";
 import { PAGE_LINKS_ITEM } from "../core/toolbar";
-import { TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, FOLLOW_SITE_ITEM, GROUP_BACK_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, OFFERS_ITEM, OFFERS_LABEL, READ_ALOUD_ITEM, ANSWER_ITEM, ANSWER_LABEL, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, FOLLOW_SITE_ITEM, GROUP_BACK_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, OFFERS_ITEM, OFFERS_LABEL, READ_ALOUD_ITEM, ANSWER_ITEM, ANSWER_LABEL, backGroup, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { COLLECT_ITEM, COLLECTIONS_ITEM, COLLECT_LABEL } from "../core/toolbar";
 import { WATCHED_ITEM, WATCH_PAGE_ITEM } from "../core/toolbar";
 import { postShell } from "../shell";
@@ -1488,6 +1488,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const allTabs = tabs.value.tabs;
   const summary = tabSummary(allTabs);
   const snoozed = summary.snoozedCount > 1 ? summary.snoozed.slice().sort((a, b) => a.snoozedUntil! - b.snoozedUntil!) : summary.snoozed;
+  const backCount = snoozed.length + (tabs.value.sets?.length ?? 0);
   const waiting = tab ? prompts.value.filter((p) => p.tabId === tab.id) : [];
   const perm = waiting.find((p) => p.kind === "permission");
   const auth = waiting.find((p) => p.kind === "auth");
@@ -2271,11 +2272,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             {engineRowInMore && <MenuItem icon="cpu" onClick={() => openAtBar("engine", ".br-bar .eng-chip", 320)}>How Mini browses…</MenuItem>}
             <MenuItem icon="user" shortcut={formatShortcut("Mod+Alt+P")} onClick={() => openAtBar("identity", ".br-bar .id-chip", 300)}>Profile…</MenuItem>
             <MenuSep />
-            <MenuItem icon="book" onClick={() => { setMenu(null); void openInternal("readlater"); }}>Read later</MenuItem>
-            <MenuItem icon="layers" onClick={() => { setMenu(null); void openInternal("collections"); }}>Collections</MenuItem>
-            {jobs.value.length > 0 && <MenuItem icon="agent" onClick={() => { setMenu(null); void openInternal("answers"); }}>Answers</MenuItem>}
-            {(watchesAny() || lookAgainOn.value) && <MenuItem icon="eye" onClick={() => { setMenu(null); void openWatched().catch(toastErr); }}>{WATCHED_LABEL}</MenuItem>}
-            {watchesPages.value && <MenuItem icon="eye" onClick={() => { setMenu(null); void openInternal("updates"); }}>Page updates</MenuItem>}
             {!standalone && canWatch(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); watchTab(tab); }}>{watchLabel(tab.url)}</MenuItem>}
             {/* Its place at rest went to Send to…; the address field's and a tab's own menu have it at once. */}
             <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
@@ -2290,6 +2286,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             {/* One print entry, shown only where the page's engine says it can (printPage.ts): the built-in engine opens the print dialog, an engine pack saves a PDF. Hidden, not greyed, everywhere else. */}
             {canSavePdf(engInfo, tab, info) && <MenuItem icon="doc" shortcut={formatShortcut("Mod+P")} onClick={() => { setMenu(null); runCommand("browser.savePdf"); }}>{printLabel(engInfo)}</MenuItem>}
             <MenuSep />
+            <MenuGroup {...MENU_GROUPS.kept} groups={menuGroups}>
+              <MenuItem icon="book" onClick={() => { setMenu(null); void openInternal("readlater"); }}>Read later</MenuItem>
+              <MenuItem icon="layers" onClick={() => { setMenu(null); void openInternal("collections"); }}>Collections</MenuItem>
+              {jobs.value.length > 0 && <MenuItem icon="agent" onClick={() => { setMenu(null); void openInternal("answers"); }}>Answers</MenuItem>}
+              {watchesPages.value && <MenuItem icon="eye" onClick={() => { setMenu(null); void openInternal("updates"); }}>Page updates</MenuItem>}
+              {(watchesAny() || lookAgainOn.value) && <MenuItem icon="eye" onClick={() => { setMenu(null); void openWatched().catch(toastErr); }}>{WATCHED_LABEL}</MenuItem>}
+            </MenuGroup>
             {web && tab && <>
               <MenuGroup {...MENU_GROUPS.agent} groups={menuGroups}>
                 <PageActions part="agent" tabId={tab.id} onDone={() => setMenu(null)} />
@@ -2365,7 +2368,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               {mayWait(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: SNOOZE_CHANGE }).catch((e) => setNote((e as Error).message)); }}>{WHEN_CHANGED}</MenuItem>}
               <MenuItem icon="cal" onClick={() => { snoozeAsked.value = { tabId: tab.id, x: menu.x, y: menu.y }; setMenu(null); }}>Pick a time or repeat…</MenuItem>
               {tab.snoozeRepeat && <MenuItem icon="refresh" sub={repeatSaid(tab.snoozeRepeat)} onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: SNOOZE_STOP }).catch((e) => setNote((e as Error).message)); }}>Stop repeating</MenuItem>}
-              {!tabs.value.sets && <MenuItem icon="cal" onClick={() => { setMenu(null); askPageSet(); }}>Open pages at a set time…</MenuItem>}
+              {!backCount && <MenuItem icon="cal" onClick={() => { setMenu(null); askPageSet(); }}>Open pages at a set time…</MenuItem>}
             </MenuGroup>}
             <MenuGroup {...MENU_GROUPS.tabs} groups={menuGroups} flat={!canComparePages && !canCloseUnpinned() && !canCloseDuplicateTabs()}>
               <MenuItem icon="search" shortcut={formatShortcut("Mod+Alt+F")} onClick={openFindInTabs}>Find in all tabs…</MenuItem>
@@ -2384,9 +2387,9 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               {settings.value.labsPageChecks && <LazyPageCheckItems tab={tab} onDone={() => setMenu(null)} />}
               {settings.value.labsPageCalls && web && <LazyPageCallsItem onDone={() => setMenu(null)} />}
             </MenuGroup>}
-            {snoozed.length > 0 && <MenuGroup id="g:snoozed" label={`Snoozed (${snoozed.length})`} icon="clock" groups={menuGroups}><SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} /></MenuGroup>}
-            {tabs.value.sets && <MenuGroup id="g:sets" label={`Opens by itself (${tabs.value.sets.length})`} icon="clock" groups={menuGroups}>
-              {tabs.value.sets.map((x) => <MenuItem key={x.id} icon="clock" sub={nextSaid(x, Date.now())} onClick={() => { setMenu(null); pageSetAsk.value = { id: x.id }; }}>{setName(x)}</MenuItem>)}
+            {backCount > 0 && <MenuGroup {...backGroup(backCount)} groups={menuGroups}>
+              {snoozed.length > 0 && <SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} />}
+              {tabs.value.sets?.map((x) => <MenuItem key={x.id} icon="layers" sub={nextSaid(x, Date.now())} onClick={() => { setMenu(null); pageSetAsk.value = { id: x.id }; }}>{setName(x)}</MenuItem>)}
               <MenuItem icon="cal" onClick={() => { setMenu(null); askPageSet(); }}>Open pages at a set time…</MenuItem>
             </MenuGroup>}
           </>}

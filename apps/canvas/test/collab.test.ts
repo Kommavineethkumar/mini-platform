@@ -28,7 +28,7 @@ describe("coordinates the first Canvas wrote", () => {
   });
 
   it("reads a half-converted room right: entries written after the marker's seq are relative", () => {
-    const half: [string, Shape, number][] = [legacy[0]!, ["f:2", shape({ kind: "frame", x: 50, y: 100, w: 200, h: 200, parent: { id: "f:1", pos: "V" } }), 6], legacy[2]!, ["c:2", inner({ x: 40, y: 30 }), 7]];
+    const half: [string, Shape, number][] = [legacy[0], ["f:2", shape({ kind: "frame", x: 50, y: 100, w: 200, h: 200, parent: { id: "f:1", pos: "V" } }), 6], legacy[2], ["c:2", inner({ x: 40, y: 30 }), 7]];
     const r = readRoom(room(half, { relativeAfter: 4 }));
     expect(Object.fromEntries([...r.doc].map(([id, s]) => [id, { x: (s as Shape).x, y: (s as Shape).y }]))).toEqual(want);
     expect([...r.stale.keys()]).toEqual(["c:1"]);
@@ -38,14 +38,14 @@ describe("coordinates the first Canvas wrote", () => {
     const ops = conversion(room(legacy));
     expect(ops[0]).toEqual({ op: "arr", key: "coords", value: { relativeAfter: 4 } });
     expect(ops.slice(1)).toEqual([
-      { op: "set", id: "f:2", value: expect.objectContaining({ x: 50, y: 100 }), base: legacy[1]![1] },
-      { op: "set", id: "c:1", value: expect.objectContaining({ x: 30, y: 20 }), base: legacy[2]![1] },
-      { op: "set", id: "c:2", value: expect.objectContaining({ x: 40, y: 30 }), base: legacy[3]![1] },
+      { op: "set", id: "f:2", value: expect.objectContaining({ x: 50, y: 100 }), base: legacy[1][1] },
+      { op: "set", id: "c:1", value: expect.objectContaining({ x: 30, y: 20 }), base: legacy[2][1] },
+      { op: "set", id: "c:2", value: expect.objectContaining({ x: 40, y: 30 }), base: legacy[3][1] },
     ]);
     // Opened half-way through: only what is left, and no second marker.
-    const half: [string, Shape, number][] = [legacy[0]!, ["f:2", shape({ kind: "frame", x: 50, y: 100, w: 200, h: 200, parent: { id: "f:1", pos: "V" } }), 6], legacy[2]!, ["c:2", inner({ x: 40, y: 30 }), 7]];
+    const half: [string, Shape, number][] = [legacy[0], ["f:2", shape({ kind: "frame", x: 50, y: 100, w: 200, h: 200, parent: { id: "f:1", pos: "V" } }), 6], legacy[2], ["c:2", inner({ x: 40, y: 30 }), 7]];
     expect(conversion(room(half, { relativeAfter: 4 })).map((o) => (o.op === "set" ? o.id : o.op))).toEqual(["c:1"]);
-    expect(conversion(room([legacy[0]!, ...half.slice(1).map(([id, v]): [string, Shape, number] => [id, v, 9])], { relativeAfter: 4 }))).toEqual([]);
+    expect(conversion(room([legacy[0], ...half.slice(1).map(([id, v]): [string, Shape, number] => [id, v, 9])], { relativeAfter: 4 }))).toEqual([]);
   });
 
   it("never reads a write still on its way as absolute, and an empty room just gets the marker", () => {

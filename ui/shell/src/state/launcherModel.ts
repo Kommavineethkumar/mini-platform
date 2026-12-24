@@ -139,7 +139,7 @@ export function groupApps(launchable: ShellApp[], o: { pinned: readonly string[]
   const row = (a: ShellApp): LauncherApp => {
     const installs = o.installs?.get(a.id);
     const badges = badgesOf(a, installs);
-    return { app: a, pinned: pin.has(a.id), origin: badges[0]!.origin, badges, required: installs?.length ? installs.some((i) => i.required && i.enabled) : !!a.required };
+    return { app: a, pinned: pin.has(a.id), origin: badges[0].origin, badges, required: installs?.length ? installs.some((i) => i.required && i.enabled) : !!a.required };
   };
   const by = new Map<string, ShellApp>();
   for (const app of launchable) by.set(app.id, app);

@@ -115,7 +115,7 @@ export function watchTab(t: WatchTab): void {
 }
 /** Something is watched, as a visitor or with the person's sign-in, so there is a list to open. */
 export const watchesAny = (): boolean => watched.value.length > 0 || signedWatches.value.length > 0;
-export const watchLabel = (url: string | undefined): string => (watchesOf(url).length || signedOf(url).length ? "Change how this page is watched…" : WATCH_LABEL);
+export const watchLabel = (url: string | undefined): string => (watchesOf(url).length || signedOf(url).length ? "Edit this watch…" : WATCH_LABEL);
 
 // ---------------------------------------------------------------- the form's calls
 

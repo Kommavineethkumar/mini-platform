@@ -287,7 +287,7 @@ describe("the page in front", () => {
     expect(watchAsk.value).toEqual({ url: tab.url, title: "A", tabId: "t1" });
     await add("a");
     await settle();
-    expect(watchLabel(tab.url)).toBe("Change how this page is watched…");
+    expect(watchLabel(tab.url)).toBe("Edit this watch…");
     watchTab(tab);
     expect(watchAsk.value?.watch?.url).toBe(tab.url);
   });

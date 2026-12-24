@@ -96,9 +96,9 @@ export function shapeLayout(l: ShellLayout, shape: { mode: Mode; weights: readon
   // Weights onto the visible slots (the ratios only matter among the columns on screen).
   const slots = columnSlots(next, mode);
   const ws = shape.weights.length === mode ? shape.weights : Array.from({ length: mode }, () => 1);
-  const even = ws.every((w) => Math.abs(w - ws[0]!) < 1e-6);
+  const even = ws.every((w) => Math.abs(w - ws[0]) < 1e-6);
   const sizeOf = new Map<string, number | undefined>();
-  slots.forEach((c, k) => { if (c) sizeOf.set(c.id, even ? undefined : round3(ws[k]!)); });
+  slots.forEach((c, k) => { if (c) sizeOf.set(c.id, even ? undefined : round3(ws[k])); });
   next = { ...next, items: next.items.map((i) => (i.slot === "pane" && sizeOf.has(i.id) ? withSize(i, sizeOf.get(i.id)) : i)) };
   if (shape.dock) {
     const d = dockOf(next);
@@ -125,7 +125,7 @@ export function matchArrangement(l: ShellLayout, maxCols: Mode): ArrangementId |
   return null;
 }
 
-const sameWeights = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((w, k) => Math.abs(w - b[k]!) < 0.04);
+const sameWeights = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((w, k) => Math.abs(w - b[k]) < 0.04);
 const stripCol = (i: ViewItem): ViewItem => { if (i.col === undefined) return i; const { col: _c, ...rest } = i; return rest; };
 const withSize = (i: ViewItem, size: number | undefined): ViewItem => { if (size !== undefined) return { ...i, size }; const { size: _s, ...rest } = i; return rest; };
 function withSpan(l: ShellLayout, span: "first" | "all"): ShellLayout {
@@ -237,7 +237,7 @@ export function bundleLayout(l: ShellLayout, s: SavedLayout, env: BundleEnv): Bu
 
   const slots: (ViewItem | null)[] = Array.from({ length: mode }, () => null);
   const ws = s.weights.length === s.mode ? s.weights : Array.from({ length: s.mode }, () => 1);
-  const even = ws.slice(0, mode).every((w) => Math.abs(w - ws[0]!) < 1e-6);
+  const even = ws.slice(0, mode).every((w) => Math.abs(w - ws[0]) < 1e-6);
   for (const p of [...(s.panes ?? [])].sort((a, b) => a.col - b.col)) {
     if (p.col >= mode || slots[p.col] || !ok(p.appId, p.viewId)) continue;
     const { id, open } = pick(p.appId, p.viewId, "pane");
@@ -375,7 +375,7 @@ export function suggestName(l: ShellLayout, maxCols: Mode, title: (i: ViewItem) 
   if (includeApps && names.length) base = names.slice(0, 3).join(" + ");
   else {
     const ws = slotWeights(l, n);
-    const uneven = ws.some((w) => Math.abs(w - ws[0]!) > 1e-6);
+    const uneven = ws.some((w) => Math.abs(w - ws[0]) > 1e-6);
     base = n === 1 ? (dockOf(l) ? "One + below" : "One view") : `${uneven ? "Focus" : "Split"} ${shapeLabel({ mode: n, weights: ws, dock: dockOf(l) })}`;
   }
   base = cleanName(base) || "Layout";
@@ -751,6 +751,6 @@ export const appCount = (s: SavedLayout) => (s.panes?.length ?? 0) + (s.dock?.ap
 /** A one-line hint for a saved layout: "3 apps · 50/50 + Dock" or "Layout · 67/33". */
 export const layoutHint = (s: SavedLayout) => {
   const extra = [s.look ? "sidebar and top bar" : "", s.dashboard ? "Dashboard" : ""].filter(Boolean).join(" and ");
-  if (s.lookOnly) return extra ? `${extra[0]!.toUpperCase()}${extra.slice(1)}` : "Layout";
+  if (s.lookOnly) return extra ? `${extra[0].toUpperCase()}${extra.slice(1)}` : "Layout";
   return `${s.kind === "recipe" ? "Template · " : ""}${s.kind !== "structure" ? `${appCount(s)} app${appCount(s) === 1 ? "" : "s"}` : "Layout"} · ${shapeLabel(s)}${extra ? ` · ${extra}` : ""}`;
 };

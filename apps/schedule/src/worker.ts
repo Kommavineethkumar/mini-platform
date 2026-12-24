@@ -275,7 +275,7 @@ async function readKvMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<
   for (let i = 0; i < unique.length; i += 500) {
     const slice = unique.slice(i, i + 500);
     if (slice.length === 1) {
-      out.set(slice[0]!, await readKv(ctx, slice[0]!));
+      out.set(slice[0], await readKv(ctx, slice[0]));
       continue;
     }
     let values: Record<string, unknown> | undefined;
@@ -289,7 +289,7 @@ async function readKvMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<
       for (const k of slice) out.set(k, Object.hasOwn(values, k) ? values[k] : null);
     } else {
       const fallback = await Promise.all(slice.map((k) => readKv(ctx, k)));
-      for (let j = 0; j < slice.length; j++) out.set(slice[j]!, fallback[j] ?? null);
+      for (let j = 0; j < slice.length; j++) out.set(slice[j], fallback[j] ?? null);
     }
   }
   return out;

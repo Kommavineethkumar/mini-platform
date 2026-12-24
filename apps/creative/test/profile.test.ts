@@ -57,7 +57,7 @@ describe("a profile", () => {
     const p = buildProfile(rico, list, new Map(), NOW, new Set(["a"]));
     expect(p.sessions).toHaveLength(1);
     expect(p.sessions[0]?.read).toBe("pending");
-    expect(partWords(p.sessions[0]!)).toBe("Started it");
+    expect(partWords(p.sessions[0])).toBe("Started it");
     expect(partWords({ started: false, cards: 0, votes: 0, reactions: 0, stacks: 0, read: "pending" })).toBe("Reading…");
     expect(partWords({ started: false, cards: 1, votes: 3, reactions: 0, stacks: 0, read: "read" })).toBe("1 card · 3 votes");
   });
@@ -115,10 +115,10 @@ describe("the sky", () => {
     const rooms = new Map([["a", []], ["b", Array.from({ length: 20 }, (_, i) => card(`c${i}`))]]);
     const stars = skyOf(buildProfile(rico, list, rooms, NOW).sessions);
     expect(stars.map((s) => s.session)).toEqual(["a", "b"]);
-    expect(stars[0]!.x).toBeLessThan(stars[1]!.x);
-    expect(stars[1]!.r).toBeGreaterThan(stars[0]!.r);
+    expect(stars[0].x).toBeLessThan(stars[1].x);
+    expect(stars[1].r).toBeGreaterThan(stars[0].r);
     for (const s of stars) { expect(s.y).toBeGreaterThanOrEqual(5); expect(s.y).toBeLessThanOrEqual(35); }
-    expect(skyOf(buildProfile(rico, [list[0]!], rooms, NOW).sessions)[0]?.x).toBe(50);
+    expect(skyOf(buildProfile(rico, [list[0]], rooms, NOW).sessions)[0]?.x).toBe(50);
   });
 });
 
