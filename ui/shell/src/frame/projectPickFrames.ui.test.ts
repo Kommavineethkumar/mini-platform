@@ -10,7 +10,7 @@ import type { AppMessage } from "../state/bridgeMsg";
 import { parseAppMessage } from "../state/bridgeMsg";
 import { labProjects } from "../state/labSignals";
 import { emptyProjects } from "../state/projects";
-import { newProject, projectCarry, projectPick, projects, projectsLocked, projectsState } from "../state/projectsStore";
+import { leaveProject, newProject, projectCarry, projectPick, projects, projectsLocked, projectsState } from "../state/projectsStore";
 import { sidebarEntries } from "../state/sidebar";
 import { apps, contexts, toasts } from "../state/store";
 import type { FrameCtx } from "./bridge";
@@ -103,6 +103,14 @@ it("opens for no other app, another workspace, a frame without the keyboard, or 
   expect(projectPick.value).toBeNull();
 });
 
+it("adds nothing without a press for Files or Reader, whatever they say", () => {
+  const id = newProject([], { name: "Trip", enter: true });
+  say(FILES, { type: "project.pick", items: [ITEM], here: true });
+  expect(projects.value.find((p) => p.id === id)?.items).toEqual([]);
+  expect(projectPick.value).toBeNull();
+  leaveProject();
+});
+
 it("takes a drag from the app's list on a project, only with its mark and until it is over", () => {
   newProject([], { name: "Trip" });
   act(() => render(el(ProjectsShelf, { compact: false }), root));
@@ -140,6 +148,8 @@ it("reads only a well formed message, and never whose app it says it is", () => 
   expect(pick({ items: [{ id: "é".repeat(100), title: "" }] })).not.toBeNull();
   const many = Array.from({ length: 51 }, (_, i) => ({ id: `${i}`, title: "t" }));
   for (const bad of [{}, { items: [] }, { items: many }, { items: [null] }, { items: [{ id: "" , title: "t" }] }, { items: [{ id: " a", title: "t" }] }, { items: [{ id: "a\nb", title: "t" }] }, { items: [{ id: "é".repeat(101), title: "t" }] }, { items: [{ id: "a" }] }, { items: [ITEM], at: null }, { items: [ITEM], at: { x: Number.NaN, y: 1 } }]) expect(pick(bad)).toBeNull();
+  expect(pick({ items: [ITEM], here: true, at: { x: 1, y: 2 } })).toEqual({ type: "project.pick", items: [ITEM], here: true });
+  for (const here of [false, "yes", 1, null]) expect(pick({ items: [ITEM], here })).toBeNull();
   expect(read({ type: "project.carry", items: [] })).toEqual({ type: "project.carry", items: [] });
   expect(read({ type: "project.carry" })).toBeNull();
 });
