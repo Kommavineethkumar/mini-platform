@@ -478,6 +478,8 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
     let id = format!("grant:{}", g.id);
     let (uses, last_used_at) = uses_of(state, &id);
     let created_from = state.store.kv_get(FROM_NS, &id).ok().flatten().and_then(|v| serde_json::from_value::<RuleOrigin>(v).ok());
+    // One own-network address, or one saved key and one server: the line says which.
+    let place = crate::net_ask::place_of(g);
     TrustLine {
         r#ref: LineRef { store: "grant".into(), id: g.id.clone() },
         id,
@@ -486,14 +488,17 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         who: LineWho { kind: "app".into(), name, id: Some(g.app_id.clone()), harness: None },
         kind,
         action,
-        r#where: "*".into(),
-        where_label: "Anywhere".into(),
+        r#where: place.clone().unwrap_or_else(|| "*".into()),
+        ends_with: match g.expires_at {
+            Some(_) => Some("time".into()),
+            None => place.as_ref().map(|_| "revoke".into()),
+        },
+        where_label: place.unwrap_or_else(|| "Anywhere".into()),
         scope: LineScope { kind: "everywhere".into(), id: None, label: "Everywhere".into() },
         risk: trust_model::rule_risk(kind),
         given_at: g.created_at,
         given_via: None,
         expires_at: g.expires_at,
-        ends_with: g.expires_at.map(|_| "time".into()),
         legacy: None,
         revocable: "now".into(),
         locked: None,
