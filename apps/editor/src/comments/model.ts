@@ -4,27 +4,33 @@
 //   t.<id>          a comment: which file, which lines (anchor.ts), its words, who wrote it and when
 //   r.<id>.<reply>  a reply to it: one entry each, so two people answering at once never write over each other
 //   s.<id>          whether it is resolved, by whom and when
+//   k.<id>          the task on the Board that was made from it (task.ts), or that someone is making one right now
 //   a.<id>.<one>    that a person put the comment's suggestion (suggest.ts) into their copy: one for each person
 //
 // Each entry is only ever written by the person it names, so an entry whose last writer (stamped by the portal) is somebody
 // else is not shown: nobody can put words in a teammate's mouth.
 import { type Anchor, MAX_NEAR, MAX_QUOTE, NEAR_LINES } from "./anchor";
+import { MAX_MENTIONS, type Named, splitMentions } from "./mentions";
 import { mayHaveComments, pathKey } from "./policy";
 import { isSuggestion } from "./suggest";
 import { textHash } from "../undo";
 
 export const ROOM = "comments";
+/** Who this person is in a workspace or project, by its key: for the agent action, which cannot ask (agentRead.ts). */
+export const ME_KEY = "mini.editor.comments.me.v1:";
 export const MAX_TEXT = 4_000;
 /** A thread that has been resolved this long may be cleared away. */
 export const OLD_MS = 30 * 86_400_000;
 
 export interface Author { id: string; name: string }
-export interface ThreadValue extends Anchor { t: "thread"; v: 1; path: string; text: string; by: Author; at: number; edited?: number; /** Its writer took the words back while there were replies. */ gone?: true; /** Other lines in place of the quoted ones (suggest.ts); empty to take them out. */ suggest?: string }
-export interface ReplyValue { t: "reply"; on: string; text: string; by: Author; at: number; edited?: number }
+export interface ThreadValue extends Anchor { t: "thread"; v: 1; path: string; text: string; by: Author; at: number; edited?: number; /** Its writer took the words back while there were replies. */ gone?: true; /** Other lines in place of the quoted ones (suggest.ts); empty to take them out. */ suggest?: string; /** The people its words name with @ (mentions.ts). */ people?: Named[] }
+export interface ReplyValue { t: "reply"; on: string; text: string; by: Author; at: number; edited?: number; people?: Named[] }
 export interface StateValue { t: "state"; on: string; resolved: boolean; by: Author; at: number }
 /** Someone has the suggestion in their copy. `of` says which one (`textHash`): its writer may change it later. */
 export interface AppliedValue { t: "applied"; on: string; of: string; by: Author; at: number }
-export type Value = ThreadValue | ReplyValue | StateValue | AppliedValue;
+/** Its place is taken before the task is made, so there is never a second one; `task` is the Board's id for it once it is. */
+export interface TaskValue { t: "task"; on: string; state: "making" | "made"; task?: string; title: string; by: Author; at: number }
+export type Value = ThreadValue | ReplyValue | StateValue | AppliedValue | TaskValue;
 export interface Entry { id: string; value: unknown; by: string; at: number; pending?: true }
 
 const ID = /^[a-z0-9]{8,24}$/;
@@ -32,6 +38,10 @@ const HASH = /^h[0-9a-f]{16}$/;
 export const threadKey = (id: string): string => `t.${id}`;
 export const replyKey = (id: string, reply: string): string => `r.${id}.${reply}`;
 export const stateKey = (id: string): string => `s.${id}`;
+export const taskKey = (id: string): string => `k.${id}`;
+/** A comment as a shared item: what a link to it carries. Never its file or its words. */
+export const linkKey = (id: string): string => `comment:${id}`;
+export const linkedComment = (key: string): string | null => { const id = key.startsWith("comment:") ? key.slice(8) : ""; return ID.test(id) ? id : null; };
 export const appliedKey = (id: string, one: string): string => `a.${id}.${one}`;
 
 export function newId(random: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string {
@@ -47,6 +57,9 @@ const isAuthor = (x: unknown): x is Author => isRec(x) && typeof x.id === "strin
 const isWords = (x: unknown): x is string => typeof x === "string" && x.length <= MAX_TEXT && x.trim().length > 0;
 const isNear = (x: unknown): x is string[] => Array.isArray(x) && x.length <= NEAR_LINES && x.every((l) => typeof l === "string" && l.length > 0 && l.length <= MAX_NEAR);
 
+const isNames = (x: unknown): boolean => x === undefined || (Array.isArray(x) && x.length <= MAX_MENTIONS && x.every((p) => isAuthor(p) && p.name.trim() !== ""));
+const isTask = (v: Record<string, unknown>): boolean => typeof v.title === "string" && v.title.length <= 400 && (v.state === "making" ? v.task === undefined : v.state === "made" && typeof v.task === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(v.task));
+
 /** Why this value cannot be read as the entry `id`, or null. Also the room's own check, for what goes out as for what comes in. */
 export function problemWith(id: string, value: unknown): string | null {
   if (!isRec(value)) return "not a comment";
@@ -56,6 +69,8 @@ export function problemWith(id: string, value: unknown): string | null {
   if (value.edited !== undefined && !isTime(value.edited)) return "an edit without a time";
   if (kind === "s") return value.t === "state" && value.on === on && typeof value.resolved === "boolean" ? null : "not a state";
   if (kind === "a") return value.t === "applied" && value.on === on && typeof value.of === "string" && HASH.test(value.of) ? null : "not a note of a change";
+  if (kind === "k") return value.t === "task" && value.on === on && isTask(value) ? null : "not a task";
+  if ((kind === "r" || kind === "t") && !isNames(value.people)) return "not people";
   if (kind === "r") return value.t === "reply" && value.on === on && isWords(value.text) ? null : "not a reply";
   if (kind !== "t" || value.t !== "thread" || value.v !== 1) return "not a comment";
   if (value.gone === true ? value.text !== "" : value.gone !== undefined || !isWords(value.text)) return "no words";
@@ -84,7 +99,12 @@ export interface Note {
   mine: boolean;
   /** Written here and not sent yet. */
   pending: boolean;
+  /** The people its words name, and whether that is the person here. */
+  to: readonly Named[];
+  toMe: boolean;
 }
+/** `at` is the portal's clock. */
+export interface TaskOf { state: "making" | "made"; task: string | null; title: string; by: Author; at: number }
 export interface Applied { key: string; by: Author; at: number; mine: boolean; old: boolean }
 export interface Thread {
   id: string;
@@ -99,6 +119,10 @@ export interface Thread {
   /** Who has that in their copy, the first first, each once. `old`: it was changed after they applied it. */
   applied: Applied[];
   resolved: { by: Author; at: number } | null;
+  /** The task made from it, or being made. */
+  task: TaskOf | null;
+  /** It names the person here, who has not answered since; never once it is resolved. */
+  forMe: boolean;
   /** When it began, and when its newest words were written. */
   at: number;
   last: number;
@@ -111,21 +135,23 @@ const own = (e: Entry, value: Value): boolean => !e.by || e.by === value.by.id;
 
 /** The threads in `entries`, oldest first; `me` is the person here. What cannot be read, or is not by whom it says, is left out. */
 export function threadsOf(entries: readonly Entry[], me: string): Thread[] {
-  const threads = new Map<string, Thread>(), replies: [string, Note][] = [], states: [StateValue, number][] = [], applied: [AppliedValue, Entry][] = [];
-  const note = (e: Entry, v: ThreadValue | ReplyValue): Note => ({ key: e.id, text: v.text, by: v.by, at: timeOf(v, e), edited: v.edited !== undefined, mine: v.by.id === me, pending: !!e.pending });
+  const threads = new Map<string, Thread>(), replies: [string, Note][] = [], states: [StateValue, number][] = [], tasks: [string, TaskOf][] = [], applied: [AppliedValue, Entry][] = [];
+  const note = (e: Entry, v: ThreadValue | ReplyValue): Note => ({ key: e.id, text: v.text, by: v.by, at: timeOf(v, e), edited: v.edited !== undefined, mine: v.by.id === me, pending: !!e.pending, to: v.people ?? [], toMe: v.by.id !== me && (v.people ?? []).some((p) => p.id === me) && splitMentions(v.text, v.people ?? []).some((x) => "person" in x && x.person.id === me) });
   for (const e of entries) {
     if (problemWith(e.id, e.value) !== null) continue;
     const v = e.value as Value;
     if (!own(e, v)) continue;
     if (v.t === "thread") {
       const n = note(e, v), { line, to, quote, cut, above, below, alone } = v;
-      threads.set(e.id.slice(2), { id: e.id.slice(2), path: v.path, anchor: { line, to, quote, ...(cut ? { cut } : {}), above, below, alone }, first: v.gone ? null : n, by: v.by, replies: [], suggest: v.gone ? null : v.suggest ?? null, applied: [], resolved: null, at: n.at, last: v.gone ? 0 : n.at });
+      threads.set(e.id.slice(2), { id: e.id.slice(2), path: v.path, anchor: { line, to, quote, ...(cut ? { cut } : {}), above, below, alone }, first: v.gone ? null : n, by: v.by, replies: [], suggest: v.gone ? null : v.suggest ?? null, applied: [], resolved: null, task: null, forMe: false, at: n.at, last: v.gone ? 0 : n.at });
     } else if (v.t === "reply") replies.push([v.on, note(e, v)]);
     else if (v.t === "applied") applied.push([v, e]);
+    else if (v.t === "task") tasks.push([v.on, { state: v.state, task: v.task ?? null, title: v.title, by: v.by, at: timeOf(v, e) }]);
     else states.push([v, timeOf(v, e)]);
   }
   for (const [on, n] of replies) { const t = threads.get(on); if (t) { t.replies.push(n); t.last = Math.max(t.last, n.at); } }
   for (const [s, at] of states) { const t = threads.get(s.on); if (t && s.resolved) t.resolved = { by: s.by, at }; }
+  for (const [on, task] of tasks) { const t = threads.get(on); if (t) t.task = task; }
   for (const t of threads.values()) {
     if (t.suggest === null) continue;
     const of = textHash(t.suggest), each = new Map<string, Applied>();
@@ -137,7 +163,10 @@ export function threadsOf(entries: readonly Entry[], me: string): Thread[] {
     t.applied = [...each.values()].sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
   }
   const out = [...threads.values()].filter((t) => t.first || t.replies.length);
-  for (const t of out) t.replies.sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
+  for (const t of out) {
+    t.replies.sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
+    if (!t.resolved) for (const n of notesOf(t)) t.forMe = n.toMe || (t.forMe && !n.mine);
+  }
   return out.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 }
 
@@ -207,14 +236,15 @@ export function appliedWords(applied: readonly Applied[]): string[] {
   return [...(now ? [`Applied by ${now}`] : []), ...(before ? [`Applied by ${before} before it was changed`] : [])];
 }
 
-export interface News { name: string; file: string; line: number | null; reply: boolean }
+export interface News { name: string; file: string; line: number | null; reply: boolean; /** It names the person here. */ toMe?: boolean }
 /** One sentence for everything that arrived together, for a screen reader. */
 export function newsWords(news: readonly News[]): string {
   const [n] = news;
   if (!n) return "";
-  if (news.length === 1) return `New ${n.reply ? "reply" : "comment"} from ${n.name}${n.line ? ` on line ${n.line} of` : " in"} ${n.file}`;
+  if (news.length === 1) return `New ${n.reply ? "reply" : "comment"} from ${n.name}${n.line ? ` on line ${n.line} of` : " in"} ${n.file}${n.toMe ? ", for you" : ""}`;
   const names = [...new Set(news.map((x) => x.name))];
-  return `${news.length} new comments from ${names.length > 2 ? `${names.length} people` : names.join(" and ")}`;
+  const mine = news.filter((x) => x.toMe).length;
+  return `${news.length} new comments from ${names.length > 2 ? `${names.length} people` : names.join(" and ")}${mine ? `, ${mine} for you` : ""}`;
 }
 
 // ---------------------------------------------------------------- who else has this file open

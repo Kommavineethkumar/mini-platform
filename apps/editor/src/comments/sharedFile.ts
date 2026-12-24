@@ -5,7 +5,7 @@ import { type MiniShared, mini, type SharedItem } from "@mini/sdk";
 import { parseSharedKey } from "@mini/types/sharedItem";
 import { fsx, isTemporaryFolderRead } from "../files";
 import { basename } from "../paths";
-import { drawn } from "./model";
+import { drawn, linkedComment } from "./model";
 import { mayHaveComments, pathKey } from "./policy";
 
 /** `mini.shared`, when this Mini has it (an older one and a test may not). */
@@ -19,6 +19,7 @@ export function sharedFileOf(path: string | null, comments: number): SharedItem 
 
 export const notHere = (path: string): string => `${drawn(basename(path))} is not in your copy of this folder`;
 export const NO_FILE = "That does not lead to a file you can open here";
+export const COMMENTS_OFF = "That link leads to a comment. Turn on Comments on a line in Settings › Labs, then open it again.";
 
 /**
  * The file `path` names in this copy, or null when it is not here. Two computers may spell é differently, so both ways are tried.
@@ -32,8 +33,9 @@ export async function fileHere(path: string): Promise<string | null> {
   return null;
 }
 
-/** Open the file a teammate's key names, where there are no comments to show with it. */
+/** Open the file a teammate's key names, where there are no comments to show with it. The link to a comment names no file. */
 export async function openPlainly(key: string, open: (path: string) => Promise<unknown>, current: () => boolean): Promise<void> {
+  if (linkedComment(key)) { mini.ui.toast(COMMENTS_OFF); return; }
   if (!mayHaveComments(key)) { mini.ui.toast(NO_FILE); return; }
   const path = await fileHere(key);
   if (!current()) return;

@@ -54,7 +54,7 @@ All of it is part of the same switch. Nothing here adds a permission to the Edit
 
 Typing @ in a comment, a reply or an edit lists the people of this workspace or project (`mentions.ts`, `Mentioning.tsx`). Arrow keys and Enter or Tab choose, Escape closes the list, and a press works too. The names come from the Portal's own list, which the Board app reads for other apps (`teamboard.project.people.v1`), together with the people who are in the comments already. Without the Board, or offline, only those are offered.
 
-The words keep "@Ben Ito", and the entry keeps `to`: the id and name of each person, eight at most. The id decides who is meant, so two people of one name are not mixed up. An older Editor shows the same words without the chip.
+The words keep "@Ben Ito", and the entry keeps `people`: the id and name of each person, eight at most. The id decides who is meant, so two people of one name are not mixed up. An older Editor shows the same words without the chip.
 
 **What reaches the other person.** An app can put something in somebody's inbox in two ways: a message with a mention, which needs the `collab.messages` permission the Editor does not have, and a task on the Board that is given to them. So a mention sends no notice. It marks the comment "For you" in that person's own Editor: on the comment, as a count on Comments in More, and in "In other files", where those files come first. The form says exactly that: "Ben Ito sees it when they open Comments." It stops being for them when they answer, or when the comment is resolved.
 
@@ -87,7 +87,7 @@ One shared space, `comments`, for the workspace or project (`mini.collab`).
 | Entry | Holds |
 |---|---|
 | `t.<id>` | path in the project, lines, quote, lines around, words, author, time; `suggest`, the other lines, when there are any (empty to delete them) |
-| `r.<thread>.<id>` | one reply; `to`, here and in `t`, the people mentioned |
+| `r.<thread>.<id>` | one reply; `people`, here and in `t`, the people mentioned |
 | `s.<thread>` | resolved or not, by whom, when |
 | `k.<thread>` | the task made from it: being made or made, its id on the Board, its title, by whom, when |
 | `a.<thread>.<id>` | one person has the suggestion in their copy: who, when, and a hash of which one |

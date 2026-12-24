@@ -10,6 +10,8 @@ export interface Comments {
   /** Set while the switch is on and the person is in a team workspace or project. */
   desk: Desk | null;
   open: boolean;
+  /** How many comments name the person here and wait for them. */
+  forMe: number;
   /** Open the file a teammate's link names (`mini.shared`), with its comments when they are on. */
   openShared(key: string): void;
 }
@@ -19,7 +21,7 @@ export const COMMENT_KEY = "Shift+Alt+N", NEXT_KEY = "F7", PREVIOUS_KEY = "Shift
 export function useComments(view: RefObject<EditorView>, front: string | null, showing: RefObject<boolean>, workspace: RefObject<string>, openFile: (path: string, at?: { line: number }) => Promise<unknown>): Comments {
   const on = useLabSwitch("labsComments");
   const desk = useRef<Desk | null>(null);
-  const [shown, setShown] = useState<{ team: boolean; open: boolean }>({ team: false, open: false });
+  const [shown, setShown] = useState<{ team: boolean; open: boolean; forMe: number }>({ team: false, open: false, forMe: 0 });
   const now = useRef({ front, openFile });
   now.current = { front, openFile };
 
@@ -46,7 +48,7 @@ export function useComments(view: RefObject<EditorView>, front: string | null, s
         open: (path, line) => now.current.openFile(path, line ? { line } : undefined),
       });
       desk.current = d;
-      const follow = () => setShown((s) => { const team = d.snap.team !== null, open = team && d.snap.open; return s.team === team && s.open === open ? s : { team, open }; });
+      const follow = () => setShown((s) => { const team = d.snap.team !== null, open = team && d.snap.open, forMe = team ? d.snap.forMe : 0; return s.team === team && s.open === open && s.forMe === forMe ? s : { team, open, forMe }; });
       off = d.subscribe(follow);
       follow();
       d.frontChanged();
@@ -58,7 +60,7 @@ export function useComments(view: RefObject<EditorView>, front: string | null, s
       live = false; off();
       document.removeEventListener("visibilitychange", seen);
       desk.current?.stop(); desk.current = null;
-      setShown({ team: false, open: false });
+      setShown({ team: false, open: false, forMe: 0 });
     };
   }, [on, view, showing, workspace, plainly]);
 
@@ -87,5 +89,5 @@ export function useComments(view: RefObject<EditorView>, front: string | null, s
     return () => window.removeEventListener("keydown", act, true);
   }, [shown.team, act]);
 
-  return { desk: shown.team ? desk.current : null, open: shown.open, openShared };
+  return { desk: shown.team ? desk.current : null, open: shown.open, forMe: shown.forMe, openShared };
 }
