@@ -261,6 +261,53 @@ fn try_external_data_version_sees_other_connections_only() {
     assert_ne!(s.try_external_data_version(), Some(v0));
 }
 
+/// A commit by another connection calls no hook here, so every cached answer (a value, and "absent") has to be
+/// dropped before the next read, for one key and for many.
+#[test]
+fn cached_values_follow_another_connections_commits() {
+    const NS: &str = "app:x:";
+    let (d, s) = open();
+    let other = Store::open(&d.path().join("mini.db")).unwrap();
+    let both = vec!["here".to_string(), "later".to_string()];
+    s.kv_set(NS, "here", &json!(1)).unwrap();
+    for _ in 0..2 {
+        assert_eq!(s.kv_get(NS, "here").unwrap(), Some(json!(1)));
+        assert_eq!(s.kv_get(NS, "later").unwrap(), None);
+    }
+    other.kv_set(NS, "here", &json!(2)).unwrap();
+    other.kv_set(NS, "later", &json!(3)).unwrap();
+    assert_eq!(s.kv_get(NS, "here").unwrap(), Some(json!(2)));
+    assert_eq!(s.kv_get(NS, "later").unwrap(), Some(json!(3)));
+
+    assert_eq!(s.kv_get_many(NS, &both).unwrap().len(), 2);
+    other.kv_delete(NS, "here").unwrap();
+    other.kv_set(NS, "later", &json!(4)).unwrap();
+    let many = s.kv_get_many(NS, &both).unwrap();
+    assert_eq!(many.get("here"), None);
+    assert_eq!(many.get("later"), Some(&json!(4)));
+}
+
+/// A backup's rows are written in one import: what was read before it, or read as absent, is read again, and
+/// everything keyed on the core kv revision is told.
+#[test]
+fn an_import_replaces_cached_values() {
+    let (_d, s) = open();
+    s.kv_set("app:x:", "old", &json!("before")).unwrap();
+    assert_eq!(s.kv_get("app:x:", "old").unwrap(), Some(json!("before")));
+    assert_eq!(s.kv_get("app:x:", "gone").unwrap(), None);
+    let revision = s.kv_core_revision();
+    let later = mini_contract::now_ms() + 60_000;
+    let (old, gone) = (json!("from the backup"), json!("back again"));
+    let rows = [
+        ("app:x:", "old", &old, later),
+        ("app:x:", "gone", &gone, later),
+    ];
+    assert_eq!(s.workspace_data_import([], rows).unwrap(), (0, 2));
+    assert_eq!(s.kv_get("app:x:", "old").unwrap(), Some(old));
+    assert_eq!(s.kv_get("app:x:", "gone").unwrap(), Some(gone));
+    assert!(s.kv_core_revision() > revision);
+}
+
 #[test]
 fn sealed_values_round_trip_through_the_wiping_open() {
     let dir = tempfile::tempdir().unwrap();
