@@ -78,6 +78,7 @@ pub mod local_portal;
 pub mod orgdata;
 pub mod personscope;
 pub mod policy;
+mod power;
 pub mod portal;
 mod people_here;
 pub mod portal_reads; // a short, opt-in memory of `portal.api` GET answers (CHANGE_REQUESTS portal-kept-PK1)

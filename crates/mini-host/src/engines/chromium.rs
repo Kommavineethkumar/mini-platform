@@ -50,6 +50,9 @@ pub const FRAME_WINDOW: u64 = 2;
 /// Pipeline window for the live zero-copy raw screencast path so 120Hz streams never stall on transient decode/WS jitter.
 pub const RAW_FRAME_WINDOW: u64 = 4;
 pub const IDLE_DEFAULT: Duration = Duration::from_secs(300);
+/// The same for the private store, which is a browser of its own: about 350 MiB with no page in it, measured on Linux
+/// (docs/performance/background-pages.md). Nothing in it is meant to outlive its pages, and pages checked in the background use it.
+pub const IDLE_PRIVATE: Duration = Duration::from_secs(30);
 /// Most pixels per CSS pixel a page renders and streams at, whatever the display reports.
 pub const MAX_STREAM_SCALE: f64 = 2.0;
 const STOP_GRACE: Duration = Duration::from_secs(3);
@@ -963,7 +966,8 @@ impl Chromium {
         json!({ "features": features })
     }
 
-    /// Stop browsers that have had no pages for the idle time (personal ones only while the app is in the background).
+    /// Stop browsers that have had no pages for the idle time (personal ones only while the app is in the background, private ones
+    /// after [`IDLE_PRIVATE`] at most).
     pub async fn reap_idle(&self) -> usize {
         let idle = self.idle();
         let keep_personal = self.foreground.load(Ordering::SeqCst);
@@ -977,7 +981,7 @@ impl Chromium {
                 .unwrap()
                 .iter()
                 .filter(|(k, _)| !(keep_personal && k.1 == Store::Personal))
-                .filter(|(k, b)| !busy.contains(k) && !b.stopping() && b.last_used.lock().unwrap().elapsed() >= idle)
+                .filter(|(k, b)| !busy.contains(k) && !b.stopping() && b.last_used.lock().unwrap().elapsed() >= if k.1 == Store::Private { idle.min(IDLE_PRIVATE) } else { idle })
                 .map(|(_, b)| b.clone())
                 .collect();
             for b in &list {

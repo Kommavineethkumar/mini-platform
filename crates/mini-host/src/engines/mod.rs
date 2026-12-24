@@ -93,6 +93,8 @@ const ENGINE_OPS: &[&str] = &[
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
     "setStorePolicy", "setAppearance", "clearStore", "clearStore.check", "preconnect",
     "setKeepAlive", "data.clear",
+    // What a page loaded in the background has to go by: free memory, a busy processor, the battery, a pause.
+    "conditions",
     // Print: the downloadable Chromium engines save the page as a PDF (`chromium/print.rs`); the built-in engine opens the
     // system print dialog (`crates/mini-desktop`, CR IDE3). An engine's row says `features.page.print` where it works.
     "print",
@@ -108,6 +110,20 @@ fn parse_color_scheme(scheme: &str) -> MiniResult<Option<&'static str>> {
         _ => Err(MiniError::invalid("scheme must be \"light\", \"dark\" or \"system\".")),
     }
 }
+/// The answer of `conditions`. A fact the system does not give is left out: a caller then goes ahead without it.
+fn conditions(sample: cef::ResourceSample, power: Option<crate::power::Power>, paused: bool) -> Value {
+    let mut out = json!({ "paused": paused });
+    if sample.total_mem_bytes > 0 {
+        out["totalMemoryBytes"] = json!(sample.total_mem_bytes);
+        out["availableMemoryBytes"] = json!(sample.available_mem_bytes);
+        out["cpuUsedPct"] = json!((f64::from(sample.cpu_used_pct) * 10.0).round() / 10.0);
+    }
+    if let Some(power) = power {
+        out["power"] = json!(power.as_str());
+    }
+    out
+}
+
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
 /// chosen paths (`{paths}` or `{cancelled: true}`). `Actor::System` only; apps and agents never reach it.
 pub const PICK_FILES_OP: &str = "files.pick";
@@ -2475,6 +2491,11 @@ impl WebviewRouter {
                 }
                 Ok(CapOutput::Json(json!({})))
             }
+            "conditions" => {
+                let sample = cef::sample_system_resources_cached();
+                let power = tokio::task::spawn_blocking(crate::power::now).await.ok().flatten();
+                Ok(CapOutput::Json(conditions(sample, power, crate::background::paused(eng.state()?.as_ref()))))
+            }
             "setAppearance" => {
                 // Mini's theme for every page in the downloadable engines, open now and opened later. The built-in
                 // engine follows the window appearance by itself, so it hears this only if it asks for it.
@@ -2796,6 +2817,17 @@ mod tests {
 
     /// H9: a private profile or a purged pack was deleted on the async worker, which stalled every task behind it for
     /// the whole deletion. `remove_tree` deletes on the blocking pool; the worker keeps its timers.
+    #[test]
+    fn conditions_leave_out_what_the_system_does_not_say() {
+        let calm = cef::ResourceSample { total_mem_bytes: 8 << 30, available_mem_bytes: 3 << 30, mem_used_pct: 62.0, cpu_used_pct: 12.34 };
+        assert_eq!(
+            conditions(calm, Some(crate::power::Power::Saving), true),
+            json!({ "paused": true, "totalMemoryBytes": 8u64 << 30, "availableMemoryBytes": 3u64 << 30, "cpuUsedPct": 12.3, "power": "saving" })
+        );
+        let unknown = cef::ResourceSample { total_mem_bytes: 0, available_mem_bytes: 0, mem_used_pct: 50.0, cpu_used_pct: 0.0 };
+        assert_eq!(conditions(unknown, None, false), json!({ "paused": false }), "no memory reading is not no memory");
+    }
+
     #[test]
     fn deleting_a_large_tree_leaves_the_async_worker_free() {
         let d = tempfile::tempdir().unwrap();
@@ -3288,6 +3320,7 @@ mod tests {
     #[test]
     fn set_appearance_is_a_local_engine_op_with_three_schemes() {
         assert!(ENGINE_OPS.contains(&"setAppearance"), "Browser can only call ops the engines advertise");
+        assert!(ENGINE_OPS.contains(&"conditions"));
         assert_eq!(parse_color_scheme("light").unwrap(), Some("light"));
         assert_eq!(parse_color_scheme("dark").unwrap(), Some("dark"));
         assert_eq!(parse_color_scheme("system").unwrap(), None);

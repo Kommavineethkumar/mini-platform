@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createServer as netServer, createConnection } from "node:net";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -43,6 +43,18 @@ x.fillStyle='#fff';x.font='28px monospace';x.fillText('${name} #'+n,12,40);reque
   return { port, state, url: (p) => `http://localhost:${port}${p}`, close: () => srv.close() };
 }
 
+/** The engine pack as a copy dated today. The host refuses a pack that is some weeks behind Chrome's security updates (ER1); here the
+ *  engine is the Chrome in CHROME, it opens only pages these scripts serve, and the profile is thrown away (as tools/e2e/labs-pagecheck.e2e.mjs). */
+function packDatedToday(dir) {
+  const { unzipSync, zipSync, strFromU8, strToU8 } = createRequire(join(REPO, "sdk/js/package.json"))("fflate");
+  const pack = unzipSync(readFileSync(join(PKGS, `${ENGINE}.minipkg`))), manifest = JSON.parse(strFromU8(pack["manifest.json"]));
+  manifest.engine.minUpstream = new Date().toISOString().slice(0, 10);
+  pack["manifest.json"] = strToU8(JSON.stringify(manifest));
+  const out = join(dir, `${ENGINE}.minipkg`);
+  writeFileSync(out, zipSync(pack));
+  return out;
+}
+
 /** Start the real release host with the headless-shell Chromium as the engine pack, Browser + engine installed. */
 export async function startHost({ ui } = {}) {
   const hash = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
@@ -78,7 +90,7 @@ export async function startHost({ ui } = {}) {
       return { status: r.status, body: json, ms: now() - t0 };
     };
     for (const id of [ENGINE, "dev.mini.browser", "dev.mini.notes"]) {
-      let r = await api("POST", "/api/v1/apps/install", { source: { kind: "file", path: join(PKGS, `${id}.minipkg`) }, scope: { kind: "user" } });
+      let r = await api("POST", "/api/v1/apps/install", { source: { kind: "file", path: id === ENGINE ? packDatedToday(tmp) : join(PKGS, `${id}.minipkg`) }, scope: { kind: "user" } });
       if (r.body?.status === "review") {
         const rev = r.body.review;
         const caps = (rev.capabilities ?? rev.requested ?? []).map((c) => c.id ?? c.capability).filter(Boolean);

@@ -10,8 +10,8 @@ import { admit, BACKGROUND_LIMITS, emptyLedger, finished, overLimit, started } f
 import { sleep, startHost, stats } from "./browser-frame-lib.mjs";
 import { sample } from "./browser-resources.mjs";
 
-const WINDOW = Number(process.env.WINDOW_MS ?? 8000);
-const CHECKS = Number(process.env.CHECKS ?? 12);
+const WINDOW = Number(process.env.WINDOW_MS ?? 6000);
+const CHECKS = Number(process.env.CHECKS ?? 9);
 const HELD = Number(process.env.HELD ?? 8);
 
 // ---- three pages, served here so that what goes over the wire is counted exactly
@@ -38,13 +38,13 @@ d.innerHTML=Array.from({length:20000},(_,i)=>'<span>item '+i+' </span>').join(''
 window.keep=Array.from({length:40},(_,i)=>new Uint8Array(1e6).fill(i+1))</script>`),
 };
 const KINDS = ["/quiet", "/busy", "/heavy"];
-let served = 0;
+let served = 0, asked = 0;
 const web = createServer((q, r) => {
   const path = q.url.split("?")[0];
   const body = PAGES[path] ?? (path.startsWith("/p") ? picture : "ok");
   r.setHeader("content-type", PAGES[path] ? "text/html" : path.startsWith("/p") ? "image/bmp" : "text/plain");
   r.setHeader("cache-control", "no-store");
-  served += Buffer.byteLength(body);
+  asked++; served += Buffer.byteLength(body);
   r.end(body);
 });
 await new Promise((ok) => web.listen(0, "127.0.0.1", ok));
@@ -63,7 +63,7 @@ try {
     assert.equal(r.status, 200, `${op}: ${JSON.stringify(r.body).slice(0, 300)}`);
     return r.body;
   };
-  const open = async (path, visible = false) => (await call("create", { url: url(path), visible, bounds: { x: 0, y: 0, w: 1280, h: 800 } })).id;
+  const open = async (path, visible = false, more = {}) => (await call("create", { url: url(path), visible, bounds: { x: 0, y: 0, w: 1280, h: 800 }, ...more })).id;
   const text = async (id) => (await call("eval", { id, script: "document.readyState==='complete'&&location.protocol!=='about:'?document.getElementById('price')?.textContent:null" })).result;
   const loaded = async (id) => { for (let i = 0; i < 300; i++) { const t = await text(id); if (t) return t; await sleep(100); } throw new Error("page did not load"); };
   const take = () => sample(host.host.pid, host.tmp);
@@ -72,12 +72,12 @@ try {
   report.memoryIs = take().treePssMiB == null ? "RSS, shared pages counted more than once" : "PSS";
   /** What everything costs over WINDOW while nothing is asked of it. */
   const watch = async () => {
-    const a = take(), bytes = served, at = performance.now();
+    const a = take(), from = asked, at = performance.now();
     await sleep(WINDOW);
     const b = take(), s = (performance.now() - at) / 1000;
-    return { memoryMiB: memory(b), cpuPct: +(100 * (cpu(b) - cpu(a)) / s).toFixed(1), kBPerMin: Math.round((served - bytes) / 1000 / s * 60), procs: b.engineProcs };
+    return { memoryMiB: memory(b), cpuPct: +(100 * (cpu(b) - cpu(a)) / s).toFixed(1), requestsPerMin: Math.round((asked - from) / s * 60), procs: b.engineProcs };
   };
-  const less = (a, b) => ({ memoryMiB: a.memoryMiB - b.memoryMiB, cpuPct: +(a.cpuPct - b.cpuPct).toFixed(1), kBPerMin: a.kBPerMin - b.kBPerMin, procs: a.procs - b.procs });
+  const less = (a, b) => ({ memoryMiB: a.memoryMiB - b.memoryMiB, cpuPct: +(a.cpuPct - b.cpuPct).toFixed(1), requestsPerMin: a.requestsPerMin - b.requestsPerMin, procs: a.procs - b.procs });
   const say = (what, v) => console.log(what.padEnd(28), JSON.stringify(v));
 
   // The first page also starts Chromium itself; the person's own page stays in front all along.
@@ -107,34 +107,38 @@ try {
   for (const id of ids) await call("close", { id });
   await sleep(4000);
 
-  // Checks the way the limits say.
-  let ledger = emptyLedger(Date.now()), peak = 0, most = 0;
-  const a = take(), from = served, at = performance.now(), took = [];
-  for (let i = 0; i < CHECKS; i++) {
-    const verdict = admit(ledger, { dueAt: Date.now() }, Date.now());
-    assert.ok(verdict.go, "a check on a calm computer goes ahead");
-    const startedAt = Date.now(), bytes = served;
-    ledger = started(ledger, `w${i}`, startedAt);
-    const id = await open(KINDS[i % 3]);
-    try {
-      assert.equal(await loaded(id), "24.00");
-      const settled = Date.now() + BACKGROUND_LIMITS.settleMs;
-      while (Date.now() < settled && !overLimit({ startedAt, bytes: served - bytes }, Date.now(), verdict)) await sleep(250);
-      peak = Math.max(peak, memory(take()));
-      most = Math.max(most, (await call("list", {})).webviews.length - 1);
-    } finally { await call("close", { id }); }
-    ledger = finished(ledger, `w${i}`, Date.now(), served - bytes);
-    took.push(Date.now() - startedAt);
-  }
-  const s = (performance.now() - at) / 1000;
-  const own = (cpu(take()) - cpu(a)) - rest.cpuPct / 100 * s;
-  await sleep(4000);
-  const after = less(await watch(), rest);
-  report.checks = { count: CHECKS, openAtOnce: most, ms: stats(took), cpuSecondsEach: +(own / CHECKS).toFixed(2), kBEach: Math.round((served - from) / CHECKS / 1000), peakMemoryMiB: peak - rest.memoryMiB, after };
+  // Checks the way the limits say: first in the person's own store, then as the page watcher makes them, signed in nowhere.
+  // The private store is a Chromium of its own, which starts for the first check and stays a while after the last.
+  const checks = async (count, more) => {
+    let ledger = emptyLedger(Date.now()), peak = 0, most = 0;
+    const a = take(), from = served, at = performance.now(), took = [];
+    for (let i = 0; i < count; i++) {
+      const verdict = admit(ledger, { dueAt: Date.now() }, Date.now());
+      assert.ok(verdict.go, "a check on a calm computer goes ahead");
+      const startedAt = Date.now(), bytes = served;
+      ledger = started(ledger, `w${i}`, startedAt);
+      const id = await open(KINDS[i % 3], false, more);
+      try {
+        assert.equal(await loaded(id), "24.00");
+        const settled = Date.now() + BACKGROUND_LIMITS.settleMs;
+        while (Date.now() < settled && !overLimit({ startedAt, bytes: served - bytes }, Date.now(), verdict)) await sleep(250);
+        peak = Math.max(peak, memory(take()));
+        most = Math.max(most, (await call("list", {})).webviews.length - 1);
+      } finally { await call("close", { id }); }
+      ledger = finished(ledger, `w${i}`, Date.now(), served - bytes);
+      took.push(Date.now() - startedAt);
+    }
+    const s = (performance.now() - at) / 1000;
+    const own = (cpu(take()) - cpu(a)) - rest.cpuPct / 100 * s;
+    await sleep(4000);
+    assert.equal(most, BACKGROUND_LIMITS.atOnce, "one background page at a time");
+    assert.equal((await call("list", {})).webviews.length, 1, "only the person's page is left open");
+    return { count, firstMs: took[0], ms: stats(took), cpuSecondsEach: +(own / count).toFixed(2), kBEach: Math.round((served - from) / count / 1000), peakMemoryMiB: peak - rest.memoryMiB, after: less(await watch(), rest) };
+  };
+  report.checks = await checks(CHECKS, {});
   say(`${CHECKS} checks, one at a time`, report.checks);
-
-  assert.equal(most, BACKGROUND_LIMITS.atOnce, "one background page at a time");
-  assert.equal((await call("list", {})).webviews.length, 1, "only the person's page is left open");
+  report.privateChecks = await checks(CHECKS, { private: true });
+  say(`${CHECKS} checks, private store`, report.privateChecks);
 } catch (e) {
   report.error = String(e);
   throw e;
