@@ -7,6 +7,7 @@ import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscuss
 import { remindersWidget } from "./remindersWidget";
 import { teamItem, type TeamItemAnswer } from "./teamItem";
 import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
+import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
@@ -76,8 +77,10 @@ export type Actions = {
   "platform.team.discussion.resolve.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
   "platform.team.shelf.keep.v1": { input: ItemInput & { note?: string }; output: { kept: boolean; note?: string } };
   "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
+  "platform.team.words.read.v1": { input: { about?: string; limit?: number }; output: TeamKnows };
+  "platform.team.words.explain.v1": { input: { title: string; text: string }; output: Explained };
   "platform.team.status.set.v1": { input: { text: string; until: string }; output: StatusSet };
-  "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; workspaces: string[]; notReached?: string[] } };
+  "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] } };
 };
 
 type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
@@ -326,6 +329,8 @@ export default defineWorker<Actions>({
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
   "platform.team.item.v1": (input, ctx) => teamItem(ctx, input),
   "platform.team.people.v1": (input, ctx) => teamPeople(ctx, input),
+  "platform.team.words.read.v1": (input, ctx) => teamKnows(ctx, input),
+  "platform.team.words.explain.v1": (input, ctx) => explainWord(ctx, input),
   "platform.team.recap.v1": (input, ctx) => recap(ctx, input),
   "platform.team.search.v1": (input, ctx) => searchTeam(ctx, input),
   "platform.team.screen.v1": (input, ctx) => teamScreen(ctx, input),
