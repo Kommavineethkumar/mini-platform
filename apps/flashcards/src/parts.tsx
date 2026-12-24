@@ -6,13 +6,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 /** Text a person wrote, in its own direction (Arabic and Hebrew run from the right). `lines` gives it a block of its own with its line breaks kept. */
 export const Words = ({ children, lines, class: extra }: { children: string; lines?: boolean; class?: string }) => <span dir="auto" class={["words", lines && "lines", extra].filter(Boolean).join(" ")}>{children}</span>;
 
-export interface MoreItem { label: string; icon?: IconName; shortcut?: string; onSelect: () => void; danger?: boolean }
+export interface MoreItem { label: string; icon?: IconName; shortcut?: string; onSelect: () => void; danger?: boolean; /** Begins a group of its own. */ apart?: boolean }
 const MENU_WIDTH = 230;
 
 /** The ⋯ button: what is not the main thing to do here. A row closes the menu, then runs. */
 export function More({ label, items }: { label: string; items: MoreItem[] }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const row = (i: MoreItem) => <MenuItem key={i.label} icon={i.icon} shortcut={i.shortcut} danger={i.danger} onClick={() => { setAt(null); i.onSelect(); }}>{i.label}</MenuItem>;
+  /** Items from one with `apart` on stand under a line, unless they are the first. */
+  const plainRow = (i: MoreItem, n: number) => (i.apart && n > 0 ? [<MenuSep key={`over ${i.label}`} />, row(i)] : row(i));
   const plain = items.filter((i) => !i.danger), danger = items.filter((i) => i.danger);
   return (
     <>
@@ -22,7 +24,7 @@ export function More({ label, items }: { label: string; items: MoreItem[] }) {
       }} />
       {at && (
         <Popover x={at.x} y={at.y} width={MENU_WIDTH} label={label} onClose={() => setAt(null)}>
-          {plain.map(row)}
+          {plain.map(plainRow)}
           {plain.length > 0 && danger.length > 0 && <MenuSep />}
           {danger.map(row)}
         </Popover>

@@ -156,6 +156,20 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
     const list = await ben.mini.collab.room("decks", { presenceMs: 0 }), deck = await until("the deck in the list", () => list.entries().find((e) => e.id.startsWith("d:"))?.id.slice(2));
     const room = await ben.mini.collab.room(`round-${deck}`, { presenceMs: 0 });
     await until("nothing left of the round", () => room.status === "live" && room.entries().length === 0 && list.entries().length === 1);
+    // One for each person's own time: Asha answers, then Cy, then Ben, and nobody is there with another.
+    await asha.press("More"); await asha.menu("Start a round for any time"); await asha.confirm("Start the round");
+    const take = async (p: typeof asha, knows: boolean) => {
+      for (let n = 1; n <= words.length; n++) {
+        await p.says(`${n} of 5`);
+        const front = asked(p).replace("Spanish", ""), right = choices(p).findIndex((b) => b.textContent?.endsWith(`${front} back`));
+        choices(p)[knows ? right : (right + 1) % 4]?.click();
+        await p.says(knows ? "You had it." : "Not this time."); await p.press(n < words.length ? "Next card" : "Finish");
+      }
+    };
+    await take(asha, true); await asha.says("You had 5 of 5"); await asha.press("Done");
+    for (const p of [cy, ben]) { await p.says("Started by Asha."); await p.press("Answer 5 cards: Spanish"); await take(p, p === ben); }
+    await cy.says("3 people have answered so far."); await cy.says("2 of 3 had it."); await ben.says("You had 5 of 5"); await ben.press("Done"); await cy.press("Done");
+    await until("nothing left to answer for Ben", () => !ben.root.textContent?.includes("in your own time"));
     list.close(); room.close();
     // It was no review: Asha's cards are as they were.
     expect(await known()).toEqual(before);
