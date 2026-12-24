@@ -96,6 +96,8 @@ export interface FrameStatesHost {
 }
 
 export interface FrameStates {
+  /** Every frame with a mark, for the list of what came of the board (useOutcomes.tsx). */
+  shown: readonly ShownState[];
   /** The row of a frame's menu; null when it does not apply. */
   row: ContextRow | null;
   marks: ComponentChildren;
@@ -206,6 +208,7 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
   const menuFor = asking && canEdit && !o.hidden && marks.some((m) => m.frame === asking.frame) ? asking : null;
   const pick = (run: () => void) => () => { setAsking(null); run(); };
   return {
+    shown,
     row: frame === undefined ? null : { label: STANDS_ROW, icon: "flag", run: () => {}, choices: choices(frame) },
     marks: <StateMarks marks={ready ? marks : null} canEdit={canEdit} open={menuFor?.frame} naming={o.naming} layer={o.layer} stage={o.stage} vp={vp} place={o.place} layout={o.layout} width={o.width} after={o.after} focus={o.focus}
       press={(m, el) => {
@@ -226,7 +229,7 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
 }
 
 /** "Just now" in the middle of a sentence. */
-const when = (at: number): string => { const t = ago(at); return /^(Just|Yesterday)/.test(t) ? `${t.charAt(0).toLowerCase()}${t.slice(1)}` : t; };
+export const when = (at: number): string => { const t = ago(at); return /^(Just|Yesterday)/.test(t) ? `${t.charAt(0).toLowerCase()}${t.slice(1)}` : t; };
 /** The icon, the gap after it and the pill's own sides, beside its words. */
 const PILL = 32;
 
