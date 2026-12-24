@@ -100,3 +100,12 @@ it("keeps a line that is too long for a title in the notes", () => {
   const back = one(rowLine({ ...r, title: "Write it up" }, r));
   expect([back.title.startsWith("Write it up: Write word"), back.notes]).toEqual([true, `Write it up: ${long}`]);
 });
+
+it("never cuts an emoji in half, and keeps no more in the notes than a board takes", () => {
+  const whole = (t: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(t);
+  for (const n of [197, 198, 199]) { const r = one(`${"a".repeat(n)}${"🎉".repeat(4)}`); expect([whole(r.title), r.title.endsWith("…")]).toEqual([true, true]); }
+  const r = one(`${"b".repeat(195)} @Ana`);
+  expect(whole(putBack({ ...r, title: `${"b".repeat(197)}`, who: { id: "ana", name: "Ana", words: " 🎉" } }, "who").title)).toBe(true);
+  const huge = one(`Plan ${"word ".repeat(2100)}`);
+  expect([huge.notes?.length, huge.hint]).toEqual([10_000, "A very long line: the task’s notes keep the start of it, and the end is left out."]);
+});
