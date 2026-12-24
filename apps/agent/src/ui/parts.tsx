@@ -432,7 +432,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const t = sub?.tokens;
   const tokens = t ? t.inputTokens + t.outputTokens : 0;
   // The step count is drawn as a fan-out child's is ("2 steps", none at zero); tokens a screen reader still reads, on
-  // screen they wait behind Open trace.
+  // screen they wait behind See steps.
   const stepCount = steps.length ? `${steps.length} step${steps.length === 1 ? "" : "s"}` : "";
   const counts = tokens > 0 ? `${kTokens(tokens)} tokens` : "";
   // Earlier steps are those before the window of last steps. The step a request card shows is left out before the
@@ -465,13 +465,13 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
         {visibleState && <AgentTime class="run-clock" node={{ state: visibleState, startedAt: sub?.startedAt ?? step.startedAt, endedAt: sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt) }} />}
         {stepCount && <span class="sub-count num">{stepCount}</span>}
         {counts && <span class="visually-hidden">{counts}</span>}
-        {/* In the order they are drawn, so Tab reads them left to right: Cancel sub-agent and Open trace, then View at the end. */}
+        {/* In the order they are drawn, so Tab reads them left to right: Cancel sub-agent and See steps, then View at the end. */}
         <span class="sub-acts">
           {unconfirmed && unavailable && canRead && <LinkButton tone="muted" onClick={() => retryStarter.current?.()}>Retry status</LinkButton>}
           {subRunId && c && (
             <span class="sub-more">
               {going && <LinkButton tone="muted" label={`Cancel sub-agent: ${who}`} onClick={() => void c.requestStop(subRunId)}>Cancel sub-agent</LinkButton>}
-              <LinkButton tone="muted" label={`Open trace of ${name}`} onClick={() => openRun(c, subRunId)}>Open trace</LinkButton>
+              <LinkButton tone="muted" label={`See steps of ${name}`} onClick={() => openRun(c, subRunId)}>See steps</LinkButton>
             </span>
           )}
           {view && rootId && <LinkButton tone="muted" class="sub-view" label={`View ${who} in the agents list`} onClick={() => view(rootId, step.id)}>View</LinkButton>}
@@ -566,7 +566,7 @@ function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChi
           <span class="fan-model muted num" title={child.model}>{child.model}</span>
           {acts && (
             <span class="fan-acts">
-              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
+              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`See steps of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
               {view && rootId && <LinkButton tone="muted" label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
             </span>
           )}
@@ -994,7 +994,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
               {running && <>{" "}<span class="steps-now">· {running === fan ? fanRowTitle(namedMasked(running).title) : subTaskTitle(namedMasked(running))}</span></>}
             </span>
           </button>
-          {live && <LinkButton tone="muted" class="steps-trace" label="Open trace of this run" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>}
+          {live && <LinkButton tone="muted" class="steps-trace" label="See steps of this run" onClick={() => openRun(c, run.id)}>See steps</LinkButton>}
         </div>
       )}
       {open

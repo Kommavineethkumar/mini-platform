@@ -79,7 +79,7 @@ describe("a finished run's steps", () => {
     expect(root.textContent).not.toContain("Send the note");
     expect(toggle.querySelector(".steps-label")?.textContent).toBe("2 steps");
     expect(toggle.querySelector(".steps-failed")?.textContent).toBe("· 1 failed");
-    // Ended, the head has no spinner and no Open trace of its own: the footer holds it.
+    // Ended, the head has no spinner and no See steps of its own: the footer holds it.
     expect(toggle.querySelector(".mini-spin")).toBeNull();
     expect(root.querySelector(".steps-trace")).toBeNull();
     await act(() => toggle.click());
@@ -112,7 +112,7 @@ describe("a finished run's steps", () => {
     expect(toggle.querySelector(".steps-now")?.textContent).toBe("· Read the inbox");
     expect(toggle.querySelectorAll(".mini-spin")).toHaveLength(1);
     expect(root.querySelectorAll(".mini-spin")).toHaveLength(1);
-    expect(root.querySelector(".steps-trace")?.textContent).toBe("Open trace");
+    expect(root.querySelector(".steps-trace")?.textContent).toBe("See steps");
     await act(() => toggle.click());
     // Opened, the spinner is the row's and the head is the chevron again.
     expect(toggle.querySelector(".steps-now")).toBeNull();
