@@ -399,7 +399,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.28.0",
+    "version": "1.29.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
