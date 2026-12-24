@@ -137,11 +137,15 @@
 .sf-scroll { overflow: auto; padding: 0 var(--sp-3); }
 .sf-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .sf-table th, .sf-table td { text-align: left; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); vertical-align: middle; }
+.sf-table tbody td { border-bottom-color: var(--hair-0); }
+.sf-table tbody tr:last-child td { border-bottom: 0; }
 .sf-table tr[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .sf-th { display: inline-flex; gap: var(--sp-1); align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .sf-th:hover, .sf-table th:is([aria-sort="ascending"], [aria-sort="descending"]) .sf-th { color: var(--ink); }
 .sf-num { font-family: var(--mono); white-space: nowrap; }
-.sf-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
+/* A table cell, not a flex box, so the row's line runs under it at one height. */
+.sf-table td.sf-actions { text-align: end; white-space: nowrap; }
+.sf-actions > * + * { margin-inline-start: var(--sp-15); }
 
 /* tools */
 .sf-tools { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
