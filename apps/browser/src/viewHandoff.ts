@@ -1,7 +1,8 @@
 import { cardWish, openTabOfSite } from "./core/cardWish";
 import { cardEditAsked, siteCardsOn } from "./siteCards";
 import { owners, pages, takePageCommitted } from "./pages";
-import { activate, openTab, reopenClosedTab, switchableTabs } from "./tabActions";
+import { activate, openTab, openToolTab, reopenClosedTab, switchableTabs } from "./tabActions";
+import { laterSide } from "./teamPages";
 import { recentTabs } from "./core/recentTabs";
 import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
@@ -162,6 +163,14 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   // The Open tabs widget's last line: open the Browser on the tab that was closed last, as Shift+Cmd+T does.
   if (params.reopen === "last" && params.tabId === undefined && params.url === undefined) {
     if (!opts.resume && !(await reopenClosedTab())) opts.say?.("There is no closed tab to bring back.");
+    return;
+  }
+  // From a notice that several pages the team watches changed: the list they are on.
+  if (params.teamWatches === true && params.tabId === undefined && params.url === undefined) {
+    if (opts.resume) return;
+    const url = "mini://readlater", there = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);
+    laterSide.value = "team";
+    if (there) await activate(there.id); else await openToolTab(url);
     return;
   }
   // Open beside requests an independent start page even when another pane owns the active tab.

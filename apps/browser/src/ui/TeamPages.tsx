@@ -18,6 +18,8 @@ import { ROW_MENU_WIDTH, copyAddress, middleOpens, openPage, pageRowTitle, type 
 import { TeamGroups } from "./TeamGroups";
 import { TeamLinks } from "./TeamLinks";
 import { TeamSites } from "./TeamSites";
+import { TeamWatches } from "./TeamWatches";
+import { teamWatches } from "../teamWatches";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
 
@@ -33,8 +35,8 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
   const all = teamPages.value, passages = teamPassages.value, status = teamPagesStatus.value, { readOnly, name: place } = teamPlace.value;
   const [search, setSearch] = useState("");
   const words = useMemo(() => searchWords(search), [search]), now = Date.now();
-  const lists = { pages: all, passages, groups: teamGroups.value, links: teamLinks.value, sites: teamSites.value.filter((s) => stillOn(s, now)) };
-  const total = all.length + lists.groups.length + lists.links.length + lists.sites.length;
+  const lists = { pages: all, passages, groups: teamGroups.value, links: teamLinks.value, sites: teamSites.value.filter((s) => stillOn(s, now)), watches: teamWatches.value };
+  const total = all.length + lists.groups.length + lists.links.length + lists.sites.length + lists.watches.length;
   const found = words.length ? searchTeam(lists, words) : { ...lists, count: total, only: undefined }, rows = found.pages;
   const [said, setSaid] = useState<{ text: string; undo(): Promise<string | null> } | null>(null);
   const [problem, setProblem] = useState("");
@@ -153,6 +155,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
           })}
         </ul>
       )}
+      <TeamWatches key={`${place} watches`} heading={heading} onOpen={onOpen} rows={found.watches} words={words} />
       <TeamLinks key={`${place} links`} heading={heading} onOpen={onOpen} rows={found.links} words={words} />
       <TeamSites key={`${place} sites`} heading={heading} onOpen={onOpen} rows={found.sites} words={words} />
       {dropping && <DropDialog row={dropping} onClose={() => setDropping(null)} onDrop={() => { setDropping(null); void drop(dropping); }} />}

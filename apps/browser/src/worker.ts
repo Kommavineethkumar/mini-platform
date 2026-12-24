@@ -24,9 +24,12 @@ import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
 import { listPageChecks } from "./pagecheck/workerList";
 import { teamAnswer } from "./core/teamAnswer";
-import { TEAM_PAGES_ROOM } from "./core/teamPages";
+import { TEAM_PAGES_ROOM, teamUrl } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
+import { cleanWords } from "./core/teamWatches";
+import { teamLook } from "./teamWatchLook";
+import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 
 interface Ctx {
@@ -79,6 +82,12 @@ async function updateSharedTabs<T>(ctx: Ctx, plan: (current: TabsState) => { sta
     if (update.state === current || await write(KV.tabs, stored, update.state)) return update;
   }
   throw new Error("The tab list kept changing while saving.");
+}
+
+/** The Browser's own view, and the schedule it set. */
+function onlyBrowser(ctx: Ctx): void {
+  if (ctx.actor?.kind === "app" && ctx.actor.appId === "dev.mini.browser") return;
+  throw Object.assign(new Error("Only the Browser checks the pages a team watches."), { code: "forbidden" });
 }
 
 class InvalidInput extends Error { code = "invalid_input"; }
@@ -421,6 +430,25 @@ export default {
   /** The pages of the team in front, from the copy this device keeps of what the team shares. Nothing here says which pages anybody has open. */
   async "browser.team.pages.v1"(_input: unknown, ctx: Ctx) {
     return teamAnswer(await readTeamCopy(ctx, TEAM_PAGES_ROOM, teamRoomProblem), Date.now());
+  },
+
+  /**
+   * The round over the pages the team in front watches together: what is due here is looked at, news is told, and a change that was to be
+   * a task becomes one (teamWatchRun.ts). Runs by itself every five minutes on the computer of somebody who is told; `id` is "Check now".
+   * Only the Browser itself asks: a page is looked at for a team on a person's press or by the schedule it set, never for an agent.
+   */
+  async "browser.team.watch.run.v1"(input: { id?: unknown } | undefined, ctx: Ctx) {
+    onlyBrowser(ctx);
+    return runTeamWatches(ctx, teamLook(ctx), typeof input?.id === "string" ? input.id : undefined);
+  },
+
+  /** One page as anybody would see it, signed in nowhere: what the dialog shows before a page is watched for a team. Nothing is kept. */
+  async "browser.team.watch.look.v1"(input: { url?: unknown; words?: unknown } | undefined, ctx: Ctx) {
+    onlyBrowser(ctx);
+    const url = typeof input?.url === "string" ? teamUrl(input.url) : null, words = typeof input?.words === "string" ? cleanWords(input.words) : "";
+    if (!url) throw new InvalidInput("url must be the address of a page the team can open.");
+    const r = await teamLook(ctx)({ url, ...(words ? { words } : {}) }, undefined);
+    return r.is === "read" ? { is: r.is, now: r.now } : { is: r.is };
   },
 
   async "browser.kept.list.v1"(input: { source?: unknown; query?: unknown; limit?: unknown; cursor?: unknown } | undefined, ctx: Ctx) {
