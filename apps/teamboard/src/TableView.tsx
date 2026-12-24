@@ -71,6 +71,7 @@ export function TableView(p: {
             const also = p.alsoOn?.(t.id) ?? "";
             return (
               <tr key={t.id} class={p.selected === t.id ? "sel" : ""}>
+                {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole lint/a11y/useFocusableInteractive lint/a11y/useSemanticElements: the task names its row; a th would take the column heads' look, and a row header takes no focus. */}
                 <td class="tv-c-title" role="rowheader">
                   <button type="button" class="tv-open" data-task={t.id} onClick={() => p.onOpen(t)}>{t.title}</button>
                   <span class="tv-tags">

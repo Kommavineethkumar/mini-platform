@@ -209,6 +209,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
         {tl.rows.map((r) => {
           const prog = r.milestone ? milestoneProgress(r.milestone, tasks, doneColumn) : { done: r.done, total: r.total };
           return (
+            // biome-ignore lint/a11y/useSemanticElements: a row of the schedule, not form fields.
             <div class="tl-row" key={r.key} role="group" aria-label={r.label}>
               <div class="tl-label">
                 {r.milestone

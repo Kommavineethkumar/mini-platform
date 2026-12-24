@@ -946,8 +946,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             {comments === null && !commentLoadError && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
             {comments?.length === 0 && !commentLoadError && commentListPhase === "checking" && <div class="cm" role="status">Checking comments…</div>}
             {comments?.length === 0 && !commentLoadError && commentListPhase === "empty" && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No comments yet." />}
-            {!!comments?.length && <div class="cm-list" role="list" aria-label="Comments">{comments.map((c) => (
-              <div class="cm" key={c.id} role="listitem">
+            {!!comments?.length && (
+            // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+            <ul class="cm-list" role="list" aria-label="Comments">{comments.map((c) => (
+              <li class="cm" key={c.id}>
                 <Avatar name={c.author.name} size={22} />
                 <div class="cm-main">
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
@@ -955,8 +957,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
                   {!personal && canEdit && <div class="cm-acts" style={{display:"flex",gap:"var(--sp-1)"}}><button type="button" class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button type="button" class={`btn ghost sm${c.thread?.reactions.some(r=>r.emoji===emoji) ? " has" : ""}`} aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
-              </div>
-            ))}</div>}
+              </li>
+            ))}</ul>)}
             <div ref={listEnd} />
             {posting && <p role="status">Posting comment…</p>}
             <ErrorNote error={postError} />

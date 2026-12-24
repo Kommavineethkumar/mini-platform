@@ -59,7 +59,7 @@ describe("the board", () => {
     await open();
     expect([...root.querySelectorAll(".col h2")].map(words)).toEqual(["To do", "Doing", "Done"]);
     const list = must(root.querySelector('[role="list"][aria-label="Tasks in To do"]'));
-    expect([...list.children].map((c) => c.getAttribute("role"))).toEqual(["listitem", "listitem"]);
+    expect([...list.children].map((c) => c.tagName)).toEqual(["LI", "LI"]);
     expect(words(list.querySelector("[data-task]"))).toMatch(/Priority: ?Medium/);
     // An empty column has no empty list to land in.
     expect(root.querySelector('[role="list"][aria-label="Tasks in Done"]')).toBeNull();
@@ -119,7 +119,7 @@ describe("the task sheet", () => {
 
   it("heads the comments and lists them", async () => {
     await open();
-    await vi.waitFor(() => expect(root.querySelectorAll('[role="list"][aria-label="Comments"] > [role="listitem"]')).toHaveLength(1));
+    await vi.waitFor(() => expect(root.querySelectorAll('[role="list"][aria-label="Comments"] > li')).toHaveLength(1));
     expect(words(root.querySelector("h3.cap"))).toBe("Comments · 1");
   });
 

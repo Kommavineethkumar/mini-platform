@@ -37,7 +37,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .col-head .name { margin: 0; font-family: inherit; letter-spacing: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: calc(12.5px * var(--text-scale)); color: var(--ink); }
 .col-count { font: 500 calc(11.5px * var(--text-scale))/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .col-body { min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-2) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-15); }
-.col-cards { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); }
+.col-cards { flex: none; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
 /* An empty column says so quietly, centred under its heading (not where a task title would start). */
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] { justify-content: center; text-align: center; }
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] .mini-empty-panel-text { justify-content: center; }
@@ -98,7 +98,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }
 .comments { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
-.cm-list { display: flex; flex-direction: column; gap: var(--sp-3); }
+.cm-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
 .comments .cap { margin: 0; font-family: inherit; padding-top: var(--sp-3); }
 .cm { display: flex; gap: 9px; }
 .cm-main { min-width: 0; flex: 1; }

@@ -1717,11 +1717,11 @@ function ColumnView(p: {
 }) {
   const items: preact.ComponentChildren[] = [];
   let k = 0;
-  const line = <div key="drop" class="drop-line" aria-hidden="true" />;
+  const line = <li key="drop" class="drop-line" aria-hidden="true" />;
   for (const t of p.tasks) {
     const dragged = p.drag?.id === t.id;
     const head = p.heads.get(t.id);
-    if (head) items.push(<div key={`g-${head.key}`} class="grp-h" role="listitem"><h3>{head.label}</h3><span class="num">{head.tasks.length}<span class="sr-only"> {head.tasks.length === 1 ? "task" : "tasks"}</span></span></div>);
+    if (head) items.push(<li key={`g-${head.key}`} class="grp-h"><h3>{head.label}</h3><span class="num">{head.tasks.length}<span class="sr-only"> {head.tasks.length === 1 ? "task" : "tasks"}</span></span></li>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
     items.push(<Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
   }
@@ -1734,7 +1734,10 @@ function ColumnView(p: {
         {(p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length}/${p.total}` : p.total}</span>}
       </div>
       <div class="col-body">
-        {items.length > 0 && <div class="col-cards" role="list" aria-label={`Tasks in ${p.column.name}`}>{items}</div>}
+        {items.length > 0 && (
+          // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+          <ul class="col-cards" role="list" aria-label={`Tasks in ${p.column.name}`}>{items}</ul>
+        )}
         {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <EmptyPanel size="inline" icon={null} class="col-empty" title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
         {p.adding && <QuickAdd draftProbe={p.draftProbe} column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
         {/* One way to add, where the next card would land: at the foot of the column. An empty column leads with it. */}
@@ -1849,7 +1852,7 @@ function Card({ task, completed, alsoOn = "", cardDefs, people, today, milestone
   const hasLabels = labels.length > 0 || blockedByServer(task) || highRisk || isDecision(task);
   const hasFields = cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id]));
   return (
-    <div class={`task-wrap${dragging ? " dragging" : ""}`} role="listitem">
+    <li class={`task-wrap${dragging ? " dragging" : ""}`}>
     <button type="button" class={`task${selected ? " sel" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} draggable={canWrite}
       aria-keyshortcuts={canWrite ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" : undefined}
       onClick={() => onOpen(task)} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
@@ -1876,6 +1879,6 @@ function Card({ task, completed, alsoOn = "", cardDefs, people, today, milestone
       title={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : gate === "pending" ? "Approval pending" : "Needs approval before an agent runs it"} onClick={() => onRun(task)}>
       <Icon name={gate === "open" ? "agent" : "shield"} size={13} />
     </button>
-    </div>
+    </li>
   );
 }
