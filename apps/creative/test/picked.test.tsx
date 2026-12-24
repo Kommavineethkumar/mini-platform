@@ -283,12 +283,12 @@ describe("several cards on the board", () => {
     expect(document.activeElement).toBe(el("a"));
   });
 
-  it("copies them as a list, also for someone who can only look, who gets no other step", async () => {
+  it("copies them as a list, also for someone who can only look, who can send them on and gets no step that changes the board", async () => {
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     await open(rows(), true);
     await key("c", "x");
     await key("a", "x");
-    expect([...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Copy", "Clear the selection"]);
+    expect([...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Send to", "Copy", "Clear the selection"]);
     await inBar("Copy");
     expect(writeText).toHaveBeenCalledWith("- Card a\n- Card c");
     expect(named("Copied", bar() ?? undefined)).toBeTruthy();
