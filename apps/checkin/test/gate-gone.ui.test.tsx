@@ -20,7 +20,7 @@ const chosen = () => root.querySelector("select")?.value;
 
 it("removes the milestone that is open, goes to the next, and Undo brings it back with its sign-offs", async () => {
   await mount(App);
-  await click("Release gates");
+  await click("Milestones");
   expect(chosen()).toBe("m1");
   await click("Remove this milestone");
   expect(titles()).toEqual(["Launch"]);
@@ -36,7 +36,7 @@ it("removes the milestone that is open, goes to the next, and Undo brings it bac
 
 it("says so when it could not be removed, and keeps it", async () => {
   await mount(App);
-  await click("Release gates");
+  await click("Milestones");
   mini.cap = async (name: string, op: string, a: never) => { if (op === "compareExchange") throw new Error("down"); return cap(name, op, a); };
   await click("Remove this milestone"); await settle();
   expect(titles()).toEqual(["Beta", "Launch"]);
@@ -47,12 +47,12 @@ it("says so when it could not be removed, and keeps it", async () => {
 
 it("puts a sign-off back where it was, and forgets it when the view changes", async () => {
   await mount(App);
-  await click("Release gates");
+  await click("Milestones");
   await click("Remove Line b");
   expect(lines()).toEqual(["a", "c"]);
   await click("Undo");
   expect(lines()).toEqual(["a", "b", "c"]);
   await click("Remove Line c");
-  await click("Check-ins"); await click("Release gates");
+  await click("Check-ins"); await click("Milestones");
   expect(root.querySelector(".gate-gone")).toBeNull();
 });

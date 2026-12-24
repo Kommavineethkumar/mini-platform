@@ -834,6 +834,20 @@ describe("a question with answers", () => {
     expect(sheet().textContent).toMatch(/Closes (today|tonight|tomorrow) at \d/);
   });
 
+  it("shows whoever asked what came of it, until they went there", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c, "user:u_me");
+    await show(); await open();
+    await wrote("u_me", askId(q.id), { ...askValue(q as never), until: Date.now() + 300 });
+    await wrote("u_dev", pickId(q.id, "u_dev"), pickValue(q as never, [1]));
+    expect(strip()).toEqual([]);
+    await flush(400);
+    expect(strip()).toEqual(["Your question closed: Blue or green? Green has the most: 1 of 1 person."]);
+    await click(sheet().querySelector<HTMLButtonElement>("button.idisc-dec") ?? undefined); await flush(); await flush();
+    expect(strip()).toEqual([]);
+    expect(portal.picks.get(askId(q.id))?.value).toMatchObject({ closed: 1, until: expect.any(Number) });
+    expect(button("Mark as decided", sheet())).toBeTruthy();
+  });
+
   it("is closed at its time without anybody pressing anything", async () => {
     const q = asks(talk("launch", ["Hi"]));
     await show(); await open();

@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. The agent can read, search and cite what you are reading.",
+  "description": "Read PDFs in light, dark or sepia, or as plain text that fits a small screen. The agent can read, search and quote what you are reading.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {

@@ -64,6 +64,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     await asha.press("Say thanks to Ben");
     await ben.says("Asha said thank you");
 
+    // What got done is there for everyone to look back on.
+    await vic.press("More");
+    (await until("the way to what got done", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === "What got done"))).click();
+    expect(await until("what got done", () => document.querySelector<HTMLElement>('[role="dialog"] .ch-lately')?.textContent)).toContain("TodayTake out the binsBen · Thanks from Asha");
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .btn')].find((b) => b.textContent === "Close")?.click();
+
     // It is Asha's turn; she asks for a hand, and Ben does it this time.
     await asha.press("Ask for a hand");
     (await until("the button to ask", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Ask"))).click();

@@ -74,7 +74,7 @@ describe("Reader chrome in and out of Mini's shell", () => {
     const fold = host.querySelector<HTMLDetailsElement>("details.more-opts");
     expect(fold?.open).toBe(false);
     expect(fold?.querySelector("summary")?.textContent).toBe("More options");
-    expect(fold?.querySelector('[aria-label="Workspace PDF path"]')?.getAttribute("placeholder")).toBe("Workspace path, like notes/a.pdf");
+    expect(fold?.querySelector('[aria-label="Workspace PDF path"]')?.getAttribute("placeholder")).toBe("A PDF in your folder, like notes/a.pdf");
     expect(fold?.querySelector(".shortcuts-open")).toBeTruthy();
     expect(host.querySelector(".mini-empty .ea")?.querySelectorAll("button, input")).toHaveLength(1);
   });
@@ -126,6 +126,21 @@ const APPLE = { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel 
 const WINDOWS = { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 };
 const onPlatform = (nav: object) => vi.stubGlobal("navigator", { ...nav, userAgentData: undefined });
 
+describe("the bar offers what this PDF can do", () => {
+  const has = (label: string) => !!host.querySelector(`[role="toolbar"] [aria-label="${label}"]`);
+  it("leaves out the page buttons with one page, and the reading view for a scan", async () => {
+    await mountBar();
+    expect(["Previous page", "Next page", "Reading view"].map(has)).toEqual([true, true, true]);
+    await mountBar({ page: 1, pages: 1 });
+    expect(["Previous page", "Next page", "Page, of 1"].map(has)).toEqual([false, false, true]);
+    await mountBar({ canReflow: false });
+    expect(has("Reading view")).toBe(false);
+    // Turned into a scan while reading: the way back to the pages stays.
+    await mountBar({ canReflow: false, view: "reflow" });
+    expect(has("Reading view")).toBe(true);
+  });
+});
+
 describe("toolbar shortcut hints come from the key table", () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -137,7 +152,7 @@ describe("toolbar shortcut hints come from the key table", () => {
     ["Next page", "next", "Next page (N)"],
     ["Smaller zoom", "sizeDown", "Smaller zoom (-)"],
     ["Larger zoom", "sizeUp", "Larger zoom (+)"],
-    ["Reading view (reflow)", "toggleView", "Reading view (reflow) (R)"],
+    ["Reading view", "toggleView", "Reading view (R)"],
   ];
 
   for (const [name, nav, find] of [["an Apple", APPLE, findTitle.apple], ["a non-Apple", WINDOWS, findTitle.other]] as const) {

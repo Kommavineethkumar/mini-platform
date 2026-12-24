@@ -491,7 +491,7 @@ it("does not announce an old workspace's delayed completion", async () => {
 
 it("does not start a Focus block on IME confirmation or a repeated Enter", async () => {
   await mount();
-  const input = host.querySelector<HTMLInputElement>("input[placeholder^='Task or intention']")!;
+  const input = host.querySelector<HTMLInputElement>("input[placeholder^='What will you work on']")!;
   const count = () => mocks.inputs.filter(x => x.name === "focus.session.start.v1");
   await act(() => {
     input.value = "日本語で作業";
@@ -525,7 +525,7 @@ it("submits one Focus start for rapid Enter and click, keeping the intention if 
   const held = new Promise((_resolve, reject) => { refuse = reject; });
   mocks.starting = held;
   await mount();
-  const title = host.querySelector<HTMLInputElement>("input[placeholder^='Task or intention']")!;
+  const title = host.querySelector<HTMLInputElement>("input[placeholder^='What will you work on']")!;
   const start = host.querySelector<HTMLButtonElement>(".setup .cta")!;
   await act(() => {
     title.value = "Review deployment notes";
@@ -751,7 +751,7 @@ it.each(["Pause", "Finish early"] as const)("sends only the first Focus timer ac
 it("starts once with the current intention and chosen duration before repaint", async () => {
   mocks.presets = [{ title: "Short", minutes: 25 }, { title: "Deep work", minutes: 50 }];
   await mount();
-  const title = host.querySelector<HTMLInputElement>('input[placeholder="Task or intention (optional)"]');
+  const title = host.querySelector<HTMLInputElement>('input[placeholder="What will you work on? (optional)"]');
   const long = host.querySelector<HTMLButtonElement>('button.duration[title="Deep work"]');
   const start = host.querySelector<HTMLButtonElement>(".cta");
   if (!title || !long || !start) throw new Error("Focus start controls missing");

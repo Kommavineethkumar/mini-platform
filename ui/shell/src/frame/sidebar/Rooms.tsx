@@ -34,7 +34,7 @@ import { sideBySideLabel, sideBySideWords } from "../../state/kinThree";
 import { kinStackWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
 import { kinLooseTargets } from "../roomsCommands";
-import { EntryIcon, EntryRow, Moon, type MenuAt } from "./rows";
+import { EntryIcon, EntryRow, laterMeta, Moon, type MenuAt } from "./rows";
 import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, kinReopenWords, openKinNote, reopenKin } from "./kinReopen";
 import { checkFoundFiles, foundFileOf, foundFileWords, openFoundFileFor } from "./kinFoundFile";
 import { foundNoteOf, foundNoteWords, openFoundNote } from "./kinFoundNote";
@@ -424,7 +424,7 @@ function Later({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{items.length}</span>
       </button>
       {open && items.map((l) => (
-        <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim sibs="later" metaLabel={`Snoozed until ${l.label}`} meta={<span class="sb-meta hx">{l.label}</span>} />
+        <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim sibs="later" {...laterMeta(l)} />
       ))}
     </div>
   );
