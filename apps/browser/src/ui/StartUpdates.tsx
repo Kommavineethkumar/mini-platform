@@ -26,10 +26,8 @@ export function useStartNews(hidden: boolean) {
   const latest = useRef(keys);
   latest.current = keys;
   const take = () => setTaken(new Set(latest.current));
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only news that has just come is taken in
   useLayoutEffect(() => { if (late.length && Date.now() - opened < START_UPDATES_SETTLE_MS) take(); }, [late.join("\n")]);
   // Back on this page after another: everything is in its place again.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `take` reads what there is when it runs
   useEffect(() => {
     const shown = () => { if (!document.hidden) take(); };
     document.addEventListener("visibilitychange", shown);
