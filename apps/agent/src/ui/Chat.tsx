@@ -574,7 +574,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const filter: ChatFilter = s.chatFilter ?? "all";
   const canFilter = typeof c.setChatFilter === "function";
   const want = attention(s);
-  // A filter that would show nothing is left out, unless it is the one chosen (docs/dev/SIMPLE_FIRST.md, rule 3).
+  // A filter that would show nothing is left out, unless it is the one chosen (docs/dev/SIMPLE_FIRST.md, rule 3). Bots stays:
+  // with none, it is where the first one is made.
   const filled = new Set(CHAT_FILTERS.map(([f]) => f).filter((f) => s.convs.some((x) => !x.archived && matchesFilter(s, x, f))));
   // Which chats those are: the list below is made again when one starts or stops waiting, not on every token.
   const needing = filter === "needs" ? s.convs.filter((x) => matchesFilter(s, x, "needs")).map((x) => x.id).join() : "";
@@ -668,9 +669,9 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             {missingProject && <option value={unlistedOption} disabled>Selected project not in list</option>}
           </select>
         )}
-        {canFilter && (filled.size > 1 || filter !== "all") && (
+        {canFilter && (
           <div class="ag-filter-bar" role="group" aria-label="Filter chats" style={{ marginTop: "var(--sp-15)" }}>
-            {CHAT_FILTERS.filter(([f]) => f === "all" || f === filter || filled.has(f)).map(([f, label]) => {
+            {CHAT_FILTERS.filter(([f]) => f === "all" || f === "bots" || f === filter || filled.has(f)).map(([f, label]) => {
               const n = f === "needs" ? want.needs : f === "unread" ? want.unread : 0;
               return <button key={f} type="button" aria-pressed={filter === f} data-attention={f === "needs" && n > 0 ? "" : undefined} onClick={() => c.setChatFilter(f)}>{label}{n > 0 && <span class="ag-filter-n"> {n}</span>}</button>;
             })}
