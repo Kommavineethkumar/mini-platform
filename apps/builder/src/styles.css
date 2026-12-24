@@ -102,6 +102,7 @@
 .bd-start-cap { flex: 1; min-width: 0; margin: 0; padding-left: var(--sp-1); font-weight: var(--fw-regular); }
 .bd-start-ideas-head > .btn:not(:hover) { color: var(--muted); }
 .bd-start-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.bd-start-col > .bd-start-model { margin: var(--sp-2) 0 calc(-1 * var(--sp-15)); padding-inline: var(--sp-1); }
 .bd-start-col > .bd-start-continue { width: auto; max-width: 100%; }
 /* The quiet foot of the page: the template picker (the developer studio's) and the keys. */
 .bd-start-end { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
@@ -493,7 +494,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 @media (max-width: 1039px) { .bd-split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) {
   .bd { flex-direction: column; }
-  .bd-side { width: auto; height: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--hair); padding: var(--sp-1) var(--sp-2); }
+  .bd-side { width: auto; height: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--hair); padding: var(--sp-1) var(--sp-2); z-index: 2; /* style-ok: the page's tabs and switches scroll under this row, not over it */ }
   .bd-side .bd-n { flex: none; width: auto; }
   /* The tool row scrolls sideways here; an end that hides more tools fades, so the row reads as scrollable. */
   .bd nav.bd-side { scrollbar-width: none; }
@@ -534,7 +535,10 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 /* ---- fields and notes */
 .panel .stack > div > .lbl, .panel .stack .lbl, .panel .lbl { padding: 0 var(--sp-05); }
 .note { margin-top: var(--sp-15); }
-select.inp { padding-right: var(--sp-2); }
+
+/* Start and the studio scroll the whole page, and the kit's sheet is placed on the page: opened from further down it stood
+   above the window, and a scroll took it away. Here it stands on the window. */
+.mini-sheet, .mini-sheet-scrim { position: fixed; }
 
 /* ---- surfaces and permissions */
 .rows { display: grid; gap: 0; }
@@ -598,7 +602,7 @@ select.inp { padding-right: var(--sp-2); }
 .tile[data-size="l"] { max-width: calc(var(--cell) * 2 + var(--gap)); min-height: calc(132px * 2 + var(--gap)); }
 /* BLD-05: the Widget tab's choices above the simulator */
 .wd { display: grid; gap: var(--sp-2); padding: var(--pad); border-bottom: 1px solid var(--hair); }
-.wd-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.wd-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
 .wd-sizes { display: flex; gap: var(--sp-25); border: 0; padding: 0; margin: 0; }
 .wd-sizes label { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
 .tile-h { display: grid; min-width: 0; font-size: var(--fs-sm); }

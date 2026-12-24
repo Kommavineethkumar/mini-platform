@@ -14,7 +14,8 @@ import { announce } from "./announce";
 import { labSeams } from "./labs";
 import type { Seam, SeamEnd } from "./seams";
 import { seamLog } from "./seamsSession";
-import { appById, paneMoves } from "./store";
+import { appWords } from "./askWords";
+import { paneMoves } from "./store";
 
 /** A view that left or came back: its layout item and what it shows. */
 export interface TetherView { id: string; appId: string; viewId: string; params?: unknown }
@@ -123,7 +124,7 @@ seamLog.subscribe((l) => { if (!l.length) clearTethers(); });
 labSeams.subscribe((on) => { if (!on) clearTethers(); });
 
 /** The app's name for the live region (never a pane's title, which can carry words from inside it). */
-const appName = (appId: string): string => appById.peek().get(appId)?.manifest.name ?? appId;
+const appName = appWords;
 
 paneMoves.left.push((items) => { tetherLeaving(items); });
 paneMoves.came.push((items) => { tetherReturned(items, appName); });

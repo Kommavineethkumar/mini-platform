@@ -6,17 +6,17 @@ import { team, until } from "../../../tools/e2e/two-people";
 import type { TripRow } from "../src/core";
 import type { TripOut } from "../src/worker";
 
-const APP = "dev.mini.trips";
-interface Page { root: HTMLElement; shown: unknown[]; opens(key: string): Promise<void>; leave(): Promise<void>; text(): string; button(name: string | RegExp): HTMLElement | undefined; press(name: string | RegExp): Promise<void>; says(text: string): Promise<unknown>; adds(at: string, text: string): Promise<void> }
+const APP = "dev.mini.trips", COSTS = "dev.mini.sharedcosts";
+interface Page { root: HTMLElement; shown: unknown[]; did: string[]; opens(key: string): Promise<void>; leave(): Promise<void>; text(): string; button(name: string | RegExp): HTMLElement | undefined; press(name: string | RegExp): Promise<void>; says(text: string): Promise<unknown>; adds(at: string, text: string): Promise<void> }
 const pages: Page[] = [];
 afterEach(async () => { for (const p of pages.splice(0)) await p.leave(); vi.doUnmock("@mini/sdk"); });
 
 /** The app's own page as one person: a fresh copy of its modules, over that person's real `mini`. */
 async function pageOf(mini: Mini): Promise<Page> {
   vi.resetModules();
-  const shown: unknown[] = [];
+  const shown: unknown[] = [], did: string[] = [];
   let opener: (key: string) => void = () => {};
-  const shared = { show: (i: unknown) => { shown.push(i); }, onOpen: (f: (key: string) => void) => { opener = f; return () => {}; } };
+  const shared = { show: (i: unknown) => { shown.push(i); }, did: (words: string) => { did.push(words); }, onOpen: (f: (key: string) => void) => { opener = f; return () => {}; } };
   const seen = new Proxy(mini, { get: (t, k) => (k === "shared" ? shared : Reflect.get(t, k)) });
   vi.doMock("@mini/sdk", async (orig) => ({ ...await orig<object>(), mini: seen }));
   const [{ render, h }, { act: acting }, { App }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/App")]);
@@ -27,7 +27,7 @@ async function pageOf(mini: Mini): Promise<Page> {
   // Menus and dialogs are drawn at the end of the body, and one person presses at a time.
   const button = (want: string | RegExp): HTMLElement | undefined => [...root.querySelectorAll<HTMLElement>("button, [role=tab]"), ...document.querySelectorAll<HTMLElement>("[role=menuitem], .mini-dialog button")].find((b) => (typeof want === "string" ? name(b) === want : want.test(name(b))));
   const page: Page = {
-    root, shown, button,
+    root, shown, did, button,
     // Settled once the keyboard is on the trip's name: that move would close a menu opened a moment before it.
     opens: async (key) => { opener(key); await until("the trip", () => { const h = root.querySelector("h1[tabindex]"); return !!h && document.activeElement === h; }); },
     leave: async () => { await acting(async () => { render(null, root); }); root.remove(); },
@@ -47,7 +47,7 @@ async function pageOf(mini: Mini): Promise<Page> {
 const closed = (): Promise<unknown> => until("no dialog", () => !document.querySelector(".mini-dialog"));
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the workspace: everyone adds to it, a viewer only reads, and it leaves with the sharing", async () => {
-  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP, COSTS] });
   try {
     const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
     const trips = async (who: typeof asha): Promise<TripRow[]> => (await who.action("trips.list.v1", {})).trips;
@@ -85,6 +85,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     await pb.adds("Add an idea", "Fado");
     for (const p of [pa, pb]) for (const what of ["Castle", "Fado", "Tram 28"]) await p.says(what);
     await pa.says("Added by Ben");
+    // Both say what they want to do, for themselves.
+    await pa.press("I want this: Fado");
+    await pb.press("I want this: Fado");
+    await pa.says("You and Ben want this");
+    await pb.says("You and Asha want this");
+    expect((await full(ben, lisbon)).ideas[0]).toMatchObject({ text: "Fado", iWant: true, wants: ["Asha"] });
 
     // Asha's code and packing list reached nobody.
     const room = await b.collab.room(`trip.${lisbon}`, { scope: "team" });
@@ -92,12 +98,42 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     expect(JSON.stringify(room.entries())).not.toMatch(/HX7K2P|Diary/);
     expect((await full(ben, lisbon)).bookings).toMatchObject([{ title: "Hotel Alma", codeWith: "Asha", hasCode: false }]);
 
+    // A thing for everyone: Ben brings it, Asha sees that, and it is on Ben's list to pack. The hotel says who booked it.
+    await pa.press("Packing");
+    await pa.adds("Add for everyone", "First-aid kit");
+    await pb.press("Packing");
+    await pb.press("I’ll bring it: First-aid kit");
+    await pb.says("You bring it");
+    await pa.says("Ben brings it");
+    await until("Ben’s own count", async () => (await ben.action("trips.list.v1", {})).next?.packing?.total === 1);
+    await pb.press("Bookings");
+    await pb.says("Asha booked it and has the code");
+    await pb.press("Plan");
+    await pa.press("Plan");
+
+    // What Asha paid shows on her trip, read from her own Shared costs through Mini. She has not shared that group, so Ben's trip has none.
+    const { group } = await asha.action("sharedcosts.group.add.v1", { name: "Lisbon", people: ["Ben"], currency: "EUR", trip: lisbon });
+    await asha.action("sharedcosts.cost.add.v1", { group: group.id, what: "Hotel Alma", amount: "240" });
+    await pa.press("Costs");
+    await pa.says("€240");
+    await pa.says("You get back €120");
+    await pb.press("Costs");
+    await pb.says("Split what this trip costs");
+    await pa.press("Plan");
+    await pb.press("Plan");
+
     // Vic reads all of it and is offered nothing that would fail.
     await pv.opens(lisbon);
     await pv.says("You can look at it, not change it.");
     await pv.says("Castle");
-    expect(pv.button(/^(Add|More for|I’m going)/)).toBeUndefined();
+    await pv.says("Asha and Ben want this");
+    expect(pv.button(/^(Add|More for|I’m going|I want)/)).toBeUndefined();
     expect(pv.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
+
+    // Everyone hears of what each of them did by hand, and of nothing that only came to them.
+    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added something to bring"]);
+    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "changed who brings what"]);
+    expect(pv.did).toEqual([]);
 
     // The other trip reached nobody, not even its name.
     for (const p of [pb, pv]) expect(p.root.innerHTML).not.toContain("Surprise");
@@ -115,8 +151,35 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     const own = await full(asha, lisbon);
     expect(own.ideas.map((e) => e.text).sort()).toEqual(["Castle", "Fado", "Tram 28"]);
     expect(own.bookings).toMatchObject([{ code: "HX7K2P" }]);
+    expect((await full(ben, left.id)).packing.groups.flatMap((g) => g.items.map((i) => i.name))).toEqual(["First-aid kit"]);
     expect((await trips(asha)).map((x) => x.id).sort()).toEqual([lisbon, secret].sort());
     await until("an empty room", () => room.entries().length === 0);
     room.close();
+
+    // A trip without dates: Asha suggests some, Ben can too, and whoever goes sees the same dates once one of them picks those.
+    const porto: string = (await asha.action("trips.add.v1", { name: "Porto" })).trip.id;
+    await pa.press("All trips");
+    await until("Porto", () => pa.text().includes("Porto"));
+    await pa.opens(porto);
+    await pa.press("More");
+    await pa.press("Share with Studio…");
+    await pa.press("Share trip");
+    await pa.press("Suggest dates");
+    const [first, last] = await until("the boxes", () => { const all = [...document.querySelectorAll<HTMLInputElement>(".mini-dialog input")]; return all.length === 2 ? all : null; });
+    for (const [at, day] of [[first, "2030-05-14"], [last, "2030-05-21"]] as const) if (at) { at.value = day; at.dispatchEvent(new Event("input", { bubbles: true })); at.dispatchEvent(new Event("change", { bubbles: true })); }
+    await pa.press("Suggest");
+    await pa.says("14 to 21 May 2030");
+    await closed();
+    await pb.says("Porto");
+    await pb.opens(porto);
+    await pb.press("I’m going");
+    await pb.press("I can: 14 to 21 May 2030");
+    await pb.says("You and Asha can");
+    await pa.says("14 to 21 May 2030 suits everyone who is going.");
+    await pa.press("Use these dates");
+    for (const p of [pa, pb]) await p.says("Tue 14 May");
+    await until("Porto for Vic", async () => (await trips(vic)).some((x) => x.id === porto && x.dates === "14 to 21 May 2030"));
+    expect(pa.did.slice(-3)).toEqual(["shared it", "suggested dates", "set the dates"]);
+    expect(pb.did.slice(-2)).toEqual(["is going", "said which dates suit them"]);
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);

@@ -9,6 +9,7 @@ import type { RunSummary } from "../core/types";
 import type { UsageTip } from "../core/usage-advice";
 import type { Controller, UiState } from "./controller";
 import { inShell, openRunInPane } from "./common";
+import { firstControl, useKeepFocus } from "./keyFocus";
 import { runErrorShown, runTitleShown } from "./numbersShown";
 import { InterruptedRunActions, StatusPill, dur, kTokens, useCtl } from "./parts";
 import { runControls, type RunControlId } from "./runControls";
@@ -339,10 +340,22 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   const removed = (s.queueRemoved ?? []).filter((r) => removals.started.has(r.id) && c.canUndoRemoveWaiting(r.id));
   // A row of this view's own that no longer waits (it started, or was just removed) is a stale copy of the published list.
   const shownQueued = t.queued.filter((q) => !c.ownsWaiting(q) || c.canRemoveWaiting(q));
+  // Remove, Undo, Dismiss, Stop and Resume take their row away or move it. Remove and Undo stay with the task (its other
+  // button); the rest go on to the row that follows, else the one before, else New chat.
+  const page = useRef<HTMLDivElement>(null);
+  useKeepFocus(page, ({ gone, row, at }) => {
+    const name = gone.getAttribute("aria-label") ?? "";
+    const other = /^Remove (.*) from the queue$/.exec(name)?.[1] ?? /^Undo removing (.*)$/.exec(name)?.[1];
+    const want = other === undefined ? "" : name.startsWith("Undo") ? `Remove ${other} from the queue` : `Undo removing ${other}`;
+    const same = want && [...page.current?.querySelectorAll<HTMLElement>("button") ?? []].find((b) => b.getAttribute("aria-label") === want);
+    const rows = [...page.current?.querySelectorAll<HTMLElement>(".trow") ?? []];
+    if (gone.matches(".ag-look-reset")) return page.current?.querySelector<HTMLElement>(".tasks-picks .pick");
+    return same || firstControl([row, ...rows.slice(Math.max(0, at)), rows[at - 1], page.current]);
+  }, { rows: ".trow" });
   // Hosted, the shell's top band already reads "Tasks" (Chat sets the title): the heading stays for screen readers only.
   const hosted = inShell();
   return (
-    <div class="ag-scroll" data-mini-region="tasks" data-mini-region-label="Tasks">
+    <div ref={page} class="ag-scroll" data-mini-region="tasks" data-mini-region-label="Tasks">
       <div class="ag-thread" style={{ maxWidth: 820 }}>
         <div class="tasks-head">
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}

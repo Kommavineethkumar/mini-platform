@@ -1,7 +1,7 @@
 // What is on screen: the list of trips, or one trip on one of its tabs. Every change goes through the worker's actions; App says what
 // was done and holds the way back. In a team it also holds the rooms of the trips that are shared there.
 import { mini } from "@mini/sdk";
-import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, type StackToast } from "@mini/kit";
+import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PasteBooking } from "./BookingForm";
@@ -9,7 +9,7 @@ import { isAhead, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
 import { useScreenSettles } from "./motion";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
-import { attempt, explain, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
+import { attempt, explain, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import { TripPage } from "./TripPage";
 import { TripsPage } from "./TripsPage";
 import { useTeam } from "./useTeam";
@@ -22,7 +22,7 @@ const MENU = 250;
 const GATHER_MS = 60;
 /** As much of a text from another app as a booking is read from (paste.ts). */
 const TEXT_MAX = 50_000;
-const TABS: readonly unknown[] = ["plan", "bookings", "packing"] satisfies Tab[];
+const TABS: readonly unknown[] = ["plan", "bookings", "packing", "costs"] satisfies Tab[];
 
 export function App() {
   const [place, setPlace] = useState<Place | null>(null);
@@ -78,7 +78,7 @@ export function App() {
     else fail(there === null ? "You are offline, so the trip could not be opened. Try again later." : "That trip is not shared with you here, or not any more.");
   })();
   useEffect(() => mini.shared?.onOpen((to) => linked.current(to)), []);
-  useEffect(() => mini.shared?.show(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
+  useEffect(() => showing(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
   // "Add to a trip", from text in another app. It is read here only once the person presses, and saved only by them.
   useEffect(() => mini.on("intent", ({ intent, data }) => {
     const text = intent === "share.text" ? (data as { text?: unknown } | null)?.text : undefined;
@@ -95,6 +95,7 @@ export function App() {
   const column = useRef<HTMLDivElement>(null), drawn = useRef<ComponentChildren>(null), at = useRef({ screen: "", tab: "" }), slow = useDelayed(!!waiting);
   if (!waiting) at.current = { screen: place?.trip ?? (list.trips.length ? "trips" : "none"), tab: place?.tab ?? "" };
   const { screen, tab } = at.current;
+  useKeepFocus(column);
   useScreenSettles(column, screen);
   // Each page and each tab starts at its top.
   useEffect(() => page.current?.scrollTo?.(0, 0), [screen, tab]);

@@ -20,10 +20,13 @@ const other = (): RoutineRow => ({ ...row(), id: "rt_2", recipeId: "daily-standu
 
 let root: HTMLElement;
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
+/** Labs, "Check a web page by itself". */
+let lab = true;
 async function open(params: Record<string, unknown>, routines: RoutineRow[] = [], states: Record<string, unknown> = {}) {
   data.routines = routines;
   let command: ((c: { name: string; args?: unknown }) => void) | undefined;
   vi.spyOn(mini, "view", "get").mockReturnValue({ id: "main", instance: "test", slot: "full-page", params });
+  vi.spyOn(mini, "settings", "get").mockReturnValue({ labsPageWatch: lab });
   vi.spyOn(mini, "on").mockImplementation(((ev: string, cb: never) => { if (ev === "command") command = cb; return () => {}; }) as never);
   vi.spyOn(mini.kv, "get").mockResolvedValue(null as never);
   vi.spyOn(mini, "cap").mockImplementation((async (_c: string, op: string, a: { keys: string[] }) => (op === "getMany" ? { values: Object.fromEntries(a.keys.flatMap((k) => (states[k] ? [[k, states[k]]] : []))) } : {})) as never);
@@ -37,14 +40,39 @@ async function open(params: Record<string, unknown>, routines: RoutineRow[] = []
   await settle();
   return { ui, call, command: async (c: { name: string; args?: unknown }) => { await act(() => { command?.(c); }); await settle(); } };
 }
-afterEach(async () => { await act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); data.refresh.mockClear(); });
+afterEach(async () => { await act(() => render(null, root)); root.remove(); lab = true; vi.restoreAllMocks(); data.refresh.mockClear(); });
 
 const button = (text: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
 const press = async (text: string) => { const b = button(text); if (!b) throw new Error(`No “${text}”`); await act(() => { b.click(); }); await settle(); };
 const pick = async (label: string) => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent === label)?.querySelector("input"); if (!l) throw new Error(label); await act(() => { l.click(); }); await settle(); };
 const type = async (name: string, value: string) => { const i = document.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`); if (!i) throw new Error(name); await act(() => { i.value = value; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
 
+describe("with checking a page by itself off in Labs", () => {
+  beforeEach(() => { lab = false; });
+  it("offers no new page to watch, from More or from another app", async () => {
+    await open({ tab: "routines", watch: { url: URL_, title: "Blue kettle" } });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await press("More");
+    expect(document.body.textContent).toContain("Continue a chat on a schedule");
+    expect(document.body.textContent).not.toContain("Watch a web page…");
+  });
+  it("keeps the pages that are watched, to change or stop", async () => {
+    await open({ tab: "routines" }, [row()]);
+    expect(document.querySelector(".rc-watched")?.textContent).toContain("Blue kettle");
+    expect(button("Watch Blue kettle")).toBeTruthy();
+  });
+});
+
 describe("setting one up", () => {
+  it("opens from a link to the recipe as a routine, and from More", async () => {
+    await open({ recipeId: "watch-page", inputs: { url: URL_ }, routine: { label: "Blue kettle", schedule: { kind: "daily", at: "09:00" } } });
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Tell me when this page changes");
+    await press("Cancel");
+    await press("More");
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Watch a web page"));
+    await act(() => { item?.click(); });
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Page address");
+  });
   it("comes from the Browser with the page filled in, looks at once, and says what it found", async () => {
     const saved: Routine[] = [];
     vi.spyOn(api, "routines").mockResolvedValue([]);

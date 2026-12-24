@@ -95,6 +95,46 @@ describe("routing what the person does", () => {
   });
 });
 
+describe("a button that names one of the app's own actions", () => {
+  const CALM = { locked: false, presenting: false };
+  const PAUSE = { id: "pause", label: "Pause", action: "one.pause.v1", input: { n: 1 } };
+  const begin = () => receiveActivity(start("t1", { actions: [PAUSE, { id: "more", label: "More" }] }), 1000);
+  const able = (own: string[] = [PAUSE.action]) => ({ ...env(), invoke: vi.fn(async () => {}), declares: (app: string, a: string) => app === "a.one" && own.includes(a) });
+
+  it("runs it with its input and opens nothing; one that names none goes to the app as before", () => {
+    const e = able();
+    begin();
+    expect(routeAct(e, "action", "a.one/t1", "pause", activityState.value, [], CALM)).toBe("ok");
+    expect(e.invoke).toHaveBeenCalledExactlyOnceWith("a.one", "one.pause.v1", { n: 1 });
+    expect(e.command).not.toHaveBeenCalled();
+    routeAct(e, "action", "a.one/t1", "more", activityState.value, [], CALM);
+    expect(e.invoke).toHaveBeenCalledTimes(1);
+    expect(e.calls).toEqual([["a.one", "activity.action", { id: "t1", action: "more" }, { open: true, sayIfUnheard: true }]]);
+  });
+  it("runs nothing while Mini is locked or Presenting, nor once the entry has ended", () => {
+    const e = able();
+    begin();
+    for (const ctx of [{ locked: true, presenting: false }, { locked: false, presenting: true }]) expect(routeAct(e, "action", "a.one/t1", "pause", activityState.value, [], ctx)).toBe("ignored");
+    receiveActivity({ v: 1, appId: "a.one", op: "end", id: "t1", final: {}, dismissAfterMs: 5000 }, 2000);
+    expect(routeAct(e, "action", "a.one/t1", "pause", activityState.value, [], CALM)).toBe("ignored");
+    expect(e.invoke).not.toHaveBeenCalled();
+    expect(e.command).not.toHaveBeenCalled();
+  });
+  it("never runs an action the app does not declare: the press goes to the app itself", () => {
+    const e = able([]);
+    begin();
+    expect(routeAct(e, "action", "a.one/t1", "pause", activityState.value, [], CALM)).toBe("ok");
+    expect(e.invoke).not.toHaveBeenCalled();
+    expect(e.calls[0]?.[1]).toBe("activity.action");
+  });
+  it("shows a presenter the button without what it runs, switched off where it would not", () => {
+    begin();
+    const shown = (ctx: { locked: boolean; presenting: boolean }) => buildPresented(activityState.value, [], names, 2000, ctx)[0]?.actions;
+    expect(shown(CALM)).toEqual([{ id: "pause", label: "Pause" }, { id: "more", label: "More" }]);
+    expect(shown({ locked: false, presenting: true })).toEqual([{ id: "pause", label: "Pause", disabled: true }, { id: "more", label: "More" }]);
+  });
+});
+
 describe("an action press when the owning app has no open view", () => {
   const install = (ui: boolean) => host.apps.set("a.one", { enabled: true, manifest: { name: "Downloads", views: [{ id: "main" }], entry: ui ? { ui: "index.html" } : {} } });
   const press = async () => {

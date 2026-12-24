@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.4.1",
+  "version": "0.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -165,7 +165,7 @@
                 },
                 "photos": {
                   "type": "integer",
-                  "description": "How many photos it has. They stay in the app: only the person can look at them"
+                  "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
                 }
               },
               "required": [
@@ -310,7 +310,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -602,7 +602,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -819,7 +819,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -994,7 +994,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1157,7 +1157,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1316,7 +1316,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1656,7 +1656,7 @@
                 },
                 "photos": {
                   "type": "integer",
-                  "description": "How many photos it has. They stay in the app: only the person can look at them"
+                  "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
                 }
               },
               "required": [
@@ -1814,7 +1814,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1977,7 +1977,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -2135,7 +2135,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -2462,7 +2462,7 @@
     {
       "id": "belongings.remind.v1",
       "title": "Morning reminder",
-      "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends or something due back. Nobody else can call it.",
+      "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked. Nobody else can call it.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2488,6 +2488,144 @@
         "kind": "text",
         "template": "Tells you what is due today, if anything is"
       }
+    },
+    {
+      "id": "belongings.shared.v1",
+      "title": "See what the team shares",
+      "description": "Lists the things the team in front shares, like a projector, a camera or test phones: who has each one and until when, whether one does not work, where it is kept, who looks after it, who booked it for which days and who asked for it. Use this when the person asks who has something at work, whether it is free or broken, or what they borrowed. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: taking, booking, handing over and saying that one is broken are done in Belongings.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words from the name, place, note, who has it or who looks after it. Leave out for everything"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "The answer in a sentence"
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project that shares them"
+          },
+          "readOn": {
+            "type": "string",
+            "description": "The day the list was last read on this computer, YYYY-MM-DD"
+          },
+          "things": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "now": {
+                  "type": "string",
+                  "description": "Like “Priya has it since 18 Dec, back by 5 Jan”"
+                },
+                "hasIt": {
+                  "type": "string",
+                  "description": "Who has it, “You” for the person"
+                },
+                "since": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "backBy": {
+                  "type": "string",
+                  "description": "The day they said it is back, YYYY-MM-DD"
+                },
+                "wrong": {
+                  "type": "string",
+                  "description": "Only when it does not work: who said so, when, and what is wrong"
+                },
+                "keptIn": {
+                  "type": "string"
+                },
+                "about": {
+                  "type": "string"
+                },
+                "lookedAfterBy": {
+                  "type": "string",
+                  "description": "“You” for the person"
+                },
+                "askFirst": {
+                  "type": "boolean",
+                  "description": "Whoever looks after it hands it out"
+                },
+                "booked": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "by": {
+                        "type": "string"
+                      },
+                      "from": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "The last day, YYYY-MM-DD"
+                      }
+                    },
+                    "required": [
+                      "by",
+                      "from",
+                      "to"
+                    ]
+                  }
+                },
+                "askedForBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "now",
+                "lookedAfterBy",
+                "askFirst"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many fit, also when fewer are given"
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "things",
+          "count"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "belongings.widget.coming.v1",
@@ -2539,11 +2677,14 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "belongings.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "find",
         "title": "Find a belonging",
-        "subtitle": "Where it is, its warranty and serial number",
+        "subtitle": "Where it is or who has it, its warranty and serial number",
         "icon": "search",
         "keywords": [
           "belongings",
@@ -2553,7 +2694,8 @@
           "where is",
           "lent",
           "borrowed",
-          "inventory"
+          "who has",
+          "shared"
         ],
         "mode": "screen",
         "action": "belongings.launcher.find.v1"
@@ -2593,7 +2735,7 @@
     {
       "id": "coming",
       "title": "Coming up",
-      "description": "Returns and warranties that end soon, and what is lent out",
+      "description": "Returns, warranties and shared things due soon, and what is lent out",
       "action": "belongings.widget.coming.v1",
       "sizes": [
         "s",
@@ -2613,7 +2755,7 @@
       "preview": {
         "kind": "list",
         "title": "Belongings",
-        "subtitle": "2 coming up, 1 lent out",
+        "value": 2, "subtitle": "coming up",
         "glance": {
           "icon": "box",
           "text": "2 coming up"
@@ -2683,7 +2825,7 @@
       "key": "remind",
       "type": "boolean",
       "title": "Remind me in the morning",
-      "description": "One short notice on a morning when something can soon no longer be returned, a warranty is about to end, or something you lent is due back. Only while Mini is open. After a change here, open Belongings once.",
+      "description": "One short notice on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. Only while Mini is open. After a change here, open Belongings once.",
       "default": false
     },
     {

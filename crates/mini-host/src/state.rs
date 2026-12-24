@@ -425,6 +425,8 @@ pub struct HostCaches {
     pub sidebar: Mutex<HashMap<(String, String), crate::sidebar::SidebarBucket>>,
     /// This host's id on bot claims (`botwork::host_id`): made once, never changed.
     pub bot_host_id: std::sync::OnceLock<String>,
+    /// What a pause of background work passed over (botwork.rs). One host's own: another in the same process has its own pauses.
+    pub(crate) bot_held: std::sync::Mutex<crate::botwork::Held>,
     /// Bounded SWR cache of per-account portal catalog entries: `(account_id, path) -> (fetched_at, entries)`.
     #[allow(clippy::type_complexity)]
     pub portal_catalog: RwLock<HashMap<(String, String), (Instant, Vec<Value>)>>,
@@ -524,6 +526,8 @@ pub struct HostState {
     pub org_cache: Mutex<crate::orgdata::OrgCache>,
     /// `portal.api` GET answers kept for the callers that asked with `maxAgeMs` (portal_reads.rs).
     pub portal_reads: Mutex<crate::portal_reads::PortalReads>,
+    /// Who a team's people are heard from right now (people_here.rs).
+    pub(crate) people_here: Mutex<crate::people_here::PeopleHere>,
     /// When the current activity-row window of each app's reads of another app's action started (dispatch.rs, CR KI3).
     pub cross_reads: Mutex<std::collections::HashMap<String, i64>>,
     /// MCP servers the host uses as a client (mcp_client.rs).
@@ -1046,8 +1050,8 @@ impl HostState {
         }
         let dir = dir.canonicalize().unwrap_or(dir);
         for (name, content) in [
-            ("Welcome to Mini.md", "# Welcome to Mini\n\nYour workspace is ready. Make it your own!\n\n## Find anything\n\nOpen the Command Palette with ⌘K or Ctrl+K to launch apps, calculate, convert units, and open quicklinks.\n\n## Work with files\n\nEdit your files in Files and Editor, and restore earlier Checkpoints when you need them. Capture ideas and revisit revisions in Notes.\n\n## Get things done\n\nHand tasks to Agent and organize work on Team Board. Use Vault to generate credentials and 2FA codes, and Builder to prototype mini-apps.\n"),
-            ("Scratchpad.md", "# Scratchpad\n\nA place for notes and ideas.\n\n- [ ] Try ⌘K Command Palette\n- [ ] Edit this file and create a Checkpoint in Files\n- [ ] Ask Agent to summarize Welcome to Mini.md\n"),
+            ("Welcome to Mini.md", include_str!("starter/welcome.md")),
+            ("Scratchpad.md", include_str!("starter/scratchpad.md")),
         ] {
             use std::io::Write;
             match std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(name)) {

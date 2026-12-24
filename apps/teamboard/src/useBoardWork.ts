@@ -7,12 +7,11 @@ import { bare } from "./core";
 import type { Ctx } from "./core";
 import { FULL_BOARD, FULL_TASK, NO_LINKS, VIEW_ONLY, WORK_PER_BOARD, WORK_PER_TASK, WORK_ROOM, linkOf, linksByTask, readLink, stored } from "./linkedWork";
 import type { LinksByTask, Work, WorkLink } from "./linkedWork";
+import { useTidyWork } from "./useTidyWork";
 
 type WorkRoom = CollabRoom<unknown, unknown>;
-/** A link left by a deleted task is looked at again after this long, a few each time the board opens. */
-const LEFT_OVER_MS = 86_400_000;
-const LEFT_OVER_EACH = 10;
-const TIDY_WAIT_MS = 3000;
+/** Where the SDK's personal rooms keep this room's entries. */
+const STORED = `collab/v1/p/${WORK_ROOM}/e/`;
 
 export interface BoardWork {
   links: LinksByTask;
@@ -53,6 +52,8 @@ export function useBoardWork({ enabled, personal, ctx, tasks, canWrite, isGone }
   const here = useRef<WorkRoom | null>(null);
   const opening = useRef<Promise<void>>(Promise.resolve());
   const reopen = useRef<() => void>(() => {});
+  /** Taken off here, so not in the room either: no reason to read it again. */
+  const dropped = useRef(new Set<string>());
   useEffect(() => {
     const collab = mini.collab;
     if (!enabled || !collab) return;
@@ -73,8 +74,14 @@ export function useBoardWork({ enabled, personal, ctx, tasks, canWrite, isGone }
     };
     reopen.current = () => { opening.current = open(); };
     const off = collab.onScope(() => { leave(); show(); reopen.current(); });
+    // On this device a task made from another app keeps its link in storage, not through this room (worker.ts `linkStore`): one the
+    // open room has never heard of means it is read again. What this board writes is in its room before it is stored.
+    const offStored = personal ? mini.on("storage.changed", (e) => {
+      const key = e.workspace === ctx.workspace && typeof e.key === "string" && e.key.startsWith(STORED) ? e.key.slice(STORED.length) : "";
+      if (key && here.current && !dropped.current.has(key) && !here.current.get(key)) reopen.current();
+    }) : () => {};
     reopen.current();
-    return () => { turn++; off(); leave(); reopen.current = () => {}; show(); };
+    return () => { turn++; off(); offStored(); leave(); reopen.current = () => {}; show(); };
   }, [enabled, personal, ctx.account, ctx.workspace, ctx.project]);
 
   const ready = useCallback(async (): Promise<WorkRoom> => {
@@ -101,44 +108,27 @@ export function useBoardWork({ enabled, personal, ctx, tasks, canWrite, isGone }
     return "added";
   }, [ready]);
 
-  const gone = useRef(isGone); gone.current = isGone;
-  const known = useRef(tasks); known.current = tasks;
   const board = useMemo<Omit<BoardWork, "links" | "writable">>(() => ({
     add: async (task, work) => {
       const link = linkOf(task, work, Date.now());
       if (!link) throw words("This task cannot hold links.");
       return put(link);
     },
-    remove: async (link) => { const room = await ready(); try { await room.remove(link.key); } catch (e) { throw why(e); } },
+    remove: async (link) => { const room = await ready(); dropped.current.add(link.key); try { await room.remove(link.key); } catch (e) { throw why(e); } },
     putBack: async (link) => { await put(link); },
     forget: (task) => {
       const room = here.current;
       const keys = room && !room.readOnly ? (linksByTask(room.entries()).get(task) ?? []).map((l) => l.key) : [];
+      for (const key of keys) dropped.current.add(key);
       if (room && keys.length) void room.batch(keys.map((id) => ({ op: "del" as const, id }))).catch(() => {});
     },
   }), [put, ready]);
 
-  // Links whose task is no longer there are never shown. Someone who can write also takes away old ones, once the board's own
-  // store has said that the task is gone: a board that was only read badly must not cost anyone a link.
-  const tidied = useRef(false);
-  const mayTidy = canWrite && writable;
-  useEffect(() => {
-    if (!mayTidy || tidied.current) return;
-    let live = true;
-    const timer = setTimeout(() => { void (async () => {
-      tidied.current = true;
-      const room = here.current;
-      if (!room) return;
-      const on = new Set(known.current.map((t) => t.id)), old = Date.now() - LEFT_OVER_MS;
-      const left = [...linksByTask(room.entries())].filter(([task, list]) => !on.has(task) && list.every((l) => l.at < old)).slice(0, LEFT_OVER_EACH);
-      for (const [task] of left) {
-        const isGoneNow = await gone.current(task).catch(() => false);
-        if (!live || here.current !== room) return;
-        if (isGoneNow) board.forget(task);
-      }
-    })(); }, TIDY_WAIT_MS);
-    return () => { live = false; clearTimeout(timer); };
-  }, [mayTidy, board]);
+  // Someone who can write also takes away the old links of tasks that are gone.
+  useTidyWork({
+    on: canWrite && writable, tasks, isGone, forget: board.forget,
+    read: () => { const room = here.current; return room && { links: linksByTask(room.entries()), same: () => here.current === room }; },
+  });
 
   return { links, writable, ...board };
 }

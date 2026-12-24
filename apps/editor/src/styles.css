@@ -101,16 +101,15 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .phead .crumb { color: var(--muted); }
 .ed.in-shell .phead { padding-left: var(--sp-25); }
 .ed .phead .path {
+  display: flex;
   min-width: 0;
   flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl;
-  text-align: left;
+  white-space: pre;
   color: var(--muted);
 }
-.ed .phead .path b { font-weight: var(--fw-medium); color: var(--ink); }
+/* The folders give way first, from their far end; the name keeps its ending. */
+.ed .phead .path .dirs { flex: 0 1000 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; margin-right: var(--sp-15); }
+.ed .phead .path b { flex: 0 1 auto; min-width: 0; font-weight: var(--fw-medium); color: var(--ink); }
 .ed .phead .path .sep { color: var(--faint); }
 .ed .phead .path bdi { direction: ltr; unicode-bidi: isolate; }
 /* Under 400px the path had room for "…d" only; the open tab right below names the file, so the path keeps its
@@ -242,7 +241,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-editor .cm-fold-arrow:hover { color: var(--ink); background: var(--fill2); border-radius: var(--r-xs); }
 /* The find bar where the pane has no room for every word (a narrow window, or one with the file list beside it): Next and
    Previous become arrows, their words still their names for a screen reader, so finding keeps to one or two rows. */
-@media (max-width: 940px) {
+@media (max-width: 1000px) {
   .ed .cm-editor .cm-panel.cm-search > .cm-textfield { flex: 1 1 90px; max-width: 240px; }
   .ed .cm-editor .cm-panel.cm-search .cm-match-count { min-width: 0; }
   .ed .cm-editor .cm-panel.cm-search .cm-button { padding: 0 var(--sp-2); }
@@ -252,7 +251,14 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 @media (max-width: 560px) {
   .ed .cm-editor .cm-panel.cm-search > .cm-textfield { max-width: none; }
+}
+/* The three choices keep together on a row of their own, rather than one or two of them falling off the end. It is the text's own
+   width that decides: beside the file list it is this narrow in a window of 800. */
+.ed .cm-editor .cm-panels-top { container-type: inline-size; }
+@container (max-width: 600px) {
+  .ed .cm-editor .cm-panel.cm-search label { order: 1; }
   .ed .cm-editor .cm-panel.cm-search .cm-button + label { margin-left: 0; }
+  .ed .cm-editor .cm-panel.cm-search::before { content: ""; flex-basis: 100%; height: 0; order: 1; }
 }
 /* In a narrow window a notice's buttons go under its words, which they had squeezed into a thin column. */
 @media (max-width: 560px) {
@@ -512,8 +518,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .mini-root .md li > ul, .mini-root .md li > ol { margin: 0.2em 0; }
 /* What follows an item's first line stands clear of it; it was drawn as if it were the next line of the same words. */
 .mini-root .md li > :is(p, pre, blockquote, table) { margin: var(--sp-2) 0; }
-.mini-root .md li.task { list-style: none; margin-left: -1.4em; }
-.mini-root .md li.task input { margin: -0.15em 0.5em 0 0; vertical-align: middle; }
+/* The box starts at the page's edge, as the paragraphs do, and stands in the middle of the capitals beside it. */
+.mini-root .md li.task { list-style: none; margin-left: -1.6em; }
+.mini-root .md li.task input { margin: 0 0.5em 0 0; vertical-align: -0.14em; }
 /* Task boxes in Preview, and the find bar's options: the system's own small boxes came out washed out when read-only and as
    solid light squares in dark. Read-only ones are ink, not the accent, since they cannot be pressed. */
 .mini-root .md li.task input, .ed .cm-search input[type="checkbox"] { appearance: none; -webkit-appearance: none; box-sizing: border-box; flex: none; width: calc(14px * var(--text-scale)); height: calc(14px * var(--text-scale)); display: inline-grid; place-content: center; border: var(--bw-md) solid var(--faint); border-radius: var(--r-xs); background: transparent; opacity: 1; }
@@ -611,9 +618,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .beside-page .md [data-line] { cursor: text; }
 /* In the narrower page a table scrolls sideways rather than break its words. */
 .ed .beside-page .md :is(th, td) { overflow-wrap: break-word; }
-.ed .beside-page .md li.task input { cursor: pointer; }
+.mini-root .md li.task input:enabled { cursor: pointer; }
 /* A task under a task steps in by its box, so the levels read apart. */
-.ed .beside-page .md li.task > ul:has(> .task) { padding-left: 2.9em; /* style-ok: one box's step, in the page's own text size as the lists above */ }
+.mini-root .md li.task > ul:has(> .task) { padding-left: 2.9em; /* style-ok: one box's step, in the page's own text size as the lists above */ }
 .ed .beside-bar { position: absolute; top: 0; bottom: 0; left: var(--beside-x); width: 11px; transform: translateX(-6px); z-index: 2; cursor: col-resize; touch-action: none; /* style-ok: over the text's scrollbar and the page's edge, under the Editor's own panels */ }
 .ed .beside-bar::before { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 1px; background: var(--hair); }
 .ed .beside-bar:is(:hover, :active, :focus-visible)::before { left: 4px; width: 3px; background: var(--faint); }
@@ -722,6 +729,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* The name first, as in Quick open: a long one gives way in its middle, after its folder has. */
 .ed .welcome-rn { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); }
 .ed .welcome-rf svg { flex: none; }
+.ed .welcome-other { color: var(--muted); }
 .ed .welcome-rd { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 
 /* Review and commit (Labs, commit/): the branch in the status bar and the words on changed files in the list. The view's own

@@ -2,15 +2,17 @@
 // `PlaceHost` and a few callbacks, so the palette in the window and the floating one share it, and tests need neither.
 import type { ActionInfo } from "@mini/types";
 import { launcherActionAllowed } from "@mini/types/launcher";
-import type { LauncherChange, LauncherOwnCommand, LauncherSettings } from "@mini/types/launcherSettings";
+import type { LauncherChange, LauncherOwnCommand, LauncherSettings, LauncherStep } from "@mini/types/launcherSettings";
 import { coerceInput, initialValues, schemaToFields, type Field, type FormValues } from "../../state/schema";
 import type { PaletteItem } from "../../state/rank";
 import { isRisky, riskSentence } from "../palette/barRows";
 import { PIN_KEY, isPinnable } from "../palette/pins";
 import type { RowAction } from "./Actions";
-import { aliasPlace, commandPlace } from "./customize";
+import { wordActions, type WordMenu } from "../palette/ownWords";
+import { commandPlace } from "./customize";
 import type { Place, PlaceHost } from "./Place";
 import { argumentFields, fillInput, launchOf, ownHasInput, ownSentence, plain, unasked, type LaunchData } from "./rows";
+import type { ReadyStep, StepJob } from "./steps";
 
 export interface LaunchDeps {
   host: PlaceHost;
@@ -28,13 +30,19 @@ export interface LaunchDeps {
   notice: (text: string) => void;
   fail: (e: unknown) => void;
   change: (...c: LauncherChange[]) => Promise<string | null>;
+  /** Close the launcher and do these in order (picker/stepsRun.ts). Answers why it cannot, and then nothing was done. */
+  steps: (job: StepJob) => string | null;
   /** A screen was opened: counted on this device, as a run action is (state/usage.ts). */
   used: (appId: string, action: string) => void;
+  /** What a person's own word for a row is set with (palette/ownWords.ts). */
+  words: () => WordMenu;
 }
 
 const asText = (v: unknown): string | boolean => (typeof v === "boolean" ? v : typeof v === "object" ? JSON.stringify(v) : String(v));
 const formOf = (fields: Field[], input: Record<string, unknown> = {}): FormValues => ({ ...initialValues(fields), ...Object.fromEntries(Object.entries(input).map(([k, v]) => [k, asText(v)])) });
 const lacks = (fields: readonly Field[], values: FormValues): boolean => fields.some((f) => f.required && (values[f.key] ?? "") === "");
+
+const NO_APP = "That app is not in Mini any more.", NO_ACTION = "No app in Mini offers that action any more.";
 
 export function launcher(d: LaunchDeps) {
   const { host, push, pop } = d;
@@ -79,28 +87,60 @@ export function launcher(d: LaunchDeps) {
   const launchOwn = async (o: LauncherOwnCommand, rest: string): Promise<void> => {
     if (o.madeBy) {
       const { madeBy, ...mine } = o;
-      push({ kind: "ask", title: o.title, icon: o.icon, sentence: `${madeBy.kind === "agent" ? "An agent" : "An app"} named “${plain(madeBy.name)}” made this command. ${ownSentence(o, d.actions)} Mini asks this once.`, submit: "Run it",
+      push({ kind: "ask", title: o.title, icon: o.icon, sentence: `${madeBy.kind === "agent" ? "An agent" : "An app"} named “${plain(madeBy.name)}” made this command. ${ownSentence(o, d.actions)}${o.do === "steps" ? "\n" : " "}Mini asks this once.`, submit: "Run it",
         done: () => { void d.change({ do: "command", command: mine }).then((no) => { if (!d.live()) return; pop(); if (no) d.notice(no); else void launchOwn(mine, rest); }); } });
       return;
     }
     if (ownHasInput(o) && !rest) {
-      push({ kind: "form", title: o.title, icon: o.icon ?? (o.do === "ask" ? "agent" : "link"), note: o.subtitle, fields: [{ key: "input", label: o.do === "ask" ? "What about" : "What for", type: "string", required: true }], values: { input: "" }, submit: o.title, done: ({ input }) => { void launchOwn(o, String(input)); } });
+      push({ kind: "form", title: o.title, icon: o.icon ?? (o.do === "ask" ? "agent" : o.do === "steps" ? "list" : "link"), note: o.subtitle, fields: [{ key: "input", label: o.do === "link" ? "What for" : "What about", type: "string", required: true }], values: { input: "" }, submit: o.title, done: ({ input }) => { void launchOwn(o, String(input)); } });
       return;
     }
     const f = fillInput(o, rest);
     if (f.do === "ask") d.ask(f.prompt);
     else if (f.do === "link") { host.close(); host.link(f.url); }
     else if (f.do === "open") {
-      const m = host.manifest(f.app) as { views?: { id: string }[] } | undefined;
-      const view = f.view ?? m?.views?.[0]?.id;
-      if (!m || !view) { d.notice("That app is not in Mini any more."); return; }
+      const view = viewOf(f);
+      if (!view) { d.notice(NO_APP); return; }
       host.close(); host.open(f.app, view, f.params);
-    } else {
-      const row = d.actions.find((x) => x.id === f.action);
-      const gone = "No app in Mini offers that action any more.";
-      if (!row) { d.notice(gone); return; }
-      await host.action(row.appId, row.id).then((a) => { if (!d.live()) return; if (a) runOrFill(a, f.title, f.icon, f.input); else d.notice(gone); }, d.fail);
+    } else if (f.do === "steps") await launchSteps(f);
+    else await find(f.action).then((a) => { if (!d.live()) return; if (a) runOrFill(a, f.title, f.icon, f.input); else d.notice(NO_ACTION); }, d.fail);
+  };
+
+  const viewOf = (s: Extract<LauncherStep, { do: "open" }>): string | undefined => {
+    const m = host.manifest(s.app) as { views?: { id: string }[] } | undefined;
+    return m && (s.view ?? m.views?.[0]?.id);
+  };
+  const find = async (id: string): Promise<ActionInfo | null> => {
+    const row = d.actions.find((x) => x.id === id);
+    return row ? host.action(row.appId, row.id) : null;
+  };
+
+  /**
+   * Several things in order. All that has to be looked up, filled in or agreed to comes before the first one is done, so a no
+   * leaves nothing half done: each action asks where its own row would, in its turn. Then the launcher closes and they run.
+   */
+  const launchSteps = async (o: Extract<LauncherOwnCommand, { do: "steps" }>): Promise<void> => {
+    const of = o.steps.length, found = await Promise.all(o.steps.map((s) => (s.do === "run" ? find(s.action) : null)));
+    if (!d.live()) return;
+    const say = (sentence: string) => push({ kind: "ask", title: o.title, icon: o.icon ?? "list", sentence, submit: "OK", done: pop });
+    for (const [i, s] of o.steps.entries()) {
+      const no = s.do === "run" && !found[i] ? NO_ACTION : s.do === "open" && !viewOf(s) ? NO_APP : null;
+      if (no) { say(`Step ${i + 1} of ${of} cannot be done. ${no} Nothing was done.`); return; }
     }
+    const next = (ready: readonly ReadyStep[]): void => {
+      const i = ready.length, s = o.steps[i], a = found[i];
+      if (!s) { const no = d.steps({ title: o.title, steps: ready }); if (no) say(no); return; }
+      if (s.do !== "run" || !a) { next([...ready, s.do === "open" ? { ...s, view: viewOf(s) } : s as ReadyStep]); return; }
+      const agree = (input: Record<string, unknown>) => {
+        const go = (asked: boolean) => next([...ready, { do: "run", action: a.id, appId: a.appId, input, asked }]);
+        if (!isRisky(a)) { go(false); return; }
+        push({ kind: "ask", title: o.title, icon: o.icon ?? "list", appId: a.appId, sentence: `Step ${i + 1} of ${of}: ${riskSentence(a)} Do it when its turn comes? Nothing has been done yet.`, submit: "Yes, go on", danger: a.sideEffect === "destructive", done: () => { pop(); go(true); } });
+      };
+      const fields = schemaToFields(a.input), values = formOf(fields, s.input);
+      if (lacks(fields, values)) push({ kind: "form", title: `Step ${i + 1} of ${of}: ${a.title}`, icon: o.icon, appId: a.appId, note: a.description, fields, values, submit: "Go on", done: (given) => agree({ ...unasked(s.input, fields), ...given }) });
+      else agree(s.input ?? {});
+    };
+    next([]);
   };
 
   return {
@@ -109,19 +149,19 @@ export function launcher(d: LaunchDeps) {
       d.busy.current = true;
       void (data.from === "own" ? launchOwn(data.own, rest) : launchApp(data, rest)).catch((e) => { if (d.live()) d.fail(e); }).finally(() => { d.busy.current = false; });
     },
-    newCommand: () => push(commandPlace(null, d.settings.commands, d.change, pop)),
-    /** What the person may set on a row: pin, alias, hide; edit and delete for a command of their own. */
+    newCommand: () => push(commandPlace(null, d.settings.commands, d.change, pop, d.words().words)),
+    /** What the person may set on a row: pin, own word, key, hide; edit and delete for a command of their own. */
     rowActions: (it: PaletteItem, more: { flipPin: () => void; pinned: boolean; hidden: () => void; setKey?: () => void }): RowAction[] => {
       if (!isPinnable(it)) return [];
-      const section = "Your launcher", data = launchOf(it), alias = d.settings.aliases[it.id];
+      const section = "Your launcher", data = launchOf(it);
       const out: RowAction[] = [
         { id: "pin", section, title: more.pinned ? "Unpin from the top" : "Pin to the top", icon: "star", key: PIN_KEY, run: more.flipPin },
-        { id: "alias", section, title: alias ? `Change its alias, ${alias}` : "Give it an alias", icon: "tag", run: () => push(aliasPlace(it, alias ?? "", d.change, pop)) },
+        ...wordActions(it.title, { row: it.id }, d.words()),
         ...(more.setKey ? [{ id: "key", section, title: "Set a keyboard shortcut", icon: "keyboard", run: more.setKey }] : []),
       ];
       if (data?.from !== "own") return [...out, { id: "hide", section, title: "Hide from the launcher", icon: "x", run: () => { void d.change({ do: "hide", row: it.id }).then((no) => { if (no) d.notice(no); else more.hidden(); }); } }];
       return [...out,
-        { id: "edit", section, title: "Edit this command", icon: "edit", run: () => push(commandPlace(data.own, d.settings.commands, d.change, pop)) },
+        { id: "edit", section, title: "Edit this command", icon: "edit", run: () => push(commandPlace(data.own, d.settings.commands, d.change, pop, d.words().words, d.actions)) },
         { id: "remove", section, title: "Delete this command", icon: "trash", danger: true, run: () => push({ kind: "ask", title: it.title, icon: "trash", danger: true, sentence: `Delete “${it.title}” from your launcher?`, submit: "Delete it", done: () => { void d.change({ do: "remove", id: data.own.id }).then((no) => { pop(); if (no) d.notice(no); }); } }) },
       ];
     },

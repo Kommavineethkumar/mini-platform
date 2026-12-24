@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addItems, addProject, briefOf, hasItem, addRows, appsOf, canHold, deleteProject, emptyProjects, followLive, freeName, heldBy, holds, insideWords, itemKey, keysFor, listProjects, MAX_ITEMS, MAX_PROJECTS,
-  nextColor, outside, pageUrl, parseProjects, removeItems, restoreItems, serializeProjects, shelvesOf, stripesOf, toggleApp, updateProject, type Project, type ProjectsState,
+  nextColor, outside, paired, pageUrl, pairProjects, parseProjects, removeItems, restoreItems, serializeProjects, shelvesOf, stripesOf, toggleApp, updateProject, type Project, type ProjectsState,
 } from "./projects";
 import { itemOfHit } from "./projectSearch";
 import { keyOf, type SbEntry } from "./sidebarModel";
@@ -197,5 +197,27 @@ describe("what is saved", () => {
     let s = emptyProjects();
     for (let i = 0; i < MAX_PROJECTS + 5; i++) s = addProject(s, project(String(i), { id: `pj_${String(i).padStart(8, "0")}` }));
     expect(s.projects).toHaveLength(MAX_PROJECTS);
+  });
+});
+
+describe("one project asking another", () => {
+  const two = (): ProjectsState => addProject(addProject(emptyProjects(), project("trip")), project("budget"));
+  const at = (s: ProjectsState, name: string) => s.projects.find((p) => p.name === name) as Project;
+  it("is remembered for the two, on both, and taken back on both", () => {
+    const yes = pairProjects(two(), "pj_trip0000", "pj_budget00", true);
+    expect(paired(at(yes, "trip"), at(yes, "budget"))).toBe(true);
+    expect(paired(at(yes, "budget"), at(yes, "trip"))).toBe(true);
+    expect(pairProjects(yes, "pj_trip0000", "pj_budget00", true)).toEqual(yes);
+    expect(pairProjects(yes, "pj_budget00", "pj_trip0000", false)).toEqual(two());
+    expect(pairProjects(two(), "pj_trip0000", "pj_trip0000", true)).toEqual(two());
+    expect(pairProjects(two(), "pj_trip0000", "pj_gone0000", true)).toEqual(two());
+  });
+  it("is kept on this device, and one side alone is no yes", () => {
+    const yes = pairProjects(two(), "pj_trip0000", "pj_budget00", true);
+    expect(parseProjects(serializeProjects(yes)).state).toEqual(yes);
+    const half = { ...yes, projects: yes.projects.map((p) => (p.name === "budget" ? project("budget") : p)) };
+    expect(paired(at(half, "trip"), at(half, "budget"))).toBe(false);
+    const odd = parseProjects(JSON.stringify({ ...two(), projects: [{ ...project("trip"), asks: ["pj_trip0000", 4, "x", "pj_budget00", "pj_budget00"] }] }));
+    expect(odd.state.projects[0]?.asks).toEqual(["pj_budget00"]);
   });
 });

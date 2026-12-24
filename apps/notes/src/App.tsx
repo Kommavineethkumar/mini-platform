@@ -4,8 +4,9 @@ import type { CollabScope } from "@mini/types";
 import { Banner, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
 import { ADD_WORK_WORDS, NOT_IN_COPY, addWork, canAddWork, openBoard } from "./addWork";
 import { api, explain } from "./api";
-import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
+import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, scopeName, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { useBesideNote } from "./besideNote";
+import { usePageDrop } from "./sources/usePageDrop";
 import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, resolve, type Choice } from "./conflict";
@@ -13,6 +14,7 @@ import { createNoteSync, type NoteSync } from "./noteSync";
 import { swapText } from "./placeView";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
+import { caretAfter, changedElsewhere } from "./meeting/openNote";
 import { KIN_OPEN_WORDS, KIN_THERE_ACTION, KinThereRefusal, kinOpenRefusal, kinStoredNote, kinThereAnswer } from "./kinOpen";
 import { rewindLookOf, type RewindLook } from "./rewindLook";
 import { stainLab, stainLine, stainsIn } from "./stainMarks";
@@ -35,11 +37,14 @@ import { ROOM_OPTS } from "./ui/collabApi";
 import { useCopyActions, usePeersByNote, useRoomSync, type CollabRefs } from "./ui/useCollabSession";
 import { useTrashActions } from "./ui/useTrashActions";
 import { useSharedUndo } from "./ui/useSharedUndo";
+import { keepSame, useMoreNotes } from "./ui/moreNotes";
+import { reachedNothing, useSaveWhenBack } from "./ui/useSaveWhenBack";
 import { useSideRows, type SideRows } from "./ui/useSideRows";
 import { WS_CHANGED } from "./ui/types";
 import { CollabHeader } from "./ui/CollabHeader";
 import { NoteDialogs } from "./ui/NoteDialogs";
 import { useNoteFiles } from "./ui/NoteFiles";
+import { FirstNote } from "./ui/FirstNote";
 import { NoteEditor } from "./ui/NoteEditor";
 import { TaskTitleCopy, type TaskTitleSource } from "./ui/TaskTitleCopy";
 import { SinceRead } from "./since/SinceRead";
@@ -50,6 +55,7 @@ import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHe
 import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
 import { useSeamLandings, useSeamSources } from "./labs/useSeams";
+import { useTeamToday } from "./today/useTeamToday";
 import { useToday } from "./today/useToday";
 import { usePickNotes } from "./picknotes/usePickNotes";
 import { useOwnNotes } from "./ui/useOwnNotes";
@@ -59,6 +65,7 @@ import type { KeptItem } from "@mini/sdk/kept";
 import { focusMore } from "./ui/EditorMenus";
 import { PublishPage, type PublishTarget } from "./ui/PublishPage";
 import { useShelf } from "./shelf/useShelf";
+import { askBoard, boardAsked } from "./board/ask";
 import { openParamOf } from "./todos/model";
 import { showTodo } from "./todos/showTodo";
 import { useTodos } from "./todos/useTodos";
@@ -70,6 +77,7 @@ import { useListAgain } from "./todos/TickedMenu";
 import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
 import { ShelfItems, ShelfListHead } from "./shelf/ShelfList";
 import { ShelfDetail } from "./shelf/ShelfDetail";
+import { captureParams, noteOf } from "./gather/edit";
 type NoteReading = {
   room: NotesRoom; id: string; scope: string; actor: string; epoch: number; navigation: number; seq: number; text: string;
 };
@@ -85,6 +93,9 @@ const UNDO = "Undo";
 const MERGED_SAVE_MS = 400;
 /** No rows of ours are drawn (another app's shelf is), so there is nothing for list motion to follow. */
 const NO_ROWS: readonly string[] = [];
+
+/** A note longer than this is drawn beside the text once the typing rests, not between two letters. */
+const LONG_DRAFT = 20_000;
 
 const sortSetting = (): "recent" | "title" => (mini.settings.sort === "title" ? "title" : "recent");
 const UNICODE_WS = /\s/;
@@ -103,7 +114,7 @@ export const APP_NAME = "Notes";
 
 /** The shell title band: the open note (the app name as its subtitle), or the app and its note count when nothing is open. */
 export function notesTitle(sel: Sel["kind"], draft: string, count: number | undefined): [title: string, subtitle: string | undefined] {
-  if (sel === "none") return [APP_NAME, count === undefined ? undefined : `${count} ${count === 1 ? "note" : "notes"}`];
+  if (sel === "none") return [APP_NAME, count === undefined ? undefined : `${count.toLocaleString("en-US")} ${count === 1 ? "note" : "notes"}`];
   return [sel === "new" && !draft.trim() ? "New note" : titleOf(draft), APP_NAME];
 }
 
@@ -146,6 +157,8 @@ export function App() {
   /** Pre-mended (labs, STA-17): the three-part card for the failed save whose words `saveErr` holds right now. Drawn only while
    *  `saveErr` is still exactly `err` and the lab is on, so any later state of the save (saved, another error) hides it. */
   const [saveFail, setSaveFail] = useState<{ err: string; card: NoteSaveFailureCard } | null>(null);
+  /** The words of a save that did not reach Mini, made again once it can be (ui/useSaveWhenBack.ts); over once `saveErr` says anything else. */
+  const [unreached, setUnreached] = useState<string | null>(null);
   const premended = usePremended();
   const [confirmDelete, paintDeleteReview] = useState<DeleteReview | null>(null);
   const deleteReview = useRef<DeleteReview | null>(null);
@@ -211,6 +224,8 @@ export function App() {
   const returning = useRef<symbol | null>(null);
   const deletingRef = useRef<{ id: string; ws: string | undefined } | null>(null);
   const draftRef = useRef(draft); draftRef.current = draft;
+  /** "Undo" on the toast after a page was added (sources/usePageDrop.ts); false when there is none to take back. */
+  const pageDropRef = useRef<ReturnType<typeof usePageDrop>>({ undo: () => false, forget: () => {} });
   /** The note the "Undo" in the last delete toast brings back. */
   const lastTrashed = useRef<{ id: string; ws: string | undefined } | null>(null);
 
@@ -366,13 +381,28 @@ export function App() {
     });
   }, []);
 
+  /** The open note of this device, changed elsewhere while nothing is typed or being saved here (meeting/openNote.ts). */
+  const followOpenNote = (rows: NoteView[]): boolean => {
+    const s = selRef.current, was = draftRef.current, ta = taRef.current;
+    if (s.kind !== "note" || pending.current !== null || saving.current || uncheckedSave.current || conflictRef.current || composingNote()) return false;
+    const now = changedElsewhere(rows, s.id, was);
+    // Baton (labs) holds what an agent wrote for the person to look at first.
+    if (now === null || (batonS.batonOnRef.current && rows.find((n) => n.id === s.id)?.editedBy === "agent")) return false;
+    const caret = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd].map((at) => caretAfter(was, now, at)) : null;
+    setDraft(now); batonSaved(s.id, now);
+    if (caret) requestAnimationFrame(() => { if (taRef.current === ta && ta?.value === now) ta.setSelectionRange(caret[0] ?? 0, caret[1] ?? 0); });
+    return true;
+  };
+
+  const loadNow = useRef(async () => {});
+  const moreNotes = useMoreNotes({ store, workspace, notes, load: loadNow, announce });
   const load = useCallback(async function reload() {
     // A room that is still opening, or one that closed because the scope changed, has nothing to show yet.
     if (connecting.current || roomRef.current?.status === "closed") return;
     const ws = mini.context?.workspace;
     const request = ++listRequest.current, version = listVersion.current;
     try {
-      let result = await store.current.list();
+      let result = await moreNotes.read();
       // The list stops at the newest LISTED notes. An older one that is open is read by its id, so it stays open with its words.
       const s = selRef.current;
       if (store.current === api && s.kind === "note" && result.length >= LISTED && !result.some((n) => n.id === s.id)) {
@@ -381,11 +411,14 @@ export function App() {
       }
       if (request !== listRequest.current || ws !== mini.context?.workspace || ws !== workspace.current) return;
       if (version !== listVersion.current) { void reload(); return; }
-      listVersion.current++; setNotes(order(result)); setListError(null); setError(null);
+      listVersion.current++; setNotes((cur) => keepSame(cur, order(result))); setListError(null); setError(null);
+      if (store.current === api) followOpenNote(result);
     } catch (e) {
       if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) setListError(explain(e));
     }
   }, []);
+
+  loadNow.current = load;
 
   /** Read Trash separately from notes; a failed read is not an empty list. */
   const loadTrash = useCallback(async () => {
@@ -509,6 +542,7 @@ export function App() {
         pending.current ??= text;
         const err = conflictRef.current ? "Choose which version to keep first (see the notice above the note)." : explain(e);
         setSave("error"); setSaveErr(err);
+        setUnreached(!conflictRef.current && store.current === api && reachedNothing(e, s0 === "new") ? err : null);
         // Pre-mended: only a save of a note on this device, whose store the card's words are true of (saveFailure.ts). A
         // shared note's save and a conflict keep their own words.
         setSaveFail(premendedOn() && !conflictRef.current && store.current === api ? { err, card: noteSaveFailureCard({ error: e, isNew: s0 === "new" }) } : null);
@@ -519,6 +553,8 @@ export function App() {
     return chain.current;
   }, [upsert]);
   saveNow.current = runSave;
+
+  useSaveWhenBack(save === "error" && unreached !== null && unreached === saveErr, workspace.current, () => { if (pending.current !== null) void runSave(); });
 
   const checkingSaveRead = useRef(false);
   const checkSavedNote = () => {
@@ -547,11 +583,13 @@ export function App() {
     });
   };
 
+  // region autosave
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
     do { if (!await runSave()) return false; } while (pending.current !== null);
     return true;
   }, [runSave]);
+  // endregion
   /** Typing puts away what changed since the note was read (since/). */
   const sinceTyped = useRef(() => {});
   const onInput = (text: string) => {
@@ -631,14 +669,27 @@ export function App() {
       setNotes(null); setListError(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setKind(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
       selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null); void load(); void loadTrash();
     });
+    // region visibility
     const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
+    // endregion
     // A note made or changed elsewhere (by the Agent, or in another Notes view) joins the list while it is on screen too. The one
-    // open here is left out: its saves are this view's own.
-    let follow = 0;
+    // open here is read by itself: most of its changes are this view's own saves, and then it reads as it does on screen.
+    let follow = 0, followOpen = 0;
+    const readOpenNote = async (id: string) => {
+      const version = listVersion.current, ws = workspace.current;
+      let now: NoteView | undefined;
+      try { now = await api.get(id, ws); } catch { return; /* gone, or in Trash: read again when the person is back */ }
+      if (!now || now.id !== id || version !== listVersion.current || ws !== workspace.current || ws !== mini.context?.workspace || store.current !== api) return;
+      if (followOpenNote([now])) upsert(now, true);
+    };
     const offStored = mini.on("storage.changed", (e) => {
       const { workspace: ws, key } = (e ?? {}) as { workspace?: string; key?: string }, s = selRef.current;
       if (roomRef.current || typeof key !== "string" || !key.startsWith(KEY_PREFIX) || (ws && ws !== workspace.current)) return;
-      if ("id" in s && key === KEY_PREFIX + s.id) return;
+      if ("id" in s && key === KEY_PREFIX + s.id) {
+        window.clearTimeout(followOpen);
+        followOpen = window.setTimeout(() => { void readOpenNote(s.id); }, 300);
+        return;
+      }
       window.clearTimeout(follow);
       follow = window.setTimeout(() => { void load(); }, 300);
     });
@@ -652,7 +703,7 @@ export function App() {
     // The "Undo" on the toast shown after a delete comes back the same way, as `command toast.action`.
     const offParams = mini.on("command", ({ name, args }) => {
       if (name === "view.params") applyParams(args);
-      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !listAgainRef.current.undo()) void acts.current.undoDelete();
+      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !pageDropRef.current.undo() && !listAgainRef.current.undo()) void acts.current.undoDelete();
     });
     // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
@@ -713,18 +764,20 @@ export function App() {
       setWidth(w < 360 ? 300 : w < 560 ? 480 : w < 760 ? 700 : 9999);
     });
     if (rootRef.current) ro.observe(rootRef.current);
-    return () => { offCtx(); offVis(); offStored(); window.clearTimeout(follow); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
+    return () => { offCtx(); offVis(); offStored(); window.clearTimeout(follow); window.clearTimeout(followOpen); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
-  const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>) => {
+  const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>, board = false) => {
     if (teamRoom.current) await reach.current(id);
-    if (await openNote(id) && todo) showTodo(refs, id, todo);
+    if (!await openNote(id)) return;
+    if (todo) showTodo(refs, id, todo);
+    if (board) askBoard(id);
   };
 
-  /** View params (CONTRACT § 5): `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
+  /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one; `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `board: true, at`, with "Add to-dos to Board" open), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; todo?: unknown; ask?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; startWith?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; todo?: unknown; ask?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {
       const want = shelfParam(a.source), item = shelfItemParam(a.item);
@@ -732,7 +785,7 @@ export function App() {
       if (selRef.current.kind === "none") shelf.want(want, item);
       else void acts.current.back().then((ok) => { if (ok) shelf.want(want, item); });
     }
-    else if (a.noteId !== undefined || a.fresh === true || a.ask !== undefined || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.filter !== undefined || a.trash === true) shelf.leave();
+    else if (a.noteId !== undefined || a.fresh === true || a.startWith === "note" || a.ask !== undefined || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.filter !== undefined || a.trash === true) shelf.leave();
     if (a.mode === "write" || a.mode === "split" || a.mode === "preview") setMode(a.mode);
     if (typeof a.tag === "string") { setViewScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
     if (typeof a.kind === "string") { setViewScope("notes"); setKind(kindParam(a.kind)); }
@@ -742,11 +795,16 @@ export function App() {
     if (typeof a.ask === "string" && typeof a.noteId !== "string") { setViewScope("notes"); askFill.current(a.ask); }
     // `{ fresh: true }` (the palette's "Add a note beside"): a new, empty note, ready to type in.
     if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startNew();
-    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo))); }
+    // `{ startWith: "note" }` (the shell's list of things to start): the same, once. A new note still empty is the one asked for.
+    else if (a.startWith === "note" && typeof a.noteId !== "string") {
+      if (selRef.current.kind === "new" && !pending.current) setTimeout(() => taRef.current?.focus(), 0);
+      else void acts.current.startNew();
+    }
+    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo), boardAsked(p, Date.now()))); }
   }
 
   const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
-  const notesTitles = notesTitle(sel.kind, sel.kind === "trash" ? (trashedForTitle?.text ?? "Deleted note") : draft, notes?.length);
+  const notesTitles = notesTitle(sel.kind, sel.kind === "trash" ? (trashedForTitle?.text ?? "Deleted note") : draft, moreNotes.total ?? notes?.length);
   const shelfProvider = shelf.key ? shelf.provider(shelf.key.appId) : undefined;
   const shelfSource = shelf.key ? shelf.rail?.find((r) => r.provider.appId === shelf.key!.appId)?.sources?.find((x) => x.id === shelf.key!.source) : undefined;
   // Looking at another app's source: the title band names it and the app that keeps it.
@@ -868,10 +926,10 @@ export function App() {
     return true;
   };
   const startNew = () => beginNew(true);
-  const startFrom = async (text: string) => {
+  const startFrom = async (text: string, caret = text.length) => {
     if (!await startNew()) return false;
     onInput(text);
-    setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(text.length, text.length); } }, 0);
+    setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(caret, caret); } }, 0);
     return true;
   };
   const pendingStarters = useRef(new Set<{ source: NotesStore; ws?: string; kind: NoteKind }>());
@@ -1030,7 +1088,7 @@ export function App() {
         setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
       }
       // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
-      listAgainRef.current.forget();
+      listAgainRef.current.forget(); pageDropRef.current.forget();
       mini.ui.toast(surface.stillOn(surface.unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom ? undefined : UNDO);
     } catch (e) {
       if (!inScope() || navigation.current !== nav) return;
@@ -1050,6 +1108,7 @@ export function App() {
   const surface = useSurface(refs, { sel, notes, team, surfaceWs: ctx?.workspace ?? "", upsert, announce, openNote, flush, setDraft, setError });
   const { openLink } = surface;
   const { quoteCaret } = useSeamLandings(refs, { viewScope, onInput, announce, sources });
+  pageDropRef.current = usePageDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO, onAdd: () => listAgainRef.current.forget() });
   const baton = useBaton(batonS, refs, { sel, draft, team, readOnly, runSave, flush, onInput, upsert, setDraft, announce });
   useDuplicate(refs, { flush, upsert, removeFromList: (id) => setNotes((c) => (c ?? []).filter((n) => n.id !== id)), loadTrash, unlinkTrashed: surface.unlinkTrashed, stillOn: surface.stillOn });
   /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
@@ -1187,7 +1246,7 @@ export function App() {
   const collabRefs: CollabRefs = { roomRef, teamRoom, scopeRef, copyRef, connectGen, lastBy };
   useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
 
-  const { openCopy, backToTeam, toggleSort: toggleRoomSort } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
+  const { openCopy, backToTeam, toggleSort: toggleRoomSort, askFork, setAskFork } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
   const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, flush, load, connect, resetView, use, backToTeam, announce });
   reach.current = ownNotes.reach;
   // The team note open here, for Mini's own discussion, faces and hand-over; and the one a teammate sent (ui/useSharedNote.ts).
@@ -1276,7 +1335,8 @@ export function App() {
       setDeferredDraft(draft);
       return;
     }
-    const t = setTimeout(() => setDeferredDraft(draft), 120);
+    // Drawing a long note again takes longer than a letter: beside it, the preview waits for the typing to rest.
+    const t = setTimeout(() => setDeferredDraft(draft), draft.length > LONG_DRAFT ? 400 : 120);
     return () => clearTimeout(t);
   }, [draft, sel.kind, selId, mode]);
   const previewDraft = mode === "preview" ? draft : deferredDraft;
@@ -1285,7 +1345,7 @@ export function App() {
   const listAgain = useListAgain({
     untouched: (noteId, text) => selRef.current.kind === "note" && selRef.current.id === noteId && draftRef.current === text &&
       workspace.current === mini.context?.workspace && !readOnlyRef.current && !composingNote() && !conflictRef.current && !deletingRef.current,
-    write: (text) => { draftRef.current = text; onInput(text); void flush(); },
+    write: (text) => { pageDropRef.current.forget(); draftRef.current = text; onInput(text); void flush(); },
   });
   listAgainRef.current = listAgain;
   const toggleTask = useCallback((line: number, checked: boolean) => {
@@ -1352,7 +1412,7 @@ export function App() {
   const shell = inShell();
   // ---- the sources rail: Notes' own groupings, then each app's sources (shelf/). A note opened leaves another app's source.
   useEffect(() => { if (sel.kind !== "none") shelf.leave(); }, [sel.kind, selId]);
-  const groups = useMemo(() => railGroups(notes, kind, shelf.rail ?? [], shelf.key), [notes, kind, shelf.rail, shelf.key]);
+  const groups = useMemo(() => railGroups(notes, kind, shelf.rail ?? [], shelf.key, moreNotes.total), [notes, kind, shelf.rail, shelf.key, moreNotes.total]);
   const keptEntry = findKept(groups, shelf.key);
   // A rail that offers only "All notes" is no choice: the note has its room instead.
   const railOn = railFits && groups.length > 1;
@@ -1397,7 +1457,8 @@ export function App() {
       else openingRead.current = undefined;
     }
   });
-  const since = useSinceRead({ room: team && !personalCopy && room === teamRoom.current ? room : null, entries: rs.entries, peers: rs.peers, status: rs.status, selId, draft,
+  const sharedRoom = team && !personalCopy && room === teamRoom.current ? room : null;
+  const since = useSinceRead({ room: sharedRoom, entries: rs.entries, peers: rs.peers, status: rs.status, selId, draft,
     onScreen: showEditor && !keptEntry && !briefOpen && !todos.shown, told: !!shownChanges && shownChanges.before.text !== shownChanges.after.text, announce });
   sinceTyped.current = since.typed;
   const closeSince = (hadFocus: boolean) => {
@@ -1405,9 +1466,11 @@ export function App() {
     since.close();
   };
   const today = useToday(refs, { sel, notes, personal: !room && (!scope || scope.kind === "personal"), upsert, onInput, flush, openNote, setError });
+  // One "Today" at most: the first is for a personal workspace's notes, this one for a team's.
+  const teamToday = useTeamToday(refs, { sel, notes, room: sharedRoom, draft, flush, openNote, toWrite: () => setMode((m) => (m === "preview" ? "write" : m)), announce, setError });
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
   const lastRow = useRef({ id: "", at: 0, trash: false });
-  const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce });
+  const files = useNoteFiles({ current, draft, open: sel.kind === "note" || sel.kind === "new", canImport: !room && !readOnly, shared: room ? notes ?? [] : undefined, load, workspace, announce });
   // Pinning, deleting, restoring or adding a note: its row leaves, arrives or moves where the eye can follow (kit listMotion.ts).
   const rowKeys = useMemo(() => sections.flatMap((s) => [...(s.label ? [`sec:${s.label}`] : []), ...s.items.map((n) => n.id)]), [sections]);
   useListMotion(rowsRef, keptEntry ? NO_ROWS : rowKeys, { view: [keptEntry?.id, inTrash ? "trash" : "", query, kind, tag, quick, workspace.current, room?.scope.key].join("\u0003") });
@@ -1417,16 +1480,20 @@ export function App() {
     rows: pickRows, blocked: inTrash || !!keptEntry, view: JSON.stringify([query.trim(), kind, tag, quick, room?.scope.key]), query, sel, tags, own: !room && !team, compact, composing: composingNote,
     flush, back, openNote, setNotes, order, setDraft, load, loadTrash, announce, keepSpot: place.keepSpot, trashed: (id) => { surface.unlinkTrashed(workspace.current ?? "", id); },
   });
+  const whereKept = team && !personalCopy && scope ? `Notes here are shared with everyone in ${scopeName(scope)}.` : "Your notes stay on this device, and your agent can read them.";
   const list: NoteListProps = {
+    firstNote: <FirstNote where={whereKept} startNew={startNew} startFrom={startFrom} startKind={startKind} onImport={files.pick} />,
+    moreNotes,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, pickRow, railOn, lastRow, todayRow: today.row, ask: ask.search, pick: pick.list,
+    sortBy, toggleSort, startNew, importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, pickRow, railOn, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list,
   };
 
   // The control with the keyboard went away with the view it was in: on to what took its place. While the same note stays
   // open, its own panels (History, View changes since opening) say where the keyboard goes, and so does the strip of days.
-  useKeepFocus(rootRef, `${sel.kind}:${selId}:${viewScope}`, (region, moved) => {
-    if (region === "editor/day" || (!moved && !region.startsWith("note-list"))) return;
+  useKeepFocus(rootRef, `${sel.kind}:${selId}:${viewScope}`, (region, moved, lost) => {
+    // An answered conflict notice hands on to the text it was about.
+    if (region === "editor/day" || (!moved && !region.startsWith("note-list") && !lost.closest(".conflict"))) return;
     const near = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel);
     const text = region.startsWith("editor") ? taRef.current ?? previewRef.current : null;
     (text ?? (showList ? near('.list .item[tabindex="0"]:not([data-exit])') ?? near(".list-head button:not(:disabled)") : near('.editor .bar [aria-label="Back to notes"]')))?.focus();
@@ -1440,7 +1507,7 @@ export function App() {
       {ownNotes.bar}
       {scope && !own && (
         <CollabHeader scope={scope} rs={rs} room={room} width={width} shell={shell} team={team} personalCopy={personalCopy} readOnly={readOnly} teamRoom={teamRoom}
-          openCopy={openCopy} backToTeam={backToTeam} notes={notes} pillOpen={pillOpen} setPillOpen={setPillOpen}
+          openCopy={openCopy} backToTeam={backToTeam} askFork={askFork} setAskFork={setAskFork} notes={notes} pillOpen={pillOpen} setPillOpen={setPillOpen}
           briefOpen={briefOpen} onBrief={() => { setBriefShare(null); setBriefOwner(briefOpen ? null : briefIdentity); }} />
       )}
       {readOnly && !noteHidden && (
@@ -1470,7 +1537,7 @@ export function App() {
         </section>
       )}
 
-      {showEditor && keptEntry && <ShelfDetail shelf={shelf} entry={keptEntry} compact={compact} onOpen={openKept} />}
+      {showEditor && keptEntry && <ShelfDetail shelf={shelf} entry={keptEntry} compact={compact} onOpen={openKept} onNewNote={readOnly ? undefined : (g) => void startFrom(noteOf(g, !!room || (team && !personalCopy)))} onInsert={(g) => mini.ui.openView({ view: "capture", slot: "pane", params: captureParams(g) })} />}
       {ask.page}
       {todos.page}
       {connections.page}
@@ -1479,7 +1546,7 @@ export function App() {
         <NoteEditor refs={refs} sel={sel} compact={compact} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
           trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
-          back={back} startNew={startNew} startFrom={startFrom}
+          whereKept={whereKept} back={back} startNew={startNew} startFrom={startFrom}
           startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
           togglePin={togglePin} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} files={files}
@@ -1489,7 +1556,7 @@ export function App() {
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeTicked={listAgain.change} tickTodo={todos.tick} onConnections={connections.show}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
-          dayStrip={today.strip}
+          dayStrip={today.strip ?? teamToday.strip}
           sharedChanges={since.line && !conflict ? <SinceRead key={since.line.id} line={since.line} draft={draft} onClose={closeSince} /> : shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}

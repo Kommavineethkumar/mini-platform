@@ -1,4 +1,4 @@
-// Ungroup, the group header menu action: one press takes the group apart by id, the tabs stay open, and the person is told with one toast.
+// Ungroup and Put on a board, the group header menu's own actions. Ungroup: one press takes the group apart by id, the tabs stay open, and the person is told with one toast.
 // Against a fake host, as sidebar.closeGroup.test.ts.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TabAction } from "./core/tabs";
@@ -8,6 +8,7 @@ const handlers = new Map<string, (i: unknown) => Promise<unknown>>();
 const commandListeners = new Set<(c: { name: string; args?: unknown }) => void>();
 const toast = vi.fn();
 const toastError = vi.fn();
+const openView = vi.fn();
 const kvSet = vi.fn(async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); });
 const wv = {
   create: vi.fn(async () => ({ id: "wv1" })), navigate: vi.fn(async () => ({})), setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
@@ -25,7 +26,8 @@ vi.mock("./mini", () => ({
       return () => { commandListeners.delete(fn); };
     },
     kv: { get: async (k: string) => store.get(k), set: kvSet, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
-    ui: { toast, toastError, openView: vi.fn(), focus: vi.fn() },
+    ui: { toast, toastError, openView, focus: vi.fn() },
+    request: vi.fn(async () => [{ id: "dev.mini.canvas", enabled: true }]),
     cap: vi.fn(async () => ({})),
   },
 }));
@@ -64,7 +66,7 @@ const said = () => toast.mock.calls.map((c) => String(c[0]));
 beforeEach(async () => {
   // Drain the last test's "Bring back" (the sidebar keeps it between tests), so no test starts with a batch to bring back.
   press("Bring back"); await new Promise((r) => setTimeout(r, 10));
-  store.clear(); handlers.clear(); commandListeners.clear(); toast.mockClear(); toastError.mockClear(); kvSet.mockClear();
+  store.clear(); handlers.clear(); commandListeners.clear(); toast.mockClear(); toastError.mockClear(); openView.mockClear(); kvSet.mockClear();
   for (const id of Object.keys(P.pages.value)) await P.closePage(id);
   wv.close.mockClear();
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
@@ -110,5 +112,37 @@ describe("Ungroup", () => {
     await expect(ungroup("t0")).rejects.toThrow(/agent is working/i);
     expect(S.tabs.value.groups.map((g) => g.id)).toEqual(["g1"]);
     expect(said().some((w) => w.startsWith("Ungrouped"))).toBe(false);
+  });
+});
+
+describe("Put on a board", () => {
+  const board = (id: string) => cmd("sidebar.action", { id, action: "board:group" });
+
+  it("opens Canvas with a note for each page of the group, and never its private tab", async () => {
+    await many("t", 2, "g1", "Trip");
+    await idle("hidden", 3, { private: true });
+    await S.dispatch({ type: "setGroup", id: "hidden", group: "g1" });
+    await board("t0");
+    expect(openView).toHaveBeenCalledTimes(1);
+    const o = openView.mock.calls[0]?.[0];
+    expect(o).toMatchObject({ app: "dev.mini.canvas", view: "main", params: { handoff: { from: "browser", title: "Trip", groups: [{ title: "Trip" }] } } });
+    expect(o.params.handoff.groups[0].items.map((i: { text: string }) => i.text)).toEqual(["Title t0\nt0.example", "Title t1\nt1.example"]);
+    expect(JSON.stringify(o)).not.toContain("hidden");
+  });
+
+  it("is refused from a private tab, a loose tab and a tab an agent drives", async () => {
+    await many("t", 2, "g1");
+    await idle("hidden", 3, { private: true });
+    await idle("bot", 3, { agent: true });
+    await expect(board("front")).rejects.toThrow(/isn't in a group/);
+    await expect(board("hidden")).rejects.toThrow(/Private tabs/);
+    await expect(board("bot")).rejects.toThrow(/Agent tabs/);
+    expect(openView).not.toHaveBeenCalled();
+  });
+
+  it("is offered on a group with two pages, and on no loose tab", async () => {
+    await many("t", 2, "g1");
+    const has = (id: string) => (B.currentEntries().find((e) => e.id === id)?.actions ?? []).some((a) => a.id === "board:group");
+    expect([has("t0"), has("front")]).toEqual([true, false]);
   });
 });

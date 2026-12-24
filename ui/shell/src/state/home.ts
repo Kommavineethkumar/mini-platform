@@ -7,6 +7,7 @@
 import type { ApprovalRequest } from "@mini/types";
 import { attentionOf, EMPTY_LEDGER, requestRowKeys } from "./attention";
 import type { EmptyRecent } from "./resumeModel";
+import { rowSubtitle } from "./rowTime";
 import { dayPart, domainOf, isSnoozed, keyOf, timeOf, type SbEntry } from "./sidebarModel";
 
 /** "Good morning". Night counts as evening: nobody is greeted with "Good night" on the way in. */
@@ -82,8 +83,8 @@ export function nowRows(entries: readonly SbEntry[], requests: readonly Approval
 }
 
 /** What a row says it is doing, when it says more than its state already does: a run's step ("Reading 3 pages"), "Building". */
-export function entryDoing(e: SbEntry): string {
-  const words = (e.kind === "run" ? e.title : e.subtitle ?? "").trim();
+export function entryDoing(e: SbEntry, clock: { readonly value: number } = { value: Date.now() }): string {
+  const words = (e.kind === "run" ? e.title : rowSubtitle(e, clock)).trim();
   return e.kind === "run" && !e.subtitle?.trim() ? "" : words.replace(/(…|\.\.\.)$/, "") === "Working" ? "" : words;
 }
 
@@ -99,8 +100,11 @@ export const RECENT_MAX = 6;
 /** One app takes at most this many of them while another has something to show. */
 export const RECENT_PER_APP = 3;
 
+/** The Browser's empty new tab: nothing was left off there. */
+const blankTab = (e: SbEntry): boolean => e.kind === "tab" && /^mini:\/\/newtab\b/.test(e.url ?? "");
+
 /**
- * What to go back to: the sidebar's rows, most recent first, leaving out what "Right now" stands for (`skip`), snoozed rows and
+ * What to go back to: the sidebar's rows, most recent first, leaving out what "Right now" stands for (`skip`), snoozed rows, new tabs and
  * runs (a run is work, not a place). A busy app keeps `RECENT_PER_APP` places until the others have had theirs. Views closed
  * lately, of apps not in the list already, come after the rows that have a time.
  */
@@ -109,7 +113,7 @@ export function recentRows(
   appName: (appId: string) => string, max = RECENT_MAX,
 ): RecentRow[] {
   const rows = entries
-    .filter((e) => e.kind !== "run" && !e.private && !e.redacted && !!e.title.trim() && timeOf(e) !== undefined && !isSnoozed(e, now) && !skip.has(keyOf(e)))
+    .filter((e) => e.kind !== "run" && !e.private && !e.redacted && !blankTab(e) && !!e.title.trim() && timeOf(e) !== undefined && !isSnoozed(e, now) && !skip.has(keyOf(e)))
     .sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
   const count = new Map<string, number>();
   const first: SbEntry[] = [], rest: SbEntry[] = [];

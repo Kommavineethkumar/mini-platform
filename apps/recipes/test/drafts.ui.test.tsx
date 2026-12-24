@@ -17,9 +17,7 @@ vi.mock("../src/ui/parts", async (load) => {
 });
 
 const URL_RECIPE = "summarise-page";
-const OTHER = "watch-page";
-/** One whose schedule is set in the routine form ("Watch a web page" has a sheet of its own). */
-const ROUTINE = "daily-standup";
+const OTHER = "read-later-digest";
 const store = new Map<string, unknown>();
 const rows = new Map<string, SidebarEntry>();
 const openView = vi.fn();
@@ -210,9 +208,9 @@ describe("a view that holds unsaved work is not taken over", () => {
 
   it("while a routine's form is changed", async () => {
     vi.spyOn(mini, "settings", "get").mockReturnValue({});
-    const a = await view("v1", { recipeId: ROUTINE });
+    const a = await view("v1", { recipeId: OTHER });
     await a.press("Make it a routine");
-    expect(await a.ask("activate", `recipe:${ROUTINE}`)).toEqual({ opened: true }); // as it opened: nothing to lose
+    expect(await a.ask("activate", `recipe:${OTHER}`)).toEqual({ opened: true }); // as it opened: nothing to lose
     await a.press("Make it a routine");
     await a.type("Name", "Every morning");
     expect(await a.ask("activate", `recipe:${URL_RECIPE}`)).toEqual({ another: { recipeId: URL_RECIPE } });

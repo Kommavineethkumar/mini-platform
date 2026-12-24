@@ -233,7 +233,7 @@ export function ReplayButton({ c, itemId, locked }: { c: Controller; itemId: str
           active.current = next;
           setAt(next);
         }} />
-      {at && <Popover key={at.token} x={at.x} y={at.y} width={380} label="Rewind to here" onClose={() => close(at)}>
+      {at && <Popover key={at.token} x={at.x} y={at.y} width={380} label="Rewind to here" role="dialog" modal onClose={() => close(at)}>
         <ReplayPanel c={c} itemId={at.itemId} locked={locked} current={() => active.current === at} onDone={() => close(at)} />
       </Popover>}
     </>
