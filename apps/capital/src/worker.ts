@@ -1,5 +1,6 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
+import { dayOf } from "./todayGlanceModel";
 import { nextHourWidget, weekWidget } from "./widgets";
 import { CHANGED_SINCE, restorable, undoChanged, undoDeleted, undoMade } from "./undo";
 
@@ -141,7 +142,7 @@ async function restore(ctx: WorkerCtx, collection: "hours" | "backlog", input: I
 }
 /** An answer with its way back, when there is one. */
 const withUndo = <T extends Input>(answer: T, undo: ReturnType<typeof undoMade>) => (undo ? { ...answer, undo } : answer);
-function day(input: Input): string { return typeof input.date === "string" ? input.date : now().slice(0, 10); }
+function day(input: Input): string { return typeof input.date === "string" ? input.date : dayOf(new Date()); }
 async function stats(ctx: WorkerCtx, input: Input) { return weeklyAnalytics(await all(ctx, "hours"), day(input)); }
 export default defineWorker<Actions>({
   async "capital.hour.plan.v1"(i, c) {
@@ -159,7 +160,7 @@ export default defineWorker<Actions>({
   /** Tick an hour off without the close-out form: what was planned is what was done, and no ratings are made up. */
   async "capital.hour.done.v1"(i, c) {
     const row = await get(c, "hours", required(i, "id"), i.expectedWorkspace);
-    if (row?.status === "completed") return {hour: row};
+    if (row?.status === "completed") return {hour: row, undo: null};
     const {before, next} = await change(c, "hours", i, {actualActivity: row?.intention ?? "", output: "", tickedOff: true, status: "completed"});
     return withUndo({hour: next}, undoChanged("hour", before, next, here(i, c)));
   },

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { checkWidgetData } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { WidgetData } from "@mini/types";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Row } from "../src/core";
 import { nextHourWidget, nextStart, weekWidget } from "../src/widgets";
 import worker from "../src/worker";
@@ -96,6 +96,25 @@ describe("ticking an hour off", () => {
     expect(kept("r")).toMatchObject({ score: 4, notes: "Kept" });
     await expect(worker["capital.hour.done.v1"]({ id: "nope" }, ctx)).rejects.toThrow("Record not found");
     await expect(worker["capital.hour.reopen.v1"]({ id: "nope" }, ctx)).rejects.toThrow("Record not found");
+  });
+
+  it("a second tick changes nothing, so it offers no Undo that would open the hour again", async () => {
+    store.set("capital.hours.t", hour("t", "09:00"));
+    expect(await worker["capital.hour.done.v1"]({ id: "t" }, ctx)).toMatchObject({ undo: { action: "capital.hour.restore.v1" } });
+    expect(await worker["capital.hour.done.v1"]({ id: "t" }, ctx)).toMatchObject({ undo: null });
+  });
+
+  describe("the week asked for without a day", () => {
+    const zone = process.env.TZ;
+    afterEach(() => { vi.useRealTimers(); if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+
+    it("ends on the person's own day, not on the day in London", async () => {
+      process.env.TZ = "America/Los_Angeles";
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-25T04:00:00Z") });
+      const asked = await worker["capital.analytics.weekly.v1"]({}, ctx);
+      expect(asked).toEqual(await worker["capital.analytics.weekly.v1"]({ date: "2026-12-24" }, ctx));
+      expect(asked).not.toEqual(await worker["capital.analytics.weekly.v1"]({ date: "2026-12-25" }, ctx));
+    });
   });
 
   it("the widgets read the store through the worker", async () => {
