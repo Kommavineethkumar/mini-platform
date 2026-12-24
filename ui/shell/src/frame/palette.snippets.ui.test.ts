@@ -62,17 +62,19 @@ describe("symbols", () => {
     await open();
     await scope("Emoji");
     expect(options().length).toBe(SYMBOLS.length);
+    // Each family has its own heading, so the tab is not one long list under "Views".
+    expect([...root.querySelectorAll(".pal-sec")].map((s) => s.textContent)).toEqual([...new Set(SYMBOLS.map((s) => s.group))]);
     await type(field(), "lambda");
-    expect(option("λ Greek small lambda")).toBeDefined();
+    expect(option("λGreek small lambda")).toBeDefined();
     await type(field(), "U+20B9");
-    expect(options()[0].textContent).toContain("₹ Indian rupee sign");
-    expect(options()[0].textContent).toContain("Currency · U+20B9");
+    expect(options()[0].textContent).toContain("₹Indian rupee sign");
+    expect(options()[0].textContent).toContain("Currency");
   });
 
   it("shows only a few strong matches in the All scope", async () => {
     await open();
     await type(field(), "arrow");
-    const symbolRows = options().filter((o) => /Arrows · U\+/.test(o.textContent ?? ""));
+    const symbolRows = options().filter((o) => /Arrows$/.test(o.textContent ?? ""));
     expect(symbolRows.length).toBeGreaterThan(0);
     expect(symbolRows.length).toBeLessThanOrEqual(5);
   });
@@ -86,7 +88,7 @@ describe("symbols", () => {
     await open();
     expect(document.activeElement).toBe(field());
     await type(field(), ":ship");
-    act(() => must(option("🚢 Ship")).click());
+    act(() => must(option("🚢Ship")).click());
     await flush();
     expect(ta.value).toBe("Shipped it 🚢");
     expect(writeText).not.toHaveBeenCalled();
@@ -97,7 +99,7 @@ describe("symbols", () => {
   it("is copied when nothing was being typed in, as before, and the toast says copied", async () => {
     await open();
     await type(field(), ":smile");
-    act(() => must(option("😄 Smile")).click());
+    act(() => must(option("😄Smile")).click());
     await flush();
     expect(writeText).toHaveBeenCalledWith("😄");
     expect(lastToast()).toBe("Copied 😄");
@@ -110,7 +112,7 @@ describe("symbols", () => {
     pw.focus();
     await open();
     await type(field(), "->");
-    act(() => must(option("→ Right arrow")).click());
+    act(() => must(option("→Right arrow")).click());
     await flush();
     expect(pw.value).toBe("");
     expect(writeText).toHaveBeenCalledWith("→");
@@ -140,7 +142,7 @@ describe("in an app's pane", () => {
     const p = pane(true);
     await open();
     await type(field(), "rupee");
-    act(() => must(option("₹ Indian rupee sign")).click());
+    act(() => must(option("₹Indian rupee sign")).click());
     await flush();
     expect(p.sent()).toEqual([expect.objectContaining({ type: "command", name: "text.insert", args: { text: "₹" } })]);
     expect(p.sent()[0].task).toBeUndefined();
@@ -154,7 +156,7 @@ describe("in an app's pane", () => {
     const p = pane(false);
     await open();
     await type(field(), "rupee");
-    act(() => must(option("₹ Indian rupee sign")).click());
+    act(() => must(option("₹Indian rupee sign")).click());
     await flush();
     expect(p.sent()).toHaveLength(1);
     expect(writeText).toHaveBeenCalledWith("₹");
@@ -262,5 +264,29 @@ describe("snippets with blanks", () => {
     await flush();
     expect(input.value).toBe(`Due ${new Date().toLocaleDateString()}`);
     expect(lastToast()).toBe("Inserted “Today's date” at the cursor.");
+  });
+
+  it("one of the person's own snippets can be deleted, with Undo; Mini's three stay", async () => {
+    localStorage.setItem(SNIPS, JSON.stringify([{ id: "a", title: "Sign-off", text: "Best, Ana" }]));
+    await open();
+    await scope("Snippets");
+    expect(button("Delete snippet")).toBeUndefined(); // the selected row is Mini's own
+    await act(async () => { must(option("Sign-off")).dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+    act(() => must(button("Delete snippet")).click());
+    expect(option("Sign-off")).toBeUndefined();
+    expect(JSON.parse(localStorage.getItem(SNIPS)!)).toEqual([]);
+    act(() => must(toasts.value.at(-1)).onAction?.());
+    await flush();
+    expect(option("Sign-off")).toBeDefined();
+  });
+
+  it("the new-snippet form starts in its name, and Save waits for both parts", async () => {
+    await open();
+    await scope("Snippets");
+    act(() => must(button("New snippet")).click());
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Snippet name");
+    expect(must(button("Save snippet")).disabled).toBe(true);
+    act(() => must(button("Cancel")).click());
+    expect(button("New snippet")).toBeDefined();
   });
 });
