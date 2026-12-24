@@ -2864,6 +2864,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.takeNotes.v1",
+      "title": "Take notes beside this page",
+      "description": "Opens Notes beside the page in the front tab, on the note its words are added to. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Opens Notes beside this page" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.backToPin.v1",
       "title": "Back to the pinned page",
       "description": "Takes the front pinned tab back to the page it was pinned on. A tab that is not pinned, or is already there, is refused. Only a person can run this, from the command bar.",

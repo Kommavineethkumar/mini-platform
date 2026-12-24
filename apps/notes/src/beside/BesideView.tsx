@@ -148,7 +148,7 @@ export function BesideView() {
   const change = () => act(async (r, p) => { if (step.is === "on") setStep({ is: "choose", from: step.note, quoting: (await quotingNotes(r, p).catch(() => [])).filter((n) => n.id !== step.note.noteId) }); });
   const stop = () => act(async (r, p) => {
     if (step.is !== "on") return;
-    await mini.kv.set(BESIDE_KEY, withoutNotebook(await read(), r.key));
+    await mini.kv.set(BESIDE_KEY, withoutNotebook(await read(), r.key, p.home));
     const gone = await tidy(step.note, p);
     setStep({ is: "off" }); setAsked(null);
     if (gone) { say("Stopped. The empty note is in Trash."); mini.ui.close?.(); return; }

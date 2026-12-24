@@ -97,7 +97,7 @@ export function readingNotes(m: ReadingNotesHost, changed: () => void = () => {}
     pressed = { reading, title, until: now() + HOLD_MS, ...(undo ? { undo } : {}) };
     if (undo) m.ui.toast(text, UNDO_ADD, OPEN_NOTE); else m.ui.toast(text, OPEN_NOTE);
   };
-  const off = m.on("command", (c) => {
+  const off = m.on?.("command", (c) => {
     if (c?.name !== "toast.action" || !pressed || now() > pressed.until) return;
     const action = (c.args as { action?: unknown } | undefined)?.action, p = pressed;
     if (action === OPEN_NOTE) { pressed = null; open(p.reading); return; }
@@ -107,7 +107,7 @@ export function readingNotes(m: ReadingNotesHost, changed: () => void = () => {}
       (out) => m.ui.toast((out as { removed?: unknown } | null)?.removed === true ? `Taken back out of “${short(p.title, 60)}”` : `“${short(p.title, 60)}” was changed since, so the words stay in it`),
       () => m.ui.toastError("The words could not be taken back. Open the note to take them out."),
     );
-  });
+  }) ?? (() => {});
 
   return {
     open, look,

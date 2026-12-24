@@ -84,9 +84,9 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
     {part === "all" && addRow}
     {part === "all" && askPage}
     {onTranslate && part === "rest" && <MenuItem icon="globe" onClick={() => { if (claim()) onTranslate(); }}>Translate page</MenuItem>}
-    {canTake && <MenuItem icon="beside" onClick={() => { if (claim()) takeNotesBeside(tabId); }}>{TAKE_NOTES}</MenuItem>}
     <MenuItem icon="file" onClick={() => run("notePage")}>Save page to Notes</MenuItem>
     {follow && <MenuItem icon="plus" onClick={() => { if (claim()) void followSite(tabId, reviewed); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
+    {canTake && <MenuItem icon="beside" onClick={() => { if (claim()) takeNotesBeside(tabId); }}>{TAKE_NOTES}</MenuItem>}
     <MenuItem icon="play" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>
     <MenuItem icon="note" onClick={() => { if (claim()) openKeptAbout(tabId); }}>{KEPT_ABOUT_LABEL}</MenuItem>
     {selectionRows && <>

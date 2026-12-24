@@ -1,7 +1,7 @@
 // "Take notes beside this": which note a page or PDF writes into, what an add puts there, and who may ask (src/beside).
 import { beforeEach, describe, expect, it } from "vitest";
 import worker from "../src/worker";
-import { BESIDE_KEY, addPassage, captureFor, notebooksOf, readingOf, takeOut, type Reading } from "../src/beside/model";
+import { BESIDE_KEY, addPassage, captureFor, notebooksOf, readingOf, takeOut, withNotebook, withoutNotebook, type Reading } from "../src/beside/model";
 import { fakeCtx } from "./fake-ctx";
 
 const PAGE = { url: "https://example.org/tides?utm_source=x#top", title: "Tides" };
@@ -92,6 +92,12 @@ describe("the worker", () => {
     await worker["notes.delete.v1"]({ id }, h.ctx);
     expect(await worker["notes.beside.add.v1"]({ reading: PAGE, text: "x" }, browser)).toEqual({ status: "none" });
     expect((await worker["notes.beside.find.v1"]({ key: page.key }, browser)).note).toBeUndefined();
+  });
+  it("keeps a project's choice beside its workspace's", () => {
+    const of = (noteId: string, project?: string) => ({ key: page.key, noteId, title: "", at: 1, room: true as const, ...(project ? { project } : {}) });
+    const all = withNotebook(withNotebook(withNotebook([], of("w")), of("p", "proj")), of("p2", "proj"));
+    expect(all.map((n) => n.noteId)).toEqual(["p2", "w"]);
+    expect(withoutNotebook(all, page.key, { room: true }).map((n) => n.noteId)).toEqual(["p2"]);
   });
   it("reads only whole records back", () => { expect(notebooksOf([{ key: "a" }, 3, { key: "k", noteId: "n", room: "yes" }])).toEqual([{ key: "k", noteId: "n", title: "", at: 0 }]); });
 });

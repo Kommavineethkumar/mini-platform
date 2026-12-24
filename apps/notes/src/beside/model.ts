@@ -74,8 +74,10 @@ export interface Home { room: boolean; project?: string }
 const lives = (n: Notebook, home?: Home): boolean => !home || (!!n.room === home.room && (!home.room || n.project === home.project));
 /** The note chosen for `key`; with `home`, only one that is there. */
 export const notebookFor = (all: readonly Notebook[], key: string, home?: Home): Notebook | undefined => all.find((n) => n.key === key && lives(n, home));
-export const withNotebook = (all: readonly Notebook[], n: Notebook): Notebook[] => [n, ...all.filter((x) => x.key !== n.key)].slice(0, MOST);
-export const withoutNotebook = (all: readonly Notebook[], key: string): Notebook[] => all.filter((n) => n.key !== key);
+/** One choice for a place in each home: a project's and its workspace's are kept side by side. */
+export const withoutNotebook = (all: readonly Notebook[], key: string, home: Home): Notebook[] => all.filter((n) => n.key !== key || !lives(n, home));
+export const withNotebook = (all: readonly Notebook[], n: Notebook): Notebook[] =>
+  [n, ...withoutNotebook(all, n.key, { room: !!n.room, ...(n.project ? { project: n.project } : {}) })].slice(0, MOST);
 
 // ---------------------------------------------------------------- the words
 
