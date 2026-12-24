@@ -169,6 +169,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Mini is told which shared recipe is ope
   const item = { key: teamKey("digest", sam.id), title: "Friday digest" };
   await until("Sam’s Mini to hear of it", () => JSON.stringify(named[0]?.mock.lastCall) === JSON.stringify([item]));
 
+  await k.says("Shared 1"); // a link to what has not come yet is told it is not shared
   const { act } = await import("preact/test-utils");
   await act(async () => { links.mock.calls.at(-1)?.[0](item.key); });
   await k.says("Shared by Sam");
