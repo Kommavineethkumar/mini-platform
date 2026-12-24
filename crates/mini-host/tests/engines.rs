@@ -1222,6 +1222,33 @@ async fn chromium_presenter_edit_hit_test_history_and_live_developer_toggle() {
     t.host.shutdown.shutdown();
 }
 
+/// A site that takes its time does not hold up the page that opens it, and when it fails after all the page still says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_slow_site_does_not_hold_up_its_page_and_its_late_failure_is_told() {
+    if !have_chrome() { return; }
+    let t=start().await;
+    t.install(pack_manifest(PACK_A,&"0".repeat(64),1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok=t.view_token(BROWSER,Some("pane-1")).await;
+    let mut events=t.events(&tok).await;
+    // Start the engine first, so that only the site is timed below.
+    assert_eq!(t.wv(&tok,"create",json!({"engine":PACK_A,"url":"about:blank","bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"pane-1"})).await.status,200);
+    // It takes the connection, says nothing for three seconds, and hangs up.
+    let slow=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url=format!("http://127.0.0.1:{}/",slow.local_addr().unwrap().port());
+    tokio::spawn(async move { while let Ok((socket,_))=slow.accept().await { tokio::spawn(async move { tokio::time::sleep(Duration::from_secs(3)).await; drop(socket); }); } });
+    let at=Instant::now();
+    let made=t.wv(&tok,"create",json!({"engine":PACK_A,"url":url,"bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"pane-1"})).await;
+    assert_eq!(made.status,200,"{}",made.body);
+    assert!(at.elapsed()<Duration::from_secs(2),"create waited for the site: {:?}",at.elapsed());
+    assert_eq!(made.body.get("navigationError"),None,"{}",made.body);
+    let id=made.body["id"].as_str().unwrap();
+    let error=wait_for(&mut events,"late navigation error",20,|e|e["event"]=="loadError"&&e["id"]==id).await;
+    assert_eq!(error["url"],url);
+    assert!(error["error"].as_str().unwrap().contains("net::ERR_"),"{error}");
+    t.host.shutdown.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn create_binds_header_reports_navigation_failure_and_updates_inspector_title() {
     if !have_chrome() { return; }

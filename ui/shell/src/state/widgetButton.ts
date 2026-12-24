@@ -1,6 +1,7 @@
 // Pressing a button a widget drew (`WidgetData.actions`, `items[].action`, `add`), wherever the shell draws it: the sidebar, the
 // top bar's card and the menu bar. One path, so one set of checks: only an action the widget's own app declared runs, as the person,
 // with the usual approvals. The surfaces differ only in how they say what happened.
+import { doneWithNext } from "@mini/kit";
 import type { WidgetAction } from "@mini/types";
 import { api, explain, HostError } from "../api/client";
 import { undoOf } from "../frame/palette/barUndo";
@@ -13,7 +14,7 @@ const UNDECLARED = "That button runs an action its app does not declare, so Mini
 const DONE_MAX = 80;
 
 /** `undo`: the action that takes it back, when the button names one or the action answered with one. */
-export type ButtonPress = { status: "done"; undo?: NonNullable<WidgetAction["undo"]> } | { status: "pending" } | { status: "refused"; why: string };
+export type ButtonPress = { status: "done"; undo?: NonNullable<WidgetAction["undo"]>; /** What the action answered, where it says when this comes again. */ output?: unknown } | { status: "pending" } | { status: "refused"; why: string };
 
 /**
  * What takes a press back: what the action answered (`undo: {action, input}`, docs/CONTRACT.md "Undo from the bar"), which knows what
@@ -36,7 +37,8 @@ export async function pressWidgetButton(appId: string, action: Pick<WidgetAction
   recordWidgetUse(appId);
   if (r.status === "pending") return { status: "pending" };
   const undo = undoFor(appId, action, r.output);
-  return undo ? { status: "done", undo } : { status: "done" };
+  const next = !!r.output && typeof r.output === "object" && "next" in r.output;
+  return { status: "done", ...(undo ? { undo } : {}), ...(next ? { output: r.output } : {}) };
 }
 
 /** Says what a button did, with what takes it back when the button names that. */
@@ -60,7 +62,7 @@ export async function runWidgetButton(appId: string, action: WidgetAction, refre
     if (r.status === "pending") { toast("Waiting for your approval in Requests."); return true; }
     refresh();
     const back = r.undo;
-    if (action.done) say(action.done.slice(0, DONE_MAX), back ? () => { void runWidgetButton(appId, { ...back, label: "Undo" }, refresh); } : undefined);
+    if (action.done) say(doneWithNext(action.done.slice(0, DONE_MAX), r.output), back ? () => { void runWidgetButton(appId, { ...back, label: "Undo" }, refresh); } : undefined);
     return true;
   } catch (e) { failToast(e); return false; }
 }
