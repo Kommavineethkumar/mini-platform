@@ -150,6 +150,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .repeat-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .repeat-row .unit { color: var(--muted); font-size: var(--fs-sm); pointer-events: none; padding-right: var(--sp-1); }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* "For a task on Board: …": the title opens the task, cut when it is long. */
+.event-form .about-line { display: flex; gap: var(--sp-1); min-width: 0; }
+.event-form .about-line .about-open { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .audience { display: inline-flex; align-items: center; gap: 5px; }
 .mini-dialog .confirm { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
 .mini-dialog .grow { flex: 1; }
@@ -489,6 +492,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- end a little early (Labs: labsEndEarly), under the form's times */
 .event-form .early-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); margin: calc(-1 * var(--sp-15)) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- "Take notes" in the event dialog, and what last time left open */
+.event-form .meeting-notes { display: flex; flex-direction: column; gap: var(--sp-05); }
+.event-form .mn-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.event-form .mn-row .btn + .mn-said { padding-left: var(--sp-1); }
+.event-form .mn-said { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- share when you are free (Labs: labsShareFree), a panel from More */
 .share-free { display: flex; flex-direction: column; gap: var(--sp-2); }

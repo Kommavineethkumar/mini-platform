@@ -30,7 +30,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -44,6 +44,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   setAgentAccess?: (access: AgentAccess) => Promise<void>;
   /** A follow-up from meeting notes (labs): absent while the switch is off. */
   onFollowUp?: () => void;
+  /** Add the note's open to-dos to Board: absent without any, or without Board. Its sheet opens Board too, so "Open Team board" goes. */
+  onBoard?: () => void;
 }) {
   const [at, setAt] = useState<At | null>(null);
   const [open, setOpen] = useState(false);
@@ -85,7 +87,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {canAlso && <MenuItem icon="link" disabled={!current} onClick={() => { close(); setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}
           {canShare && <MenuItem icon="note" disabled={!draft.trim()} onClick={() => { close(); onShareBrief(); }}>Share as project brief…</MenuItem>}
           {onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>}
-          {board && <MenuItem icon="kanban" onClick={() => { close(); void mini.ui.openView({ app: "dev.mini.teamboard", view: "main" }); }}>Open Team board</MenuItem>}
+          {onBoard ? <MenuItem icon="kanban" onClick={() => { close(); onBoard(); }}>Add to-dos to Board…</MenuItem> : board && <MenuItem icon="kanban" onClick={() => { close(); void mini.ui.openView({ app: "dev.mini.teamboard", view: "main" }); }}>Open Team board</MenuItem>}
           {setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
             onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>}
           {canDelete && <MenuSep />}

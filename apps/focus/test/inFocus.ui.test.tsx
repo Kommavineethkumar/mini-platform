@@ -45,7 +45,8 @@ it("a personal workspace shows nothing of it and opens no room", async () => {
   await press(named("Start"));
   expect(root.querySelector(".in-focus")).toBeNull();
   expect(team.state.opened).toBe(0);
-  expect(cap).not.toHaveBeenCalled();
+  // Only reads of this app's own storage and of which apps are here (nextEvent.ts, focusTasks.ts): nothing of a room, nothing written.
+  expect(cap.mock.calls.filter(([id, op]) => !(id === "actions.invoke" && op === "list") && !(id === "storage.kv" && op === "getGuarded"))).toEqual([]);
   cap.mockRestore();
 });
 

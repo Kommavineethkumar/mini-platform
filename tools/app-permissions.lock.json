@@ -109,7 +109,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.6.0",
+    "version": "0.7.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -181,7 +181,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.7.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -211,7 +211,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.14.0",
+    "version": "1.15.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -225,6 +225,10 @@
           "moldable.notebook.stop.v1",
           "moldable.notebook.runs.v1",
           "recipes.note.schedule.v1",
+          "teamboard.tasks.list.v1",
+          "teamboard.project.people.v1",
+          "teamboard.fields.list.v1",
+          "teamboard.task.create.v1",
           "portal.page.publish.v1",
           "portal.page.takeDown.v1"
         ]
@@ -340,7 +344,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -358,7 +362,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.6.0",
+    "version": "1.7.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
