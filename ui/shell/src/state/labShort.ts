@@ -348,6 +348,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   readto: "Choose where to stop in a long PDF, and see the minutes to go.",
   papertag: "Add a bill, receipt, booking or recipe to its app from a tag on the PDF.",
   fillsign: "Fill in a PDF form, sign it, and save a copy.",
+  coverpdf: "Cover names and numbers in a PDF, gone from the copy.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",

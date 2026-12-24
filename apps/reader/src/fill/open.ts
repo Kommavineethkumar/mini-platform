@@ -1,5 +1,5 @@
 // Fill in and sign: what connects a PDF open in the Reader to a desk to fill it in on, and the filled copy to the disk.
-import { mini } from "@mini/sdk";
+import { base64, keepBeside, keepProblem, MOST } from "../keepBeside";
 import type { ReaderSession } from "../session";
 import { copyName, saveCopy } from "../view/save";
 import { looksLikeForm } from "./blanks";
@@ -37,6 +37,7 @@ export async function lookFor(session: ReaderSession, stop: () => boolean): Prom
   for (const n of [...new Set([1, 2, doc.numPages])].filter((n) => n >= 1 && n <= doc.numPages)) { if (stop()) return null; const p = await pageRead(doc, n).catch(() => null); if (p) pages.push(p); }
   return looksLikeForm(pages.map((p) => p.blanks)) ? { why: "form" } : null;
 }
+export { keepProblem };
 export const hush = (session: ReaderSession): Promise<void> => FillStore.here().hush(keyOf(session));
 
 /** A desk with everything this PDF asks for on it; or, in words, why it cannot be filled in. */

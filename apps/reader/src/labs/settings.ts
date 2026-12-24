@@ -8,10 +8,12 @@ export type LabKind = "compare" | "facts" | "terms" | "beside" | "tables" | "bla
 /** Those, and the ones that have no panel: what a reference points to, time left in a chapter, review notes on the page (reviewMarks/),
  *  reading aloud (aloud/), filling in a form (fill/), presenting from the paired phone (stage/), and the tag that adds a bill or a
  *  receipt to another app (paper/). */
+ * reading aloud (aloud/), and covering details (cover/). */
 export type LabSwitch = LabKind | "references" | "reviewMarks" | "chapterTime" | "aloud" | "fillSign" | "phonePresent" | "paper";
+ "coverPdf";
 export type LabSwitches = Record<LabSwitch, boolean>;
 
-const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", blanks: "labsFormBlanks", references: "labsReferences", reviewMarks: "labsReviewMarks", chapterTime: "labsChapterTime", aloud: "labsReadAloud", fillSign: "labsFillSign", phonePresent: "labsPhonePresent", paper: "labsPaperTag" };
+const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", blanks: "labsFormBlanks", references: "labsReferences", reviewMarks: "labsReviewMarks", chapterTime: "labsChapterTime", aloud: "labsReadAloud", fillSign: "labsFillSign", phonePresent: "labsPhonePresent", paper: "labsPaperTag" } coverPdf: "labsCoverPdf" };
 const KINDS = Object.keys(KEYS) as LabSwitch[];
 
 /** Anything but `true` is off. */
