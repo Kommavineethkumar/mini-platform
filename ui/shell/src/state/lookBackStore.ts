@@ -132,7 +132,8 @@ export const changeNote = (scope: CollabScope, id: string, note: Note, text: str
   if (!is || is.by !== scope.self?.id) throw new NotKept("This is not here any more.");
   if (!words) throw new NotKept("Write something, or take it out.");
   if (words === is.text) return [];
-  const value = { ...(is.value as Record<string, unknown>), text: words };
+  // New words are the person's own, also where an agent wrote the old ones.
+  const { via: _agent, ...kept } = is.value as Record<string, unknown>, value = { ...kept, text: words };
   if (!is.too.length) return [{ op: "set", id: is.key, value, ifSeq: is.seq }];
   return [{ op: "set", id: noteKey(id, is.by, randomWord(10)), value, ifSeq: 0 }, { op: "del", id: is.key, ifSeq: is.seq }];
 });
