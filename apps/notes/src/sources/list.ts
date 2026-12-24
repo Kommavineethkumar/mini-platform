@@ -1,6 +1,6 @@
 // "Sources in this note", without a view: each page or PDF once with what was taken from it, and the source list written at
 // the end of the note ("## Sources"). A PDF is named in the list by its file, never by the folders it is in.
-import { sourceKey, type SourceRef } from "@mini/sdk";
+import { sourceKey, type SourceRef } from "@mini/sdk/source";
 import type { Edit } from "../insert/rules";
 import { atQuote, siteOf, type Cite, type Quote } from "./parse";
 

@@ -100,7 +100,7 @@ function card(list: readonly Placed[], cb: RunCallbacks): HTMLElement {
   const b = acts.appendChild(document.createElement("button"));
   b.type = "button";
   b.className = "btn sm";
-  b.textContent = "Ask the agent to fix";
+  b.textContent = "Ask the Agent to fix";
   b.addEventListener("mousedown", (e) => e.preventDefault()); // the caret and the sentence stay until the press is done
   b.addEventListener("click", () => cb.onAsk(first.error));
   return el;

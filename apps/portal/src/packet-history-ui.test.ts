@@ -1722,7 +1722,6 @@ it.each(["online auto-retry", "explicit button", "explicit pointer"] as const)(
     expect(retry.isConnected).toBe(false);
     expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
     expect(reads).toBe(2);
-    const expectedFocus = trigger === "online auto-retry" ? document.body : sheet;
     const heldFocus = document.activeElement;
     await act(async () => { ready(); await held; });
     await waitText(body);
@@ -1733,8 +1732,13 @@ it.each(["online auto-retry", "explicit button", "explicit pointer"] as const)(
       ["GET", `/api/v1/portal/reader-account${path}`, undefined, { cache: "no-store" }],
       ["GET", `/api/v1/portal/reader-account${path}`, undefined, { cache: "no-store" }],
     ]);
-    expect(heldFocus).toBe(expectedFocus);
-    expect(document.activeElement).toBe(expectedFocus);
+    if (trigger === "online auto-retry") {
+      // Nobody pressed it, so the report isn't handed the focus. The sheet still keeps the keyboard off the page behind it (kit `keepFocusIn`).
+      await vi.waitFor(() => expect(document.activeElement).toBe(sheet.querySelector('button[aria-label="Close"]')));
+    } else {
+      expect(heldFocus).toBe(sheet);
+      expect(document.activeElement).toBe(sheet);
+    }
   } finally {
     ready();
     await act(() => render(null, root));

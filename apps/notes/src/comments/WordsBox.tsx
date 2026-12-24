@@ -6,9 +6,9 @@ import { Button, formatShortcut, useFieldId } from "@mini/kit";
 import { mentionQuery, suggest, type Person } from "@mini/sdk/conversations";
 import { MAX_TEXT, count, roomLeft, type Draft } from "./model";
 
-export function WordsBox({ label, placeholder, verb, draft, people, busy, blocked, rows, quiet, empty, focus, beside, onDraft, onSend, onCancel }: {
+export function WordsBox({ label, placeholder, verb, draft, people, busy, blocked, rows, quiet, empty, focus, beside, after, onDraft, onSend, onCancel }: {
   label: string; placeholder: string; verb: string; draft: Draft; people: readonly Person[]; busy: boolean; blocked: boolean; rows: number; /** Another button here is the main one. */ quiet?: boolean;
-  /** It may be sent without words. */ empty?: boolean; /** It takes the keyboard when it comes, with the caret after the words. */ focus?: boolean; /** Another button, on the same row. */ beside?: ComponentChildren;
+  /** It may be sent without words. */ empty?: boolean; /** It takes the keyboard when it comes, with the caret after the words. */ focus?: boolean; /** Another button, on the same row. */ beside?: ComponentChildren; /** And what stands after it, on the same row. */ after?: ComponentChildren;
   onDraft: (d: Draft) => void; onSend: () => void; onCancel?: () => void;
 }) {
   const id = useFieldId("nc"), box = useRef<HTMLTextAreaElement>(null), composing = useRef(false), put = useRef<number | null>(null);
@@ -68,6 +68,7 @@ export function WordsBox({ label, placeholder, verb, draft, people, busy, blocke
         {beside}
         {onCancel && <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>}
         <Button size="sm" {...(quiet ? {} : { kind: "primary" as const })} disabled={!ready} title={formatShortcut("Mod+Enter")} onClick={onSend}>{busy ? "Sending…" : verb}</Button>
+        {after}
       </div>
     </div>
   );
