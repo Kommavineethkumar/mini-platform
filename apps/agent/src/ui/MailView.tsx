@@ -239,7 +239,7 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                           <span class="ag-mail-from">{r.from}</span>
                           <span class="ag-mail-subject">{r.subject || "(no subject)"}</span>
                           <MailTime at={r.at} />
-                          <Pill kind={recordTone(r)}>{mailRecordLine(r)}</Pill>
+                          <span class="ag-mail-state"><Pill kind={recordTone(r)}>{mailRecordLine(r)}</Pill></span>
                           {r.state === "waiting" && <WaitingActions c={c} botId={b.id} r={r} onDeleted={(d) => setDeleted((x) => [...x.filter((y) => !(y.botId === d.botId && y.id === d.id)), d].slice(-5))} />}
                         </li>
                       ))}
