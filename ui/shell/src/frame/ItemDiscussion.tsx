@@ -23,7 +23,7 @@ import { appById, connection, toast } from "../state/store";
 import { agoWords } from "../state/teamActivityLogic";
 import "./teamSheet.css";
 import { ItemLinkChip } from "./ItemLinkChip";
-import { CommentMenu, DecidedRows, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
+import { CommentMenu, DecidedList, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
 import { AskMenu, LookForm, LookLine, type LookAsk } from "./ItemLook";
 import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
 import { LookOnly } from "./LookOnly";
@@ -424,7 +424,6 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
   const yours = yoursIn(s.scope);
   const rows = !index || filter === "decided" ? [] : filter === "yours" ? yours.rows : listRows(index.entries.values(), filter, me);
   const decided = index ? [...index.entries.values()].filter((e) => e.decided?.length) : [];
-  const total = filter === "decided" ? decided.length : rows.length;
   const now = Date.now();
   const place = (s.scope.kind === "project" ? s.scope.label.project : undefined) ?? s.scope.label.workspace;
   const openRow = (e: DiscussionEntry) => {
@@ -442,14 +441,14 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
           : index.status === "failed" ? connection.value === "online"
             ? <StatePanel kind="error" title="Mini cannot load the discussions" message="Check the connection to your Portal, then try again." action={{ label: "Try again", onClick: again }} />
             : <StatePanel kind="offline" title="You are offline" message="The discussions show again when Mini is connected." action={{ label: "Try again", onClick: again }} />
-            : filter === "decided" ? decided.length ? <DecidedRows entries={decided} max={all ? undefined : ROWS_SHOWN} me={me} now={now} appName={appName} onOpen={openRow} />
+            : filter === "decided" ? decided.length ? <DecidedList entries={decided} place={place} max={ROWS_SHOWN} me={me} now={now} appName={appName} onOpen={openRow} />
               : <Empty icon="check" title="No decisions" sub="Choose Mark as decided on a comment, and it is kept here with its item." />
             : !rows.length ? filter === "yours" ? <Empty icon="bell" title="Nothing here is yours now" sub="What you comment on, what is handed to you, and what you choose Tell me what is new for shows here." />
               : (filter === "open"
               ? <Empty icon="chat" title="No open discussions" sub={`Open something in ${place} and choose Discuss from its View options menu.`} />
               : <Empty icon="check" title="Nothing resolved yet" sub="Discussions you or a teammate resolve are kept here." />)
               : <ul class="team-list">{rows.slice(0, all ? undefined : ROWS_SHOWN).map((e) => <Row key={e.id} e={e} unread={unreadIn(e, readSeq(s.scope, e.conversation), me)} me={me} now={now} onOpen={() => openRow(e)} />)}</ul>}
-        {!all && total > ROWS_SHOWN && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${total}`}</Button>}
+        {!all && rows.length > ROWS_SHOWN && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${rows.length}`}</Button>}
       </div>
     </>
   );
