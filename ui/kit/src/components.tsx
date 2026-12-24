@@ -256,6 +256,14 @@ export function Segmented<T extends string>({ items, value, onChange, label, kin
   const choice = kind === "choice";
   const chosen = choice ? 'button[aria-checked="true"]' : 'button[aria-selected="true"]';
   const { box, ready } = useIndicator(ref, chosen, value);
+  // More choices than the row is wide (a narrow pane, large text): the row scrolls sideways by itself, its cut edge fades and the
+  // chosen one is kept in view. It used to push the whole dialog or page wider.
+  useScrollEdges(ref, items.length, "x");
+  useLayoutEffect(() => {
+    const row = ref.current;
+    const on = row?.querySelector<HTMLElement>(chosen);
+    if (row && on && row.scrollWidth > row.clientWidth) row.scrollLeft = tabScrollLeft(row.scrollLeft, row.clientWidth, on.offsetLeft, on.offsetWidth);
+  }, [value, items.length]);
   const move = (e: KeyboardEvent) => {
     // A radio group also moves with Up and Down.
     const upDown = choice && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing ? ({ ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft" } as Record<string, string>)[e.key] : undefined;
