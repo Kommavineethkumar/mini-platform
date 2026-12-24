@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { computed, signal } from "@preact/signals";
 
-interface T { id: string; url: string; private?: boolean; agent?: boolean }
+interface T { id: string; url: string; title?: string; private?: boolean; agent?: boolean }
 const tabs = signal<{ tabs: T[]; activeId: string }>({ tabs: [], activeId: "a" });
 const pages = signal<Record<string, Record<string, unknown>>>({});
 const evalIn = vi.hoisted(() => vi.fn());
@@ -13,7 +13,8 @@ const saveBlob = vi.hoisted(() => vi.fn((_name: string, _data: string, _type: st
 vi.mock("../state", () => ({ tabs, activeTab: computed(() => tabs.value.tabs.find((t) => t.id === tabs.value.activeId)) }));
 vi.mock("../pages", () => ({ pages, evalIn }));
 vi.mock("../live", () => ({ quietToast: toast }));
-vi.mock("../mini", () => ({ mini: { context: { workspace: "personal" } } }));
+const send = vi.hoisted(() => vi.fn());
+vi.mock("../mini", () => ({ mini: { context: { workspace: "personal" }, intents: { send } } }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
 vi.mock("../saveText", () => ({ saveBlob }));
 
@@ -191,4 +192,34 @@ it("Try again keeps the keyboard in the panel while it reads, and on the next bu
   await act(async () => { answered(answer()); });
   await settle();
   expect(document.activeElement).toBe(button("Look again"));
+});
+
+it("hands the ticked columns to Tables with where they were read, and closes", async () => {
+  tabs.value = { ...tabs.value, tabs: [{ id: "a", url: `${URL_A}?token=1#x`, title: "Tea shop" }] };
+  evalIn.mockResolvedValue({ ...answer(prices), url: `${URL_A}?token=1` });
+  send.mockReset().mockResolvedValue({ ok: true, handler: "x", status: "opened" });
+  await open();
+  await flip(tickOf("Price"));
+  await press("Open in Tables"); await settle();
+  const { intent, data } = send.mock.calls[0]?.[0] ?? {};
+  expect([intent, data.name, data.columns, data.rows[0]]).toEqual(["open.table", "Prices", ["Item", "Stock"], ["Tea 0", "=1+1"]]);
+  expect(data.source).toEqual({ url: URL_A, title: "Tea shop", at: expect.any(Number) });
+  expect(tablesTab.value).toBeNull();
+});
+
+it("says to add Tables when it is not here, says when a table is too big, and offers it nowhere in a private tab", async () => {
+  send.mockReset().mockResolvedValue({ ok: false, handler: null, status: "none" });
+  evalIn.mockResolvedValue(answer(prices));
+  await open();
+  await press("Open in Tables"); await settle();
+  expect(text()).toContain("Add Tables from the Library");
+  const { handedTable } = await import("../openInTables");
+  const rows = Array.from({ length: 2000 }, () => ["\u20ac".repeat(600)]), big = { name: "Big", columns: ["a"], header: true, rows, numeric: [false], cut: { rows: true, cols: false, cells: false }, seen: 0 };
+  expect(handedTable(big, big, { url: URL_A, title: "" }, 1)).toBeNull();
+  expect(handedTable({ ...big, rows: rows.slice(0, 9) }, { ...big, rows: rows.slice(0, 9) }, { url: URL_A, title: "" }, 1)?.source.part).toBe(true);
+  await act(async () => { tablesTab.value = null; render(null, root); });
+  tabs.value = { ...tabs.value, tabs: [{ id: "a", url: URL_A, private: true }] };
+  await open();
+  expect(button("Save as CSV")).toBeTruthy();
+  expect(button("Open in Tables")).toBeUndefined();
 });

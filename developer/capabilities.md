@@ -301,9 +301,9 @@ Call actions of other apps, or your own, through the dispatcher. The target's ru
 
 ```ts file=examples/cap-tour/src/worker.ts region=invoke
 // ctx.invoke: another action, through the same dispatcher (rules and approvals apply). At run time it resolves to the
-// action's output, and rejects with the error code when the call is denied. (The SDK types it as InvokeResponse; see the FAQ.)
+// action's output, and rejects with the error code when the call is denied.
 async "captour.invoke.v1"(_input, ctx) {
-  const out = (await ctx.invoke("captour.kv.v1", {})) as unknown as { count: number };
+  const out = await ctx.invoke<{ count: number }>("captour.kv.v1", {});
   return { count: out.count };
 },
 ```

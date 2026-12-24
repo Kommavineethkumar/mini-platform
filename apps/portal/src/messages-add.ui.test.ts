@@ -65,7 +65,7 @@ async function mount() {
   await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {}), h(ToastHost, {})), root); });
   await settle();
 }
-const adds = () => [...root.querySelectorAll<HTMLButtonElement>("[data-add]")];
+const adds = () => [...root.querySelectorAll<HTMLButtonElement>('[data-add="add"]')];
 const form = () => document.querySelector<HTMLFormElement>("form.brief-keep");
 const inForm = (words: string) => [...(form()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent?.trim() === words);
 const press = async (b: HTMLElement | null | undefined) => { if (!b) throw new Error("nothing to press"); await act(async () => b.click()); await settle(); };

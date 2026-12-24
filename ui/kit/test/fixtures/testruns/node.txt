@@ -1,0 +1,56 @@
+
+> shop@1.0.0 test
+> node --test
+
+[1G[0K▶ cart
+  [31m✖ adds up the prices [90m(0.94924ms)[39m[39m
+  [32m✔ is a number [90m(0.08958ms)[39m[39m
+[31m✖ cart [90m(1.757127ms)[39m[39m
+[31m✖ takes 10% off (it's $5) [90m(0.093067ms)[39m[39m
+[32m✔ passes [90m(0.108574ms)[39m[39m
+[34mℹ tests 4[39m
+[34mℹ suites 1[39m
+[34mℹ pass 2[39m
+[34mℹ fail 2[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 65.620319[39m
+
+[31m✖ failing tests:[39m
+
+test at test/cart.test.js:5:3
+[31m✖ adds up the prices [90m(0.94924ms)[39m[39m
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3 !== 4
+  
+      at TestContext.<anonymous> [90m(/w/shop/[39mtest/cart.test.js:6:12[90m)[39m
+  [90m    at Test.runInAsyncScope (node:async_hooks:214:14)[39m
+  [90m    at Test.run (node:internal/test_runner/test:1047:25)[39m
+  [90m    at Test.start (node:internal/test_runner/test:944:17)[39m
+  [90m    at node:internal/test_runner/test:1440:71[39m
+  [90m    at node:internal/per_context/primordials:466:82[39m
+      at new Promise (<anonymous>)
+  [90m    at new SafePromise (node:internal/per_context/primordials:435:3)[39m
+  [90m    at node:internal/per_context/primordials:466:9[39m
+      at Array.map (<anonymous>) {
+    generatedMessage: [33mtrue[39m,
+    code: [32m'ERR_ASSERTION'[39m,
+    actual: [33m3[39m,
+    expected: [33m4[39m,
+    operator: [32m'strictEqual'[39m,
+    diff: [32m'simple'[39m
+  }
+
+test at test/cart.test.js:10:1
+[31m✖ takes 10% off (it's $5) [90m(0.093067ms)[39m[39m
+  Error: no coupon: $(id)
+      at TestContext.<anonymous> [90m(/w/shop/[39mtest/cart.test.js:11:9[90m)[39m
+  [90m    at Test.runInAsyncScope (node:async_hooks:214:14)[39m
+  [90m    at Test.run (node:internal/test_runner/test:1047:25)[39m
+  [90m    at Test.processPendingSubtests (node:internal/test_runner/test:744:18)[39m
+  [90m    at Suite.postRun (node:internal/test_runner/test:1173:19)[39m
+  [90m    at Suite.run (node:internal/test_runner/test:1457:10)[39m
+  [90m    at async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)[39m
+[1G[0K\[1G[0K

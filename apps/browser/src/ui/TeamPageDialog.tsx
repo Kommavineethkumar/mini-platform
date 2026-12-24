@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, TextArea } from "@mini/kit";
 import { WHY_MAX, teamPageName, type Offer } from "../core/teamPages";
 import { useOcclusion } from "../tabActions";
-import { addTeamPage, changeTeamPage, discussTeamPage, removeTeamPage, teamAsk, teamPlace } from "../teamPages";
+import { addAndSend, addTeamPage, changeTeamPage, discussTeamPage, removeTeamPage, teamAsk, teamPlace } from "../teamPages";
 import { useFocusBack } from "./focusFell";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
@@ -25,7 +25,7 @@ export function OfferNotes({ offer }: { offer: Offer }) {
   return look.length ? <ul class="tp-look">{look.map((x) => <li key={x}><Icon name="warn" size={14} />{x}</li>)}</ul> : null;
 }
 
-function Ask({ offer, row }: NonNullable<typeof teamAsk.value>) {
+function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
   useOcclusion(true, "team-page");
   const { name: place } = teamPlace.value;
   const [title, setTitle] = useState(row?.title ?? offer.title);
@@ -59,14 +59,15 @@ function Ask({ offer, row }: NonNullable<typeof teamAsk.value>) {
     </Dialog>
   );
 
-  const save = () => void run(() => (row ? changeTeamPage(row.id, title, why) : addTeamPage(offer, title, why)));
+  const save = () => void run(() => (row ? changeTeamPage(row.id, title, why) : send ? addAndSend(offer, title, why) : addTeamPage(offer, title, why)));
   return (
-    <Dialog title={row ? "Edit page" : "Add to team reading list"} sub={`Everyone in ${place} sees this.`} width={400} onClose={close}
+    <Dialog title={row ? "Edit page" : send ? "Send to a teammate" : "Add to team reading list"}
+      sub={send ? `It goes on the reading list, which everyone in ${place} sees. Then you pick who to tell.` : `Everyone in ${place} sees this.`} width={400} onClose={close}
       footer={<>
         {row && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeTeamPage(row.id))}>Remove</Button>}
         <span style={{ flex: 1 }} />
         <Button disabled={busy} onClick={close}>Cancel</Button>
-        <Button kind="primary" disabled={busy} onClick={save}>{row ? "Save" : "Add"}</Button>
+        <Button kind="primary" disabled={busy} onClick={save}>{row ? "Save" : send ? "Add and pick who" : "Add"}</Button>
       </>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for Add; the button itself is in the footer */}
       <div ref={body} class="tp-ask" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); save(); } }}>

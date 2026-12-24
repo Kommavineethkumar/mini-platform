@@ -101,6 +101,8 @@ export class ReaderSession {
   /** The workspace PDF opened while the folder was taken: nothing was read for it. Cleared once the folder is back. */
   heldOpen: HeldOpen | null = null;
   doc: PdfDocument | null = null;
+  /** What opened a protected PDF, held in memory while it is open so a filled copy can be locked the same way (fill/save.ts). */
+  password = "";
   private whole: Uint8Array | null = null;
   /** Every document being destroyed, and the load before the current one: pdf.js refuses a new document while a worker is being destroyed. */
   private closing: Promise<void> = Promise.resolve();
@@ -437,6 +439,7 @@ export class ReaderSession {
   async submitPassword(password: string): Promise<DocState> {
     if (this.state.status !== "password" || (!this.whole && !this.source)) return this.state;
     this.set({ status: "loading", error: "" });
+    this.password = password;
     return this.load(password);
   }
 
@@ -448,7 +451,7 @@ export class ReaderSession {
     this.saveTo = null;
     this.filePlace = null; this.bytesId = null;
     this.release(this.doc);
-    this.doc = null; this.whole = null; this.source = null;
+    this.doc = null; this.whole = null; this.source = null; this.password = "";
     this.pageItems = new Map(); this.findMemo = null; this.stamp = null;
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });

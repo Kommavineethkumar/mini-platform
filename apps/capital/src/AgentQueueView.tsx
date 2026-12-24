@@ -10,8 +10,8 @@ import { useShownRow } from "./showRow";
 import "./BacklogFind.css";
 import "./agentQueue.css";
 
-/** A task's status in plain words (the statuses `task.update` accepts); an unknown one shows as it is. */
-const TASK_WORDS: Record<string, string> = { inbox: "Inbox", queued: "Queued", running: "Running", needs_input: "Needs input", completed: "Completed", cancelled: "Cancelled" };
+/** A task's status in the words of the filters above the list (the statuses `task.update` accepts); an unknown one shows as it is. */
+const TASK_WORDS: Record<string, string> = { inbox: "Waiting", queued: "Waiting", running: "Running", needs_input: "Needs input", completed: "Completed", cancelled: "Cancelled" };
 
 export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onError}: {dryMark?: DryMark | null; showRow?: ShownRow | null; tasks: Row[]; act: Act; onError: (error: string) => void}) {
   const [title, setTitle] = useState("");
@@ -25,7 +25,9 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  const shown = tasks.filter(task => matchesFilter(task, filter) && matchesTitle(task, query));
+  // What is over goes under what is still to do.
+  const over = (task: Row) => task.status === "completed" || task.status === "cancelled";
+  const shown = tasks.filter(task => matchesFilter(task, filter) && matchesTitle(task, query)).sort((a, b) => Number(over(a)) - Number(over(b)));
   const list = useRef<HTMLElement>(null);
   useRowStops(list);
   useShownRow(list, showRow, shown, () => { setFilter("all"); setQuery(""); });
@@ -41,9 +43,8 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
   const setStatus = (task: Row, status: "completed" | "cancelled" | "inbox", note: string) => void act("task.update", {id:task.id, status}, `${note} “${String(task.title)}”`);
   /** Whether the Agent has it already: then the next step is saying it is done, not handing it over again. */
   const handed = (task: Row) => task.status === "running" || task.status === "needs_input";
-  const over = (task: Row) => task.status === "completed" || task.status === "cancelled";
   const taskItems = (task: Row): MoreItem[] => over(task)
-    ? [{label:"Back to the inbox", onSelect:() => setStatus(task, "inbox", "Reopened")}]
+    ? [{label:"Put back in the queue", onSelect:() => setStatus(task, "inbox", "Reopened")}]
     : [
       handed(task) ? {label:"Hand to Agent again", onSelect:() => void handoff(task)} : {label:"Mark complete", onSelect:() => setStatus(task, "completed", "Completed")},
       {label:"Cancel task", danger:true, onSelect:() => setStatus(task, "cancelled", "Cancelled")},
@@ -62,8 +63,8 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
     {tasks.length > 0 && <div class="backlog-find aq-find"><label class="backlog-search"><span class="sr-only">Search tasks</span><input ref={search} type="search" placeholder="Search tasks" value={query} onInput={e => setQuery(e.currentTarget.value)} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); if (query) setQuery(""); else e.currentTarget.blur(); } }}/>
       {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a drawn key hint, not a control; read out it became part of the field's name. */}
       <kbd class="kbd" aria-hidden="true" title="Press / to search">/</kbd></label><span class="backlog-count aq-count" aria-live="polite">{searching || filter !== "all" ? <>{`${shown.length} of ${tasks.length}`}<span class="sr-only"> tasks shown</span></> : `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}</span></div>}
-    {tasks.length > 0 && <ul class="aq-chips" aria-label="Show tasks">{chips.map(f => <li key={f.id}><button type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}<span class="aq-n">{counts[f.id]}</span></button></li>)}</ul>}
-    {tasks.length === 0 && !dryMark?.ghost && <p class="quiet">No tasks queued yet.</p>}
+    {(chips.length > 2 || filter !== "all") && <ul class="aq-chips" aria-label="Show tasks">{chips.map(f => <li key={f.id}><button type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}<span class="aq-n">{counts[f.id]}</span></button></li>)}</ul>}
+    {tasks.length === 0 && !dryMark?.ghost && <p class="quiet">No tasks yet. Write one down here, then press Hand to Agent when you want the Agent to start on it.</p>}
     {tasks.length > 0 && shown.length === 0 && <p class="quiet aq-empty">{searching ? "No task title matches your search." : emptyWords}{" "}<button type="button" class="aq-all" onClick={() => { setFilter("all"); setQuery(""); search.current?.focus(); }}>Show all</button></p>}
     {dryMark?.ghost && <DryGhost ghost={dryMark.ghost}/>}{shown.map(task => <article key={task.id} data-row={String(task.id)} class={`cap-row${dryMark?.id === task.id ? " dry-mark" : ""}`}><div class="row-main"><strong>{String(task.title)}</strong><p>{TASK_WORDS[String(task.status)] ?? String(task.status)}{task.statusMessage ? ` · ${String(task.statusMessage)}` : ""}{timeAgo(task.updatedAt ?? task.createdAt) && <span class="aq-age" title={`Last changed ${new Date(String(task.updatedAt ?? task.createdAt)).toLocaleString()}`}>{` · ${timeAgo(task.updatedAt ?? task.createdAt)}`}</span>}</p></div><div class="row-acts">{over(task) ? null : handed(task)
       ? <button type="button" aria-label={`Mark complete: ${String(task.title)}`} onClick={() => setStatus(task, "completed", "Completed")}>Mark complete</button>

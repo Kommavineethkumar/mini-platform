@@ -81,7 +81,7 @@ it("shows what was said around it once Reply is pressed, and only then", async (
   const was = portal;
   portal = (method, path, body) => (method === "GET" && path.includes("/messages") ? { messages: all } : was(method, path, body));
   await show(said("n1", "@{user:u} is 3 PM fine?", 10));
-  expect(calls).toEqual([]);
+  expect(calls.filter((c) => !c.path.endsWith("/tasks/given"))).toEqual([]);
   act(() => must(button(row("n1"), "Reply")).click());
   await settle();
   const talk = must(row("n1").querySelector(".inbox-talk"));
@@ -208,6 +208,99 @@ it("an item handed over is taken only while it is still theirs, and can be answe
     expect(posted("/messages")).toHaveLength(1);
     act(() => { inboxOpen.value = false; });
   }
+});
+
+const WANTED = { ...base, id: "n1", kind: "task", taskId: "t_1", commentId: "c_1", title: "Ship it", body: "Can I have this back? @{u}", createdAt: 10 } as unknown as OrgNotification;
+/** A task whose giver asked for it back; `t.holder` is who has it. */
+const askedBack = (fails: (method: string) => number = () => 0) => {
+  const t = { holder: "u" }, asked = { id: "c_1", author: { id: "ana", name: "Ana" }, body: "Can I have this back? @{u}", createdAt: 10 };
+  portal = (m, p, b) => {
+    const status = fails(m);
+    if (m === "PATCH" && status !== 403) t.holder = String(b?.assignee).slice(5);
+    if (status) throw new HostError(status, { code: "x", message: "It did not work." } as never);
+    return p === "tasks/t_1/comments" ? { comments: [asked] } : { task: { id: "t_1", assignee: `user:${t.holder}`, assigneeLabel: t.holder === "ana" ? "Ana" : "Zed" }, comments: [asked] };
+  };
+  return t;
+};
+const patched = () => calls.filter((c) => c.method === "PATCH");
+
+it("a task somebody wants back goes to them with its note, and the keyboard goes on to the next row", async () => {
+  askedBack();
+  await show(WANTED, said("n2", "hi", 5));
+  row("n1").focus();
+  act(() => must(button(row("n1"), "Give back")).click());
+  await settle();
+  expect(patched()).toEqual([{ method: "PATCH", path: "tasks/t_1", body: { assignee: "user:ana", base: expect.objectContaining({ assignee: "user:u" }) } }]);
+  expect(posted("tasks/t_1/comments")).toEqual([{ method: "POST", path: "tasks/t_1/comments", body: { body: "Giving this back. @{ana}", parentId: "c_1" } }]);
+  expect(row("n1").textContent).toContain("Given back");
+  expect(document.activeElement).toBe(row("n2"));
+});
+
+it("a task that went to somebody else is not given back", async () => {
+  askedBack().holder = "zed";
+  await show(WANTED);
+  act(() => must(button(row("n1"), "Give back")).click());
+  await settle();
+  expect([...patched(), ...posted("comments")]).toHaveLength(0);
+  expect(row("n1").textContent).toContain("Zed has this now.");
+});
+
+it("giving back is not done twice after a lost answer, and says when it was refused", async () => {
+  let status = 403;
+  askedBack((m) => (m === "PATCH" ? status : 0));
+  await show(WANTED);
+  const give = async () => { act(() => must(button(row("n1"), "Give back")).click()); await settle(); };
+  await give();
+  expect(row("n1").textContent).toContain("Not given back.");
+  status = 504;
+  await give();
+  expect(row("n1").textContent).toContain("could not confirm");
+  await give();
+  expect(patched()).toHaveLength(2);
+  expect(posted("tasks/t_1/comments")).toHaveLength(1);
+  expect(row("n1").textContent).toContain("Given back");
+});
+
+it("a task somebody wants back can be kept, and they are told", async () => {
+  askedBack();
+  await show(WANTED);
+  act(() => must(button(row("n1"), "I still have this")).click());
+  await settle();
+  expect(patched()).toHaveLength(0);
+  expect(posted("tasks/t_1/comments")[0].body).toEqual({ body: "I have this. @{ana}", parentId: "c_1" });
+  expect(row("n1").textContent).toContain("You have this");
+});
+
+it("Got it leaves one thumbs up on the comment and writes nothing", async () => {
+  const n = { ...WANTED, body: "@{u} the room is booked" } as OrgNotification, reactions: { emoji: string; userId: string }[] = [{ emoji: "👍", userId: "zed" }];
+  let lost = true;
+  portal = (m, _p, b) => {
+    if (m !== "POST") return { comments: [{ id: "c_1", author: { id: "ana", name: "Ana" }, body: "@{u} the room is booked", createdAt: 10, thread: { parentId: null, reactions } }] };
+    reactions.push({ emoji: String(b?.emoji), userId: "u" });
+    if (lost) { lost = false; throw new HostError(504, { code: "timeout", message: "It took too long." } as never); }
+    return {};
+  };
+  await show(n);
+  const got = async () => { act(() => must(button(row("n1"), "Got it")).click()); await settle(); };
+  await got();
+  expect(row("n1").textContent).toContain("could not confirm");
+  await got();
+  expect(calls.filter((c) => c.method === "POST" && !c.path.endsWith("/read"))).toEqual([{ method: "POST", path: "tasks/t_1/comments/c_1/reactions", body: { emoji: "👍" } }]);
+  expect(answerAt(inboxItems.value[0].key).done).toBe("Got it");
+  expect(row("n1").classList.contains("unread")).toBe(false);
+});
+
+it("Got it on a message is a mark on it, and says so where the Portal keeps none", async () => {
+  const was = portal;
+  portal = () => { throw new HostError(404, { code: "not_found", message: "No." } as never); };
+  await show(said("n1", "@{user:u} we meet at 3", 10));
+  const got = async () => { act(() => must(button(row("n1"), "Got it")).click()); await settle(); };
+  await got();
+  expect(row("n1").textContent).toContain("Reply instead.");
+  portal = was; calls = [];
+  await got();
+  expect(calls.filter((c) => c.method === "POST" && !c.path.endsWith("/read"))).toEqual([{ method: "POST", path: "orgs/org_1/conversations/cv_1/messages/ms_1/reactions", body: { emoji: "👍", on: true } }]);
+  expect(answerAt(inboxItems.value[0].key).done).toBe("Got it");
 });
 
 it("a comment whose answer was lost is looked for before it is written again", async () => {

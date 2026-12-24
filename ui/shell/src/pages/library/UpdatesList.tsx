@@ -1,9 +1,8 @@
 // The Updates tab as a list (LIB-07): each app with its versions, what it adds, its notes and Update (Review when it asks
-// for more), and Update all for the ones that add no access (updateAll.ts), so every permission review stays in the path.
+// for more), and with two or more, Update all for the ones that add no access (updateAll.ts), so every permission review stays in the path.
 import { useRef } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Button, Pill, textPx } from "@mini/kit";
-import { UpdateButton } from "../../frame/UpdateButton";
 import { activeContext } from "../../state/store";
 import { updatingApps } from "../../state/updates";
 import { offerFromEntry } from "../../state/updatesModel";
@@ -23,6 +22,8 @@ export function UpdatesList(props: {
   const plan = updateAllPlan(props.entries);
   const canUpdate = (entry: RichEntry) => props.mayStartUpdate?.(entry) !== false;
   const note = updateAllNote(plan);
+  // One update has one button, on its own row: Update all beside it would do the same.
+  const only = props.entries.length === 1;
   const list = useRef<HTMLUListElement>(null);
   useRowMotion(list, props.entries.map(catalogKey));
   useRowStops(() => list.current, "[data-update-row]", props.entries.length > STOPS_FROM);
@@ -43,7 +44,7 @@ export function UpdatesList(props: {
         <span style={{ fontSize: "var(--fs-body)" }}><b style={{ fontWeight: "var(--fw-semibold)" }}>{props.entries.length} {props.entries.length === 1 ? "update" : "updates"}</b></span>
         {note && <span class="muted" data-testid="update-all-note" style={{ fontSize: textPx(12.5), flex: "1 1 240px" }}>{note}</span>}
         <span style={{ flex: note ? "none" : 1 }} />
-        {plan.now.length > 0 && <Button kind="primary" size="sm" onClick={() => void everything()} disabled={all || props.batchContext === undefined}>{all ? "Updating…" : "Update all"}</Button>}
+        {plan.now.length > 0 && !only && <Button kind="primary" size="sm" onClick={() => void everything()} disabled={all || props.batchContext === undefined}>{all ? "Updating…" : "Update all"}</Button>}
       </div>
       <ul ref={list} aria-label="Updates" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", borderTop: "1px solid var(--hair)" }}>
         {props.entries.map((e) => {
@@ -69,8 +70,7 @@ export function UpdatesList(props: {
                 <UpdateStatus appId={e.packageId} name={e.name} offer={offerFromEntry(e)} mayStart={mayStart} />
               </div>
               <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", flex: "none" }}>
-                <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} mayStart={mayStart} quiet="failure" />
-                <Button size="sm" label={`${r.review ? "Review" : "Update"} ${e.name}`} disabled={busy || all} onClick={() => props.onUpdate(e)}>{busy ? "Updating…" : r.review ? "Review" : "Update"}</Button>
+                <Button size="sm" kind={only ? "primary" : undefined} label={`${r.review ? "Review" : "Update"} ${e.name}`} disabled={busy || all} onClick={() => props.onUpdate(e)}>{busy ? "Updating…" : r.review ? "Review" : "Update"}</Button>
               </span>
             </li>
           );

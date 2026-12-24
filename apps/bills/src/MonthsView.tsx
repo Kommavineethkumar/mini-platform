@@ -32,13 +32,15 @@ export function MonthsView({ today, version, onOpen }: { today: string; version:
   return (
     <Rows box={list}>
       <p class="bi-say">{most ? `${monthName(most.month.month, today)} costs the most, ${sayAmount(m, most.month.amount, most.month.estimated)}${most.because ? `, because of ${most.because}` : ""}.` : "No month costs much more than the others."}</p>
-      <ul class="bi-bars">{months.map((x, i) => {
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul class="bi-bars" role="list">{months.map((x, i) => {
         const isOpen = open === x.month, full = monthName(x.month, today);
         // The year is said once, where it begins.
         const name = i === 0 || x.month.endsWith("-01") ? full : full.replace(/ \d+$/, "");
         return (
           <MonthRow key={x.month} open={isOpen} line={(press) => <BarRow name={name} note={i === 0 ? "this month in full" : undefined} strong={x.month === most?.month.month} value={x.amount} of={of} estimated={x.estimated} expanded={isOpen} controls={`bi-m-${x.month}`} onClick={() => { press(); setOpen(isOpen ? null : x.month); }} />}>
-            {isOpen && (x.bills.length ? <ul id={`bi-m-${x.month}`} class="bi-card bi-inside" aria-label={`Bills in ${full}`}>{x.bills.map((b) => (
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            {isOpen && (x.bills.length ? <ul role="list" id={`bi-m-${x.month}`} class="bi-card bi-inside" aria-label={`Bills in ${full}`}>{x.bills.map((b) => (
               <li key={b.id}><ListRow data-col="open" title={b.name} sub={b.times > 1 ? `${b.times} payments` : dateText(b.date, today)} trail={<Amount value={b.amount} of={x.bills.map((y) => y.amount)} estimated={b.estimated} />} onClick={() => onOpen(b.id)} /></li>
             ))}</ul> : <p id={`bi-m-${x.month}`} class="muted bi-inside">Nothing comes out this month.</p>)}
           </MonthRow>

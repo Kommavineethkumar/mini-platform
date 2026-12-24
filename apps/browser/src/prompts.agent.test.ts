@@ -379,7 +379,7 @@ describe("the actions in the manifest", () => {
   it("answer is external (the dispatcher's mode applies, the dialog text can be on the card); dismiss is safe answers only", async () => {
     const manifest = (await import("../manifest.json")).default as any;
     const by = (id: string) => manifest.actions.find((a: any) => a.id === id);
-    expect(manifest.version).toBe("1.36.0");
+    expect(manifest.version).toBe("1.39.0");
     expect(by("browser.prompt.answer.v1")).toMatchObject({ sideEffect: "external", handler: "ui" });
     expect(Object.keys(by("browser.prompt.answer.v1").input.properties)).toEqual(expect.arrayContaining(["tabId", "promptId", "accept", "text", "allow", "cancel", "vaultItemId", "dialogText", "runId", "runName"]));
     expect(by("browser.prompt.dismiss.v1")).toMatchObject({ sideEffect: "none", handler: "ui" });

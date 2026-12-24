@@ -72,9 +72,19 @@ describe("the model", () => {
   it("has two answers with one line of help each, and words for each setting", () => {
     expect(STEER_ASK_OPTIONS.map((o) => [o.how, o.label])).toEqual([["steer", "Steer now"], ["queue", "Queue for next"]]);
     for (const o of STEER_ASK_OPTIONS) expect(o.help).not.toContain("\n");
+    // The box says one thing; the choice and its shortcut are in the tooltip, and asked at the press of Send.
+    expect(runningWords("ask").placeholder).toBe("Message while it works");
+    expect(runningWords("ask").title).toContain("Alt+Enter");
     expect(runningWords("ask").sendLabel).toBe("Send: choose steer or queue");
     expect(runningWords("queue").sendLabel).toBe("Queue message");
     expect(runningWords("steer").sendLabel).toBe("Steer the run");
+    // The box says plain words; how it is sent, and the shortcut, are in its tooltip and the send button's.
+    expect(runningWords("ask").placeholder).toBe("Message while it works");
+    for (const how of ["ask", "queue", "steer"] as const) {
+      expect(runningWords(how).placeholder).not.toMatch(/Alt\+Enter/);
+      expect(runningWords(how).sendTitle).toContain("Alt+Enter");
+      expect(runningWords(how).title).toContain("Alt+Enter");
+    }
     expect(runningPlaceholder("ask")).toBe("Message while it works");
     expect(quoteOf("  a\n  b  ")).toBe("a b");
     expect(quoteOf("x".repeat(200))).toHaveLength(140);

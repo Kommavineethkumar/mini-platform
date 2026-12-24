@@ -19,7 +19,7 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews)
+manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + actions.invoke (files.pdf.keep.v1 only) + portal.api (optional, reviews)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
@@ -30,9 +30,11 @@ src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs
 src/sample/          the sample document (written by sample/make.mjs) and the workspace folder's PDFs on the start screen
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
+src/shelf/           the reading shelf (Labs: Projects): a project's PDFs as books on the start screen (model.ts is the rules, useShelf.ts reads the pages)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/aloud/           read aloud (Labs): what is said, the voice, the bar and the mark on the words
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
+src/fill/            fill in and sign (Labs): finding lines and boxes, the drafts, the signature, and the writer of the filled copy (fill/pdf/)
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
@@ -110,6 +112,12 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   passages the person keeps in Study, and their notes, with teammates who have the same file. Theirs show on the pages, in the
   reading view and in the Study panel, with replies, and what came since the person last looked is marked New. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
   [docs/design/reader-team-highlights.md](../../docs/design/reader-team-highlights.md).
+* **Fill in and sign** (`labsFillSign`, `src/fill/`). More › **Fill in and sign**, or the one line shown on a PDF with form fields or
+  that looks like a form. Real fields are typed in; on a page with only drawn lines, boxes and little squares (`drawn.ts`, `blanks.ts`)
+  a press lands on them. The original is never changed: `save.ts` appends to its bytes (field values by pdf.js, page content and
+  letters Helvetica lacks by `pdf/write.ts`) and Files keeps the result as a new file beside it (`files.pdf.keep.v1`). Drafts, details
+  from earlier forms and a signature the person chose to keep live in `storage.kv`; a draft never holds a signature, card, bank, ID,
+  health and password fields are never kept, and no action, tool or context reaches any of it. Scripts in fields are never run.
 * **Read a PDF aloud** (`labsReadAloud`, `src/aloud/`). More › Read aloud starts at the page being read, or at the selection. A bar at
   the foot holds Pause, back and forward one sentence, speed and voice, and Stop.
   * **The words stay on this device.** Only the browser's own `speechSynthesis`, and only a voice with `localService === true`. The list

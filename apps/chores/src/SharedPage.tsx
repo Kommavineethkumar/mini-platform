@@ -49,7 +49,8 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onMenu, onEntry
       <section>
         <h3 class="ch-group">Taking turns</h3>
         {line.length === 0 ? <p class="muted ch-none">Nobody takes turns on this yet. Whoever joins and did it longest ago is next.</p>
-          : <ol ref={takers} class="ch-line">{line.map((p) => { const last = lastBy(p.id), back = c.back.get(p.id); return (
+          // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+          : <ol ref={takers} class="ch-line" role="list">{line.map((p) => { const last = lastBy(p.id), back = c.back.get(p.id); return (
               <li key={p.id} data-flip-key={p.id} class="ch-taker"><Avatar name={p.name} size={24} /><span class="ch-who">{p.id === me.id ? "You" : p.name}<span class="muted">{back ? `away, back on ${dateText(back, today)}` : last ? `last did it ${doneWhen(last, today)}` : "not done it yet"}</span></span>{p.id === turn?.id && line.length > 1 && <span class="ch-turn" data-yours={mine ? "" : undefined}>Next</span>}</li>
             ); })}</ol>}
         {line.length > 1 && !turn && <p class="muted ch-none">Everyone who takes turns is away just now.</p>}
@@ -64,7 +65,8 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onMenu, onEntry
       <section ref={times}>
         <h3 class="ch-group">History</h3>
         {c.history.length === 0 ? <p class="muted ch-none">No dates yet.</p>
-          : <ul class="ch-history" onKeyDown={moveRows}>{shown.map((h) => <Entry key={keyOf(h)} id={keyOf(h)} h={h} mayChange={mayWrite} me={me.id} onEntry={onEntry}
+          // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+          : <ul class="ch-history" role="list" onKeyDown={moveRows}>{shown.map((h) => <Entry key={keyOf(h)} id={keyOf(h)} h={h} mayChange={mayWrite} me={me.id} onEntry={onEntry}
               onThank={mayWrite && mayThank(h, c, me.id, today) ? () => onTell(`You thanked ${h.by?.name}`, () => shared.thank(c, h.day)) : undefined} />)}</ul>}
         {c.history.length > SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${c.history.length}`}</Button>}
       </section>
@@ -78,6 +80,6 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onMenu, onEntry
 function Entry({ id, h, me, mayChange, onEntry, onThank }: { id: string; h: SharedDone; me: string; mayChange: boolean; onEntry: (e: SharedDone) => void; onThank?: () => void }) {
   const who = !h.by ? "Before it was shared" : h.mine ? "You" : h.by.name;
   const sub = [who, h.note, h.thanks.length > 0 && `Thanks from ${namesText(h.thanks, me)}`].filter(Boolean).join(" · ");
-  if (h.mine && mayChange) return <li data-flip-key={id}><ListRow wrap data-col="open" title={fullDate(h.day)} sub={sub} meta="Change" aria-label={`Change ${fullDate(h.day)}, ${sub}`} onClick={() => onEntry(h)} /></li>;
+  if (h.mine && mayChange) return <li data-flip-key={id}><ListRow wrap data-col="open" title={fullDate(h.day)} sub={sub} meta="Change" aria-label={`Change ${fullDate(h.day)}, ${sub.replaceAll(" · ", ", ")}`} onClick={() => onEntry(h)} /></li>;
   return <li data-flip-key={id}><ListRow wrap title={fullDate(h.day)} sub={sub} actions={onThank && <span data-col="act"><Button size="sm" label={`Say thanks to ${h.by?.name}`} onClick={onThank}>Say thanks</Button></span>} /></li>;
 }

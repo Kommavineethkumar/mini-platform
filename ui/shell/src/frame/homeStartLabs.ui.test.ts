@@ -91,7 +91,7 @@ it("a pane left with a note is one suggestion or one row, never a row to pick up
   expect(titles("recent")).toEqual(["readme.md"]);
 
   act(() => { miseEvents.value = [review]; nextEvents.value = [review]; });
-  expect(root.querySelector(".mise-title")?.textContent).toBe("Set the desk for Design review");
+  expect(root.querySelector(".mise-title")?.textContent).toBe("Get panes ready for Design review");
   expect(titles("today")).toEqual(["Launch plan", "Deep work"]);
   expect(titles("recent")).toEqual(["readme.md"]);
 

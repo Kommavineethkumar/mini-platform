@@ -17,12 +17,23 @@ export interface SharedItem {
   title: string;
 }
 
+/** What an app says its view shows: the item, whether Mini offers its own discussion of it, and who draws who is there. */
+export interface ShownItem extends SharedItem {
+  /** `false` when the app has its own place to talk about the whole item: Mini then offers no discussion and no hand-over, which is one. */
+  discussion?: false;
+  /**
+   * The app draws who has this item open by itself, where the person sees it now. Mini then leaves its own faces out of the view's
+   * header, so nobody is drawn twice. Say it only while those faces are in sight, and only when they are about this item.
+   */
+  ownPresence?: boolean;
+}
+
 /** The view param Mini opens an app with to show an item: `{ [SHARED_PARAM]: key }`, and nothing beside it. */
 export const SHARED_PARAM = "sharedItem";
 
 /** What the team has on the item this view shows. */
 export interface SharedInfo {
-  /** Mini can discuss and hand over this item: the view works in a team workspace or project, and shows an item. */
+  /** Mini can discuss and hand over this item: the view works in a team workspace or project, and shows an item it wants discussed there. */
   available: boolean;
   /** Messages in the item's discussion. */
   comments: number;
@@ -30,6 +41,11 @@ export interface SharedInfo {
   unread: number;
   /** The discussion was marked resolved. */
   resolved: boolean;
+  /**
+   * How many other people have this item open now, as "Here now" knows it: only a number, since names are for an app that was given
+   * the team's people. Left out for nobody, while the view is out of sight, and by an older Mini.
+   */
+  here?: number;
 }
 
 /** What an app may ask Mini to open for its item. */
@@ -62,6 +78,17 @@ export const DID_MAX = 60;
 export const parseDid = (raw: unknown): string | undefined =>
   parseSharedItem({ key: "n", title: raw })?.title.slice(0, DID_MAX).replace(/[\ud800-\udbff]$/, "").replace(/[\s.,;:!]+$/, "") || undefined;
 
+/**
+ * What an app said its view shows (`shared.show`), or null when its key or title is not usable. Only an exact `false` turns the
+ * discussion off, and only a boolean says who draws the faces. Any other field is dropped.
+ */
+export function parseShownItem(raw: unknown): ShownItem | null {
+  const item = parseSharedItem(raw);
+  if (!item) return null;
+  const { discussion, ownPresence } = raw as { discussion?: unknown; ownPresence?: unknown };
+  return { ...item, ...(discussion === false ? { discussion } : {}), ...(typeof ownPresence === "boolean" ? { ownPresence } : {}) };
+}
+
 /** The key in view params Mini opened the app with, or null when they are not exactly that. */
 export function sharedKeyOf(params: unknown): string | null {
   if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).length !== 1) return null;
@@ -74,6 +101,6 @@ export const NO_SHARED_INFO: SharedInfo = { available: false, comments: 0, unrea
 export function parseSharedInfo(raw: unknown): SharedInfo {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const count = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0);
-  const comments = count(r.comments);
-  return { available: r.available === true, comments, unread: Math.min(count(r.unread), comments), resolved: r.resolved === true };
+  const comments = count(r.comments), here = count(r.here);
+  return { available: r.available === true, comments, unread: Math.min(count(r.unread), comments), resolved: r.resolved === true, ...(here ? { here } : {}) };
 }

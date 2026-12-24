@@ -1460,6 +1460,73 @@ fn code(r: &Value) -> &str {
     r["error"]["code"].as_str().unwrap_or_default()
 }
 
+/// "When a file arrives" tells an app the names in a folder, so only an app that may already read that folder can ask for it:
+/// `host.fs` must be granted, and the folder must be inside its roots however the path is written. A grant taken back, or a
+/// folder swapped for a link to somewhere else, ends it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_cannot_wait_for_files_in_a_folder_it_may_not_read() {
+    let (t, _, ws, outside) = platform_host().await;
+    t.host.set_arrival_settle(20);
+    let app = |id: &str, caps: Value| {
+        let act = json!([{ "id": format!("{}.job.v1", id.rsplit('.').next().unwrap()), "title": "Job", "sideEffect": "local", "handler": "worker",
+            "input": { "type": "object", "properties": { "event": { "type": "object" } } } }]);
+        pkg(&t.pkgs, id, manifest(id, "test", act, caps))
+    };
+    t.install(&app("dev.test.nofiles", json!([{ "id": "schedule" }])), &["storage.kv", "schedule"]).await;
+    t.install(&app("dev.test.files", json!([{ "id": "schedule" }, { "id": "host.fs", "roots": ["${workspace}"] }])), &["storage.kv", "schedule", "host.fs"]).await;
+    let (none, files) = (t.app_token("dev.test.nofiles").await, t.app_token("dev.test.files").await);
+    let set = |app: &str, folder: &str| json!({ "id": "in", "action": format!("{app}.job.v1"), "when": { "folder": folder } });
+
+    let (st, r) = t.post("/api/v1/cap/schedule/set", &none, set("nofiles", "${workspace}")).await;
+    assert_eq!((st, code(&r)), (403, "capability_not_declared"), "{r}");
+    assert_eq!(r["error"]["message"], "dev.test.nofiles is not allowed to read files, so it cannot wait for files to arrive.");
+    for folder in [outside.to_str().unwrap(), "${workspace}/../outside", "../outside", "linked", "${workspace}/linked", "~", "/", "${workspace}/../nowhere"] {
+        let (st, r) = t.post("/api/v1/cap/schedule/set", &files, set("files", folder)).await;
+        assert_eq!((st, code(&r)), (403, "forbidden"), "{folder}: {r}");
+        assert_eq!(r["error"]["message"], "dev.test.files may not read that folder, so it cannot wait for files there. Pick a folder it can already use.", "{folder}");
+    }
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(l["schedules"], json!([]), "nothing refused was kept");
+
+    // Its own folder is fine, until it is swapped for a link that leads outside.
+    let inbox = ws.join("inbox");
+    std::fs::create_dir(&inbox).unwrap();
+    let (st, r) = t.post("/api/v1/cap/schedule/set", &files, set("files", "inbox")).await;
+    assert_eq!(st, 200, "{r}");
+    std::fs::rename(&inbox, ws.join("moved")).unwrap();
+    std::os::unix::fs::symlink(&outside, &inbox).unwrap();
+    std::fs::write(outside.join("private.txt"), "x").unwrap();
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    let runs = |l: &Value| l["schedules"][0]["runs"].clone();
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(runs(&l), 0, "{l}");
+    std::fs::remove_file(&inbox).unwrap();
+    std::fs::rename(ws.join("moved"), &inbox).unwrap();
+    // Its own folder again: it is looked for again after a moment.
+    tokio::time::sleep(Duration::from_millis(4_500)).await;
+    std::fs::write(inbox.join("a.txt"), "x").unwrap();
+    for _ in 0..200 {
+        let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+        if runs(&l) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // The person takes the grant back: nothing more is told.
+    let (st, grants) = t.get("/api/v1/grants?app=dev.test.files", &t.shell).await;
+    assert_eq!(st, 200, "{grants}");
+    let grant = grants["__body"].as_array().unwrap().iter().find(|g| g["capability"] == "host.fs").unwrap()["id"].as_str().unwrap().to_string();
+    let (url, auth) = (t.url(&format!("/api/v1/grants/{grant}")), format!("Bearer {}", t.shell));
+    let st = tokio::task::spawn_blocking(move || ureq::delete(&url).header("Authorization", &auth).call().unwrap().status().as_u16()).await.unwrap();
+    assert_eq!(st, 200);
+    std::fs::write(inbox.join("b.txt"), "x").unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(runs(&l), 1, "one run for a.txt, none for b.txt: {l}");
+    let _ = t.host.stop().await;
+}
+
 /// (a) The destructive "Run a program" action: an external agent's call does not run. It waits for the person, a no stays
 /// a no, and it is never offered a yes that outlives one call. (`allow_once_covers_only_the_input_the_person_saw_and_only_once`
 /// covers the binding of the yes to the exact input for any destructive action; this is the platform action itself.)

@@ -5,6 +5,7 @@
 // What was handed is one entry of the place's core room `starters`, `over-<them>~<who handed it>`. The Portal says who wrote an
 // entry, so one whose id names somebody else is nobody's word. The rest is read as a teammate's: checked, cut, and drawn as text.
 import type { CoreEntry } from "@mini/types/coreRoom";
+import { cleanLines } from "./cover";
 import { tasksOf } from "./firstDay";
 import type { DiscussionEntry } from "./itemDiscussionsLogic";
 import type { OnBoard } from "./newHere";
@@ -18,8 +19,7 @@ const TITLE_MAX = 160;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 /** A note keeps its lines, and no more than one empty one between them. */
-export const cleanNote = (v: unknown): string =>
-  typeof v !== "string" ? "" : [...v.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/[^\P{C}\n]/gu, "").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim()].slice(0, WORDS_MAX).join("").trim();
+export const cleanNote = (v: unknown): string => cleanLines(v, WORDS_MAX);
 const ID = /^[A-Za-z0-9_.-]{1,128}$/;
 const isId = (v: unknown): v is string => typeof v === "string" && ID.test(v);
 
@@ -49,6 +49,12 @@ export function goneWith(from: { board: OnBoard; topics: readonly Topic[] }, kno
   for (const t of from.board.tasks) if (t.column !== from.board.done && t.assignee?.startsWith("user:")) add(t.assignee.slice(5));
   for (const t of from.topics) add(t.who.id);
   return [...n].filter(([id]) => isId(id)).map(([id, k]) => ({ id, n: k })).sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1));
+}
+
+/** "Cal left, and 3 things in Atlas are still theirs". */
+export function leftTitle(who: readonly { name: string; n: number }[], place: string): string {
+  const n = who.reduce((a, g) => a + g.n, 0), l = who.length === 1 ? who[0].name || "Someone" : `${who.length} people`;
+  return `${l} left, and ${n === 1 ? "1 thing" : `${n} things`} in ${place} ${n === 1 ? "is" : "are"} still theirs`;
 }
 
 const some = (n: number, one: string, many: string): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);

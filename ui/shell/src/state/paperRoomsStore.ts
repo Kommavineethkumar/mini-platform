@@ -104,7 +104,7 @@ let expiry: ReturnType<typeof setTimeout> | undefined;
 let engaged = false;
 
 /** What a person is told when they press something of the lab while it is off. */
-const OFF = "Passing paper is off.";
+const OFF = "“Lend or copy a pane” is off.";
 /** Whether the lab is off; if so, says so. For the presses that can still arrive (a notice's Undo, an old button). */
 function refusedOff(): boolean {
   if (labPaper.peek()) return false;

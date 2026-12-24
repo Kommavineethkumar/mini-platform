@@ -11,14 +11,38 @@ export interface Cost { usd: number; unpriced: boolean }
  * no family matches gets the fallback rate: a cost limit is always enforceable and no model is ever free.
  */
 export const DEFAULT_PRICES: PriceTable = {};
-/** [family needle, input, output] USD per 1M tokens, most specific first. Keep in step with pricing.rs `TABLE`. */
+/**
+ * [family needle, input, output] USD per 1M tokens, most specific first. Keep in step with pricing.rs `TABLE`. Read on 2026-12-24
+ * from platform.claude.com/docs/en/about-claude/pricing and developers.openai.com/api/docs/pricing.
+ */
 export const FAMILY_PRICES: readonly (readonly [string, number, number])[] = [
-  ["opus", 15, 75], ["sonnet", 3, 15], ["haiku", 1, 5],
+  ["3-opus", 15, 75], ["opus-4-0", 15, 75], ["opus-4-1", 15, 75], ["opus-4-2", 15, 75], ["opus-5-5", 4, 20], ["opus-5-6", 4, 20], ["opus", 5, 25],
+  ["sonnet-5", 2, 10], ["sonnet", 3, 15], ["haiku-5-5", 0.1, 0.5], ["haiku", 1, 5],
+  ["fable-5-2", 8, 40], ["mythos-5-2", 8, 40], ["fable", 10, 50], ["mythos", 10, 50],
   ["gpt-4o-mini", 0.15, 0.6], ["gpt-4.1-nano", 0.1, 0.4], ["gpt-4.1-mini", 0.4, 1.6], ["gpt-4.1", 2, 8], ["gpt-4o", 2.5, 10],
+  ["gpt-6-astra", 10, 50], ["astra", 8, 40], ["gpt-6.1-terra", 1, 5], ["gpt-6-luna", 0.1, 0.5], ["gpt-6", 2, 10],
+  ["gpt-5.6-terra", 2, 12], ["gpt-5.6-luna", 0.2, 1.2], ["gpt-5.6", 5, 30], ["gpt-5.5-pro", 30, 180], ["gpt-5.5", 5, 30],
+  ["gpt-5.4-pro", 30, 180], ["gpt-5.4-mini", 0.75, 4.5], ["gpt-5.4-nano", 0.2, 1.25], ["gpt-5.4", 2.5, 15], ["gpt-5.2-pro", 21, 168], ["gpt-5.2", 1.75, 14],
   ["gpt-5-nano", 0.05, 0.4], ["gpt-5-mini", 0.25, 2], ["gpt-5", 1.25, 10],
   ["o4-mini", 1.1, 4.4], ["o3-mini", 1.1, 4.4], ["o3", 2, 8], ["o1", 15, 60],
   ["llama", 0.2, 0.6], ["mistral", 0.4, 1.2], ["gemini", 1.25, 5],
 ];
+/** [needle, tokens, input, output]: over this many prompt tokens a request costs this many times the rate. As pricing.rs `LONG_PROMPT`. */
+export const LONG_PROMPT: readonly (readonly [string, number, number, number])[] = [
+  ["haiku-5-5", 100_000, 5, 5], ["gpt-5.4-mini", Infinity, 1, 1], ["gpt-5.4-nano", Infinity, 1, 1],
+  ["gpt-5.4", 272_000, 2, 1.5], ["gpt-5.5", 272_000, 2, 1.5], ["gpt-5.6", 272_000, 2, 1.5], ["gpt-6", 272_000, 2, 1.5],
+];
+/** What a cache read costs as a share of the input rate, where it is not the usual one. As pricing.rs `CACHE_READ`. */
+export const CACHE_READ: readonly (readonly [string, number])[] = [
+  ["opus-5-5", 1 / 20], ["opus-5-6", 1 / 20], ["sonnet-5-5", 1 / 20], ["sonnet-5-6", 1 / 20],
+  ["fable-5-1", 1 / 40], ["fable-5-2", 1 / 40], ["mythos-5-1", 1 / 40], ["mythos-5-2", 1 / 40],
+  ["gpt-4.1", 1 / 4], ["gpt-6.", 1 / 20], ["gpt-6", 1 / 10], ["gpt-5.2-pro", 1], ["gpt-5.4-pro", 1], ["gpt-5.5-pro", 1], ["gpt-5", 1 / 10],
+];
+/** The id as the tables spell it: lowercase, and `claude-opus-4.5` (as some gateways write it) read as `claude-opus-4-5`. */
+function normal(model: string | undefined): string {
+  const m = (model ?? "").toLowerCase();
+  return m.includes("claude") ? m.replaceAll(".", "-") : m;
+}
 /** Sonnet-class, like the gateway's FALLBACK. */
 export const FALLBACK_PRICE: readonly [number, number] = [3, 15];
 const isShortFamily = (needle: string) => needle.length <= 2 || needle.startsWith("o3-") || needle.startsWith("o4-");
@@ -31,22 +55,25 @@ function matchesFamily(m: string, needle: string): boolean {
   }
   return false;
 }
-/** A family estimate for a model with no configured price; cache reads at 1/10 (Claude) or 1/2 of the input rate. */
-export function estimatedPrice(model: string | undefined): ModelPrice {
-  const m = (model ?? "").toLowerCase();
+/** A family estimate for a model with no configured price; a cache read is 1/10 (Claude) or 1/2 of the input rate unless `CACHE_READ` says otherwise. */
+export function estimatedPrice(model: string | undefined, inputTokens = 0): ModelPrice {
+  const m = normal(model);
   const [input, output] = FAMILY_PRICES.find(([needle]) => matchesFamily(m, needle))?.slice(1) as [number, number] | undefined ?? FALLBACK_PRICE;
-  return { input, output, cachedInput: m.includes("claude") ? input / 10 : input / 2 };
+  const long = LONG_PROMPT.find(([needle]) => m.includes(needle));
+  const [i, o] = long && inputTokens > long[1] ? [long[2], long[3]] : [1, 1];
+  const share = CACHE_READ.find(([needle]) => m.includes(needle))?.[1] ?? (m.includes("claude") ? 1 / 10 : 1 / 2);
+  return { input: input * i, output: output * o, cachedInput: input * i * share };
 }
 /** The family rate `[input, output]` (USD per 1M tokens) of a model, or `undefined` when no family matches. Never the fallback: an unknown price is never "cheap". */
 export function familyPriceOf(model: string | undefined): readonly [number, number] | undefined {
-  const m = (model ?? "").toLowerCase();
+  const m = normal(model);
   const row = FAMILY_PRICES.find(([needle]) => matchesFamily(m, needle));
   return row ? [row[1], row[2]] : undefined;
 }
 /** Mini knows what this model costs: from a price you configured, or from its family. */
 export const priceKnown = (model: string | undefined, table: PriceTable = DEFAULT_PRICES): boolean => !!model && (Object.hasOwn(table, model) || familyPriceOf(model) !== undefined);
-function priceOf(model: string | undefined, table: PriceTable): { price: ModelPrice; estimated: boolean } {
-  return model && Object.hasOwn(table, model) ? { price: table[model], estimated: false } : { price: estimatedPrice(model), estimated: true };
+function priceOf(model: string | undefined, table: PriceTable, inputTokens = 0): { price: ModelPrice; estimated: boolean } {
+  return model && Object.hasOwn(table, model) ? { price: table[model], estimated: false } : { price: estimatedPrice(model, inputTokens), estimated: true };
 }
 export function prices(raw?: unknown): PriceTable {
   const table = { ...DEFAULT_PRICES };
@@ -62,7 +89,7 @@ export function prices(raw?: unknown): PriceTable {
   return table;
 }
 export function usageCost(model: string | undefined, usage: Usage, table = DEFAULT_PRICES): Cost {
-  const { price: p, estimated } = priceOf(model, table);
+  const { price: p, estimated } = priceOf(model, table, usage.inputTokens);
   const cached = Math.min(usage.inputTokens, Math.max(0, usage.cachedInputTokens ?? 0));
   // Anthropic bills cache writes at 125% of the input rate.
   const written = (model ?? "").toLowerCase().includes("claude") ? Math.min(usage.inputTokens - cached, Math.max(0, usage.cacheWriteInputTokens ?? 0)) : 0;
@@ -130,10 +157,11 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
   }
   async function* meter(request: CompleteRequest, signal: AbortSignal | undefined, link: UpstreamLink): AsyncGenerator<ModelChunk> {
     const req: CompleteRequest = { ...request };
-    const model = named(req.model), { price } = priceOf(model, table);
+    const model = named(req.model);
     // An upper bound, not an estimate: byte-level tokenizers never produce more tokens than UTF-8 bytes, plus a fixed
     // allowance for provider-added prompt overhead. Reserved at the more expensive input rate; actual usage settles it.
     const input = utf8Bytes(JSON.stringify({ system: req.system, messages: req.messages, tail: req.tail, tools: req.tools })) + PROMPT_OVERHEAD_TOKENS;
+    const { price } = priceOf(model, table, input);
     const left = ledger.limit - ledger.spent - ledger.reserved;
     if (left <= 0) throw new CostLimit(ledger.reason);
     // Reserved as if every input token were a cache write on Claude (the most it can cost).

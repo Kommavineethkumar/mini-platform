@@ -7,7 +7,7 @@
 //   e:<dinner>:<person>   "I'm in", or not: that person's own word too, for the day they said it about
 //   s:<dinner>            what it needs was put on the shared shopping list, for how many
 import { addDays, dayInWords, daysFrom, isDay, WEEK } from "./days";
-import { type Dish, LIMITS, readDish } from "./dish";
+import { type Dish, flat, LIMITS, readDish } from "./dish";
 import { DAY_MAX, lastDay, type Meal, MEAL_NAME_MAX, type MealOut, weekOut } from "./plan";
 import { cleanName, type Person } from "./shared";
 import type { NeededMeal, NeedState, WeekOut } from "./worker";
@@ -81,6 +81,8 @@ export function readDinners(entries: readonly DinnersEntry[]): Dinner[] {
   return [...all.values()];
 }
 
+/** Nobody has to cook on a day out. */
+export const isEatingOut = (name: string): boolean => flat(name) === "eating out";
 export const mine = (d: Dinner, me: string): boolean => d.cooks.some((c) => c.id === me);
 const said = ({ eats }: Dinner, me: string): boolean | null => (eats.yes.some((p) => p.id === me) ? true : eats.no.some((p) => p.id === me) ? false : null);
 /** "You", "Asha and Ben", "You, Asha and 2 others", with what one does and what several do. */
@@ -102,17 +104,17 @@ export function eatsText({ cooks, eats }: Pick<Dinner, "cooks" | "eats">, me: st
 export const eaters = ({ cooks, eats }: Pick<Dinner, "cooks" | "eats">): number => new Set([...cooks, ...eats.yes].map((p) => p.id)).size;
 
 /** A planned meal as the week draws it. On the shared week also who cooks and who eats along (`mine`: null until this person said). */
-export type Planned = MealOut & { cooks?: { text: string; people: Person[]; mine: boolean }; eats?: { text: string; count: number; mine: boolean | null } };
+export type Planned = MealOut & { cooks?: { text: string; people: Person[]; mine: boolean }; eats?: { text: string; count: number; mine: boolean | null }; /** "Ben does not eat nuts", when it has some. */ notFor?: string };
 export type PlannedWeek = Omit<WeekOut, "days"> & { days: (Omit<WeekOut["days"][number], "meals"> & { meals: Planned[] })[] };
 
 /** The dinners of seven days. `dish` is the dinner's own id when it has a dish that can be opened. */
-export function dinnersOut(dinners: readonly Dinner[], from: string, me: string, today: string): PlannedWeek {
+export function dinnersOut(dinners: readonly Dinner[], from: string, me: string, today: string, notFor: (d: Dinner) => string = () => ""): PlannedWeek {
   const byId = new Map(dinners.map((d) => [d.id, d])), days = new Set(daysFrom(from));
   const meals = dinners.filter((d) => days.has(d.date)).map(({ id, date, at, name }): Meal => ({ id, date, at, name }));
   return {
     from, to: lastDay(from), today, days: weekOut(from, meals, new Map(), {}, today).map((day) => ({ ...day, meals: day.meals.map((m): Planned => {
       const d = byId.get(m.id);
-      return { ...m, dish: d?.dish ? m.id : null, servings: d?.serves ?? null, minutes: d?.minutes ?? null, shoppedFor: d?.shopped ?? null, cooks: { text: cooksText(d?.cooks ?? [], me), people: d?.cooks ?? [], mine: !!d && mine(d, me) }, ...(d ? { eats: { text: eatsText(d, me), count: eaters(d), mine: said(d, me) } } : {}) };
+      return { ...m, dish: d?.dish ? m.id : null, servings: d?.serves ?? null, minutes: d?.minutes ?? null, shoppedFor: d?.shopped ?? null, cooks: { text: cooksText(d?.cooks ?? [], me), people: d?.cooks ?? [], mine: !!d && mine(d, me) }, ...(d ? { eats: { text: eatsText(d, me), count: eaters(d), mine: said(d, me) }, ...(d.date >= today ? { notFor: notFor(d) } : {}) } : {}) };
     }) })),
   };
 }
