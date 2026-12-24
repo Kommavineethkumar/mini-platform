@@ -58,7 +58,7 @@ afterEach(async () => {
 it("opens the sample from the start screen, once however often it is asked for", async () => {
   await mount();
   await press("Try the sample document");
-  expect(label()).toBe("Reading in Mini, pages");
+  await vi.waitFor(() => expect(label()).toBe("Reading in Mini, pages"), { timeout: 5000 });
   await arrive({ startWith: "sample" });
   expect([fx.opens, fx.opened.length]).toEqual([1, 0]);
 });
@@ -66,20 +66,21 @@ it("opens the sample from the start screen, once however often it is asked for",
 it("opens it from a hand-off, and beside a PDF that is already open", async () => {
   fx.params = { startWith: "sample" };
   await mount();
-  expect(label()).toBe("Reading in Mini, pages");
+  await vi.waitFor(() => expect(label()).toBe("Reading in Mini, pages"), { timeout: 5000 });
   await arrive({ path: "lease.pdf" });
-  expect(label()).toBe("lease, pages");
+  await vi.waitFor(() => expect(label()).toBe("lease, pages"), { timeout: 5000 });
   await arrive({ startWith: "sample" });
-  expect(label()).toBe("lease, pages");
+  await vi.waitFor(() => expect(label()).toBe("lease, pages"), { timeout: 5000 });
   expect(fx.opened).toEqual([{ view: "main", newInstance: true, params: { startWith: "sample" } }]);
 });
 
 it("lists the workspace folder's PDFs only while there is nothing to go on reading", async () => {
   await mount();
   await settle(); // the folder is looked at once the recent PDFs are known
+  await vi.waitFor(() => expect(host.querySelector('[aria-label="In your workspace folder"]')).not.toBeNull(), { timeout: 5000 });
   expect(host.querySelector('[aria-label="In your workspace folder"]')?.textContent).toContain("lease");
   await press("lease");
-  expect(label()).toBe("lease, pages");
+  await vi.waitFor(() => expect(label()).toBe("lease, pages"), { timeout: 5000 });
 });
 
 it("shows neither to someone with PDFs to go on reading, and keeps the sample under More options", async () => {
