@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
-import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, Popover, Segmented, Select, TextArea } from "@mini/kit";
+import { addName, Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, PickContact, Popover, Segmented, Select, TextArea } from "@mini/kit";
 import { asWhole, countProblem, dateInput, dayOfInput, endsNextDay, eventOf, everyProblem, lastDayProblem, minuteOfInput, onDate, timeInput, untilProblem, type Draft, type Visibility } from "./form";
 import { followsSaid } from "./doing";
 import { shortLength } from "./lengths";
@@ -649,7 +649,8 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             {leavesSkippedDates && <p class="when-said" role="status" aria-label="Weekly cancellations">
               Previously skipped dates stay on their original dates. They won’t move to the new weekday.
             </p>}
-            <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
+            <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly}
+              trailing={!readOnly && <PickContact onPick={(name) => { patch({ people: addName(currentDraft.current.people, name) }); form.current?.querySelector<HTMLElement>('[name="schedule-people"]')?.focus(); }} />} />
             {moreOpen && finding}
             <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
             <div class="live-row">

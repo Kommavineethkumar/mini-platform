@@ -5,6 +5,7 @@ import { giveBackBody, handoverState, isHandoverNote, outcomeNote, readComment, 
 import { addressParts, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { parseItemLink, withoutItemLinks, type ItemLink } from "@mini/types/itemLink";
+import { QUESTION_SUBJECT, parseQuestion, type Question } from "@mini/types/itemQuestion";
 
 /** The most that fits in a task's comment, in characters (the Portal's own limit). */
 export const COMMENT_LIMIT = 4000;
@@ -46,8 +47,15 @@ export interface Asked { asks: "review" | "return" | "change"; /** What they wro
 /** What a note on a task asks of `me`: to look at it, to give it back, or to change what came back. Null for any other notification. */
 export const askedOf = (n: OrgNotification, me: string | undefined): Asked | null => (me && n.kind === "task" ? (requestNote(n.body, me) ?? null) : null);
 
-/** Whether what somebody wrote asks the reader something: a sentence in it ends in a question mark. A link's own "?" is none. */
-export const isQuestion = (n: OrgNotification): boolean => (n.kind === "message" || n.kind === "task") && /[?？][)"'”’*_]*(?:\s|$)/.test(withoutItemLinks(splitItems(n.body).text));
+/**
+ * A question with answers to pick, in an item's discussion, whose answers a row offers. The Portal says that it is one; an older Portal
+ * does not, and the row shows its text. What is picked is checked against the message itself (`pickAnswer`). Null for anything else.
+ */
+export const pickable = (n: OrgNotification): Question | null =>
+  n.kind === "message" && n.question && n.workspaceId && parseDiscussionTitle(n.title) ? parseQuestion({ from: "user:-" as Address, subject: QUESTION_SUBJECT, body: n.body }) : null;
+
+/** Whether what somebody wrote asks the reader something: it has answers to pick, or a sentence in it ends in a question mark. A link's own "?" is none. */
+export const isQuestion = (n: OrgNotification): boolean => (n.kind === "message" || n.kind === "task") && (pickable(n) !== null || /[?？][)"'”’*_]*(?:\s|$)/.test(withoutItemLinks(splitItems(n.body).text)));
 
 /**
  * The place in an item that a message is about: its last line is a link to one and nothing else, as an app writes it when it tells

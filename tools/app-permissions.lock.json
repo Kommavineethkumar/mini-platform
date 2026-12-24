@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.51.0",
+    "version": "1.53.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.15.0",
+    "version": "0.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -85,7 +85,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.42.0",
+    "version": "1.43.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -158,7 +158,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.15.0",
+    "version": "0.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -334,7 +334,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.44.0",
+    "version": "1.45.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -353,6 +353,7 @@
           "teamboard.project.people.v1",
           "teamboard.fields.list.v1",
           "teamboard.task.create.v1",
+          "teamboard.task.update.v1",
           "portal.page.publish.v1",
           "portal.page.takeDown.v1",
           "files.picture.keep.v1",
@@ -372,7 +373,7 @@
     }
   },
   "dev.mini.people": {
-    "version": "0.7.1",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -393,7 +394,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.23.0",
+    "version": "1.24.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -453,7 +454,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.15.0",
+    "version": "1.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -528,7 +529,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.45.0",
+    "version": "0.46.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -538,7 +539,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.12.1",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -582,7 +583,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.25.0",
+    "version": "1.26.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -669,7 +670,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.14.0",
+    "version": "2.15.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
