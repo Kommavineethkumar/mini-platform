@@ -5,6 +5,7 @@ import { careText, dueText, nextCare, OFTEN } from "./care";
 import { lostText, seenText } from "./check";
 import { addDays, dateText, fullDate } from "./days";
 import { type Booking, booked, bookedOn, faultText, has, type Me, type Row, rowsOf, rowText, search, spanText, stateText, sumText, type Value, wants } from "./equipment";
+import { recallText } from "./recall";
 import { type Copy, TEAM_WORDS } from "./teamCopy";
 
 const APP = "dev.mini.belongings";
@@ -20,7 +21,7 @@ const spans = (all: readonly Booking[], me: Me, today: string): string => all.sl
 function item(row: Row, me: Me, today: string): LauncherItem {
   const { item: i } = row;
   const facts = [
-    ["Now", (!i.holder && lostText(row, me, today)) || stateText(i, me, today)], ["What is wrong", faultText(i, me, today)], ["Kept in", i.place], ["Last seen", seenText(row, me, today)], ["Looked after by", `${who(i.owner, me)}${row.offer ? ", until someone else does" : ""}`], ["To take it", i.ask ? `Ask ${i.owner.id === me.id ? "you" : i.owner.name} first` : ""], ["Regular care", row.care ? `${careText(row.care)}. ${dueText(row.care, today)}` : ""], ["Booked by", spans(booked(i, today), me, today)],
+    ["Now", (!i.holder && lostText(row, me, today)) || stateText(i, me, today)], ["Asked back", recallText(row, me, today)], ["What is wrong", faultText(i, me, today)], ["Kept in", i.place], ["Last seen", seenText(row, me, today)], ["Looked after by", `${who(i.owner, me)}${row.offer ? ", until someone else does" : ""}`], ["To take it", i.ask ? `Ask ${i.owner.id === me.id ? "you" : i.owner.name} first` : ""], ["Regular care", row.care ? `${careText(row.care)}. ${dueText(row.care, today)}` : ""], ["Booked by", spans(booked(i, today), me, today)],
   ] as const;
   return {
     id: `team:${row.key}`, title: i.name, subtitle: rowText(row, me, today), icon: i.fault || row.last?.not ? "warn" : i.holder ? "users" : "box",
@@ -38,10 +39,11 @@ export function teamSection(c: TeamCopy, query: string, today: string, max: numb
 export function teamComing(c: TeamCopy, today: string): WidgetItem[] {
   const me = meOf(c), last = addDays(today, NEAR_DAYS);
   return rowsOf(c.entries, c.me, today).flatMap((row): { day: string; line: string; row: Row }[] => {
-    const { item: i, care } = row, all: { day: string; line: string }[] = [];
+    const { item: i, care, recall } = row, all: { day: string; line: string }[] = [];
     if (has(i, me)) {
       const back = i.holder?.back ?? "", next = wants(i, today);
       if (next) all.push({ day: next.from, line: `${next.name} has booked it from ${dateText(next.from, today)}` });
+      if (recall && recall.id !== me.id && !(back && back <= recall.by)) all.push({ day: recall.by, line: recallText(row, me, today) });
       if (back) all.push({ day: back, line: back < today ? `Was due back ${dateText(back, today)}` : `Due back ${back === today ? "today" : dateText(back, today)}` });
     } else {
       const mine = bookedOn(i, today)?.id === me.id ? bookedOn(i, today) : booked(i, today).find((b) => b.id === me.id);
@@ -55,7 +57,7 @@ export function teamComing(c: TeamCopy, today: string): WidgetItem[] {
 }
 
 export interface SharedThing {
-  key: string; name: string; now: string; hasIt?: string; since?: string; backBy?: string; wrong?: string; lastSeen?: string; notFound?: string; keptIn?: string; about?: string; lookedAfterBy: string; needsSomeoneToLookAfterIt?: true; regularCare?: { what: string; every: string; lastDone: string; lastDoneBy?: string; dueOn: string }; askFirst: boolean;
+  key: string; name: string; now: string; hasIt?: string; since?: string; backBy?: string; askedBack?: { askedBy: string; by: string }; wrong?: string; lastSeen?: string; notFound?: string; keptIn?: string; about?: string; lookedAfterBy: string; needsSomeoneToLookAfterIt?: true; regularCare?: { what: string; every: string; lastDone: string; lastDoneBy?: string; dueOn: string }; askFirst: boolean;
   booked?: { by: string; from: string; to: string }[]; askedForBy?: string[];
 }
 export interface SharedList { summary: string; place?: string; readOn?: string; things: SharedThing[]; count: number; untrusted?: typeof TEAM_WORDS }
@@ -65,10 +67,11 @@ export function sharedList(c: TeamCopy | "none" | null, query: string, today: st
   if (!c) return { summary: "What the team shares was not opened on this computer lately. Open Belongings here once, then ask again.", things: [], count: 0 };
   const me = meOf(c), all = rowsOf(c.entries, c.me, today), found = search(all, query);
   const things = found.slice(0, LIMIT).map((row): SharedThing => {
-    const { key, item: i, asks, care } = row, lost = lostText(row, me, today), seen = seenText(row, me, today);
+    const { key, item: i, asks, care, recall } = row, lost = lostText(row, me, today), seen = seenText(row, me, today);
     const next = booked(i, today);
     return {
       key, name: i.name, now: stateText(i, me, today), ...(i.holder ? { hasIt: who(i.holder, me), since: i.holder.since, ...(i.holder.back ? { backBy: i.holder.back } : {}) } : {}),
+      ...(recall ? { askedBack: { askedBy: who(recall, me), by: recall.by } } : {}),
       ...(i.fault ? { wrong: faultText(i, me, today) } : {}), ...(seen ? { lastSeen: seen } : {}), ...(lost ? { notFound: lost } : {}), ...(i.place ? { keptIn: i.place } : {}), ...(i.about ? { about: i.about } : {}), lookedAfterBy: who(i.owner, me), ...(row.offer ? { needsSomeoneToLookAfterIt: true as const } : {}),
       ...(care ? { regularCare: { what: care.what, every: OFTEN[care.every][0], lastDone: care.on, ...(care.done ? { lastDoneBy: who(care, me) } : {}), dueOn: nextCare(care) } } : {}), askFirst: !!i.ask,
       ...(next.length ? { booked: next.map((b) => ({ by: who(b, me), from: b.from, to: b.to })) } : {}), ...(asks.length ? { askedForBy: asks.map((a) => who(a, me)) } : {}),

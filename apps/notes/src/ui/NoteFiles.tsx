@@ -80,7 +80,8 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
     settled.current?.();
     announce("Taking the notes back…");
     try {
-      const { message } = await api.importUndo(id, ws);
+      const [done, { picturesStay }] = await Promise.all([api.importUndo(id, ws), import("../bring/pictureMemory")]);
+      const message = `${done.message}${await picturesStay(id, ws)}`;
       await load();
       mini.ui.toast(message);
       announce(message);
@@ -106,11 +107,11 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
     } catch { mini.ui.toastError("The import window did not open. Try again."); }
   };
   const onAdded: ImportNotesProps["onAdded"] = (r) => {
-    void import("../bring/desk").then(({ addedWords }) => {
-      const said = r.added ? addedWords(r.added, r.from) : "These notes were already here";
+    void import("../bring/desk").then(({ addedWords, restWords }) => {
+      const said = r.added ? addedWords(r.added, r.from, r.pictures?.there) : "These notes were already here", rest = restWords(r);
       // What it added can be taken back also when it stopped half way.
       if (r.added) listen(r.import, open?.workspace);
-      mini.ui.toast(r.error === undefined ? said : `${said}. The rest were not: ${explain(r.error)}`, r.added ? TAKE_BACK : undefined);
+      mini.ui.toast(r.error === undefined ? (rest ? `${said}. ${rest}` : said) : `${said}. The rest were not: ${explain(r.error)}`, r.added ? TAKE_BACK : undefined);
       announce(said);
       return load();
     });

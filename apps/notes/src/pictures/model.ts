@@ -80,6 +80,8 @@ export function pictureTypeOf(head: Uint8Array): PictureType | null {
 /** Names a clipboard or a phone gives when it has none. */
 const NO_NAME = /^(image|picture|photo|clipboard|pasted[ _-]?image|blob|untitled|unnamed|unknown|download)?[ _-]*\(?\d{0,2}\)?$/i;
 
+export const isNoName = (name: string): boolean => NO_NAME.test(name.replace(EXTENSION, "").trim());
+
 /**
  * What a new picture is called: its own file name, or the note it went into for one that has none (a pasted screenshot), so
  * the Pictures folder reads like the notes it came from. In a shared note a short mark is added: the path is looked up on
