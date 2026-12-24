@@ -164,7 +164,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.7.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -527,7 +527,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.15.0",
+    "version": "1.16.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
