@@ -12,6 +12,8 @@ import { installedGuard } from "./installedGuard";
 import { dueSoonWidget, myOpenWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
+import { WAITING_KEY, noteLink, sharedTask, withWaiting } from "./sharedTask";
+import type { WorkLink } from "./linkedWork";
 import { boardReport, type BoardReport } from "./report";
 import type { LauncherAnswer } from "@mini/types";
 import type { BoardApi, PortalClient } from "./portal";
@@ -20,6 +22,9 @@ import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, per
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
 import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
+
+/** The way back from a new task (CONTRACT "Undo from the bar"): only on a personal board, where an action may delete one. */
+export interface TaskUndo { action: "teamboard.task.delete.v1"; input: { id: string; expectedUpdatedAt: number }; title: string }
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
@@ -34,8 +39,9 @@ export type Actions = {
   };
   "teamboard.task.create.v1": {
     input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; project?: string };
-    output: { task: SlimTask };
+    output: { task: SlimTask; undo?: TaskUndo };
   };
+  "teamboard.task.share.v1": { input: { text: string; title?: string; url?: string; sourceTitle?: string; source?: unknown }; output: { task: SlimTask; undo?: TaskUndo } };
   "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
   "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
   "teamboard.task.update.v1": {
@@ -43,7 +49,7 @@ export type Actions = {
     output: { task: SlimTask };
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
-  "teamboard.task.delete.v1": { input: { id: string }; output: { deleted: boolean } };
+  "teamboard.task.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean } };
   "teamboard.personal.work.v1": { input: Record<string, never>; output: { ran: number; open: number } };
   "teamboard.widget.due.v1": { input: { days?: number; limit?: number } | undefined; output: TaskWidget };
   "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
@@ -240,6 +246,46 @@ async function widget(ctx: WorkerCtx, title: string, assignee: string | undefine
   }
 }
 
+async function createTask(input: Actions["teamboard.task.create.v1"]["input"], ctx: WorkerCtx): Promise<Actions["teamboard.task.create.v1"]["output"]> {
+  const api = needIn(ctx, input?.project);
+  const title = requireText(input?.title, "title", 200);
+  const needsBoard = input?.column !== undefined || input?.assignee !== undefined || input?.fields !== undefined;
+  const data = needsBoard ? await api.board() : null;
+  const me = makeMe(ctx);
+  const column = data ? resolveColumn(data.board.columns, input.column) : undefined;
+  const assignee = data ? resolveAssignee(input.assignee, data.people, await me(input.assignee)) : undefined;
+  const fields = data ? fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields !== undefined ? await me("me") : "") : undefined;
+  const task = await api.createTask({
+    title,
+    notes: typeof input.notes === "string" ? input.notes : undefined,
+    column,
+    assignee: assignee ?? undefined,
+    due: dueOf(input.due) ?? undefined,
+    labels: labelsOf(input.labels),
+    fields,
+    via: viaOf(ctx.actor),
+    ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
+  });
+  ctx.log("created task", task.id);
+  if (ctx.actor.kind === "user" && isBotTask(task)) {
+    void Promise.resolve().then(() => installedGuard(() => ctx.cap("actions.invoke", "list", {}))("recipes.trigger.event.v1").then(() => ctx.invoke("recipes.trigger.event.v1", {
+      event: "teamboard.task.assigned",
+      payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
+    }))).catch(() => {});
+  }
+  const after = data ?? (await api.board());
+  return {
+    task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people),
+    ...(isPersonal(ctx) ? { undo: { action: "teamboard.task.delete.v1" as const, input: { id: task.id, expectedUpdatedAt: task.updatedAt }, title: `Take “${task.title.slice(0, 50)}” off the board` } } : {}),
+  };
+}
+
+/** Leave a link to a note for the board to keep on its task (sharedTask.ts). */
+async function keepWaiting(ctx: WorkerCtx, link: WorkLink): Promise<void> {
+  const kv = workerStore(ctx), was = await kv.get(WAITING_KEY);
+  await kv.set(WAITING_KEY, withWaiting(was, link));
+}
+
 export default defineWorker<Actions>({
   "teamboard.widget.due.v1"(input, ctx) {
     return widget(ctx, "Due soon", undefined, (d) => dueSoonWidget(d, input));
@@ -318,35 +364,17 @@ export default defineWorker<Actions>({
     return { people: data.people.map((p: Person) => ({ id: p.id, name: p.name, ...(p.email ? { email: p.email } : {}) })) };
   },
 
-  async "teamboard.task.create.v1"(input, ctx) {
-    const api = needIn(ctx, input?.project);
-    const title = requireText(input?.title, "title", 200);
-    const needsBoard = input?.column !== undefined || input?.assignee !== undefined || input?.fields !== undefined;
-    const data = needsBoard ? await api.board() : null;
-    const me = makeMe(ctx);
-    const column = data ? resolveColumn(data.board.columns, input.column) : undefined;
-    const assignee = data ? resolveAssignee(input.assignee, data.people, await me(input.assignee)) : undefined;
-    const fields = data ? fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields !== undefined ? await me("me") : "") : undefined;
-    const task = await api.createTask({
-      title,
-      notes: typeof input.notes === "string" ? input.notes : undefined,
-      column,
-      assignee: assignee ?? undefined,
-      due: dueOf(input.due) ?? undefined,
-      labels: labelsOf(input.labels),
-      fields,
-      via: viaOf(ctx.actor),
-      ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
-    });
-    ctx.log("created task", task.id);
-    if (ctx.actor.kind === "user" && isBotTask(task)) {
-      void Promise.resolve().then(() => installedGuard(() => ctx.cap("actions.invoke", "list", {}))("recipes.trigger.event.v1").then(() => ctx.invoke("recipes.trigger.event.v1", {
-        event: "teamboard.task.assigned",
-        payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
-      }))).catch(() => {});
-    }
-    const after = data ?? (await api.board());
-    return { task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people) };
+  "teamboard.task.create.v1": createTask,
+
+  /** Text shared from another app (`share.text`, sharedTask.ts): a new task in the first column, for nobody yet. */
+  async "teamboard.task.share.v1"(input, ctx) {
+    const shared = sharedTask(input);
+    if (!shared) throw new Error("There are no words in it to make a task from.");
+    const made = await createTask({ title: shared.title, ...(shared.notes ? { notes: shared.notes } : {}) }, ctx);
+    const link = shared.note ? noteLink(made.task.id, shared.note, Date.now()) : null;
+    // The task is made: a link that could not be left for the board to keep never makes it look as if it was not.
+    if (link) await keepWaiting(ctx, link).catch((e) => ctx.log("the link back was not kept", String(e)));
+    return made;
   },
 
   async "teamboard.task.update.v1"(input, ctx) {
@@ -412,7 +440,10 @@ export default defineWorker<Actions>({
     const id = requireId(input?.id);
     // shared boards keep their deletes in the Team board view, where the portal records them in the audit log
     if (!isPersonal(ctx)) throw Object.assign(new Error("Only tasks on your personal board can be deleted this way. Delete team board tasks from the Board view."), { code: "forbidden" });
-    await need(ctx).deleteTask(id);
+    const api = need(ctx);
+    // An undo says how the task was when it was made: one that was worked on since is left alone.
+    if (input.expectedUpdatedAt !== undefined && (await api.task(id)).task.updatedAt !== input.expectedUpdatedAt) throw Object.assign(new Error("That task changed since, so it was left on the board."), { code: "conflict" });
+    await api.deleteTask(id);
     ctx.log("deleted personal task", id);
     return { deleted: true };
   },

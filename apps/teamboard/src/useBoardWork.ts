@@ -6,6 +6,8 @@ import type { CollabScope } from "@mini/types";
 import { bare } from "./core";
 import type { Ctx } from "./core";
 import { FULL_BOARD, FULL_TASK, NO_LINKS, VIEW_ONLY, WORK_PER_BOARD, WORK_PER_TASK, WORK_ROOM, linkOf, linksByTask, readLink, stored } from "./linkedWork";
+import { WAITING_KEY, readWaiting } from "./sharedTask";
+import { viewStore } from "./viewStore";
 import type { LinksByTask, Work, WorkLink } from "./linkedWork";
 
 type WorkRoom = CollabRoom<unknown, unknown>;
@@ -117,6 +119,22 @@ export function useBoardWork({ enabled, personal, ctx, tasks, canWrite, isGone }
       if (room && keys.length) void room.batch(keys.map((id) => ({ op: "del" as const, id }))).catch(() => {});
     },
   }), [put, ready]);
+
+  // A task made from a note (sharedTask.ts): its link back waited for a board to be open, and is kept on the task now.
+  const count = tasks.length;
+  useEffect(() => {
+    if (!canWrite || !writable) return;
+    let live = true;
+    void (async () => {
+      const kv = viewStore(ctx.workspace), here = new Set(known.current.map((t) => t.id));
+      for (const link of readWaiting(await kv.get(WAITING_KEY)).filter((l) => here.has(l.task))) {
+        if (!live) return;
+        await put(link);
+        await kv.set(WAITING_KEY, readWaiting(await kv.get(WAITING_KEY)).filter((l) => l.key !== link.key));
+      }
+    })().catch(() => { /* it waits for the next time the board opens */ });
+    return () => { live = false; };
+  }, [canWrite, writable, count, put, ctx.workspace]);
 
   // Links whose task is no longer there are never shown. Someone who can write also takes away old ones, once the board's own
   // store has said that the task is gone: a board that was only read badly must not cost anyone a link.
