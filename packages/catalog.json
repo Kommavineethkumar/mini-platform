@@ -27275,14 +27275,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.18.0",
-    "sha256": "ff6e15e8726dc681456f292ce496f8edbd8e3b81ab743ed0ce409ef1d001284d",
-    "size": 419845,
+    "version": "0.20.0",
+    "sha256": "8479749f4a6ecc1ad9b9f6fcd388ccc71ebf70f79833abf49fdcc965e02288b4",
+    "size": 428796,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.18.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41286,14 +41286,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.32.0",
-    "sha256": "b439cb86823b084737f22bb3e5db0f9f5913d11fd54e40d5d49b1d2e43be5ddf",
-    "size": 652857,
+    "version": "1.33.0",
+    "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
+    "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.32.0",
+      "version": "1.33.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41456,7 +41456,11 @@
               "limit": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 500
+                "maximum": 2000
+              },
+              "total": {
+                "type": "boolean",
+                "description": "Also say how many notes there are in all"
               }
             }
           },
@@ -41493,6 +41497,10 @@
                     }
                   }
                 }
+              },
+              "total": {
+                "type": "integer",
+                "description": "How many notes there are in all, when asked for"
               }
             },
             "required": [
@@ -41711,6 +41719,78 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "notes.todo.reword.v1",
+          "title": "Change the words of a to-do in a note",
+          "description": "Changes what one open checkbox line of a note says, such as its date. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The line the to-do was on, 0 for the first"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The words after the box, exactly as written"
+              },
+              "words": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "The new words after the box, on one line"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "line",
+              "text",
+              "words"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "note"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Changes the to-do “{text}” in note {id} to “{words}”"
+          }
         },
         {
           "id": "notes.todo.set.v1",
@@ -43529,6 +43609,10 @@
             "title": "Pinned notes",
             "value": 2,
             "subtitle": "pinned",
+            "glance": {
+              "text": "2 pinned",
+              "icon": "pin"
+            },
             "items": [
               {
                 "title": "Plan for the week",
@@ -43576,6 +43660,10 @@
             "title": "Recent notes",
             "value": 24,
             "subtitle": "notes",
+            "glance": {
+              "text": "24 notes",
+              "icon": "note"
+            },
             "items": [
               {
                 "title": "Meeting notes",
@@ -43645,13 +43733,13 @@
               {
                 "id": "n_a:4",
                 "title": "Send the agenda",
-                "subtitle": "Today · Meeting notes",
+                "subtitle": "Due today · Meeting notes",
                 "icon": "note",
                 "private": true,
                 "tint": "warn",
                 "action": {
                   "id": "notes.todo.set.v1",
-                  "label": "Done",
+                  "label": "Mark done",
                   "icon": "check",
                   "input": {
                     "id": "n_a",
@@ -43659,7 +43747,7 @@
                     "text": "Send the agenda",
                     "done": true
                   },
-                  "done": "Ticked in the note",
+                  "done": "Marked done",
                   "undo": {
                     "id": "notes.todo.set.v1",
                     "input": {
@@ -43674,13 +43762,13 @@
               {
                 "id": "n_b:2",
                 "title": "Reply to the landlord",
-                "subtitle": "Overdue since 18 Dec · Moving house",
+                "subtitle": "Overdue 6 days · Moving house",
                 "icon": "note",
                 "private": true,
                 "tint": "danger",
                 "action": {
                   "id": "notes.todo.set.v1",
-                  "label": "Done",
+                  "label": "Mark done",
                   "icon": "check",
                   "input": {
                     "id": "n_b",
@@ -43688,7 +43776,7 @@
                     "text": "Reply to the landlord",
                     "done": true
                   },
-                  "done": "Ticked in the note",
+                  "done": "Marked done",
                   "undo": {
                     "id": "notes.todo.set.v1",
                     "input": {
@@ -43698,17 +43786,43 @@
                       "done": false
                     }
                   }
-                }
+                },
+                "more": [
+                  {
+                    "id": "notes.todo.reword.v1",
+                    "label": "Move to tomorrow",
+                    "icon": "cal",
+                    "input": {
+                      "id": "n_b",
+                      "line": 2,
+                      "text": "Reply to the landlord 18 Dec",
+                      "words": "Reply to the landlord 25 Dec"
+                    },
+                    "done": "Moved to tomorrow"
+                  },
+                  {
+                    "id": "notes.todo.reword.v1",
+                    "label": "Move to next week",
+                    "icon": "cal",
+                    "input": {
+                      "id": "n_b",
+                      "line": 2,
+                      "text": "Reply to the landlord 18 Dec",
+                      "words": "Reply to the landlord 28 Dec"
+                    },
+                    "done": "Moved to next week"
+                  }
+                ]
               },
               {
                 "id": "n_c:3",
                 "title": "Book the train",
-                "subtitle": "29 Dec · Trip ideas",
+                "subtitle": "Due 29 Dec · Trip ideas",
                 "icon": "note",
                 "private": true,
                 "action": {
                   "id": "notes.todo.set.v1",
-                  "label": "Done",
+                  "label": "Mark done",
                   "icon": "check",
                   "input": {
                     "id": "n_c",
@@ -43716,7 +43830,7 @@
                     "text": "Book the train",
                     "done": true
                   },
-                  "done": "Ticked in the note",
+                  "done": "Marked done",
                   "undo": {
                     "id": "notes.todo.set.v1",
                     "input": {
@@ -43736,7 +43850,7 @@
                 "private": true,
                 "action": {
                   "id": "notes.todo.set.v1",
-                  "label": "Done",
+                  "label": "Mark done",
                   "icon": "check",
                   "input": {
                     "id": "n_a",
@@ -43744,7 +43858,7 @@
                     "text": "Share the notes with the team",
                     "done": true
                   },
-                  "done": "Ticked in the note",
+                  "done": "Marked done",
                   "undo": {
                     "id": "notes.todo.set.v1",
                     "input": {
@@ -43764,7 +43878,7 @@
                 "private": true,
                 "action": {
                   "id": "notes.todo.set.v1",
-                  "label": "Done",
+                  "label": "Mark done",
                   "icon": "check",
                   "input": {
                     "id": "n_d",
@@ -43772,7 +43886,7 @@
                     "text": "Return the library books",
                     "done": true
                   },
-                  "done": "Ticked in the note",
+                  "done": "Marked done",
                   "undo": {
                     "id": "notes.todo.set.v1",
                     "input": {
@@ -43792,7 +43906,7 @@
                 "private": true,
                 "action": {
                   "id": "notes.todo.set.v1",
-                  "label": "Done",
+                  "label": "Mark done",
                   "icon": "check",
                   "input": {
                     "id": "n_d",
@@ -43800,7 +43914,7 @@
                     "text": "Fix the bike light",
                     "done": true
                   },
-                  "done": "Ticked in the note",
+                  "done": "Marked done",
                   "undo": {
                     "id": "notes.todo.set.v1",
                     "input": {
@@ -43868,7 +43982,8 @@
                 "title": "Note",
                 "required": true
               }
-            ]
+            ],
+            "fallback": true
           },
           {
             "id": "ask",
@@ -43927,7 +44042,7 @@
       "capabilities": [
         {
           "id": "shell.views",
-          "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
+          "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas, open the page or PDF a quote came from when you press it, and open Recipes with a note to run one on it or start its checklist again each week. Add to a task sends Board the note's title and a link back to it"
         },
         {
           "id": "model",
@@ -44052,6 +44167,13 @@
           "type": "boolean",
           "title": "Labs: Tables that are easy to fill in",
           "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTableAsk",
+          "type": "boolean",
+          "title": "Labs: Ask a table in a note",
+          "description": "In Preview, press a heading of a table to sort it, and read what each column of numbers adds up to under it. Ask about this table takes a question in plain words, such as cost for each person; the answer opens under the table, worked out on this device from the table's own cells. Keep this answer in the note writes it under the table as a sentence and a small table, with Undo. Nothing else changes the note, and no model is called. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -59032,14 +59154,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.3.0",
-    "sha256": "b75235f002e4053ba30eb3e6ea92d9360252bb8062ab02b923939725ba84b866",
-    "size": 308683,
+    "version": "0.4.0",
+    "sha256": "41d6426d8634ef138728019631af63bb884aaafd97e2184996f144ba6f37ff77",
+    "size": 293845,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
