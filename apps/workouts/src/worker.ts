@@ -127,6 +127,14 @@ function itemsGiven(d: Draft, v: unknown): Item[] {
 
 // ------------------------------------------------------------------ helpers around storage
 
+/** The units are a guess until the person says one: a kilogram or a kilometre they typed says it, for all that is shown. */
+function typedUnits(setup: Setup, w: Workout): Setup {
+  if (setup.decided) return setup;
+  const sets = w.items.flatMap((i) => i.sets), { units } = setup;
+  const weight = sets.find((s) => s.weightUnit && s.weightUnit !== units.weight)?.weightUnit ?? units.weight;
+  const distance = sets.map((s) => s.distanceUnit).find((u): u is Units["distance"] => (u === "km" || u === "mi") && u !== units.distance) ?? units.distance;
+  return weight === units.weight && distance === units.distance ? setup : { ...setup, units: { weight, distance }, decided: true };
+}
 const out = (d: Pick<Draft, "exercises" | "setup">, w: Workout): WorkoutOut => workoutOut(w, d.exercises, d.setup.units);
 const plansOut = (d: Pick<Draft, "exercises" | "setup" | "plans">): PlanOut[] => d.plans.map((p) => planOut(p, d.exercises, d.setup.units));
 const setupOut = (s: Setup): SetupOut => ({ weightUnit: s.units.weight, distanceUnit: s.units.distance, restSeconds: s.rest, decided: s.decided });
@@ -217,6 +225,7 @@ export default defineWorker<Actions>({
       const items = [...(said?.items.map((i) => ({ ex: join(d, i.exercise).id, sets: i.sets })) ?? []), ...(input.exercises === undefined ? [] : itemsGiven(d, input.exercises))];
       const w: Workout = { id: newId("w"), date, at: Date.now(), name: input.name === undefined ? "" : textOf(input.name, "name", TITLE_MAX), note: input.note === undefined ? said?.note ?? "" : textOf(input.note, "note", NOTE_MAX, true), items };
       d.put(w);
+      d.setup = typedUnits(d.setup, w);
       const workout = out(d, w);
       return { workout, message: savedWords("Added", workout, now), undo: { action: "workouts.delete.v1", input: { id: w.id }, title: `Take back ${workout.title}`.slice(0, 80) } };
     });

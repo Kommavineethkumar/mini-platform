@@ -250,6 +250,16 @@ describe("setup, the table, the launcher and the widget", () => {
     expect(await refusal("workouts.setup.set.v1", { restSeconds: 5000 })).toContain("from 0 (off) to 900");
     expect(await refusal("workouts.setup.set.v1", { weightUnit: "stone" })).toBe("weightUnit must be kg or lb.");
   });
+  it("takes the unit a person types over the guess, until they choose one", async () => {
+    restore();
+    start(undefined, {});
+    const guess = await run("workouts.setup.get.v1", {}), other = guess.weightUnit === "kg" ? "lb" : "kg";
+    const { workout } = await run("workouts.log.v1", { text: `bench 60 ${other} 3x8` });
+    expect(JSON.stringify(workout)).toContain(`60 ${other}`);
+    expect(await run("workouts.setup.get.v1", {})).toMatchObject({ weightUnit: other, distanceUnit: guess.distanceUnit, decided: true });
+    await run("workouts.log.v1", { text: `bench 60 ${guess.weightUnit} 3x8` });
+    expect((await run("workouts.setup.get.v1", {})).weightUnit).toBe(other);
+  });
   it("exports every set", async () => {
     await log("bench 60 3x8, ran 5 km in 28 min");
     expect(await run("workouts.export.v1", {})).toMatchObject({ name: "workouts.csv", rows: 4, workouts: 1 });
