@@ -481,6 +481,9 @@ impl HostEnv for SurfaceEnv {
     fn workspace_folder(&self, c: &Context) -> Option<std::path::PathBuf> {
         self.inner.workspace_folder(c)
     }
+    fn personal_workspace_unbound(&self, c: &Context) -> bool {
+        self.inner.personal_workspace_unbound(c)
+    }
     fn emit(&self, event: Event) {
         self.inner.emit(event)
     }
