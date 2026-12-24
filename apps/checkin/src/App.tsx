@@ -30,6 +30,7 @@ import { BlockerList } from "./BlockerList";
 import { useOpenBlockers } from "./useOpenBlockers";
 import { DaysLine } from "./DaysLine";
 import { useCheckinDays } from "./useCheckinDays";
+import { releaseKey, releaseOf, useShownRelease } from "./sharedRelease";
 import { RoundLine, RoundPage, RoundStart } from "./RoundPage";
 import { useRound } from "./useRound";
 import { HoldingList } from "./HoldingList";
@@ -181,6 +182,8 @@ export function App() {
   const addingMilestone = useRef(false);
   const confirmedGatesRead = useRef<number>();
   const [gatesReadError, setGatesReadError] = useState<string | null>(null);
+  /** A teammate's release checklist that was asked for and is not open yet: it waits for the milestones to be read. */
+  const wantedRelease = useRef<string | null>(null);
   const gatesReading = useRef<{ ctx: Context; seq: number }>();
   const [checkingGates, setCheckingGates] = useState(false);
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
@@ -220,7 +223,7 @@ export function App() {
     setCheckingGates(false);
     confirmedMilestonesRead.current = fm.status === "fulfilled" ? seq : undefined;
     setMilestonesLoaded(fm.status === "fulfilled");
-    if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); }
+    if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => [wantedRelease.current, s].find(id => m.some(x => x.id === id)) ?? m[0]?.id ?? ""); }
     if (fb.status === "fulfilled") { setTasks(fb.value.tasks); setDoneColumn(fb.value.doneColumn); }
     const failed = [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
     confirmedGatesRead.current = failed ? undefined : seq;
@@ -416,6 +419,26 @@ export function App() {
   const chosen = list.find(m => m.id === selected);
   // In a shared project the checklist is everyone's (useSignoffs.ts). What this person kept here before is only offered to it.
   const sharedSigns = !personal(ctx) && canShareSignoffs();
+  // A chosen release is one of the team's shared items (sharedRelease.ts): only the checklist everyone in a project has.
+  useShownRelease(mode === "gates" && sharedSigns && sharedProject && milestonesLoaded && wantedRelease.current === null && chosen ? { key: releaseKey(chosen.id), title: chosen.title } : null, shared => {
+    const id = releaseOf(shared), now = activeContext.current;
+    setNotice("");
+    if (!id || personal(now) || !now.project) { setError(id ? "That release checklist belongs to a team’s project. Open that project, then open it again." : "That is not something Check-ins can open."); return; }
+    setError(null);
+    wantedRelease.current = id;
+    round.stepAside();
+    if (mode !== "gates") setMode("gates");
+    // It may be newer than the milestones shown here, so they are read again.
+    else void reload();
+  });
+  useEffect(() => {
+    const id = wantedRelease.current;
+    if (id === null || mode !== "gates" || !milestonesLoaded || confirmedMilestonesRead.current !== generation.current) return;
+    wantedRelease.current = null;
+    if (list.some(m => m.id === id)) setSelected(id);
+    else setError("That release is not among this project’s open milestones any more. Someone may have closed or removed it.");
+    paintMilestoneDrafts(n => n + 1);
+  });
   const openMilestones = useMemo(() => milestonesLoaded ? list.map(m => m.id) : null, [milestonesLoaded, list]);
   const signs = useSignoffs({ on: sharedSigns && mode === "gates" && !!selected, ctx, client, feed, milestone: selected, milestones: openMilestones, giveBack: (milestone, title) => {
     if (signoffDrafts.current.get(milestone)?.trim()) return;
@@ -614,7 +637,7 @@ export function App() {
       }}>Add milestone</Button></div>;
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
-    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={[...MODES]} /></div>
+    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { wantedRelease.current = null; setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={[...MODES]} /></div>
     {mode !== "check" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
     <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
@@ -813,6 +836,7 @@ export function App() {
       </div>}
       {!gatesReadError && !milestonesLoaded && <p role="status">Checking active milestones…</p>}
       {list.length ? <Select label="Milestone" value={selected} onChange={value => {
+        wantedRelease.current = null;
         signView.current = { mode, selected: value };
         setSignsLoaded(false); setSelected(value);
       }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : milestonesLoaded ? <p class="muted">No active milestones. {personal(ctx) ? "Add one below." : "Add one to this project or workspace first."}</p> : null}

@@ -328,7 +328,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what is in the way is one list for ever
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);
 
-/** The days line's own words. */
+/** The view switch, and the days line's own words. */
+const viewOf = async (p: Page, name: string) => { const tab = await until(name, () => [...p.root.querySelectorAll<HTMLElement>(".viewbar [role=radio], .viewbar button, .viewbar [role=tab]")].find(x => x.textContent?.trim() === name)); await act(async () => { tab.click(); }); };
 const daysOf = (p: Page) => p.root.querySelector(".days .who-line")?.textContent ?? "";
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("check-in days are one agreement for everyone, each says their own part, and only the person’s own timer reminds them", async () => {
@@ -415,5 +416,31 @@ const form = await until("the form", () => pa.root.querySelector<HTMLTextAreaEle
     await pa.press("Undo");
     await until("back for Vic", () => /^Check-in day/.test(daysOf(pv)));
     expect((await timers(b)).some(s => s.id === id)).toBe(false);
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a release on one person’s screen opens on a teammate’s by its key, and says so when it is gone", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const [a, b] = await Promise.all([asha.mini(APP), ben.mini(APP)]);
+    for (const title of ["Alpha", "Beta"]) await t.admin("POST", `/projects/${t.project}/milestones`, { title });
+    const spy = (m: Mini) => { const shown: ({ key: string; title: string } | null)[] = [], to: { open?: (key: string) => void } = {}; Object.defineProperty(m, "shared", { value: { show: (i: { key: string; title: string } | null) => { shown.push(i); }, onOpen: (cb: (key: string) => void) => { to.open = cb; return () => {}; } } }); return { shown, to }; };
+    const sa = spy(a), sb = spy(b), [pa, pb] = [await pageOf(a), await pageOf(b)];
+    await viewOf(pa, "Release gates");
+    const select = await until("the milestones", () => { const s = pa.root.querySelector<HTMLSelectElement>("select"); return s && s.options.length === 2 ? s : undefined; });
+    const other = [...select.options].find(o => o.value !== select.value);
+    await act(async () => { select.value = other?.value ?? ""; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    const item = await until("named", () => { const i = sa.shown.at(-1); return i?.title === other?.textContent ? i : undefined; });
+    expect(item.key).toBe(`release:${other?.value}`);
+    // Ben has his check-ins open. The key brings him to the same release.
+    await until("Ben listens", () => sb.to.open);
+    expect(sb.shown.filter(Boolean)).toEqual([]);
+    await act(async () => { sb.to.open?.(item.key); });
+    await until("the same release", () => pb.root.querySelector<HTMLSelectElement>("select")?.value === other?.value);
+    await until("named for Ben too", () => sb.shown.at(-1)?.key === item.key);
+    await act(async () => { sb.to.open?.("release:gone"); });
+    await pb.says("That release is not among this project’s open milestones any more.");
+    expect(pb.root.querySelector<HTMLSelectElement>("select")?.value).toBe(other?.value);
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);
