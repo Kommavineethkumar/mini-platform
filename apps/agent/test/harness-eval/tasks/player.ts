@@ -43,6 +43,8 @@ const LOOKING_FOR: Record<string, string> = {
   "bills.upcoming.v1": "bills that are due soon", "bills.paid.v1": "mark a bill as paid",
   "teamboard.tasks.list.v1": "list the tasks on the board", "teamboard.task.create.v1": "add a task to the board", "teamboard.task.update.v1": "change a task on the board",
   "platform.reminder.set.v1": "set a reminder", "browser.navigate.v1": "open a web page", "browser.read.v1": "read the text of a web page",
+  "browser.watch.plan.v1": "plan a page watch", "browser.watch.create.v1": "tell me when a web page changes", "browser.watch.list.v1": "what my page watches found", "browser.watch.remove.v1": "stop watching a page",
+  "browser.watch.edit.v1": "change a page watch", "browser.watch.pause.v1": "pause a page watch",
 };
 
 export type Turn = Generator<Reply, void, Seen>;

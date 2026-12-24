@@ -2183,4 +2183,33 @@ mod tests {
         assert!(site.starts_with('…') && site.ends_with("claims-desk.example"), "{site}");
         assert_eq!(stain_hint(&s, 12).as_deref(), Some("Carries a value from …esk.example"), "the same words as the shell's stainHint");
     }
+
+    /// The Browser's page watches, as its manifest declares them: the card holds the sentence and the name the person says yes to,
+    /// and offers that one yes only, so no earlier yes can be spent on a watch that a page talked the agent into.
+    #[test]
+    fn a_page_watch_is_shown_in_full_and_allowed_once_only() {
+        let manifest: Value = serde_json::from_str(include_str!("../../../apps/browser/manifest.json")).unwrap();
+        let action = |id: &str| -> ActionDef {
+            let raw = manifest["actions"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap_or_else(|| panic!("no {id}"));
+            serde_json::from_value(raw.clone()).unwrap()
+        };
+        let browser = app("Browser", Vec::new());
+        let note = "Reads the page for \u{201c}when tickets are on sale\u{201d}, with your AI service. Looks every hour for 90 days, and stops when it has told you.";
+        let calls = [
+            ("browser.watch.create.v1", json!({ "url": "https://hall.example/spring", "title": "Concert tickets", "ask": "when tickets are on sale", "note": note }), Some(note)),
+            ("browser.watch.edit.v1", json!({ "id": "w_1", "name": "Concert tickets", "every": "day", "note": note }), Some(note)),
+            ("browser.watch.pause.v1", json!({ "id": "w_1", "name": "Concert tickets", "note": "Looks at the page again." }), Some("Looks at the page again.")),
+            ("browser.watch.remove.v1", json!({ "id": "w_1", "name": "Concert tickets" }), None),
+        ];
+        for (id, input, words) in calls {
+            let d = action(id);
+            assert_ne!(d.side_effect, SideEffect::Local, "{id}: Full would let it through unasked");
+            let c = card_for(&browser, &d, input, Some("run_1"), None, &Own::default());
+            assert!(c.what.text.contains("Concert tickets"), "{id}: {}", c.what.text);
+            assert_eq!(c.preview.as_ref().map(|p| p.text.as_str()), words, "{id}");
+            assert_eq!(c.offers.iter().map(|o| o.decision).collect::<Vec<_>>(), [Decision::Deny, Decision::AllowOnce], "{id}");
+        }
+        let c = card_for(&browser, &action("browser.watch.create.v1"), json!({ "url": "https://hall.example/spring", "title": "T", "note": note }), Some("run_1"), None, &Own::default());
+        assert!(c.r#where.text.contains("hall.example"), "{}", c.r#where.text);
+    }
 }

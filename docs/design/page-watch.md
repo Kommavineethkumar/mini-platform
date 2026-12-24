@@ -113,6 +113,53 @@ as `after`: nothing is missed or handled twice. The newest 300 are kept.
 Errors: `invalid_input` with `detail.reason` `needs_model` (with `means`; ask the person, then call again with `allowModel: true`) or
 `not_public`; `forbidden` with `private` or `never_kept`; `conflict` with `too_many` (100 watches), `held` (`retryAt`) or `changed`; `not_found`.
 
+## The agent
+
+"Let me know when tickets open" works in a chat with Mini's Agent. It uses the actions above, and `agents.ts` answers whenever an agent
+calls: the person, the Browser and other apps get the watcher's own answers, an agent gets the rules below.
+
+| Rule | How |
+| --- | --- |
+| Every change asks, each time | `create`, `edit`, `pause`, `remove` and `check` are `external` or `destructive`, so Full asks too. Their card is of kind `other`, which offers Allow once and Don't allow and nothing that lasts |
+| The card says what will happen | The host shows a call's `note`, which a model writes. It has to be the sentence `browser.watch.plan.v1` gives for the same words, to the letter, or nothing is changed. It says what is looked for, whether the person's AI service reads the page, how often and for how long; `allowModel` follows from it |
+| The card names the right watch | A change gives the `id` and the `name` from the list, and the two have to belong together. No two watches have the same name: the site, then the words, then a number tell twins apart. So "stop that watch" with two that fit cannot stop the wrong one |
+| Only when the person asked | `unattended` has to be `false`, which the Agent fills in and a model cannot. A run nobody is in, a helper, a bot, an outside agent and an app with an agent behind it can read watches and change none |
+| Nothing hidden in it | `call`, `ref`, `check` and `tell: "quiet"` are refused, and so are changes of page or title. Mini also shows a notice for each change |
+| A page never writes the question | An `ask` or `title` with words aimed at an AI is refused: a model reads the `ask` at every check. Search results and addresses with a code in them are refused too |
+| What a page said is data | `list`, `check`, `results` and `events` answer with the `untrusted` envelope and the injection check's verdict. Words aimed at an AI are replaced by "(left out: words aimed at an AI)", in a page's title too, and the verdict makes the run ask before every later change |
+| Nothing from a private tab | The Agent sends its own tab along, so a page it opened in an Incognito tab is refused like one of the person's |
+| It says what it cannot do | A page that turns out to need a sign-in, or is not there, leaves no watch behind; the answer has the reason in a sentence |
+
+For an agent, `list` also has the last three things each watch found, on the person's clock, and takes `query` and `days`.
+
+What is left to the model: to ask which page when several fit, what would count when the words could mean two things, and which watch
+when several fit. The descriptions of the actions say so; only a real model shows how well it is kept to.
+
+**A lasting "allow" rule the person writes by hand in Settings** for these actions, or for everything the Browser does, is still theirs
+to make: then a change goes through unasked, unless the run has met words aimed at an AI. The card never offers such a rule.
+
+A chat, as the scripted tasks in `apps/agent/test/harness-eval/tasks` play it:
+
+> **Person:** Let me know when tickets open for hall.example/spring-concert
+>
+> *The agent opens the page, reads "Tickets are not on sale yet", and asks `plan` for the sentence.*
+>
+> **Card:** Watch a page "Concert tickets" · Browser · hall.example
+> Reads the page for “when tickets are on sale”, with your AI service. Looks every hour for 90 days, and stops when it has told you.
+> **Don't allow** · **Allow once**
+>
+> **Agent:** They are not on sale yet. I'll tell you when they are.
+>
+> **Person:** Stop that ticket watch.
+>
+> **Agent:** Which one: Concert tickets, or Train tickets?
+>
+> **Person:** The train one.
+>
+> **Card:** Stop watching a page "Train tickets" · **Don't allow** · **Allow once**
+>
+> **Agent:** Train tickets is stopped. Concert tickets still runs.
+
 ## When a page cannot be read
 
 A watch never goes quiet without saying so. `core/health.ts` decides what is wrong, `core/trouble.ts` has the words and says when they
@@ -181,7 +228,7 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.trouble` (
 | A log in Tables or Notes | [A log](#a-log): `log/`, and `<WatchLog watch={watch} />` (`ui/WatchLog.tsx`) as a row of a screen that shows one watch |
 | A recipe, a tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
 | Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
-| The agent | The actions as they are. Creating and checking ask first (`external`) |
+| The agent | [The agent](#the-agent): the same actions under stricter rules, in `agents.ts` |
 | Battery and memory | `conditions` in `worker.ts` |
 
 ## A log
