@@ -69,7 +69,7 @@ export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek }: {
       <ul ref={list} class="rows" role="list" aria-label="Dishes" onKeyDown={moveRows}>
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={aboutRow(d)} />} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
+            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={aboutRow(d)} />} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
           </li>
         ))}
       </ul>

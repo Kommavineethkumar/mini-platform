@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fitLastRun, LAST_RUN_AGAIN, LAST_RUN_LINK, LAST_RUN_RANGE, LAST_RUN_READ_RANGE, LAST_RUN_VERSION, type LastRun, parseLastRun, parseLastRunAnswer } from "@mini/sdk/last-run";
 import { EDITOR_FRONT_LINK, EDITOR_FRONT_RANGE, EDITOR_FRONT_VERSION, fitEditorFront, parseEditorFront } from "@mini/sdk/editor-front";
+import { CAME_IN_ASK, CAME_IN_LIMITS, CAME_IN_LINK, CAME_IN_RANGE, CAME_IN_VERSION, parseCameIn, parseCameInAsk } from "@mini/sdk/came-in";
 import { parseLinkMessage } from "@mini/sdk/link";
 import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
 
@@ -117,5 +118,24 @@ describe("editor.front through the shell", () => {
     w.b.publish("e", msg);
     expect(agent.posted.filter((m) => m.type === "link.data").map((m) => parseEditorFront(m.data))).toEqual([file]);
     expect(files.posted.filter((m) => m.type === "link.data")).toEqual([]);
+  });
+});
+
+describe("editor.camein through the shell", () => {
+  it("Terminal's one question reaches the Editor and is answered, as both ship; nobody else may ask", async () => {
+    const w = world([shipped("editor"), shipped("terminal"), shipped("files")]), asked: unknown[] = [];
+    const editor = w.add("e", "dev.mini.editor", async (name, args) => { if (name === "link.open") return { output: { accept: true, version: CAME_IN_VERSION } }; asked.push(args); return { output: { files: 12, commits: 3, changed: [], names: [] } }; });
+    const terminal = w.add("t", "dev.mini.terminal"), files = w.add("f", "dev.mini.files");
+    w.b.hello(editor, { type: "link.hello", link: CAME_IN_LINK, role: "provider", version: CAME_IN_VERSION, features: [] });
+    for (const f of [terminal, files]) w.b.hello(f, { type: "link.hello", link: CAME_IN_LINK, role: "consumer", range: CAME_IN_RANGE, features: [] });
+    await tick();
+    expect([status(terminal), status(files)]).toMatchObject([{ state: "up" }, { state: "down", reason: "refused" }]);
+    // The fullest question there is still fits.
+    const args = { folder: `/${"w".repeat(200)}`, from: "a".repeat(40), to: "b".repeat(40), tip: "c".repeat(40), paths: Array.from({ length: CAME_IN_LIMITS.paths }, (_, i) => `${i}`.padStart(CAME_IN_LIMITS.chars / CAME_IN_LIMITS.paths - 3, "p")), examples: [".env.example"] };
+    const msg = parseLinkMessage({ mini: 1, type: "link.call", id: "c1", link: CAME_IN_LINK, name: CAME_IN_ASK, args });
+    if (msg?.type !== "link.call") throw new Error("the shell would drop this question");
+    await w.b.call("t", msg);
+    expect(parseCameInAsk((asked[0] as { args: unknown }).args)).toEqual(args);
+    expect(parseCameIn(terminal.posted.at(-1)?.output)).toMatchObject({ files: 12, commits: 3 });
   });
 });

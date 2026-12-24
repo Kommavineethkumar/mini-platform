@@ -214,3 +214,8 @@ describe("joining as a job", () => {
     expect(lib.db.get("n_new")?.trashedAt).toBeUndefined();
   });
 });
+
+it("a picked note's file says nothing of where a PDF it quotes is on this computer", () => {
+  const [file] = noteFiles([{ text: "T\n\n> a\n\n> — Source: Tides · private/tides.pdf, page 2 · via Reader", createdAt: 1, updatedAt: 1 }]);
+  expect(file?.text).toContain("> — Source: Tides · page 2 · via Reader"); expect(file?.text).not.toContain("private");
+});

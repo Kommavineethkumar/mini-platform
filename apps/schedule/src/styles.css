@@ -213,11 +213,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form { display: flex; flex-direction: column; gap: var(--sp-3); }
 .event-form .kind-row { display: flex; flex-direction: column; gap: var(--sp-1); }
 .event-form .kind-row > .mini-seg { align-self: flex-start; max-width: 100%; }
+/* Choices too wide for one row (a narrow window, large text) stand in two, all of them in sight. The kit's sliding mark knows one row
+   only, so the chosen one draws its own. */
+.event-form .kind-row { container: event-kind / inline-size; font-size: var(--fs-sm); }
+@container event-kind (max-width: 25em) {
+  .event-form .kind-row > .mini-seg { align-self: stretch; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .event-form .kind-row > .mini-seg > .thumb { display: none; }
+  .event-form .kind-row > .mini-seg > button { white-space: normal; }
+  .event-form .kind-row > .mini-seg > [aria-checked="true"] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
+  :root.dark:not([data-look]) .event-form .kind-row > .mini-seg > [aria-checked="true"] { background-image: linear-gradient(color-mix(in srgb, var(--ink) 16%, transparent) 0 100%); }
+}
 .event-form .lbl { color: var(--ink); font-size: var(--fs-sm); }
 .kind-item { display: inline-flex; align-items: center; gap: 5px; }
 .event-form .when-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .when-row.whole { grid-template-columns: 1fr 1fr; }
-.event-form .repeat-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .repeat-row .unit { color: var(--muted); font-size: var(--fs-sm); pointer-events: none; padding-right: var(--sp-1); }
 .known .when-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
@@ -404,7 +413,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .row.ov .row-who { max-width: 40%; text-align: right; }
 
 /* ---------------------------------------------------------------- dialog: repeat and live rows */
-.event-form .repeat-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); align-items: start; }
+/* Side by side while each has room for its words, at any text size; else one under the other. */
+.event-form .repeat-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(9em, 40%)), 1fr)); gap: var(--sp-2); align-items: start; }
 .event-form .live-row { padding: var(--sp-05) 0; }
 .event-form .shared-agenda-notes {
   max-block-size: 10rem;
@@ -570,8 +580,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .event-form .when-row > :first-child { grid-column: 1 / -1; }
   /* The four kinds fit side by side by their words alone. */
   .event-form .kind-row .mini-seg .kind-item svg { display: none; }
-  /* A repeat and its number still stand side by side on a phone; on the smallest they stack. */
-  .event-form .repeat-row { grid-template-columns: 1fr 1fr; }
   /* The River in a pane: the tasks and free list sit above the river, and the banks pull in less. */
   .schedule-app .river-view { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
   .schedule-app .river-side { grid-row: auto; max-height: 38vh; border-right: 0; border-bottom: 1px solid var(--hair); }
@@ -589,8 +597,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :where(:root[data-look]:not([data-contrast="more"])) .schedule-app .river-task-open:hover { background: var(--sel); }
   :where(:root[data-look]:not([data-contrast="more"])) .schedule-app .ev.ov .ov-body:hover { background: color-mix(in srgb, var(--ink) 6%, var(--ground)); }
 }
-
-@media (max-width: 359px) { .event-form .repeat-row { grid-template-columns: 1fr; } }
 
 /* ---------------------------------------------------------------- a finger instead of a mouse */
 /* The app's own small presses grow to the kit's touch height; what stands in the hours keeps the height its time gives it. */
