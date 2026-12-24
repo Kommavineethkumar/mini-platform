@@ -63,7 +63,7 @@ export function ShareDialog({ path, workspace, team, wait, draft, onShelf, share
       {typeof facts !== "string" && <Button kind="primary" disabled={!ready || sending || !!wait} onClick={() => void go()}>{sending ? "Sharing…" : "Share file"}</Button>}</>}>
     <div class="shelf-share">
       <div class="shelf-what"><span class="shelf-icon" aria-hidden="true"><Icon name="file" size={18} /></span>
-        <p><strong>{name}</strong><span>{ready ? formatBytes(facts.size) : facts === undefined ? "Looking at the file…" : "Not shared"}</span></p></div>
+        <p><strong>{name}</strong><span class="shelf-size">{ready ? formatBytes(facts.size) : facts === undefined ? "Looking at the file…" : "Not shared"}</span></p></div>
       {typeof facts === "string" ? <Banner tone="warn" role="alert">{facts}</Banner> : <>
         <Field label="Why (optional)" value={why} onInput={(text) => setWhy(text.slice(0, WHY_MAX))} placeholder="Please check the numbers on page 2" disabled={sending} onEnter={() => void go()} />
         <p class="shelf-says">Everyone who can open {team} will see this copy, the file's name, your name and what you write here. They can comment on it and save it. Your own file stays where it is, and its folder isn't shown.</p>

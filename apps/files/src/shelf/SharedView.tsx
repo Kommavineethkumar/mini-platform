@@ -35,7 +35,7 @@ export function SharedView({ file, bytes }: { file: SharedFile; bytes: Uint8Arra
   if (preview.kind === "markdown") return <PageView path="" text={preview.content ?? ""} size={bytes.length} />;
   // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
   if (preview.kind === "csv") return <section class="csv-wrap" aria-label="Table" tabIndex={0}><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{(preview.rows ?? []).map((row, r) => <tr key={r}>{row.map((cell, c) => r === 0 ? <th key={c} scope="col">{cell}</th> : <td key={c}>{cell}</td>)}</tr>)}</tbody></table></section>;
-  if (tree) return <div class="json-tree" role="group" aria-label="JSON preview">{tree}</div>;
+  if (tree) return <section class="json-tree" aria-label="JSON preview">{tree}</section>;
   if (preview.kind === "pdf" || preview.kind === "binary" || preview.kind === "oversize" || preview.kind === "image")
     return <EmptyPanel size="compact" icon="file" title="No preview for this file" body={`${preview.kind === "pdf" ? "It is a PDF" : preview.kind === "oversize" ? "It is a long file" : "It isn't text or a picture"}, ${formatBytes(bytes.length)}. Save a copy to open it.`} />;
   const text = preview.content ?? "";

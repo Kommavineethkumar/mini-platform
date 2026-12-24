@@ -15,7 +15,7 @@
 .shelf-what > .shelf-icon { background: var(--sheet); }
 .shelf-what p { display: flex; flex-direction: column; min-width: 0; max-height: 7.5em; margin: 0; overflow: auto; }
 .shelf-what strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-.shelf-what p > span { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.shelf-size { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .shelf-sending { display: flex; align-items: center; gap: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .shelf-sending > :first-child { flex: 1; }
 

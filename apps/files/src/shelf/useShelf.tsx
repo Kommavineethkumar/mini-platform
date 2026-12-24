@@ -40,6 +40,8 @@ export interface Shelf {
   folderRows: MoreRow[];
   /** Under the results of a search: shared files that match too. */
   found: (query: string) => ComponentChildren;
+  /** View params that came while Files is open. True when they were for this. */
+  asked: (params: unknown) => boolean;
   layer: ComponentChildren;
 }
 type Open = { of: string; kind: "shelf"; pick?: string; query?: string } | { of: string; kind: "share"; path: string };
@@ -114,7 +116,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
 
   // Asked for from outside: at the start, or while Files is open. It waits until the team is known.
   const [ask, setAsk] = useState<Ask | undefined>(() => askOf(mini.view?.params));
-  useEffect(() => mini.on("command", ({ name: command, args }) => { if (command === "view.params") { const next = askOf(args); if (next) setAsk(next); } }), []);
+  const asked = useCallback((params: unknown) => { const next = askOf(params); if (next) setAsk(next); return !!next; }, []);
   useEffect(() => {
     if (!ask) return;
     setAsk(undefined);
@@ -136,7 +138,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
     } finally { void device.forget(copyRoom(file.copy)).catch(() => {}); } // Looking at a file leaves no copy of it here.
   }, [scopeKey, device]);
 
-  if (!team || scopeKey === undefined) return { rows: () => [], folderRows: [], found: () => null, layer: null };
+  if (!team || scopeKey === undefined) return { rows: () => [], folderRows: [], found: () => null, asked, layer: null };
 
   /** One change of the folder at a time, like every other change in Files. */
   const onDisk = <T,>(work: () => Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
@@ -186,6 +188,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
       const hits = query.trim().length > 1 ? filterRows(files, query).length : 0;
       return hits ? <p class="muted shelf-found"><button type="button" class="shelf-link" onClick={() => setOpen({ of, kind: "shelf", query: query.trim() })}>{hits === 1 ? "1 shared file matches too" : `${hits} shared files match too`}</button></p> : null;
     },
+    asked,
     layer: here?.kind === "shelf" ? <ShelfSheet key={of} host={host} first={here.pick} query={here.query} narrow={needs.narrow} onClose={close} />
       : here?.kind === "share" ? <ShareDialog key={here.path} path={here.path} workspace={needs.workspace} team={name} draft={needs.holdsDraft(here.path)}
         wait={state === "live" ? undefined : state === "loading" ? "Connecting to your workspace…" : state === "removed" ? `You no longer have access to ${name}.` : "You're offline. You can share this when you're connected."}

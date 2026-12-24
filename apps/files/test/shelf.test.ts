@@ -3,7 +3,7 @@ import { checkComment, checkFile, checkPiece, cleanComment, cleanWhy, commentRow
 
 const ID = "a".repeat(24), COPY = "b".repeat(24);
 const amy = { id: "u-amy", name: "Amy" };
-export const shared = (over: Partial<SharedFile> = {}): SharedFile => ({ v: 1, id: ID, name: "plan.md", size: 10, by: amy, at: 1000, updatedAt: 1000, version: 1, sha256: "0".repeat(64), pieces: 1, copy: COPY, ...over });
+const shared = (over: Partial<SharedFile> = {}): SharedFile => ({ v: 1, id: ID, name: "plan.md", size: 10, by: amy, at: 1000, updatedAt: 1000, version: 1, sha256: "0".repeat(64), pieces: 1, copy: COPY, ...over });
 const row = (value: unknown, by = "u-amy", at = 5000) => ({ id: (value as SharedFile).id, value, by, at });
 
 describe("what may be shared", () => {
@@ -50,7 +50,7 @@ describe("what comes out of a room", () => {
   });
   it("takes comments of their own author only, oldest first", () => {
     const one = { v: 1, id: ID, text: "Second", by: amy, at: 20 }, two = { ...one, id: COPY, text: "First", at: 10 }, forged = { ...one, id: "e".repeat(24), text: "Fake" };
-    expect(commentRows([row(one, "u-amy", 100), row(two, "u-amy", 100), row(forged, "u-mallory", 100)]).map((c) => c.text)).toEqual(["First", "Second"]);
+    expect(commentRows([row(one, "u-amy", 100), row(two, "u-amy", 90), row(forged, "u-mallory", 80)]).map((c) => c.text)).toEqual(["First", "Second"]);
     expect(checkComment(ID, { ...one, text: "x".repeat(2001) })).not.toBeNull();
     expect(checkComment(ID, { ...one, text: "a\u202eb" })).not.toBeNull();
     expect(checkComment(ID, { ...one, html: "<b>" })).not.toBeNull();

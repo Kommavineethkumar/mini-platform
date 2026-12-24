@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Fragment, type ComponentChildren, type JSX } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
 import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, listStep, useScrollEdges, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
@@ -150,6 +150,7 @@ export function App() {
     if (noFolderRef.current?.kind === next?.kind && noFolderRef.current?.body === next?.body) return;
     noFolderRef.current = next; paintNoFolder(next);
   }, []);
+  const shelfAsked = useRef<(params: unknown) => boolean>(() => false);
   const folderSeen = useRef(false);
   const seenLookup = useRef<{ workspace: string | undefined; seen: boolean }>();
   const noFolderLookup = useRef(0);
@@ -711,7 +712,7 @@ export function App() {
     if (rootRef.current) ro.observe(rootRef.current);
     const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { await checkpointAction.current(); return { started: true }; });
     const offParams = mini.on("command", ({ name, args }) => {
-      if (name !== "view.params") return;
+      if (name !== "view.params" || shelfAsked.current(args)) return;
       const next = (args as { path?: unknown; folder?: unknown; checkpoints?: boolean } | undefined);
       const checkpoints = next?.checkpoints;
       const target = typeof next?.path === "string" ? next.path : next?.folder;
@@ -1112,6 +1113,7 @@ export function App() {
   });
   // Files shared with the workspace (Labs: shelf/)
   const shelf = useShelf({ folder: path, workspace: itemWorkspace, narrow, available: itemsAvailable, run: runItem, holdsDraft, refresh: refreshShownFolder });
+  shelfAsked.current = shelf.asked;
   const writeAtEnd = useRef(false);
   const folderNote = useFolderNote({ // A folder's own notes (Labs: foldernote/)
     folder: path, workspace: itemWorkspace, entries, selection, unchosen: selection !== null && selection === autoFile, narrow, available: itemsAvailable, run: runItem, open: (file) => void openFile(file),

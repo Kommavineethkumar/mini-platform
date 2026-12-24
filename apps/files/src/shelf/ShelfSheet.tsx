@@ -94,7 +94,6 @@ export function ShelfSheet({ host, first, query: asked = "", narrow, onClose }: 
               : <div class="shelf-split">
                 {(both || !detail) && <div class="shelf-side">
                   {wantsFilter && <Field ariaLabel="Filter shared files" icon="search" value={query} onInput={setQuery} placeholder="Filter by name, person or why" />}
-                  {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: the arrow keys move between the rows' own buttons. */}
                   <ul ref={list} tabIndex={-1} class="shelf-rows" aria-label="Shared files" onKeyDown={step}>{shown.map((r) => {
                     const mark = host.mark(r);
                     return <li key={r.id} data-flip-key={r.id}><button type="button" class={`shelf-row${r.id === pick ? " picked" : ""}`} aria-current={r.id === pick ? "true" : undefined} onClick={() => choose(r.id)}>
@@ -139,8 +138,9 @@ function Detail({ host, file, now, back }: { host: ShelfHost; file: SharedFile; 
     host.open(file, stop.signal).then((bytes) => { if (!stop.signal.aborted) setOpened({ kind: "ready", bytes }); },
       (e) => { if (!stop.signal.aborted) setOpened({ kind: "failed", message: host.words(e) }); });
     return () => stop.abort();
-    // Back online, a copy that could not be fetched is tried again by itself.
-  }, [file.copy, turn, opened.kind === "failed" && online]);
+  }, [file.copy, turn]);
+  // Back online, a copy that could not be fetched is tried again by itself.
+  useEffect(() => { if (online && opened.kind === "failed") setTurn((n) => n + 1); }, [online]);
   useEffect(() => {
     if (!mine) return;
     let live = true;

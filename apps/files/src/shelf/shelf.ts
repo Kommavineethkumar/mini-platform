@@ -118,8 +118,8 @@ export function checkComment(id: string, value: unknown): string | null {
   return whole(value.at, 1, LATEST) ? null : "time not allowed";
 }
 
-/** A time a writer gave, never later than the moment Mini received it, so no one can hold the first place. */
-const notAfter = (said: number, stamped: number) => stamped > 0 ? Math.min(said, stamped) : said;
+/** When Mini received a row. The writer's own clock can be wrong, or set ahead to hold the first place, so it only counts until then. */
+const stampOf = (said: number, row: Row) => row.at > 0 && !row.pending ? row.at : said;
 
 /** The list to show, newest first. A row whose words name someone other than the person who wrote it is left out. */
 export function shelfRows(rows: readonly Row[]): SharedFile[] {
@@ -128,8 +128,8 @@ export function shelfRows(rows: readonly Row[]): SharedFile[] {
     if (checkFile(row.id, row.value) !== null) continue;
     const file = row.value as SharedFile;
     if (file.by.id !== row.by) continue;
-    const updatedAt = notAfter(file.updatedAt, row.at);
-    out.push({ ...file, updatedAt, at: Math.min(file.at, updatedAt) });
+    const updatedAt = stampOf(file.updatedAt, row);
+    out.push({ ...file, updatedAt, at: file.version === 1 ? updatedAt : Math.min(file.at, updatedAt) });
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1));
 }
@@ -140,7 +140,7 @@ export function commentRows(rows: readonly Row[]): (Comment & { sending: boolean
   for (const row of rows) {
     if (checkComment(row.id, row.value) !== null) continue;
     const comment = row.value as Comment;
-    if (comment.by.id === row.by) out.push({ ...comment, at: notAfter(comment.at, row.at), sending: row.pending === true });
+    if (comment.by.id === row.by) out.push({ ...comment, at: stampOf(comment.at, row), sending: row.pending === true });
   }
   return out.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 }

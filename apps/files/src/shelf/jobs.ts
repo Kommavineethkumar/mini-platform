@@ -71,7 +71,8 @@ async function abandon(desk: Desk, copy: string) {
   // What waited on this device must not go out later, after the person was told it did not work.
   await desk.device.forget(room).catch(() => {});
   await loosen(desk, [room], true).catch(() => {});
-  if (!desk.signal.aborted) void clear(desk, [room]);
+  // After a workspace change the list is closed, and this waits for the next visit.
+  if (desk.list.status !== "closed") void clear(desk, [room]);
 }
 
 export async function shareFile(desk: Desk, file: Bytes, why: string, onPart?: (done: number, of: number) => void): Promise<SharedFile> {
@@ -137,7 +138,7 @@ export async function updateCopy(desk: Desk, id: string, file: Bytes, onPart?: (
 export async function stopSharing(desk: Desk, file: SharedFile): Promise<void> {
   must(desk);
   const row = desk.list.get(file.id);
-  const copy = checkFile(file.id, row?.value) === null ? (row?.value as SharedFile).copy : file.copy, rooms = [copyRoom(copy), talkRoom(file.id)];
+  const copy = row && checkFile(file.id, row.value) === null ? (row.value as SharedFile).copy : file.copy, rooms = [copyRoom(copy), talkRoom(file.id)];
   await loosen(desk, rooms, true).catch(() => {});
   if (row) await change(desk, { op: "del", id: file.id, ifSeq: row.seq ?? 0 });
   await desk.device.change("mine", (all) => { delete all[file.id]; }).catch(() => {});
