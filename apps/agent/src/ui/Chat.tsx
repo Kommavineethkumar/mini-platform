@@ -38,6 +38,7 @@ import { useLook } from "./look";
 import { ColumnResizer, LookPanel } from "./LookPanel";
 import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
+import { BroughtThread } from "./BroughtThread";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { JumpToLatest } from "./JumpToLatest";
@@ -94,6 +95,7 @@ const LazyTipLine = lazyModule(() => import("./team/TipLine").then((m) => m.TipL
 const LazyTeamPrompts = lazyModule(() => import("./team/TeamPrompts").then((m) => m.TeamPrompts));
 const LazyTeamChats = lazyModule(() => import("./team/TeamChats").then((m) => m.TeamChats));
 const LazyWorkView = lazyModule(() => import("./WorkView").then((m) => m.WorkView));
+const LazyImportChats = lazyModule(() => import("./ImportChats").then((m) => m.ImportChatsDialog));
 const LazyWorktreeDialog = lazyModule(() => import("./WorktreeDialog").then((m) => m.WorktreeDialog));
 const LazyBranchCompare = lazyModule(() => import("./BranchCompare").then((m) => m.BranchCompare));
 
@@ -874,7 +876,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           )
         ) : (
           <>
-            {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
+            {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet." action={{ label: "Import chats", haspopup: "dialog", onClick: () => c.set({ importChats: true }) }} />}
             {filter !== "all" && active.length + archived.length === 0 && (s.convs.length > 0 || filter === "bots") && (
               <EmptyPanel size="compact" icon={null} announce
                 title={filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : filter === "needs" ? "Nothing needs you." : "Nothing unread."}
@@ -1220,6 +1222,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
     ...(currentRun ? [{ icon: "history", label: "Open run inspector", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
     ...(typeof c.toggleFollowRemote === "function" ? [{ icon: "sync", label: "Chats from other devices", on: s.followRemote !== false, extra: true, onPick: () => c.toggleFollowRemote() }] : []),
+    { icon: "download", label: "Import or export chats", extra: true, onPick: () => c.set({ importChats: true }) },
     { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => { setAsideOpen(false); setLookOpen((v) => !v); } },
   ];
 
@@ -1322,6 +1325,7 @@ export function Chat({ c }: { c: Controller }) {
                   <Button size="sm" kind="ghost" onClick={loadEarlier}>Show earlier messages ({start})</Button>
                 </div>
               )}
+              {conv.brought && start === 0 && <BroughtThread key={`brought-${conv.id}`} b={conv.brought} />}
               {conv.items.map((it, i) => i < start ? null :
                 it.kind === "user" ? (
                   <div key={it.id} data-item={it.id} {...later(i)}><h2 class="visually-hidden">You said</h2><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
@@ -1385,6 +1389,7 @@ export function Chat({ c }: { c: Controller }) {
       {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
       {v2 && s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
       {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => setPage("chat")} />}
+      {s.importChats && <LazyImportChats c={c} onClose={() => c.set({ importChats: false })} />}
       {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
       {s.profileBotId && <BotProfileModal c={c} s={s} onEdit={editBot} />}

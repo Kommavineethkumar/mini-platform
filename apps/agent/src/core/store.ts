@@ -8,6 +8,7 @@ import { botLastActiveAt, ensureDeadLetter, fenceDeletedBotDeadLetters, noteTrig
 import { botMemoryKey, botStateKey } from "./bot-state";
 import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
 import type { IssueBook } from "./run-health-issues";
+import { isReference } from "./brought";
 import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
@@ -485,7 +486,7 @@ export function checkpointRefs(checkpoints: readonly RunCheckpoint[] | undefined
   return (checkpoints ?? []).flatMap((c) => c.files.flatMap(snapshotRefs));
 }
 
-const MAX_INDEX = 500;
+export const MAX_INDEX = 500;
 type RecoveryChat = { id: string; runId: string };
 
 function recoveryChat(c: Pick<ConversationSummary, "id" | "lastRunId" | "lastStatus">): RecoveryChat | undefined {
@@ -1680,6 +1681,28 @@ export class AgentStore {
     // left behind otherwise (this failing) is harmless: the next list read finds its write landed and clears it.
     if (marker && indexed) await this.removeMarker(marker).catch(() => undefined);
     return next;
+  }
+
+  /**
+   * Save new chats (ids nothing has used before) with their list entries, many in one write: an import of hundreds would
+   * otherwise write the whole list again for each. All of `chats` or none. Refused as `list_full` when the list has no room,
+   * because the list keeps the newest and would drop others. The caller keeps `chats` within what one write may hold.
+   */
+  async addConversations(chats: readonly Conversation[]): Promise<void> {
+    const full = (n: number): void => { if (n + chats.length > MAX_INDEX) throw Object.assign(new Error("The chat list has no room for that many more chats."), { code: "list_full" }); };
+    if (!this.kv.compareExchangeMany) {
+      full((await this.listConversations()).length);
+      for (const c of chats) await this.saveConversation(c);
+      return;
+    }
+    const records = chats.map((c) => ({ key: K.conv(c.id), expected: undefined, value: { ...storableConversation(c), [WRITE_ID]: `${globalThis.crypto.randomUUID()}:0` } }));
+    for (let tries = 0; tries < 20; tries++) {
+      const list = await this.kv.get<ConversationSummary[]>(K.convIndex), now = Array.isArray(list) ? list : [];
+      full(now.length);
+      const next = [...now, ...chats.map(convSummary)].sort((a, b) => b.updatedAt - a.updatedAt);
+      if (await this.kv.compareExchangeMany([{ key: K.convIndex, expected: list, value: next }, ...records])) return;
+    }
+    throw new Error("The chat list kept changing. Try again.");
   }
 
   /** `swapOrSet` on this store's storage. */
@@ -3015,15 +3038,17 @@ export function searchWords(query: unknown): string[] {
 }
 
 /** A chat's message text, whitespace collapsed: what the person typed and the text of the model's history (no tool traffic or reasoning). */
-export function conversationTexts(c: Pick<Conversation, "items" | "history">): string[] {
+export function conversationTexts(c: Pick<Conversation, "items" | "history" | "brought">): string[] {
   const out = new Set<string>();
   const add = (t: unknown) => {
     if (typeof t !== "string") return;
     const s = t.replace(/\s+/g, " ").trim();
     if (s) out.add(s);
   };
+  for (const t of c.brought?.turns ?? []) add(t.text);
   for (const it of c.items ?? []) if (it.kind === "user") add(it.text);
   for (const m of c.history ?? []) {
+    if (c.brought && isReference(m)) continue;
     if (typeof m.content === "string") add(m.content);
     else if (Array.isArray(m.content)) for (const b of m.content) if (b?.type === "text") add(b.text);
   }

@@ -32,6 +32,9 @@ importers:
       '@mini/boardkit':
         specifier: workspace:*
         version: link:../../ui/boardkit
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/deck':
         specifier: workspace:*
         version: link:../../ui/deck

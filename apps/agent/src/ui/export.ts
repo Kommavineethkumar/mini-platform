@@ -62,7 +62,7 @@ export async function chatFile(c: ChatFileSource, id?: string): Promise<{ title:
     if (it.kind !== "run" || runs[it.runId]) continue;
     runs[it.runId] = c.state.runs[it.runId] ?? (await c.store.getRun(it.runId, { readOnly: true }).catch(() => undefined));
   }
-  const has = conv.items.some((it) => it.kind === "user" || (it.kind === "run" && !!runs[it.runId]));
+  const has = !!conv.brought?.turns.length || conv.items.some((it) => it.kind === "user" || (it.kind === "run" && !!runs[it.runId]));
   return { title: conv.title, name: exportFileName(conv.title), markdown: has ? chatMarkdown(conv, runs, { steps: true, date: true }) : "" };
 }
 
