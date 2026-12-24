@@ -182,7 +182,7 @@ export function parseActivity(json: unknown): ActivityRow[] {
 /** What an app handed to another, in the words a person uses for it (crates/mini-host/src/intents.rs writes the intent's own name). */
 const HANDED: Record<string, string> = { "share.text": "text", "share.url": "a page", "create.note": "a note", "create.task": "a task", "create.event": "an event", "ask.agent": "a question", "open.url": "a link", "open.file": "a file" };
 /** Activity summaries often start with "<app id>: …" or, for the person's own, "You: …"; show the part a person reads. */
-export function activityTitle(r: ActivityRow): string {
+export function activityTitle(r: Pick<ActivityRow, "summary"> & Partial<Pick<ActivityRow, "actorKind">>): string {
   const text = r.summary.replace(/^dev\.[\w.-]+:\s*/, "").replace(/^((?:Installed|Updated) .+) \(user\)$/, "$1")
     .replace(/^(.+?) sent ([a-z]+\.[a-z.]+) to (.+?) \(.*\)$/, (_, from: string, what: string, to: string) => `${from} sent ${HANDED[what] ?? "something"} to ${to}`);
   return r.actorKind === "user" ? text.replace(/^You:\s*(?=\S)/, "") : text;
