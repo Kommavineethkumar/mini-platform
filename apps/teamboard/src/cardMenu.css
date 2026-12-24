@@ -1,0 +1,9 @@
+/* CardMenu.tsx: the button in a card's corner, beside "Run with Agent" and like it, there only under the pointer. */
+.card-more { position: absolute; top: var(--sp-15); right: calc(var(--sp-15) + var(--hit-sm) + var(--sp-1)); width: var(--hit-sm); height: var(--hit-sm); display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--raised); color: var(--muted); box-shadow: var(--pill-shadow); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.task-wrap:hover > .card-more, .task-wrap:focus-within > .card-more, .card-more[aria-expanded="true"] { opacity: 1; }
+.card-more:hover { color: var(--ink); }
+.task-wrap.can-pick > .card-more { right: calc(var(--sp-15) + 2 * (var(--hit-sm) + var(--sp-1))); }
+.task-wrap:is(.can-pick[data-picking], .dragging, .task-fly, [data-flying]) > .card-more { display: none; }
+/* By touch a press opens the task, and an unseen button would catch it. */
+@media (hover: none) { .card-more { display: none; } }
+@media (prefers-reduced-motion: reduce) { .card-more { transition: none; } }
