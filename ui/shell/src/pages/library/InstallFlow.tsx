@@ -24,6 +24,9 @@ import { elsewhereHeading } from "./incomingWords";
 import { TurnOnBackground } from "./TurnOnBackground";
 import "../../frame/approvalCard.css";
 
+/** The id a catalogue entry installs as, so its icon is drawn as it will be once it is here. A local or shared build keeps the icon it was given. */
+const listedId = (t: InstallTarget): string | undefined => (t.source.kind === "catalog" && !t.local && !t.shared && typeof t.source.packageId === "string" ? t.source.packageId : undefined);
+
 export interface InstallTarget {
   source: Record<string, unknown>;
   name: string;
@@ -179,7 +182,7 @@ export function InstallFlow(props: {
           <Button kind="primary" onClick={() => start(false, true)} disabled={act.busy}>{act.busy ? "Checking…" : "Install"}</Button>
         </>}>
         <div data-testid="install-shared" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-          <AppIcon icon={target.icon} name={target.name} category={target.category} size={44} />
+          <AppIcon icon={target.icon} packId={listedId(target)} name={target.name} category={target.category} size={44} />
           <div style={{ flex: 1, minWidth: 0, fontSize: textPx(13.5) }}>{target.about || "It is added to your Mini, for you only."}</div>
         </div>
         <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>{target.asks ? "It asks for nothing outside itself." : "If it asks for anything, you choose what to allow first."}</p>
@@ -200,7 +203,7 @@ export function InstallFlow(props: {
           <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? "Checking…" : copy.button}</Button>
         </>}>
         <div ref={step} data-testid="install-confirm" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-          <AppIcon icon={target.icon} name={target.name} category={target.category} size={44} />
+          <AppIcon icon={target.icon} packId={listedId(target)} name={target.name} category={target.category} size={44} />
           <div style={{ flex: 1, minWidth: 0, fontSize: textPx(13.5) }}>{copy.line}</div>
         </div>
         {target.asks && target.asks.length > 0 && <p style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(target.asks)}</p>}
@@ -281,7 +284,7 @@ function TakenNote({ existing, name }: { existing: ExistingApp; name: string }) 
 /** Permission rows, each led by the permission's plain title with its exact id after it in small mono, then a plain sentence;
  *  New marks a change (L2). Each checkbox is named for its permission ("Terminal: Allow") so the name stays put while its
  *  checked state says on or off. */
-export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onToggle?: (id: string, on: boolean) => void }) {
+export function PermissionLines({ lines, plain, onToggle }: { lines: ReviewLine[]; /** Without the exact ids. */ plain?: boolean; onToggle?: (id: string, on: boolean) => void }) {
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
       {lines.map((l) => {
@@ -294,7 +297,7 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: textPx(12.5), display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: "var(--sp-15)" }}>
                 <span class={titled ? undefined : "mono"} style={{ fontWeight: "var(--fw-semibold)" }}>{info.title}</span>
-                {titled && <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}>{l.id}</span>}
+                {titled && !plain && <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}>{l.id}</span>}
               </div>
               <div style={{ fontSize: textPx(12.5) }}>{hereWords(info.sentence)}</div>
               {l.reason && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Why: {l.reason}</div>}
@@ -433,9 +436,9 @@ export function ReviewDialog(props: {
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         {/* A fresh install keeps the listing's own picture from the card to here; the icon set dresses it once it is installed.
             With no listing (a file, an app from Builder), it is the picture the package brings. */}
-        <AppIcon icon={target.icon ?? review.app.icon} appId={props.updating || !target.icon ? target.appId ?? review.app.id : undefined} name={review.app.name} category={target.category} size={44} />
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: "var(--fs-lead)", fontWeight: 650 }}>{review.app.name} {review.app.version}</div>
+        <AppIcon icon={target.icon ?? review.app.icon} appId={props.updating || !target.icon ? target.appId ?? review.app.id : undefined} packId={listedId(target)} name={review.app.name} category={target.category} size={44} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: "var(--fs-lead)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{review.app.name} {review.app.version}</div>
           <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{fromFile ? " (not verified)" : ""}{props.updating && from ? ` · updating from ${from}` : ""}</div>
         </div>
       </div>
@@ -532,7 +535,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
         <span ref={doneRef}><Button kind={openable ? undefined : "primary"} onClick={props.onDone}>Done</Button></span>
         {openable && shell && <Button kind="primary" onClick={() => { openApp(shell); props.onDone(); }}>Open {name}</Button>}
       </>}>
-      <div data-testid="install-ready" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
+      <div data-testid="install-ready" style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
         <AppIcon appId={app?.id} name={name} category={app?.manifest?.category} size={44} />
         <div style={{ flex: 1, minWidth: 0, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
           {about && <span class="lib-ready-about">{about}</span>}

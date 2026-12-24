@@ -125,7 +125,7 @@ export const spokenTimes = (s: string): string => s.replace(/\b(\d{4}-\d\d-\d\d)
 });
 
 /** "Dec 29: Submit the report", "due Dec 29.": the mark after a date is no part of it, and the line reader takes one for a clock time. */
-const AFTER_DATE = /\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?)[:.](?=\s|$)/gi;
+const AFTER_DATE = /\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s+20\d\d)?)(?<=\d(?:st|nd|rd|th)?)[:.](?=\s|$)/gi;
 export const plainDates = (s: string): string => s.replace(AFTER_DATE, "$1,");
 
 export interface Found { typed: Typed; /** The last of several whole days that it names. */ last: number | null; /** The piece of text it was read from. */ from: string; /** A time zone named beside the time. */ zone: string | null }

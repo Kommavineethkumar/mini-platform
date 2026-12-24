@@ -22,6 +22,10 @@ vi.mock("@mini/sdk", () => {
   return { mini: { call, typed: () => ({ call }), on, onViewParams: (fn: (p: unknown, handoff?: unknown) => void) => { fn(h.params, h.handoff); return on("params", fn); }, context: { workspace: "local:ws_1" }, request: async () => h.apps, ui: { setTitle: (_name: string, state?: string) => { h.title = state; }, openView: (o: unknown) => { h.opened.push(o); } } } };
 });
 import { App } from "../src/App";
+import type { Desk } from "../src/api";
+import type { DishRow } from "../src/dish";
+import { ShareDishesDialog } from "../src/DishesTab";
+import type { TeamDishes } from "../src/useTeamDishes";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -75,4 +79,87 @@ it("says which keys turn the steps while cooking", async () => {
   await open({ dish: await add("Bread"), cook: true });
   expect(find("Next step").title).toMatch(/^Next step \(.+\)$/);
   expect(find("Back").title).toMatch(/^Step before \(.+\)$/);
+});
+
+const press = async (name: string | RegExp): Promise<void> => { const e = find(name); await act(async () => { e.focus(); e.click(); }); await settle(); };
+const write = async (name: string, value: string): Promise<void> => { const e = find(name) as HTMLInputElement; await act(async () => { e.focus(); e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+/** How many dialogs are open, and whether the last one asks. */
+const layers = (): [number, boolean] => [document.querySelectorAll('[role="dialog"]').length, (document.body.textContent ?? "").includes("Leave without saving?")];
+const box = (): HTMLInputElement => {
+  const hit = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')].find((e) => nameOf(e).startsWith("Dal"));
+  if (!hit) throw new Error("No box to tick for Dal");
+  return hit;
+};
+const tick = async (): Promise<void> => { await act(async () => { box().focus(); box().click(); }); await settle(); };
+
+it("asks before Escape loses a dish or words chosen for a day, and not after a look at the list", async () => {
+  await add("Dal");
+  await open({ tab: "week" });
+  await press("Plan something for today");
+  expect(layers()).toEqual([1, false]);
+  await key("Escape");
+  expect(layers()).toEqual([0, false]);
+  await press("Plan something for today");
+  await write("A dish, or a few words of your own", "Soup at Mina's");
+  await key("Escape");
+  expect(layers()).toEqual([2, true]);
+  await press("Keep editing");
+  expect(layers()).toEqual([1, false]);
+  expect((find("A dish, or a few words of your own") as HTMLInputElement).value).toBe("Soup at Mina's");
+  await write("A dish, or a few words of your own", "Dal");
+  await key("Enter");
+  expect((find("For how many") as HTMLInputElement).value).toBe("4");
+  // Another look at the list, with nothing chosen and nothing typed, is where it began.
+  await press("Choose another");
+  await write("A dish, or a few words of your own", "");
+  await key("Escape");
+  expect(layers()).toEqual([0, false]);
+});
+
+it("does not take the ticks that come with the week for the person's own, and asks once one is changed", async () => {
+  const dish = await add("Dal");
+  await run("cookbook.week.plan.v1", { dish, date: "2026-12-24" });
+  await open({ tab: "week" });
+  await press("Add this week to shopping");
+  expect(box().checked).toBe(true);
+  await key("Escape");
+  expect(layers()).toEqual([0, false]);
+  await press("Add this week to shopping");
+  await tick();
+  await key("Escape");
+  expect(layers()).toEqual([2, true]);
+  await press("Keep editing");
+  expect(box().checked).toBe(false);
+});
+
+it("asks before Escape loses a change to something on the list", async () => {
+  await run("cookbook.shopping.add.v1", { text: "2 onions" });
+  await open({ tab: "shopping" });
+  const start = async (): Promise<void> => { if (find(/^What .* is for/).getAttribute("aria-expanded") !== "true") await press(/^What .* is for/); await press("Change"); };
+  await start();
+  await key("Escape");
+  expect(layers()).toEqual([0, false]);
+  await start();
+  await write("Amount", "3 kg");
+  await key("Escape");
+  expect(layers()).toEqual([2, true]);
+  await press("Keep editing");
+  expect((find("Amount") as HTMLInputElement).value).toBe("3 kg");
+});
+
+it("asks before Escape loses the dishes ticked to share, in whatever order, and not for the one it was opened from", async () => {
+  const dishes = ["Bread", "Dal"].map((name): DishRow => ({ id: name, name, serves: 4, minutes: null, tags: [], items: [] })), closed = vi.fn();
+  const show = async (one?: DishRow): Promise<void> => { await act(async () => { render(null, root); }); await act(async () => { render(<ShareDishesDialog dishes={dishes} one={one} shared={{ place: "Team", live: true } as TeamDishes} rows={[]} desk={{} as Desk} onDone={closed} onClose={closed} />, root); }); await settle(); };
+  await show(dishes[0]);
+  await key("Escape");
+  expect([closed.mock.calls.length, layers()[1]]).toEqual([1, false]);
+  await show();
+  await tick();
+  await key("Escape");
+  expect([closed.mock.calls.length, layers()[1]]).toEqual([1, true]);
+  await press("Keep editing");
+  expect(box().checked).toBe(true);
+  await tick();
+  await key("Escape");
+  expect(closed).toHaveBeenCalledTimes(2);
 });

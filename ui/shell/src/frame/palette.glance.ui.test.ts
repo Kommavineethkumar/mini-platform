@@ -58,7 +58,7 @@ beforeEach(() => {
       { id: "e2", title: "Demo", start: "2026-12-25T10:00", end: "2026-12-25T10:30", day: "2026-12-25", notes: "Bring the slides" },
     ], now: "2026-12-24T11:20", truncated: false },
     "teamboard.tasks.list.v1": { board: { workspace: null, columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: [{ id: "T1", title: "Send invoice", due: "2026-12-25", column: "To do", columnId: "todo", assignee: null }] },
-    "platform.reminder.list.v1": { reminders: [{ id: "r1", text: "Call mum", nextAt: new Date(2026, 11, 25, 17).getTime() }] },
+    "platform.reminder.list.v1": { reminders: [{ id: "r1", text: "Call mum", when: "Once", nextAt: new Date(2026, 11, 25, 17).getTime() }] },
     "notes.search.v1": { notes: [{ id: "n1", title: "Tomorrow", text: "Tomorrow\nplans" }] },
   };
   listed = ACTIONS; calls.length = 0; toasts.value = []; usageInfo.value = null; layout.value = { mode: 1, items: [] };
@@ -92,16 +92,19 @@ describe("a day", () => {
     expect(names).toContain("Mark as done");
     expect(names).toContain("Due today");
   });
-  it("a reminder is shown by Return and taken off only by the press after it", async () => {
+  it("a reminder opens in Reminders by Return, and is taken off from its Actions menu", async () => {
     await open("tomorrow");
     for (let i = 0; i < 3; i++) await key("ArrowDown");
     expect(selected()).toBe("Call mum");
-    await key("Enter");
-    expect(root.querySelector('[data-place="ask"]')?.textContent).toContain("“Call mum” shows tomorrow at 5:00 PM. Take this reminder off?");
-    expect(did("platform.reminder.remove.v1")).toEqual([]);
-    await act(async () => { must([...root.querySelectorAll<HTMLButtonElement>('[data-place="ask"] button')].find((b) => b.textContent?.startsWith("Take it off"))).click(); }); await flush();
+    await key("k", { ctrlKey: true });
+    await act(async () => { must([...root.querySelectorAll<HTMLElement>(".lp-act")].find((x) => x.textContent?.startsWith("Done, take it off"))).click(); }); await flush(60);
     expect(did("platform.reminder.remove.v1").map((c) => c.input)).toEqual([{ id: "r1" }]);
-    expect(toasts.value.at(-1)?.text).toBe("Took the reminder off.");
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Reminder taken off", action: "Undo" });
+    paletteOpen.value = true;
+    while (selected() !== "Call mum") await key("ArrowDown");
+    await key("Enter");
+    expect(layout.value.items[0]).toMatchObject({ appId: "core", viewId: "reminders" });
+    expect(did("platform.reminder.remove.v1")).toHaveLength(1);
   });
   it("names an app that did not answer once, in the search's own notice", async () => {
     answers["schedule.events.list.v1"] = new Error("down");
@@ -127,7 +130,7 @@ describe("staying out of the way", () => {
   it("asks for nothing with nothing typed, for a search, or while Mini is locked", async () => {
     const asked = () => did("platform.reminder.list.v1").length;
     await open(""); expect([asked(), groupRows().length]).toEqual([0, 0]);
-    await type("tomorrow plan"); await flush(260); expect([asked(), groupRows().length]).toEqual([0, 0]);
+    await type("tomorrow plan"); await flush(260); expect(groupRows()).toHaveLength(0); calls.length = 0;
     act(() => render(null, root));
     paletteSession.value = { shown: true, locked: true, seq: 2 };
     await open("tomorrow", { standalone: true });

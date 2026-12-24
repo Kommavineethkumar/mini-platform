@@ -129,7 +129,7 @@ describe("botAvatarOf", () => {
   });
 
   it("takes the seed, hue and glyph the bot was given", () => {
-    expect(botAvatarOf(view(), bot({ botIdentity: { tagline: "Reads pull requests", look: { seed: "s1", hue: 210, glyph: "R" } } }))).toEqual({ seed: "s1", hue: 210, glyph: "R", state: "idle" });
+    expect(botAvatarOf(view(), bot({ botIdentity: { tagline: "Reads pull requests", look: { seed: "s1", hue: 210, glyph: "R" } } }))).toEqual({ seed: "s1", hue: 210, glyph: "R", icon: "reviewer", state: "idle" });
     expect(botAvatarOf(view(), bot({ botIdentity: { look: { hue: 12 } } }))).toEqual({ seed: "b", hue: 12, state: "idle" });
     expect(botAvatarOf(view(), bot({ botIdentity: { tagline: "Only words" } }))).toEqual({ seed: "b", state: "idle" });
   });

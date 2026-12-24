@@ -14,9 +14,8 @@ import { addToSplit, splitAddChoices, splitRoom } from "../state/splitAdd";
 import { openDiscussion } from "../state/itemDiscussions";
 import { DiscussionButton } from "./DiscussionButton";
 import { ItemPeople } from "./ItemPeople";
-import { discussable } from "./discussionCommands";
+import { discussable, shareable } from "./discussionCommands";
 import { copyItemLink, linkOf } from "../state/itemLinks";
-import { sharedViews } from "../state/sharedItems";
 import { keepForTeam, keptEntry, takeOffShelf } from "../state/teamShelf";
 import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
@@ -63,7 +62,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   // the view for as long as the menu keeps its budget with More… in it, and what does not fit waits behind More….
   const talk = discussable(item.id);
   const kept = talk && keptEntry(talk);
-  const shown = sharedViews.value.get(item.id);
+  const shown = shareable(item.id);
   const copy = shown && linkOf(shown) ? <MenuItem key="link" icon="link" onClick={run(() => { void copyItemLink(shown); })}>Copy link</MenuItem> : null;
   const talkRows = talk ? [
     <MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>,
@@ -128,7 +127,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
       )}
       <MenuSep />
       <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={run(() => closeViewGlided(item.id))}>Close view</MenuItem>
-      {isApp && <MenuItem icon="trash" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}
+      {isApp && <MenuItem icon="stop" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}
     </Popover>
   );
 }

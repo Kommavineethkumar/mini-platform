@@ -50,6 +50,7 @@ vi.mock("./host", async (orig) => {
           ] };
           const u = new URL(path, "https://test.invalid");
           if (u.pathname.endsWith("/members/home-author")) return { member: { ...row("home-author"), name: "Resolved author" } };
+          if (u.pathname.endsWith("/members/gone-author")) throw Object.assign(new Error("Member not found."), { code: "not_found", status: 404 });
           if (method === "GET" && u.pathname.endsWith("/invites")) {
             const org = u.pathname.split("/")[2];
             const reply = state.inviteResponses.get(org);
@@ -106,7 +107,7 @@ function Harness() {
     h("button", { onClick: () => s.go("members") }, "Open members"),
     h("button", { onClick: () => { s.switchOrg("beta"); s.go("members"); } }, "Switch org"),
     h("button", { onClick: () => s.go("audit") }, "Open audit"),
-    s.nav.section === "home" && h("p", {}, s.nameOf("home-author")),
+    s.nav.section === "home" && h("p", {}, s.nameOf("home-author"), " and ", s.nameOf("gone-author")),
     s.nav.section === "members" && h(Members, {}),
     s.nav.section === "audit" && h("p", {}, s.people.map((p) => p.email).join(",")));
 }
@@ -167,7 +168,7 @@ it("distinguishes an unavailable invitation list from a recognized empty list af
 
 it("does not fetch a roster at boot, pages Members, and loads complete options only on a picker view", async () => {
   await findText("Open members");
-  await findText("Resolved author");
+  await findText("Resolved author and A former member");
   expect(state.requests.some(({ path }) => path.endsWith("/members"))).toBe(false);
   click("Open members");
   await findText("alpha-first@example.test");

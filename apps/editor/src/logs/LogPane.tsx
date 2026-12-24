@@ -220,7 +220,7 @@ export function LogPane({ name, path, keep, onOpen, files, held }: Props) {
 
     {(filtered || reading || notice || problem || file.cut) && <div class="lg-now">
       {problem ? <span class="lg-bad" role="alert">{problem}</span> : <>
-        {notice && <span class="lg-notice" role="status"><Icon name="info" size={14} />{notice}{!s.gone && <button type="button" class="lg-x" aria-label="Hide this" onClick={() => { s.told = file.startedOver; redraw(); }}><Icon name="x" size={11} /></button>}</span>}
+        {notice && <span class="lg-notice" role="status"><Icon name="info" size={14} />{notice}{!s.gone && <button type="button" class="lg-x" aria-label="Hide this" title="Hide this" onClick={() => { s.told = file.startedOver; redraw(); }}><Icon name="x" size={12} /></button>}</span>}
         {f.to > 0 && <Chip onEnd={() => filter({ from: 0, to: 0 })} label="Show all of the time">{stretchWords(f.from, f.to, days)}</Chip>}
         {kind && <Chip onEnd={() => filter({ kind: -1 })} label="Show every line"><ShapeWords words={kind.words || "Other errors"} /></Chip>}
         {filtered && s.mode === "lines" && <span class="lg-count num">{count(rows.length)} of {plural(store.size, "entry", "entries")}</span>}
@@ -265,5 +265,5 @@ const readQueryWords = (typed: string): string => { const q = readQuery(typed); 
 
 function Whole({ label, children }: { label: string; children: ComponentChildren }) { return <section class="lg" aria-label={`Log ${label}`}>{children}</section>; }
 function Chip({ children, label, onEnd }: { children: ComponentChildren; label: string; onEnd(): void }) {
-  return <span class="lg-chip"><span class="lg-chip-t">{children}</span><button type="button" class="lg-x" aria-label={label} title={label} onClick={onEnd}><Icon name="x" size={11} /></button></span>;
+  return <span class="lg-chip"><span class="lg-chip-t">{children}</span><button type="button" class="lg-x" aria-label={label} title={label} onClick={onEnd}><Icon name="x" size={12} /></button></span>;
 }

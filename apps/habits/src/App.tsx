@@ -185,6 +185,9 @@ export function App() {
       toast(!mayKeep ? `${h.name} is not kept together any more. You may only look in ${place}, so what you did until now stays there.` : behind ? `${h.name} is only yours once ${place} can be reached again.` : `${h.name} is only yours again.`, () => together.relink(link));
     },
   };
+  /** For the team's "What changed": what was agreed about a habit kept together. Never who did it or did not, nor who is away. Its name
+   *  is said once somebody else keeps it too: that list stays when the habit is taken back. */
+  const tellTeam = (id: string, words: string, group?: Group) => mini.shared?.did(words, { key: id, title: group?.people.some((p) => !p.me) ? group.habit.name : "A habit to keep together" });
   /** After the dialog said what others will see. A shared habit is added first, unless the person has one of that name. */
   async function keep() {
     if (!together || !keeping) return;
@@ -197,6 +200,7 @@ export function App() {
     } else if (habit?.status === "stopped") await send("habits.update.v1", { id: habit.id, stopped: false });
     if (!habit) return;
     const own = habit, link = await together.keep(own, group?.id);
+    tellTeam(link.id, group ? "joined in" : "shared it", group);
     await load();
     setKeeping(null);
     if (group) focus.current = { id: own.id, on: ".habit-open" };
@@ -211,23 +215,26 @@ export function App() {
   async function setGoal(group: Group, times: number | null) {
     if (!(await together?.setGoal(group, times))) return false;
     setAiming(null);
+    if (times !== null) tellTeam(group.id, "set a goal for the week", group);
     setSaid(times === null ? "The goal is removed." : `Your goal is ${times} times a week, between you.`);
     return true;
   }
   async function setEnd(group: Group, until: number | null) {
     if (!(await together?.setEnd(group, until === null ? null : { from: group.end?.from ?? today, until }))) return false;
     setEnding(null);
+    if (until !== null) tellTeam(group.id, "set a last day", group);
     setSaid(until === null ? "The last day is removed." : `You keep ${group.habit.name} together until ${longDate(until, today)}.`);
     return true;
   }
   async function goOn(group: Group) {
     const was = group.end;
-    if (was && (await together?.setEnd(group, null))) toast(`You go on with ${group.habit.name} together.`, async () => { await together?.setEnd(group, was); });
+    if (was && (await together?.setEnd(group, null))) toast(`You go on with ${group.habit.name} together.`, async () => { if (!(await together?.setEnd({ ...group, end: undefined }, was))) toast("The last day was not put back. Somebody may have set another one."); });
     else toast("It was not saved. Try again.");
   }
   async function suggest(group: Group, suggested: Suggested | null) {
     if (!(await together?.meet(group, suggested))) return false;
     setMeeting(null);
+    if (suggested) tellTeam(group.id, "suggested a time to do it together", group);
     const rest = names(group.people.filter((p) => !p.me).map((p) => p.name));
     if (!suggested) setSaid("Called off.");
     // Nobody gets a message by themselves. The discussion is one press away, where naming somebody tells them.
