@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
 import { BestHours } from "./BestHoursView";
 import { BlockPlanAhead, BlockPlanList, BlockPlanStart, useBlockPlan } from "./BlockPlanView";
+import { BlockTitle } from "./BlockTitle";
 import { CancelledBlock } from "./CancelledBlock";
 import { Durations } from "./Durations";
 import { WeekBars, weekBars, type FocusDay } from "./WeekBars";
@@ -593,6 +594,15 @@ export function App() {
     intentionInput.current?.focus();
     setAnnouncement(`${name || "Focus block"} added to your plan.`);
   };
+  /** A new name for the running block. A button pressed to leave the field (Finish early, say) waits until the name is kept. */
+  const renaming = useRef<Promise<void>>();
+  const rename = (name: string, done: () => void) => {
+    if (state !== confirmedStatus.current || controlInFlight.current === generation.current || !state?.session) return;
+    const { startedAt, endsAt, status, remainingMs } = state.session;
+    const flight = act("rename", { title: name, expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } }, done, `This block is now ${name}.`)
+      .finally(() => { if (renaming.current === flight) renaming.current = undefined; });
+    renaming.current = flight;
+  };
   /** `more`: what the request carries besides the timer it is about, and what to say and do once it went through. */
   const controlTimer = (name: "pause" | "resume" | "cancel" | "complete" | "extend" | "restore", more: { status?: unknown; endsAt?: string; said?: string; done?: (answer: unknown) => void } = {}) => {
     const version = generation.current;
@@ -605,7 +615,8 @@ export function App() {
     controlInFlight.current = version;
     setControllingAt(version);
     const { said, done, ...input } = more;
-    void act(name, { ...(name === "extend" && !more.endsAt ? { minutes: MORE_MIN } : {}), ...input, expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } }, done, said).finally(() => {
+    const go = () => act(name, { ...(name === "extend" && !more.endsAt ? { minutes: MORE_MIN } : {}), ...input, expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } }, done, said);
+    void (renaming.current ? renaming.current.then(go) : go()).finally(() => {
       if (controlInFlight.current !== version) return;
       controlInFlight.current = undefined;
       if (alive.current && generation.current === version) setControllingAt(undefined);
@@ -729,7 +740,7 @@ export function App() {
     </div>}
     <p class="sr-only" aria-live="polite">{announcement}</p>
     {active ? <section ref={(el) => { card.current = el; stage.current = el; }} onFocusIn={e => { had.current = e.target as HTMLElement; }} class={`stage-card timer${dryMark ? " dry-mark" : ""}`} data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" aria-describedby="focus-left" aria-keyshortcuts="Space" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
-      <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
+      <BlockTitle key={state?.session?.startedAt} title={state?.session?.title ?? ""} disabled={timerUnavailable} onRename={rename} />
       <TimerDial
         paused={paused}
         deadline={deadline}
