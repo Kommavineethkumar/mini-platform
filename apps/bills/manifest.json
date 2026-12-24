@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3082,9 +3082,39 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "bills.launcher.find.v1",
+      "title": "Find a bill in the launcher",
+      "description": "The bills as a screen of Mini's launcher, opened first and marked paid second. To read them, use bills.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "bills.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "upcoming",

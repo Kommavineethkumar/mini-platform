@@ -176,6 +176,25 @@ describe("the colour bar on its own", () => {
     }
   });
 
+  it("does not cover the name of the frame the selection is in, while there is room elsewhere", () => {
+    const F = "f" as ShapeId, A = "a" as ShapeId;
+    const at = (x: number) => {
+      const doc = new Map<ShapeId, Shape>([[F, { ...rect({ x: 100, y: 200, w: 500, h: 300 }), kind: "frame", text: "Plan for spring" } as Shape], [A, rect({ x, y: 210 })]]) as Doc;
+      const { stage } = mount({ doc, bounds: (id) => doc.get(id) as BoxShape | undefined, selection: [A], near: () => [F, A] });
+      return stage.querySelector<HTMLElement>(".colour-bar");
+    };
+    Object.defineProperties(HTMLElement.prototype, { clientWidth: { configurable: true, get: () => 800 }, clientHeight: { configurable: true, get: () => 600 } });
+    try {
+      // The name stands over the frame's top left corner: a shape there has the bar below it.
+      expect(at(110)?.hasAttribute("data-below")).toBe(true);
+      // Further along the frame there is no name above it.
+      expect(at(400)?.style.top).toBe(`${210 - 10 - 36}px`);
+    } finally {
+      delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+    }
+  });
+
   it("writes one edit for a pick", () => {
     const { stage, commit } = mount();
     act(() => { stage.querySelector<HTMLButtonElement>('button[aria-label="Purple"]')?.click(); });

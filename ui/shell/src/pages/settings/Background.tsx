@@ -38,6 +38,8 @@ export function Background(props: { toast: PageProps["toast"] }) {
   // Locked by the organisation's `background.allow` (flow SET-35): the switch stays in view, off and out of reach, under the lock line.
   const control = (v: typeof keep, label: string, key: BackgroundKey, on: string, off: string) =>
     <Toggle label={label} on={!!v?.on} disabled={!v || v.disabled || v.locked || act.busy} onChange={(next) => void set(key, next, next ? on : off)} />;
+  /** A switch that cannot be turned on here says why on the row itself, not only behind its "?". A locked one has its own line. */
+  const whyOff = (v: typeof keep) => (v?.disabled && !v.on && !v.locked ? v.sub : undefined);
   const lockOf = (v: typeof keep): OrgLockInfo | undefined => (v?.locked ? { who: activeOrgName(contexts.value) } : undefined);
 
   return (
@@ -45,9 +47,9 @@ export function Background(props: { toast: PageProps["toast"] }) {
       {/* STA-14: settings Mini could not read are not drawn as "Off". */}
       {!info && load.error ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot read its background settings" safe="Your background settings were not changed." /> : (
       <SettingGroup id="background">
-        <Setting id="keep-running" lock={lockOf(keep)} title="Keep Mini running in the background" sub={keep?.on ? "On: Mini stays up with no window." : "Off: Mini quits with its last window."} help={<>{keep?.sub}{info?.keepRunning && !lock && <><br />{WHAT_KEEPS_RUNNING}{info.dock && <><br />{DOCK_HELP}</>}</>}</>}
+        <Setting id="keep-running" lock={lockOf(keep)} title="Keep Mini running in the background" sub={whyOff(keep) ?? (keep?.on ? "On: Mini stays up with no window." : "Off: Mini quits with its last window.")} help={<>{keep?.sub}{info?.keepRunning && !lock && <><br />{WHAT_KEEPS_RUNNING}{info.dock && <><br />{DOCK_HELP}</>}</>}</>}
           control={control(keep, "Keep Mini running in the background", KEEP_KEY, "Mini keeps running when you close its window.", "Mini quits with its last window.")} />
-        <Setting id="login-start" lock={lockOf(login)} title="Start Mini at login" sub={login?.on ? "On: Mini starts when you sign in." : "Off: Mini starts when you open it."} help={login?.sub}
+        <Setting id="login-start" lock={lockOf(login)} title="Start Mini at login" sub={whyOff(login) ?? (login?.on ? "On: Mini starts when you sign in." : "Off: Mini starts when you open it.")} help={login?.sub}
           control={control(login, "Start Mini at login", LOGIN_KEY, "Mini starts when you sign in.", "Mini no longer starts at login.")} />
         {island && (
           <Setting id="island-notch" lock={lockOf(island)} title="Show the island at the notch" sub={island.on ? "On: live activity shows at the notch." : "Off: no island."} help={island.sub}
