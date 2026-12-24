@@ -5,18 +5,18 @@
 //  - an event that takes the person's time now lies on a block that is still ahead: the block can go to the next open time;
 //  - a block has started and nothing came of it yet: the rest of today can move down, around the meetings;
 //  - the working day is ending and some of today's blocks passed with their tasks still open: they can go to the next working day.
-// Only the person's own blocks are ever moved: time for a Board task, or "Focus time" that was held (blocksList.ts). Never any other
+// Only the person's own blocks are ever moved: time for a Board task or for to-dos in Notes, or "Focus time" that was held (blocksList.ts). Never any other
 // event, never one that repeats, and never without a press. Where a block goes is worked out by fitTasks.ts, like a new one.
-import { boardTaskOf } from "./about";
+import { thingsOf, type Thing } from "./about";
 import { isHeld } from "./blocksList";
 import { FIT_DAYS, GAP, deadlineOf, nextOpen, placeEach, type Look } from "./fitTasks";
-import { slippedBlocks, type BoardTask, type TaskBlock } from "./taskBlocks";
+import { keeping, leftOf, slippedBlocks, type PlanTask, type TaskBlock } from "./taskBlocks";
 import { overlaps, quarterFrom } from "./freeTime";
 import { workDay } from "./lengths";
 import { MINUTE, addDays, clock, dayKey, daysBetween, minuteOfDay, startOfDay, type Occurrence, type ScheduleEvent, type Span, type Stored } from "./model";
 
-/** One stretch of time this person set aside: for a task of the Board, or as focus time (`taskId` null). */
-export interface OwnBlock { id: string; private: boolean; value: ScheduleEvent; taskId: string | null }
+/** One stretch of time this person set aside: for a Board task or to-dos from Notes, or as focus time (`of` empty). */
+export interface OwnBlock { id: string; private: boolean; value: ScheduleEvent; of: Thing[] }
 /** A block and the time it could have instead; null when no open time was found. */
 export interface Move { block: OwnBlock; to: Span | null }
 
@@ -24,9 +24,19 @@ export interface Move { block: OwnBlock; to: Span | null }
 export function ownBlocks(stored: Stored[], allMine: boolean): OwnBlock[] {
   return stored.flatMap((s): OwnBlock[] => {
     if (!(s.private || allMine) || s.readOnly || (s.value.repeat ?? "none") !== "none") return [];
-    const taskId = boardTaskOf(s.value);
-    return taskId !== null || isHeld(s.value) ? [{ id: s.id, private: s.private, value: s.value, taskId }] : [];
+    const of = thingsOf(s.value);
+    return of.length > 0 || isHeld(s.value) ? [{ id: s.id, private: s.private, value: s.value, of }] : [];
   }).sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1));
+}
+
+/** Everything it was set aside for is finished. */
+export const isDone = (b: OwnBlock, done: ReadonlySet<string>): boolean => b.of.length > 0 && b.of.every((t) => done.has(t.key));
+/** What is known of everything a block is for. */
+export const tasksFor = (b: OwnBlock, tasks: ReadonlyMap<string, PlanTask>): PlanTask[] => b.of.flatMap((t) => tasks.get(t.key) ?? []);
+/** What is to be done first of what a block is for: the soonest date that is still ahead, else the last one that passed. */
+function dueFor(b: OwnBlock, tasks: ReadonlyMap<string, PlanTask>, now: number): PlanTask | undefined {
+  const dated = tasksFor(b, tasks).flatMap((task) => { const by = deadlineOf(task); return by !== null ? [{ task, by }] : []; }).sort((x, y) => x.by - y.by);
+  return (dated.find((x) => x.by > now) ?? dated[dated.length - 1])?.task;
 }
 
 /** What is there around the blocks that are to move: other blocks of task time keep their distance, everything else is just taken. */
@@ -34,10 +44,10 @@ interface Around { busy: Span[]; blocks: Span[]; now: number }
 /** `taken`: the occurrences that take this person's time, their blocks among them. */
 export function aroundOf(moving: OwnBlock[], blocks: OwnBlock[], taken: Occurrence[], now: number): Around {
   const gone = new Set(moving.map((b) => b.id));
-  const task = new Set(blocks.filter((b) => b.taskId !== null).map((b) => b.id));
+  const task = new Set(blocks.filter((b) => b.of.length > 0).map((b) => b.id));
   return {
     busy: taken.filter((o) => !gone.has(o.eventId) && !task.has(o.eventId)).map((o) => o.value),
-    blocks: blocks.filter((b) => b.taskId !== null && !gone.has(b.id)).map((b) => b.value), now,
+    blocks: blocks.filter((b) => b.of.length > 0 && !gone.has(b.id)).map((b) => b.value), now,
   };
 }
 
@@ -51,7 +61,7 @@ export interface Covered { block: OwnBlock; by: [Occurrence, ...Occurrence[]] }
 /** The blocks that are not over yet and share time with an event, with those events. Two blocks of the person's own are no clash. */
 export function coveredBlocks(blocks: OwnBlock[], taken: Occurrence[], now: number): Covered[] {
   const own = new Set(blocks.map((b) => b.id));
-  const events = taken.filter((o) => !own.has(o.eventId) && !isWholeDay(o.value) && boardTaskOf(o.value) === null);
+  const events = taken.filter((o) => !own.has(o.eventId) && !isWholeDay(o.value) && thingsOf(o.value).length === 0);
   return blocks.flatMap((block): Covered[] => {
     if (block.value.end <= now) return [];
     const [first, ...rest] = events.filter((o) => overlaps(o.value, block.value)).sort((a, b) => a.value.start - b.value.start);
@@ -65,7 +75,7 @@ export function coveredBlocks(blocks: OwnBlock[], taken: Occurrence[], now: numb
  */
 export function toOffer(covered: Covered[], o: { done: ReadonlySet<string>; now: number; writtenAt: (id: string, isPrivate: boolean) => number | undefined }): Covered[] {
   return covered.filter(({ block, by }) => {
-    if (block.value.start <= o.now || (block.taskId !== null && o.done.has(block.taskId))) return false;
+    if (block.value.start <= o.now || isDone(block, o.done)) return false;
     const mine = o.writtenAt(block.id, block.private);
     return mine === undefined || by.some((e) => (o.writtenAt(e.eventId, e.private) ?? Infinity) >= mine);
   });
@@ -76,7 +86,7 @@ export const coveredKey = ({ block, by }: Covered): string =>
   `on ${block.id} ${block.value.start}-${block.value.end} ${by.map((o) => `${o.id}@${o.value.start}`).sort().join(" ")}`;
 
 /** On its own day, later first and then earlier; then before its task is due; and only then after that. */
-function looksFor(b: OwnBlock, task: BoardTask | undefined, now: number): Look {
+function looksFor(b: OwnBlock, task: PlanTask | undefined, now: number): Look {
   const day = startOfDay(b.value.start), next = addDays(day, 1), last = addDays(startOfDay(now), FIT_DAYS);
   const by = task ? deadlineOf(task) : null;
   const due = by !== null && by > next ? Math.min(by, last) : next;
@@ -85,8 +95,8 @@ function looksFor(b: OwnBlock, task: BoardTask | undefined, now: number): Look {
 }
 
 /** A time for each of these blocks, all of them at once, so that no two are offered the same. */
-export function movesFor(moving: OwnBlock[], tasks: ReadonlyMap<string, BoardTask>, around: Around): Move[] {
-  const to = placeEach({ ...around, looks: moving.map((b) => looksFor(b, b.taskId === null ? undefined : tasks.get(b.taskId), around.now)) });
+export function movesFor(moving: OwnBlock[], tasks: ReadonlyMap<string, PlanTask>, around: Around): Move[] {
+  const to = placeEach({ ...around, looks: moving.map((b) => looksFor(b, dueFor(b, tasks, around.now), around.now)) });
   return moving.map((block, i) => ({ block, to: to[i] ?? null }));
 }
 
@@ -98,10 +108,10 @@ export type Delay = (typeof DELAYS)[number];
 /** A block has to have been waiting this long, in minutes, before it is brought up. */
 export const LATE_AFTER = 10;
 
-/** What is left of today: blocks that are not over, and those that passed with their task still open. Finished tasks need no time. */
-export function restOfToday(blocks: OwnBlock[], passed: TaskBlock[], done: ReadonlySet<string>, now: number): OwnBlock[] {
-  const today = dayKey(now), open = new Set(passed.map((b) => b.id));
-  return blocks.filter((b) => dayKey(b.value.start) === today && (b.value.end > now ? !(b.taskId !== null && done.has(b.taskId)) : open.has(b.id)));
+/** What is left of today: blocks that are not over, and those that `passed` with their task still open (`missedToday`). Finished tasks need no time. */
+export function restOfToday(blocks: OwnBlock[], passed: OwnBlock[], done: ReadonlySet<string>, now: number): OwnBlock[] {
+  const today = dayKey(now), open = new Map(passed.map((b) => [b.id, b]));
+  return blocks.flatMap((b) => (dayKey(b.value.start) !== today ? [] : b.value.end > now ? (isDone(b, done) ? [] : [b]) : open.get(b.id) ?? []));
 }
 
 /** What a delay counts from: the block that has started, or now when the last one is over already, or the first one ahead. */
@@ -159,10 +169,15 @@ export function runLate(rest: OwnBlock[], by: Delay, around: Around): Late {
 /** The last working hour of today, and everything after it. */
 export const dayIsEnding = (now: number): boolean => now >= workDay(startOfDay(now)).to - 60 * MINUTE;
 
-/** Today's blocks that passed with their tasks still open: the slipped ones of Fit my tasks, of this one day. */
-export function missedToday(blocks: OwnBlock[], tasks: BoardTask[], all: TaskBlock[], now: number): OwnBlock[] {
-  const slipped = new Set(slippedBlocks(all, tasks, now).map((b) => b.id)), today = dayKey(now);
-  return blocks.filter((b) => slipped.has(b.id) && dayKey(b.value.start) === today);
+/** Today's blocks that passed with their tasks still open: the slipped ones of Fit my tasks, of this one day. A shared one is there for what is left of it. */
+export function missedToday(blocks: OwnBlock[], tasks: PlanTask[], all: TaskBlock[], now: number): OwnBlock[] {
+  const slipped = new Map(slippedBlocks(all, tasks, now).map((b) => [b.id, b])), today = dayKey(now);
+  return blocks.flatMap((b) => {
+    const was = dayKey(b.value.start) === today ? slipped.get(b.id) : undefined;
+    if (!was) return [];
+    const of = leftOf(was, all, tasks, now);
+    return [{ ...b, of, value: keeping(was, of) }];
+  });
 }
 
 /** The next open time from tomorrow on. */
@@ -187,7 +202,7 @@ export const withLeft = (was: readonly string[], keys: readonly string[]): strin
 // ------------------------------------------------------------------ words
 
 /** "your time for “Write the report”", or "your focus time". */
-export const blockName = (b: OwnBlock): string => (b.taskId === null ? "your focus time" : `your time for “${b.value.title}”`);
+export const blockName = (b: OwnBlock): string => (b.of.length === 0 ? "your focus time" : `your time for “${b.value.title}”`);
 
 /** "3 PM" on the block's own day, "tomorrow, 9 AM", "Thu, 9 AM" within a week, else with the date. */
 export function whereSaid(to: Span, from: Span, now: number, hour12: boolean): string {

@@ -11,7 +11,7 @@ import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), cap: null as null | ((...a: unknown[]) => Promise<unknown>),
-  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], apps: [] as unknown[], opened: [] as unknown[], opener: null as null | ((key: string) => void),
+  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], did: [] as string[], apps: [] as unknown[], opened: [] as unknown[], opener: null as null | ((key: string) => void),
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host")), off = () => () => {};
@@ -20,7 +20,7 @@ vi.mock("@mini/sdk", async (orig) => {
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, settings: {},
       get collab() { return shell.collab; }, on: off, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
-      shared: { show: (i: unknown) => { shell.shown.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
   };
 });
@@ -57,10 +57,10 @@ async function open(person: Person, host = createTestHost({ manifest }), params:
 }
 beforeEach(async () => {
   team = new Team();
-  shell.shown = []; shell.apps = []; shell.opened = [];
+  shell.shown = []; shell.did = []; shell.apps = []; shell.opened = [];
   shell.opener = null;
   const host = createTestHost({ manifest });
-  asha = { host, trips: new TeamTrips({ cap: host.ctx.cap, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
+  asha = { host, trips: new TeamTrips({ cap: host.ctx.cap, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
   lisbon = (await run(host, "add", { name: "Lisbon", from: "2030-09-12", to: "2030-09-15" })).trip.id;
   await run(host, "plan.add", { trip: lisbon, text: "Tram 28" });
   await run(host, "booking.add", { trip: lisbon, type: "stay", title: "Hotel Alma", code: "HX7K2P" });
@@ -88,6 +88,8 @@ describe("whoever shares", () => {
     expect(button("I’m going")).toBeUndefined();
     expect(JSON.stringify([...team.room(`trip.${lisbon}`).values()])).not.toMatch(/HX7K2P|Diary/);
     expect(shell.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
+    // Mini knows that the trip is on screen by then, so the others hear that it was shared.
+    expect(shell.did).toEqual(["shared it"]);
     await press("More");
     expect(names("[role=menuitem]").some((n) => /^Delete/.test(n))).toBe(false);
     expect(names("[role=menuitem]").length).toBeLessThanOrEqual(10);
@@ -147,6 +149,7 @@ describe("a teammate", () => {
     await until("Fado gone", () => !holds());
     await press("Undo");
     await until("Fado back", holds);
+    expect(shell.did).toEqual(["is going", "added to the plan", "took something off the plan", "took a change back"]);
     expect((await host.run<{ next?: { id: string } }>(worker, "trips.list.v1", {})).next?.id).toBe(lisbon);
     await press("More");
     expect(names("[role=menuitem]")).toContain("I’m not going");

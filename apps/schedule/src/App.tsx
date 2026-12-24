@@ -26,6 +26,7 @@ import { useSecondClock } from "./SecondClockView";
 import { DayTogether } from "./DayTogether";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import { write, type Written } from "./fitWrites";
+import { NoteTodos, todosSaid } from "./NoteTodos";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
 import { useBoardTasks } from "./useBoardTasks";
 import { isMoving, usePlansMove } from "./usePlansMove";
@@ -48,7 +49,7 @@ import { WeekGrid, type WeekGridProps } from "./WeekGrid";
 import { RepliesFailed, WhoIsComing, askedOf, useReplies, type Asked } from "./RepliesView";
 import { AskTimesDialog, WhichTimeDialog, WhichTimeLine, useWhichTime } from "./WhichTimeView";
 import { inTheWay, marksOf, type TimeMark } from "./whichTime";
-import { CANT, askWords, hasOthers, type Turnout } from "./replies";
+import { CANT, isOut, askWords, hasOthers, type Turnout } from "./replies";
 import { countedKeys, placeSig } from "./gridMotion";
 import { copyDraft } from "./copyEvent";
 import { oneOf, splitDate } from "./oneDate";
@@ -97,7 +98,7 @@ import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
 import { bindNoter, type Noter } from "./aroundPress";
 import { offersNotes } from "./aroundMeeting";
 import { bindCreator, bindUndoer, createAsked, undoAsked, undoIsTyped, undoOnScreen, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { aboutSaid, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
+import { aboutSaid, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
 
@@ -813,7 +814,7 @@ export function App() {
   const plansRead = rs.status !== "loading" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading");
   const fit = useFitTasks({
     on: labs.fitTasks, place: planPlace, board: boardTasks, stored, allMine: room?.scope.kind === "personal", now, hour12,
-    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" },
+    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" }, turnout: replies.turnout,
     ready: plansRead, canWrite: fitWhere !== null,
     othersSeeBusy: fitWhere === "private" && busy.on && !busy.readOnly,
     week: fitWeek, drawn: { start: firstDay, end: addDays(days[days.length - 1] ?? firstDay, 1) },
@@ -826,9 +827,9 @@ export function App() {
   const fitShown = labs.fitTasks && fitWhere !== null && (view === "week" || view === "day");
   const fitNarrow = width <= PANEL_NARROW;
   // "Plans that move with the day" (Labs, usePlansMove.ts): what became of the time set aside, written in the same room.
-  const notComing = useCallback((o: Occurrence) => replies.turnout(askedOf(o))?.mine?.answer === "no", [replies.turnout]);
+  const notComing = useCallback((o: Occurrence) => isOut(replies.turnout(askedOf(o))), [replies.turnout]);
   const plans = usePlansMove({
-    on: labs.plansMove && fitWhere !== null, place: planPlace, ready: plansRead, board: boardTasks, client: overlayClient,
+    on: labs.plansMove && fitWhere !== null, place: planPlace, ready: plansRead, tasks: labs.fitTasks ? fit.tasks : boardTasks.tasks, client: overlayClient,
     shown: view === "week" || view === "day", today: (view === "week" || view === "day") && days.includes(todayStart),
     stored, allMine: room?.scope.kind === "personal", now, hour12, out: notComing,
     me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" },
@@ -1643,6 +1644,12 @@ export function App() {
     } } : undefined;
   };
 
+  /** The same for a block of to-dos from Notes, which only "Fit my tasks" makes: with its switch off, nothing about them is shown. */
+  const forTodos = (value: ScheduleEvent): EventDialogProps["about"] => {
+    const of = labs.fitTasks ? todosOf(value) : [];
+    return of.length > 0 ? { said: todosSaid(of.length), more: <NoteTodos value={value} of={of} fit={fit} now={now} /> } : undefined;
+  };
+
   const openTask = (t: RiverTask) => {
     if (!ownsOverlayRoom()) return;
     setNotice(null);
@@ -2082,7 +2089,7 @@ export function App() {
             draftAudience={defaultVisibility}
             ghosts={ghosts}
             ghostSaid={(o) => (isMoving(o.id) ? { name: "New time", after: "not moved yet. Delete leaves it where it was" } : null)}
-            onLeaveOut={(id) => (isMoving(id) ? plans.ghostLeave(id) : fit.leaveOut(ghostKey(id).replace(/#[12]$/, "")))}
+            onLeaveOut={(id) => (isMoving(id) ? plans.ghostLeave(id) : fit.leaveOut(ghostKey(id)))}
             taskSaid={labs.fitTasks || labs.plansMove ? (o) => {
               if (!o.private && scope.kind !== "personal") return null;
               const lies = plans.mark(o);
@@ -2190,7 +2197,7 @@ export function App() {
           onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id)}
           notesFor={notesFor(editing, open.day)}
-          about={forTask(shared && !editing.private ? undefined : editing.value.about, labs.fitTasks
+          about={shared && !editing.private ? undefined : forTodos(editing.value) ?? forTask(editing.value.about, labs.fitTasks
             ? <TaskBlockMore value={editing.value} tasks={fit.tasks} focusHere={fit.focusHere} now={now} /> : undefined)}
           elsewhere={elsewhere}
           apps={apps} onOpenOrigin={openOrigin}

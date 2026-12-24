@@ -14,9 +14,8 @@ import {
   LATE_AFTER, LEFT_KEY, aroundOf, coveredBlocks, coveredKey, coveredMark, dayIsEnding, delaysFor, laterDay, missedToday, movesFor, ownBlocks, parseLeft, passedKey, restOfToday, runLate,
   toOffer, whereSaid, withLeft, type Covered, type Delay, type Late, type Move, type OwnBlock,
 } from "./planShift";
-import { blocksOf, type BoardTask } from "./taskBlocks";
+import { blocksOf, type PlanTask } from "./taskBlocks";
 import { blocksWord, useBlockWrites } from "./useBlockWrites";
-import type { BoardRead } from "./useBoardTasks";
 
 /** The ids of the dashed blocks in the grid. */
 const GHOST = "shift:";
@@ -39,7 +38,8 @@ export interface PlansMoveArgs {
   writtenAt: (id: string, isPrivate: boolean) => number | undefined;
   now: number;
   hour12: boolean;
-  board: BoardRead;
+  /** The Board's tasks, and the to-dos of Notes where Fit my tasks reads them. */
+  tasks: PlanTask[];
   client: OverlayClient;
   roomNow: () => BlockRoom | null;
   onShowDay: (day: number) => void;
@@ -55,7 +55,7 @@ export interface PlansMove {
   /** The block that has started and is not being worked on. */
   late: OwnBlock | null;
   missed: Move[];
-  tasks: ReadonlyMap<string, BoardTask>;
+  tasks: ReadonlyMap<string, PlanTask>;
   /** "Running late" can be chosen: there are blocks left today. */
   canRunLate: boolean;
   /** Shown as dashed blocks, not written yet. `off`: those that come off the schedule instead of going to another day. */
@@ -104,7 +104,7 @@ function useFocused(client: OverlayClient, during: Span | null, now: number): bo
 }
 
 export function usePlansMove(a: PlansMoveArgs): PlansMove {
-  const { now, stored, hour12, board } = a;
+  const { now, stored, hour12 } = a;
   const place = a.on && a.ready ? a.place : null;
   const { note, setNote, writing, run, changeOf } = useBlockWrites({ place, roomNow: a.roomNow, onWritten: a.onWritten });
   const [by, setBy] = useState<Delay | null>(null);
@@ -127,8 +127,8 @@ export function usePlansMove(a: PlansMoveArgs): PlansMove {
   const blocks = useMemo(() => (place === null ? [] : ownBlocks(stored, a.allMine)), [stored, a.allMine, place]);
   const taken = useMemo(() => (blocks.length === 0 ? [] : expandEvents(stored, { start: today, end: fitRange(today, today).end })
     .filter((o) => (a.allMine || takesTimeOf(o, a.me, a.me)) && !a.out(o))), [blocks, stored, a.allMine, a.me.id, a.me.name, a.out, today]);
-  const tasks = useMemo(() => new Map(board.tasks.map((t) => [t.id, t])), [board.tasks]);
-  const done = useMemo(() => new Set(board.tasks.filter((t) => t.done).map((t) => t.id)), [board.tasks]);
+  const tasks = useMemo(() => new Map(a.tasks.map((t) => [t.id, t])), [a.tasks]);
+  const done = useMemo(() => new Set(a.tasks.filter((t) => t.done).map((t) => t.id)), [a.tasks]);
   const onThem = useMemo(() => coveredBlocks(blocks, taken, now), [blocks, taken, now]);
   const kept = new Set(left ?? []);
   const known = left !== null;
@@ -138,8 +138,8 @@ export function usePlansMove(a: PlansMoveArgs): PlansMove {
     .flatMap((m, i): OfferedMove[] => { const c = offered[i]; return c ? [{ ...m, covered: c, key: coveredKey(c) }] : []; });
 
   const all = useMemo(() => (place === null ? [] : blocksOf(stored, a.allMine, today)), [stored, a.allMine, place, today]);
-  const passed = missedToday(blocks, board.tasks, all, now);
-  const rest = restOfToday(blocks, all.filter((b) => passed.some((x) => x.id === b.id)), done, now);
+  const passed = missedToday(blocks, a.tasks, all, now);
+  const rest = restOfToday(blocks, passed, done, now);
   const started = rest.find((b) => b.value.start <= now - LATE_AFTER * MINUTE && b.value.end > now) ?? null;
   const focused = useFocused(a.client, started ? { start: started.value.start, end: started.value.end } : null, now);
   const late = known && started && a.today && focused === false && !kept.has(passedKey("late", started)) ? started : null;

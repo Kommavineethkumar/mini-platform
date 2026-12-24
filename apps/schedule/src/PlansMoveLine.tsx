@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DayLine } from "./dayLine";
 import type { Span } from "./model";
-import { coveredSaid, lateSaid, missedPress, missedSaid, passedKey, runLateSaid, whereSaid, type Delay, type OwnBlock } from "./planShift";
+import { coveredSaid, lateSaid, missedPress, missedSaid, passedKey, runLateSaid, tasksFor, whereSaid, type Delay, type OwnBlock } from "./planShift";
 import { whenSaid } from "./taskBlocks";
 import { isLate } from "./useFitTasks";
 import type { OfferedMove, PlansMove } from "./usePlansMove";
@@ -19,7 +19,7 @@ interface Common { plans: PlansMove; now: number; hour12: boolean }
 function OtherTimes({ plans, block, now, hour12 }: Common & { block: OwnBlock }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const times = at ? plans.others(block) : [];
-  const task = block.taskId === null ? undefined : plans.tasks.get(block.taskId);
+  const of = tasksFor(block, plans.tasks);
   return <>
     <Button size="sm" kind="ghost" haspopup="menu" expanded={!!at} disabled={plans.writing} label={`Other times for ${block.value.title}`} onClick={(e) => {
       const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -28,7 +28,7 @@ function OtherTimes({ plans, block, now, hour12 }: Common & { block: OwnBlock })
     {at && (
       <Popover x={at.x} y={at.y} width={TIMES_WIDTH} label="Other times" onClose={() => setAt(null)}>
         {times.length === 0 && <p class="fit-none">No other open time was found.</p>}
-        {times.map((s) => <MenuItem key={s.start} sub={isLate(s, task) ? "after its date" : undefined} onClick={() => { setAt(null); plans.moveTo(block, s); }}>{whenSaid(s, now, hour12)}</MenuItem>)}
+        {times.map((s) => <MenuItem key={s.start} sub={isLate(s, of, now) ? "after its date" : undefined} onClick={() => { setAt(null); plans.moveTo(block, s); }}>{whenSaid(s, now, hour12)}</MenuItem>)}
       </Popover>
     )}
   </>;
@@ -46,9 +46,9 @@ function CoveredActs({ plans, m, now, hour12, short }: Common & { m: OfferedMove
 }
 
 /** What is not good about the time that is offered, when something is. */
-function toldOf(plans: PlansMove, block: OwnBlock, to: Span | null): string {
+function toldOf(plans: PlansMove, block: OwnBlock, to: Span | null, now: number): string {
   if (!to) return " No open time was found in the coming weeks.";
-  return isLate(to, block.taskId === null ? undefined : plans.tasks.get(block.taskId)) ? " The next open time is after its date." : "";
+  return isLate(to, tasksFor(block, plans.tasks), now) ? " The next open time is after its date." : "";
 }
 
 function Shell({ icon, said, label, note, children, below }: { icon: string; said: ComponentChildren; label: string; note: string | null; children: ComponentChildren; below?: ComponentChildren }) {
@@ -69,7 +69,7 @@ function CoveredLine({ plans, now, hour12 }: Common) {
   const list = plans.covered, [one] = list;
   if (!one) return null;
   if (list.length === 1) return (
-    <Shell icon="warn" label="Your plan has changed" note={plans.note} said={<>{coveredSaid(one.covered, now)}{toldOf(plans, one.block, one.to)}</>}>
+    <Shell icon="warn" label="Your plan has changed" note={plans.note} said={<>{coveredSaid(one.covered, now)}{toldOf(plans, one.block, one.to, now)}</>}>
       <CoveredActs plans={plans} m={one} now={now} hour12={hour12} />
     </Shell>
   );
@@ -83,7 +83,7 @@ function CoveredLine({ plans, now, hour12 }: Common) {
             {list.map((m) => (
               <li key={m.block.id} class="shift-row">
                 <span class="shift-what"><span class="shift-title" title={m.block.value.title}>{m.block.value.title}</span>
-                  <span class="shift-sub">{whenSaid(m.block.value, now, hour12)}, under “{m.covered.by[0].value.title}”{m.covered.by.length > 1 ? ` and ${m.covered.by.length - 1} more` : ""}.{toldOf(plans, m.block, m.to)}</span></span>
+                  <span class="shift-sub">{whenSaid(m.block.value, now, hour12)}, under “{m.covered.by[0].value.title}”{m.covered.by.length > 1 ? ` and ${m.covered.by.length - 1} more` : ""}.{toldOf(plans, m.block, m.to, now)}</span></span>
                 <span class="shift-acts"><CoveredActs plans={plans} m={m} now={now} hour12={hour12} short /></span>
               </li>
             ))}
@@ -115,7 +115,7 @@ function DraftLine({ plans, now, hour12 }: Common) {
             {d.late.over.map((m) => (
               <li key={m.block.id} class="shift-row">
                 <span class="shift-what"><span class="shift-title" title={m.block.value.title}>{m.block.value.title}</span>
-                  <span class="shift-sub">No room left today.{toldOf(plans, m.block, m.to)}</span></span>
+                  <span class="shift-sub">No room left today.{toldOf(plans, m.block, m.to, now)}</span></span>
                 <span class="shift-acts">
                   <Segmented kind="choice" label={`What to do with ${m.block.value.title}`} value={d.off.has(m.block.id) ? "off" : "to"} onChange={(v) => plans.takeOff(m.block.id, v === "off")}
                     items={[{ value: "to", label: m.to ? `Move to ${whereSaid(m.to, m.block.value, now, hour12)}` : "Leave it" }, { value: "off", label: "Take it off" }]} />
@@ -148,7 +148,7 @@ function MissedLine({ plans, now, hour12 }: Common) {
   if (!one) return null;
   const titles = list.length > 1 ? list.map((m) => m.block.value.title).join(", ") : undefined;
   return (
-    <Shell icon="history" label="What did not happen today" note={plans.note} said={<span title={titles}>{missedSaid(list.map((m) => m.block))}{list.length === 1 ? toldOf(plans, one.block, one.to) : ""}</span>}>
+    <Shell icon="history" label="What did not happen today" note={plans.note} said={<span title={titles}>{missedSaid(list.map((m) => m.block))}{list.length === 1 ? toldOf(plans, one.block, one.to, now) : ""}</span>}>
       {movable.length > 0 && <Button key="move" size="sm" disabled={plans.writing} title={movable.map((m) => `${m.block.value.title}: ${m.to ? whenSaid(m.to, now, hour12) : ""}`).join("\n")} onClick={() => plans.move(movable)}>{missedPress(movable, now)}</Button>}
       {list.length === 1 && <OtherTimes plans={plans} block={one.block} now={now} hour12={hour12} />}
       <Button key="leave" size="sm" kind="ghost" disabled={plans.writing} onClick={() => plans.leave(list.map((m) => passedKey("missed", m.block)))}>{list.length === 1 ? "Leave it" : "Leave them"}</Button>

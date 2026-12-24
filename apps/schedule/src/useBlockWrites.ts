@@ -13,6 +13,8 @@ export interface BlockWritesArgs {
 }
 export interface BlockWrites {
   writing: boolean;
+  /** The same at this very moment, not as it was last drawn. */
+  writingNow: () => boolean;
   /** What just happened or could not, in words. */
   note: string | null;
   setNote: (note: string | null) => void;
@@ -32,7 +34,7 @@ export function useBlockWrites(a: BlockWritesArgs): BlockWrites {
   const placeNow = useRef(a.place);
   placeNow.current = a.place;
   return {
-    writing, note, setNote,
+    writing, writingNow: () => busyNow.current, note, setNote,
     run: async (changes, said, after) => {
       const room = a.roomNow();
       if (busyNow.current || changes.length === 0) return;

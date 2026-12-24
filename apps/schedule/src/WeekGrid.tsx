@@ -4,7 +4,7 @@
 // event (up and down in a day, left and right to the next day with one), Enter opens, Alt+arrows move, Alt+Shift+arrows resize.
 import type { Ref } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, listStep, RollingNumber, useListMotion, useSettle } from "@mini/kit";
+import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle } from "@mini/kit";
 import {
   DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
@@ -23,6 +23,10 @@ import { YOU_LEAD } from "./turns";
 
 export const HOUR_PX = 56;
 const STEP = 15;
+/** The arrow keys on an event, for its tooltip, assistive tech and the line that shows while the keyboard is on one. */
+const MOVE_KEYS = "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight";
+const moveHint = (): string => `Move it with ${formatShortcut("Alt+ArrowUp")} and the other arrows`;
+const lengthHint = (): string => `Change its length with ${formatShortcut("Alt+Shift+ArrowUp")} or ${formatShortcut("Alt+Shift+ArrowDown")}`;
 /** A pointer has to travel this far before a press becomes a drag. */
 const SLOP = 4;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
@@ -363,7 +367,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
           data-event={occ.eventId}
           {...stopProps(b.value, day)}
           aria-label={ghost ? `${moving?.name ?? "Proposed time"} for ${v.title}, ${dayLabel(v.start)}, ${time}, ${moving?.after ?? "not added yet. Delete leaves it out"}` : `${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
-          aria-keyshortcuts={locked ? undefined : ghost ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight Delete" : "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"}
+          aria-keyshortcuts={locked ? undefined : ghost ? `${MOVE_KEYS} Delete` : `${MOVE_KEYS} Alt+Shift+ArrowUp Alt+Shift+ArrowDown`}
+          title={locked ? undefined : ghost ? moveHint() : `${moveHint()}. ${lengthHint()}`}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             if (locked) return;
@@ -539,6 +544,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
           </div>
         </div>
       </div>
+      {/* Only while the keyboard is on an event it can move (styles.css). Said to assistive tech by the event itself. */}
+      {!readOnly && <p class="keys-line" aria-hidden="true">{moveHint()}. {lengthHint()}.</p>}
     </div>
   );
 }

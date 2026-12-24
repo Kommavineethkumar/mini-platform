@@ -2128,6 +2128,10 @@ interface SessionProps {
    */
   origin?: { from: string; text: string; cards: readonly string[]; back?: Back; /** Words or a page from any app (sentIn.ts), with its own way back. */ sent?: SentSource; seeds?: readonly SeedCard[] };
   onSeeded?: () => void;
+  /** Words or a page sent to Creative while this session was open, which the person put in it: added to that lane in one step, once
+   *  the board can take them (then `onBrought`). */
+  bring?: { id: string; from: string; lane: string; cards: readonly string[] };
+  onBrought?: () => void;
   /**
    * Trail (Labs, trail.ts): the path the work came by, kept with the session on this device. Shown under the title in place of
    * the origin's words, and carried on by Put on a board and Make an app from this.
@@ -2166,7 +2170,7 @@ function untouched(r: Pick<Room<Item>, "entries" | "get">, made: readonly { id: 
   return { ops, ids, kept };
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS, note, onward, onNext, land, onLanded }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS, note, onward, onNext, land, onLanded, bring, onBrought }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -3095,7 +3099,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     add(lane, text, about);
   }, [add]);
   // A pasted list is one step to take back. A card of it that was changed since, or that someone else voted on or answered, stays.
-  const addList = useCallback((lane: string, texts: readonly string[], about: CardAbout | undefined, undone: () => void) => {
+  const addList = useCallback((lane: string, texts: readonly string[], about: CardAbout | undefined, undone: () => void, saying?: (cards: string) => string) => {
     const r = ctxRef.current.room;
     if (!r) return;
     setFind((f) => (finding(f) && !texts.every((text) => cardMatches({ text, by: ctxRef.current.me }, f)) ? NO_FIND : f));
@@ -3103,7 +3107,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const made = texts.flatMap((text) => add(lane, text, about, true) ?? []);
     if (made.length === 0) return;
     const offered = r.readOnly ? null : offerUndo(r, {
-      text: made.length === 1 ? "1 card added" : `${made.length} cards added`, items: [], failed: LIST_UNDO_FAILED,
+      text: saying ? saying(cardsText(made.length)) : `${cardsText(made.length)} added`, items: [], failed: LIST_UNDO_FAILED,
       restore: async () => {
         const { ops, kept } = untouched(r, made, ctxRef.current.me.id);
         if (ops.length > 0) await r.batch(ops);
@@ -3115,6 +3119,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (offered) setNotice((n) => (n?.tone === "ok" ? null : n));
     void Promise.all(made.map((m) => m.done)).then((ok) => { if (!ok.includes(true) && offered?.()) dropUndo(); });
   }, [add, offerUndo, dropUndo]);
+  // Words or a page from any app that the person put in this session (App.tsx, StartOffer.tsx): one step, which Undo takes back.
+  const broughtIn = useRef<string>();
+  useEffect(() => {
+    if (!bring || broughtIn.current === bring.id || !ready || !room || rs.room !== room || (rs.status !== "live" && rs.status !== "offline")) return;
+    broughtIn.current = bring.id;
+    onBrought?.();
+    const lanes = LANES[kind], at = Math.max(0, lanes.findIndex((l) => l.id === bring.lane)), lane = lanes[at];
+    if (rs.readOnly || !lane) { setNotice({ tone: "error", text: "You can only view this session, so nothing was added to it." }); return; }
+    if (narrow) showLane(at);
+    addList(lane.id, bring.cards, undefined, () => {}, (cards) => `${cards} from ${bring.from} added to ${lane.title}`);
+  });
   // A card deleted by someone else while it was being edited here, or since it was left unfinished: what was written is kept
   // to copy, as a failed add is.
   useEffect(() => {
@@ -3870,6 +3885,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     followFocus.current = null;
     el.focus();
   });
+  // Opened from the list: the row or button pressed there went with the list, so the keyboard starts at this session's title.
+  useEffect(() => {
+    if (enter && focusLost()) screen.current?.querySelector<HTMLElement>(".heading h1")?.focus({ preventScroll: true });
+  }, []);
   useKeepFocus(screen, (lost) => {
     const lanes = lanesRef.current;
     const open = (el: HTMLElement | null | undefined) => (el && !el.closest("[hidden]") ? el : null);

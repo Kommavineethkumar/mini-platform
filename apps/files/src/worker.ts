@@ -9,7 +9,7 @@ import type { LauncherAnswer } from "@mini/types";
 import { isKeptDir, KEPT_PREFIX } from "./keepfolder/keep";
 import { keepActions, type KeepActions } from "./keepfolder/keepActions";
 import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
-import { MINE_PREFIX } from "./shelf/shelf";
+import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { tidyActions, type TidyActions } from "./tidyActions";
 import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { writeManyActions, type WriteManyActions } from "./writeMany";
@@ -235,12 +235,12 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Prom
       kv.get<string[]>(ctx, BOOKMARK_KEY),
       kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
       checkpointRows(ctx),
-      kv.keys(ctx, MINE_PREFIX),
+      Promise.all([kv.keys(ctx, MINE_PREFIX), kv.keys(ctx, SAVED_COPY_PREFIX)]),
       Promise.all([kv.keys(ctx, KEPT_PREFIX), kv.keys(ctx, PUT_BACK_PREFIX)]),
     ]);
     const writes: Promise<unknown>[] = [];
-    // Which file is behind something the person shared (shelf/), noted on this device only.
-    for (const key of shared) {
+    // Which file is behind something the person shared, and where their copy of a shared file is (shelf/), noted on this device only.
+    for (const key of shared.flat()) {
       const own = await kv.get<Record<string, { path?: unknown } | null>>(ctx, key);
       const next = Object.fromEntries(Object.entries(own ?? {}).map(([id, file]) => [id, typeof file?.path === "string" ? { ...file, path: moved(file.path) } : file]));
       if (own && JSON.stringify(next) !== JSON.stringify(own)) writes.push(kv.set(ctx, key, next));

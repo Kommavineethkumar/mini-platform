@@ -27,7 +27,7 @@ const see = (stored: Stored[], now: number, tasks: BoardTask[] = []) => {
   const covered = coveredBlocks(blocks, all, now);
   const offers = (writtenAt: (id: string) => number | undefined = () => undefined) => toOffer(covered, { done, now, writtenAt });
   const moves = (list: Covered[] = offers()) => movesFor(list.map((c) => c.block), tasksOf(...tasks), aroundOf(list.map((c) => c.block), blocks, all, now));
-  const rest = restOfToday(blocks, blocksOf(stored, false, startOfDay(now)).filter((b) => missedToday(blocks, tasks, blocksOf(stored, false, startOfDay(now)), now).some((x) => x.id === b.id)), done, now);
+  const rest = restOfToday(blocks, missedToday(blocks, tasks, blocksOf(stored, false, startOfDay(now)), now), done, now);
   return { blocks, all, covered, offers, moves, rest, late: (by: Parameters<typeof runLate>[1]) => runLate(rest, by, aroundOf(rest, blocks, all, now)) };
 };
 const moved = (l: ReturnType<ReturnType<typeof see>["late"]>) => l.moves.map((m) => `${m.block.id} ${when(m.to)}`);
@@ -190,6 +190,20 @@ describe("the end of the day", () => {
     expect(missedPress(moves, now)).toBe("Move to Monday");
     expect(missedPress(moves, at(11, 17))).toBe("Move to tomorrow");
   });
+});
+
+it("a shared block for quick to-dos is moved for what is left of it, and is done when all of them are", () => {
+  const about = { app: "dev.mini.notes", task: "n1", title: "Call Sam", also: [{ task: "n1", title: "Buy stamps" }, { task: "n2", title: "Post it" }] };
+  const quick = block("q", at(5, 9), 45, {}, { title: "3 quick things", about });
+  const keys = ownBlocks([quick], false)[0]?.of.map((t) => t.key) ?? [];
+  expect(keys).toHaveLength(3);
+  const todo = (i: number, done: boolean) => task(keys[i] ?? "", { done, title: "x" });
+  const now = at(5, 17, 5), missed = (tasks: BoardTask[]) => missedToday(ownBlocks([quick], false), tasks, blocksOf([quick], false, startOfDay(now)), now);
+  expect(missed([todo(0, false), todo(1, true), todo(2, false)]).map((b) => [b.value.title, (b.value.end - b.value.start) / MINUTE, b.of.length])).toEqual([["2 quick things", 30, 2]]);
+  expect(missed([todo(0, true), todo(1, true), todo(2, true)])).toEqual([]);
+  const covered = (tasks: BoardTask[]) => see([{ ...quick, value: { ...quick.value, start: at(6, 9), end: at(6, 9, 45) } }, meeting("M", at(6, 9), at(6, 10))], now, tasks);
+  expect(covered([todo(0, true), todo(1, true), todo(2, false)]).offers()).toHaveLength(1);
+  expect(covered([todo(0, true), todo(1, true), todo(2, true)]).offers()).toHaveLength(0);
 });
 
 it("says where a block would go in the fewest words that are true", () => {
