@@ -2,7 +2,7 @@
 // A setup belongs to the chat it was picked in. Opening another chat, or a new one, brings back the choices from before, so a
 // model or a looser mode picked for one kind of work never follows the person into the next chat.
 import { SETUPS_KEY, SETUP_LIMITS, readSetups, setupName, type Setup } from "../core/setups";
-import type { Conversation } from "../core/types";
+import type { Conversation, InteractionMode, Mode } from "../core/types";
 import { stricterMode } from "../core/guard";
 import { modelKey } from "../core/tools";
 import { thinkingFor } from "./effort";
@@ -16,6 +16,8 @@ export interface SetupHost {
   editConv(fn: (c: Conversation) => false | undefined): Promise<unknown>;
   /** The picker's own way to choose a model (it is then the person's explicit choice). */
   setModel(model: string): void;
+  /** How a new chat works when nothing else is picked (Settings). */
+  defaults(): { mode: Mode; interactionMode: InteractionMode };
   newId(): string;
 }
 
@@ -147,14 +149,17 @@ export class SetupActions {
     if ((id !== undefined && !setup) || s.conv?.bot) return false;
     if (s.session.running) { this.host.set({ info: RUNNING }); return false; }
     const conv = s.conv?.id;
-    const own = this.around().interactionMode;
+    const own = this.around();
     if (conv) {
       try {
         await this.host.editConv((c) => {
           if (setup) c.setup = setup;
           else delete c.setup;
-          const does = setup?.interactionMode ?? own;
+          const does = setup?.interactionMode ?? own.interactionMode, asks = setup?.mode ?? own.mode;
           if (does) c.interactionMode = does;
+          // Kept on the chat like a pick in the Mode menu, so the chat comes back asking as much as the setup says.
+          if (asks === this.host.defaults().mode) delete c.permission;
+          else c.permission = asks;
           return undefined;
         });
       } catch (e) {
@@ -165,15 +170,15 @@ export class SetupActions {
     }
     this.shownFor = conv;
     this.leave(true);
-    if (setup) this.apply(setup, false);
+    if (setup) this.apply(setup);
     return true;
   }
 
   /**
-   * A chat is on screen, or a new one: show the setup it has. Its own choices come back with it, except that it never makes the
-   * agent ask less than the person has it set to now.
+   * A chat is on screen, or a new one: show the setup it has. `settled`: what it does and how much it asks are on screen already,
+   * from the chat itself or, for a new chat, from the person's defaults; only a new chat asked for again still has the setup's.
    */
-  follow(conv: Pick<Conversation, "id" | "bot" | "setup"> | undefined): void {
+  follow(conv: Pick<Conversation, "id" | "bot" | "setup"> | undefined, settled = !!conv): void {
     const s = this.host.getState();
     const has = conv?.bot ? undefined : conv?.setup;
     if (conv && this.shownFor === conv.id) return;
@@ -181,9 +186,8 @@ export class SetupActions {
     this.shownFor = conv?.id;
     if (same) return;
     // The new chat became this chat: its first run saved the setup, and the choices on screen are already these.
-    // An opened chat has already brought its own Act, Plan or Review; a new one starts with the person's.
-    this.leave(!conv);
-    if (has) this.apply(s.setups.find((x) => x.id === has.id) ?? has, true);
+    this.leave(!settled);
+    if (has) this.apply(s.setups.find((x) => x.id === has.id) ?? has, has);
   }
 
   /**
@@ -206,28 +210,35 @@ export class SetupActions {
     };
   }
 
-  /** Put the person's own choices back. `does`: Act, Plan or Review as well, unless the chat now on screen brought its own. */
-  private leave(does: boolean): void {
+  /** Put the person's own choices back. `ways`: also what it does and how much it asks, unless those are already right (`follow`). */
+  private leave(ways: boolean): void {
     const s = this.host.getState();
     if (!s.setup) { this.before = undefined; return; }
-    const { model, interactionMode, ...rest } = this.around();
+    const { model, interactionMode, mode, ...rest } = this.around();
     this.before = undefined;
     this.host.set({ setup: undefined });
     if (model !== s.model) this.host.setModel(model);
-    this.host.set({ ...rest, ...(does ? { interactionMode } : {}) });
+    this.host.set({ ...rest, ...(ways ? { interactionMode, mode } : {}) });
   }
 
-  private apply(setup: Setup, opened: boolean): void {
+  /** `was`: the chat was opened with this setup, as it was then. The chat already says what it does and how much it asks. */
+  private apply(setup: Setup, was?: Setup): void {
     const s = this.host.getState();
-    this.before = { model: s.model, effort: s.effort, thinking: s.thinking, interactionMode: s.interactionMode, mode: s.mode, research: s.research };
+    const ways = was ? this.host.defaults() : s;
+    this.before = {
+      model: s.model, effort: s.effort, thinking: s.thinking, research: s.research,
+      interactionMode: setup.interactionMode ? ways.interactionMode : s.interactionMode, mode: setup.mode ? ways.mode : s.mode,
+    };
+    // A setup changed since may make its chats ask more; what the person picked in one is never loosened by it.
+    const stricter = was && setup.mode && setup.mode !== was.mode ? stricterMode(s.mode, setup.mode) : s.mode;
     const known = !setup.model || !s.modelsLoaded || s.models.some((m) => modelKey(m) === setup.model);
     if (setup.model && known) this.host.setModel(setup.model);
     this.host.set({
       setup,
       ...(setup.effort ? { effort: setup.effort, thinking: thinkingFor(setup.effort) } : {}),
-      ...(setup.mode ? { mode: opened ? stricterMode(s.mode, setup.mode) : setup.mode } : {}),
+      mode: was ? stricter : setup.mode ?? s.mode,
       ...(setup.research !== undefined ? { research: setup.research } : {}),
-      ...(!opened && setup.interactionMode ? { interactionMode: setup.interactionMode } : {}),
+      ...(!was && setup.interactionMode ? { interactionMode: setup.interactionMode } : {}),
       ...(known ? {} : { info: `The model in ${setup.name} is not available now, so this chat keeps its own.` }),
     });
   }

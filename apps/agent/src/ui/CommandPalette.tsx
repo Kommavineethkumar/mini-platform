@@ -9,6 +9,7 @@ import { sourceLabel, usable } from "../core/skills";
 import { streamOn } from "../core/stream/gate";
 import { readLook } from "../core/look";
 import { nightCrewOn } from "../core/nightcrew";
+import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf } from "../core/chat-mode";
 import { INTERACTION_MODES, type Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
@@ -127,6 +128,10 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   }
   if (conv) out.push({ id: "chat.find", label: "Find in this chat", group: "This chat", icon: "search", keys: "/", words: "search messages answers text", run: () => openFindInChat() });
   out.push({ id: "shortcuts", label: "Keyboard shortcuts", group: "Workspace", icon: "keyboard", keys: "mod+/", run: () => c.toggleShortcuts(true) });
+  const preset = chatModeOf(s.interactionMode, s.mode);
+  for (const m of CHAT_MODES) {
+    out.push({ id: `chatmode.${m}`, label: `Switch to ${CHAT_MODE_INFO[m].label}`, group: "Mode", icon: CHAT_MODE_INFO[m].icon, sub: preset === m ? "Current" : undefined, words: `mode ${CHAT_MODE_INFO[m].sub.toLowerCase()}`, run: () => c.setChatMode(m) });
+  }
   for (const m of INTERACTION_MODES) {
     out.push({ id: `imode.${m}`, label: `Switch to ${IMODE_LABEL[m]}`, group: "Mode", icon: IMODE_ICON[m], sub: s.interactionMode === m ? "Current" : undefined, words: "interaction mode", run: () => c.setInteractionMode(m) });
   }

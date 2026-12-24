@@ -81,6 +81,7 @@ import { BRING_WORDS, bringChat } from "../core/chatBring";
 import { readChatWithRuns } from "../core/recall";
 import { parseGoalCommand } from "../core/templates";
 import { stableStringify } from "../core/stall";
+import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
@@ -701,6 +702,7 @@ export class Controller {
     // Optional: older SDK builds and test doubles have no onResync.
     mini.onResync?.(() => { void this.loadModels(); });
     let wakeLater = readSettings(mini.settings).labsWakeLater;
+    let defaultPermission = readSettings(mini.settings).mode;
     let defaultModel = readSettings(mini.settings).model;
     let stainWas = stainOn(mini.settings);
     let healthWas = readSettings(mini.settings).runHealth;
@@ -727,7 +729,11 @@ export class Controller {
       // A higher limit starts runs that were waiting; a new default mode only applies to the next chat.
       this.slots.pump();
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
-      if (!this.anyRunning()) this.set({ mode: readSettings(v).mode });
+      // Only when that default changed: another setting saved meanwhile must not undo what was picked for this chat.
+      if (readSettings(v).mode !== defaultPermission) {
+        defaultPermission = readSettings(v).mode;
+        if (!this.anyRunning() && !(this.state.conv && !this.state.conv.bot && this.state.conv.permission)) this.set({ mode: defaultPermission });
+      }
       if (readSettings(v).fallbackModel !== this.state.fallbackModel) this.set({ fallbackModel: readSettings(v).fallbackModel });
       // A new default model (Settings › Models › Agent harness, or this app's settings) is what the next chat starts on,
       // here too while the app is open. The list is read again so a model of an agent just turned on is found.
@@ -766,6 +772,7 @@ export class Controller {
       isDisposed: () => this.disposed,
       editConv: (fn) => this.editConv(fn),
       setModel: (model) => this.setModel(model),
+      defaults: () => { const { mode, interactionMode } = readSettings(this.mini.settings); return { mode, interactionMode }; },
       newId: () => partId("su"),
     });
     const skillHost = {
@@ -788,8 +795,13 @@ export class Controller {
     return id === "panel" ? "panel" : id === undefined || id === "main" ? "main" : undefined;
   }
 
+  /** How much a chat asks: what the person chose in it, else their default. A bot's own setting is Bot Studio's. */
+  private permissionOf(conv: Pick<Conversation, "bot" | "permission"> | undefined): Mode {
+    return (!conv?.bot && conv?.permission) || readSettings(this.mini.settings).mode;
+  }
+
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
-  private runOptions(conversationId?: string, reviewedModelRoute?: string, away = !!conversationId && this.openId() !== conversationId) {
+  private runOptions(conversationId?: string, reviewedModelRoute?: string, permission?: Mode, away = !!conversationId && this.openId() !== conversationId) {
     // A run in another chat starts from the person's own choices, not from a setup that is only for the chat on screen.
     const picked = away ? { ...this.state, ...this.setups.around() } : this.state;
     const conv = conversationId
@@ -800,14 +812,17 @@ export class Controller {
     const cfg = readSettings(this.mini.settings);
     // Labs (Live board): with the switch on, each run is told the setting (Automatic, Always, Only when I ask); off adds nothing.
     const liveBoard = liveBoardOptions(cfg);
-    const mode = conv?.bot && conv.botMode ? stricterMode(picked.mode, conv.botMode) : picked.mode;
+    // A run in a chat that is not on screen (a queued message, a schedule) has that chat's own permission, not the open one's.
+    const chatMode = permission ?? (conversationId && this.openId() !== conversationId ? this.permissionOf(conv) : this.state.mode);
+    const mode = conv?.bot && conv.botMode ? stricterMode(chatMode, conv.botMode) : chatMode;
     // The chat's rules, pins and plan come from the open copy; a run in another chat reads its own from storage.
     const full = this.state.conv && (!conversationId || this.state.conv.id === conversationId) ? this.state.conv : undefined;
     const fallback = (full?.bot && full.botFallbackModel) || this.state.fallbackModel;
     const plan = full?.activePlan?.status === "approved" || full?.activePlan?.status === "executing" ? full.activePlan : undefined;
     const base = {
       mode,
-      ...(away ? {} : { modeOnScreen: true as const }),
+      // What the person picked for this chat stands as it is; anything else is held to the chat's setup too (core/setups.ts).
+      ...(away && permission === undefined && !conv?.permission ? {} : { modePicked: true as const }),
       provider: pm.provider,
       model: pm.model,
       research: picked.research,
@@ -839,6 +854,8 @@ export class Controller {
       origin: "ui" as const,
       // Which view runs it, kept on the run's checkpoint: another view showing the chat names it ("in the side panel").
       ...(this.ownerView ? { ownerView: this.ownerView } : {}),
+      // The person's choice for this chat goes with it, so each chat comes back in its own mode (bots keep their Studio setting).
+      ...(conv?.bot ? {} : { keepPermission: chatMode === cfg.mode ? null : chatMode }),
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
       interactionMode: picked.interactionMode,
       ...(fallback ? { fallbackModel: fallback } : {}),
@@ -891,10 +908,20 @@ export class Controller {
     return id ? this.openId() === id : !this.openId() && this.draftSession === sess;
   }
 
+  /** The permission each session's last message was sent with, so a run that starts after the person moved on keeps to it. */
+  private readonly sentPermission = new WeakMap<AgentSession, Mode>();
+
+  /** A session's permission now: what is on screen while its chat is, else what its last message was sent with, else the chat's own. */
+  private sessionPermission(sess: AgentSession, conversationId?: string): Mode | undefined {
+    const id = conversationId ?? sess.snapshot.conversationId;
+    const onScreen = id ? this.openId() === id : !this.state.conv && this.draftSession === sess;
+    return onScreen ? this.state.mode : this.sentPermission.get(sess);
+  }
+
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute, !conversationId && !this.shows(sess)),
+      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess)),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
@@ -2458,6 +2485,7 @@ export class Controller {
         session: this.sessionStateFor(id),
         ...(skillContextChanged ? { skills: [] } : {}),
         interactionMode: cached.conv.interactionMode ?? readSettings(this.mini.settings).interactionMode,
+        mode: this.permissionOf(cached.conv),
         ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
         ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
       });
@@ -2574,6 +2602,7 @@ export class Controller {
       session: this.sessionStateFor(id),
       ...(skillContextChanged ? { skills: [] } : {}),
       interactionMode: conv.interactionMode ?? readSettings(this.mini.settings).interactionMode,
+      mode: this.permissionOf(conv),
       ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
       ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
     });
@@ -3065,10 +3094,12 @@ export class Controller {
     const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext());
     this.set({
       conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined,
+      // A new chat starts in the person's defaults, not in the mode of the chat they came from; a new chat asked for again keeps its pick.
+      ...(fromChat ? { mode: this.permissionOf(undefined), interactionMode: readSettings(this.mini.settings).interactionMode } : {}),
       ...(started || leftBinding ? { newChatKey: this.state.newChatKey + 1 } : {}),
       ...(skillContextChanged ? { skills: [] } : {}),
     });
-    this.setups.follow(undefined);
+    this.setups.follow(undefined, fromChat);
     if (skillContextChanged) void this.loadSkills();
     // A message kept aside (a new chat that never started, or one from before a reload) comes back now that a new chat
     // is empty: the oldest one, taken from storage first so two views never both restore it.
@@ -3974,6 +4005,7 @@ export class Controller {
     }
     const sendMode = this.state.interactionMode;
     if (!this.openId() && this.state.setup && !opts.setup) opts = { ...opts, setup: this.state.setup };
+    const sendPermission = this.state.mode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     // The open chat's run belongs to another view (the side panel, another window, Remote): this view has no session to
     // steer or queue behind it, and the store refuses a second run while it goes ("This chat already has a running
@@ -4038,7 +4070,7 @@ export class Controller {
     const fromSlot = !convId && !this.binding;
     if (fromSlot) this.starting.set(sess, (this.starting.get(sess) ?? 0) + 1);
     try {
-      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode, reviewedModel,
+      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode, sendPermission, reviewedModel,
         recoveredRoute && recoveryId ? { id: recoveryId, route: recoveredRoute } : undefined);
       if (out && draftRec && this.imageLoss.delete(draftRec)) {
         this.set({});
@@ -4065,7 +4097,7 @@ export class Controller {
     return this.state.model === key && this.pickedModel === key && this.modelRouteAvailable(key);
   }
 
-  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], reviewedModel?: string, recovery?: { id: string; route: string }): Promise<boolean | undefined> {
+  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], sendPermission: Mode, reviewedModel?: string, recovery?: { id: string; route: string }): Promise<boolean | undefined> {
     const convId = conv?.id;
     const own = opts.attachments;
     let attachments = own ?? this.state.attachments;
@@ -4169,6 +4201,7 @@ export class Controller {
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
+    this.sentPermission.set(sess, sendPermission);
     const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && this.state.boardChoice) this.set({ boardChoice: undefined });
@@ -7323,6 +7356,8 @@ export class Controller {
     const saved = await this.store.withBotLock(id, () => this.store.modifyConversation(id, fn), true);
     if (!saved) throw new Error("This chat no longer exists.");
     this.chatCache.delete(id); // the copy kept for going back to the chat is from before this change
+    // The copy kept for switching back is from before this change, and the change does not move the chat in the list.
+    this.chatCache.delete(id);
     if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved) });
     this.announce();
     return saved;
@@ -9450,6 +9485,25 @@ export class Controller {
 
   setMode(mode: Mode) {
     this.set({ mode });
+    // Kept on the open chat, as its interaction mode is, so reopening it comes back the same. A running chat keeps it with its next message.
+    const conv = this.state.conv;
+    const keep = mode === readSettings(this.mini.settings).mode ? undefined : mode;
+    if (conv && !conv.bot && !this.state.session.running && conv.permission !== keep) {
+      void this.editConv((c) => { if (keep) c.permission = keep; else delete c.permission; }).catch(() => undefined);
+    }
+  }
+  /** Chat, Work or Vibe: both settings the preset stands for, at once (core/chat-mode.ts). */
+  setChatMode(m: ChatMode) {
+    const { interactionMode, mode } = CHAT_PRESETS[m];
+    const conv = this.state.conv;
+    this.set({ interactionMode, mode });
+    if (!conv || this.state.session.running) return;
+    const keep = conv.bot || mode === readSettings(this.mini.settings).mode ? undefined : mode;
+    if (conv.interactionMode === interactionMode && conv.permission === keep) return;
+    void this.editConv((c) => {
+      c.interactionMode = interactionMode;
+      if (keep) c.permission = keep; else delete c.permission;
+    }).catch(() => undefined);
   }
   setModel(model: string) {
     this.pickedModel = model || undefined;
