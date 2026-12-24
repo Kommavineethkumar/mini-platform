@@ -76,7 +76,7 @@ export function teamToBuy(c: Copy<SharedValue>, trips: Copy<TripValue> | null, t
 }
 
 export interface TeamDinner { date: string; when: string; name: string; servings?: number; minutes?: number; cooks: string[]; readyAbout?: string; eatAlong: string[]; guests?: number; notThisTime: string[]; brings: { name: string; what: string }[] }
-export interface TeamDishAnswer { name: string; sharedBy: string; serves: number; minutes?: number; ingredients: string[]; wouldLikeIt: string[]; planned?: string }
+export interface TeamDishAnswer { name: string; sharedBy: string; serves: number; minutes?: number; ingredients: string[]; wouldLikeIt: string[]; planned?: string; /** The day it was planned for before, when it is not coming. */ lastPlanned?: string }
 export interface TeamThing { name: string; amount?: string; for: string[]; /** Who said they get it. */ whoGets?: string }
 export interface TeamAnswer { summary: string; place?: string; readOn?: string; dinners: TeamDinner[]; dishes: TeamDishAnswer[]; toBuy: TeamThing[]; leftOver?: { name: string; date: string; when: string; portions: number }[]; goesShopping?: { who: string; when: string }[]; untrusted?: typeof TEAM_WORDS }
 
@@ -91,7 +91,7 @@ export function teamAnswer(c: TeamCopies | "none" | null, today: string, now: st
     cooks: d.cooks.map(name), ...(d.ready ? { readyAbout: d.ready } : {}), eatAlong: d.eats.yes.map(name), ...(guestsOf(d) ? { guests: guestsOf(d) } : {}), notThisTime: d.eats.no.map(name), brings: d.brings.map((b) => ({ name: name(b), what: b.what })),
   }));
   const dishes = rowsOf(c.dishes, c.dinners, "", today).map((r): TeamDishAnswer => ({
-    name: r.name, sharedBy: capital(r.from), serves: r.serves, ...(r.minutes ? { minutes: r.minutes } : {}), ingredients: r.items, wouldLikeIt: r.wishes.map(name), ...(r.planned ? { planned: r.planned } : {}),
+    name: r.name, sharedBy: capital(r.from), serves: r.serves, ...(r.minutes ? { minutes: r.minutes } : {}), ingredients: r.items, wouldLikeIt: r.wishes.map(name), ...(r.planned ? { planned: r.planned } : {}), ...(r.lately ? { lastPlanned: r.lately.replace(/^Last planned /, "") } : {}),
   }));
   const toBuy = sharedOut(readShared(c.shopping.entries), me, today).groups.flatMap((g) => g.items).filter((i) => !i.ticked).map((i): TeamThing => ({ name: i.name, ...(i.amount ? { amount: i.amount } : {}), for: i.for, ...(i.gets ? { whoGets: i.gets.replace(/ gets? it$/, "") } : {}) }));
   const trips = c.trips ? readTrips(c.trips.entries, today).filter((t) => !isOver(t, today, now)) : [], goes = nextTrip(c.trips, today, now);

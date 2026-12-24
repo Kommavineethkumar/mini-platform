@@ -36,13 +36,16 @@ export async function readLists(scope: CollabScope): Promise<Lists> {
 
 /** The question that failed last: the same words to the same person go again as the same message, so it never arrives twice. */
 let failed: { to: string; text: string; clientId: string } | null = null;
+/** What a question for access carries, with the place it is about after it (accessAsked.ts). A direct message shows no subject. */
+export const ACCESS_SUBJECT = "mini.access: ";
+const subjectOf = (s: CollabScope): string => `${ACCESS_SUBJECT}${[s.workspaceId, s.kind === "project" ? s.projectId : ""].map((id) => bare(id ?? "")).filter(Boolean).join("/")}`;
 /** Send the person's own words to one teammate, as a direct message. Null when it went, else why not. */
 export async function askFor(scope: CollabScope, to: string, text: string): Promise<string | null> {
   const path = `orgs/${enc(bare(scope.orgId ?? ""))}/conversations`, account = scope.account ?? "";
   const clientId = failed?.to === to && failed.text === text ? failed.clientId : `access-${randomWord(16)}`;
   try {
     const dm = await api.portal<{ conversation: { id: string } }>(account, "POST", path, { kind: "dm", members: [`user:${to}`] });
-    await api.portal(account, "POST", `${path}/${enc(dm.conversation.id)}/messages`, { body: text, clientId });
+    await api.portal(account, "POST", `${path}/${enc(dm.conversation.id)}/messages`, { body: text, clientId, subject: subjectOf(scope) });
     failed = null;
     return null;
   } catch (e) { failed = { to, text, clientId }; return explain(e); }
@@ -59,17 +62,19 @@ async function put(scope: CollabScope, id: string, at: Step["at"], role: string 
   if (role) await api.portal(account, "POST", `${path}/members`, { userId: id, role, from });
   else await api.portal(account, "DELETE", `${path}/members/${user}${from ? `?from=${enc(from)}` : ""}`);
 }
-/** Change what somebody can do here, say so, and offer to take it back. The list is read again either way: it shows what the Portal holds. */
-export async function doDeed(scope: CollabScope, d: Deed): Promise<void> {
+/** Change what somebody can do here, say so, and offer to take it back. The list is read again either way: it shows what the Portal holds. Whether it was done. */
+export async function doDeed(scope: CollabScope, d: Deed): Promise<boolean> {
   const back = async () => { for (const s of d.steps) await put(scope, d.user, s.at, s.was, s.role); };
   try {
     for (const s of d.steps) await put(scope, d.user, s.at, s.role, s.was);
     toast(deedDone(d, namesOf(scope), placeName(scope)), { action: "Undo", undo: true, onAction: () => {
       void back().then(() => { toast(`${d.name} has the access they had before`); }, (e) => { toast(explain(e), { icon: "warn" }); }).finally(() => { accessTurn.value++; });
     } });
+    return true;
   } catch (e) {
     // Half of it would let nobody do anything more, but it would leave a role nobody chose.
     if (d.steps.length > 1) await back().catch(() => null);
     toast(explain(e), { icon: "warn" });
+    return false;
   } finally { accessTurn.value++; }
 }
