@@ -76,7 +76,16 @@ test("the names a group needs: aliases and several lines count, types and tests 
 
 test("an import the runtime cannot name stops the build with the file and what to do", (t) => {
   const w = workspace(t, { one: { runtime: "small", main: `import * as kit from "@mini/kit";\nconsole.log(kit);` } });
-  assert.throws(() => runtimeNames([w.dir("one")]), /main\.ts: import names from @mini\/kit in braces/);
+  assert.throws(() => runtimeNames([w.dir("one")]), /main\.ts: import and export names from @mini\/kit in braces/);
+});
+
+test("what a file of an app passes on from the kit is in the runtime too", async (t) => {
+  const w = workspace(t, { one: { runtime: "small", main: `import { Field } from "./parts";\nconsole.log(Field());` } });
+  w.put("apps/one/src/parts.ts", `export { Field } from "@mini/kit";`);
+  await buildAppWithEsbuild(w.dir("one"));
+  const files = w.assets("one");
+  assert.ok(files[pick(files, /^small-.*\.js$/)[0]].includes("kit-field-code"));
+  assert.match(files[pick(files, /^index-.*\.js$/)[0]], /import\s*\{\s*m0_Field\b/);
 });
 
 test("a part loaded later adds no second copy of the page's styles, and its own are in the page's", async (t) => {

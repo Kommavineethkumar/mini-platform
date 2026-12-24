@@ -325,8 +325,8 @@ const appUiOptions = (outdir, plugins) => ({
 
 const RUNTIME_MODULES = ["@mini/kit", "@mini/sdk", "preact", "preact/hooks", "preact/jsx-runtime"];
 const RUNTIME_RE = /^(?:@mini\/kit|@mini\/sdk|preact|preact\/hooks|preact\/jsx-runtime)$/;
-/** `import { … } from "x"` statements of a source file, each at the start of a line (a comment may say "import"); `import type` ones do not match. */
-const NAMED_IMPORT_RE = /^[ \t]*import\s+(?!type\b)([^;"'()]*?)\s*from\s*["']([^"']+)["']/gm;
+/** `import { … } from "x"` and `export { … } from "x"` statements of a source file, each at the start of a line (a comment may say "import"); `import type` ones do not match. */
+const NAMED_IMPORT_RE = /^[ \t]*(?:import|export)\s+(?!type\b)([^;"'()]*?)\s*from\s*["']([^"']+)["']/gm;
 
 const runtimeOf = (appDir) => JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")).mini?.runtime ?? null;
 
@@ -341,7 +341,7 @@ export function runtimeNames(appDirs) {
       for (const [, clause, from] of readFileSync(join(src, file), "utf8").matchAll(NAMED_IMPORT_RE)) {
         if (!names[from]) continue;
         const list = /^\{([^}]*)\}$/.exec(clause.trim());
-        if (!list) throw new Error(`[mini] ${join(src, file)}: import names from ${from} in braces; its app shares a runtime with others (docs/APPS.md)`);
+        if (!list) throw new Error(`[mini] ${join(src, file)}: import and export names from ${from} in braces; its app shares a runtime with others (docs/APPS.md)`);
         for (const item of list[1].split(",")) {
           const name = item.trim().split(/\s+as\s+/)[0];
           if (name && !name.startsWith("type ")) names[from].add(name);
