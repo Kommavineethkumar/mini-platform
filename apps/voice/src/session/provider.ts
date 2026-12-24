@@ -8,7 +8,7 @@ import type { ActivitySpec } from "@mini/sdk/activities";
 import { parseCall, type Call, type CallWith } from "../core/call";
 import { copyFor } from "../core/copy";
 import { historyId } from "../core/liveBits";
-import { isOwnCall, VOICE_APP, type AskResult, type OwnCall } from "../core/ownCalls";
+import { isOwnCall, VOICE_APP, type AskResult, type DictateResult, type OwnCall } from "../core/ownCalls";
 import type { RecentTranscript } from "../core/recent";
 import type { Choice } from "../core/providers";
 import type { Face, Session, VoiceSettings } from "../core/types";
@@ -50,6 +50,9 @@ export interface SessionSource {
   askMore?(chat: string, source: string): AskResult;
   /** Send words the person wrote like spoken ones (core/ownCalls.ts `ask`). */
   sendWritten?(text: string): AskResult;
+  /** Write down what is said for a box in Voice's own view, and hand the words over once (core/ownCalls.ts `dictate`, `dictated`). */
+  dictate?(source: string): DictateResult;
+  takeWritten?(n: unknown): string;
 }
 export interface ActivityApi {
   start(spec: ActivitySpec): Promise<unknown>;
@@ -99,7 +102,7 @@ export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "spe
 }
 
 /** The activity for a face: never carries what was said (other presenters, and the built-in island, are not the person's transcript). */
-export function activityFor(face: Face, startedAt: number, call: Pick<Call, "title" | "since"> | null = null): { title: string; subtitle?: string; compactText: string; priority: "normal" | "high" | "urgent" } | null {
+export function activityFor(face: Face, startedAt: number, call: Pick<Call, "title" | "since"> | null = null, dictating = false): { title: string; subtitle?: string; compactText: string; priority: "normal" | "high" | "urgent" } | null {
   if (call && face !== "off" && face !== "error") {
     const doing = face === "muted" ? "The microphone is off" : face === "listening" ? "The microphone is on" : face === "thinking" ? "Working on it" : face === "answering" ? "Talking" : "Waiting for you";
     return call.since ? { title: `On a call with ${call.title}`, subtitle: doing, compactText: face === "muted" ? "Muted" : "", priority: "high" } : { title: `Calling ${call.title}`, compactText: "", priority: "high" };
@@ -110,7 +113,7 @@ export function activityFor(face: Face, startedAt: number, call: Pick<Call, "tit
     case "ready": return { title: "Voice is ready", subtitle: "Tap to talk", compactText: "", priority: "normal" };
     case "muted": return { title: "Voice is muted", subtitle: "The microphone is off", compactText: "Muted", priority: "normal" };
     case "listening": return { title: "Listening", subtitle: "The microphone is on", compactText: "", priority: "high" };
-    case "thinking": return { title: "Sending to the Agent", compactText: "", priority: "high" };
+    case "thinking": return { title: dictating ? "Writing down what you said" : "Sending to the Agent", compactText: "", priority: "high" };
     case "answering": return { title: "Mini is answering", compactText: "", priority: "normal" };
     case "error": return { title: "Voice needs attention", compactText: "", priority: "urgent" };
   }
@@ -194,7 +197,7 @@ export class SessionProvider {
     const api = this.d.activities;
     if (!api) return;
     const { s, face } = this.d.ctl;
-    const a = activityFor(face, this.startedAt, s.call);
+    const a = activityFor(face, this.startedAt, s.call, s.dictating);
     try {
       if (!a) {
         if (this.activityOn) { this.activityOn = false; this.lastActivity = ""; await api.end(VOICE_ACTIVITY_ID, { dismissAfterMs: 0 }); }
@@ -310,7 +313,7 @@ export class SessionProvider {
 
   /** What Voice's own view asks for, and nobody else may (core/ownCalls.ts). */
   private ownCall(name: OwnCall, args: unknown): unknown {
-    const { id, text, at } = (args ?? {}) as { id?: unknown; text?: unknown; at?: unknown };
+    const { id, text, at, n } = (args ?? {}) as { id?: unknown; text?: unknown; at?: unknown; n?: unknown };
     switch (name) {
       case "words": {
         if (id === undefined) return { text: this.d.ctl.s.heard, reply: "" };
@@ -319,6 +322,8 @@ export class SessionProvider {
       }
       case "reading": return this.onReading(args);
       case "ask": return this.d.ctl.sendWritten?.(typeof text === "string" ? text : "") ?? null;
+      case "dictate": return this.d.ctl.dictate?.("view") ?? null;
+      case "dictated": return { text: this.d.ctl.takeWritten?.(n) ?? "" };
       case "chats": return Object.fromEntries(this.history.flatMap((h) => (h.chat ? [[h.id, h.chat]] : [])));
       case "more": {
         const chat = this.history.find((h) => h.id === id)?.chat;

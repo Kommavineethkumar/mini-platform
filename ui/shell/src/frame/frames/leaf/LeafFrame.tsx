@@ -23,6 +23,7 @@ import { useNarrow } from "../narrow";
 import {
   appStatusLabel,
   entryHint,
+  entrySub,
   paneKind,
   SCROLL_MARGIN,
   SplitButton,
@@ -43,7 +44,7 @@ function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick:
       <button type="button" class="leaf-hit" title={entryHint(e)} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <Mark kind={markOf(e.kind)} />
         <span class="leaf-lb">{e.title}</span>
-        {e.kind === "chat" && e.subtitle && <em class="leaf-hint">{e.subtitle}</em>}
+        {e.kind === "chat" && entrySub(e) && <em class="leaf-hint">{entrySub(e)}</em>}
       </button>
       <TabCloseButton entry={e} class="leaf-x" size={11} />
     </li>

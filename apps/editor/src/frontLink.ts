@@ -1,13 +1,13 @@
 // The Editor's side of `editor.front` (@mini/sdk/editor-front): the Agent's "From your work" offers the file in front, with the line
-// the person is on or the lines they chose. Told only while the Agent asks (its Add menu is open), and never any of the file's
-// words: the Agent reads the file with `editor.read.v1` when the person presses.
+// the person is on or the lines they chose, and Terminal's "New tab in the Editor's folder" uses its folder. Told only while one of
+// them asks (its menu is open), and never any of the file's words: the Agent reads the file with `editor.read.v1` when the person presses.
 import { useEffect, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { EDITOR_FRONT_LINK, EDITOR_FRONT_VERSION, type EditorFront, fitEditorFront } from "@mini/sdk/editor-front";
 import { maySecret } from "./gitchanges/secrets";
 import { pinnable } from "./place";
 
-const AGENT_APP = "dev.mini.agent";
+const MAY_ASK: ReadonlySet<string> = new Set(["dev.mini.agent", "dev.mini.terminal"]);
 /** The cursor moves with every key; the Agent needs to know where it rests. */
 const REST_MS = 120;
 
@@ -32,7 +32,7 @@ export function useFrontLink(t: FrontTab | undefined, cursor: Cursor, sel: Lines
     const link = mini.link?.provide?.(EDITOR_FRONT_LINK, {
       version: EDITOR_FRONT_VERSION,
       onOpen: (from) => {
-        if (from.appId !== AGENT_APP) return false;
+        if (!MAY_ASK.has(from.appId)) return false;
         if (++open === 1) off = cursor.subscribe(soon);
         publish();
         return true;

@@ -18,6 +18,8 @@ import { useKeepFocus as useKeepPlace } from "./keepFocus";
 import { useBots } from "./useBots";
 import { MessageList, useMessages } from "./Messages";
 import { useHandoffs, type HandoffsView } from "./useHandoffs";
+import { useSaid, type SaidView } from "./useSaid";
+import { isMessageKey } from "../core/teamSay";
 import { useRecent } from "./useRecent";
 import { useChats } from "./useChats";
 import { useTeamWords, useWordFixes } from "./useWordFixes";
@@ -89,7 +91,7 @@ const loadDebrief = () => debriefModPromise ??= Promise.all([
   import("../platform/debrief-host"),
 ]).then(([d, h]) => ({ Debrief: d.Debrief, createDebriefPlatform: h.createDebriefPlatform }));
 
-function LazyDebrief({ handoffs, asked, onAsked, shown, onHold, back }: { handoffs: HandoffsView; asked: string | null; onAsked: () => void; shown: boolean; onHold: (hold: boolean) => void; back: string }) {
+function LazyDebrief({ handoffs, messages, asked, onAsked, shown, onHold, back }: { handoffs: HandoffsView; messages: SaidView; asked: string | null; onAsked: () => void; shown: boolean; onHold: (hold: boolean) => void; back: string }) {
   const [mod, setMod] = useState<DebriefMod | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -104,7 +106,7 @@ function LazyDebrief({ handoffs, asked, onAsked, shown, onHold, back }: { handof
   if (err) return <div class="vbody"><Banner tone="warn" role="alert">{err}</Banner></div>;
   if (!mod || !platform) return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>Loading debrief…</span></div></div>;
   const DebriefView = mod.Debrief;
-  return <DebriefView platform={platform} handoffs={handoffs} asked={asked} onAsked={onAsked} shown={shown} onHold={onHold} sentDraft={back} />;
+  return <DebriefView platform={platform} handoffs={handoffs} messages={messages} asked={asked} onAsked={onAsked} shown={shown} onHold={onHold} sentDraft={back} />;
 }
 
 export function Main({ host, settings }: { host: Host; settings: { current: VoiceSettings } }) {
@@ -124,7 +126,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const [typed, setTyped] = useState<TypedDraft>({ text: "", last: "ask" });
   /** The voice message somebody asked to see: the way back from an app one was sent to. */
   const [showMessage, setShowMessage] = useState<{ id: string } | null>(null);
-  const handoffs = useHandoffs();
+  const handoffs = useHandoffs(), messages = useSaid(v, host, reader);
   const { bots, target, setTarget, pictures } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -145,7 +147,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   }, [section]);
   const openSettings = (row?: SettingsRow) => { setBack(section === "settings" ? back : section); setFocusRow(row ?? null); setSection("settings"); };
   useKeepFocus(".vhead, .settings .caprow", ".settings .caprow button, .vhead > button", section);
-  // Mini opens a teammate's handoff here (a mention, one handed on). Words half written in this section would go with it, so then it asks.
+  // Mini opens a teammate's handoff or message here (a mention, one handed on). Words half written in this section would go with it, so then it asks.
   const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => mini.shared?.onOpen((key) => {
     setAsked(key);
@@ -240,14 +242,14 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       <h1 class="sr-only">Voice</h1>
       {section !== "settings" && (
         <div class="vhead">
-          <ModeNav section={section} reading={!!reader.state && isReading(reader.state)} fresh={handoffs.fresh} onSection={setSection} />
+          <ModeNav section={section} reading={!!reader.state && isReading(reader.state)} fresh={handoffs.fresh ? "handoff" : messages.fresh ? "message" : ""} onSection={setSection} />
           <IconButton icon="gear" label="Voice settings" onClick={() => openSettings()} />
         </div>
       )}
       {asked && section !== "debrief" && (
-        <div class="vask"><Banner role="status" onDismiss={() => setAsked(null)} action={<Button size="sm" onClick={() => setSection("debrief")}>Open the handoff</Button>}>A handoff is waiting. Opening it clears what you are writing here.</Banner></div>
+        <div class="vask"><Banner role="status" onDismiss={() => setAsked(null)} action={<Button size="sm" onClick={() => setSection("debrief")}>{isMessageKey(asked) ? "Open the message" : "Open the handoff"}</Button>}>{isMessageKey(asked) ? "A message" : "A handoff"} is waiting. Opening it clears what you are writing here.</Banner></div>
       )}
-      {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief handoffs={handoffs} asked={asked} onAsked={() => setAsked(null)} shown={section === "debrief"} onHold={setHoldDebrief} back={backTo} /></div>}
+      {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief handoffs={handoffs} messages={messages} asked={asked} onAsked={() => setAsked(null)} shown={section === "debrief"} onHold={setHoldDebrief} back={backTo} /></div>}
       {section === "live" && <Live v={v} typed={typed} setTyped={setTyped} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} canRead={reader.hasVoice === true} />}
       {section === "read" && <ReadAloud reader={reader} host={host} onVoice={() => openSettings("speaker")} onDownload={() => openSettings("packs")} />}
       {section === "settings" && <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection(back); }} />}
@@ -255,11 +257,11 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   );
 }
 
-/** Talk / Read aloud / Debrief: a quiet kit segmented switch (tabs; the chosen one is `aria-selected`). A text being read, and a teammate's new handoff, say so from here too. */
-export function ModeNav({ section, reading = false, fresh, onSection }: { section: Page | "settings"; reading?: boolean; /** A teammate shared a handoff since the last look. */ fresh?: boolean; onSection: (s: Page) => void }) {
+/** Talk / Read aloud / Debrief: a quiet kit segmented switch (tabs; the chosen one is `aria-selected`). A text being read, and a teammate's new handoff or message, say so from here too. */
+export function ModeNav({ section, reading = false, fresh, onSection }: { section: Page | "settings"; reading?: boolean; /** What a teammate shared since the last look. True is a handoff. */ fresh?: boolean | "handoff" | "message" | ""; onSection: (s: Page) => void }) {
   return (
     <Segmented<Page> label="Voice mode" value={section === "settings" ? "live" : section} onChange={onSection}
-      items={[{ value: "live", label: "Talk" }, { value: "read", label: reading ? <><Icon name="speaker" size={13} /> Read aloud<span class="sr-only">, reading now</span></> : "Read aloud" }, { value: "debrief", label: fresh ? <span class="ho-tab">Debrief<span class="ho-new" aria-hidden="true" /><span class="sr-only">, new handoff</span></span> : "Debrief" }]} />
+      items={[{ value: "live", label: "Talk" }, { value: "read", label: reading ? <><Icon name="speaker" size={13} /> Read aloud<span class="sr-only">, reading now</span></> : "Read aloud" }, { value: "debrief", label: fresh ? <span class="ho-tab">Debrief<span class="ho-new" aria-hidden="true" /><span class="sr-only">, new {fresh === "message" ? "message" : "handoff"}</span></span> : "Debrief" }]} />
   );
 }
 

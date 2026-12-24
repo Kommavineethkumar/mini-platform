@@ -209,3 +209,12 @@ describe("the person's own words", () => {
     expect(layout.value.items.find((i) => i.appId === "dev.mini.notes")?.params).toEqual({ intent: "share.text", data: { text: "buy milk" } });
   });
 });
+
+it("says Open for an app that only shows what came, and Send for one that acts on it", async () => {
+  installed = [app("agent", "Agent"), app("notes", "Notes", "action")];
+  await start();
+  expect(button("Open")).toBeTruthy();
+  expect(button("Send")).toBeUndefined();
+  await press("ArrowDown");
+  expect(button("Send")).toBeTruthy();
+});
