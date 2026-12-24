@@ -2,7 +2,7 @@
 // person picked "Send to my phone" to get here), and this says plainly where it is, takes it back, and with no phone paired leads to
 // pairing with the thing kept. The words and limits are ../tophone.ts; the shell holds the items (state/toPhoneStore.ts).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Icon } from "@mini/kit";
+import { Banner, Button, Icon, useListMotion } from "@mini/kit";
 import { parseIntentBack, type IntentDelivery, type Mini } from "@mini/sdk";
 import type { RemoteAppDescriptor, RemoteCommandResult } from "../protocol";
 import {
@@ -191,6 +191,9 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
   useArrivalFocus(ref, a);
   const sending = a?.state === "sending" && a.item && !s.items.some((x) => x.id === a.id) ? a : null;
   const done = a?.state === "sent" && s.doneOn && a.item ? a : null;
+  const list = useRef<HTMLUListElement>(null);
+  // One that is taken back leaves. The one just sent keeps its row while the computer takes it in.
+  useListMotion(list, [...(sending ? [sending.id] : []), ...(done ? [done.id] : []), ...s.items.map((x) => x.id)]);
   const trouble = a && (a.state === "refused" || a.state === "failed") ? a : null;
   if (!s.items.length && !sending && !done && !trouble) return null;
   return (
@@ -215,19 +218,19 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
       {s.reach === "yes" && s.until && s.items.some((x) => !x.seen) && (
         <p>Your phone is paired until {s.until}. What it has not shown by then waits here for the next phone you pair.</p>
       )}
-      <ul class="tp-list">
+      <ul ref={list} class="tp-list">
         {sending?.item && (
-          <li key={sending.id} class="tp-row new"><Mark s={s} app={s.nameOf(sending.from)} kind={sending.item.kind} />
+          <li key={sending.id} data-flip-key={sending.id} class="tp-row new"><Mark s={s} app={s.nameOf(sending.from)} kind={sending.item.kind} />
             <span class="tp-words"><strong>{sending.item.title}</strong><span class="tp-sub" role="status">Sending…</span></span></li>
         )}
         {done?.item && (
-          <li key={done.id} class="tp-row"><span class="tp-ic"><Icon name="check" size={16} /></span>
+          <li key={done.id} data-flip-key={done.id} class="tp-row"><span class="tp-ic"><Icon name="check" size={16} /></span>
             <span class="tp-words"><strong>{done.item.title}</strong><span class="tp-sub" role="status">Done on {s.doneOn}.</span></span></li>
         )}
         {s.items.map((x) => {
           const mine = a?.id === x.id;
           return (
-            <li key={x.id} class={`tp-row${mine ? " new" : ""}`}>
+            <li key={x.id} data-flip-key={x.id} class={`tp-row${mine ? " new" : ""}`}>
               <Mark s={s} app={x.from} kind={x.kind} />
               <span class="tp-words">
                 <strong title={x.title}>{x.title}</strong>

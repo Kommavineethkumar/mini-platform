@@ -4,7 +4,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 .schedule-app { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
 .schedule-app .grow { flex: 1; }
-.schedule-app .boot { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-6); color: var(--muted); max-width: 460px; }
 
 /* The four kinds. Each is also said with an icon and a word, never by colour alone. */
 .schedule-app .meeting { --k: var(--progress); --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
@@ -37,6 +36,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 }
 /* On a phone the "/" key is not there to press, and the word needs its room. The views begin where the lines above and under them do. */
 @container sched-app (max-width: 420px) { .schedule-app .bar > .grow { display: none; } .schedule-app .bar-search .kbd { display: none; } .schedule-app .bar-search .inp { padding-right: var(--sp-25); } }
+/* The smallest phones: with three or more people here their faces left Search one letter wide. The team button beside them names everyone. */
+@container sched-app (max-width: 360px) { .schedule-app .bar > .presence-stack:has(> li:nth-child(3)) { display: none; } }
 /* The smallest phones: the week's number alone took a whole line. */
 @container sched-app (max-width: 340px) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
@@ -275,6 +276,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .show-row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); }
 /* The portfolio row is a fieldset; drop the browser's fieldset margin, minimum width and frame so it looks like the other show rows. */
 .schedule-app fieldset.portfolio-schedule { margin: 0; min-inline-size: 0; border-width: 0 0 1px; }
+/* What it says takes the room that is left, with Hide at the end of its line at every width. */
+.schedule-app .portfolio-schedule > .grow { display: none; }
+.schedule-app .portfolio-schedule > [role="status"] { flex: 1 1 12em; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .portfolio-schedule > .ib { margin-inline-start: auto; }
 
 /* The header's More (⋯) carries a small dot while a source it shows is not available here; the words are in the menu. */
 .schedule-app .more-wrap { position: relative; display: inline-flex; }
@@ -290,6 +295,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .join-alt { opacity: 1; }
 }
 .schedule-app .ov-body:focus-visible, .schedule-app .ov-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.schedule-app .allday-cell .ov-chip:focus-visible { outline-offset: 0; } /* The last day ends where the pane does. */
 
 .schedule-app .grid-allday { flex: none; display: flex; border-bottom: 1px solid var(--hair); background: var(--ground); }
 /* Many whole days scroll in themselves, a row cut to show there is more, so the hours keep their room. */
@@ -382,7 +388,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .turns-away svg { flex: none; align-self: center; }
 
 .schedule-app .ov-chip { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-05) var(--sp-15); border: 1px dashed var(--muted); border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-micro); text-align: left; cursor: pointer; }
-.schedule-app .portfolio-milestone { display: block; cursor: default; overflow-wrap: anywhere; }
+/* A shared milestone: what it is, and under it whose. Whole in the tooltip, so a long one does not push the hours away. */
+.schedule-app .portfolio-milestone { align-items: flex-start; cursor: default; }
+.schedule-app .portfolio-milestone > svg { flex: none; margin-top: var(--icon-top-12); }
+.schedule-app .ms-words { display: flex; flex: 1; flex-direction: column-reverse; min-width: 0; }
+.schedule-app .ms-from { color: var(--muted); }
 .schedule-app .ov-chip .t, .schedule-app .ov-body .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .ev.ov { z-index: 1; }
 .schedule-app .ev.ov .ov-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: 3px var(--sp-15); overflow: hidden; border: 1px dashed var(--muted); border-radius: var(--r-sm); background: color-mix(in srgb, var(--ground) 80%, transparent); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
