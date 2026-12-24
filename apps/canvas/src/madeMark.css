@@ -11,7 +11,8 @@
 }
 .canvas-app .made-mark > svg { flex: none; }
 .canvas-app .made-mark > span { overflow: hidden; text-overflow: ellipsis; }
-.canvas-app button.made-mark:hover { color: var(--ink); background: var(--hover); }
+/* The wash lies on the pill's own face, so the board does not show through it while it is pointed at or its panel is open. */
+.canvas-app button.made-mark:is(:hover, [aria-expanded="true"]) { color: var(--ink); background: linear-gradient(var(--hover), var(--hover)), var(--mat-thin, var(--pop)); }
 /* Made where this device was not told: words only, so no pointer and nothing to hover or press; the board under it stays reachable. */
 .canvas-app .made-mark-words { cursor: default; pointer-events: none; }
 .canvas-app .made-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; color: var(--ink); }

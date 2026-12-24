@@ -175,6 +175,14 @@ article strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(-
 article .time { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; color: var(--muted); font-weight: var(--fw-medium); }
 article p { margin: var(--sp-1) 0 var(--sp-2); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); font-variant-numeric: tabular-nums; }
 
+/* A row that can be acted on: what it says, then its buttons at the end of the line; in a narrow pane the buttons go under it. */
+article.cap-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+article.cap-row > .row-main { flex: 1 1 220px; min-width: 0; } /* style-ok: the least that keeps a title readable beside the buttons */
+article.cap-row > .row-main p { margin-bottom: 0; }
+article.cap-row > form { flex: 1; }
+.row-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin-inline-start: auto; }
+:is(.row-acts, .form-acts) button + button { margin-left: 0; }
+
 /* KPI cards: flat metric tiles with tabular Google Sans Code figures */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--sp-25); margin: var(--sp-35) 0 var(--sp-1); }
 .kpi {
@@ -275,7 +283,8 @@ form.top-form > button { align-self: end; }
 }
 .cw-n:hover:not(:disabled) { background: none; box-shadow: none; text-decoration-style: solid; }
 .cw-why { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--muted); }
-.cw-why summary { cursor: pointer; width: fit-content; }
+.cw-why > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; width: fit-content; }
+.cw-why > summary:hover { color: var(--ink); }
 .cw-why p { margin: var(--sp-1) 0; }
 .cw-table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .cw-table th, .cw-table td { padding: var(--sp-05) var(--sp-3) var(--sp-05) 0; text-align: left; font-weight: var(--fw-medium); }
@@ -295,10 +304,10 @@ form.top-form > button { align-self: end; }
 /* A narrow pane: the sentences lead and the numbers fold under "Show the numbers". */
 .cw-fold { margin-top: var(--sp-2); }
 .cw-fold > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; width: fit-content; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--link); }
-/* Both folds draw a small chevron in place of the browser's triangle, as Reader's "More options" does. */
-:is(.cw-fold, .set-disc) > summary::-webkit-details-marker { display: none; }
-:is(.cw-fold, .set-disc) > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
-:is(.cw-fold, .set-disc)[open] > summary::before { transform: rotate(45deg); }
+/* The folds draw a small chevron in place of the browser's triangle, as Reader's "More options" does. */
+:is(.cw-fold, .cw-why, .set-disc) > summary::-webkit-details-marker { display: none; }
+:is(.cw-fold, .cw-why, .set-disc) > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+:is(.cw-fold, .cw-why, .set-disc)[open] > summary::before { transform: rotate(45deg); }
 .cw-narrow .cw-line { flex-wrap: wrap; }
 
 /* "More options": a form's rarer fields, folded (MoreOptions.tsx), drawn like the "Show the numbers" fold above. Closed, it is
@@ -307,6 +316,11 @@ form.top-form > button { align-self: end; }
 .set-disc[open] { grid-column: 1 / -1; }
 .set-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; width: fit-content; line-height: var(--field-h); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--link); }
 .set-disc-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--sp-3); align-items: end; }
+/* A row's second action shows on hover or keyboard focus, always on touch, and while it is busy. */
+article .row-extra { opacity: 0; transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms), opacity var(--t-swap, 0ms); }
+article:hover .row-extra, article:focus-within .row-extra { opacity: 1; }
+article .row-extra:disabled { opacity: var(--op-disabled); }
+@media (hover: none) { article .row-extra { opacity: 1; } }
 /* The backlog filters sit in one quiet row; empty lines are muted. */
 .filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .quiet { color: var(--muted); }
@@ -316,7 +330,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  button, .sections button, input, select, textarea, article { transition: none; }
+  button, .sections button, input, select, textarea, article, article .row-extra { transition: none; }
 }
 @media (forced-colors: active) {
   .sections, section, button, input, select, textarea, dialog, .kpi, .splits li { border: 1px solid CanvasText; box-shadow: none; }
@@ -345,6 +359,8 @@ article button + button { margin-left: var(--sp-2); }
 
 /* The bar knows the pane: a dry run drawn while the command bar is open over Capital (BarDryRun.tsx). Only drawn: nothing in it
    takes a press, and it goes when the bar moves on. */
+/* The row Mini's launcher opened Capital at (showRow.ts) has the focus until the person moves on. */
+article[data-row]:focus { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
 article.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-05); }
 article.dry-ghost { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); pointer-events: none; }
 article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
@@ -367,6 +383,9 @@ article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, trans
   .capital > .bar-dry, article.dry-ghost { border-color: Highlight; background: Canvas; color: CanvasText; }
   article.dry-mark { outline-color: Highlight; }
 }
+
+/* A form's buttons side by side: the main one, then the way out. */
+.form-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
 .timeline-count { margin-left: var(--sp-15); padding: .5px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: 500; vertical-align: middle; color: var(--muted); border: 1px solid currentColor; }
 

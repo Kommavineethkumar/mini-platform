@@ -1,53 +1,111 @@
-import { Button } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
-import type { Act, ActAll } from "./actions";
+import { useState, useEffect } from "preact/hooks";
+import { Button, Checkbox, DateField, TimeField, formatShortcut } from "@mini/kit";
+import { type Act, type ActAll, categories, type Row } from "./core";
 import type { DryMark } from "./BarDryRun";
-import { CloseOutForm } from "./CloseOutForm";
-import type { Row } from "./core";
-import { type Gap, nextStart, toTime } from "./dayTime";
+import { CloseOut } from "./CloseOut";
+import { type Gap, hourAt, toTime } from "./dayTime";
 import { focusSoon } from "./focusSoon";
-import { LeftOpen } from "./LeftOpen";
+import { HourEdit, type HourPatch } from "./HourEdit";
+import { MoreMenu, type MoreItem } from "./MoreMenu";
+import { MoreOptions } from "./MoreOptions";
+import { OtherDays } from "./OtherDays";
 import { PlanDayPanel } from "./PlanDayPanel";
-import { type Pick, type PlanFields, PlanHourForm } from "./PlanHourForm";
-import { type Editing, Timeline } from "./Timeline";
-import { NowCard } from "./TodayGlance";
+import { dayAfter, dayInWords, freeTime } from "./planTimes";
+import { TakenNote } from "./TakenNote";
+import { Timeline } from "./Timeline";
+import { IntentionChips, NowCard, TodaySoFar } from "./TodayGlance";
 import { dayOf } from "./todayGlanceModel";
 import { useNow } from "./useNow";
+import { useStartFocus } from "./useStartFocus";
 import "./today.css";
-
-const AUTO: Pick = { date: null, time: null };
-
-export function TodayView({ dryMark = null, closeHourId, hours, backlog = [], act, actAll, planDay = false, energy, setEnergy, ...fields }: PlanFields & {
-  dryMark?: DryMark | null; closeHourId: { id: string } | null; hours: Row[]; backlog?: Row[];
-  act: Act; actAll?: ActAll;
-  /** Plan the day in one go (Labs) is on. */
-  planDay?: boolean;
-  energy: string; setEnergy: (value: string) => void;
-}) {
-  const now = useNow(), today = dayOf(now);
-  const [selected, setSelected] = useState(""), [editing, setEditing] = useState<Editing | null>(null);
-  const [pick, setPick] = useState<Pick>(AUTO), [after, setAfter] = useState<{ date: string; end: number } | null>(null);
-  const [planning, setPlanning] = useState(false);
-  useEffect(() => { if (closeHourId) setSelected(closeHourId.id); }, [closeHourId]);
-  useEffect(() => { if (closeHourId) document.getElementById("close-activity")?.focus(); }, [closeHourId]);
-  // One main button at a time: an hour being closed or changed has it before the plan form does.
-  const quiet = selected !== "" || hours.some(h => h.id === editing?.id);
-  const each: ActAll = actAll ?? (async (steps, done) => { let n = 0; for (const s of steps) { if (!await act(s.action, s.input, done)) break; n++; } return n; });
-  const planAt = (gap: Gap) => {
-    setPlanning(false);
-    setPick({ date: null, time: toTime(gap.start) });
-    requestAnimationFrame(() => document.getElementById("intention")?.focus());
-  };
-  return <>
-    <NowCard hours={hours}/>
-    <LeftOpen hours={hours} today={today} now={now} act={act} actAll={each}/>
-    {planDay && planning
-      ? <PlanDayPanel hours={hours} backlog={backlog} today={today} now={now} actAll={each} quiet={quiet}
-          onClose={() => { setPlanning(false); focusSoon(() => document.querySelector<HTMLElement>("[data-plan-day] button")); }}/>
-      : <PlanHourForm hours={hours} act={act} fields={fields} today={today} next={nextStart(hours, pick.date, now, after)} pick={pick} setPick={setPick} onPlanned={setAfter} quiet={quiet}>
-          {planDay && <span data-plan-day=""><Button size="sm" onClick={() => setPlanning(true)}>Plan the day</Button></span>}
-        </PlanHourForm>}
-    <Timeline hours={hours} today={today} now={now} act={act} dryMark={dryMark} onCloseOut={setSelected} onDeleted={id => { if (id === selected) setSelected(""); }} onPlanAt={planAt} editing={editing} setEditing={setEditing} quiet={selected !== ""}/>
-    {selected && <CloseOutForm key={selected} id={selected} hours={hours} act={act} energy={energy} setEnergy={setEnergy} onClosed={() => setSelected("")}/>}
-  </>;
+const label=(text:string, element:preact.ComponentChildren)=><label>{text}{element}</label>;
+/** The menu of the row an edit was opened from. */
+const menuOf = (h: Row) => [...document.querySelectorAll<HTMLElement>("article[data-row]")].find(r=>r.dataset.row === String(h.id))?.querySelector<HTMLElement>(".ib");
+export function TodayView({dryMark = null, closeHourId, hours, backlog = [], act, actAll, planDay = false, intention, setIntention, expectedOutput, setExpected, category, setCategory, energy, setEnergy}: {dryMark?: DryMark | null; closeHourId: {id:string} | null; hours: Row[]; backlog?: Row[]; act: Act; actAll: ActAll; /** Plan the day in one go (Labs) is on. */ planDay?: boolean; intention: string; setIntention: (value: string) => void; expectedOutput: string; setExpected: (value: string) => void; category: string; setCategory: (value: string) => void; energy: string; setEnergy: (value: string) => void}) {
+ const {message:focusMessage, starting:startingFocus, start:startFocus} = useStartFocus();
+ const now = useNow(), day = dayOf(now);
+ const [mode,setMode]=useState("human"), [selected,setSelected]=useState(""), [editing,setEditing]=useState(""), [planning,setPlanning]=useState(false), [reminders,setReminders]=useState(false);
+ // The date and start time follow the plan (the next hour with nothing on it, tomorrow's when today has none left) until the person picks them.
+ const [pickedDate,setPickedDate]=useState<string | null>(null), [pickedTime,setPickedTime]=useState<string | null>(null);
+ const date = pickedDate ?? (freeTime(hours, day, now) ? day : dayAfter(day));
+ const time = pickedTime ?? freeTime(hours, date, now) ?? "09:00";
+ const [planned,setPlanned]=useState("");
+ useEffect(()=>{if(closeHourId) { setSelected(closeHourId.id); document.getElementById("close-activity")?.focus(); }},[closeHourId]);
+ const ended = reminders && hours.some(h=>h.status==="planned" && typeof h.date==="string" && typeof h.startTime==="string" && now.getTime() >= new Date(`${h.date}T${h.startTime}:00`).getTime()+3600000);
+ // One notice at a time: the Focus result when there is one, then where the last planned hour went when it is not in the list below, else the close-out reminder.
+ const notice = focusMessage || planned || (ended ? "An hour has ended. When you’re ready, take a moment to close it out." : "");
+ const todays = hours.filter(h=>h.date===day);
+ const plannedToday = todays.some(h=>h.status==="planned");
+ const plan = async () => {
+  if (!await act("hour.plan",{intention,category,workMode:mode,expectedOutput,date,startTime:time})) return;
+  setPlanned(date === day ? "" : `Planned “${intention.trim()}” for ${dayInWords(date, day)} at ${time}.`);
+  // Ready for the next one: the words go, and the time moves on by itself.
+  setIntention(""); setExpected(""); setPickedTime(null); setPickedDate(null);
+  document.getElementById("intention")?.focus();
+ };
+ // The row goes or changes section: focus goes on to the next hour's own button, else to the form.
+ const rowGone = () => focusSoon(()=>document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention"));
+ const move = async (h: Row, to: string, at: string) => {
+  const { updatedAt } = h;
+  if (await act("hour.restore",{hour:{...h,date:to,startTime:at},expectedUpdatedAt:updatedAt},`Moved “${String(h.intention)}” to ${to === day ? "" : `${dayInWords(to, day)} at `}${at}`)) rowGone();
+ };
+ const remove = async (h: Row) => {
+  if (!await act("hour.delete",{id:h.id},`Removed “${String(h.intention)}”`)) return;
+  if (selected === h.id) setSelected("");
+  rowGone();
+ };
+ const closeEdit = (h: Row) => { setEditing(""); focusSoon(()=>menuOf(h)); };
+ const save = async (h: Row, patch: HourPatch) => {
+  const moved = patch.date !== h.date || patch.startTime !== h.startTime;
+  if (!moved && patch.intention === h.intention) return closeEdit(h);
+  const note = moved ? `Moved “${patch.intention}” to ${patch.date === day ? "" : `${dayInWords(patch.date, day)} at `}${patch.startTime}` : `Saved “${patch.intention}”`;
+  if (await act("hour.restore",{hour:{...h,...patch},expectedUpdatedAt:h.updatedAt},note)) closeEdit(h);
+ };
+ const edit = (h: Row) => editing === h.id && <HourEdit key={h.id} hour={h} hours={hours} onSave={patch=>void save(h, patch)} onCancel={()=>closeEdit(h)}/>;
+ /** One brought in from an old backup has no change stamp to move or edit it by, so it can only go. */
+ const movable = (h: Row) => typeof h.updatedAt === "string";
+ const toToday = (h: Row) => { const free = movable(h) ? freeTime(hours, day, now, h.id) : null; return free ? {time:free, run:()=>move(h, day, free)} : null; };
+ /** What an open hour's menu offers. One left open from an earlier day has its answers on the row itself, so they are not here again. */
+ const hourItems = (h: Row): MoreItem[] => {
+  const free = toToday(h), next = dayAfter(day), old = String(h.date) < day;
+  const slot = movable(h) ? freeTime(hours, next, now, h.id) : null;
+  return [
+   ...(old ? [{label:"Close out with details", onSelect:()=>setSelected(h.id)}] : []),
+   ...(!old && free && !(h.date === day && h.startTime === free.time) ? [{label:h.date === day ? `Move to ${free.time}` : `Move to today at ${free.time}`, onSelect:()=>void free.run()}] : []),
+   ...(slot && h.date !== next ? [{label:"Move to tomorrow", onSelect:()=>void move(h, next, slot)}] : []),
+   ...(movable(h) ? [{label:"Edit", onSelect:()=>setEditing(h.id)}] : []),
+   ...(old ? [] : [{label:"Remove from plan", danger:true, onSelect:()=>void remove(h)}]),
+  ];
+ };
+ const planAt = (gap: Gap) => { setPlanning(false); setPlanned(""); setPickedDate(null); setPickedTime(toTime(gap.start)); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
+ // One main button at a time: an hour being closed out or edited has it before the plan does.
+ const quiet = selected !== "" || hours.some(h=>h.id === editing);
+ return <><NowCard hours={hours}/>
+  {planDay && planning ? <PlanDayPanel hours={hours} backlog={backlog} today={day} now={now} actAll={actAll} quiet={quiet} onClose={()=>{setPlanning(false);focusSoon(()=>document.querySelector<HTMLElement>("[data-plan-day] button"));}}/> :
+  <section><div class="card-head"><h2>Plan an hour</h2>{planDay && <span data-plan-day=""><Button size="sm" onClick={()=>setPlanning(true)}>Plan the day</Button></span>}</div>
+   <IntentionChips hours={hours} intention={intention} onPick={p=>{setIntention(p.intention); if((categories as readonly string[]).includes(p.category)) setCategory(p.category); document.getElementById("intention")?.focus();}}/>
+   <form onSubmit={e=>{e.preventDefault();void plan();}}>
+    {label("Intention",<input id="intention" title={`Shortcut: ${formatShortcut("Mod+Shift+K")}`} aria-keyshortcuts="Control+Shift+K Meta+Shift+K" required value={intention} onInput={e=>{setPlanned("");setIntention(e.currentTarget.value);}}/>)}
+    <TimeField label="Start time" required value={time} onInput={setPickedTime}/>
+    <MoreOptions hasValue={expectedOutput !== "" || category !== categories[0] || mode !== "human" || date !== day}>
+     {label("Expected output",<input value={expectedOutput} onInput={e=>setExpected(e.currentTarget.value)}/>)}
+     {label("Category",<select value={category} onChange={e=>setCategory(e.currentTarget.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select>)}
+     {label("Work mode",<select value={mode} onChange={e=>setMode(e.currentTarget.value)}><option value="human">Human</option><option value="agent">Agent</option><option value="oversight">Oversight</option></select>)}
+     <DateField label="Date" required value={date} onInput={setPickedDate}/>
+    </MoreOptions>
+    <button type="submit" class={quiet ? undefined : "primary"}>Plan hour</button>
+   </form>
+   <TakenNote hour={pickedTime === null ? null : hourAt(hours, date, time)}/>
+   {pickedDate === null && date !== day && <p class="taken-note">No free hour is left today, so this one is for tomorrow.</p>}
+  </section>}
+  <section><h2>Timeline{todays.length > 0 && <span class="timeline-count" aria-label={`${todays.length} planned today`}>{todays.length}</span>}</h2>
+   <TodaySoFar hours={hours}/>
+   {(reminders || plannedToday) && <Checkbox checked={reminders} onChange={setReminders} label="Gentle close-out reminders"/>}
+   <p role="status" class={notice ? undefined : "sr-only"}>{notice}</p>
+   {todays.length === 0 && !dryMark?.ghost && <p class="quiet">Nothing planned for today yet.</p>}
+   <Timeline hours={hours} today={day} now={now} dryMark={dryMark} edit={edit} onPlanAt={planAt} actions={h=><>
+    <button type="button" class="row-extra" aria-label={`Start Focus timer for ${String(h.intention)}`} disabled={startingFocus} onClick={() => void startFocus(h)}>Start Focus timer</button><button type="button" aria-label={`Close out ${String(h.intention)}`} data-close-out="" onClick={()=>setSelected(h.id)}>Close out</button><MoreMenu label={`More for ${String(h.intention)}`} items={hourItems(h)}/></>}/></section>
+  {selected&&<CloseOut key={selected} hour={hours.find(h=>h.id===selected)} energy={energy} setEnergy={setEnergy} onCancel={()=>{setSelected("");rowGone();}}
+   onSave={answers=>{void act("hour.close",{id:selected,...answers}).then(ok=>{if(ok) {setSelected("");rowGone();}});}}/>}
+  <OtherDays hours={hours} today={day} items={hourItems} edit={edit} act={act} actAll={actAll} remove={remove} toToday={toToday}/></>;
 }

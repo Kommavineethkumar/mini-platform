@@ -2,7 +2,8 @@
 // the Board, the backlog and days already planned; what is ticked is laid into the free working hours, one hour each, and can
 // be shifted before anything is saved. Pure: PlanDayPanel.tsx asks and draws. The Board is only read, never changed.
 import { categories, type Row } from "./core";
-import { addDays, dayHours, freeGaps, HOUR, takenStarts, toMinutes, toTime, WORK_END, WORK_START } from "./dayTime";
+import { dayHours, freeGaps, HOUR, takenStarts, toMinutes, toTime, WORK_END, WORK_START } from "./dayTime";
+import { addDays } from "./planTimes";
 
 export const PLAN_DAY_KEY = "labsPlanDayHours";
 export const planDayOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.[PLAN_DAY_KEY] === true;

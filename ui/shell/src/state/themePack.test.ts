@@ -562,6 +562,20 @@ describe("packs that came as installed packages", () => {
     expect(got.map((p) => [p.id, p.name])).toEqual([["dusk", "Dusk"]]);
   });
 
+  it("draws the chosen pack once the installed apps are read, when this device had not kept it", () => {
+    const mem = new Map<string, string>([[PACK_LS, JSON.stringify("dusk")]]);
+    vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
+    reloadThemePacksForTests();
+    expect(themePackPref.value).toBeNull();
+    setInstalledPacks([pkg("com.example.dusk", themeOf("dusk", "Dusk"))]);
+    expect(themePackPref.value).toBe("dusk");
+    setThemePack(null);
+    setInstalledPacks([pkg("com.example.dusk", themeOf("dusk", "Dusk"))]);
+    expect(themePackPref.value).toBeNull();
+    setInstalledPacks([]);
+    vi.unstubAllGlobals();
+    reloadThemePacksForTests();
+  });
   it("lists them after the built-ins, can be chosen, and are gone when the package is", () => {
     setInstalledPacks([pkg("com.example.dusk", themeOf("dusk", "Dusk"))]);
     expect(allPacks.value.map((p) => p.id)).toEqual([...BUILTIN_PACKS.map((p) => p.id), "dusk"]);

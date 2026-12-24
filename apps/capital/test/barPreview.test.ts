@@ -63,24 +63,6 @@ describe("Capital's dry runs", () => {
     expect(dry("backlog.delete", { id: "b1" })?.label).toBe("Would delete a 30-minute opportunity from the backlog");
   });
 
-  it("moves an hour or renames it, and refuses half a move", () => {
-    const move = dry("hour.update", { id: "h1", date: "2026-12-13", startTime: "09:00" }, ctx({ hours: [hour, { ...hour, id: "h2", date: "2026-12-13", startTime: "09:00" }] }));
-    expect(move?.label).toBe("Would move the hour at 14:00 today to 09:00 tomorrow");
-    if (!move) return;
-    expect(dryCaption(move.run)).toBe("“Write the Q3 summary” would move");
-    expect(dryDetail(move.run, today)).toEqual(["From 14:00 today to 09:00 tomorrow.", "1 other hour starts then too; Capital keeps both."]);
-    expect(dryUndo(move.run)).toBe("For 10 minutes, Undo in the bar can put the hour back as it was, unless it changes again first.");
-    expect(dryTarget(move.run, today)).toEqual({ tab: "Today", id: "h1", ghost: false });
-    const rename = dry("hour.update", { id: "h1", intention: "Write the Q4 summary" });
-    expect(rename?.label).toBe("Would change the intention of the hour at 14:00 today");
-    if (rename) expect(dryDetail(rename.run, today)).toEqual(["It would be called “Write the Q4 summary”."]);
-    const same = dry("hour.update", { id: "h1", intention: hour.intention, date: today, startTime: "14:00" });
-    expect(same?.label).toBe("The hour would stay as it is");
-    if (same) expect(dryUndo(same.run)).toBeNull();
-    expect(dry("hour.update", { id: "h1", startTime: "09:00" })?.run.kind).toBe("refused");
-    expect(dry("hour.update", { id: "h1" })?.run.kind).toBe("refused");
-  });
-
   it("changes the backlog and the Agent queue, and says the Agent is not told", () => {
     expect(dry("backlog.add", { title: "Draft", category: "Learning", energy: "Low", minutes: 15 })?.label).toBe("Would add a 15-minute opportunity to the backlog");
     const done = dry("backlog.complete", { id: "b1" });

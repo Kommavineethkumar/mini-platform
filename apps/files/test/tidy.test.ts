@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { existingFolders, groupFiles, kindOf, looksLikeCode, looseFiles, monthOf, movesOf, moveWords, planTidy, type Entry } from "../src/tidy/plan";
+import { existingFolders, groupFiles, kindOf, looksLikeCode, looseFiles, monthOf, movesOf, moveWords, planTidy, worthTidying, type Entry } from "../src/tidy/plan";
 import { runTidy, undoTidy } from "../src/tidy/run";
 import { resultWords, type JobSteps, type JobWatch } from "../src/pick/job";
 
@@ -10,15 +10,16 @@ const names = (files: readonly { name: string }[]) => files.map((f) => f.name);
 const none = { names: new Map<string, string>(), out: new Set<string>() };
 
 it("takes only loose files: no folders, links, hidden or blocked items", () => {
-  expect(names(looseFiles([dir("Old"), file("a.md"), file(".notes", null, { hidden: true }), file("server.key", null, { blocked: true }), file("link", null, { kind: "symlink" })]))).toEqual(["a.md"]);
+  expect(names(looseFiles([dir("Old"), file("a.md"), file(".notes", null, { hidden: true }), file("server.key", null, { blocked: true }), file("link", null, { kind: "symlink" }), file("film.mp4.crdownload"), file("~$plan.docx"), file("desktop.ini")]))).toEqual(["a.md"]);
 });
 
 it("groups by kind in one fixed order", () => {
-  const groups = groupFiles(["b.zip", "Plan.docx", "photo.JPG", "sales.xlsx", "talk.pptx", "call.m4a", "run.py", "README", "x.weird"].map((n) => file(n)), "kind");
+  const groups = groupFiles(["b.zip", "Plan.docx", "photo.JPG", "sales.xlsx", "talk.pptx", "call.m4a", "trip.mp4", "run.py", "README", "x.weird"].map((n) => file(n)), "kind");
   expect(groups.map((g) => [g.name, ...names(g.files)])).toEqual([
-    ["Pictures", "photo.JPG"], ["Documents", "Plan.docx"], ["Tables", "sales.xlsx"], ["Slides", "talk.pptx"], ["Sound and video", "call.m4a"], ["Code", "run.py"], ["Archives", "b.zip"], ["Other", "README", "x.weird"],
+    ["Pictures", "photo.JPG"], ["Documents", "Plan.docx"], ["Spreadsheets", "sales.xlsx"], ["Presentations", "talk.pptx"], ["Videos", "trip.mp4"], ["Music", "call.m4a"], ["Archives", "b.zip"], ["Code", "run.py"],
   ]);
-  expect(kindOf(".gitignore")).toBe("Other");
+  // What says too little stays where it is.
+  expect(kindOf(".gitignore")).toBe("");
 });
 
 it("groups by month, newest first, and leaves a file with no changed time", () => {
@@ -52,10 +53,10 @@ it("uses a folder that is there, shows a clash, and leaves out what was unticked
 });
 
 it("says what is wrong with a name, and lets two groups share a folder but not a file name", () => {
-  const entries = [file("Other"), file("a.png"), file("A.PNG"), file("x.md")];
+  const entries = [file("Documents"), file("a.png"), file("A.PNG"), file("x.md")];
   const groups = groupFiles(looseFiles(entries), "kind");
   const plan = (renamed: [string, string][]) => planTidy(groups, "Desk", entries, new Map(), { names: new Map(renamed), out: new Set() });
-  expect(plan([]).find((g) => g.name === "Other")?.problem).toContain("Something else here is called “Other”");
+  expect(plan([]).find((g) => g.name === "Documents")?.problem).toContain("Something else here is called “Documents”");
   expect(plan([["kind:Documents", " "]])[1]?.problem).toBe("Give this folder a name.");
   expect(plan([["kind:Documents", "a/b"]])[1]?.problem).toContain("cannot contain");
   expect(plan([["kind:Documents", ".x"]])[1]?.problem).toContain("hidden");
@@ -103,4 +104,12 @@ it("keeps a folder something else was put in, and clears one that no file reache
   expect(resultWords(await undoTidy(done, f.steps, f.disk, f.watch))).toBe("Put back 1 item. 1 folder stays, because it is not empty.");
   f.halt();
   expect(resultWords(await runTidy([{ path: "D/b", to: "D/New" }], f.steps, f.disk, f.watch))).toBe("Nothing was moved. Stopped before the first item.");
+});
+
+it("offers itself only for enough loose files of more than one kind, and never in a project", () => {
+  const many = ["a.png", "b.png", "c.png", "d.md", "e.md", "f.md", "g.csv", "h.csv"].map((name) => file(name));
+  expect(worthTidying(many)).toBe(8);
+  expect(worthTidying(many.slice(1))).toBe(0);
+  expect(worthTidying([...many, dir(".git", { hidden: true })])).toBe(0);
+  expect(worthTidying(Array.from({ length: 20 }, (_, i) => file(`${i}.md`)))).toBe(0);
 });

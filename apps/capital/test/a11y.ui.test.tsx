@@ -42,7 +42,7 @@ it("says each change once it is saved", async () => {
 
 it("names the row in each row's buttons, and the hour in the close-out form", async () => {
   await start();
-  expect(host.querySelector('button[aria-haspopup="menu"]')?.getAttribute("aria-label")).toBe("More for Write spec");
+  expect(button("Start Focus timer").getAttribute("aria-label")).toBe("Start Focus timer for Write spec");
   expect(button("Close out").getAttribute("aria-label")).toBe("Close out Write spec");
   await act(async () => button("Close out").click());
   expect(must(document.getElementById("close-activity")).closest("form")?.getAttribute("aria-label")).toBe("Close out Write spec");

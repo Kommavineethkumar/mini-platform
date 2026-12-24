@@ -3,6 +3,7 @@
 // `portal.api` capability. Both reach the same portal as the signed-in person.
 import { MiniApiError } from "@mini/sdk";
 import { bare, scopeBase } from "./core";
+import type { DeletedTask } from "./personal";
 import type { SnapshotRequest } from "./snapshot";
 import type { DecisionLinkKind, DecisionRecord, DecisionVersionIn, WorkDecision } from "./decisions";
 import type { AssigneeIn, BoardData, BotMember, Comment, Ctx, Milestone, MyTask, Risk, SettingsLevel, Task, Template } from "./core";
@@ -470,4 +471,7 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
 }
 type SharedBoardApi = ReturnType<typeof boardApi>;
 type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals" | "previewDeletion" | "deleteReviewedTask";
-export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>>;
+export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>> & {
+  /** The personal board only: puts a task back as `deleteTask` answered it (`was`). A portal cannot. */
+  restoreTask?: (deleted: DeletedTask) => Promise<Task>;
+};

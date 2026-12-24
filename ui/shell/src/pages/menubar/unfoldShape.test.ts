@@ -90,7 +90,7 @@ describe("the shape of the menu bar window as it opens", () => {
 describe("outlines in the menu bar window", () => {
   const css = readFileSync(new URL("./menubar.css", import.meta.url), "utf8");
   it("keeps the ring of what reaches the scrolling middle's sides inside its own edge", () => {
-    expect(css).toMatch(/\.mb-body :is\(\.mb-row, \.mb-tile, \.mb-app, \.chip, \.mk-swap-ib\):focus-visible \{\s*outline-offset: -2px/);
+    expect(css).toMatch(/\.mb-body :is\(\.mb-row, \.mb-tile, \.mb-app, \.mb-stat, \.chip, \.mk-swap-ib\):focus-visible \{\s*outline-offset: -2px/);
   });
   it("never scales the whole window with its hairlines, nor a ring", () => {
     expect(/@keyframes mb-drop \{.*\}/.exec(css)?.[0]).not.toMatch(/scale/);

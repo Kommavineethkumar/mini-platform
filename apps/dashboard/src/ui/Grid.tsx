@@ -128,10 +128,10 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
       {editing && (
         <div class="wc" role="toolbar" aria-label={`Edit ${title}`}>
           <span class="sizes" role="group" aria-label="Size">
-            {SIZES.filter((s) => sizes.includes(s)).map((s) => <button type="button" class="sz" aria-pressed={inst.size === s} aria-label={`Size ${s.toUpperCase()}`} onClick={() => { store.resize(inst.id, s); store.say(`${title}, size ${s.toUpperCase()}.`); }}>{s.toUpperCase()}</button>)}
+            {SIZES.filter((s) => sizes.includes(s)).map((s) => <button type="button" class="sz" aria-pressed={inst.size === s} aria-label={`Size ${s.toUpperCase()}`} onClick={() => { store.resize(inst.id, s); store.did(`${title}, size ${s.toUpperCase()}.`); }}>{s.toUpperCase()}</button>)}
           </span>
           <IconButton icon="more" label={`Edit widget ${title}`} haspopup="dialog" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openEdit(inst.id, { x: r.right - 300, y: r.bottom + 6 }); }} size={14} />
-          <IconButton icon="trash" label={`Remove ${title}`} onClick={() => { store.remove(inst.id); store.say(`${title} removed.`); }} size={14} />
+          <IconButton icon="trash" label={`Remove ${title}`} onClick={() => ctl.remove(inst.id)} size={14} />
         </div>
       )}
       {editing && <span class="rz" role="presentation" onPointerDown={(e) => ctl.beginResize(e, inst.id)} title="Drag to resize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M10 4L4 10M10 8L8 10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" /></svg></span>}

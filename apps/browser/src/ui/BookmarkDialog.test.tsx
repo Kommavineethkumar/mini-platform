@@ -391,3 +391,11 @@ it("offers no suggestion when editing or when nothing matches", async () => {
   await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
   expect(root.ownerDocument.querySelector(".bm-suggest-chip")).toBeNull();
 });
+
+it("shows the site under the name, and nothing when the page has no address", async () => {
+  await act(async () => { render(h(BookmarkDialog, { title: "Ferries", url: "https://www.example.com/ferries?day=2", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
+  expect(root.ownerDocument.querySelector(".bm-site")?.textContent).toMatch(/^Site: (www\.)?example\.com$/);
+  await act(async () => { render(null, root); });
+  await act(async () => { render(h(BookmarkDialog, { title: "Ferries", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
+  expect(root.ownerDocument.querySelector(".bm-site")).toBeNull();
+});

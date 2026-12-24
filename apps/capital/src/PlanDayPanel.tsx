@@ -2,9 +2,8 @@
 import { mini } from "@mini/sdk";
 import { Checkbox, IconButton, LinkButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ActAll } from "./actions";
-import { categories, type Row } from "./core";
-import { clock, minutesOf, WORK_END } from "./dayTime";
+import { type ActAll, categories, type Row } from "./core";
+import { minutesOf, toTime, WORK_END } from "./dayTime";
 import { actionIds, ALL_TASKS, backlogIdeas, dueTasks, hoursToPlan, type Idea, inOrder, lastCategory, layOut, notYetToday, openStarts, pickedTasks, type Placed, sameAs, shift, shiftChoices, TODAY_TASKS } from "./planDay";
 import "./planDay.css";
 
@@ -67,7 +66,7 @@ export function PlanDayPanel({ hours, backlog, today, now, actAll, quiet, onClos
 
   return <section class="plan-day" aria-labelledby="plan-day-h">
     <div class="card-head"><h2 id="plan-day-h" ref={heading} tabIndex={-1}>Plan the day</h2><LinkButton tone="muted" onClick={onClose}>Close</LinkButton></div>
-    {full ? <p class="quiet">No free hour is left today before {clock(WORK_END)}. Close this to plan a single hour, this evening or another day.</p> : <div class="pd-cols">
+    {full ? <p class="quiet">No free hour is left today before {toTime(WORK_END)}. Close this to plan a single hour, this evening or another day.</p> : <div class="pd-cols">
       <div class="pd-from">
         {earlier.length > 0 && <div class="pd-same">{earlier.map(s => {
           const on = s.ideas.every(has);
@@ -83,7 +82,7 @@ export function PlanDayPanel({ hours, backlog, today, now, actAll, quiet, onClos
         {day.length === 0 ? <p class="quiet">Tick what today is for. Each one takes a free hour.</p> : <ol>
           {day.map(p => <li key={p.idea.key}>
             {p.start === null ? <span class="pd-none">No free hour</span> : <select class="pd-time" aria-label={`Start time of ${p.idea.title}`} value={String(p.start)} onChange={e => setChosen(shift(day, p.idea.key, Number(e.currentTarget.value)))}>
-              {shiftChoices(day, p.idea.key, hours, today, at).map(m => <option key={m} value={String(m)}>{clock(m)}</option>)}
+              {shiftChoices(day, p.idea.key, hours, today, at).map(m => <option key={m} value={String(m)}>{toTime(m)}</option>)}
             </select>}
             <strong title={p.idea.title}>{p.idea.title}</strong>
             <select class="pd-cat" aria-label={`Category of ${p.idea.title}`} value={p.category} onChange={e => { const category = e.currentTarget.value; setChosen(day.map(x => (x === p ? { ...x, category } : x))); }}>{categories.map(c => <option key={c}>{c}</option>)}</select>

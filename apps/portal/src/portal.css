@@ -42,7 +42,7 @@
   font-weight: var(--pt-btn-weight);
 }
 .portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm):not(.lg) { border-color: transparent; }
-.portal-page .chip { border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x); }
+.portal-page .chip, .adm-queue .chip { border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x, var(--sp-25)); }
 /* Table heads speak in sentence case at the small step: not mono, not uppercase, not tracked out. */
 .portal-page .tbl th { font-family: inherit; font-size: var(--pt-fs-sm); font-weight: var(--fw-semibold); text-transform: none; letter-spacing: 0; height: auto; padding: var(--sp-2) var(--sp-25); }
 .portal-page .tbl td { height: auto; padding: var(--sp-2) var(--sp-25); }
@@ -95,6 +95,7 @@
 /* The panel under a tab or a switch (moves.tsx, Panel): a column with the gap of the page or sheet around it. */
 .portal-view { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 .portal-tablerows { min-width: 0; }
+.portal-reveal { display: contents; }
 /* A count that may pop when it changes needs a box to scale. */
 .portal-count { display: inline-block; }
 
@@ -115,6 +116,9 @@
 }
 
 .portal-list.gap { gap: var(--sp-15); }
+/* Short facts on one muted line ("Engineering · Target Dec 19 · Lead Tomas Lind") that breaks between facts, never inside one. */
+.portal-parts { font-size: var(--fs-meta); max-width: 100%; overflow-wrap: anywhere; }
+.portal-parts > span { display: inline-block; white-space: pre-wrap; }
 /* A row you must decide on keeps Approve and Deny in view; the kit shows row actions only on hover. */
 .portal-list .decide-row .mini-lr-actions { opacity: 1; }
 
@@ -313,9 +317,13 @@
 .portal-orggrid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 30px; align-items: start; }
 
 /* Roadmap: lanes of projects over months. The track scrolls inside its own box, never the page. */
-.portal-roadmap { overflow-x: auto; min-width: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-2) var(--sp-3) var(--sp-25); }
+.portal-roadmap { overflow-x: auto; min-width: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-2) var(--sp-3) var(--sp-25) 0; scroll-padding-left: 210px; }
 .portal-roadmap-inner { display: flex; flex-direction: column; }
-.portal-roadmap-head, .portal-roadmap-lane { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--sp-25); align-items: center; }
+.portal-roadmap-head, .portal-roadmap-lane { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: var(--sp-25); align-items: center; }
+/* The project names stay while the months scroll under them. */
+.portal-roadmap-name { position: sticky; left: 0; z-index: 1; height: 100%; min-width: 0; box-sizing: border-box; padding-left: var(--sp-3); display: flex; align-items: center; background: var(--c-card-c, var(--raised)); } /* style-ok: one step over the dates in the same box, which have a transform */
+.portal-roadmap-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 28px; }
+.portal-roadmap-top > .btn { flex: none; }
 .portal-roadmap-head { height: 24px; border-bottom: 1px solid var(--hair); }
 .portal-roadmap-lane { min-height: 52px; border-top: 1px solid var(--hair); }
 .portal-roadmap-lane:first-child { border-top: 0; }

@@ -2,6 +2,10 @@
 export const categories = ["Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization"] as const;
 export type Category = typeof categories[number];
 export type Row = Record<string, unknown> & { id: string };
+/** Run one of Capital's actions and read the lists again: whether it worked. With `note`, a change that can be taken back says so with Undo. */
+export type Act = (action: string, input: object, note?: string) => Promise<boolean>;
+/** Run several in order, stopping at the first that fails, and answer how many were saved. They share one note and one Undo. */
+export type ActAll = (steps: { action: string; input: object }[], note: string) => Promise<number>;
 export function filterBacklog(rows: Row[], duration: string, energy: string): Row[] {
   return rows.filter(row => row.status === "open" && (duration === "All" || Number(row.minutes) <= Number(duration)) && (energy === "All" || row.energy === energy));
 }
@@ -137,6 +141,16 @@ export function hoursCsv(hours: Row[]): string {
 export function closeHourFromParams(params: unknown): string | undefined {
   if (params && typeof params === "object" && "closeHourId" in params && typeof params.closeHourId === "string" && params.closeHourId) return params.closeHourId;
   return undefined;
+}
+
+/** One row Capital is opened at, and the section that lists it. */
+export interface ShownRow { list: "Backlog" | "Agent queue"; id: string }
+/** `{ backlogId }` or `{ taskId }` in the view params: Mini's launcher found that row and opens Capital at it. */
+export function rowFromParams(params: unknown): ShownRow | undefined {
+  if (!params || typeof params !== "object") return undefined;
+  const { backlogId, taskId } = params as { backlogId?: unknown; taskId?: unknown };
+  if (typeof backlogId === "string" && backlogId) return { list: "Backlog", id: backlogId };
+  return typeof taskId === "string" && taskId ? { list: "Agent queue", id: taskId } : undefined;
 }
 
 /** What a person reads when a call fails: the message itself, never an `Error: ` string. */

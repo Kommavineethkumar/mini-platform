@@ -52,25 +52,23 @@ it("passes the original workspace through the Focus manifest into the real worke
   const d = new Date();
   const date = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
   const noop = () => {};
-  // Start Focus timer is in the row's menu; both presses land before the menu goes.
-  const start = async (presses: number) => {
-    await act(async () => root.querySelector<HTMLButtonElement>('button[aria-label="More for Synthetic plan"]')?.click());
-    const button = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Start Focus timer");
+  const start = () => {
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent === "Start Focus timer");
     if (!button) throw new Error("Expected the Focus start control");
-    await act(async () => { for (let i = 0; i < presses; i++) button.click(); });
+    button.click();
   };
   try {
     await act(() => render(<TodayView closeHourId={null} hours={[{ id: "reviewed-hour", intention: "Synthetic plan", startTime: "09:00", date }]}
-      act={async () => true} intention="" setIntention={noop} expectedOutput="" setExpected={noop} category="Work" setCategory={noop}
+      act={async () => true} actAll={async () => 1} intention="" setIntention={noop} expectedOutput="" setExpected={noop} category="Work" setCategory={noop}
       energy="Medium" setEnergy={noop} />, root));
-    await start(2);
+    await act(async () => { start(); start(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Mini did not confirm"));
     expect(send).toHaveBeenCalledTimes(1);
     expect(values.size).toBe(0);
     expect(scheduled).not.toHaveBeenCalled();
 
     workspace = "local:original";
-    await start(1);
+    await act(async () => { start(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Focus timer started."));
     expect(send).toHaveBeenCalledTimes(2);
     expect(values.size).toBe(1);

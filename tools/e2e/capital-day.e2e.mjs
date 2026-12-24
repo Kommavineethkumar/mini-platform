@@ -1,5 +1,5 @@
 // A day in Capital as a person would do it, against the built packages: the form that starts at the next free hour, the
-// timeline and its free time, moving and deleting with Undo, hours left open, and "Plan the day in one go" (Labs,
+// timeline and its free time, editing and removing with Undo, hours left open, and "Plan the day in one go" (Labs,
 // `labsPlanDayHours`), then the main steps again from the keyboard alone. The page's clock stands at 10:13 AM.
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";
@@ -17,7 +17,7 @@ const act = async (action, input) => {
 const plan = (day, startTime, intention, category = "Learning") => act("capital.hour.plan.v1", { intention, category, workMode: "human", date: iso(day), startTime });
 const today = async () => (await act("capital.hour.list.v1", { date: iso(0) })).hours.map((h) => `${h.startTime} ${h.intention}`).sort();
 const open = (o = {}) => t.open(APP, { w: 1180, h: 860, onPage: (p) => { void p.clock.setFixedTime(now); }, ...o });
-const names = (frame) => frame.locator(".timeline > :is(article, .tl-gap, .tl-now-line)").evaluateAll((els) => els.map((e) => (e.matches("article") ? e.querySelector("strong") : e.firstElementChild)?.textContent));
+const names = (frame) => frame.locator("article, .free-gap, .now-line").evaluateAll((els) => els.map((e) => (e.matches("article") ? e.querySelector("strong") : e.firstElementChild)?.textContent));
 const focused = (frame) => frame.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.id ?? "");
 const until = async (what, read, want) => { let got; for (let i = 0; i < 40; i++) { got = await read(); if (JSON.stringify(got) === JSON.stringify(want)) return; await new Promise((r) => setTimeout(r, 100)); } assert.deepEqual(got, want, what); };
 
@@ -35,55 +35,48 @@ try {
     assert.equal(await f.locator("#intention").inputValue(), "");
     assert.equal(await focused(f), "intention");
     await f.getByLabel("Start time").fill("11:30");
-    await f.getByText("“Draft the announcement” is already at 11:00 AM.").waitFor();
+    await f.getByText("“Draft the announcement” is already at 11:00.").waitFor();
   });
   await check("a press on free time plans there", async () => {
     const f = a.frame;
-    await f.getByRole("button", { name: /^6 free hours, 12:00/ }).click();
+    await f.getByRole("button", { name: /^12:00 – 18:00/ }).click();
     assert.equal(await f.getByLabel("Start time").inputValue(), "12:00");
     await f.getByLabel("Start time").fill("14:00");
     await f.locator("#intention").fill("Call the bank");
     await f.getByRole("button", { name: "Plan hour" }).click();
-    await until("the day", () => names(f), ["Now, 10:13 AM", "Draft the announcement", "2 free hours, 12:00 – 2:00 PM", "Call the bank", "3 free hours, 3:00 – 6:00 PM"]);
+    await until("the day", () => names(f), ["Now, 10:13", "11:00 · Draft the announcement", "12:00 – 14:00 · 2 free hours", "14:00 · Call the bank", "15:00 – 18:00 · 3 free hours"]);
   });
-  await check("the start time and the button line up, and no text is cut", async () => {
+  await check("nothing scrolls sideways, however narrow the pane", async () => {
     for (const w of [1180, 700, 420, 320]) {
-      await a.page.evaluate((x) => { const e = document.querySelector("#frame"); e.style.width = `${x}px`; }, w);
+      await a.page.evaluate((x) => { document.querySelector("#frame").style.width = `${x}px`; }, w);
       await a.page.waitForTimeout(150);
-      const r = await a.frame.evaluate(() => {
-        const box = (q) => document.querySelector(q).getBoundingClientRect();
-        const i = box("#intention"), time = box(".plan-form input[type=time]"), b = box(".plan-form > button"), s = box(".plan-form");
-        return { wide: document.documentElement.scrollWidth <= innerWidth, foot: Math.abs(i.bottom - time.bottom), button: Math.abs(time.bottom - b.bottom), end: Math.abs(b.right - s.right), below: b.top >= time.bottom };
-      });
-      assert.ok(r.wide, `${w}: nothing scrolls sideways`);
-      assert.ok(r.end <= 1, `${w}: the button ends with the form ${JSON.stringify(r)}`);
-      if (!r.below) assert.ok(r.foot <= 2 && r.button <= 2, `${w}: feet level ${JSON.stringify(r)}`);
+      assert.ok(await a.frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${w}`);
     }
     await a.page.evaluate(() => { document.querySelector("#frame").style.width = "1180px"; });
   });
-  await check("moves, undoes and deletes an hour from the keyboard", async () => {
+  await check("edits, undoes and removes an hour from the keyboard", async () => {
     const f = a.frame, key = (k) => a.page.keyboard.press(k);
-    await f.getByRole("button", { name: "More for Draft the announcement" }).focus();
-    await key("Enter");
-    await f.getByRole("menuitem", { name: "Start Focus timer" }).waitFor();
-    await until("the menu has focus", () => f.evaluate(() => document.activeElement?.textContent), "Start Focus timer");
-    await key("ArrowDown"); await key("Enter");
-    const time = f.locator(".tl-editing input[type=time]");
-    await time.waitFor();
-    await until("the time has focus", () => time.evaluate((e) => e === document.activeElement), true);
+    const menu = async (name, item) => {
+      await f.getByRole("button", { name: `More for ${name}` }).focus();
+      await key("Enter");
+      await f.getByRole("menuitem", { name: item }).waitFor();
+      for (let i = 0; i < 8 && await f.evaluate(() => document.activeElement?.textContent) !== item; i++) await key("ArrowDown");
+      await until(`${item} has focus`, () => f.evaluate(() => document.activeElement?.textContent), item);
+      await key("Enter");
+    };
+    await menu("Draft the announcement", "Edit");
+    await until("the intention has focus", () => f.evaluate(() => document.activeElement?.matches("article form input")), true);
+    const time = f.locator("article form input[type=time]");
+    for (let i = 0; i < 8 && !await time.evaluate((e) => e === document.activeElement); i++) await key("Tab");
     await a.page.keyboard.type("0400PM"); await key("Enter");
     await until("moved", today, ["14:00 Call the bank", "16:00 Draft the announcement"]);
     await until("focus on its menu", () => focused(f), "More for Draft the announcement");
     await key("Control+z");
     await until("undone", today, ["11:00 Draft the announcement", "14:00 Call the bank"]);
-    await f.getByRole("button", { name: "More for Call the bank" }).focus();
-    await key("Enter");
-    await f.getByRole("menuitem", { name: "Delete hour" }).waitFor();
-    await until("the menu has focus", () => f.evaluate(() => document.activeElement?.textContent), "Start Focus timer");
-    await key("End"); await key("Enter");
-    await until("deleted", today, ["11:00 Draft the announcement"]);
-    await f.getByText("“Call the bank” deleted.").first().waitFor();
-    await until("focus stays in the timeline", () => f.evaluate(() => !!document.activeElement?.closest(".timeline")), true);
+    await menu("Call the bank", "Remove from plan");
+    await until("removed", today, ["11:00 Draft the announcement"]);
+    await f.getByText("Removed “Call the bank”").first().waitFor();
+    await until("focus stays in the timeline", () => f.evaluate(() => !!document.activeElement?.closest("article, .free-gap")), true);
     await f.getByRole("button", { name: "Undo", exact: true }).click();
     await until("back", today, ["11:00 Draft the announcement", "14:00 Call the bank"]);
   });
@@ -95,16 +88,14 @@ try {
   const b = await open({ settings: { labsPlanDayHours: true } });
   await check("hours left open are answered in one press, all of them with one Undo", async () => {
     const f = b.frame;
-    await f.getByText("3 hours from earlier days were never closed.").waitFor();
-    await f.getByRole("button", { name: "Go through them" }).click();
+    await f.getByRole("heading", { name: /^Still open from earlier days/ }).waitFor();
     await f.getByRole("radio", { name: "4" }).click();
     await f.getByRole("button", { name: "Happened, all 3 of them" }).click();
-    await f.locator(".left-open").waitFor({ state: "detached" });
+    await f.getByRole("heading", { name: /^Still open from earlier days/ }).waitFor({ state: "detached" });
     await f.getByRole("button", { name: "Undo", exact: true }).click();
     await f.getByRole("button", { name: "Did not happen: Sort the photos" }).click();
-    await f.getByText("2 hours from earlier days were never closed.").waitFor();
+    await f.getByRole("button", { name: "Happened, all 2 of them" }).waitFor();
     await snap(b.page, "capital-left-open");
-    await f.getByRole("button", { name: "Hide" }).click();
   });
   await check("the day is planned in one go, and one Undo takes it back", async () => {
     const f = b.frame;
@@ -114,9 +105,9 @@ try {
     if (board) { await f.getByText("On the Board, due this week").or(f.getByText("On the Board for today")).waitFor(); await f.getByRole("checkbox", { name: /Send the Q3 numbers/ }).focus(); await b.page.keyboard.press("Space"); }
     const laid = () => f.locator(".pd-day li").evaluateAll((els) => els.map((e) => `${e.querySelector("select").selectedOptions[0].textContent} ${e.querySelector("strong").textContent}`));
     // Yesterday's hours at their own time where it is free; 9 AM has gone by.
-    await until("laid out", laid, ["12:00 PM Answer the mail", "1:00 PM Read the contract", "3:00 PM Learn one shortcut", ...(board ? ["4:00 PM Send the Q3 numbers"] : [])]);
-    await f.getByLabel("Start time of Learn one shortcut").selectOption({ label: "12:00 PM" });
-    await until("changed places", laid, ["12:00 PM Learn one shortcut", "1:00 PM Read the contract", "3:00 PM Answer the mail", ...(board ? ["4:00 PM Send the Q3 numbers"] : [])]);
+    await until("laid out", laid, ["12:00 Answer the mail", "13:00 Read the contract", "15:00 Learn one shortcut", ...(board ? ["16:00 Send the Q3 numbers"] : [])]);
+    await f.getByLabel("Start time of Learn one shortcut").selectOption({ label: "12:00" });
+    await until("changed places", laid, ["12:00 Learn one shortcut", "13:00 Read the contract", "15:00 Answer the mail", ...(board ? ["16:00 Send the Q3 numbers"] : [])]);
     await snap(b.page, "capital-plan-the-day");
     await f.getByRole("button", { name: board ? "Plan 4 hours" : "Plan 3 hours" }).click();
     await until("planned", today, ["11:00 Draft the announcement", "12:00 Learn one shortcut", "13:00 Read the contract", "14:00 Call the bank", "15:00 Answer the mail", ...(board ? ["16:00 Send the Q3 numbers"] : [])]);

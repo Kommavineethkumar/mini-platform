@@ -388,13 +388,15 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 <section aria-label="Start your board" class="hint first-run">
 <h2 class="first-run-title">Start your board</h2>
 <p class="first-run-step">Add a note and type, or start from a layout.</p>
-<button type="button" class="btn primary first-run-go">
+<div class="first-run-go">
+<button type="button" class="btn primary">
 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M5 12h14">
 </path>
 <path d="M12 5v14">
 </path>
 </svg>Add a sticky note</button>
+</div>
 <ul role="list" aria-label="Start from a layout" class="starter-row">
 <li>
 <button type="button" data-starter="brainstorm" title="A title and six sticky notes" class="starter-card">

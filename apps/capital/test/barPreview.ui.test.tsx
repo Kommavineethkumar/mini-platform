@@ -70,8 +70,7 @@ it("draws a new hour as a ghost row in time order on today's timeline", async ()
   expect(rows[0]?.textContent).toContain("Write the Q3 summary");
   expect(rows[1]?.classList.contains("dry-ghost")).toBe(true);
   expect(rows[1]?.getAttribute("aria-hidden")).toBe("true");
-  expect(rows[1]?.querySelector(".time")?.textContent).toBe("3:30 PM");
-  expect(rows[1]?.querySelector("strong")?.textContent).toBe("Review the launch");
+  expect(rows[1]?.textContent).toContain("15:30 · Review the launch");
   await act(async () => { drawn?.end(); });
   expect(root.querySelector(".dry-ghost")).toBeNull();
 });

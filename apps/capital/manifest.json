@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.capital",
   "name": "Capital",
-  "version": "0.1.1",
+  "version": "0.2.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -181,49 +181,6 @@
       "preview": {
         "kind": "text",
         "template": "Closes the hour {id}: what you did, a value and focus from 1 to 5, energy and interruptions"
-      },
-      "sideEffect": "local",
-      "handler": "worker"
-    },
-    {
-      "id": "capital.hour.update.v1",
-      "title": "Change an hour",
-      "description": "Change what an hour is for, or move it to another date and start time. Only the fields given change; a date and a start time go together.",
-      "input": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The ID of the record."
-          },
-          "intention": {
-            "type": "string",
-            "description": "What the hour is for."
-          },
-          "date": {
-            "type": "string",
-            "description": "The local calendar date to move it to in YYYY-MM-DD format, with startTime."
-          },
-          "startTime": {
-            "type": "string",
-            "description": "The local start time to move it to in HH:MM format, with date."
-          },
-          "expectedWorkspace": {
-            "type": "string",
-            "description": "The workspace that must still be active when saving."
-          }
-        },
-        "required": [
-          "id"
-        ]
-      },
-      "output": {
-        "type": "object",
-        "properties": {}
-      },
-      "preview": {
-        "kind": "text",
-        "template": "Changes only the fields you give on the hour {id}: its intention, or its date and start time"
       },
       "sideEffect": "local",
       "handler": "worker"

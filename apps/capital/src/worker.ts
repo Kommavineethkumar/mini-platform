@@ -4,7 +4,7 @@ import { CHANGED_SINCE, restorable, undoChanged, undoDeleted, undoMade } from ".
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"capital.hour.plan.v1" | "capital.hour.close.v1" | "capital.hour.update.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.promote.teamboard.v1", Action>;
+type Actions = Record<"capital.hour.plan.v1" | "capital.hour.close.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.promote.teamboard.v1", Action>;
 type Collection = "hours" | "backlog" | "tasks";
 const key = (collection: Collection, id: string) => `capital.${collection}.${id}`;
 function guard(input: Input, ctx: WorkerCtx) {
@@ -19,12 +19,6 @@ function oneOf(input: Input, field: string, values: readonly string[]): string {
   const value = required(input, field);
   if (!values.includes(value)) throw new Error(`Invalid ${field}`);
   return value;
-}
-/** A date and a start time, given together. */
-function moment(input: Input) {
-  const date = required(input, "date"), startTime = required(input, "startTime");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw new Error("Invalid date or time");
-  return { date, startTime };
 }
 const modes = ["human", "agent", "oversight"];
 const energies = ["Low", "Medium", "High"];
@@ -135,7 +129,8 @@ function day(input: Input): string { return typeof input.date === "string" ? inp
 async function stats(ctx: WorkerCtx, input: Input) { return weeklyAnalytics(await all(ctx, "hours"), day(input)); }
 export default defineWorker<Actions>({
   async "capital.hour.plan.v1"(i, c) {
-    const {date, startTime} = moment(i);
+    const date = required(i, "date"), startTime = required(i, "startTime");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw new Error("Invalid date or time");
     const hour = await insert(c, "hours", i, {date, startTime, intention: required(i, "intention"), category: oneOf(i, "category", categories), workMode: oneOf(i, "workMode", modes), expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status: "planned"});
     return withUndo({hour}, undoMade("hour", hour, here(i, c)));
   },
@@ -143,14 +138,6 @@ export default defineWorker<Actions>({
     for (const field of ["score", "focus"]) if (!Number.isInteger(i[field]) || Number(i[field]) < 1 || Number(i[field]) > 5) throw new Error(`Invalid ${field}`);
     if (!Number.isInteger(i.interruptions) || Number(i.interruptions) < 0) throw new Error("Invalid interruptions");
     const {before, next} = await change(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", status: "completed"});
-    return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
-  },
-  async "capital.hour.update.v1"(i, c) {
-    const patch: Input = {};
-    if (i.intention !== undefined) patch.intention = required(i, "intention");
-    if (i.date !== undefined || i.startTime !== undefined) Object.assign(patch, moment(i));
-    if (Object.keys(patch).length === 0) throw new Error("Nothing to change: give an intention, a date and start time, or both.");
-    const {before, next} = await change(c, "hours", i, patch);
     return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
   },
   async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(1000, i.limit)) : 200)}; },

@@ -3,24 +3,33 @@
 .card-head > h2:first-child { margin: 0; }
 .card-head > h2:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 
-/* One row with the fields' feet level: the intention takes what is left, the rest is as wide as it needs. Open, "More options"
-   takes a row of its own and the button follows it. */
-.plan-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); }
-.plan-form > .plan-what { flex: 1 1 220px; min-width: 0; }
-.plan-form > :has(> input[type="time"]) { flex: 0 0 150px; }
-.plan-form > .set-disc { flex: none; }
-.plan-form > .set-disc[open] { flex: 1 0 100%; }
-.plan-form > button { flex: none; height: var(--field-h); padding-block: 0; }
-.plan-form > .actions { flex: none; margin: 0; }
-.plan-form > .actions > button { height: var(--field-h); padding-block: 0; }
-/* The kit limits a time's text to its field and clips it; in this form the field is wide enough, so nothing needs cutting. */
-.plan-form input[type="time"] { width: 100%; }
-.plan-form input[type="time"]::-webkit-datetime-edit { overflow: visible; }
 .taken-note { display: block; margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+form > .taken-note { grid-column: 1 / -1; margin: 0; }
 
-@media (max-width: 560px) {
-  .plan-form > .plan-what { flex-basis: 100%; }
-  .plan-form > :has(> input[type="time"]) { flex: 1 1 130px; }
-  .plan-form > button { flex: 1 0 100%; }
+/* The timeline: the hour running now has a badge; without one, a line says where now is. */
+.row-main > .badge-new { margin-left: var(--sp-2); }
+.now-line { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--accent-text); }
+.now-line::after { content: ""; flex: 1; border-top: 1px solid var(--accent); }
+/* Free time: a dashed slot as wide as a row, pressed to plan there. */
+.free-gap {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3);
+  width: 100%; margin: var(--sp-1) 0; padding: var(--sp-15) var(--sp-2); text-align: left; white-space: normal;
+  border: 1px dashed var(--hair3); border-radius: var(--r-md); background: transparent; box-shadow: none; color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums;
 }
-@media (pointer: coarse) { .plan-form > button, .plan-form > .actions > button { height: 44px; } }
+.free-gap:hover:not(:disabled) { color: var(--ink); box-shadow: none; }
+.free-gap-do { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-weight: var(--fw-medium); white-space: nowrap; }
+.free-gap + article, .now-line + article { border-top: 0; }
+
+/* Hours of other days: how much an hour was worth when it is answered with one press, and what is done to all of them. */
+.open-value { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); font-size: var(--fs-sm); }
+.open-value .mini-seg > button, .open-value .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
+.open-value .mini-seg > button { min-width: var(--hit-sm); }
+.other-days-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.other-days-foot > button { margin-top: var(--sp-2); }
+/* In a narrow pane the three answers and the menu keep to one line. */
+@media (max-width: 520px) {
+  .other-days .row-acts { gap: var(--sp-1); }
+  .other-days .row-acts > button:not(.ib) { padding-inline: var(--sp-2); }
+}
+/* The reminders box keeps clear of the first row. */
+section > .mini-check { margin-bottom: var(--sp-3); }

@@ -12,7 +12,8 @@ export const useStore = (): Store => useContext(StoreCtx);
 export type Modal =
   | { t: "gallery" } | { t: "io" } | { t: "reset" } | { t: "presets" }
   | { t: "builder"; edit?: { custom: CustomWidget; instanceId: string }; seed?: { decl?: WidgetDecl } }
-  | { t: "settings"; instance: Instance }
+  /** `add`: a Quick links widget opens with a new, empty link to fill in. */
+  | { t: "settings"; instance: Instance; add?: boolean }
   /** Look closer (Labs, `labsLookcloser`): one tile, large. */
   | { t: "look"; id: string };
 export const modal = signal<Modal | null>(null);
