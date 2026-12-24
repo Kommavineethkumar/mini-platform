@@ -139,6 +139,31 @@ describe("a teammate", () => {
     expect((await spending.rows())[0]).toContain("Rent 300");
     expect(JSON.stringify([...team.rooms].map(([k, v]) => [k, [...v]]))).not.toMatch(/spen[dt]/i);
   });
+  it("reads that a group is not shared any more, also when their shares were on their way into Spending just then", async () => {
+    await ashaShares();
+    shell.apps = [{ id: "dev.mini.spending" }];
+    await open(team.person("u2", "Ben"), createTestHost({ manifest, actions: spendingBeside().actions }));
+    await says("Shared by Asha");
+    await act(async () => { document.querySelector<HTMLElement>("[data-group] button")?.click(); });
+    await says("Which one are you?");
+    const call = shell.call;
+    let go: () => void = () => {}, answered = false;
+    const gate = new Promise<void>((done) => { go = done; });
+    shell.call = async (action, input) => {
+      if (action !== "sharedcosts.spending.write.v1") return call?.(action, input);
+      await gate;
+      try { return await call?.(action, input); } finally { answered = true; }
+    };
+    await press("Ben");
+    await act(async () => { await later(900); });
+    await act(async () => { await asha.groups.stop(flat); });
+    await says("“Flat” is no longer shared with Mini HQ.");
+    go();
+    await until("the late answer", () => answered);
+    await settle();
+    expect(text()).toContain("“Flat” is no longer shared with Mini HQ.");
+    expect(text()).not.toContain("There is no group yet.");
+  });
   it("says who they are, sees what they owe, and adds a cost that the others get", async () => {
     await run(asha.host, "group.add", { name: "Secret gift", people: ["Dan"] });
     await ashaShares();

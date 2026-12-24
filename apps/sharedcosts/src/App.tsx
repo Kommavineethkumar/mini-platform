@@ -133,7 +133,10 @@ export function App() {
   async function writeWaiting(id: string): Promise<void> {
     try {
       for (let more = true; more;) { const r = await costs.call("sharedcosts.spending.write.v1", { group: id }); more = r.more; if (r.message) { tell(r.message); await refresh(); } }
-    } catch (e) { fail(e); }
+    } catch (e) {
+      // Nobody pressed for this. A group that went away in between has its own message, or was put away by the person.
+      if ((e as { code?: string } | null)?.code !== "not_found") fail(e);
+    }
   }
   const into = group && (group.intoSpending || group.shared) && spending.there && spending.ready ? group.id : null, heard = group?.shared ? group : null;
   // A teammate can change a shared group at any moment, and my share with it. It is looked at once the changes pause.
