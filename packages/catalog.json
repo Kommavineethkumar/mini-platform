@@ -19135,19 +19135,19 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "sha256": "c6fbee4674924354d39d13c39d567dbac622f5d30e8c56cd66657e644cd03e29",
     "size": 733142,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
+      "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -19165,6 +19165,18 @@
           ],
           "default": "full-page",
           "outsideLinks": true
+        }
+      ],
+      "intents": [
+        {
+          "intent": "share.text",
+          "title": "Put on a board",
+          "view": "main"
+        },
+        {
+          "intent": "share.url",
+          "title": "Put on a board",
+          "view": "main"
         }
       ],
       "capabilities": [
@@ -27091,19 +27103,19 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.15.0",
+    "version": "0.16.0",
     "sha256": "f447d89010e85f4c44d85f8337e914fad0c4b6fa257f036b07adc660fc93a41d",
     "size": 416231,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a local workspace it stays on this device.",
+      "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a personal workspace it stays on this device.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -33041,14 +33053,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.15.0",
+    "version": "0.16.0",
     "sha256": "9fa35047ded3fbbf3c1364856ffeecac8451987e458d2f70719af8dd572f9f08",
     "size": 252050,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -46100,14 +46112,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "sha256": "345885443183ea0b05a7d4112d4b66a1f5b8f972f17c79c118dbc701299b1ff0",
     "size": 765136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -46401,8 +46413,57 @@
           },
           "sideEffect": "external",
           "handler": "worker"
+        },
+        {
+          "id": "portal.launcher.search.v1",
+          "title": "Find in your organisation in the launcher",
+          "description": "Projects, people and shared pages of your organisation as a screen of Mini's launcher. Answers only you, from Mini's own search; an agent or another app gets nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "find",
+            "title": "Find in your organisation",
+            "subtitle": "Projects, people and shared pages",
+            "icon": "org",
+            "keywords": [
+              "project",
+              "people",
+              "person",
+              "teammate",
+              "colleague",
+              "workspace",
+              "shared page",
+              "snapshot",
+              "portal"
+            ],
+            "mode": "screen",
+            "action": "portal.launcher.search.v1"
+          }
+        ]
+      },
       "provides": [
         {
           "id": "kept.items",
@@ -65157,7 +65218,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
         },
         {
           "id": "actions.invoke",
