@@ -94,7 +94,7 @@ it("keeps the latest profile fields even when Keep is pressed before repaint", a
     await act(() => button("Edit").click());
     await act(() => {
       type("Node REPL", "Reviewed fixture");
-      type("Empty for your login shell, or e.g. fish, /usr/local/bin/bash, node", "fixture-program");
+      type("Empty for your login shell, or e.g. fish, node", "fixture-program");
       type("-l", '--name "synthetic value"');
       type("NODE_ENV=development (one per line)", "FIXTURE_MODE=sample");
       const keep = button("Keep"); keep.click(); keep.click();

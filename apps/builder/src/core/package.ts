@@ -1,3 +1,4 @@
+import teamSource from "@mini/sdk/team-records.iife?raw";
 import preactSource from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSource from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import { MAX_USES, actionIdOk, usedActions } from "./app/crossApp";
@@ -5,6 +6,7 @@ import { jobsOf } from "./app/jobs";
 import { appKitStyle } from "./app/kit";
 import { appBootSource } from "./app/runtime";
 import { sanitize } from "./app/sanitize";
+import { teamKeyFor } from "./app/team";
 import { effectiveUses } from "./app/uses";
 import { appIcon, appWorkerSource, surfacesOf } from "./app/surfaces";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
@@ -60,11 +62,12 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const page = sanitize(app.html).html;
   const surfaces = surfacesOf(page);
   // Changes made behind the open page (the Agent, a job, another pane) reach an app that keeps records or has jobs.
+  const team = teamKeyFor(draft, surfaces);
   const jobs = jobsOf(page).length > 0;
   const watch = Boolean(surfaces.tables) || jobs;
-  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
+  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
   const worker = appWorkerSource(draft, app, reach.sites);
-  const boot = `${MB_BOOT}\n${appBootSource(surfaces, page)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
+  const boot = `${MB_BOOT}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),
     "icon.svg": appIcon(app.header.icon),

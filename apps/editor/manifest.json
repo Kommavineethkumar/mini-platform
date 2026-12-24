@@ -537,7 +537,7 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show the files you pin in Mini's sidebar",
+      "reason": "Show the files you have open and the ones you pin in Mini's sidebar",
       "privacy": "private"
     }
   ],
