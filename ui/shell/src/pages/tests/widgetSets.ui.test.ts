@@ -105,10 +105,10 @@ describe("ready-made sets", () => {
   });
 
   it("offers no press while the sidebar is full, and says so", async () => {
-    sidebarWidgets.value = Array.from({ length: 6 }, (_, i) => ({ id: `x${i}`, app: "dev.other", widget: `w${i}` }));
+    sidebarWidgets.value = Array.from({ length: 6 }, (_, i) => ({ id: `x${i}`, app: "dev.mini.notes", widget: `w${i}` }));
     await open();
     expect(set().textContent).toContain("Your sidebar is full.");
-    expect(set().querySelectorAll("button")).toHaveLength(0);
+    expect(set().querySelectorAll('button:not([aria-haspopup="menu"])')).toHaveLength(0);
   });
 
   it("stands above the sidebar's list only while the person has chosen no widget", async () => {

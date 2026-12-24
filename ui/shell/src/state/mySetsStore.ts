@@ -10,8 +10,8 @@ import {
 import { placeName, placeNow } from "./projectsStore";
 import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { appById, dismissToast, toast } from "./store";
-import { mySets, saveMySets, sidebarLoaded, sidebarStack, sidebarWidgets, widgetNow } from "./widgets";
-import { addSidebarWidget, type SidebarWidget } from "./widgetsModel";
+import { mySets, saveMySets, sidebarLoaded, sidebarStack, sidebarWidgets, widgetHere, widgetNow } from "./widgets";
+import { addSidebarWidget, SIDEBAR_WIDGETS_MAX, type SidebarWidget } from "./widgetsModel";
 import { windowSlot } from "./windowSlot";
 
 /** What the sidebar shows now. */
@@ -56,7 +56,7 @@ function sayShown(text: string, onAction: () => void): void {
 function undoShow(wasSets: MySets, was: Shown, afterSets: MySets, after: Shown): void {
   const now = peekShown();
   const since = now.items.filter((w) => !after.items.some((x) => x.id === w.id));
-  const items = since.reduce((list: SidebarWidget[], { id: _id, ...w }) => addSidebarWidget(list, w), was.items);
+  const items = since.reduce((list: SidebarWidget[], { id: _id, ...w }) => addSidebarWidget(list, w, SIDEBAR_WIDGETS_MAX, widgetHere), was.items);
   saveMySets(undoSwitch(wasSets, afterSets, mySets.peek()), { items, one: was.one });
 }
 

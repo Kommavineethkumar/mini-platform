@@ -219,7 +219,7 @@ export function SidebarWidgets() {
     if (judge() !== "ok") { toast(full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.` : `${g.title} is not available in the sidebar.`); return; }
     placeWidget({ widget: g, target: "sidebar", size: g.sizes.includes("s") ? "s" : "m" }).then(toast, (err) => failToast(err));
   };
-  const addName = full ? `Widgets (${stored.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget";
+  const addName = full ? `Widgets (${list.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget";
   const addTitle = full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : undefined;
   return (
     <div class="sb-widgets" role="region" aria-label="Widgets" data-rest-scope="" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>
