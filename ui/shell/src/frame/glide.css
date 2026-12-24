@@ -86,3 +86,9 @@
 
 :root[data-motion="reduced"] .glide .gl-tile, :root[data-motion="reduced"] .glide .gl-label, :root[data-motion="reduced"] .glide .gl-dot, :root[data-motion="reduced"] .glide .gl-status-dot { transition: none; animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .glide .gl-tile, :root:not([data-motion="full"]) .glide .gl-label, :root:not([data-motion="full"]) .glide .gl-dot, :root:not([data-motion="full"]) .glide .gl-status-dot { transition: none; animation: none; } }
+
+/* Forced colours: the cards, the rail and the map lose their fills and shadows, so the chosen view keeps a system outline in all three. */
+@media (forced-colors: active) {
+  .glide .gl-card, .glide .gl-label, .glide .gl-map, .glide .gl-map-card { outline: 1px solid CanvasText; }
+  .glide .gl-card.sel, .glide .gl-tile.sel, .glide .gl-map-card.sel { outline: 3px solid Highlight; }
+}

@@ -17,6 +17,9 @@ it.each([false, true])("uses the current placeholder values once unless Back was
     const [first, second] = Array.from(form?.querySelectorAll("input") ?? []);
     const backButton = [...(form?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Back");
     if (!form || !first || !second || !backButton) throw new Error("Missing placeholder form controls");
+    // The first field has the keyboard, and the preview names the parts still to fill in.
+    expect(document.activeElement).toBe(first);
+    expect([...form.querySelectorAll(".pastepre .slot")].map((e) => e.textContent)).toEqual(["first", "second"]);
     const type = (field: HTMLInputElement, value: string) => {
       field.value = value;
       field.dispatchEvent(new Event("input", { bubbles: true }));
