@@ -29,6 +29,9 @@ export function groupState(sums: Pick<Sums, "entries" | "payments">): string {
   return sums.entries ? "Everyone is even" : "No costs yet";
 }
 
+/** "1 payment to confirm", or nothing. */
+export const confirmWords = (n: number | undefined): string => (n ? `${countWord(n, "payment")} to confirm` : "");
+
 /** "You paid", "Ana and Ben paid", "4 people paid". */
 export function paidWords(paid: readonly Share[], people: readonly Person[]): string {
   return paid.length > 3 ? `${paid.length} people paid` : `${capital(andWords(paid.map(([id]) => called(who(people, id)))))} paid`;
