@@ -260,8 +260,8 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         </li>)}</ul>
         <Button disabled={busy || !!discard} onClick={() => { if (!discardReview.current) setReview(undefined); }}>Edit goal proposal</Button>
         <Button disabled={busy || !!discard} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
-      </> : ready && <>
-        <Button disabled={busy || goalComposing} onClick={openLatest}>Open latest proposal</Button>
+      </> : ready && <div class="pf-goal">
+        <Button size="sm" disabled={busy || goalComposing} onClick={openLatest}>Open latest proposal</Button>
         <div onCompositionStart={() => { composing.current = true; setGoalComposing(true); }}
           onCompositionEnd={(e) => {
             if (e.target instanceof HTMLTextAreaElement) changeText(e.target.value);
@@ -270,7 +270,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
           }}>
           <TextArea label="Proposed goal" value={text} onInput={changeText} disabled={busy || !!discard} maxLength={1800} />
         </div>
-        <p>{selected.length} selected (up to 24)</p>
+        <p class="muted">{options && !options.orders.length && !options.next && !offPage.length ? "No work orders to review in this workspace yet. A goal change needs at least one." : <>{selected.length} selected (up to 24)</>}</p>
         {offPage.length > 0 && <section aria-label="Selected from other pages">
           <h4>Selected from other pages</h4>
           <ul>{offPage.map(row => <li key={row.workOrderId}>
@@ -290,8 +290,8 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
             onChange={on => changeSelection(row, on)} />
         </li>)}</ul>}
         {options?.next && <Button disabled={busy} onClick={() => void run(() => showOptions(options.next ?? undefined))}>More work orders</Button>}
-        <Button disabled={busy} onClick={() => void run(() => showOptions())}>First work-order page</Button>
-        <Button disabled={busy || goalComposing || !text.trim() || !selected.length} onClick={() => void preview()}>Preview goal impact</Button>
-      </>}
+        <Button size="sm" disabled={busy} onClick={() => void run(() => showOptions())}>First work-order page</Button>
+        <Button kind="primary" disabled={busy || goalComposing || !text.trim() || !selected.length} onClick={() => void preview()}>Preview goal impact</Button>
+      </div>}
   </Dialog>;
 }

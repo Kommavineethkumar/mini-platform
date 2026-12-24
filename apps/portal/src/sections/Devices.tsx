@@ -7,6 +7,7 @@ import { useSession } from "../session";
 import { bare } from "../util";
 import { osName } from "../adminWords";
 import type { Device } from "../types";
+import { Rows, TableRows } from "../moves";
 
 export function Devices() {
   const s = useSession();
@@ -87,7 +88,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
                 <Button size="sm" onClick={() => void res.reload()}>Retry device check</Button>
               </div>
               : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+              <Rows as="div" keys={waiting.map((d) => d.id)} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
                 {waiting.map((d) => (
                   <Card key={d.id} style={{ padding: "var(--sp-3)", display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
                     <Icon name="laptop" size={16} color="var(--muted)" />
@@ -95,7 +96,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
                     {manage && <Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button>}
                   </Card>
                 ))}
-              </div>
+              </Rows>
             )}
         </section>
       )}
@@ -104,7 +105,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
         {(statuses > 1 || f !== "all") && <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "pending", label: visible.data ? `Waiting · ${waiting.length}` : "Waiting" }, { value: "revoked", label: "Revoked" }]} />}
         <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={words ? "No devices match" : f === "all" ? "No devices yet" : "No devices here"} sub={words ? "Try a device name, an owner or an OS." : "A device appears when someone signs in to this organisation from Mini."} />}>
           {() => (
-            <Table rows={rows} columns={[
+            <TableRows keys={rows.map((d) => d.id)} view={f}><Table rows={rows} columns={[
               { key: "n", title: "Device", render: (d) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="laptop" size={14} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{d.name}</b></span> },
               { key: "o", title: "Owner", render: owner },
               { key: "os", title: "OS", render: (d) => osName(d.os) },
@@ -113,7 +114,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
               { key: "seen", title: "Last seen", width: 100, render: (d) => <span class="muted">{d.lastSeenAt ? ago(d.lastSeenAt) : "Never"}</span> },
               ...(seesAudit ? [{ key: "audit", title: "", width: 100, align: "right" as const, render: auditLink }] : []),
               ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : d.status === "revoked" ? <span class="muted">Ask them to sign in again in Mini.</span> : null }] : []),
-            ]} />
+            ]} /></TableRows>
           )}
         </Async>
       </div>

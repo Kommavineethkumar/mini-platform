@@ -506,6 +506,10 @@ impl Native {
             MenubarPress::Close => self.close_menubar(),
             MenubarPress::Focus => {
                 if let Some(m) = &self.menubar {
+                    // A Wayland window cannot come forward by itself, but one that is shown anew opens on top.
+                    if Current::display() == Display::Wayland {
+                        m.window.set_visible(false);
+                    }
                     m.show_with_keyboard();
                 }
             }

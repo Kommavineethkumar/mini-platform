@@ -10,6 +10,7 @@ import {
   ESC_STATUS_LABEL, ackWords, actionsFor, blockedWhy, deadlineLabel, escStatus, rejectionWords, resolutionWords, routedWords, sortDecisions,
   type EscDecision, type EscStatus,
 } from "../escalation";
+import { answered, Rows } from "../moves";
 
 const KIND: Record<EscStatus, "ok" | "warn" | "danger" | "neutral" | "progress"> = {
   waiting: "neutral", blocked: "danger", unrouted: "danger", routed: "warn", acknowledged: "progress", resolved: "ok",
@@ -50,13 +51,13 @@ function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId, hideEm
       <Heading style={{ fontSize: hideEmpty ? "var(--fs-body)" : "var(--fs-lead)", margin: "0 0 var(--sp-2)" }}>{WAITING_TITLE}</Heading>
       <Async res={visible} rows={2} isEmpty={(l) => l.length === 0} empty={<p class="muted">Nothing is waiting on a decision. A job that needs one before its deadline shows up here.</p>}>
         {(list) => (
-          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+          <Rows keys={sortDecisions(list).map((d) => JSON.stringify([d.workOrderId, d.id]))} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             {sortDecisions(list).map((d) => (
               <li key={JSON.stringify([d.workOrderId, d.id])}>
                 <DecisionCard d={d} account={account} meId={meId} now={now} onChanged={res.reload} />
               </li>
             ))}
-          </ul>
+          </Rows>
         )}
       </Async>
     </section>
@@ -99,6 +100,7 @@ function DecisionCard({ d: listed, account, meId, now, onChanged }: { d: EscDeci
         setProblem(null);
         try { await fn(); }
         catch (e) { setProblem(rejectionWords(e)); }
+        answered();
         await onChanged();
       });
     } finally { writing.current = false; }

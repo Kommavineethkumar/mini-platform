@@ -71,7 +71,9 @@ export function walkStops(i: WalkInput): Stop[] {
   const place = (a: Task, b: Task) => (order.get(a.column) ?? 0) - (order.get(b.column) ?? 0) || a.order - b.order || a.createdAt - b.createdAt;
   const out = [...stops.values()];
   for (const s of out) {
-    s.progress.sort(place); s.held.sort(place); s.next.sort(place);
+    s.progress.sort(place);
+    // the longest overdue first; what is only blocked follows, in board order
+    s.held.sort((a, b) => (isOverdue(a, i.today) ? a.due ?? "" : "~").localeCompare(isOverdue(b, i.today) ? b.due ?? "" : "~") || place(a, b)); s.next.sort(place);
     s.done.sort((a, b) => b.updatedAt - a.updatedAt);
   }
   return out.sort((a, b) => RANK[a.kind] - RANK[b.kind] || byName(a, b) || a.key.localeCompare(b.key));

@@ -129,7 +129,7 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
         </form>
       )}
       {!readOnly && <ErrorNote error={problem} />}
-      {!quiet && <p class="chat-note">{readOnly
+      {!quiet && (readOnly || !adding) && <p class="chat-note">{readOnly
         ? "Your access to this board is view only, so you can't tag bots here."
         : "Add one of your bots, then tag it with @ in a frame comment and it answers in the thread."}</p>}
     </section>
