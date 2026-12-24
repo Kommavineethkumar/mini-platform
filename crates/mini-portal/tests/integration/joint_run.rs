@@ -42,12 +42,12 @@ fn proposal(t: &Teams, id: &str, ceiling: i64) -> Value {
         "workOrder": {"id": t.order_id, "requestingWorkspaceId": t.c.w.eng, "producingWorkspaceId": t.c.w.support},
         "sponsorWorkspaceId": t.finance,
         "ceilingMicros": ceiling,
-        "estimate": {"model": "claude-sonnet-5-5", "inputTokens": 1000, "outputTokens": 500}
+        "estimate": {"model": "claude-sonnet-4-6", "inputTokens": 1000, "outputTokens": 500}
     })
 }
 
 fn done(attempt: &str, retry_of: Option<&str>, outcome: &str, micros_in: i64, out: i64) -> Value {
-    json!({"attemptId": attempt, "retryOf": retry_of, "outcome": outcome, "model": "claude-sonnet-5-5",
+    json!({"attemptId": attempt, "retryOf": retry_of, "outcome": outcome, "model": "claude-sonnet-4-6",
            "usage": {"inputTokens": micros_in, "outputTokens": out}})
 }
 
@@ -98,7 +98,7 @@ fn two_owners_agree_who_pays_and_reconcile_once() {
     assert_eq!(run["state"], "proposed");
     // the requester sees the money; the estimate carries its basis (no gap)
     assert_eq!(run["estimate"]["micros"], 10_500);
-    assert_eq!(run["estimate"]["basis"]["model"], "claude-sonnet-5-5");
+    assert_eq!(run["estimate"]["basis"]["model"], "claude-sonnet-4-6");
     // the same request id again is the same run
     assert_eq!(p.ok(p.post(&path(org, ""), &t.c.priya, proposal(&t, "jr-1", 50_000)))["jointRun"]["id"], "jr-1");
 
@@ -243,7 +243,7 @@ fn cancelled_reservation_requires_a_fresh_review_and_releases_only_once() {
 
 fn meter(p: &TestPortal, org: &str, who: &str, workspace: &str, cost: i64) -> (u16, Value) {
     p.post(&format!("/orgs/{org}/gateway/meter"), who, json!({
-        "workspaceId":workspace, "model":"claude-sonnet-5-5", "inputTokens":1000, "outputTokens":500, "costMicros":cost,
+        "workspaceId":workspace, "model":"claude-sonnet-4-6", "inputTokens":1000, "outputTokens":500, "costMicros":cost,
     }))
 }
 

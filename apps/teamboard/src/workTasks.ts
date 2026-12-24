@@ -8,15 +8,17 @@ import type { BoardData } from "./core";
 import type { Actor } from "@mini/sdk/worker";
 import { NO_LINKS, WORK_APPS, WORK_PER_BOARD, isAddWorkApp, isSameWork, linkOf, linksByTask, readBack, readWork, stored } from "./linkedWork";
 import type { Work } from "./linkedWork";
-import { allLinks, isPrivate, privateThing } from "./privateWork";
-import type { AnyLink, AnyLinksByTask, PrivateLink, PrivateWork } from "./privateWork";
+import { allLinks, privateThing } from "./privateWork";
+import type { AnyLinksByTask, PrivateLink, PrivateWork } from "./privateWork";
 import { thingIn } from "./taskLinks";
 import { isDone } from "./widgets";
 
 /** The most tasks one answer lists; `total` says how many there are. */
 export const WORK_TASKS_MAX = 20;
 export interface WorkTask { id: string; title: string; /** The column's name. */ column: string; done: boolean; /** Who has it, by name. */ assignee?: string }
-export interface WorkTasks { tasks: WorkTask[]; total: number }
+export interface WorkTasks { tasks: WorkTask[]; total: number; /** How many of all of them are finished. */ done: number }
+/** The most tasks an app may name as ones it made itself. */
+const MADE_MAX = 100;
 
 /** What is asked about: something the board shares, or something only this person has. */
 export type Asked = Pick<Work, "from" | "back"> | Pick<PrivateWork, "app" | "back">;
@@ -39,6 +41,12 @@ export function workAsked(input: unknown, caller: { actor: Actor; task?: unknown
   if (!isAddWorkApp(from) || !read) throw refuse('"from" must be notes, canvas or creative, and "back" the view params that open the item there.');
   return { from, back: read };
 }
+
+/** The tasks the app asking made itself and remembers by id (Notes: "Add to-dos to Board"). */
+export const madeAsked = (input: unknown): string[] => {
+  const { tasks } = (input ?? {}) as { tasks?: unknown };
+  return (Array.isArray(tasks) ? tasks : []).filter((id): id is string => typeof id === "string" && id.length <= 200).slice(0, MADE_MAX);
+};
 
 /**
  * The item a new task is made from, read as strictly as one that arrives; undefined when none was given. An app may only name an
@@ -71,27 +79,28 @@ export async function keepWork(store: LinkStore, task: string, work: Work, at: n
 export const roomEntries = (rows: Iterable<readonly [string, unknown]>): { id: string; value: unknown }[] =>
   [...rows].flatMap(([id, row]) => (row && typeof row === "object" && "value" in row && !("tomb" in row) ? [{ id, value: row.value }] : []));
 
-const isSame = (l: AnyLink, asked: Asked): boolean => {
-  if ("app" in asked) return isPrivate(l) && privateThing(l) === privateThing(asked);
-  return !isPrivate(l) && l.from === asked.from && isSameWork(l, asked);
+/** Whether a link, or a way back, leads to the thing asked about. */
+export const isSame = (l: Asked, asked: Asked): boolean => {
+  if ("app" in asked) return "app" in l && privateThing(l) === privateThing(asked);
+  return !("app" in l) && l.from === asked.from && isSameWork(l, asked);
 };
 export const sharedLinks = (entries: readonly { id: string; value: unknown }[]): AnyLinksByTask => linksByTask(entries);
 export const privateLinks = (links: readonly PrivateLink[]): AnyLinksByTask => allLinks(NO_LINKS, links);
 
-/** Its tasks, open ones first, else as they were linked. A task that is gone is left out; the board is read only when there is a link. */
-export async function tasksOfWork(asked: Asked, links: AnyLinksByTask, board: () => Promise<BoardData | null>): Promise<WorkTasks> {
-  const at = new Map<string, number>();
+/** Its tasks, those in `also` among them, open ones first, else as they were linked. A task that is gone is left out; the board is read only when there is a link. */
+export async function tasksOfWork(asked: Asked, links: AnyLinksByTask, board: () => Promise<BoardData | null>, also: readonly string[] = []): Promise<WorkTasks> {
+  const at = new Map<string, number>(also.map((id) => [id, 0]));
   for (const [task, list] of links) {
     const link = list.find((l) => isSame(l, asked));
     if (link) at.set(task, link.at);
   }
   const data = at.size ? await board() : null;
-  if (!data) return { tasks: [], total: 0 };
+  if (!data) return { tasks: [], total: 0, done: 0 };
   const on = data.tasks.filter((t) => at.has(t.id)).map((t) => ({ t, done: isDone(t, data) }))
     .sort((a, b) => Number(a.done) - Number(b.done) || (at.get(a.t.id) ?? 0) - (at.get(b.t.id) ?? 0));
   const tasks = on.slice(0, WORK_TASKS_MAX).map(({ t, done }) => {
     const who = assigneeKind(t) ? t.assigneeLabel : null;
     return { id: t.id, title: t.title, column: data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, done, ...(who ? { assignee: who } : {}) };
   });
-  return { tasks, total: on.length };
+  return { tasks, total: on.length, done: on.filter((x) => x.done).length };
 }
