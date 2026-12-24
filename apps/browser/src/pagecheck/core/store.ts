@@ -1,7 +1,7 @@
 // Page checks as they are kept on this device, in the Browser's own storage: one entry per check, one for its results, one for the
 // last failing picture. Also the file a check is saved to and opened from, and what other apps are told. Everything read back is
 // checked field by field, because a file can come from anyone. Pure.
-import { clean, keepUrl, mustNotKeep, safeLine } from "./redact";
+import { clean, keepUrl, mustNotKeep, pageMustNotKeep, safeLine } from "./redact";
 import { blanksUsed, cleanStep, isBlankName, STEPS_MAX, type Blank, type Step } from "./steps";
 import type { Outcome, StepResult } from "./replay";
 
@@ -34,7 +34,16 @@ export function parseCheck(raw: unknown, id?: string): PageCheck | null {
   const own = id ?? (typeof raw.id === "string" && /^[\w-]{1,60}$/.test(raw.id) ? raw.id : "");
   const name = checkName(raw.name);
   if (!own || !name) return null;
-  const steps = raw.steps.map((s, i) => cleanStep(s, `s${i + 1}`));
+  // A step keeps the id it has, so what points at a step (an offer to repair it, an open editor) never slides to its neighbour.
+  const taken = new Set<string>();
+  const idFor = (s: unknown, i: number): string => {
+    const own = isObj(s) && typeof s.id === "string" && /^s\d{1,6}$/.test(s.id) ? s.id : "";
+    let id = own && !taken.has(own) ? own : `s${i + 1}`;
+    for (let n = 100_000; taken.has(id); n++) id = `s${n + i}`;
+    taken.add(id);
+    return id;
+  };
+  const steps = raw.steps.map((s, i) => cleanStep(s, idFor(s, i)));
   if (steps.some((s) => !s)) return null;
   const had = (Array.isArray(raw.blanks) ? raw.blanks : []).filter(isObj).filter((b) => typeof b.name === "string" && isBlankName(b.name)).map((b): Blank => ({ name: b.name as string, ...(typeof b.default === "string" && !mustNotKeep(b.default) ? { default: b.default.slice(0, 2000) } : {}) }));
   const width = num(raw.width, 20_000);
@@ -73,7 +82,7 @@ export function startHost(c: Pick<PageCheck, "steps">): string {
   try { return first?.do === "open" ? new URL(first.url).host : ""; } catch { return ""; }
 }
 /** A name to offer for a new check: what the page is called, else its site. */
-export const suggestName = (title: string, host: string): string => { const t = clean(title, 60); return t && !mustNotKeep(t) ? t : host || "Page check"; };
+export const suggestName = (title: string, host: string): string => { const t = clean(title, 60); return t && !pageMustNotKeep(t) ? t : host || "Page check"; };
 
 /** The values of a run: each blank's own default under what was given. Values for blanks it does not have are left out. */
 export function valuesFor(c: Pick<PageCheck, "blanks">, given: unknown): Record<string, string> {

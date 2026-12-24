@@ -1,7 +1,7 @@
 // The steps of a page check: what the person did, as short sentences, and the rules for joining what the page noted into them
 // (a field typed in twice is one step, a page that moves on after a press belongs to that press). Pure.
 import { cleanTarget, kindOf, nameFor, quoted } from "./locate";
-import { clean, cleanValue, keepUrl, mustNotKeep } from "./redact";
+import { clean, cleanValue, keepUrl, mustNotKeep, pageMustNotKeep } from "./redact";
 import type { Target } from "./wire";
 
 export type SecretKind = "password" | "card" | "code" | "secret";
@@ -45,7 +45,7 @@ export function stepFrom(ev: PageEvent, id: string): Step | null {
   if (ev.k === "answer") {
     if (ev.ask !== "alert" && ev.ask !== "confirm" && ev.ask !== "prompt") return null;
     const says = clean(ev.says, 200), value = cleanValue(ev.v);
-    return { id, do: "answer", ask: ev.ask, says: mustNotKeep(says) ? "" : says, yes: ev.yes === true, ...(ev.ask === "prompt" && ev.yes === true && !mustNotKeep(value) ? { value } : {}) };
+    return { id, do: "answer", ask: ev.ask, says: pageMustNotKeep(says) ? "" : says, yes: ev.yes === true, ...(ev.ask === "prompt" && ev.yes === true && !mustNotKeep(value) ? { value } : {}) };
   }
   const target = cleanTarget(ev.t);
   if (!target) return null;
@@ -116,11 +116,11 @@ export interface Blank { name: string; default?: string }
 const BLANK = /\{\{\s*([a-z][a-z0-9_]{0,39})\s*\}\}/gi;
 export const blankName = (s: string): string => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^[^a-z]+|_+$/g, "").slice(0, 40).replace(/_+$/, "");
 export const isBlankName = (s: string): boolean => /^[a-z][a-z0-9_]{0,39}$/.test(s);
-export const blanksIn = (s: string): string[] => [...s.matchAll(BLANK)].map((m) => m[1]!.toLowerCase());
+export const blanksIn = (s: string): string[] => [...s.matchAll(BLANK)].flatMap((m) => (m[1] ? [m[1].toLowerCase()] : []));
 /** Fill the blanks of a text. `missing` names the first one with no value. */
 export function fillBlanks(s: string, values: Readonly<Record<string, string>>): { text: string; missing?: string } {
   let missing: string | undefined;
-  const text = s.replace(BLANK, (_, raw: string) => { const n = raw.toLowerCase(); if (Object.hasOwn(values, n)) return values[n]!; missing ??= n; return ""; });
+  const text = s.replace(BLANK, (_, raw: string) => { const n = raw.toLowerCase(); const v = Object.hasOwn(values, n) ? values[n] : undefined; if (v !== undefined) return v; missing ??= n; return ""; });
   return missing ? { text, missing } : { text };
 }
 /**
@@ -176,22 +176,24 @@ const SECRET_LINE: Record<SecretKind, string> = { password: "Your password goes 
 const short = (s: string) => quoted(s.replace(/\s+/g, " ").trim(), 60);
 /** A text as a sentence shows it. One that is only a blank reads as its name, so a value given for a run is never printed. */
 function valueSaid(v: string): string {
-  const only = /^\s*\{\{\s*([a-z][a-z0-9_]*)\s*\}\}\s*$/i.exec(v);
-  return only ? `your ${only[1]!.toLowerCase().replace(/_/g, " ")}` : v ? short(v) : "nothing";
+  const only = /^\s*\{\{\s*([a-z][a-z0-9_]*)\s*\}\}\s*$/i.exec(v)?.[1];
+  return only ? `your ${only.toLowerCase().replace(/_/g, " ")}` : v ? short(blanksNamed(v)) : "nothing";
 }
+/** A text with its blanks written as their names: "Welcome, your name". */
+export const blanksNamed = (s: string): string => s.replace(BLANK, (_, n: string) => `your ${n.toLowerCase().replace(/_/g, " ")}`);
 const inField = (t: Target) => (t.name ? `in ${t.name.length > 40 ? short(t.name) : t.name}` : "in a field with no name");
-const pathSaid = (url: string): string => { try { const u = new URL(url); return u.host + (u.pathname === "/" ? "" : u.pathname); } catch { return url; } };
+const pathSaid = (raw: string): string => { const url = blanksNamed(raw); if (blanksIn(raw).length) return url.replace(/^https?:\/\//, "").replace(/[?#].*$/, ""); try { const u = new URL(url); return u.host + (u.pathname === "/" ? "" : u.pathname); } catch { return url; } };
 const rowSaid = (t: Target) => { const l = t.locators.find((x) => x.by === "row"); return l?.by === "row" && !t.locators.some((x) => x.by === "role" && x.of === 1) ? ` in the row ${short(l.row)}` : ""; };
 
 export function mustLine(m: Must): string {
   switch (m.is) {
-    case "text": return `Check that the page shows ${short(m.text)}`;
+    case "text": return `Check that the page shows ${valueSaid(m.text)}`;
     case "visible": return `Check that ${nameFor(m.target)} is there`;
     case "gone": return `Check that ${nameFor(m.target)} is gone`;
     case "value": return `Check that ${m.target.name || "the field"} holds ${valueSaid(m.text)}`;
     case "ticked": return `Check that ${nameFor(m.target)} is ${m.on ? "ticked" : "not ticked"}`;
     case "count": return `Check that there ${m.n === 1 ? "is 1 row" : `are ${m.n} rows`}${m.target.name && m.target.name.length < 40 && m.target.role !== "table" && m.target.role !== "list" ? ` in ${nameFor(m.target)}` : ""}`;
-    case "url": return `Check that the address contains ${short(m.text)}`;
+    case "url": return `Check that the address contains ${valueSaid(m.text)}`;
   }
 }
 /** A step as a sentence: Click “Sign in”. */
@@ -200,7 +202,7 @@ export function stepLine(s: Step): string {
     case "open": return `Open ${pathSaid(s.url)}`;
     case "click": return `${s.twice ? "Double-click" : "Click"} ${s.target.name ? nameFor(s.target) : `a ${kindOf(s.target)}`}${rowSaid(s.target)}`;
     case "type": return s.value ? `Type ${valueSaid(s.value)} ${inField(s.target)}` : `Clear ${s.target.name || "a field"}`;
-    case "choose": return s.values.length ? `Choose ${s.values.map(short).join(", ")} ${inField(s.target)}` : `Choose nothing ${inField(s.target)}`;
+    case "choose": return s.values.length ? `Choose ${s.values.map(valueSaid).join(", ")} ${inField(s.target)}` : `Choose nothing ${inField(s.target)}`;
     case "tick": return s.target.role === "radio" ? `Choose ${nameFor(s.target)}` : `${s.on ? "Tick" : "Untick"} ${nameFor(s.target)}`;
     case "press": return `Press ${s.key === "ArrowDown" ? "the down arrow" : s.key === "ArrowUp" ? "the up arrow" : s.key} ${inField(s.target)}`;
     case "secret": return `${SECRET_LINE[s.what]}, ${inField(s.target)}`;
@@ -225,11 +227,11 @@ export interface PointedAt { target: Target; choices: Choice[]; build(id: Choice
 export function choicesFor(raw: Pointed | null | undefined, url: string): PointedAt | null {
   const target = cleanTarget(raw?.t);
   if (!raw || !target) return null;
-  const text = clean(raw.text, 300), safeText = text && !mustNotKeep(text) ? text : "";
+  const text = clean(raw.text, 300), safeText = text && !pageMustNotKeep(text) ? text : "";
   const value = typeof raw.value === "string" ? clean(raw.value, 300) : undefined;
   const rows = raw.rows as { t?: unknown; tag?: unknown; n?: unknown } | undefined;
   const box = rows ? cleanTarget(rows.t) : null, tag = clean(rows?.tag, 40), n = typeof rows?.n === "number" && Number.isInteger(rows.n) && rows.n >= 0 && rows.n < 10_000 ? rows.n : -1;
-  const path = (() => { try { const u = new URL(url); return u.pathname + (keepUrl(url)?.includes("#") ? u.hash : ""); } catch { return ""; } })();
+  const path = (() => { try { const kept = keepUrl(url); if (!kept) return ""; const u = new URL(kept); return u.pathname + u.hash; } catch { return ""; } })();
   const choices: Choice[] = [];
   if (value !== undefined && !raw.secret && !mustNotKeep(value)) choices.push({ id: "value", label: "Holds this value", text: value });
   if (typeof raw.ticked === "boolean") choices.push({ id: "ticked", label: raw.ticked ? "Is ticked" : "Is not ticked" });
@@ -260,8 +262,8 @@ export function choicesFor(raw: Pointed | null | undefined, url: string): Pointe
 /** The check offered when a recording has none: the page's main heading, or where it ended. Null when neither says anything. */
 export function suggestCheck(heading: { t?: unknown; text?: unknown } | null | undefined, url: string): Must | null {
   const target = cleanTarget(heading?.t), text = clean(heading?.text, 160);
-  if (target && text && !mustNotKeep(text)) return { is: "text", target, text };
-  try { const p = new URL(url).pathname; return p.length > 1 && !mustNotKeep(p) ? { is: "url", text: p } : null; } catch { return null; }
+  if (target && text && !pageMustNotKeep(text)) return { is: "text", target, text };
+  try { const p = new URL(keepUrl(url) ?? "").pathname; return p.length > 1 && !mustNotKeep(p) ? { is: "url", text: p } : null; } catch { return null; }
 }
 
 // ------------------------------------------------------------------ steps read back from storage or a file

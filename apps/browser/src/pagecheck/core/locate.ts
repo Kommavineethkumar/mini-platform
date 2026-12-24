@@ -80,12 +80,12 @@ const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.repla
  * one ("Pay now" where "Delete account" stands), because pressing the wrong thing is worse than a failed check.
  */
 export function pickMatch(t: Target, hits: readonly Hit[], settle: boolean): Match {
-  const best = hits[0];
-  if (best?.at) return { state: "found", at: best.at, via: t.locators[0]!, moved: false, renamed: false };
+  const best = hits[0], first = t.locators[0];
+  if (best?.at && first) return { state: "found", at: best.at, via: first, moved: false, renamed: false };
   let place: Facts | undefined;
   if (settle) {
-    for (let i = 1; i < t.locators.length; i++) {
-      const l = t.locators[i]!, at = hits[i]?.at;
+    for (const [i, l] of t.locators.entries()) {
+      const at = i > 0 ? hits[i]?.at : null;
       if (!at) continue;
       const renamed = !!t.name && !same(at.name, t.name);
       const other = l.by === "css" ? at.role !== t.role || at.tag !== t.tag : at.role !== t.role;
@@ -97,7 +97,7 @@ export function pickMatch(t: Target, hits: readonly Hit[], settle: boolean): Mat
   }
   if (place) return { state: "missing", place };
   // What a person sees decides the words; where it was on the page only when nothing else is known.
-  const known = hits.map((h, i) => ({ h, l: t.locators[i]! })).filter((x) => x.l);
+  const known = t.locators.flatMap((l, i) => { const h = hits[i]; return h ? [{ h, l }] : []; });
   const named = known.some((x) => x.l.by !== "css") ? known.filter((x) => x.l.by !== "css") : known;
   const many = named.find((x) => x.h.seen > 1 && x.h.seen !== x.l.of);
   if (many) return { state: "many", count: many.h.seen };

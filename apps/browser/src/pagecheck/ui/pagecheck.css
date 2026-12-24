@@ -10,8 +10,7 @@
 .pc-last { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-acts { flex: none; display: flex; align-items: center; gap: var(--sp-2); }
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-motion="reduced"]) .pc-dot { animation: pc-dot var(--pc-beat) ease-in-out infinite; }
-  .pc-dot { --pc-beat: 1.8s; }
+  html:not([data-motion="reduced"]) .pc-dot { --pc-beat: 1.8s; animation: pc-dot var(--pc-beat) ease-in-out infinite; }
 }
 @keyframes pc-dot { 50% { opacity: .35; } }
 
@@ -24,6 +23,7 @@
 .pc-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-4) var(--sp-4); }
 .pc-body > .mini-empty { margin-block: auto; }
 .pc-two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
+.pc-set { min-width: 0; margin: 0; padding: 0; border: 0; }
 .pc-side { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .pc-foot { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4) var(--sp-3); }
 .pc-grow { flex: 1; min-width: 0; }
@@ -31,6 +31,9 @@
 .pc-h { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 
 /* The list of checks. */
+.pc-mark { display: inline-flex; color: var(--faint); }
+.pc-mark[data-state="passed"] { color: var(--ok-ink); }
+.pc-mark[data-state="failed"] { color: var(--danger-ink); }
 .pc-list { list-style: none; margin: 0; padding: 0; }
 .pc-item { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) 0 0; border-radius: var(--r-md); }
 .pc-item + .pc-item { margin-top: 1px; }
@@ -39,9 +42,6 @@
 .pc-open b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
 .pc-open .pc-sub { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .pc-open > .pc-mark { grid-row: 1 / span 2; justify-self: center; }
-.pc-mark { display: inline-flex; color: var(--faint); }
-.pc-mark[data-state="passed"] { color: var(--ok-ink); }
-.pc-mark[data-state="failed"] { color: var(--danger-ink); }
 
 /* Steps, as sentences on a thin line that joins them. */
 .pc-steps { list-style: none; max-width: 760px; margin: 0; padding: 0; }
@@ -83,6 +83,7 @@
 .pc-values { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-3); padding: var(--sp-2) 0; }
 .pc-file { display: none; }
 .pc-body .mini-banner { margin-bottom: var(--sp-3); }
+.pc-set > legend { padding: 0 0 var(--sp-2); }
 
 @media (max-width: 720px) {
   .pc-two { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }

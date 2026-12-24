@@ -12,7 +12,7 @@
 (() => {
   // biome-ignore lint/suspicious/noRedundantUseStrict: evaluated as a plain script, never as a module
   "use strict";
-  const KEY = "__miniPageCheck", BUFFER = "__mini_page_check", VERSION = 1;
+  const KEY = "__miniPageCheck", BUFFER = "__mini_page_check", VERSION = 2;
   if (window[KEY] && window[KEY].v === VERSION) return true;
 
   const DOC = `d${Math.random().toString(36).slice(2, 10)}`;
@@ -197,13 +197,35 @@
   const wasPassword = new WeakSet();
   const SECRET_WORDS = [
     ["password", /pass\s?-?_?(word|code|phrase)|\bpwd\b|\bpasswd\b/i],
-    ["code", /one.?time|\botp\b|\btotp\b|\b2fa\b|\bmfa\b|verif\w* code|security code sent|auth\w* code|sms code/i],
-    ["card", /card.?(number|no\b|num)|\bcc.?(num|number)|credit.?card|debit.?card|\bcvv\b|\bcvc\b|\bcsc\b|security.?code|expir\w* date|\biban\b|sort.?code|routing.?number|account.?number/i],
+    ["code", /one.?time|\d.?digit (code|pin|number)|(log.?in|sign.?in|confirm\w*|access|email\w*|text\w*|authenticator|2.?step|two.?step|two.?factor) code|code (sent|was sent|from your (phone|app|email))|code (we|you)\b.{0,12}(sent|text|mail|receiv|got)|\botp\b|\btotp\b|\b2fa\b|\bmfa\b|verif\w* code|security code sent|auth\w* code|sms code/i],
+    ["card", /card.?(number|no\b|num)|\bcc.?(num|number)|credit.?card|debit.?card|\bcvv\b|\bcvc\b|\bcsc\b|security.?code|expir\w* date|valid thru|\bmm ?\/ ?(yy|aa|jj)|\biban\b|sort.?code|routing.?number|account.?number/i],
     ["secret", /\bssn\b|social.?security|passport|national.?id|api.?key|secret|\btoken\b|private.?key|recovery (phrase|key|code)|seed phrase|\bpin\b/i],
   ];
+  /** One box of a row of boxes for one character each: the usual shape of a code that was sent. */
+  function codeBox(el) {
+    if (tagOf(el) !== "input" || Number(attr(el, "maxlength")) !== 1 || !isText(el)) return false;
+    for (let p = parentOf(el), i = 0; p && i < 4; p = parentOf(p), i++) if (p.querySelectorAll && p.querySelectorAll("input[maxlength='1']").length >= 4) return true;
+    return false;
+  }
+  /** "Code" by itself says a sent code only on a short field for digits: not a voucher, not a postcode. */
+  function shortCode(el, said) {
+    const max = Number(attr(el, "maxlength"));
+    return /\bcode\b/i.test(said) && !/post|zip|promo|discount|coupon|voucher|gift|country|area|product|colou?r|dial/i.test(said) && (/^(numeric|decimal)$/.test(low(attr(el, "inputmode"))) || /^(number|tel)$/.test(typeOf(el)) || /^(\[0-9\]|\\d)/.test(attr(el, "pattern") || "")) && (!max || (max >= 4 && max <= 10));
+  }
+  /** Do the digits in it pass the check every card number passes? */
+  function cardIn(s) {
+    const d = String(s || "").replace(/[\s.-]/g, "");
+    if (!/^\d{13,19}$/.test(d) || /^(\d)\1+$/.test(d)) return false;
+    let sum = 0;
+    for (let i = 0; i < d.length; i++) { let n = Number(d[d.length - 1 - i]); if (i % 2) { n *= 2; if (n > 9) n -= 9; } sum += n; }
+    return sum % 10 === 0;
+  }
+  /** Fields the check itself takes for private ones, whatever they are called. */
+  const alsoPrivate = new WeakSet();
   function secretOf(el) {
     if (typeOf(el) === "password") { wasPassword.add(el); return "password"; }
     if (wasPassword.has(el)) return "password";
+    if (alsoPrivate.has(el)) return "secret";
     const auto = low(attr(el, "autocomplete"));
     if (/password/.test(auto)) return "password";
     if (/one-time-code/.test(auto)) return "code";
@@ -211,7 +233,8 @@
     // Words run together in ids ("cardNumber", "card_number") are read as separate words.
     const said = [attr(el, "name"), attr(el, "id"), attr(el, "placeholder"), labelOf(el)].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ");
     for (let i = 0; i < SECRET_WORDS.length; i++) if (SECRET_WORDS[i][1].test(said)) return SECRET_WORDS[i][0];
-    return null;
+    if (codeBox(el) || shortCode(el, said)) return "code";
+    return isText(el) && !editable(el) && cardIn(el.value) ? "card" : null;
   }
 
   // ------------------------------------------------------------------ finding an element again
@@ -309,13 +332,13 @@
   }
 
   // ------------------------------------------------------------------ recording
-  let rec = null;
+  let rec = null, noted = 0;
   function save() { try { sessionStorage.setItem(BUFFER, JSON.stringify({ id: rec.id, events: rec.events })); } catch { /* memory still has them */ } }
   function forget() { try { sessionStorage.removeItem(BUFFER); } catch { /* nothing was kept there */ } }
   function note(ev) {
     if (!rec || rec.events.length >= EVENTS_MAX) return;
     ev.at = ev.at || Date.now();
-    ev.url = location.href;
+    ev.n = `${DOC}.${++noted}`;
     rec.events.push(ev);
     save();
   }
@@ -432,7 +455,11 @@
     } else if (key === "Escape") { settleField(el); note({ k: "press", key: "Escape", t: targetOf(el) }); }
     else if ((key === "ArrowDown" || key === "ArrowUp") && combo && tagOf(el) !== "select") { settleField(el); note({ k: "press", key: key, t: targetOf(el) }); }
   }
-  function onLeave() { settleAll(); }
+  /**
+   * The page is left. What it noted stays for the next page of this site; its listeners go, because a page the browser keeps for
+   * Back would otherwise go on noting after the recording has ended. The app starts it again when it finds it not recording.
+   */
+  function onLeave() { if (rec) { settleAll(); unlisten(); rec = null; } endPick(); picking = null; watchRun(false); }
   /** Back or Forward inside one document. A `#place` link fires this too; the app tells the two apart by the press before it. */
   function onWent() { if (rec && !picking) { settleAll(); note({ k: "went", to: location.href }); } }
   /** How this document came to be: "navigate", "reload" or "back_forward". */
@@ -453,23 +480,25 @@
   let asked = null;
   function hookAsk() {
     if (asked) return;
-    asked = { alert: window.alert, confirm: window.confirm, prompt: window.prompt };
+    asked = { alert: window.alert, confirm: window.confirm, prompt: window.prompt, ours: {} };
     ["alert", "confirm", "prompt"].forEach((k) => {
       const own = asked[k];
       if (typeof own !== "function") return;
-      window[k] = function (m) {
+      window[k] = asked.ours[k] = (...given) => {
+        const m = given[0];
         settleAllSafe();
-        const out = own.apply(window, arguments);
+        const out = own.apply(window, given);
         if (rec) note({ k: "answer", ask: k, says: norm(m).slice(0, 200), yes: k === "alert" ? true : k === "confirm" ? out === true : out !== null, v: k === "prompt" && typeof out === "string" ? out.slice(0, VALUE_MAX) : undefined });
         return out;
       };
     });
   }
   function settleAllSafe() { if (rec) settleAll(); }
-  function unhookAsk() { if (asked) { window.alert = asked.alert; window.confirm = asked.confirm; window.prompt = asked.prompt; asked = null; } }
+  /** Give them back, unless the page has put its own there since. */
+  function unhookAsk() { if (asked) { ["alert", "confirm", "prompt"].forEach((k) => { if (window[k] === asked.ours[k]) window[k] = asked[k]; }); asked = null; } }
   function record(a) {
     if (rec && rec.id === a.id) return true;
-    stopRecording();
+    unlisten();
     rec = { id: a.id, trustAll: a.trustAll === true, events: [], dirty: new Map(), typing: null, enterAt: 0, lastClick: null, lastTarget: null, lastFrame: null };
     // What the page before this one noted as it was left. Leftovers of another recording are thrown away.
     try {
@@ -479,30 +508,28 @@
     } catch { forget(); }
     every("input[type=password]").forEach((x) => { wasPassword.add(x); });
     LISTEN.forEach((l) => { window.addEventListener(l[0], l[1], true); });
-    window.addEventListener("pagehide", onLeave, true);
     window.addEventListener("blur", onWindowBlur);
     window.addEventListener("popstate", onWent);
     hookAsk();
     return true;
   }
-  function stopRecording() {
+  function unlisten() {
     unhookAsk();
-    if (!rec) return;
     LISTEN.forEach((l) => { window.removeEventListener(l[0], l[1], true); });
-    window.removeEventListener("pagehide", onLeave, true);
     window.removeEventListener("blur", onWindowBlur);
     window.removeEventListener("popstate", onWent);
-    rec = null;
-    forget();
   }
+  /** Ends it here, and takes away what waits in the site's storage even when this document never recorded. */
+  function stopRecording() { unlisten(); rec = null; forget(); }
   function drain(a) {
     const out = { events: [], recording: rec ? rec.id : null, typing: null, gone: [], from: !!document.referrer, nav: navType(), w: innerWidth };
     if (!rec) return out;
     if (a.last) settleAll();
     if (rec.typing?.isConnected && rec.dirty.has(rec.typing)) out.typing = rec.dirty.get(rec.typing).name;
-    out.events = rec.events;
-    rec.events = [];
-    forget();
+    // An answer can be lost on its way when the page moves on, so a note stays until the app says it has it.
+    const had = Array.isArray(a.had) ? a.had : [];
+    if (had.length && rec.events.some((e) => had.indexOf(e.n) >= 0)) { rec.events = rec.events.filter((e) => had.indexOf(e.n) < 0); if (rec.events.length) save(); else forget(); }
+    out.events = rec.events.slice();
     // "Is gone" is noted when the part goes: which of these are no longer on the page.
     (Array.isArray(a.watch) ? a.watch : []).slice(0, 10).forEach((w) => { if (!seenBy(w.locators)) out.gone.push(w.id); });
     if (a.last) stopRecording();
@@ -514,8 +541,8 @@
   let picking = null;
   function startPick(a) {
     endPick();
-    picking = { done: false, cur: null };
     layer().tip(a.tip || "");
+    picking = { done: false, cur: null };
     PICK_ON.forEach((t) => { window.addEventListener(t, onPick, true); });
     return true;
   }
@@ -641,6 +668,9 @@
     /** Bring it into view and say where to press it, or what covers it. */
     aim: (el) => { bringIn(el); const p = pressPoint(el); p.box = boxOf(el); return p; },
     focus: (el) => { bringIn(el); el.focus(); if (el.select && isText(el)) try { el.select(); } catch { /* a number field has no selection */ } else if (editable(el)) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } return { on: focused() === el }; },
+    private: (el) => { alsoPrivate.add(el); return { ok: true }; },
+    /** Whether something is in it, and nothing about what. */
+    filled: (el) => ({ on: (editable(el) ? contentOf(el) : String(el.value || "")).length > 0 }),
     value: (el) => secretOf(el) ? { secret: true, filled: String(el.value || "").length > 0 } : { v: heldBy(el) },
     ticked: (el) => ({ on: el.checked === true || low(attr(el, "aria-checked")) === "true" }),
     fill: (el, a) => { fill(el, String(a.v)); return { ok: true }; },
@@ -664,29 +694,33 @@
    * from another page, because a card field can sit in there and this script can't look.
    */
   function masks() {
-    const fields = every("input,textarea").filter((x) => String(x.value || "").length > 0 && visible(x) && secretOf(x));
+    const fields = every("input,textarea,[contenteditable=''],[contenteditable=true]").filter((x) => DO.filled(x).on && visible(x) && secretOf(x));
     return { w: innerWidth, h: innerHeight, boxes: fields.concat(every("iframe,frame,object,embed").filter(visible)).map(boxOf) };
   }
 
   // ------------------------------------------------------------------ the layer drawn on the page (it takes no presses)
   let layerHost = null, layerParts = null;
+  const LABEL = 'position:fixed;padding:4px 8px;border-radius:6px;background:#1c2330;color:#fff;font:500 12px/1.35 -apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+  const BOX = "border:2px solid #2f6fe4;background:rgba(47,111,228,.12);box-shadow:0 0 0 3px rgba(47,111,228,.18)";
+  const BAD_BOX = "border:2px dashed #c2362b;background:rgba(194,54,43,.1);box-shadow:0 0 0 3px rgba(194,54,43,.18)";
+  function part(css) { const d = document.createElement("div"); d.style.cssText = css; return d; }
   function layer() {
     if (!layerHost?.isConnected) {
       layerHost = document.createElement("div");
       layerHost.setAttribute("aria-hidden", "true");
       layerHost.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none";
+      // Built and styled by hand: a page's own content policy may refuse a <style> and markup set as text.
       const s = layerHost.attachShadow({ mode: "closed" });
-      s.innerHTML = '<style>.b{position:fixed;box-sizing:border-box;border:2px solid #2f6fe4;border-radius:6px;background:rgba(47,111,228,.12);box-shadow:0 0 0 3px rgba(47,111,228,.18);display:none}.b.bad{border-color:#c2362b;background:rgba(194,54,43,.1);box-shadow:0 0 0 3px rgba(194,54,43,.18);border-style:dashed}.l{position:fixed;display:none;max-width:320px;padding:4px 8px;border-radius:6px;background:#1c2330;color:#fff;font:500 12px/1.35 -apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.t{left:50%;top:12px;transform:translateX(-50%);max-width:90vw;padding:6px 12px;border-radius:999px}</style><div class="b"></div><div class="l"></div><div class="l t"></div>';
-      layerParts = { b: s.children[1], l: s.children[2], t: s.children[3] };
+      layerParts = { b: part("display:none"), l: part("display:none"), t: part(`display:none;${LABEL};left:50%;top:12px;transform:translateX(-50%);max-width:90vw;padding:6px 12px;border-radius:999px`) };
+      s.append(layerParts.b, layerParts.l, layerParts.t);
       document.documentElement.appendChild(layerHost);
     }
     const p = layerParts;
     return {
       box: (b, label, bad) => {
-        p.b.className = bad ? "b bad" : "b";
-        p.b.style.cssText = `display:block;left:${b.x - 3}px;top:${b.y - 3}px;width:${b.w + 6}px;height:${b.h + 6}px`;
+        p.b.style.cssText = `position:fixed;box-sizing:border-box;border-radius:6px;${bad ? BAD_BOX : BOX};left:${b.x - 3}px;top:${b.y - 3}px;width:${b.w + 6}px;height:${b.h + 6}px`;
         p.l.textContent = label || "";
-        p.l.style.cssText = label ? `display:block;left:${Math.max(6, Math.min(b.x - 3, innerWidth - 200))}px;top:${b.y > 34 ? b.y - 32 : b.y + b.h + 8}px` : "display:none";
+        p.l.style.cssText = label ? `${LABEL};max-width:320px;left:${Math.max(6, Math.min(b.x - 3, innerWidth - 200))}px;top:${b.y > 34 ? b.y - 32 : b.y + b.h + 8}px` : "display:none";
       },
       tip: (t) => { p.t.textContent = t; p.t.style.display = t ? "block" : "none"; },
     };
@@ -695,8 +729,10 @@
 
   // ------------------------------------------------------------------ the one way in
   const OPS = {
-    hello: () => ({ title: document.title, ready: document.readyState !== "loading", w: innerWidth, h: innerHeight }),
-    record: record, drain: drain, stop: () => { stopRecording(); endPick(); clearLayer(); return true; },
+    hello: () => ({ ready: document.readyState !== "loading", w: innerWidth, h: innerHeight }),
+    record: record, drain: drain,
+    /** `id`: only that recording, so a start that was given up can't end the one after it. */
+    stop: (a) => { if (a.id && rec && rec.id !== a.id) return false; stopRecording(); endPick(); picking = null; clearLayer(); leave(); return true; },
     pick: startPick,
     picked: () => { const p = picking; if (!p) return { state: "off" }; if (!p.done) return { state: "picking" }; picking = null; return p.out ? { state: "picked", out: p.out } : { state: "off" }; },
     unpick: () => { endPick(); picking = null; return true; },
@@ -707,10 +743,23 @@
     mark: (a) => { const el = a.key ? use(a) : null; if (el) layer().box(boxOf(el), a.label, a.bad === true); else clearLayer(); return true; },
     /** The next moment is the run's own, or was the person's by agreement: nothing in it counts as taking over. */
     ours: (a) => { person = 0; ours = Date.now() + Math.min(5000, Number(a.ms) || 0); return true; },
-    done: () => { watchRun(false); return true; },
+    done: () => { watchRun(false); clearLayer(); leave(); return true; },
   };
+  /** Nothing of this script stays on the page once neither a recording nor a run needs it. */
+  function leave() {
+    if (rec || watcher || picking) return;
+    clearInterval(idle);
+    window.removeEventListener("pagehide", onLeave, true);
+    delete window[KEY];
+  }
+  // The app that asked may be gone (its window was closed): after some minutes without a word from it, everything here ends.
+  const IDLE_MS = 5 * 60_000;
+  let heard = Date.now();
+  const idle = setInterval(() => { if (Date.now() - heard > IDLE_MS) { stopRecording(); endPick(); picking = null; watchRun(false); clearLayer(); leave(); } }, 30_000);
+  window.addEventListener("pagehide", onLeave, true);
   function run(op, args) {
     rootsNow = null;
+    heard = Date.now();
     try { return { doc: DOC, url: location.href, out: hasKey(OPS, op) ? OPS[op](args || {}) : null }; }
     catch (e) { return { doc: DOC, url: location.href, error: String((e?.message) || e).slice(0, 200) }; }
     finally { rootsNow = null; }
