@@ -31,6 +31,7 @@ import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
 import type { EditConfirmation } from "./edits";
 import { cardWords } from "@mini/boardkit";
+import { nextItem, tickAt, tickWords, typeInto } from "./checklist";
 import { cardName, cardOf } from "./cards";
 import { CAPTION_H, CAPTION_SIZE, pictureOf as pictureOn } from "./pictures";
 import { frameTitle, layerName, layerRowName, layerWhere, shapeName, threadsAt } from "./review";
@@ -297,6 +298,8 @@ export interface BoardViewProps {
   /** Text pasted while typing in a shape's words: several lines in a note are offered as notes of their own. */
   pastedLines?: (id: ShapeId, text: string) => void;
   pasteOffer?: { words: string; make: string } | null;
+  /** Tells screen readers what a key did to the words being typed. */
+  saySoftly?: (text: string) => void;
   takePasteOffer?: () => void;
   dropPasteOffer?: () => void;
   /** Puts rows of Layers somewhere else in the list. */
@@ -334,7 +337,7 @@ export interface BoardViewProps {
   /** Save to Files (Labs, useSaveToFiles.tsx): the export menu's row and the dialog. */
   saveFiles?: SaveToFiles;
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
-  pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void; textSize(size: SizeChoice): void; centreLabel(): void };
+  pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void; textSize(size: SizeChoice): void; centreLabel(): void; copyLook(): void; /** Null when no look was copied. */ pasteLook(): (() => void) | undefined };
   setToast: Dispatch<StateUpdater<string | null>>;
   /** The words of `toast` when it tells of something done. */
   goodToast?: string | null;
@@ -857,7 +860,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // Beside "New team board" the other one says whose it is.
   if (p.newBoard) moreDaily.push({ label: p.newTeamBoard ? "New private board" : "New board", icon: "plus", run: p.newBoard });
   if (p.newTeamBoard) moreDaily.push({ label: "New team board", icon: "users", run: p.newTeamBoard });
-  if (p.shareBoard) moreDaily.push({ label: "Share with the team", icon: "send", run: p.shareBoard });
+  if (p.shareBoard) moreDaily.push({ label: "Share with the team", icon: "share", run: p.shareBoard });
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "present", run: nav.startPresent });
   // With something selected those rows come first, and the ones that start something new wait behind "More…" to keep the menu short.
   const starting: MoreRow[] = readOnly ? [] : [
@@ -887,7 +890,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // One row for both: what is selected, or the whole board when nothing is. The words beside it say which.
   if (p.addToTask && room && !nav.presenting) { const add = p.addToTask, what = selection.length > 0 ? "selection" : "board"; moreRest.push({ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, sub: what === "board" ? "This board" : "Selection", run: () => add(what) }); }
   if (p.outcomes && !outcomesFirst) moreRest.push(p.outcomes.row);
-  if (p.stands?.open && !nav.presenting && !past.open) moreRest.push({ label: STANDS_LIST, icon: "flag", run: p.stands.open });
+  if (p.stands?.open && !nav.presenting && !past.open) moreRest.push({ label: STANDS_LIST, icon: "list", run: p.stands.open });
   if (p.overview) { const ov = p.overview; moreRest.push({ label: "Overview", icon: "map", check: ov.on, run: () => ov.set(!ov.on) }); }
   moreRest.push(
     { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
@@ -944,7 +947,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const menuActs: ContextActs | null = menuUp && p.pressMenu ? {
     edit: (id) => (menuUp.inList && p.renameShape ? startRename(id) : p.dispatch({ type: "edit", id })),
     cut: p.pressMenu.clipboard.cut, copy: p.pressMenu.clipboard.copy, paste: () => p.pressMenu?.clipboard.paste(menuUp.inList ? undefined : menuUp.at),
-    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, textSize: p.pressMenu.textSize, centreLabel: p.pressMenu.centreLabel, order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
+    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, textSize: p.pressMenu.textSize, centreLabel: p.pressMenu.centreLabel, copyLook: p.pressMenu.copyLook, pasteLook: p.pressMenu.pasteLook(), order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
     ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
@@ -1201,7 +1204,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                   const stage = canvasRef.current;
                   if (field.ownerDocument.activeElement === field && stage?.isConnected && !stage.hidden) stage.focus({ preventScroll: true });
                 };
-                if (e.key === "Escape" || (naming && e.key === "Enter")) {
+                const plain = !e.shiftKey && !e.altKey, listed = plain && e.key === "Enter" && store.current.doc.get(editing)?.kind === "sticky"
+                  ? e.metaKey || e.ctrlKey ? tickAt(field.value, field.selectionStart) : nextItem(field.value, field.selectionStart, field.selectionEnd) : null;
+                if (listed) {
+                  e.preventDefault();
+                  typeInto(field, listed);
+                  if (listed.ticked) p.saySoftly?.(tickWords(listed.ticked));
+                } else if (e.key === "Escape" || (naming && e.key === "Enter")) {
                   e.preventDefault();
                   focusBoard();
                   field.blur();

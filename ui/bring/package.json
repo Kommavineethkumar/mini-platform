@@ -21,6 +21,7 @@
     "./ics": "./src/ics.ts",
     "./icsRead": "./src/icsRead.ts",
     "./importWindow": "./src/importWindow.tsx",
+    "./readings": "./src/readings.ts",
     "./text": "./src/text.ts",
     "./unzip": "./src/unzip.ts",
     "./zip": "./src/zip.ts",

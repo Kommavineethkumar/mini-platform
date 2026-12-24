@@ -3,7 +3,7 @@ import { Button, MenuItem } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { openAddress } from "../api";
 import { wordsOf, type Highlight, type MarkedArticle } from "../core/highlights";
-import { Filter, has, LONG } from "./Filter";
+import { Filter, focusFilter, has, LONG } from "./Filter";
 import { copyWords, toNotes } from "./highlightActs";
 import { HighlightItems, NoteDialog } from "./HighlightMenu";
 import { MoreMenu } from "./Menu";
@@ -66,7 +66,7 @@ export function HighlightsPage({ store, state, current, onOpen, onBack }: { stor
           </section>
         ))}
       </Rows>
-      {all > 0 && !found.length && <div class="end blank" role="status"><p class="end-title">No highlight matches</p><Button onClick={() => setQuery("")}>Clear search</Button></div>}
+      {all > 0 && !found.length && <div class="end blank" role="status"><p class="end-title">No highlight matches</p><Button onClick={() => { focusFilter(); setQuery(""); }}>Clear search</Button></div>}
       {note && noting && <NoteDialog store={store} article={noting.article} h={note} onClose={() => setNoting(null)} />}
     </div>
   );

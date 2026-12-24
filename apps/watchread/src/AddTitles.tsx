@@ -1,6 +1,6 @@
 // Writing down what somebody told you about. One line is taken apart as it is typed, and every part of it can be changed before it is
 // kept; many lines at once are shown one under the other. The empty page has the same box, open.
-import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea, textPx } from "@mini/kit";
 import { useMemo, useState } from "preact/hooks";
 import { explain } from "./api";
 import { dateText } from "./days";
@@ -134,7 +134,7 @@ function AddBox({ a, usual }: { a: Adding; usual: Usual }) {
           <li key={key} class="wr-line" data-left={left ? "" : undefined}>
             <Tile row={title} />
             <span class="wr-line-words"><b>{title.name}</b><span class="muted">{left || <Dots text={[title.year, title.where, title.from && `from ${title.from}`, title.by && `by ${title.by}`, atText(title)].filter(Boolean).join(" · ")} />}</span></span>
-            {!left && <Select ariaLabel={`Kind of ${title.name}`} width={104} value={title.kind} onChange={(k) => a.setKind(line, k)} options={KINDS.map((k) => ({ value: k, label: KIND_WORD[k].one }))} />}
+            {!left && <Select ariaLabel={`Kind of ${title.name}`} width={textPx(104)} value={title.kind} onChange={(k) => a.setKind(line, k)} options={KINDS.map((k) => ({ value: k, label: KIND_WORD[k].one }))} />}
           </li>
         ))}</ul>
       )}

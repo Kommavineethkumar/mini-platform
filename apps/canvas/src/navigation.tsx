@@ -21,14 +21,16 @@ import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, LINK_NO_TEAM_BOARD
 import { frameOf } from "./review";
 import { easeInOutCubic, SLIDE_EASE_MS } from "./motion";
 import { selectable } from "./layerFlags";
-import { textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
-import { PresentMode, type PresentModeProps } from "./PresentMode";
+import { drawnOrder, textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
+import { lateView } from "./late";
+import type { PresentModeProps } from "./PresentMode";
 import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
 import { isTeamBoard } from "./teamBoards";
 import type { Tool, Viewport } from "./tools";
 import type { EaseHow } from "./useViewport";
 import "./navigation.css";
 
+const PresentMode = lateView("Presenting", () => import("./PresentMode").then((m) => m.PresentMode), (p: PresentModeProps) => p.onExit());
 const SLIDE_GLIDE: EaseHow = { ms: SLIDE_EASE_MS, curve: easeInOutCubic, keepOnPress: true };
 
 /**

@@ -3139,7 +3139,7 @@ mod tests {
         assert_eq!(m.id, "dev.mini.engine.chromium");
         let s = EngineSpec::parse(m.engine_block().unwrap()).unwrap();
         assert_eq!((s.channel.as_str(), s.signer.as_deref()), ("developer", Some("google-cft")));
-        assert_eq!(s.min_upstream.as_deref(), Some("2026-11-03"), "the pack says which upstream stable it includes");
+        assert_eq!(s.min_upstream.as_deref(), Some("2026-12-17"), "the pack says which upstream stable it includes");
         for p in ["mac-arm64", "mac-x64", "linux64", "win64"] {
             let a = &s.artifacts[p];
             assert!(a.url.contains(&s.version) && a.url.ends_with(&format!("chrome-{p}.zip")), "{p}");

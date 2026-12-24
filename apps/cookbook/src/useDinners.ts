@@ -225,7 +225,12 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
           const { left } = now(m.id);
           if (on && !had && left && left.have.findIndex((p) => p.id === meId) >= left.portions) { await send(back); throw problem("Someone else has the last of it.", "conflict"); }
           told({ dinners: on ? "has some of what was left over" : "left some of a dinner for others" });
-          return { message: on ? `You have a portion of ${d.name}.` : `The portion of ${d.name} is for someone else.`, undo: () => send(back) };
+          return { message: on ? `You have a portion of ${d.name}.` : `The portion of ${d.name} is for someone else.`, undo: async () => {
+            // Left for others, it may be someone else's by now.
+            const l = now(m.id).left;
+            if (!on && had && l && l.have.length >= l.portions) throw problem("Someone else has the last of it.", "conflict");
+            await send(back);
+          } };
         },
       },
       thanks: {

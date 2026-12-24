@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditAbout, auditBeyond, auditPackage, auditRuns, auditSentence, auditWhere, auditWords, byDay, dayWords, healthWords, monthWords, osName, plainCount, plainSize, runAbout, runWords, timeWords, whenWords } from "./adminWords";
+import { auditAbout, auditBeyond, auditPackage, auditRuns, auditSentence, auditThing, auditWhere, auditWords, byDay, dayWords, healthWords, monthWords, osName, plainCount, plainSize, runAbout, runWords, timeWords, whenWords } from "./adminWords";
 import type { AuditRow } from "./types";
 
 const row = (o: Partial<AuditRow>): AuditRow => ({ id: "a1", actorKind: "user", action: "task.create", targetKind: "task", targetId: "tsk_01a2", detail: {}, at: 0, ...o });
@@ -174,8 +174,38 @@ describe("one event in full", () => {
   });
   it("says where only when the row has a place the sentence does not name", () => {
     const known = (kind: string, id: string) => (kind === "workspace" && id === "ws_1" ? "Design" : kind === "project" && id === "p_1" ? "Launch" : "");
-    expect(auditWhere(row({ detail: { workspaceId: "ws_1", projectId: "p_1" } }), known)).toBe("Design · Launch");
-    expect(auditWhere(row({ detail: { workspaceId: "ws_1" } }), known, "Kofi · Design")).toBe("");
-    expect(auditWhere(row({ detail: { workspaceId: "ws_unknown" } }), known)).toBe("");
+    expect(auditWhere(row({ detail: { workspaceId: "ws_1", projectId: "p_1" } }), known).map((w) => w.name)).toEqual(["Design", "Launch"]);
+    expect(auditWhere(row({ detail: { projectId: "acct/p_1" } }), (k) => (k === "project" ? "Launch" : ""))).toEqual([{ name: "Launch", to: { section: "projects", params: { project: "p_1" } } }]);
+    expect(auditWhere(row({ detail: { workspaceId: "ws_1" } }), known, "Kofi · Design")).toEqual([]);
+    expect(auditWhere(row({ detail: { workspaceId: "ws_unknown" } }), known)).toEqual([]);
+  });
+});
+
+describe("an event says a thing once", () => {
+  const nobody = () => "";
+  const said = (over: Partial<AuditRow>) => { const r = row(over); return auditSentence("The system", r.action, auditBeyond(r, undefined, nobody)); };
+  it("leaves out a kind the action already names", () => {
+    expect(said({ action: "webhook.test", targetKind: "webhook", targetId: "wh_1", detail: { deliveryId: "d" } })).toBe("The system tested a webhook.");
+    expect(said({ action: "project.delete", targetKind: "project", targetId: "p_1", detail: {} })).toBe("The system deleted a project.");
+    expect(said({ action: "snapshot.create", targetKind: "snapshot", targetId: "s_1", detail: {} })).toBe("The system created a page.");
+  });
+  it("keeps a name, and a kind the action does not say", () => {
+    expect(said({ action: "webhook.create", targetKind: "webhook", targetId: "wh_1", detail: { url: "https://siem.example.test/in", description: "" } })).toBe("The system created a webhook: https://siem.example.test/in.");
+    expect(said({ action: "gateway.usage_estimate_corrected", targetKind: "gateway", targetId: "g", detail: {} })).toBe("The system corrected an AI cost estimate: AI budgets.");
+  });
+});
+
+describe("auditThing", () => {
+  const known = (kind: string, id: string) => (kind === "project" && id === "p_1" ? "Launch" : kind === "user" && id === "usr_b" ? "Ben Ode" : "");
+  it("opens a person, a project, an approval and a shared page", () => {
+    expect(auditThing(row({ action: "project.update", targetKind: "project", targetId: "p_1", detail: {} }), known)).toEqual({ name: "Launch", to: { section: "projects", params: { project: "p_1" } } });
+    expect(auditThing(row({ action: "member.role", targetKind: "user", targetId: "usr_b", detail: {} }), known)?.to).toEqual({ section: "people", params: { person: "usr_b" } });
+    expect(auditThing(row({ action: "agent_request.create", targetKind: "agent_request", targetId: "ar_1", detail: { summary: "Send the report" } }), known)).toEqual({ name: "Send the report", to: { section: "approvals", params: { id: "ar_1" } } });
+    expect(auditThing(row({ action: "snapshot.create", targetKind: "snapshot", targetId: "s_1", detail: {} }), known)).toEqual({ name: "Page", to: { section: "shared", params: { tab: "snapshots", snapshot: "s_1" } } });
+  });
+  it("opens nothing for what is gone, unknown or has no page", () => {
+    expect(auditThing(row({ action: "project.delete", targetKind: "project", targetId: "p_1", detail: { name: "Launch" } }), known)).toBeUndefined();
+    expect(auditThing(row({ action: "project.update", targetKind: "project", targetId: "p_gone", detail: { name: "Old" } }), known)).toBeUndefined();
+    expect(auditThing(row({ action: "webhook.test", targetKind: "webhook", targetId: "wh", detail: {} }), known)).toBeUndefined();
   });
 });

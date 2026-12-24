@@ -148,6 +148,14 @@ describe("exports from other apps", () => {
     expect(handed()).toEqual(["board.json"]);
     expect(carry.keepCopy).not.toHaveBeenCalled();
   });
+  it("knows highlights and references by what is in them, also in a two-byte encoding, and other such text is refused as before", async () => {
+    const two = (t: string) => { const b = new Uint8Array(2 + t.length * 2); b.set([0xff, 0xfe]); for (let i = 0; i < t.length; i++) b[2 + i * 2] = t.charCodeAt(i); return b; };
+    const clips = "Dune (Lee, Ann)\n- Your Highlight on page 1 | Added on x\n\nWords\n==========\n";
+    openBringIn({ files: [file("My Clippings.txt", clips), new File([two(clips)], "Clippings 2.txt"), file("lib.bib", "@article{lee,\n title = {A}\n}\n"), new File([two("just words")], "plain.txt")] });
+    await vi.waitFor(() => expect(rows.value.every((r) => r.state === "ready")).toBe(true), 8000);
+    expect(rows.value.map((r) => [r.name, r.words?.what, r.words?.places[0]?.app])).toEqual([["My Clippings.txt", "Highlights from Kindle, 1 entry", "notes"], ["Clippings 2.txt", "Highlights from Kindle, 1 entry", "notes"], ["lib.bib", "References in BibTeX, 1 reference", "reader"],
+      ["plain.txt", expect.stringContaining("isn't saved as UTF-8"), undefined]]);
+  });
   it("lists each thing in a Google Takeout, gives each app its part, and leaves the rest where it is", async () => {
     openBringIn({ files: [new File([zipFile([
       ["Takeout/Keep/a.json", JSON.stringify({ textContent: "Milk", isTrashed: false })], ["Takeout/Tasks/Tasks.json", JSON.stringify({ kind: "tasks#taskLists", items: [{ title: "Home", items: [{ title: "a" }] }] })],

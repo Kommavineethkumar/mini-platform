@@ -2,7 +2,7 @@
 // when, and see every item it would add before any is made. One press adds them; the notice after it, and the command bar for a
 // day, take them out again. The team's own sets (state/savedSets.ts) are in the list too.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Radio, Select, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Radio, Select } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { AppIcon } from "../pages/common/ui";
 import { announce } from "../state/announce";
@@ -16,6 +16,7 @@ import { STARTER_APPS, STARTER_KINDS } from "../state/starterApps";
 import { NAME_MAX, STARTER_SETS, firstDate, itemLine, planLists, planStarter } from "../state/starterSets";
 import { askable, readAsk } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
+import { since } from "./KickOffCard";
 import "./starters.css";
 
 export function StarterDialog() {
@@ -94,7 +95,7 @@ function Starter({ scope }: { scope: CollabScope }) {
       <Button onClick={closeStarters} disabled={busy}>Cancel</Button>
       <Button kind="primary" onClick={() => void make()} disabled={busy || !total || !!dateError}>{busy ? "Adding…" : total ? `Add ${count(total)}` : "Add items"}</Button>
     </>}>
-      {started && <p class="starter-was">{started.by.id === scope.self?.id ? "You" : started.by.name} started this {placeWord(scope)} with “{started.name}” {ago(started.at)}. Another set is added beside what is there.</p>}
+      {started && <p class="starter-was">{started.by.id === scope.self?.id ? "You" : started.by.name} started this {placeWord(scope)} with “{started.name}” {since(started.at)}. Another set is added beside what is there.</p>}
       <fieldset ref={radios} class="starter-sets" disabled={busy}>
         <legend class="lbl">Set</legend>
         {STARTER_SETS.map((s) => <Radio key={s.id} name="starter-set" checked={s.id === setId} onChange={() => choose(s.id, s.name)} label={s.name} sub={s.blurb} disabled={busy} />)}

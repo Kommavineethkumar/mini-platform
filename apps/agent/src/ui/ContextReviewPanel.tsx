@@ -52,7 +52,7 @@ function where(scope: { workspace?: string; project?: string }): string {
 
 function destinationText(d: { provider?: string; model?: string; fallbackModel?: string }): string {
   const main = [d.provider, d.model].filter(Boolean).join(" · ") || "Default model";
-  return d.fallbackModel ? `${main} (falls back to ${d.fallbackModel})` : main;
+  return d.fallbackModel ? `${main} (backup model: ${d.fallbackModel})` : main;
 }
 
 type CapturePreview = { revision: string; source: string; excerpt: string };
