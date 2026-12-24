@@ -21,6 +21,7 @@ import { loadCommands } from "../../frame/commandsLoader";
 import { LAUNCHER_GROUP, cmdForRow, rowEntries } from "../../frame/picker/rowKeys";
 import { launcherSettings, wireLauncherSettings } from "../../state/launcherSettings";
 import { isTab } from "../common/rowKeys";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { MoreOptions, RowMenu, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
 import { Gestures } from "./Gestures";
@@ -270,6 +271,7 @@ export function Shortcuts(props: PageProps) {
   const groups = groupCatalog(shown);
   // A chip picked settles the list; a key removed or reset under Changed or No key takes its row out of what is shown.
   const rowsBox = useRef<HTMLDivElement>(null);
+  useRowStops(() => rowsBox.current, ".sc-row", shown.length > STOPS_FROM);
   useRowMotion(rowsBox, catalog ? groups.flatMap(([, rows]) => rows.map((e) => e.cmd)) : undefined, { view: `${only}|${q}|${pressed ?? ""}` });
 
   // A plain-text sheet of what the list shows, by app, to paste in a note or send to someone.

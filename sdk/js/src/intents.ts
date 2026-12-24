@@ -30,6 +30,11 @@ export interface IntentRequest<K extends string = string> {
    * for the intent. An app that has handed this one nothing since Mini's window opened is not found (`status: "none"`).
    */
   replyTo?: string;
+  /**
+   * Open the view next to what is on screen, when there is room for one more pane; in front when there is not. For a send that follows
+   * the person's press in this view. An older Mini opens it as usual.
+   */
+  beside?: boolean;
 }
 
 /** What a view handler receives. */
@@ -95,7 +100,7 @@ export function makeIntents(request: Requester, initialParams: () => unknown, pl
       }
       if (!isRecord(req.data)) throw new MiniApiError("invalid_input", "data must be an object");
       const place = placeOf(placeNow);
-      const m = await request("intent.send", { intent: req.intent, data: req.data, ...(req.choose ? { choose: true } : {}), ...(req.replyTo ? { replyTo: req.replyTo } : {}), ...(place ? { place } : {}) }, INTENT_TIMEOUT_MS);
+      const m = await request("intent.send", { intent: req.intent, data: req.data, ...(req.choose ? { choose: true } : {}), ...(req.replyTo ? { replyTo: req.replyTo } : {}), ...(place ? { place } : {}), ...(req.beside ? { arrive: "glow" } : {}) }, INTENT_TIMEOUT_MS);
       const error = isRecord(m.error) ? (m.error as unknown as MiniError) : undefined;
       return {
         ok: m.ok === true,

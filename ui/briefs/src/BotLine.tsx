@@ -88,7 +88,7 @@ export function GiveChip({ at, words, job, could, m, who, names, bots, quiet }: 
   const title = usual ? `${usual.name}: ${what}. You can take it back for a few seconds` : "Choose a bot for this line";
   return <>
     {quiet ? <Button size="sm" title={title} {...(usual ? {} : { haspopup: "dialog" as const, expanded: !!form })} onClick={press}>{label}</Button>
-      : <button type="button" class="brief-ask brief-give" data-could={could ? "" : undefined} title={title} aria-haspopup={usual ? undefined : "dialog"} aria-expanded={usual ? undefined : !!form} onClick={press}>{usual ? <BotFace bot={usual.address} size={16} /> : <Icon name="agent" size={12} />}{label}</button>}
+      : <button type="button" class="brief-ask brief-give" data-could={could ? "" : undefined} title={title} aria-haspopup={usual ? undefined : "dialog"} aria-expanded={usual ? undefined : !!form} onClick={press}>{usual ? <BotFace bot={usual.address} name={usual.name} size={16} /> : <Icon name="agent" size={12} />}{label}</button>}
     {form && <Popover x={form.x} y={form.y} width={WIDTH} role="dialog" label="Give this line to a bot" modal onClose={() => setForm(null)}>
       <div class="brief-keep"><BotForm at={at} words={words} job={job} m={m} who={who} names={names} bots={bots} onDone={() => setForm(null)} first /></div>
     </Popover>}

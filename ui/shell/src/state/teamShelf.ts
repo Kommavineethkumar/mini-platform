@@ -12,7 +12,7 @@ import { HostError, explain } from "../api/client";
 import { announce } from "./announce";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { activeTeamScope, closeDiscussions, discussionSheet, eventIn, openItemOf } from "./itemDiscussions";
-import { afterRead, missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { selfWindowId } from "./runtimeBus";
@@ -95,26 +95,30 @@ function put(scope: CollabScope, change: Partial<Shelf>): void {
 const reads = new Map<string, Promise<void>>();
 /** Read what the shelf holds since it was last read; the whole of it the first time and after a failure. One read at a time. */
 export function loadShelf(scope: CollabScope): Promise<void> {
-  const under = reads.get(scope.key);
-  if (under) return under;
-  const have = shelves.peek().get(scope.key), whole = have?.status !== "ready";
+  const under = reads.get(scope.key), have = shelves.peek().get(scope.key), whole = have?.status !== "ready";
+  // Also when a read from before the person left and came back is under way: its answer needs a shelf to go to.
   if (!have) put(scope, { status: "loading", entries: lastSeen(scope) });
-  else if (whole && !have.entries.size) put(scope, { status: "loading" });
+  if (under) return under;
+  if (have && whole && !have.entries.size) put(scope, { status: "loading" });
+  const since = whole ? 0 : have.head, lost = () => startedOver(since, shelves.peek().get(scope.key));
   const read = (async () => {
+    let again = false;
     try {
-      const since = whole ? 0 : have.head, doc = await readCoreRoom(scope, "shelf", since);
+      const doc = await readCoreRoom(scope, "shelf", since);
       const cur = shelves.peek().get(scope.key);
-      if (!doc || !cur) return;
+      again = lost();
+      if (again || !doc || !cur) return;
       // What was known from before a failure or from this computer is older than any whole read, whatever its numbers say.
       put(scope, { status: "ready", ...afterRead(whole ? { head: 0, entries: new Map() } : cur, since, doc, parseShelfEntry) });
     } catch (e) {
       const cur = shelves.peek().get(scope.key);
-      if (!cur) return;
+      again = lost();
+      if (again || !cur) return;
       // No longer this person's to see. Anything else is a Portal that did not answer: what is known stays.
       const closed = roomClosed(e);
       if (closed) remember(scope, null);
       put(scope, { status: "failed", ...(closed ? { entries: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await loadShelf(scope); }
   })();
   reads.set(scope.key, read);
   return read;
