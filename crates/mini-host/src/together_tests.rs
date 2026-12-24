@@ -173,7 +173,7 @@ async fn the_card_says_all_of_it_in_minis_words() {
     let l = list(&fx, json!([
         change("trips.add.v1", lisbon()),
         change("trips.booking.add.v1", json!({ "trip": "{{1.trip.id}}", "title": long })),
-        change("bills.add.v1", json!({ "name": "Rent\u{202e}", "amount": 900, "apiToken": "sk-123" })),
+        change("bills.add.v1", json!({ "name": "Rent\u{202e}", "amount": 900, "apiToken": "sk-123", "cards": [{ "front": "Hola", "back": "Hello" }] })),
         change("chat.send.v1", json!({ "to": "Ada", "text": "We are going" })),
     ])).await;
     let r = fx.host.state.store.request_get(l["request"].as_str().unwrap()).unwrap().unwrap();
@@ -183,7 +183,7 @@ async fn the_card_says_all_of_it_in_minis_words() {
     assert_eq!(c.facts[0].title, "Made together");
     assert_eq!(c.facts[0].lines[0], "1. Trips: Add a trip, “Lisbon”, from “2027-03-01”");
     assert!(c.facts[0].lines[1].contains("(300 characters), trip from step 1"), "{}", c.facts[0].lines[1]);
-    assert_eq!(c.facts[0].lines[2], "3. Bills: Add a bill, “Rent”, amount 900, api token (hidden)");
+    assert_eq!(c.facts[0].lines[2], "3. Bills: Add a bill, “Rent”, amount 900, api token (hidden), cards: “Hola”");
     assert_eq!(c.facts[1], CardFacts { title: "Can't be put back".into(), lines: vec!["4. Chat: Send a message, “We are going”, to “Ada” (asks you again)".into()], more: None });
     // Once or not at all, and only where the whole list shows.
     for d in [Decision::AllowTask, Decision::AllowAlways] {

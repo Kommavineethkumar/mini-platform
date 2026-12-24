@@ -50,8 +50,11 @@ export interface GroupRun {
 /** The change in words. One that only has a text ("Create a note") is named by its first line. */
 function named(action: ActionInfo, input: Record<string, unknown>): string {
   const title = stepTitle(action, action.id, input), first = typeof input.text === "string" ? input.text.split("\n", 1)[0]?.replace(/^#+\s*/, "").trim() ?? "" : "";
-  return title === action.title && first && !first.startsWith("{{") ? stepTitle(action, action.id, { title: first }) : title;
+  const name = first || ["deck", "list", "board", "category", "label"].map((k) => input[k]).find((v): v is string => typeof v === "string" && !!v.trim()) || "";
+  return title === action.title && name && !name.startsWith("{{") ? stepTitle(action, action.id, { title: name }) : title;
 }
+/** Why one was not made, as its row tells the person themselves. */
+const toPerson = (why: string) => why.replace(/^The person denied it(?=[.:])/, "You said no").replace(/^The request expired before anyone answered\.$/, "Nobody answered in time.");
 const MAX_WAIT_ROUNDS = 1000;
 const codeOf = (e: unknown) => (e as { code?: unknown } | undefined)?.code;
 const words = (e: unknown) => (e instanceof Error ? e.message : typeof (e as { message?: unknown } | undefined)?.message === "string" ? (e as { message: string }).message : String(e));
@@ -174,7 +177,7 @@ export async function changeTogether(tu: ToolUse, g: GroupRun): Promise<Result> 
   let stopped: { at: number; why: string } | undefined;
   for (const [i, c] of changes.entries()) {
     const shown = together.changes[i]!;
-    const fail = (state: "failed" | "unknown", why: string) => { shown.state = state; shown.reason = why; stopped = { at: i, why }; };
+    const fail = (state: "failed" | "unknown", why: string) => { shown.state = state; shown.reason = toPerson(why); stopped = { at: i, why }; };
     if (g.signal?.aborted) { fail("failed", "The run was stopped."); break; }
     const filled = g.dryRun ? { input: c.input } : withValues(c.input, answers);
     if ("missing" in filled) { fail("failed", `The answer it needs has no "${filled.missing}".`); break; }

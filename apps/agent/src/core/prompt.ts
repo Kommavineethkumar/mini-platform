@@ -479,8 +479,8 @@ export function summarize(output: unknown): string {
     if (typeof o[k] === "string" && (o[k] as string).trim()) return oneLine(o[k] as string);
   }
   for (const [k, v] of Object.entries(o)) {
-    // A web page's open dialogs ride along with every Browser result: none of them is not news.
-    if (!Array.isArray(v) || (k === "prompts" && !v.length)) continue;
+    // A web page's open dialogs ride along with every Browser result, as what an app had to leave out does: none of them is not news.
+    if (!Array.isArray(v) || (!v.length && /^(prompts|skipped|failed|missing|errors|warnings|conflicts)$/.test(k))) continue;
     const words = fieldWords(k);
     return v.length ? `${v.length} ${v.length === 1 ? words.replace(/s$/, "") : words}` : `No ${words}`;
   }

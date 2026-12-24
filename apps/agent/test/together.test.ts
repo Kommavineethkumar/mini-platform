@@ -169,6 +169,12 @@ describe("or not at all", () => {
     expect(r.run.steps.filter((s) => s.takenBack)).toHaveLength(2);
     expect(staysDone({ [r.run.id]: r.run }, [r.run.id], () => new Set())).toEqual([]);
   });
+  it("puts the rest back when the person says no to the one that asks by itself, and names each by what it holds", async () => {
+    const { p } = setup([TRIP, ["creative__board__add__v1", { deck: "Portugal", cards: [] }]], { "creative.board.add.v1": { status: "denied", invocation: "", error: { code: "request_denied", message: "The person denied it." } } as InvokeResponse });
+    const r = await runTurn(p, { text: "plan", options: opts() });
+    expect(listOf(r.run).together).toMatchObject({ status: "undone", changes: [{ state: "back" }, { state: "failed", title: expect.stringContaining("Portugal"), reason: "You said no." }] });
+  });
+
   it("puts a new note back from the copy Mini kept, and leaves none of it on the run", async () => {
     const { p, kept } = setup([["notes__create__v1", { text: "Packing" }], BILL], { "bills.add.v1": no });
     const r = await runTurn(p, { text: "plan Lisbon", options: opts() });
