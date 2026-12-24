@@ -978,7 +978,7 @@ describe("a task from a comment", () => {
     const tasks = board(), id = await start();
     sharedOf("w:ws-a").set(`k.${id}`, { t: "task", on: id, state: "made", task: "task_9", title: "Theirs", by: SAM, at: Date.now() }, SAM.id);
     await arrive();
-    expect(text(dialog())).toContain("Sam Reyes already made a task from this comment.");
+    await until(() => expect(text(dialog())).toContain("Sam Reyes already made a task from this comment."));
     expect(button("Make task")).toBeUndefined();
     expect(tasks).toEqual([]);
   });
