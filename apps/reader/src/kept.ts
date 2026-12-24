@@ -3,7 +3,7 @@
 // Reader's own view at the page the person stopped on.
 //
 // What the Reader keeps of its own: the library (the recent PDFs of this workspace, each with its title, the page reached and
-// when), on this device. That is what is listed. Not listed: the PDFs the person pinned and the spots kept in them (place.ts:
+// when), on this device. That is what is listed, and with Labs' Study on, the excerpts too (keptExcerpts.ts). Not listed: the PDFs the person pinned and the spots kept in them (place.ts:
 // only the view reads or writes them, never an action), reading preferences, and anything of a document review (the notes and
 // replies live in the Portal, which the Reader only reads). A document's text is never read here: the worker has no PDF engine.
 //
@@ -26,15 +26,17 @@ import {
   type KeptSection,
   type KeptSource,
 } from "@mini/sdk/kept";
+import { KEPT_LIMITS } from "./keptLimits";
+import { EXCERPT_SOURCE, excerptRows, excerptSection } from "./keptExcerpts";
 import { isBlockedPath, isPdfPath } from "./policy";
+import type { PdfExcerpts } from "./study/library";
 
-export { NOTES_APP, plain, type KeptItem, type KeptSection, type KeptSource };
+export { KEPT_LIMITS, NOTES_APP, plain, type KeptItem, type KeptSection, type KeptSource };
 
 export const KEPT_LIST = "reader.kept.list.v1";
 export const KEPT_ABOUT = "reader.kept.about.v1";
 export const READER_APP = "dev.mini.reader";
 
-export const KEPT_LIMITS = { id: 128, title: 200, snippet: 300, badge: 24, scope: 60, list: 100, about: 50, params: 1024 } as const;
 const LIST_DEFAULT = 50;
 const ABOUT_DEFAULT = 10;
 const MAX_QUERY = 200;
@@ -98,8 +100,11 @@ const byNewest = (a: KeptItem, b: KeptItem) => (b.updatedAt ?? -Infinity) - (a.u
 
 const CURSOR = /^[1-9][0-9]{0,5}$/;
 
-/** `reader.kept.list.v1` for Notes: the recent PDFs, newest first; `query` words over title and path. */
-export function keptList(input: unknown, records: unknown[], id: (path: string) => string): KeptList {
+/**
+ * `reader.kept.list.v1` for Notes: the recent PDFs and, when `studies` is given, the excerpts, newest first; `query` words over
+ * title and path, or over all of an excerpt's words.
+ */
+export function keptList(input: unknown, records: unknown[], id: (path: string) => string, studies?: readonly PdfExcerpts[]): KeptList {
   const p = isRecord(input) ? input : {};
   if (p.source !== undefined && p.source !== null && typeof p.source !== "string") throw invalid("source must be text.");
   if (p.query !== undefined && p.query !== null && typeof p.query !== "string") throw invalid("query must be text.");
@@ -114,22 +119,28 @@ export function keptList(input: unknown, records: unknown[], id: (path: string) 
   }
   rows.sort(byNewest);
   const source = typeof p.source === "string" && p.source ? p.source : undefined;
-  const hits = rows.filter((r) => (source === undefined || r.source === source) && words.every((w) => `${r.title} ${r.snippet ?? ""}`.toLowerCase().includes(w)));
+  const excerpts = studies ? excerptRows(studies, id) : [];
+  const hay = new Map(excerpts.map((r) => [r.row, r.hay]));
+  const all = excerpts.length ? [...rows, ...excerpts.map((r) => r.row)].sort(byNewest) : rows;
+  const hits = all.filter((r) => (source === undefined || r.source === source) && words.every((w) => (hay.get(r) ?? `${r.title} ${r.snippet ?? ""}`).toLowerCase().includes(w)));
   const items = hits.slice(offset, offset + limit);
   const next = offset + limit;
-  return { sources: [{ ...RECENT_SOURCE, count: rows.length }], items, total: hits.length, ...(next < hits.length ? { nextCursor: String(next) } : {}) };
+  const sources = [{ ...RECENT_SOURCE, count: rows.length }, ...(excerpts.length ? [{ ...EXCERPT_SOURCE, count: excerpts.length }] : [])];
+  return { sources, items, total: hits.length, ...(next < hits.length ? { nextCursor: String(next) } : {}) };
 }
 
 /**
  * `reader.kept.about.v1` for Notes: a document is where the person stopped reading it, when it is in the library. The path
  * is compared as the Reader stores it (workspace-relative); a leading `./` or the workspace prefix is not guessed at.
+ * `study` is what the person excerpted from that document, when it may be shown.
  */
-export function keptAbout(input: unknown, subject: { kind: string; path?: string } | null, records: unknown[], id: (path: string) => string): { sections: KeptSection[] } {
+export function keptAbout(input: unknown, subject: { kind: string; path?: string } | null, records: unknown[], id: (path: string) => string, study?: PdfExcerpts): { sections: KeptSection[] } {
   const p = isRecord(input) ? input : {};
   const limit = limitOf(p.limit, KEPT_LIMITS.about, ABOUT_DEFAULT);
   if (subject?.kind !== "document") return { sections: [] };
   const path = libraryPath(subject.path);
   if (!path) return { sections: [] };
   const rows = records.filter((r) => isRecord(r) && r.path === path).map((r) => recordRow(r, id)).filter((r): r is KeptItem => !!r).slice(0, 1);
-  return rows.length ? { sections: [{ id: "reading", label: "Where you stopped reading", total: rows.length, items: rows.slice(0, limit) }] } : { sections: [] };
+  const reading: KeptSection[] = rows.length ? [{ id: "reading", label: "Where you stopped reading", total: rows.length, items: rows.slice(0, limit) }] : [];
+  return { sections: [...reading, ...excerptSection(study?.path === path ? study : undefined, limit, id)] };
 }
