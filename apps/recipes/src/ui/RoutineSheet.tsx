@@ -63,7 +63,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
   // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed; what a link filled in does not.
   const { kind, every, unit, at, days, cron } = sched;
-  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, trigger === PAGE_EVENT ? watch?.id : null, ...(canWait ? wait.all : [])]);
+  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, f.perDay, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, trigger === PAGE_EVENT ? watch?.id : null, ...(canWait ? wait.all : [])]);
   const words = wordsWith(values);
   const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? (start ? presetInputs : undefined))));
   useHeld(busy !== null || words !== asSaved, onHeld);
@@ -190,15 +190,15 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
         {!routine && <RunBeside team={team} recipe={recipe} />}
       </>}
       {cover && <div class="rc-sub">Your copy of the recipe runs, on this Mini, with your answers and permissions. The answers of <bdi>{cover.by}</bdi> are not shared: fill in yours, or ask for them.</div>}
-      <WhenGiven f={f} title={cover ? "Your answers" : "Inputs"} timed={!!covering} />
+      <WhenGiven f={f} title={cover ? "Your answers" : "Inputs"} actions={actions} timed={!!covering} />
       {lost && cover && <div class="rc-err" role="status">Turn your routines back on before you say yes, or nobody runs this for <bdi>{cover.by}</bdi>.</div>}
       {cover && <CoverDoes recipe={recipe} />}
-      {!cover && <MayDo recipe={recipe} actions={actions} values={values} allow={keptAllow()} />}
+      {!cover && <MayDo recipe={recipe} actions={actions} values={values} allow={keptAllow()} waits={onEvent} />}
 
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options</summary>
         <div class="rc-more-body">
-          {own ? <WhenMatch w={wait} /> : covering ? null : <ScheduleMoreControls form={form} tz={tz} onEvent={onEvent} catchUp={catchUp} setCatchUp={f.setCatchUp} respectFocus={respectFocus} setRespectFocus={f.setRespectFocus} focusNoun="run" trigger={trigger} setTrigger={f.pickEvent} cooldown={cooldown} setCooldown={f.setCooldown} />}
+          {own ? <WhenMatch w={wait} /> : covering ? null : <ScheduleMoreControls form={form} tz={tz} onEvent={onEvent} catchUp={catchUp} setCatchUp={f.setCatchUp} respectFocus={respectFocus} setRespectFocus={f.setRespectFocus} focusNoun="run" trigger={trigger} setTrigger={f.pickEvent} cooldown={cooldown} setCooldown={f.setCooldown} perDay={f.perDay} setPerDay={f.setPerDay} />}
           <div class="rc-group">
             <div class="cap">Trigger a Bot after it runs (optional)</div>
             <BotPicker label="Bot to trigger" value={bot.id} savedTitle={bot.title} optional onChange={(id, title) => setBot({ id, title })} />

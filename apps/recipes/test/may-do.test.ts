@@ -51,6 +51,10 @@ describe("what a recipe may do", () => {
     expect(of(r)).toMatchObject({ changes: ["Adds to a note"], sends: [], asks: ["Write it down"], leftOut: ["Tell the team: this recipe may not send out or delete"] });
     expect(of(r, { routine: { allow: [] } })).toMatchObject({ changes: [], asks: [], leftOut: ["Write it down: it asks you first", "Tell the team: this recipe may not send out or delete"] });
     expect(of(rec(steps), { routine: { allow: ["notes.append.v1"] } }).leftOut).toEqual(["Write it down: it asks you first", "Tell the team: not allowed in this routine"]);
+    // Something starts it: the run waits there for the yes, so nothing is left out but what the routine's list does.
+    expect(of(r, { routine: { allow: [], waits: true } })).toMatchObject({ asks: ["Write it down", "Tell the team"], leftOut: [] });
+    expect(of(r, { routine: { allow: ["notes.append.v1"], waits: true } })).toMatchObject({ asks: ["Write it down"], leftOut: ["Tell the team: not allowed in this routine"] });
+    expect(of(rec(steps, { mode: "read" }), { routine: { allow: [], waits: true } }).asks).toEqual([]);
     expect(of(rec([{ action: "recipes.question.v1", label: "Which notebook?", input: {} }])).asks).toEqual(["Waits for your answer: Which notebook?"]);
   });
   it("an app that is not here is named as not known, and no list claims nothing", () => {

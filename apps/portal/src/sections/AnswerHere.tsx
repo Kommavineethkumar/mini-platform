@@ -173,7 +173,7 @@ function HandedToMe({ it, n, s, mark, reading, keep, done, children }: RowProps 
   };
   if (a.phase === "done" && !q.open && !busy(q)) {
     const word = q.phase === "done" && q.fresh && whom ? `Asked ${whom.giver.name}` : a.fresh || !n.readAt ? "You have this" : "";
-    return <>{children({ actions: word ? <Actions at={at}><Done>{word}</Done></Actions> : undefined })}</>;
+    return <>{children({ over: true, actions: word ? <Actions at={at}><Done>{word}</Done></Actions> : undefined })}</>;
   }
   // Nothing to add once it was read and answered, while the task cannot be read, or for a task that is simply due.
   if (!now || (!waiting && !holds(q))) return <>{children({})}</>;

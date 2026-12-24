@@ -1,9 +1,10 @@
 // What somebody said that they do for a shared trip: bring for everyone, book, or do before it. Who does not go after all can leave that to the
 // others. It runs in the view alone, over the trip's room (teamRooms.ts).
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { noteChanged, problem, putBack, setAside, type Booking, type Bring, type Contents, type Teammate, type Todo } from "./core";
+import { isFor, noteChanged, problem, putBack, setAside, type Booking, type Bring, type Contents, type Teammate, type Todo } from "./core";
 import { localDay } from "./days";
 import { names } from "./people";
+import { driverOf, withMe } from "./seats";
 import { change, newId } from "./store";
 import type { TripOut } from "./worker";
 
@@ -54,3 +55,10 @@ export async function takeBack(ctx: WorkerCtx, trip: string, key: string): Promi
   });
   if (stay.length) return `${names(stay)} ${stay.length === 1 ? "was taken or changed since, so it was left as it is" : "were taken or changed since, so they were left as they are"}.`;
 }
+
+/** Gives up the free seats that the person took. Whose car it is stays in it: that is for them to say. */
+export const giveUpSeats = (ctx: WorkerCtx, trip: string): Promise<number> => change(ctx, trip, ({ team }, c) => {
+  let gone = 0;
+  const bookings = c.bookings.map((b) => { if (!team || !b.seats || !isFor(b, team.self.id) || driverOf(b)?.id === team.self.id) return b; gone++; return withMe(b, { team }, false); });
+  return { ...(gone ? { contents: { ...c, bookings } } : {}), out: gone };
+});
