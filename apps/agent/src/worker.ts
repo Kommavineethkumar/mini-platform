@@ -68,7 +68,7 @@ import { OWN_TOOLS } from "./core/tools";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
 import { localDay } from "./core/prompt";
 import { resolveRole, roleFromBot } from "./core/roles";
-import { MODES, readSettings } from "./core/settings";
+import { easyOptions, MODES, readSettings } from "./core/settings";
 import {
   INTERACTION_MODES,
   THINKING_LEVELS,
@@ -754,7 +754,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       thinking: bot?.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: look ? look.tokens : typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       memory: cfg.memory,
       rememberTasks: cfg.rememberTasks && !look,
       autoCompact: cfg.autoCompact,
@@ -1027,7 +1027,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
       contextWindow,
       tokenBudget,
-      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       memory: false,
       rememberTasks: false,
       autoCompact: cfg.autoCompact,
@@ -1847,7 +1847,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       thinking: bot.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: typeof bot.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       memory: false,
       rememberTasks: false,
       autoCompact: cfg.autoCompact,
@@ -2593,7 +2593,7 @@ export default {
       thinking: conv.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: typeof conv.botTokenBudget === "number" ? conv.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       autoCompact: cfg.autoCompact,
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },

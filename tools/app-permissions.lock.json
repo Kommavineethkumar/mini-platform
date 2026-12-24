@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.44.0",
+    "version": "1.45.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -178,7 +178,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.24.0",
+    "version": "0.25.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -189,6 +189,8 @@
           "teamboard.task.create.v1"
         ]
       },
+      "device.microphone": {},
+      "notify": {},
       "shell.sidebar": {
         "create": "New session"
       },
@@ -228,7 +230,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.16.0",
+    "version": "1.17.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -462,7 +464,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.19.0",
+    "version": "1.20.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -493,7 +495,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.31.0",
+    "version": "0.32.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},

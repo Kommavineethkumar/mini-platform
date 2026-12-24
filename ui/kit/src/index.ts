@@ -52,6 +52,7 @@ export * from "./collab";
 export * from "./live";
 export * from "./doorway";
 export * from "./versions";
+export * from "./liveWindow";
 export * from "./droplet";
 export * from "./pour";
 export * from "./planTime";
