@@ -1,5 +1,5 @@
 // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
-import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, Sheet, TextArea } from "@mini/kit";
+import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, SETTLE_SM, Sheet, TextArea, useMakesRoom, useSettle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -309,6 +309,9 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
   }, [review, idle]);
   // What a run gave is what the person waits for: it comes into view, and the steps above it fold.
   const [stepsOpen, setStepsOpen] = useState(false);
+  useMakesRoom(body, result || practice.practice?.result ? "folded" : "steps");
+  useSettle(outcome, `${result?.id ?? ""}|${error ?? ""}`, { ...SETTLE_SM, after: true });
+  useSettle(ask, review !== null, SETTLE_SM);
   useEffect(() => { if (result || error) { setStepsOpen(false); if (error || result?.status !== "waiting") bringIntoView(outcome.current); } }, [result, error]);
 
   // "Keep in Notes" (a copy the person makes, as a recipe note): offered when Notes is there, or when the list is unknown.
