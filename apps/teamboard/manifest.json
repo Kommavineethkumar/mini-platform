@@ -794,6 +794,13 @@
       "title": "Labs: Cards gone quiet",
       "description": "A card that was started and has not changed for a while says so with a quiet line, such as No change in 9 days, and a Gone quiet quick filter appears under Filters while there is one. Choose 3, 5, 7 or 14 days there, remembered on this device. It goes by the last edit or move, so comments do not count as a change. Cards in the first column, finished cards, tasks a bot is working on and decisions with a review date are left out. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsSinceYou",
+      "type": "boolean",
+      "title": "Labs: Since you last looked",
+      "description": "When you come back to a board after half an hour or more, one line says what changed since this device last had it open, such as 3 new tasks, 2 moved to Done, 1 now yours. Show them keeps only those cards on screen, each with a few words on what changed. It goes by new and removed tasks and by column, person and due date, not by notes or comments, and it says what changed, not who did it. What you change here yourself is not counted. It compares with a small list kept on this device for each board, and the first visit only makes that list. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "orgSettings": [

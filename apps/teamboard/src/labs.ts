@@ -6,6 +6,8 @@ export const WALK_LAB = "labsWalkBoard";
 export const ROOM_LAB = "labsWhoHasRoom";
 /** Cards gone quiet: started cards that have not changed for a while (quiet.ts, QuietCards.tsx). */
 export const QUIET_LAB = "labsQuietCards";
+/** Since you last looked: what changed on the board between two visits (since.ts, SinceYou.tsx). */
+export const SINCE_LAB = "labsSinceYou";
 
 /** Whether one Labs switch is on in Board's settings. Anything but a plain `true` reads as off. */
 export function boardLab(settings: unknown, key: string): boolean {
