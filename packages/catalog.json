@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.85.0",
-    "sha256": "9d6a26b695d1528424a0b2b459465e635f868805485296a0d706411c9a0e0a74",
-    "size": 3050759,
+    "version": "1.86.0",
+    "sha256": "3cd081ffd01f3031e64e2accb72388a9df98e957048635acab0be4dffdcfdc5d",
+    "size": 3098439,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.85.0",
+      "version": "1.86.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19118,14 +19118,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.80.0",
-    "sha256": "045f8f6fef5d035286b19ff9e3718b2db18a30051e12091040b50de05dea2827",
-    "size": 1690955,
+    "version": "1.82.0",
+    "sha256": "c86189707050f537317e192c72a964a013bdd1e81796b2ca74faa651efb9db1a",
+    "size": 1691278,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.80.0",
+      "version": "1.82.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61023,14 +61023,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.25.0",
+    "version": "0.27.0",
     "sha256": "52e2ccd8aa6de70ab114cd9fe6b3142c9690b159c5b8bf5366e3a32b45c502c2",
     "size": 370755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.25.0",
+      "version": "0.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -81895,14 +81895,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.77.0",
-    "sha256": "0f5c041f8699cf0d68f16be5c58d9171c220b1231061224ecc620d8c21245cc8",
-    "size": 650465,
+    "version": "0.79.0",
+    "sha256": "9f9c0d3be876fdc781ddd813c8f6a8c0fc9f3d7fbc97b384771e5feeb057d1e8",
+    "size": 582976,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.77.0",
+      "version": "0.79.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -81943,7 +81943,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read due dates from the Board, the dates of the apps you pick under Dates from your apps, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks, for a day plan your tasks and hours in Capital too, and, while you use Fit my tasks, the dated to-dos in your notes to find time for them, tick such a to-do in its note when you press for it, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an event that is open, on now, about to start or just over has notes of yours, and make them only when you press Take notes, and whether your team has shared notes for an open event, and when you open an event with other people on it, look for what is still open with them in your notes and on the Board, and put it on that event's list in Notes only when you press Bring up, and ask Canvas whether it can open a board for an event, and add a meeting's next step to the Board as a task only when you press Make it a task, and, while people take turns leading an event, ask the Board who can change things here, so that someone who left is taken out, and while days away are shared, so that someone who left is not shown, and, with its Labs switch on, look in Notes, Files, Browser, Reader, Editor and Builder for something to have ready for an event while you search there, and see whether Focus is here to offer Start focus, and, with its Labs switch on, ask the Board which tasks an open event is on, and, with its Labs switch Days away on, give a Board task another date only when you press for it, and, when you ask for a brief of a meeting, read your notes of it and the open tasks of the people on it, and add the next steps you ticked to the Board only when you press Add"
+          "reason": "Read due dates from the Board, the dates of the apps you pick under Dates from your apps, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks, for a day plan your tasks and hours in Capital too, and, while you use Fit my tasks, the dated to-dos in your notes to find time for them, tick such a to-do in its note when you press for it, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an event that is open, on now, about to start or just over has notes of yours, and make them only when you press Take notes, and whether your team has shared notes for an open event and which to-dos are open in them, and when you open an event with other people on it, look for what is still open with them in your notes and on the Board, and put it on that event's list in Notes only when you press Bring up, and ask Canvas whether it can open a board for an event, and add a meeting's next step to the Board as a task only when you press Make it a task, and, while people take turns leading an event, ask the Board who can change things here, so that someone who left is taken out, and while days away are shared, so that someone who left is not shown, and, with its Labs switch on, look in Notes, Files, Browser, Reader, Editor and Builder for something to have ready for an event while you search there, and see whether Focus is here to offer Start focus, and, with its Labs switch on, ask the Board which tasks an open event is on, and, with its Labs switch Days away on, give a Board task another date only when you press for it, and, when you ask for a brief of a meeting, read your notes of it and the open tasks of the people on it, and add the next steps you ticked to the Board only when you press Add"
         },
         {
           "id": "shell.views",
@@ -85303,7 +85303,7 @@
           "key": "labsAway",
           "type": "boolean",
           "title": "Labs: Days away",
-          "description": "Mark whole days of yours, like a holiday, with “I’m away then”, and Schedule lists what falls inside them: meetings, Board tasks due, and time you planned. Say you can’t come, give a task another date, or free or move your own time, each with one press and an Undo. An answer shows on its meeting to everyone on the schedule, and a new date to everyone on the Board. The tick itself stays on this device, and nothing changes without a press. Off by default; also in Settings › Labs.",
+          "description": "Mark whole days of yours, like a holiday, with “I’m away then”, and Schedule lists what falls inside them: meetings, Board tasks due, and time you planned. Say you can’t come, give a task another date, or free or move your own time, each with one press and an Undo. “Say you are away…” there tells your team the days, with them filled in. An answer shows on its meeting to everyone on the schedule, and a new date to everyone on the Board. The tick itself stays on this device, and nothing changes without a press. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -92622,8 +92622,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.7.0",
-    "sha256": "b92567259433d6c2f4d8b4c4dfdbf017fde2c802d2d1b399abfe7cfc75aad75d",
-    "size": 310095,
+    "sha256": "1729fb02cd13740f5048c538c9a80292e07cf5a1a8c85237e1c73008315c249d",
+    "size": 310343,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -101019,14 +101019,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.25.0",
-    "sha256": "1ddd07e6af943db8688157349381b860c016ea766f68298b6baa24d2aa57b024",
-    "size": 427153,
+    "version": "0.26.0",
+    "sha256": "c80bbf47be81e171e06f6e00cf8fe922a85145fa1bb7ae1e34d582e033bf29a7",
+    "size": 351431,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102296,7 +102296,7 @@
         {
           "id": "trips.next.v1",
           "title": "Read the next trip",
-          "description": "Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
+          "description": "Gives the trip that is on or comes next as text: what is still to do before it, its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
           "input": {
             "type": "object",
             "properties": {}
@@ -102408,6 +102408,10 @@
               "text": {
                 "type": "string",
                 "description": "Like “Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed. 1 thing to do before you go.”"
+              },
+              "todo": {
+                "type": "string",
+                "description": "What is still to do before it, one box to tick on each line"
               },
               "plan": {
                 "type": "string",
