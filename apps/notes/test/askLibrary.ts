@@ -1,0 +1,40 @@
+// A library as a person might have it: what "Ask your notes" is tried on. The answers are in some of them, and some questions
+// have none.
+const D = (day: string): number => Date.parse(`${day}T12:00:00Z`);
+const note = (id: string, day: string, text: string) => ({ id, text, title: text.split("\n")[0]?.replace(/^# /, "") ?? "", kind: "note" as const, pinned: false, createdAt: D(day), updatedAt: D(day) });
+
+export const LIBRARY = [
+  note("flat", "2026-10-02", "# Flat on Mill Road\n\nThe landlord is Mrs Okafor, 0131 496 0182.\n\n## Money\n\n- Rent is £1,150, due on the 1st of each month\n- The deposit was £1,725 and is held by SafeDeposits\n- Council tax is paid by direct debit\n\n## Leaving\n\nWe have to give two months' notice in writing. The contract runs until 31 August 2027."),
+  note("cabin", "2026-07-11", "# Cabin\n\nKeys are with the neighbour, Lars, in the red house.\n\n## Wi-fi\n\nNetwork: Fjord\nPassword: salmon-otter-42\n\n## Before you go\n\n- [ ] Turn off the water under the sink\n- [ ] Close the damper\n- [x] Order firewood"),
+  note("dentist", "2026-11-20", "# Health\n\nDentist: next check-up is 14 January at 9:20, Dr Patel.\n\nBlood pressure 118/76 in November.\n\nPenicillin gives me a rash."),
+  note("car", "2026-09-14", "# Car\n\nSkoda Octavia, winter tyres are in the basement of the garage, shelf 4.\n\nThe insurance is with Aviva, policy ends 3 March 2027.\n\nLast service at 84,000 km. The next one at 99,000 km."),
+  note("meet1", "2026-11-04", "# Weekly meeting 4 Nov\n\nAna, Tomás, Priya\n\n## Decisions\n\n- We launch the new shop on 12 February\n- Priya writes the announcement\n\n## Open\n\n- Who pays for the photographer?"),
+  note("meet2", "2026-12-02", "# Weekly meeting 2 Dec\n\nAna, Tomás, Priya, Jon\n\n## Decisions\n\n- The shop launch moves to 26 February, because the card reader is late\n- Tomás talks to the bank\n\n## Open\n\n- Do we need a second till?"),
+  note("shop", "2026-11-28", "# Suppliers\n\n| Supplier | What | Contact |\n| --- | --- | --- |\n| Northwind | Coffee beans | Ines, ines@northwind.example |\n| Holm & Co | Paper bags | orders@holm.example |\n| Brightside | Oat milk | 0141 496 0111 |\n\nNorthwind delivers every other Thursday."),
+  note("lisbon", "2026-05-30", "# Lisbon, June\n\nFlight TP1329 leaves Edinburgh at 06:35 on 9 June.\n\nWe stay at Casa do Largo, Rua da Rosa 17. Check-in from 15:00.\n\nTiago recommended the restaurant Taberna da Rua das Flores, no reservations, come before seven."),
+  note("bread", "2026-03-08", "# Sourdough\n\n500 g flour, 350 g water, 100 g starter, 10 g salt.\n\nFold three times in the first two hours, then leave it in the fridge overnight.\n\nBake at 250 degrees with the lid on for 20 minutes, then 230 without it for 25."),
+  note("soup", "2026-02-17", "# Lentil soup\n\nOnion, two carrots, 300 g red lentils, a litre of stock, cumin. Forty minutes.\n\nMaya can't eat celery, leave it out."),
+  note("gifts", "2026-12-10", "# Gift ideas\n\n- Maya: a book about birds, or the green scarf from the market\n- Dad: slippers, size 44\n- Jon: nothing with nuts"),
+  note("books", "2026-08-21", "# Books\n\nRead: The Salt Path, Piranesi.\n\nLent Piranesi to Tomás in August.\n\nWant to read: Orbital."),
+  note("run", "2026-10-19", "# Running\n\nHalf marathon in 1:52:40, my best so far. Left knee hurt after 16 km.\n\nThe physio said: strengthen the hips, twice a week."),
+  note("boiler", "2026-01-15", "# Boiler\n\nIf the pressure falls under 1 bar, open the two black taps below it until the needle is at 1.5.\n\nServiced by Kerr Heating in January 2026. They come once a year."),
+  note("garden", "2026-04-26", "# Garden\n\nTomatoes go out after the last frost, about the middle of May. Water the lemon tree once a week, less in winter.\n\nThe hedge may only be cut from September, because of the birds."),
+  note("cat", "2026-09-29", "# Miso\n\nThe cat gets half a tablet with food, morning and evening, until 10 October.\n\nVet: Parkside, 0131 496 0140. Vaccinated in April."),
+  note("taxes", "2026-11-12", "# Tax return\n\nReference and log-in are in the blue folder. It has to be sent by 31 January.\n\nThe accountant, Femi Adeyemi, charges £240."),
+  note("bike", "2026-06-03", "# Bike\n\nFrame number WTU084C0193. Bought at Velo Works for €890.\n\nChain changed in June."),
+  note("german", "2026-10-08", "# Umzug nach Köln\n\nDie Kaution für die Wohnung beträgt 1.800 €.\n\nDer Umzugswagen kommt am 14. März um acht Uhr.\n\nDie Hausverwaltung heißt Rheinblick."),
+  note("spanish", "2026-06-22", "# Viaje a Sevilla\n\nEl tren sale de Atocha a las 7:30.\n\nHotel reservado del 3 al 6 de octubre, cerca de la catedral."),
+  note("japanese", "2026-09-03", "# 引っ越し\n\n鍵は管理人の佐藤さんに返す。\n\n家賃は毎月二十五日に払う。\n\nごみの日は火曜日と金曜日。"),
+  note("thai", "2026-08-14", "# ร้านอาหาร\n\nร้านก๋วยเตี๋ยวปิดวันจันทร์\n\nรหัสไวไฟคือ sabai99"),
+  note("russian", "2026-07-02", "# Дача\n\nКлюч от сарая лежит под синим ведром.\n\nКартошку сажаем в начале мая."),
+  note("interview", "2026-10-27", "# Interview with Nadia\n\nShe left the bank because of the travel. Would like to work four days a week.\n\nCan start in March. Asks for £46,000."),
+  note("party", "2026-12-15", "# New Year's party\n\nTwelve people. Jon brings the speaker, Ana makes the cake.\n\nNeighbours know that it will be loud until one."),
+  note("school", "2026-09-07", "# School\n\nPE is on Tuesdays and Thursdays: pack the shoes.\n\nTeacher: Ms Brandt. Parents' evening 11 November, 18:30."),
+  note("phone", "2026-05-12", "# Phone contract\n\n20 GB for £14 a month. It can be cancelled any time after 12 May 2027."),
+  note("paint", "2026-04-02", "# Paint colours\n\nHall: Skimming Stone. Bedroom: Pale Powder, two coats.\n\nWhat is left is in the cellar, behind the bikes."),
+  note("ideas", "2026-12-18", "# Ideas\n\nA map of quiet cafés. A shelf for the hall. Learn to solder."),
+  note("standup", "2026-12-20", "Call the bank about the card reader"),
+  note("quote", "2026-03-30", "# Kept words\n\n\"Attention is the rarest form of generosity.\" Simone Weil"),
+  note("poem", "2026-03-02", "# Reading group\n\nWe meet on the last Wednesday of the month at the library. In January: Orbital, chosen by Tomás."),
+  note("long", "2026-11-01", `# Notes on moving the archive\n\nWe walked through the store with Hanna and looked at every shelf. Most boxes are dry, but the ones along the north wall have been damp at some point and smell of it. Hanna thinks the pipe above them was repaired in 2019. The boxes from the north wall should be scanned first, and then thrown away once two people have checked the scans. The key for the store is kept at the front desk, and the guard has to write down who takes it. We agreed to rent the scanner for six weeks, which costs 95 euros a week. Nobody has asked the museum yet whether they want the photographs.`),
+];

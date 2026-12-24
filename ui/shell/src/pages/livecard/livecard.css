@@ -12,7 +12,7 @@ html.livecard-root, html.livecard-root body, html.livecard-root #root { backgrou
 .lcw-body .mini-pagecopy { border-radius: 0; }
 .lcw-name { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
 /* Read earlier, when the tab was last awake. */
-.lcw-body[data-kept] { opacity: .72; }
+.lcw-body[data-kept] { opacity: .85; }
 .lcw-old, .lcw-bar {
   position: absolute; background: var(--ground-solid); color: var(--ink);
   border: var(--bw) solid var(--hair); border-radius: var(--r-md); font-size: var(--fs-meta);

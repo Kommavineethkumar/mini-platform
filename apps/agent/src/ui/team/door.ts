@@ -1,0 +1,60 @@
+// The way into Shared chats, and all of it that is loaded with an ordinary chat: which team this is, what the person asked for,
+// and a teammate's link from Mini. The page and the dialog come with ./TeamChats when one of them opens.
+import type { CollabScope } from "@mini/sdk";
+import { createContext } from "preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type DeviceKv, deviceFor } from "../../core/team/device";
+import type { Controller } from "../controller";
+import { teamName, useTeam } from "./rooms";
+
+export interface Door {
+  scope: CollabScope;
+  /** The workspace's or project's name, for a row's words. */
+  team: string;
+  /** Open the dialog for one of the person's own chats. It asks; it never shares by itself. */
+  share: (chatId: string) => void;
+}
+/** Only there in a team workspace or project, so a row that needs it is not shown anywhere else. */
+export const TeamDoor = createContext<Door | undefined>(undefined);
+
+export interface DoorState {
+  door: Door | undefined;
+  /** The chat the dialog is open for. */
+  sharing: string | undefined;
+  closeSharing: () => void;
+  /** The shared chat to show, when a link named one. `n` counts the asks, so the same link works twice. */
+  asked: { id: string; n: number } | undefined;
+  /** Open the page at one of them. */
+  see: (id: string) => void;
+}
+
+const NONE: readonly string[] = [];
+/** The shares this device made of the open chat, from its own notes: no room is opened to find out. */
+export function useShares(c: Controller, door: DoorState, chatId: string | undefined): readonly string[] {
+  const [found, setFound] = useState<{ of: string; ids: readonly string[] }>();
+  const scope = door.door?.scope.key, of = scope !== undefined && chatId !== undefined ? `${scope}\n${chatId}` : undefined;
+  useEffect(() => {
+    if (of === undefined || scope === undefined) return;
+    let live = true;
+    void deviceFor(c.mini.kv as unknown as DeviceKv, c.mini.context?.workspace, scope).read("mine").then((all) => {
+      if (live) setFound({ of, ids: Object.keys(all).filter((id) => all[id]?.chat === chatId) });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [c, of, door.sharing]);
+  return found && found.of === of ? found.ids : NONE;
+}
+
+export function useTeamDoor(c: Controller, showPage: () => void): DoorState {
+  const scope = useTeam(c.mini);
+  const [sharing, setSharing] = useState<{ chat: string; of: string }>();
+  const [asked, setAsked] = useState<DoorState["asked"]>();
+  const show = useRef(showPage);
+  show.current = showPage;
+  // Mini opens the Agent for a shared chat: a teammate's link, a hand-over, a mention.
+  const see = useMemo(() => (id: string) => { setAsked((now) => ({ id, n: (now?.n ?? 0) + 1 })); show.current(); }, []);
+  useEffect(() => c.mini.shared?.onOpen?.(see), [c]);
+  const key = scope?.key;
+  const door = useMemo<Door | undefined>(() => scope && { scope, team: teamName(scope), share: (chat) => setSharing({ chat, of: scope.key }) }, [scope]);
+  // A dialog belongs to the workspace it was opened in, and goes with it.
+  return { door, sharing: sharing && sharing.of === key ? sharing.chat : undefined, closeSharing: () => setSharing(undefined), asked, see };
+}

@@ -122,7 +122,7 @@ it("waits for a dialog on its way out, and says so when one stays or there is no
 it("the button names the key, and follows it when it is moved in Settings", async () => {
   await act(async () => { toast("Note deleted", { action: "Undo", onAction: () => {} }); });
   const undo = () => must([...root.querySelectorAll<HTMLElement>(".mini-toast button")].find((b) => b.textContent === "Undo"));
-  expect(undo().title).toContain(formatChord("Mod+Shift+'", shortcutOs));
+  expect(undo().title).toContain(formatChord("Mod+Shift+,", shortcutOs));
   await act(async () => { shortcutPrefs.value = { overrides: assign({}, TOAST_GO, "key", "Mod+Alt+U", { os: shortcutOs, hyper: false }), capsHyper: false }; });
   expect(undo().title).toContain(formatChord("Mod+Alt+U", shortcutOs));
   expect(undo().getAttribute("aria-keyshortcuts")).toMatch(/\+U$/);

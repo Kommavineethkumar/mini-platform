@@ -15,7 +15,7 @@ import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullS
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { activeBindings, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
-import { LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, TOAST_GO, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
+import { LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
 import { postDesktop } from "../state/occlusion";
@@ -61,12 +61,12 @@ export const runKeysOn = computed<RunKey[]>(() => {
 });
 
 /**
- * Moving between the open apps, into the sidebar and to a notification: to an app frame they always travel as a chord, on their default key too. An app built with an
+ * Moving between the open apps and into the sidebar, to a notification, and Widgets at a glance: to an app frame they always travel as a chord, on their default key too. An app built with an
  * older SDK knows no name for them, and a chord needs none.
  */
-const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, TOAST_GO];
+const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE];
 
-/** The commands a run key may run: the jumps to workspace 1..9, Make a stack, the open apps, the sidebar and a notification (F11 is not a binding). */
+/** The commands a run key may run: the jumps to workspace 1..9, Make a stack, the open apps, the sidebar, a notification and Widgets at a glance (F11 is not a binding). */
 const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMANDS, ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);
 
 /**
@@ -100,7 +100,7 @@ const frameChordsOn = computed<RunChord[]>(() => (isRuntimeWindow ? plain(boundC
  * Chords an app keeps for itself even when the person moved a run command onto one: the Terminal hands every Ctrl and Alt key to
  * the program it runs, Capital switches section with Alt+1..9 (apps/capital/src/shortcuts.ts). Ctrl+` and Ctrl+Shift+` are the exception: to
  * a terminal the first is only another way to type Ctrl+Space and the second is nothing, and a Terminal you could not leave by key would
- * be a dead end. Ctrl+Shift+' (to a notification) is nothing to a terminal either.
+ * be a dead end. Ctrl+Shift+, (to a notification) is nothing to a terminal either.
  */
 export const RUN_CHORDS_KEEP: Readonly<Record<string, (c: RunChord) => boolean>> = {
   "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta) && !(c.code === "Quote" && c.shift && !c.alt),

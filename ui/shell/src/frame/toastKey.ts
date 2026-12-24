@@ -1,4 +1,4 @@
-// One key to the newest notification and back (Mod+Shift+'; Settings › Shortcuts can move it), so its Undo can be pressed before it
+// One key to the newest notification and back (Mod+Shift+,; Settings › Shortcuts can move it), so its Undo can be pressed before it
 // goes: the keyboard lands on that button (kit `focusToast`), the notification waits while it is there (Overlays.tsx `toastsHeld`),
 // and pressing the button, Escape or the same key again puts the keyboard back where the person was, in an app's frame or a native
 // web page too. It is told to every app frame and native page as the sidebar's key is (runKeys.ts).

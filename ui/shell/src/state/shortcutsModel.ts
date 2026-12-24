@@ -245,6 +245,8 @@ export const GO_TO_OPEN = "openapps.goto";
 export const SIDEBAR_GO = "sidebar.go";
 /** To the newest notification's button (Undo), and back (frame/toastKey.ts). */
 export const TOAST_GO = "toasts.go";
+/** Every widget as a sheet of cards (labs.widgetglance; frame/widgetGlanceCommands.ts). Bound only while the lab is on (state/shortcuts.ts). No app or system uses its key. */
+export const WIDGET_GLANCE = "widgetglance.toggle";
 export function platformKeys(os: Os): Readonly<Record<string, string>> {
   const mac = os === "mac";
   return {
@@ -254,7 +256,8 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     [MENUBAR_COMMAND]: mac ? "Ctrl+Mod+M" : "Mod+Alt+J",
     [SIDEBAR_GO]: "Ctrl+Shift+`",
     // Not F6, which brings back a hidden top bar (frame/ChromeSeam.tsx). No app, browser or system uses this one.
-    [TOAST_GO]: "Mod+Shift+'",
+    [TOAST_GO]: "Mod+Shift+,",
+    [WIDGET_GLANCE]: "Mod+Shift+'",
     ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
   };
 }
@@ -545,7 +548,7 @@ export function groupOf(name: string): string {
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
   if (/^(voice$|lasso\.)/.test(name)) return "Voice and Lasso";
-  if (/^(togglePalette$|openPalette$|openApps$|openapps\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|openMenubar$|toggleTheme$|lockMini$|toasts\.go$)/.test(name)) return "The bar and Mini";
+  if (/^(togglePalette$|openPalette$|openApps$|openapps\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|openMenubar$|widgetglance\.|toggleTheme$|lockMini$|toasts\.go$)/.test(name)) return "The bar and Mini";
   return "More";
 }
 
