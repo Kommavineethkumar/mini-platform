@@ -1,4 +1,4 @@
-// Mark up a page (Labs, the Browser's own switch `labsMarkup`, off by default): the live half. The rules are in model.ts, words.ts and
+// Mark up a page (the Browser's own setting `labsMarkup`, on by default): the live half. The rules are in model.ts, words.ts and
 // out.ts, the drawing in draw.ts, the editor in MarkupLayer.tsx.
 //
 // The page is pictured when the person asks: what shows first, the whole page when they switch to it. Pictures and remarks stay in

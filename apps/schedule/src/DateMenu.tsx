@@ -43,8 +43,8 @@ export function DateMenu({ item, at, now, hour12, kept, times, during, onOpenEve
         <span class="date-menu-words"><span class="date-menu-name">{item.title}</span><span class="date-menu-said">{[daySaid(item.day), item.until && `to ${daySaid(item.until)}`].filter(Boolean).join(" ")}{item.detail ? ` · ${item.detail}` : ""}</span></span>
       </div>
       {onDone && <MenuItem icon="check" onClick={then(onDone)}>{item.done?.label}</MenuItem>}
-      <MenuItem icon="popout" onClick={then(onOpenApp)}>{`Open in ${overlayApp(item)}`}</MenuItem>
-      {onAway && <MenuItem icon="users" onClick={then(onAway)}>Say you’re away…</MenuItem>}
+      <MenuItem icon={overlayIcon(item)} onClick={then(onOpenApp)}>{`Open in ${overlayApp(item)}`}</MenuItem>
+      {onAway && <MenuItem icon="user" onClick={then(onAway)}>Say you’re away…</MenuItem>}
       {kept.map((s) => <MenuItem key={`${s.private}${s.id}`} icon="lock" onClick={then(() => onOpenKept(s))}>{`Your time for it: ${whenSaid(s.value, now, hour12)}`}</MenuItem>)}
       {during.shown.length > 0 && <><MenuSep />
       {/* biome-ignore lint/a11y/useSemanticElements: a menu holds groups, not fieldsets. */}
