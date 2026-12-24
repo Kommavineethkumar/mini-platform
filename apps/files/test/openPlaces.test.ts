@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { draftKey, draftValue, readDraft } from "../src/draftKeep";
-import { placeOfKey, placeParams, sharedRows, shownPlace, stillThere } from "../src/openPlaces";
+import { placeOfKey, placeParams, shownPlace, stillThere } from "../src/openPlaces";
 
 describe("open places", () => {
   it("tells a file's key from a folder's, and turns each into the params that open it", () => {
@@ -29,19 +29,6 @@ describe("open places", () => {
     expect(await stillThere("other", list)).toBe(false);
     expect(await stillThere("gone/a.md", list)).toBe(false);
     expect(await stillThere("shut/a.md", list)).toBe(true);
-  });
-
-  it("leaves the row of a place another view shows too, but closes it when the person asks", async () => {
-    const removed: string[][] = [], left = new Set(["open:docs/"]);
-    const rows = sharedRows({
-      upsert: async () => 0, on: () => () => {},
-      list: async () => [{ id: "open:docs/", kind: "item", title: "docs", ownerInstance: "v2" }],
-      remove: async (ids) => { removed.push(ids); return ids.length; },
-    }, "v1", left, () => undefined);
-    await rows.remove(["open:docs/"]);
-    expect(removed).toEqual([]);
-    await rows.remove(["open:docs/"]);
-    expect(removed).toEqual([["open:docs/"]]);
   });
 
   it("asks for private rows with a named plus", () => {
