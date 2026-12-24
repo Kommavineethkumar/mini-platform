@@ -207,4 +207,9 @@ describe("keycaps", () => {
     expect([spokenKeys("⌫", "mac"), spokenKeys("⌫", "linux")]).toEqual(["Delete", "Backspace"]);
     expect([spokenKeys("Ctrl+K"), spokenKeys("/"), spokenKeys(""), spokenKeys(undefined)]).toEqual([undefined, undefined, undefined, undefined]);
   });
+
+  it("takes whole letters for a picture's initials, never half of an emoji", () => {
+    const of = (name: string) => { const el = document.createElement("div"); render(<Avatar name={name} />, el); return el.textContent; };
+    expect([of("Ana Ruiz"), of("Zoë 🎨"), of("🎨"), of("Élodie 2nd"), of("sam@example.com")]).toEqual(["AR", "Z", "?", "É2", "SE"]);
+  });
 });

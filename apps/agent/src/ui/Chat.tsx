@@ -3,6 +3,7 @@ import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
 import { UseAnswer } from "./answerBack";
 import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
+import { PageAfter } from "./pageafter/PageAfter";
 import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useAutoChunk, useListMotion, useScrollEdges, Waiting, useMakesRoom } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import type { ComponentChild } from "preact";
@@ -11,6 +12,7 @@ import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
 import { dayKey, dayLabel, daysBetween } from "../core/stream/days";
 import { runMayShare, runWasPrivate } from "../core/run-card";
 import { keptSources } from "../core/sources";
+import { onlyInGroups } from "../core/together";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
@@ -374,7 +376,7 @@ export function HeaderMore({ items, color, attention }: { items: readonly BarIte
 
 /** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. A message of their own
  *  (`sent` counts them, in the chat `chatId`) brings it back down, so what they just sent is on screen. */
-function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
+export function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
   const el = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
   const detach = useRef<(() => void) | undefined>(undefined);
@@ -386,30 +388,41 @@ function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number
     el.current = node;
     if (!node) return;
     pinned.current = true;
-    let raf = 0;
+    // The height when the last scroll was told, and the least since then.
+    let raf = 0, last = node.scrollHeight, low = last;
     const pinNow = () => {
       raf = 0;
       if (pinned.current) node.scrollTop = node.scrollHeight;
     };
     const schedulePin = () => {
+      low = Math.min(low, node.scrollHeight);
       if (!pinned.current || raf) return;
       if (typeof requestAnimationFrame === "function") raf = requestAnimationFrame(pinNow);
       else pinNow();
     };
-    const on = () => (pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80);
+    // A thread that got shorter (an approval card goes once it is answered) scrolls by itself, and may have grown again by the time that
+    // is told. It was at its end then, so it is not a person who went up.
+    const on = () => {
+      const foot = node.scrollTop + node.clientHeight, end = node.scrollHeight - foot < 80;
+      if (!end && pinned.current && low < last && low - foot < 80) schedulePin();
+      else pinned.current = end;
+      last = low = node.scrollHeight;
+    };
     node.addEventListener("scroll", on, { passive: true });
     // Follow thread growth once per frame via ResizeObserver on direct children (avoids synchronous reflow on every DOM charData mutation).
     const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedulePin);
     const observed = new Set<Element>();
     const syncObserved = () => {
       if (!ro) return;
-      const kids = new Set<Element>(Array.from(node.children));
+      // A region without a box of its own (`display: contents`) never tells its size: what stands in it does.
+      const kids = new Set<Element>(Array.from(node.children).flatMap((k) => (getComputedStyle(k).display === "contents" ? [...k.children] : [k])));
+      for (const k of node.children) if (!kids.has(k)) mo?.observe(k, { childList: true });
       for (const prev of observed) if (!kids.has(prev)) { ro.unobserve(prev); observed.delete(prev); }
       for (const c of kids) if (!observed.has(c)) { ro.observe(c); observed.add(c); }
     };
-    syncObserved();
     // Without resize notifications, text inside an existing reply can still grow the thread.
     const mo = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { syncObserved(); schedulePin(); });
+    syncObserved();
     mo?.observe(node, { childList: true, subtree: !ro, characterData: !ro });
     detach.current = () => {
       if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
@@ -1459,8 +1472,9 @@ export function Chat({ c }: { c: Controller }) {
                     } : {})}
                     {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} keepSteps={() => keepSteps(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
-                    {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
+                    {v2 && rewindable(conv, it.runId) && !onlyInGroups(s.runs[it.runId]?.steps ?? [], rewindable(conv, it.runId)!.files) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
                       {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} />}
+                    <PageAfter run={it.runId} />
                     <UseAnswer c={c} s={s} runIds={[it.runId]} />
                   </div>
                 ) : s.session.running && it.runId === s.session.runId ? (

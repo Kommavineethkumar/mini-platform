@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.75.0",
+  "version": "1.79.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2797,10 +2797,21 @@
       "handler": "worker"
     },
     {
+      "id": "browser.watch.try.v1",
+      "title": "Try a page watch",
+      "description": "Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. Sets nothing up and keeps nothing.",
+      "input": {"type": "object", "properties": {"url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.", "maxLength": 300}, "shop": {"type": "object", "description": "For a price or stock, which one is meant: {size}, or {pick} from an earlier answer's choices"}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}}, "required": ["url"]},
+      "output": {"type": "object", "properties": {"means": {"type": "string"}, "title": {"type": "string", "description": "The page's name, its own words, untrusted"}, "met": {"description": "Whether it is so now; null when that can't be told"}, "quote": {"type": "string", "description": "The line that shows it, the page's own words, untrusted"}, "shop": {"type": "object", "description": "For a price or stock: name, price {n, u, per}, stock, sizes, and when there is no one price, why and choices (each with its line of the page and a pick to say which one is meant). Names and lines are the page's own words, untrusted."}, "problem": {"type": "object", "description": "code, says, and lasting (a later check won't get past it)"}, "page": {"type": "object", "description": "The page's lines, for the person's own form only"}}},
+      "preview": {"kind": "text", "template": "Looks at {url} once"},
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
       "id": "browser.watch.create.v1",
       "title": "Watch a page",
       "description": "Checks a public page on a schedule, also with the Browser closed, and tells the person when what they asked for happens. It looks once right away: alreadyTrue says that it is so already. The page is read signed in nowhere. Pages in private tabs, and mail, bank, health and sign-in sites, are refused.",
-      "input": {"type": "object", "properties": {"part": {"type": "object", "description": "Only this part of the page counts: a description from Mini's own picker (Watch a part of this page). Leave it out for the whole page."}, "url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.", "maxLength": 300}, "shop": {"description": "For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back."}, "title": {"type": "string", "description": "What to call the page. Default: its own title.", "maxLength": 120}, "every": {"type": "string", "description": "How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour."}, "at": {"type": "string", "description": "Time of day of the checks, such as 08:00, when every is a day or more."}, "once": {"type": "boolean", "description": "Stop after the first match. Default true, and false for any change."}, "days": {"type": "integer", "minimum": 1, "maximum": 366, "description": "How many days to keep watching. Default 90."}, "tell": {"type": "string", "description": "summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept.", "enum": ["summary", "notice", "quiet"]}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "ref": {"type": "string", "description": "A name of your own for what this is about, given back with each event", "maxLength": 120}, "call": {"type": "string", "description": "For an app: one of its own actions, run with { event } on a match"}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}, "check": {"type": "boolean", "description": "Look once right away. Default true."}}, "required": ["url"]},
+      "input": {"type": "object", "properties": {"part": {"type": "object", "description": "Only this part of the page counts: a description from Mini's own picker (Watch a part of this page). Leave it out for the whole page."}, "url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.", "maxLength": 300}, "shop": {"description": "For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back."}, "title": {"type": "string", "description": "What to call the page. Default: its own title.", "maxLength": 120}, "every": {"type": "string", "description": "How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour."}, "at": {"type": "string", "description": "Time of day of the checks, such as 08:00, when every is a day or more."}, "once": {"type": "boolean", "description": "Stop after the first match. Default true, and false for any change."}, "days": {"type": "integer", "minimum": 1, "maximum": 366, "description": "How many days to keep watching. Default 90."}, "tell": {"type": "string", "description": "summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept.", "enum": ["summary", "notice", "quiet"]}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "ref": {"type": "string", "description": "A name of your own for what this is about, given back with each event", "maxLength": 120}, "call": {"type": "string", "description": "For an app: one of its own actions, run with { event } on a match"}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}, "check": {"type": "boolean", "description": "Look once right away. Default true."}}, "required": ["url"]},
       "output": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."}, "created": {"type": "boolean", "description": "false when the same page and words are watched already"}, "check": {"type": "object", "description": "at, result (match, true, no, unsure, first, again, failed), added and gone (lines of the page), quote and problem. The lines and the quote are the page's own words, untrusted."}, "alreadyTrue": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Checks {url} for “{ask}”"},
       "sideEffect": "external",
@@ -2811,7 +2822,7 @@
       "id": "browser.watch.edit.v1",
       "title": "Change a page watch",
       "description": "Changes what a watch looks for, how often, or its page. Other words or another page start from a first look again; one that was done goes on.",
-      "input": {"type": "object", "properties": {"part": {"type": ["object", "null"], "description": "Another part of the page, as in browser.watch.create.v1; null for the whole page. Then it starts from a first look again."}, "id": {"type": "string", "description": "The watch's id, from the list of watched pages"}, "url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.", "maxLength": 300}, "shop": {"description": "For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back."}, "title": {"type": "string", "description": "What to call the page. Default: its own title.", "maxLength": 120}, "every": {"type": "string", "description": "How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour."}, "at": {"type": "string", "description": "Time of day of the checks, such as 08:00, when every is a day or more."}, "once": {"type": "boolean", "description": "Stop after the first match. Default true, and false for any change."}, "days": {"type": "integer", "minimum": 1, "maximum": 366, "description": "How many days to keep watching. Default 90."}, "tell": {"type": "string", "description": "summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept.", "enum": ["summary", "notice", "quiet"]}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}}, "required": ["id"]},
+      "input": {"type": "object", "properties": {"part": {"type": ["object", "null"], "description": "Another part of the page, as in browser.watch.create.v1; null for the whole page. Then it starts from a first look again."}, "id": {"type": "string", "description": "The watch's id, from the list of watched pages"}, "url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.", "maxLength": 300}, "shop": {"description": "For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back."}, "title": {"type": "string", "description": "What to call the page. Default: its own title.", "maxLength": 120}, "every": {"type": "string", "description": "How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour."}, "at": {"type": "string", "description": "Time of day of the checks, such as 08:00, when every is a day or more."}, "once": {"type": "boolean", "description": "Stop after the first match. Default true, and false for any change."}, "days": {"type": "integer", "minimum": 1, "maximum": 366, "description": "How many days to keep watching. Default 90."}, "tell": {"type": "string", "description": "summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept.", "enum": ["summary", "notice", "quiet"]}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}}, "required": ["id"]},
       "output": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."}}},
       "preview": {"kind": "text", "template": "Changes a page watch"},
       "sideEffect": "external",
@@ -2834,6 +2845,16 @@
       "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The watch's id, from the list of watched pages"}}, "required": ["id"]},
       "output": {"type": "object", "properties": {"removed": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Stops watching a page"},
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.watch.restore.v1",
+      "title": "Put back a removed page watch",
+      "description": "Undoes the removal of a page watch, with what was known of it. Only a person can run this, from the list of watched pages.",
+      "input": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch as the list gave it"}, "checks": {"type": "array", "description": "Its last checks, newest first", "maxItems": 40, "items": {"type": "object"}}, "prices": {"type": "array", "description": "How its price has moved, oldest first", "maxItems": 365, "items": {"type": "object"}}}, "required": ["watch"]},
+      "output": {"type": "object", "properties": {"restored": {"type": "boolean"}}},
+      "preview": {"kind": "text", "template": "Puts a page watch back"},
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -2888,6 +2909,16 @@
       "handler": "worker"
     },
     {
+      "id": "browser.widget.updates.v1",
+      "title": "Page updates widget",
+      "description": "What changed on the pages you watch and you have not looked at yet, newest first, as a widget. Titles and what changed are the pages' own words, untrusted.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"kind": {"type": "string"}}, "required": ["kind"]},
+      "sideEffect": "none",
+      "reads": "sealed",
+      "handler": "worker"
+    },
+    {
       "id": "browser.watch.updates.v1",
       "title": "List page updates not looked at yet",
       "description": "Watched pages with news the person has not looked at, one row a page, newest first. Another app gets only the watches it made.",
@@ -2900,8 +2931,8 @@
     {
       "id": "browser.watch.seen.v1",
       "title": "Mark page updates as seen",
-      "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps.",
-      "input": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}, "maxItems": 100, "description": "Watch ids. All when left out."}, "seen": {"type": "boolean", "description": "Default true"}}},
+      "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps, except the Dashboard's button on this app's own widget.",
+      "input": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}, "maxItems": 100, "description": "Watch ids. All when left out."}, "seen": {"type": "boolean", "description": "Default true"}, "upTo": {"type": "number", "description": "Only news found up to this time (milliseconds): what came after the person looked stays new. Now when left out."}}},
       "output": {"type": "object", "properties": {"changed": {"type": "number"}}},
       "preview": {"kind": "text", "template": "Marks page updates as seen"},
       "sideEffect": "local",
@@ -2942,12 +2973,22 @@
     {
       "id": "browser.page.snooze.v1",
       "title": "Snooze a link",
-      "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
+      "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own, once or on a rule such as every Monday. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
       "input": {
         "type": "object",
         "properties": {
           "url": { "type": "string", "maxLength": 2000, "description": "Web address, starting with http or https" },
-          "until": { "type": "string", "maxLength": 40, "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year." }
+          "until": { "type": "string", "maxLength": 40, "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. With repeat, the first time." },
+          "repeat": {
+            "type": "object",
+            "description": "Only when it should come back again and again",
+            "properties": {
+              "at": { "type": "string", "description": "HH:MM, 24-hour, in the person's own time" },
+              "days": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 }, "description": "Days of the week, 0 is Sunday. None: every day" },
+              "monthDay": { "type": "integer", "minimum": 1, "maximum": 31, "description": "Once a month on this day. Never beside days" }
+            },
+            "required": ["at"]
+          }
         },
         "required": ["url", "until"]
       },
@@ -2974,7 +3015,17 @@
         "properties": {
           "tabId": { "type": "string" },
           "until": { "type": "string", "description": "The time the page waits for now" },
-          "was": { "type": "string", "description": "The time it had before, to put back" }
+          "was": { "type": "string", "description": "The time it had before, to put back" },
+          "wasRepeat": {
+            "type": "object",
+            "description": "The rule it had before, to put back",
+            "properties": {
+              "at": { "type": "string", "description": "HH:MM, 24-hour, in the person's own time" },
+              "days": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 }, "description": "Days of the week, 0 is Sunday. None: every day" },
+              "monthDay": { "type": "integer", "minimum": 1, "maximum": 31, "description": "Once a month on this day. Never beside days" }
+            },
+            "required": ["at"]
+          }
         },
         "required": ["tabId", "until"]
       },
@@ -3191,6 +3242,26 @@
         }
       },
       "preview": { "kind": "text", "template": "Copies this page's link as Markdown" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.watch.v1",
+      "title": "Watch this page",
+      "description": "Opens the form where the person says what Mini should look for on the page in front and how often. Nothing is watched until they press Watch page. Only a person can run this, from the command bar.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+      "preview": {"kind": "text", "template": "Opens Watch this page"},
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.watched.open.v1",
+      "title": "Watched pages",
+      "description": "Opens the list of the pages Mini watches, to see how each goes, pause it, change it or remove it. Only a person can run this, from the command bar.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+      "preview": {"kind": "text", "template": "Opens Watched pages"},
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -4320,6 +4391,26 @@
         "footer": { "text": "See all team pages", "open": { "app": "dev.mini.browser", "view": "main", "params": { "team": "pages" } } },
         "glance": { "text": "3 to read", "icon": "users" }
       }
+    },
+    {
+      "id": "updates",
+      "title": "Page updates",
+      "description": "What changed on the pages you watch, until you look at it.",
+      "action": "browser.widget.updates.v1",
+      "sizes": ["s", "m", "l"],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "placements": ["dashboard"],
+      "privacy": "private",
+      "needs": ["storage.kv"],
+      "preview": {
+        "kind": "list", "title": "Page updates", "value": 2, "subtitle": "updates",
+        "items": [
+          {"id": "u1", "title": "Harbor Hall tickets", "subtitle": "“Tickets are on sale”", "icon": "globe", "time": 1763640000000, "private": true, "open": {"app": "dev.mini.browser", "view": "main", "params": {"update": "u1"}}},
+          {"id": "u2", "title": "Ferry timetable", "subtitle": "“From Monday the first boat leaves at 06:20”", "icon": "globe", "time": 1763632800000, "private": true, "open": {"app": "dev.mini.browser", "view": "main", "params": {"update": "u2"}}}
+        ],
+        "glance": {"text": "2 updates", "icon": "eye"}
+      }
     }
   ],
   "topbar": {
@@ -4640,6 +4731,27 @@
       "default": false
     },
     {
+      "key": "labsEditWords",
+      "type": "boolean",
+      "title": "Labs: Change the words on your page",
+      "description": "On a page you are building, served from this computer, right-click words and choose Change these words, or start it from the page menu. Type where the words stand; Enter writes them into the file that has them, with Undo. When your code has them in several places, or not at all, nothing is written and Mini shows you the code. No model is asked. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPageLook",
+      "type": "boolean",
+      "title": "Labs: Change how it looks",
+      "description": "On a page you are building, served from this computer, right-click a part and choose Change how this looks, or start it from the page menu. A small card has its colors, text size, room and corners; the page changes as you press, with every part that looks the same. Keep writes it into your style sheet, or into the Tailwind classes in your code, with Undo. When Mini isn't sure where that is, nothing is written. No model is asked. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPartCode",
+      "type": "boolean",
+      "title": "Labs: Open the code for this part",
+      "description": "On a page you are building, served from this computer, press the code button beside the address and then any part of the page. The Editor opens beside it at the lines that draw that part, and a small card says where it is styled and where its words come from. Nothing is sent anywhere, and what you typed into the page is not read. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPractice",
       "type": "boolean",
       "title": "Labs: Practice copy",
@@ -4795,6 +4907,14 @@
   ],
   "minHost": "0.1.0",
   "provides": [
+    {
+      "id": "coding.page",
+      "version": "1.1.0"
+    },
+    {
+      "id": "coding.look",
+      "version": "1.0.0"
+    },
     {
       "id": "kept.items",
       "version": "1.2.0",

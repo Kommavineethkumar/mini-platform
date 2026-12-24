@@ -99,11 +99,23 @@ The host validates input against your schema **before** your code runs, and an a
 mini: water.log.v1 does not take path. (invalid_input)
 ```
 
-Still validate in the handler. The schema is a first line of defence and a hint; your code is what protects your data. Throw an `Error` with a message a person can read, and it comes back to the caller as `worker_error`:
+Still validate in the handler. The schema is a first line of defence and a hint; your code is what protects your data. Throw an `Error` with a message a person can read and a `code` that says what kind of failure it is:
 
-```text
-mini: "ml" must be a whole number between 1 and 5000 (worker_error)
+```js
+throw Object.assign(new Error('"ml" must be a whole number between 1 and 5000'), { code: "invalid_input" });
 ```
+
+The code decides what an agent does next, so a slip is mended in one step instead of tried again or given up on:
+
+| `code` | Throw it when | What Mini's agent is told to do |
+| --- | --- | --- |
+| `invalid_input` | The request is wrong. Name the field and what it takes | Put that field right and call again |
+| `not_found` | Nothing goes by that id or name | Look it up with your list or search action, never guess |
+| `conflict` | It exists, but not in a state that allows this (locked, changed since, already done) | Read how things stand, then decide |
+| `forbidden` | This caller may not do it, whatever it sends | Stop. It is not tried again or worked around |
+| none, or any other | Your app itself failed. It arrives as `worker_error` | Change what the message names, or tell the person |
+
+If the work did not happen, throw. A result such as `{ "saved": false }` reads as a success to a caller that only looks whether the call went through.
 
 ## Side-effect classes
 

@@ -66,6 +66,7 @@ import { SinceChip, SinceLine, SinceNotice, useSinceYou } from "./SinceYou";
 import { seenKey } from "./since";
 import { AskQuiet, GoingBy, HowLine, useBoardGoing, useCommentsOnce } from "./AskProgress";
 import { NewBy, NewMark, useNewComments } from "./NewComments";
+import { useSavedViews } from "./SavedViewsControl";
 import { FollowBy, FollowChip, FollowMark, FollowTask, useFollows } from "./useFollows";
 import { hearing, type Heard } from "./follows";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
@@ -969,8 +970,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // filters and grouping that are on (the search is not counted: it has its own box); the Filters row opens itself while any is on
   const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (quietOnly ? 1 : 0) + (sinceOnly ? 1 : 0) + (follows.only ? 1 : 0) + (effMs ? 1 : 0) + (projectOnly ? 1 : 0) + (groupDef ? 1 : 0);
   /** Clears the search and every filter (grouping stays: it hides nothing). */
-  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); due.clear(); mineHere.clear(); setMsFilter(""); };
-  const filtersShown = filtersOpen || activeCount > 0;
+  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); due.clear(); mineHere.clear(); setMsFilter(""); views.leave(); };
+  const views = useSavedViews({
+    wanted: !!data && (filtersOpen || activeCount > 0), ctx, personal, canWrite: can.write,
+    now: { who: filter, kind, quick, words: query, field: ffDef && fieldFilter?.value ? { id: ffDef.id, value: fieldFilter.value } : null, milestone: milestoneError ? msFilter : effMs, group: groupDef?.id ?? "", as: view },
+    facts: { filterDefs, groupDefs, milestones, milestonesRead: !milestoneError, tasks, people },
+    own: [follows.only && "Following", quietOnly && "Gone quiet", sinceOnly && "Since you last looked", projectOnly && `In ${projectOnly.name}`].flatMap((x) => x || []),
+    show: (s) => {
+      showAllTasks();
+      setFilter(s.who); setKind(s.kind); setQuick([...s.quick]); setQuery(s.words); setFieldFilter(s.field); setMsFilter(s.milestone); setGroupId(s.group);
+      chooseView(s.as);
+    },
+  });
+  const filtersShown = filtersOpen || activeCount > 0 || views.on;
   // The filters row opens above the view, which slides down for it instead of dropping.
   const page = useRef<HTMLDivElement>(null);
   useKeepPlace(page);
@@ -2025,7 +2037,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           </span>
           <Button size="sm" icon="filter" expanded={filtersShown} onClick={() => setFiltersOpen((o) => !o)}>{activeCount > 0 ? `Filters · ${activeCount}` : "Filters"}</Button>
           {/* Beside the count it clears, so it never drops onto a line of its own under the filters. */}
-          {activeCount > 0 && <Button size="sm" kind="ghost" class="tb-clear" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); due.clear(); mineHere.clear(); setMsFilter(""); setGroupId(""); }}>Clear filters</Button>}
+          {(activeCount > 0 || views.on) && <Button size="sm" kind="ghost" class="tb-clear" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); due.clear(); mineHere.clear(); setMsFilter(""); setGroupId(""); views.leave(); }}>Clear filters</Button>}
           <span class="grow" />
           {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
           {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
@@ -2090,6 +2102,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               </select>
             </span>
           )}
+          {views.control}
         </section>
         {mentionsOpen && !personal && <BoardMentions account={ctx.account??""} org={bare(ctx.org)} people={data?.people} onOpen={openMention} defaultOpen onClosed={() => setMentionsOpen(false)} />}
       </div>
