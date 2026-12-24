@@ -41,12 +41,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("says of an admin, a member, a viewer an
       expect([name, wrote]).toEqual([name, me?.reach === "change"]);
 
       // Whoever can only look is given somebody who really can change that; the message goes from a viewer, and never from a guest.
-      if (me?.reach === "look") {
-        const lift = whoCanLift(me.why!, lists, me.id);
+      if (me?.why) {
+        const lift = whoCanLift(me.why, lists, me.id);
         expect(lift.length).toBeGreaterThan(0);
         expect(lift.map((x) => x.name)).not.toContain("Ben");
         if (name === "Vic") expect(lift[0]?.name).toBe("Asha"); else expect(lift.map((x) => x.name)).not.toContain("Asha");
-        expect([name, await askFor(scope, lift[0]!.userId, "Could you let me change things here?")]).toEqual([name, name === "Vic" ? null : expect.any(String)]);
+        expect([name, await askFor(scope, lift[0].userId, "Could you let me change things here?")]).toEqual([name, name === "Vic" ? null : expect.any(String)]);
       }
     }
     const all = { Asha: "change", Ben: "change", Vic: "look", Gia: "look, guest" };

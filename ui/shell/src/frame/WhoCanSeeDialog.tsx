@@ -28,7 +28,7 @@ function WhoCanSee({ scope, item, ask }: { scope: CollabScope; item?: string; as
   const names = namesOf(scope), may = scope.capabilities.canWrite;
   const seen = lists && whoSees(lists, names, scope.self ?? null, may), me = seen?.people.find((p) => p.id === scope.self?.id);
   const lift = lists && me?.why ? whoCanLift(me.why, lists, me.id) : [];
-  if (asking && lists && !may && lift.length) return <Ask scope={scope} item={item} me={me!} lift={lift} onBack={() => setAsking(false)} />;
+  if (asking && lists && me && !may && lift.length) return <Ask scope={scope} item={item} me={me} lift={lift} onBack={() => setAsking(false)} />;
   const found = seen ? findSeers(seen.people, q) : [];
   const group = (title: string, people: Seer[]) => people.length > 0 && (
     <section aria-label={title}>
@@ -70,10 +70,10 @@ function WhoCanSee({ scope, item, ask }: { scope: CollabScope; item?: string; as
 /** The person's own question to somebody who can give them more access. A guest cannot write messages here, so they take the words with them. */
 function Ask({ scope, item, me, lift, onBack }: { scope: CollabScope; item?: string; me: Seer; lift: Member[]; onBack: () => void }) {
   const place = placeName(scope), first = askDraft(place, me.why, item);
-  const [to, setTo] = useState(lift[0]!.userId), [text, setText] = useState(first), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const [to, setTo] = useState(lift[0].userId), [text, setText] = useState(first), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const who = lift.find((m) => m.userId === to) ?? lift[0]!, offline = connection.value !== "online";
+  const who = lift.find((m) => m.userId === to) ?? lift[0], offline = connection.value !== "online";
   const send = async () => {
     if (busy || !text.trim()) return;
     setBusy(true); setError(null);

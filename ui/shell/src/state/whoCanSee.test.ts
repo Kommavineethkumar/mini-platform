@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Member } from "./newHere";
 import { askDraft, findSeers, summary, whoCanLift, whoSees, whyLook, type Lists } from "./whoCanSee";
 
-const m = (userId: string, role = ""): Member => ({ userId, name: userId[0]!.toUpperCase() + userId.slice(1), role });
+const m = (userId: string, role = ""): Member => ({ userId, name: userId[0].toUpperCase() + userId.slice(1), role });
 const lists = (over: Partial<Lists> = {}): Lists => ({ runs: [m("olga", "owner")], guests: new Set(), leaving: new Set(), workspace: [m("asha", "admin"), m("ben", "member"), m("vic", "viewer")], project: null, ...over });
 const names = { org: "Acme", workspace: "Design", isProject: false }, inProject = { ...names, isProject: true };
 const say = (l: Lists, n = names) => whoSees(l, n, null, true).people.map((p) => `${p.name}: ${p.reach}, ${p.how}`);
