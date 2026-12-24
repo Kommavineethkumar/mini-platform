@@ -27,7 +27,7 @@ import { eventsNow, resurfaceOfEvents } from "../../state/gravitySoon";
 import { frameById } from "../bridge";
 import { labGravity, labKin } from "../../state/labs";
 import { isOtherItem } from "../../state/otherWorkspaceModel";
-import { pageTitle } from "../../state/pages";
+import { pageIcon, pageTitle } from "../../state/pages";
 import { filterLens } from "../../state/tabFilter";
 import { kinGraph, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, type KinGraph } from "../../state/rooms";
 import { currentRoom, hiddenKinKeys, hideKin, kinSeenNames, kinShowsAll, kinShown, rooms, toggleKin } from "../../state/roomsStore";
@@ -136,6 +136,8 @@ function LensControl({ appId }: { appId: string | null }) {
 function CellButton({ c, span }: { c: PaneCell; span: PaneMap["span"] }) {
   const [over, setOver] = useState(false);
   const name = c.appId === CORE ? c.title : appName(c.appId);
+  // A page of Mini has no app picture: its mark is the page's own, as in the pane's bar.
+  const page = c.appId === CORE ? layout.value.items.find((i) => i.id === c.id)?.viewId ?? "" : "";
   const label = [c.dock ? "Dock" : name, c.title !== name ? c.title : "", PANE_LABEL[c.pane]].filter(Boolean).join(", ");
   const drop = (ev: DragEvent) => {
     const src = sbDrag.value;
@@ -154,7 +156,7 @@ function CellButton({ c, span }: { c: PaneCell; span: PaneMap["span"] }) {
       onDragOver={(ev: DragEvent) => { if (!sbDrag.value) return; ev.preventDefault(); if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move"; if (!over) setOver(true); }}
       onDragLeave={(ev: DragEvent) => { if (!(ev.relatedTarget instanceof Node && ev.currentTarget instanceof Node && ev.currentTarget.contains(ev.relatedTarget))) setOver(false); }}
       onDrop={drop}>
-      <AppIcon src={api.iconUrl(c.appId)} size={13} fallback="box" />
+      {page ? <Icon name={pageIcon(page.split("/")[0] ?? "")} size={13} /> : <AppIcon src={api.iconUrl(c.appId)} size={13} fallback="box" />}
       <span class="t">{c.dock ? "Dock" : c.title}</span>
     </button>
   );

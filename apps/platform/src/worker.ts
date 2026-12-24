@@ -1,7 +1,7 @@
 // The platform's capabilities as plain actions, so an agent reaches them through the dispatcher (rules, approvals, activity log).
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings, type LauncherShownList } from "@mini/types";
-import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAgain, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, type Again, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
+import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAgain, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, skipOf, stillSkipping, type Skip, type Again, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk, noProject } from "./commits";
 import { notForOtherApps } from "./teamCallers";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems, type TeamQuestion } from "./team";
@@ -31,7 +31,7 @@ import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, t
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
-type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[]; /** With a moment: again each month or year, on this day of the month. */ repeats?: "month" | "year"; day?: number; timeZone?: string; /** What it is about, to open again. */ about?: ReminderAbout; };
+type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[]; /** With a moment: again each month or year, on this day of the month. */ repeats?: "month" | "year"; day?: number; timeZone?: string; /** Its next time was left out, and `nextAt` is the one after it. */ skipped?: true; /** What it is about, to open again. */ about?: ReminderAbout };
 
 type ProgramInput = { command: string; args?: string[]; cwd?: string; timeoutMs?: number };
 type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean };
@@ -70,7 +70,7 @@ export type Actions = {
   "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
   "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
   "platform.launcher.show.v1": { input: LauncherShownList; output: { shown: boolean } };
-  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; about?: ReminderAbout }; output: Reminder & { undo?: Undo } };
+  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; skip?: boolean; about?: ReminderAbout }; output: Reminder & { undo?: Undo } };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.widget.reminders.v1": { input: Empty; output: ReturnType<typeof remindersWidget> };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean; undo?: Undo } };
@@ -126,14 +126,14 @@ export type Actions = {
   "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] } };
 };
 
-type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
+type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; tzOffsetMinutes?: number; input?: { id?: string } };
 const text = (v: unknown, what: string, max: number): string => {
   if (typeof v !== "string" || !v.trim()) throw coded("invalid_input", `${what} is required.`);
   if (v.length > max) throw coded("invalid_input", `${what} is longer than ${max} characters.`);
   return v;
 };
 const scheduleId = (id: string) => `reminder-${id}`;
-type Kept = { text?: string; /** A one-time reminder: its moment, unix ms. */ at?: number; /** One that repeats: as it was asked for. */ every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; /** With `at`, its next time. */ again?: Again; about?: ReminderAbout };
+type Kept = { text?: string; /** A one-time reminder: its moment, unix ms. */ at?: number; /** One that repeats: as it was asked for. */ every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; /** With `at`, its next time. */ again?: Again; /** With `every` or `daily`: the one time it does not show. */ skip?: Skip; about?: ReminderAbout };
 const repeats = (k: { every?: string; daily?: string; days?: number[] } | null | undefined) => ({ ...(k?.every ? { every: k.every } : {}), ...(k?.daily ? { daily: k.daily } : {}), ...(k?.daily && k.days ? { days: k.days } : {}) });
 /** A reminder's words, short enough for a line about it. */
 const nameOf = (t: string) => ([...t].length > 40 ? `${[...t].slice(0, 39).join("").trimEnd()}…` : t);
@@ -145,7 +145,7 @@ const asItWas = (id: string, k: Kept | null | undefined): Undo | undefined => (!
   action: "platform.reminder.set.v1", title: `Bring back “${nameOf(k.text)}”`,
   input: {
     id, text: k.text, ...(k.at === undefined ? { ...repeats(k), ...(k.daily ? { tzOffsetMinutes: k.tzOffsetMinutes } : {}) } : { at: written(k.at, typeof k.again?.zone === "number" ? k.again.zone : 0) }),
-    ...(k.again ? { repeats: k.again.repeats, day: k.again.day, ...(typeof k.again.zone === "string" ? { timeZone: k.again.zone } : {}) } : {}), ...(k.about ? { about: k.about } : {}),
+    ...(k.again ? { repeats: k.again.repeats, day: k.again.day, ...(typeof k.again.zone === "string" ? { timeZone: k.again.zone } : {}) } : {}), ...(k.skip && k.skip.at > Date.now() ? { skip: true } : {}), ...(k.about ? { about: k.about } : {}),
   },
 });
 /** A reminder for a moment, as it is answered: once, or with how it comes again. */
@@ -165,8 +165,8 @@ async function remindersOf(ctx: WorkerCtx): Promise<Reminder[]> {
     const id = s.input?.id;
     if (s.action !== REMINDER_ACTION || !id) continue;
     const kept = await ctx.cap<{ value: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
-    const at = kept.value?.at;
-    reminders.push(at ? forMoment(id, kept.value?.text ?? "", at, kept.value?.again, readAbout(kept.value?.about)) : { id, text: kept.value?.text ?? "", when: s.describe ?? "", nextAt: s.nextAt ?? null, ...repeats(kept.value), ...(readAbout(kept.value?.about) ? { about: readAbout(kept.value?.about) } : {}) });
+    const at = kept.value?.at, skip = kept.value?.skip, left = typeof s.nextAt === "number" && stillSkipping(skip, s.nextAt) ? { nextAt: skip.next, skipped: true as const } : {};
+    reminders.push(at ? forMoment(id, kept.value?.text ?? "", at, kept.value?.again, readAbout(kept.value?.about)) : { id, text: kept.value?.text ?? "", when: s.describe ?? "", nextAt: s.nextAt ?? null, ...left, ...repeats(kept.value), ...(readAbout(kept.value?.about) ? { about: readAbout(kept.value?.about) } : {}) });
   }
   return reminders;
 }
@@ -323,9 +323,12 @@ export default defineWorker<Actions>(notForOtherApps({
   async "platform.reminder.set.v1"(input, ctx) {
     const words = text(input.text, "The reminder text", 300);
     if (input.at && input.inMinutes !== undefined) throw coded("invalid_input", "Say when only once: at or inMinutes.");
-    const at = input.inMinutes === undefined ? reminderAt(input.at, Date.now()) : Date.now() + bounded(input.inMinutes, 5, 1, 1440) * 60_000;
-    if (at !== null && (input.every || input.daily)) throw coded("invalid_input", "Say when only once: at, every or daily.");
-    const again = reminderAgain(input, at);
+    const first = input.inMinutes === undefined ? reminderAt(input.at, Date.now()) : Date.now() + bounded(input.inMinutes, 5, 1, 1440) * 60_000;
+    if (first !== null && (input.every || input.daily)) throw coded("invalid_input", "Say when only once: at, every or daily.");
+    const again = reminderAgain(input, first);
+    if (input.skip === true && first !== null && again?.repeats !== "month") throw coded("invalid_input", "skip goes with every, daily or a reminder for every month.");
+    // One for every month is kept by its next moment, so leaving that out is moving it on by one.
+    const at = first !== null && again && input.skip === true ? nextMoment(first, again.repeats, again.zone, first, again.day, again.minute) : first;
     const when = at === null ? reminderWhen(input) : null;
     const about = readAbout(input.about);
     if (input.about != null && !about) throw coded("invalid_input", "about is what the reminder opens: the app, and its params or a web address.");
@@ -333,13 +336,17 @@ export default defineWorker<Actions>(notForOtherApps({
     const was = input.id ? (await ctx.cap<{ value?: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id })).value : null;
     const back = was?.text ? asItWas(id, was) : { action: "platform.reminder.remove.v1", input: { id }, title: `Take off “${nameOf(words)}”` };
     const undo = back ? { undo: back } : {};
-    await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, ...(about ? { about } : {}), ...(at === null ? { ...repeats(when), ...(when?.tzOffsetMinutes === undefined ? {} : { tzOffsetMinutes: when.tzOffsetMinutes }) } : { at, ...(again ? { again } : {}) }) } });
+    const value: Kept = { text: words, ...(about ? { about } : {}), ...(at === null ? { ...repeats(when), ...(when?.tzOffsetMinutes === undefined ? {} : { tzOffsetMinutes: when.tzOffsetMinutes }) } : { at, ...(again ? { again } : {}) }) };
+    await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value });
     if (at !== null) {
       await waitFor(ctx, id, words, at);
       return { ...forMoment(id, words, at, again, about), ...undo };
     }
     const r = await ctx.cap<{ schedule?: Schedule }>("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), ...when });
-    return { id, text: words, when: r.schedule?.describe ?? when?.every ?? when?.daily ?? "", nextAt: r.schedule?.nextAt ?? null, ...repeats(when), ...(about ? { about } : {}), ...undo };
+    // Set again with the same times, the host keeps its next one: that is the one left out.
+    const due = r.schedule?.nextAt, skip = input.skip === true && when && typeof due === "number" ? skipOf(when, due, when.tzOffsetMinutes ?? r.schedule?.tzOffsetMinutes ?? 0) : null;
+    if (skip) await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { ...value, skip } });
+    return { id, text: words, when: r.schedule?.describe ?? when?.every ?? when?.daily ?? "", nextAt: skip?.next ?? due ?? null, ...(skip ? { skipped: true as const } : {}), ...repeats(when), ...(about ? { about } : {}), ...undo };
   },
   async "platform.reminder.list.v1"(_input, ctx) {
     return { reminders: await remindersOf(ctx) };
@@ -381,6 +388,7 @@ export default defineWorker<Actions>(notForOtherApps({
       await waitFor(ctx, id, words, at);
       return { shown: false };
     }
+    if (timer && stillSkipping(kept.value.skip, Date.now())) return { shown: false };
     // An open window counts a timer down to the second and says when it is over; it moves a reminder on only once its time has come.
     const over = timer || (input.due === true && !!at && at <= Date.now() + 1_000);
     if (input.due === true && !over) return { shown: false };

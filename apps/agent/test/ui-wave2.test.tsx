@@ -1419,7 +1419,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const failed = run("r1", { conversationId: "conv_1", status: "error", error: "Model unavailable", prompt: "Summarize my week", title: "Summarize my week", segments: [] });
     await seed(c, chat([user("m1", "Summarize my week"), runItem("i1", "r1")], [{ role: "user", content: "Summarize my week" }], { lastRunId: "r1", lastStatus: "error" }), [failed]);
     await show(c);
-    expect(root.textContent).toContain("The run failed: Model unavailable");
+    expect(root.textContent).toContain("The AI service is busy right now. Your message is fine.");
     await act(async () => { btn("Retry")!.click(); });
     await idle(c);
     const saved = data.get("conv:conv_1") as Conversation;

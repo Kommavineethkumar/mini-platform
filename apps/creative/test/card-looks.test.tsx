@@ -65,7 +65,7 @@ describe("asking", () => {
     expect(must(named(box(), "Ask"), "Ask").disabled).toBe(true);
     await choose(BEN.id);
     expect(dialog()?.textContent).toContain("Ben is told in Creative");
-    expect(dialog()?.textContent).toContain("Everyone in the session sees who is asked and what you write here.");
+    expect(dialog()?.textContent).toContain("Everyone who can open the session can see who is asked and what you write here.");
     await type(box().querySelector("input"), " Is the price right? ");
     const go = must(named(box(), "Ask Ben"), "Ask Ben");
     await act(async () => { go.click(); go.click(); });

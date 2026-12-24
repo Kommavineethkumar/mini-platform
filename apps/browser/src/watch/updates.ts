@@ -7,6 +7,7 @@ import { DND_AGAIN_MS, noticeText as summaryText, plan, quietUntil, readPrefs, r
 import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
 import { tellsPerson, type Watch, type WatchEvent } from "./core/types";
 import { get, readEvents, readWatches } from "./store";
+import { answerWords } from "../pageAnswer/core/answer";
 import { noticeText, type TellCtx } from "./tell";
 import { priceWords } from "./core/shop";
 
@@ -58,9 +59,11 @@ function newsOf(watches: readonly Watch[], events: readonly WatchEvent[], seen: 
   }
   return [...out.values()].filter((n) => says(n) !== was(n)).sort((a, b) => b.last.at - a.last.at);
 }
+/** An answer the person wants every time is news every time, also when it is the same one. */
+const eachTime = (n: News): boolean => n.watch.rule.kind === "answer" && n.watch.rule.speak === "each";
 /** A mark that is the same whenever the page says the same, and the one for what it said when the person last looked. */
-const says = (n: News): string => n.last.added?.join("\n") || n.last.quote || `-${n.last.gone?.join("\n") ?? ""}`;
-const was = (n: News): string => n.first.gone?.join("\n") || "";
+const says = (n: News): string => n.last.answer ? `${eachTime(n) ? `${n.last.at} ` : ""}${answerWords(n.last.answer)}` : n.last.added?.join("\n") || n.last.quote || `-${n.last.gone?.join("\n") ?? ""}`;
+const was = (n: News): string => n.first.answer ? (n.first.was && !eachTime(n) ? answerWords(n.first.was) : "") : n.first.gone?.join("\n") || "";
 
 /** The part's name first, where only a part of the page is watched. */
 const nameOf = (w: Watch, e: WatchEvent): string => { const page = w.title || e.watch.title; return w.part ? `${w.part.name}, ${page}` : page; };

@@ -147,7 +147,11 @@ it("opens a PDF the person brought into Mini as if it was picked here, and says 
   await bring("1", pdf);
   await bring("2", new File(["a"], "list.csv"));
   expect(openFile).toHaveBeenCalledExactlyOnceWith(pdf);
-  expect(host.textContent).toContain("list.csv is not a PDF.");
+  await vi.waitFor(async () => { await act(async () => {}); expect(host.textContent).toContain("list.csv is not a PDF."); });
+  // References from another program open a window of their own, over what is open.
+  await bring("3", new File(["@article{a, title = {Tides}}"], "library.bib"));
+  await vi.waitFor(async () => { await act(async () => {}); expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Import references"); }, 8000);
+  expect(openFile).toHaveBeenCalledOnce();
 });
 
 it.each(["current", "exit", "replacement"] as const)(

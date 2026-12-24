@@ -327,6 +327,11 @@ describe("a deck's page", () => {
     await press("Undo");
     expect(has(/^Español/)).toBe(true);
   });
+  it("counts no cards when an empty deck is deleted", async () => {
+    await press("All decks"); await press(/^Numbers/); await press("More for one"); await press("Delete card"); await press("More"); await press("Delete deck");
+    expect(text()).toContain("Deleted Numbers.");
+    expect(text()).not.toContain("0 cards");
+  });
 });
 
 describe("what changes elsewhere", () => {
