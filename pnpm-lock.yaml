@@ -50,6 +50,9 @@ importers:
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
+      '@mini/moldscript':
+        specifier: workspace:*
+        version: link:../../ui/moldscript
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
@@ -816,6 +819,9 @@ importers:
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
+      '@mini/moldscript':
+        specifier: workspace:*
+        version: link:../../ui/moldscript
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
@@ -1197,6 +1203,9 @@ importers:
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
+      '@mini/past':
+        specifier: workspace:*
+        version: link:../../ui/past
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
@@ -1655,6 +1664,15 @@ importers:
       lucide-static:
         specifier: ^1.91.0
         version: 1.91.0
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
+  ui/moldscript:
+    devDependencies:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
