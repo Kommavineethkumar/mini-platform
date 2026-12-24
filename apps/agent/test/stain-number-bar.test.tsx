@@ -28,10 +28,10 @@ describe("a sub-agent at work, named with no run named", () => {
   it("masks its task in the stop, pause and resume lines", () => {
     const c = ctx({ runs: [run({ subsGoing: ["Pay card 4242 4242 4242 4242 for the ferry"] })] });
     const stop = ask("run.cancel", {}, c);
-    expect(stop.run.detail[0]).toBe("With no run named, the Agent takes the newest run going: the sub-agent working on “Pay card •••• 4242 for the ferry”.");
+    expect(stop.run.detail[0]).toBe("With no run named, the Agent takes the newest run going: the helper working on “Pay card •••• 4242 for the ferry”.");
     noneShown(allOf(stop), "stop");
     const pause = ask("run.pause", {}, c);
-    expect(pause.run.detail[0]).toBe("With no run named, the Agent takes the newest run going: the sub-agent working on “Pay card •••• 4242 for the ferry”, not the run itself.");
+    expect(pause.run.detail[0]).toBe("With no run named, the Agent takes the newest run going: the helper working on “Pay card •••• 4242 for the ferry”, not the run itself.");
     noneShown(allOf(pause), "pause");
     noneShown(allOf(ask("run.pause", { resume: true }, c)), "resume");
     // The context keeps the task as written; only the words drawn are masked.
@@ -93,7 +93,7 @@ describe("from the view's state", () => {
       "run-a": {
         id: "run-a", title: "Book the ferry", conversationId: "c1", status: "running", startedAt: 1, origin: "ui",
         steps: [
-          { kind: "tool", status: "running", virtual: "delegate", subRunId: "sub-1", title: "Sub-agent · Pay card 4242-4242-4242-4242", startedAt: 2 },
+          { kind: "tool", status: "running", virtual: "delegate", subRunId: "sub-1", title: "Helper · Pay card 4242-4242-4242-4242", startedAt: 2 },
           { kind: "tool", status: "running", title: "Parallel sub-agents · 2 tasks", startedAt: 3, children: [{ task: "Fill card 4111 1111 1111 1111", status: "running" }, { task: "Wire to routing 021000021", status: "waiting" }] },
         ],
       },
@@ -104,7 +104,7 @@ describe("from the view's state", () => {
     const s = state();
     const before = structuredClone(s);
     const c = agentDryContext(s);
-    expect(c.runs[0]?.subsGoing).toEqual(["Fill card 4111 1111 1111 1111", "Wire to routing 021000021", "Sub-agent · Pay card 4242-4242-4242-4242"]);
+    expect(c.runs[0]?.subsGoing).toEqual(["Fill card 4111 1111 1111 1111", "Wire to routing 021000021", "Helper · Pay card 4242-4242-4242-4242"]);
     const r = must(agentDryRun({ action: "agent.run.cancel.v1", input: {} }, c));
     expect(r.run.detail[0]).toContain("“Fill card •••• 1111”");
     noneShown(allOf(r), "from state");
@@ -125,9 +125,9 @@ describe("from the view's state", () => {
     act(() => { const h = must(handler) as (req: DryAsk) => { label?: string } | null; label = must(h({ action: "agent.run.cancel.v1", input: {} })).label ?? ""; });
     const strip = must(el.querySelector<HTMLElement>(".ag-bar-dry"));
     const shown = [strip.textContent ?? "", ...[...strip.querySelectorAll("*")].flatMap((n) => ["title", "aria-label"].map((a) => n.getAttribute(a) ?? ""))].join("\n");
-    expect(shown).toContain("the sub-agent working on “Fill card •••• 1111”");
+    expect(shown).toContain("the helper working on “Fill card •••• 1111”");
     noneShown(shown, "strip");
-    expect(label).toBe("Would stop the newest run going, a sub-agent's task");
+    expect(label).toBe("Would stop the newest run going, a helper's task");
     expect(s.runs["run-a"]?.steps[1]?.children?.[0]?.task).toBe("Fill card 4111 1111 1111 1111");
   });
 });

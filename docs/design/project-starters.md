@@ -177,6 +177,27 @@ team writes it once, for a workspace or a project (`frame/WhoToAskDialog.tsx`).
 The rules are in `sdk/types/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
 in a team's place, when somebody is welcomed, and by its dialog. Agents read it with the team's words (below).
 
+## Meet your team
+
+A new teammate sees names. This says who the people are: each person writes a few words about themselves, once for a workspace, and
+everybody in it reads them (`frame/MeetTeamDialog.tsx`).
+
+* **What somebody can say.** What they do here, the best way to reach them, their usual hours, and one thing that is good to know. All
+  of it is optional, and nothing is filled in for them: Mini does not suggest a job, and does not guess hours from when they are here.
+* **Reading it.** Whoever is here now comes first, then who wrote something, then the rest by name, each with "Write a message". Hours
+  stand in the reader's own time, with the person's own under them where the two clocks differ, and with "outside their usual hours"
+  when that is so. What the team asks somebody about (above) is shown with them.
+* **Finding somebody.** By name, or by what they do: "About Asha" in the command bar, and a find field in the list from seven people on.
+* **Where it opens.** "Meet your team…" in the command bar and in "Here now" behind More, and the welcome card, which also says what each
+  person does. "Introduce yourself" is there too, and on the first steps card, until something is written.
+* **Writing it.** Only the person, for themselves. An entry counts only when its author is the person it is about, so words that somebody
+  else puts under a name are never shown. "Undo" and "Take it away" work as for every list here. In the next workspace the form starts
+  from what they wrote in the last one, on this computer, and nothing is shared there until they press "Save".
+* **What is kept.** One entry `about-<person>` in the workspace's `about` room. Viewers can read but not write. Somebody who left is
+  not shown.
+
+The rules are in `state/aboutPeople.ts` (pure), what is read and written in `state/aboutStore.ts`.
+
 ## The words you use
 
 "The NPI review slips to next QBR" says nothing to somebody who came on Monday, and few people ask twice. The team keeps its own words

@@ -1,6 +1,6 @@
 // The "To-dos in notes" widget and what its box and tick boxes do to a note's text. Pure logic: worker.ts reads and saves.
 import { APP_ID, TASK_LINE, scanLines, titleOf, type UndoHint } from "../core";
-import { addDays, dateOf, openParam, setTodo, withoutDate, type Todo } from "./model";
+import { addDays, dateOf, findTodo, openParam, setTodo, withoutDate, type Todo } from "./model";
 import { TODO_CHANGED, laterDays, movedWords, type TodoWords } from "./move";
 
 /**
@@ -31,7 +31,7 @@ export interface TodosWidget {
     more?: { id: string; label: string; hint: string; icon: string; input: TodoWords; done: string }[];
   }[];
   empty?: { text: string };
-  add: { id: string; label: string; field: string; placeholder: string; done: string; input?: { id: string } };
+  add: { id: string; label: string; field: string; day: string; placeholder: string; done: string; input?: { id: string } };
   /** The one note it was chosen to show, by its title, or that this note is gone. Mini shows it only where the widget shows in full. */
   chosen?: { text?: string; gone?: string };
 }
@@ -94,7 +94,7 @@ export function todosWidget(todos: readonly Todo[], today: string, { limit = 8, 
 
 function drawTodos(todos: readonly Todo[], today: string, { limit, more, now, note }: { limit: number; more: boolean; now: number; note?: { id: string; title: string } }): TodosWidget {
   const title = "To-dos in notes";
-  const add = note ? { id: "notes.todo.add.v1", label: "Add a to-do", field: "text", placeholder: "Add a to-do", input: { id: note.id }, done: "Added to the note" } : { id: "notes.todo.add.v1", label: "Add a to-do", field: "text", placeholder: "Add a to-do", done: "Added to your To-dos note" };
+  const add = note ? { id: "notes.todo.add.v1", label: "Add a to-do", field: "text", day: "day", placeholder: "Add a to-do", input: { id: note.id }, done: "Added to the note" } : { id: "notes.todo.add.v1", label: "Add a to-do", field: "text", day: "day", placeholder: "Add a to-do", done: "Added to your To-dos note" };
   if (!todos.length) {
     return { kind: "empty", title, updatedAt: now, glance: { text: "No open to-dos", icon: "check" }, add,
       empty: { text: note ? "No open to-dos in this note." : more ? "No open to-dos in the notes you edited last." : "No open to-dos in your notes. Add one, or start a line in a note with “- [ ]”." } };
@@ -156,3 +156,23 @@ export function withTodo(text: string, words: string): string {
   return `${body}${body ? `${eol}${eol}` : ""}- [ ] ${words}`;
 }
 export const newTodoNote = (words: string): string => `To-dos\n\n- [ ] ${words}`;
+
+/** `made`: the note was made for this to-do. */
+export interface TodoRemove { id: string; line: number; text: string; made?: boolean }
+/** The note's text without one open to-do, found by its words, or the reason it was left alone. `bare`: nothing but the title of a note made for it is left. */
+export function withoutTodo(text: string, input: TodoRemove): { text: string; bare: boolean } {
+  if (!Number.isSafeInteger(input?.line) || input.line < 0) throw new Error('"line" must be a line number, 0 for the first');
+  if (typeof input.text !== "string" || !input.text) throw new Error('"text" must be the words after the box');
+  const line = findTodo(text, { line: input.line, text: input.text }, false);
+  if (line < 0) throw new Error(TODO_CHANGED);
+  const eol = text.includes("\r\n") ? "\r\n" : "\n", lines = text.split(/\r?\n/);
+  lines.splice(line, 1);
+  const next = lines.join(eol).replace(/\s+$/, "");
+  return { text: next, bare: input.made === true && next === "To-dos" };
+}
+/**
+ * How a to-do that `notes.todo.add.v1` wrote is taken out again: that line alone, so several added in a row can each go, and what was
+ * written elsewhere in the note since stays. It is the last one with these words.
+ */
+export const undoTodo = (note: { id: string; text: string }, words: string, made = false): UndoHint =>
+  ({ action: "notes.todo.remove.v1", input: { id: note.id, line: findTodo(note.text, { line: note.text.length, text: words }, false), text: words, ...(made ? { made } : {}) }, title: `Take the to-do out of “${titleOf(note.text)}”` });

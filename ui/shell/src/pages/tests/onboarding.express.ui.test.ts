@@ -118,7 +118,7 @@ describe("Welcome and the opening steps", () => {
     auditAria();
   });
 
-  it("Continue on Join my organisation walks that path: the name first, then the team step with Join chosen", async () => {
+  it("Continue on Join my organisation walks that path: the name first, then joining, and nobody is asked twice who it is for", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     await click(document.querySelector('[data-path="org"] [role="radio"]'));
@@ -127,8 +127,9 @@ describe("Welcome and the opening steps", () => {
     expect(document.querySelector('input[name="workspace-name"]')).not.toBeNull();
     await click(button(/^Continue/));
     await settle();
-    expect(text()).toContain("Working with a team?");
-    expect(need('[data-mode="org"] [role="radio"]').getAttribute("aria-checked")).toBe("true");
+    expect(text()).toContain("Join your organisation");
+    expect(document.querySelector("[data-mode]")).toBeNull();
+    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "org", step: "account" });
   });
 
   it("Enter on an open card runs its button: Set up a team portal continues", async () => {
@@ -165,20 +166,14 @@ describe("Welcome and the opening steps", () => {
     expect(document.querySelector('input[name="workspace-name"]')).not.toBeNull();
   });
 
-  it("asks about a team after the name: three choices as a radio group, moved with the arrow keys", async () => {
+  it("on your own, the name leads straight to the choices about Mini: Welcome already asked who it is for", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     await click(button(/^Choose each step/));
     await click(button("Continue"));
     await settle();
-    const radios = [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')];
-    expect(radios.map((r) => r.textContent)).toEqual([expect.stringContaining("Just me for now"), expect.stringContaining("Join my organisation"), expect.stringContaining("Set up a team portal")]);
-    expect(must(radios[0]).getAttribute("aria-checked")).toBe("true");
-    expect(radios.map((r) => r.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
-    await act(() => { must(radios[0]).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
-    expect(must(document.querySelector('[data-mode="org"] [role="radio"]')).getAttribute("aria-checked")).toBe("true");
-    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "org", step: "team" });
-    auditAria();
+    expect(text()).not.toContain("Working with a team?");
+    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "engine" });
   });
 
   it("shows the typed name and the picked apps to the locked sidebar before applying them", async () => {
@@ -292,7 +287,7 @@ describe("Welcome and the opening steps", () => {
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     await click(button(/^Choose each step/));
     expect(text()).toContain("Name your workspace");
-    expect(text()).toContain("Step 1 of 5");
+    expect(text()).toContain("Step 1 of 4");
     expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "workspace" });
   });
 });
@@ -416,10 +411,8 @@ describe("Team portal: 1-click launcher", () => {
   };
   const openPortalSetup = async () => {
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root); });
-    await click(button(/^Choose each step/));
-    await click(button("Continue"));
-    await settle();
-    await click(root.querySelector('[data-mode="portal"] button'));
+    await click(root.querySelector('[data-path="portal"] [role="radio"]'));
+    await click(root.querySelector('[data-onb-continue="portal"]'));
     await click(button("Continue"));
     await settle();
   };

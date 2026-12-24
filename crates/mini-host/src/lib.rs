@@ -63,6 +63,7 @@ pub mod own_apps; // Labs "Fledge": a Mini app opened as an app of its own, with
 pub mod os; // the operating system as a value, so product code branches at run time instead of with `#[cfg]`
 mod acp_registration;
 mod agent_failure; // why a local agent failed, read from what it says
+mod agent_project; // what an external agent is told when it works in a project folder
 mod agent_autoreg; // detected agents and env keys become providers by themselves
 pub mod agent_detect; // coding-agent CLIs installed here and whether they look signed in
 mod acp_registry;
@@ -98,6 +99,7 @@ pub mod retention;
 pub mod schedule;
 pub mod service;
 pub mod service_data;
+pub mod team_server;
 pub mod shell_env; // PATH and API keys from the login shell, imported once at startup
 pub mod card; // Trust: the approval card the host builds for a request (TRUST-SPEC.md 5.2)
 pub mod sidebar;
@@ -867,6 +869,11 @@ impl RunningHost {
         self.state.store.kv_set(ns, stain_origins::AGENT_APP, &stored)?;
         stain_origins::settings_changed(&self.state, stain_origins::AGENT_APP);
         Ok(())
+    }
+    /// For tests: what an app's own server may take, smaller than the real limits.
+    #[doc(hidden)]
+    pub fn set_service_room(&self, room: service::Room) {
+        self.state.services.set_room(room);
     }
     /// For tests: everything Labs Stain's origin index keeps, as `(run key, token, site)` (stain_origins.rs).
     #[doc(hidden)]
