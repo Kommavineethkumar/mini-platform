@@ -2,14 +2,17 @@
 // and one handoff opened, where questions are answered together and tasks are taken and finished. Everything a teammate wrote is drawn as text and nothing else.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
 import { Avatar, Banner, Button, Dialog, Disclosure, Icon, LinkButton, ListRow, Pill, SETTLE_SM, Skeleton, Waiting, ago, personActed, settle, useListMotion } from "@mini/kit";
-import { ANSWER_MOST, pointOf, stillOpen, type Answer, type HandoffQuestion, type HandoffTask, type OpenPoint, type TeamHandoff } from "../core/teamHandoff";
+import { ANSWER_MOST, forBoard, isDone, pointOf, stillOpen, type Answer, type HandoffQuestion, type HandoffTask, type OnBoard, type OpenPoint, type TeamHandoff } from "../core/teamHandoff";
 import { questionPlace, type HandoffTeam } from "../session/handoffTeam";
+import { openOnBoard } from "../session/handoffBoard";
 import { Group } from "./DebriefParts";
 import { useKeepFocus } from "./keepFocus";
 import { ListenButton, ListenNotes, Read } from "./Listening";
 import { SpeakBox } from "./SpeakBox";
 import { tell } from "./tell";
+import { ToBoard } from "./ToBoard";
 import type { Speech } from "./useDictation";
 import type { HandoffsView } from "./useHandoffs";
 import type { Listen } from "./useListen";
@@ -128,7 +131,7 @@ export function HandoffPage({ v, listen, speech, at, handoff: h, point, answer, 
     // Its box may be open already.
     if (editing === answer.question) root.current?.querySelector<HTMLElement>(".ho-form .say-box button")?.focus(); else setEditing(answer.question);
   }, [answer]);
-  const [stopping, setStopping] = useState(false);
+  const [stopping, setStopping] = useState(false), [toBoard, setToBoard] = useState(false);
   /** What went wrong, or who was first, under the line it is about. */
   const [note, setNote] = useState<{ row: string; text: string } | null>(null);
   const [said, setSaid] = useState("");
@@ -143,12 +146,12 @@ export function HandoffPage({ v, listen, speech, at, handoff: h, point, answer, 
   }, []);
   // A press takes its own button away (Answer opens a box, a teammate was first): the keyboard goes to what is left of that line.
   useKeepFocus(root, ({ row }) => row?.querySelector<HTMLElement>("textarea, button") ?? back(), { rows: ".ho-item" });
-  useListMotion(card, [...(h?.questions.map((q) => q.id) ?? []), "tasks", "words", "foot"], { layout: `${editing}|${note?.row}|${h?.questions.map((q) => q.answers.length).join()}|${h?.tasks.map((t) => (t.taken?.mine ? 1 : 0) + (t.taken?.doneAt ? 2 : 0)).join()}` });
+  useListMotion(card, [...(h?.questions.map((q) => q.id) ?? []), "tasks", "board", "words", "foot"], { layout: `${editing}|${note?.row}|${h?.questions.map((q) => q.answers.length).join()}|${h?.tasks.map((t) => (t.taken?.mine ? 1 : 0) + (isDone(t) ? 2 : 0) + (t.taken?.onBoard ? 4 : 0)).join()}` });
   const team = v.team, key = h?.key, names = h?.mine && !h.waiting ? h.tasks.flatMap((t) => (t.for && !t.forMe && !t.taken ? [t.for] : [])) : [];
   const handOver = useHandOver(names.length > 0 && v.canWrite);
   // Read here is heard: it is not offered again under "Listen to what is new".
   useEffect(() => { if (h && !h.mine && !h.waiting) v.heard(h.key); }, [key, h?.waiting, !!team]);
-  useEffect(() => team?.onBeaten((b) => { if (b.handoff === key) setNote({ row: b.task, text: `${b.by} took this first.` }); }), [team, key]);
+  useEffect(() => team?.onBeaten((b) => { if (b.handoff === key) setNote({ row: b.task, text: b.onBoard ? `${b.by} put this on the Board first.` : `${b.by} took this first.` }); }), [team, key]);
   const act: Act = async (row, run, done = "") => {
     setNote(null); setSaid("");
     try { await run(); setSaid(done && team?.status() === "offline" ? LATER : done); return true; } catch (e) { setNote({ row, text: problem(e) }); return false; }
@@ -158,7 +161,8 @@ export function HandoffPage({ v, listen, speech, at, handoff: h, point, answer, 
     return <div ref={root} class="ho-page">{top}<Banner role="status">{v.status === "access-removed" ? "You no longer have access to this handoff." : v.status === "offline" ? "You are offline, and this handoff is not on this device yet. It shows here when you are back online." : "This handoff is no longer shared."}</Banner><Written list={[...v.answers].filter(([place]) => place.startsWith(questionPlace(at, ""))).map(([, a]) => a)} /></div>;
   }
   const reads = listen?.at === h.key ? listen.part : "";
-  const row = { h, team, canWrite: v.canWrite, answers: v.answers, addLate: v.addLateAnswer, act, note, point, reads, speech, onSpeak: () => listen?.pause() };
+  const free = v.canWrite && v.board && !h.waiting && v.status === "live" ? forBoard(h) : [];
+  const row = { h, team, canWrite: v.canWrite, canOpen: !!v.board, noBoard: v.noBoard, answers: v.answers, addLate: v.addLateAnswer, act, note, point, reads, speech, onSpeak: () => listen?.pause() };
   return (
     <div ref={root} class="ho-page">
       {top}
@@ -178,11 +182,13 @@ export function HandoffPage({ v, listen, speech, at, handoff: h, point, answer, 
           </Group>
         )}
         {h.tasks.length > 0 && <Group title="Tasks" flip="tasks"><ul class="ho-items">{h.tasks.map((t) => <Task key={t.id} {...row} t={t} />)}</ul></Group>}
+        {free.length > 0 && <div class="ho-acts" data-flip-key="board"><Button size="sm" icon="send" onClick={() => setToBoard(true)}>Put on the Board…</Button></div>}
         {handOver && <div class="ho-acts" data-flip-key="hand"><HandOver names={names} onClick={handOver} /><span class="sub">They get a notification.</span></div>}
         {h.transcript && <div data-flip-key="words"><Disclosure class="deb-fold" title="Transcript"><p class="ho-words" dir="auto">{h.transcript}</p></Disclosure></div>}
         {h.mine && v.canWrite && <div class="ho-foot" data-flip-key="foot"><Button kind="ghost" onClick={() => setStopping(true)}>Stop sharing</Button></div>}
       </article>
-      {stopping && <TakeAway title={`Stop sharing “${h.title}”?`} keep="Keep sharing" go="Stop sharing" onClose={() => setStopping(false)} run={() => team.stop(h.key)} onDone={() => onBack(team.status() === "offline" ? `“${h.title}” stops being shared when you are back online.` : `You stopped sharing “${h.title}”.`)}>It goes away for everyone in {team.name}, with its answers and who took which task.</TakeAway>}
+      {toBoard && <ToBoard h={h} team={team} board={v.board} onClose={(done = "") => { setToBoard(false); setSaid(done); }} />}
+      {stopping && <TakeAway title={`Stop sharing “${h.title}”?`} keep="Keep sharing" go="Stop sharing" onClose={() => setStopping(false)} run={() => team.stop(h.key)} onDone={() => onBack(team.status() === "offline" ? `“${h.title}” stops being shared when you are back online.` : `You stopped sharing “${h.title}”.`)}>It goes away for everyone in {team.name}, with its answers and who took which task.{h.tasks.some((t) => t.taken?.onBoard?.id && !t.taken.onBoard.gone) && " Tasks on the Board stay there."}</TakeAway>}
     </div>
   );
 }
@@ -209,7 +215,7 @@ export function Answers({ list, to, canWrite, onChange, onRemove }: { list: read
 /** An answer of this person's that was just taken away, and the way back. */
 export const Removed = ({ onUndo }: { onUndo: () => void }) => <p class="sub ho-undo">Your answer is removed. <LinkButton size="inline" label="Undo removing your answer" onClick={onUndo}>Undo</LinkButton></p>;
 
-interface RowProps { h: TeamHandoff; team: HandoffTeam; canWrite: boolean; answers: HandoffsView["answers"]; addLate: HandoffsView["addLateAnswer"]; act: Act; note: { row: string; text: string } | null; point?: string; /** The line that is read aloud. */ reads: string; speech: Speech; /** The microphone is about to open. */ onSpeak: () => void }
+interface RowProps { h: TeamHandoff; team: HandoffTeam; canWrite: boolean; /** Board is here, or it is known not to be. */ canOpen: boolean; noBoard: boolean; answers: HandoffsView["answers"]; addLate: HandoffsView["addLateAnswer"]; act: Act; note: { row: string; text: string } | null; point?: string; /** The line that is read aloud. */ reads: string; speech: Speech; /** The microphone is about to open. */ onSpeak: () => void }
 
 function Question({ h, team, canWrite, answers, addLate, act, note, point, reads, speech, onSpeak, q, editing, bySpeech, onEdit }: RowProps & { q: HandoffQuestion; editing: boolean; /** The keyboard goes to Speak, not to the words. */ bySpeech: boolean; onEdit: (on: boolean) => void }) {
   // What is typed is kept until it is shared or cancelled, also when the person goes to another question, or away and back.
@@ -264,17 +270,23 @@ function Question({ h, team, canWrite, answers, addLate, act, note, point, reads
   );
 }
 
-function Task({ h, team, canWrite, act, note, point, reads, t }: RowProps & { t: HandoffTask }) {
-  const { taken } = t, done = taken?.doneAt;
-  const who = taken ? <><bdi>{taken.by}</bdi> {done === undefined ? "took" : "finished"} this</> : t.forMe ? "For you" : t.for ? <>For <bdi>{t.for}</bdi></> : null;
+function Task({ h, team, canWrite, canOpen, noBoard, act, note, point, reads, t }: RowProps & { t: HandoffTask }) {
+  const { taken } = t, done = taken?.doneAt, on = taken?.onBoard;
+  const who = taken && on ? <OnBoardLine by={taken.by} mine={taken.mine} on={on} can={canWrite && canOpen} noBoard={noBoard} /> : taken ? <><bdi>{taken.by}</bdi> {done === undefined ? "took" : "finished"} this</> : t.forMe ? "For you" : t.for ? <>For <bdi>{t.for}</bdi></> : null;
   return (
     <li class="ho-item" tabIndex={point === pointOf("task", t.id) ? -1 : undefined}>
       <div class="ho-line">
         <div class="ho-text"><p dir="auto"><Read on={reads === pointOf("task", t.id)}>{t.text}</Read></p>{who && <p class="sub">{who}{taken?.waiting ? ` · ${WAITING}` : done !== undefined && <> · <span class="num" title={new Date(done).toLocaleString()}>{ago(done)}</span></>}</p>}</div>
-        {done !== undefined && <Pill kind="ok">Done</Pill>}
+        {isDone(t) && <Pill kind="ok">Done</Pill>}
         {canWrite && !taken && <Button size="sm" label={`Take “${t.text}”`} onClick={() => void act(t.id, async () => { if (await team.take(h.key, t.id)) tell(team, "took a task", h); })}>Take this</Button>}
       </div>
-      {canWrite && taken?.mine && (
+      {on?.id && (on.gone ? canWrite : canOpen) && (
+        <div class="ho-acts">
+          {on.gone ? <Button size="sm" label={`Open again here: “${t.text}”`} onClick={() => void act(t.id, () => team.offBoard(h.key, t.id), "Open again.")}>Open again here</Button>
+            : <Button size="sm" label={`Open “${t.text}” on the Board`} onClick={() => void act(t.id, async () => { if (!openOnBoard(mini, on.id)) throw new Error("The Board could not be opened from here."); })}>Open on the Board</Button>}
+        </div>
+      )}
+      {canWrite && taken?.mine && !on && (
         <div class="ho-acts">
           {done === undefined ? <>
             <Button key="done" size="sm" label={`Done: “${t.text}”`} onClick={() => void act(t.id, async () => { await team.finish(h.key, t.id, true); tell(team, "finished a task", h); }, "Marked as done. Everyone here can see it.")}>Done</Button>
@@ -286,6 +298,15 @@ function Task({ h, team, canWrite, act, note, point, reads, t }: RowProps & { t:
     </li>
   );
 }
+
+/** What is known of a task that went to the Board, and no more than that. */
+const OnBoardLine = ({ by, mine, on, can, noBoard }: { by: string; mine: boolean; on: OnBoard; /** This person can put it there. */ can: boolean; noBoard: boolean }) => (
+  on.stuck ? <>Putting it on the Board did not finish.{can && " Put it there again below."}</>
+  : !on.id ? <><bdi>{by}</bdi> {mine ? "are" : "is"} putting this on the Board</>
+  : on.gone ? <>It is not on the Board any more.</>
+  : on.done ? <>Done on the Board</>
+  : <><bdi>{by}</bdi> put this on the Board{noBoard && ". To open it, add Board from the Library."}</>
+);
 
 /** What this person had written under something that is gone: nobody can be sent it there any more, but it can still be copied. */
 export function Written({ list }: { list: readonly ({ text: string } | undefined)[] }) {

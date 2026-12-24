@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A debrief handed to a workspace, for real: Sam and Kim are members, Lee may only look, and each has their own Mini with one Portal
 // between them (tools/e2e/two-people.ts). Every press is in Voice's own page. What left Sam's Mini is read from the Portal itself.
-// The same three share a word that Voice mishears. Skipped without MINI_E2E_BINARY. Not covered: recording (there is no microphone here, so the debrief is typed) and sharing to Board.
+// The same three share a word that Voice mishears. Skipped without MINI_E2E_BINARY. Not covered: recording (there is no microphone here, so the debrief is typed) and sharing a debrief to a project in Board.
 import type { Mini } from "@mini/sdk";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
@@ -177,6 +177,39 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a debrief goes to the workspace as prev
     const left = JSON.stringify(await held());
     expect(left).toContain("The train is late");
     expect(left).not.toMatch(/export pipeline|runbook|I have it until|Ask Lee|Not from Sam/);
+  } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); vi.doUnmock("../src/ui/useVoice"); await t.end(); }
+}, 240_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a handoff's tasks go to the real Board once, for whom they are, and say done when the Board does", async () => {
+  const BOARD = "dev.mini.teamboard", t = await team({ people: ["Sam", "Kim", { name: "Lee", role: "viewer" }], apps: [APP, BOARD] });
+  const pages: Awaited<ReturnType<typeof openVoice>>[] = [];
+  try {
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP), page = await openVoice(who, mini); pages.push(page); return page; };
+    const { openHandoffTeam } = await import("../src/session/handoffTeam");
+    const from = await openHandoffTeam((await t.of("Sam").mini(APP)).collab);
+    if (!from) throw new Error("no room");
+    await from.share("d1", { title: "Friday notes", summary: ["The vendor call was tense."], questions: [], tasks: [{ id: "t1", text: "Write the runbook", for: "Kim", forId: t.of("Kim").id }, { id: "t2", text: "Book the room" }] });
+    from.close();
+    const [sam, kim, lee] = [await open("Sam"), await open("Kim"), await open("Lee")];
+    for (const p of [sam, kim, lee]) { (await p.tab()).click(); await p.says("Friday notes"); await p.press("Friday notes"); await p.says("Book the room"); }
+    const onBoard = async (): Promise<{ id: string; title: string; notes: string; assignee: string | null }[]> => (await t.of("Sam").action("teamboard.tasks.list.v1", {})).tasks;
+
+    // Sam and Kim have both chosen the same two, and press at once.
+    const both = [];
+    for (const p of [sam, kim]) { await p.press("Put on the Board…"); both.push(await until("the last word", () => p.named("Put 2 on the Board"))); }
+    expect(await onBoard()).toEqual([]);
+    for (const b of both) b.click();
+    for (const p of [sam, kim, lee]) await until("both to be on the Board", () => (p.text().match(/put this on the Board/g) ?? []).length === 2 && !p.root.querySelector('[role="dialog"]'), 30000).catch((e) => { throw new Error(`${e.message}\n${p.text()}`); });
+    const tasks = await onBoard();
+    expect(tasks.map((x) => [x.title, x.assignee]).sort()).toEqual([["Book the room", null], ["Write the runbook", "Kim"]]);
+    for (const x of tasks) { expect(x.notes).toMatch(/^From the handoff “Friday notes”\.\n\nOpen the handoff: mini:\/\/open\?app=dev\.mini\.voice&/); expect(x.notes).not.toContain("tense"); }
+    expect(lee.named("Take")).toBeUndefined(); expect(kim.named("Put on the Board…")).toBeUndefined();
+    expect(lee.named("Open “Book the room” on the Board")).toBeDefined();
+
+    // Kim finishes hers on the Board. Voice says so when it looks again, to someone who only reads as well.
+    const { board } = await t.of("Kim").action("teamboard.tasks.list.v1", {}), hers = tasks.find((x) => x.assignee === "Kim");
+    await t.of("Kim").action("teamboard.task.update.v1", { id: hers?.id, column: board.columns.at(-1).id });
+    for (const p of [sam, lee]) { expect(p.text()).not.toContain("Done on the Board"); await p.says("Done on the Board", 75000); }
   } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); vi.doUnmock("../src/ui/useVoice"); await t.end(); }
 }, 240_000);
 

@@ -2,7 +2,7 @@
 import { mini } from "@mini/sdk";
 import type { TeamPlace } from "../session/teamRoom";
 
-type Did = "shared a handoff" | "answered a question" | "took a task" | "finished a task" | "sent a message" | "answered a message";
+type Did = "shared a handoff" | "answered a question" | "took a task" | "finished a task" | "put a task on the Board" | "put tasks on the Board" | "sent a message" | "answered a message";
 
 /** After it was saved. Without a connection it only waits here, and may still be refused, so nothing is told then. */
 export function tell(team: Pick<TeamPlace, "status">, did: Did, item: { key: string; /** Left out for a message, whose name is its first words: they would outlive it there. */ title?: string }): void {

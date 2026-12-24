@@ -5,8 +5,9 @@ import type { MiniCollab } from "@mini/sdk";
 import { wordsProblem } from "../core/debrief";
 import {
   ANSWER_MOST, ENTRY_MOST, answerKey, contentProblem, entryProblem, handoffKey, markKey, parseKey, partsOf, plain, readHandoffs, takeKey, toTrim,
-  readContent, type HandoffContent, type TeamHandoff,
+  boardIn, boardTask, readContent, type HandoffContent, type HandoffTask, type TeamHandoff,
 } from "../core/teamHandoff";
+import { putOnBoard, type Board, type Put } from "./handoffBoard";
 import { codeOf, openTeamRoom, type TeamPlace } from "./teamRoom";
 
 /** Words that waited for a connection and were then refused, so they can be put back where they were written. */
@@ -28,8 +29,12 @@ export interface HandoffTeam extends TeamPlace {
   letGo(handoff: string, task: string): Promise<void>;
   /** Says that a task I took is done, or is not after all. Nothing for a task that is not mine. */
   finish(handoff: string, task: string, done: boolean): Promise<void>;
+  /** Puts a task that nobody has, or that is mine, on the team's Board, once, whoever else presses. It needs a connection. */
+  toBoard(h: TeamHandoff, task: HandoffTask, board: Board): Promise<Put>;
+  /** A task that is gone from the Board is open again here. */
+  offBoard(handoff: string, task: string): Promise<void>;
   /** A task I pressed for turned out to be somebody else's, at once or when the connection came back: who has it. */
-  onBeaten(f: (at: { handoff: string; task: string; by: string }) => void): () => void;
+  onBeaten(f: (at: { handoff: string; task: string; by: string; /** They put it on the Board. */ onBoard: boolean }) => void): () => void;
   /** What was written without a connection and could not be shared after all, also from before this was called. */
   onReturned(f: (r: Returned) => void): () => void;
 }
@@ -81,17 +86,25 @@ export async function openHandoffTeam(collab: Pick<MiniCollab, "scope" | "room">
     },
     async letGo(handoff, task) {
       const e = room.get(takeKey(handoff, task));
-      if (e?.by === me) await attempt(() => room.remove(e.id, e.pending ? undefined : { ifSeq: e.seq }));
+      if (e?.by === me && boardIn(e.value) === null) await attempt(() => room.remove(e.id, e.pending ? undefined : { ifSeq: e.seq }));
     },
     async finish(handoff, task, done) {
       const e = room.get(takeKey(handoff, task));
       // Over my own entry as it is now: once somebody else has the task, the portal refuses this.
-      if (e?.by === me) await attempt(() => room.update(e.id, { v: 1, by, ...(done ? { done: true } : {}) }));
+      if (e?.by === me && boardIn(e.value) === null) await attempt(() => room.update(e.id, { v: 1, by, ...(done ? { done: true } : {}) }));
+    },
+    toBoard: (h, task, board) => {
+      const back = board.link(h.key);
+      return putOnBoard({ room, board, key: takeKey(h.key, task.id), me: { id: me, name: by }, task: boardTask(h, task, me, back), back, now });
+    },
+    async offBoard(handoff, task) {
+      const e = room.get(takeKey(handoff, task));
+      if (e && boardIn(e.value) !== null) await attempt(() => room.remove(e.id, { ifSeq: e.seq }));
     },
     onBeaten(f) {
       return room.subscribe("conflict", ({ id, theirs }) => {
         const k = parseKey(id), v = theirs.value as { by?: unknown } | undefined;
-        if (k?.kind === "c" && v && theirs.by !== me) f({ handoff: k.handoff, task: k.part, by: plain(v.by, 80) || "A teammate" });
+        if (k?.kind === "c" && v && theirs.by !== me) f({ handoff: k.handoff, task: k.part, by: plain(v.by, 80) || "A teammate", onBoard: boardIn(v) !== null });
       });
     },
   };
