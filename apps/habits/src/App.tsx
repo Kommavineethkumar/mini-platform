@@ -25,7 +25,7 @@ import { restShows, TodayPage } from "./TodayPage";
 import { capital, type Meet, type Suggested, whenWords } from "./meet";
 import { MeetDialog, useNow } from "./MeetView";
 import { type Change, detailsOf } from "./changed";
-import { goalNow, type Group, isOver, type Link, meetsNow, names, newsOf, type Person, sameName, timesIn, weekDays } from "./together";
+import { goalNow, type Group, isOver, type Link, meetsNow, names, newsOf, type Person, sameName, startsOn, timesIn, weekDays } from "./together";
 import { AwayDialog, EndDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart } from "./TogetherView";
 import { type Followed, followedText } from "./follow";
 import { useFollow } from "./useFollow";
@@ -207,8 +207,8 @@ export function App() {
     const { group } = keeping;
     let habit = keeping.habit, added = false;
     if (group && !habit) {
-      const { name, every, days, times, amount, unit } = group.habit;
-      habit = (await send("habits.add.v1", { name, every, amount, ...(unit ? { unit } : {}), ...(every === "days" ? { days } : {}), ...(every === "week" ? { times } : {}) })).habit;
+      const { name, every, days, times, amount, unit } = group.habit, start = startsOn(group, today);
+      habit = (await send("habits.add.v1", { name, every, amount, ...(unit ? { unit } : {}), ...(every === "days" ? { days } : {}), ...(every === "week" ? { times } : {}), ...(start ? { from: dateText(start) } : {}) })).habit;
       added = true;
     } else if (habit?.status === "stopped") await send("habits.update.v1", { id: habit.id, stopped: false });
     if (!habit) return;
@@ -219,9 +219,12 @@ export function App() {
   /** `added`: it is a new one, which Undo takes away too. */
   async function share(t: Together, own: HabitView, group: Group | undefined, added: boolean) {
     const link = await t.keep(own, group?.id);
-    tellTeam(link.id, group ? "joined in" : "shared it", group);
+    const start = group ? startsOn(group, today) : own.status === "later" ? parseDate(own.from) ?? undefined : undefined, day = start && longDate(start, today);
+    // One that starts later is under "Not today", which opens so that it is there to see.
+    if (day && !own.today.due) setRestOpen(true);
+    tellTeam(link.id, group ? "joined in" : day ? `shared it, to start on ${day}` : "shared it", group);
     await load();
-    toast(group ? `You keep ${own.name} too.` : `${own.name} is kept together in ${t.place}.`, async () => { await t.leave(link); if (added) await run("habits.delete.v1", { id: own.id }); });
+    toast(`${group ? `You keep ${own.name} too` : `${own.name} is kept together in ${t.place}`}${day ? `, from ${day}` : ""}.`, async () => { await t.leave(link); if (added) await run("habits.delete.v1", { id: own.id }); });
   }
   const onKeep = (group: Group) => setKeeping({ group, habit: sameName(all, group.habit.name) });
   async function cheer(group: Group, person: Person) {
@@ -237,7 +240,7 @@ export function App() {
     return true;
   }
   async function setEnd(group: Group, until: number | null) {
-    if (!(await together?.setEnd(group, until === null ? null : { from: group.end?.from ?? today, until }))) return false;
+    if (!(await together?.setEnd(group, until === null ? null : { from: group.end?.from ?? startsOn(group, today) ?? today, until }))) return false;
     setEnding(null);
     if (until !== null) tellTeam(group.id, "set a last day", group);
     setSaid(until === null ? "The last day is removed." : `You keep ${group.habit.name} together until ${longDate(until, today)}.`);
@@ -315,23 +318,33 @@ export function App() {
     if (skipped.length) toast(`Skipped ${skipped.length} for today. Your runs stay as they are.`, () => Promise.all(skipped.map((h) => run("habits.skip.v1", { id: h.id, date: lists?.date, skip: false }))));
   }
   async function save(details: Details, withOthers: boolean): Promise<string> {
-    const at = form === "new" ? null : form;
+    const at = form === "new" ? null : form, joining = !at && withOthers ? toJoin(details.name ?? "") : undefined, start = joining && startsOn(joining, today);
     try {
-      const { habit } = at ? await send("habits.update.v1", { id: at.id, ...details }) : await send("habits.add.v1", details);
+      const { habit } = at ? await send("habits.update.v1", { id: at.id, ...details }) : await send("habits.add.v1", start ? { ...details, from: dateText(start) } : details);
       await load();
       setForm(null);
       if (!at) focus.current = { id: habit.id, on: ".habit-open" };
       setSaid(at ? `${habit.name} saved.` : `${habit.name} added.`);
       const one = at && together?.of.get(at.id);
       if (one?.link.made && one.group && at?.howOften !== habit.howOften) tellTeam(one.link.id, "changed how often it is", one.group);
-      if (withOthers && together) await share(together, habit, toJoin(habit.name), true).catch(() => toast(`${habit.name} is added, and only yours for now. “Keep it together” in its menu tries again.`));
+      else if (one?.link.made && one.group && at && at.from !== habit.from && habit.status === "later") tellTeam(one.link.id, "changed the day it starts", one.group);
+      if (withOthers && together) await share(together, habit, joining, true).catch(() => toast(`${habit.name} is added, and only yours for now. “Keep it together” in its menu tries again.`));
       // What was done earlier today counts too.
       if (habit.ticksWith) void look().then((ticked) => { if (ticked.length) onFollowed(ticked); }, () => {});
       return "";
     } catch (e) { return explain(e); }
   }
   /** "Ben and Cy keep one of that name", for a habit that others keep here and the person does not. */
-  const whose = (name: string) => { const who = toJoin(name)?.people.map((p) => p.name) ?? []; return who.length ? `${names(who)} ${who.length === 1 ? "keeps" : "keep"} one of that name` : ""; };
+  const whose = (name: string) => {
+    const group = toJoin(name), who = group?.people.map((p) => p.name) ?? [], start = group && startsOn(group, today);
+    return { who: who.length ? `${names(who)} ${who.length === 1 ? "keeps" : "keep"} one of that name` : "", starts: start ? longDate(start, today) : "" };
+  };
+  /** The person's own starts on the day the others start, when that was moved after they joined. */
+  async function startThen(own: HabitView, start: number) {
+    if (!(await run("habits.update.v1", { id: own.id, from: dateText(start) }))) return;
+    await load();
+    toast(`Yours starts on ${longDate(start, today)} too.`, () => run("habits.update.v1", { id: own.id, from: own.from }));
+  }
   /** One of the first habits, already done today or not. */
   async function start(details: Details & { name: string }, done: boolean): Promise<boolean> {
     const out = await run("habits.add.v1", details);
@@ -350,7 +363,7 @@ export function App() {
         <div ref={root} class="column">
           <ErrorNote error={error} />
           {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} together={kept ? "is" : together?.mayKeep ? "can" : undefined} away={together?.mayKeep ? !!together.away : undefined} aims={aims}>
-              {together && kept?.group && <TogetherPart together={together} group={kept.group} changed={kept.changed} onChanged={(g, c, take) => void settleChange(kept.link, g, c, take)} today={today} onCheer={(g, p) => void cheer(g, p)} now={now} onMeet={(g) => setMeeting(g.id)} onJoin={(g, m, on) => void join(g, m, on)} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
+              {together && kept?.group && <TogetherPart together={together} group={kept.group} changed={kept.changed} ownStart={open.status === "later" ? parseDate(open.from) ?? undefined : undefined} onStart={(day) => void startThen(open, day)} onChanged={(g, c, take) => void settleChange(kept.link, g, c, take)} today={today} onCheer={(g, p) => void cheer(g, p)} now={now} onMeet={(g) => setMeeting(g.id)} onJoin={(g, m, on) => void join(g, m, on)} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
             </HabitPage>
             : page.at === "stopped" && lists ? (
               <>

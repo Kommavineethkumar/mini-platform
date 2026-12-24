@@ -70,7 +70,7 @@ it("keeps the role list and Remove within reach in a narrow pane, and a role sti
   add.mockResolvedValue([]);
   try {
     await act(() => render(h(MembershipEditor, { kind: "workspace", id: "fixture", editable: true }), root));
-    await vi.waitFor(() => expect([...root.querySelectorAll("th")].map((t) => t.textContent)).toEqual(["Person", "Remove"]));
+    await vi.waitFor(() => expect([...root.querySelectorAll("th")].map((t) => t.textContent)).toEqual(["Person"]));
     const role = root.querySelector<HTMLSelectElement>(`td:first-child select[aria-label="Alice's role"]`);
     if (!role) throw new Error("Missing role list under the name");
     await act(() => { role.value = "admin"; role.dispatchEvent(new Event("change", { bubbles: true })); });

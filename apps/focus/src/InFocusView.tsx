@@ -1,5 +1,5 @@
 // "In focus now" and the choice to be on it: a quiet part under the timer, only in a team workspace or project (inFocus.ts).
-import { Chip, LinkButton } from "@mini/kit";
+import { Chip, LinkButton, useListMotion } from "@mini/kit";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { timeOfDay } from "./BarDryRun";
 import { timeInLine } from "./NextEventView";
@@ -145,6 +145,9 @@ export function InFocusView({ me, focus, notes, together, began, usual, lengths,
     if (next) next.focus(); else onLost();
   });
 
+  // The box for a note opens under a line, and the lines after it make room.
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, [...lines.flatMap((r) => [r.key, ...(boxAt === r.key ? ["note"] : [])]), ...(box && boxAt === undefined ? ["note"] : [])]);
   /** Teammates Focus has seen here, for the list of who may reach the person. That somebody left a note is not told while a block runs. */
   const met: Mate[] = [...rows.flatMap((r) => r.others), ...(together?.rows.flatMap((r) => r.others) ?? []), ...[...(notes?.left ?? []), ...(active ? [] : notes?.got ?? [])].map((n) => ({ id: n.with, name: n.who }))];
   const left = canJoin && !!(notes?.left.length || notes?.read.length || edit);
@@ -157,7 +160,7 @@ export function InFocusView({ me, focus, notes, together, began, usual, lengths,
   const plans = canJoin && !!together && (!!due || together.coming.length > 0 || together.mayWrite);
   const out = async (row: PlanRow) => { setLost(""); if (!await together?.notThisTime(row)) setLost("That was not saved. Try again."); };
   if (!rows.length && !mayShare && !left && !box && !plans && !offer) return null;
-  const noteBox = box && notes && <li key={`note ${box.who.map((w) => w.id).join(" ")}`} ref={boxEl} class="in-focus-box"><NoteBox draft={box} here={here} reach={reach} asked={(id) => asking(notes.left, id)} place={place} full={notes.full} onChange={setDraft} onSend={(to, now) => void leave(to, now)} onClose={() => { back.current = box; setDraft(undefined); }} /></li>;
+  const noteBox = box && notes && <li key={`note ${box.who.map((w) => w.id).join(" ")}`} data-flip-key="note" ref={boxEl} class="in-focus-box"><NoteBox draft={box} here={here} reach={reach} asked={(id) => asking(notes.left, id)} place={place} full={notes.full} onChange={setDraft} onSend={(to, now) => void leave(to, now)} onClose={() => { back.current = box; setDraft(undefined); }} /></li>;
   return <section ref={section} class={`in-focus${active ? " calm" : ""}`} aria-label="Focus together" data-mini-region="in-focus" data-mini-region-label="Focus together"
     onFocusIn={(e) => { held.current = e.target as HTMLElement; }}
     onFocusOut={(e) => { const el = e.target as HTMLElement; queueMicrotask(() => { if (held.current === el && el.isConnected) held.current = null; }); }}>
@@ -167,8 +170,8 @@ export function InFocusView({ me, focus, notes, together, began, usual, lengths,
       {rows.length > 0 && <h2 id={`${id}-h`}>In focus now</h2>}
       {folded && <span class="in-focus-line"><People row={everyone(rows)} /></span>}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
-      {!folded && <ul class="in-focus-list" role="list" aria-labelledby={rows.length ? `${id}-h` : undefined}>
-        {[...lines.flatMap((r) => [<li key={r.key} title={r.names.length > 2 ? r.names.join(", ") : undefined}>
+      {!folded && <ul ref={list} class="in-focus-list" role="list" aria-labelledby={rows.length ? `${id}-h` : undefined}>
+        {[...lines.flatMap((r) => [<li key={r.key} data-flip-key={r.key} title={r.names.length > 2 ? r.names.join(", ") : undefined}>
           <span class="in-focus-line"><People row={r} /> <span class="in-focus-until">until {timeOfDay(r.until)}</span></span>
           {canJoin && <span class="in-focus-acts">
             {notes?.mayWrite && r.others.length > 0 && <span data-leave={r.key}><LinkButton tone="muted" expanded={boxAt === r.key} label={`Leave a note for ${r.others.length > 1 ? "one of " : ""}${peopleWords({ me: false, names: r.names })}`}

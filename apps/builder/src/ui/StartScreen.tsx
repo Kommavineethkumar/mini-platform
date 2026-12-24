@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren, ComponentType, RefObject } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep, useMakesRoom } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
 import { APP_IDEAS, type OfferedIdea } from "../core/appIdeas";
@@ -17,7 +17,6 @@ import { rowOf } from "../core/sideRows";
 import { copyText } from "./clipboard";
 import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
-import { useFolds } from "./motion";
 import { useReplace } from "./useReplace";
 import type { SeedOffer } from "../core/seed";
 import { SeedOffers } from "./SeedCard";
@@ -181,7 +180,8 @@ export function StartScreen(p: StartScreenProps) {
   };
   const boxRef = useEnterSend(send);
   const [moreIdeas, setMoreIdeas] = useState(false);
-  const fold = useFolds();
+  const ideas = useRef<HTMLElement>(null);
+  useMakesRoom(ideas, moreIdeas ? "more" : "", ":scope > .bd-start-chips");
   // The open app is a card under Your apps. Continue is for work that has no card: a draft with no app yet, or one not in the list.
   const openCard = p.openId !== undefined && p.apps?.some((a) => a.id === p.openId) === true;
   const resume = recent !== undefined && !openCard && !(p.openId !== undefined && p.apps === null);
@@ -281,12 +281,12 @@ export function StartScreen(p: StartScreenProps) {
         {p.seed && !noModel && <SeedOffers offers={p.seed.offers} words={text} onPick={fill} />}
         {p.same?.(text)}
         {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}
-        {!noModel && !p.seed && <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
+        {!noModel && !p.seed && <section ref={ideas} class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
           <div class="bd-start-ideas-head">
             <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">{!p.onUseReady ? "Or start from an idea" : p.appIdeas?.length ? "Or start with one of these" : "Or start with a ready-made app"}</h2>
             {seeAll}
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
-            <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={(e) => { fold((e.currentTarget as HTMLElement).closest<HTMLElement>(".bd-start-ideas"), moreIdeas, ".bd-start-chips"); setMoreIdeas(!moreIdeas); }}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
+            <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={() => setMoreIdeas(!moreIdeas)}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
           </div>
           <StarterCards titled={!p.onUseReady} aria={(ex) => choice.aria(READY_CARDS[ex.picture])} onPick={(ex, from) => choice.press(READY_CARDS[ex.picture], ex.text, from)}
             ideas={p.appIdeas} onIdea={(text, from) => choice.press(undefined, text, from)} />
