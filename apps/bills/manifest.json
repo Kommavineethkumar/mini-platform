@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3419,7 +3419,7 @@
     {
       "id": "bills.team.v1",
       "title": "See the team's subscriptions",
-      "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
+      "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and whether it needs somebody else for that, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3473,6 +3473,10 @@
                 "lookedAfterBy": {
                   "type": "string",
                   "description": "“You” for the person"
+                },
+                "needsSomeoneToLookAfterIt": {
+                  "type": "boolean",
+                  "description": "Whoever looks after it can not any more, and the team was asked who does it from now on"
                 },
                 "state": {
                   "type": "string",

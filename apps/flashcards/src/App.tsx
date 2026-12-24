@@ -179,10 +179,10 @@ export function App() {
   const forAll = (d: DeckRow) => (d.team && (d.team.place !== team?.key || team.mayWrite) ? `Shared with ${d.team.where}: everyone there who has this deck gets what you add.` : "");
   const live = team && <>
     <LiveRounds team={team} onJoin={(r) => toRound(r.id, r.name)} />
-    <RoundPlans team={team} tell={tell} onStart={(id) => { const d = team.deckOf(id); return d && (() => startRound(d).catch((e) => tell(words(e)))); }} />
+    <RoundPlans team={team} when="today" tell={tell} onStart={(id) => { const d = team.deckOf(id); return d && (() => startRound(d).catch((e) => tell(words(e)))); }} />
     <OwnRounds team={team} tell={tell} onOpen={(r) => toOwn(r.id, r.name)} />
   </>;
-  const shared = team && <SharedDecks team={team} focus={toRow} onFocused={() => setToRow("")} onAdd={async (d) => {
+  const shared = team && <SharedDecks team={team} tell={tell} focus={toRow} onFocused={() => setToRow("")} onAdd={async (d) => {
     const { id, name } = await team.add(d);
     await refresh();
     go({ at: "deck", id });
@@ -224,7 +224,7 @@ export function App() {
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onSample={addSample} tell={tell} limit={limit} dayFor={team?.dayFor} askedOf={team?.askedOf} openOf={team?.openOf} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
+          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onSample={addSample} tell={tell} limit={limit} team={team} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} limit={limit} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
