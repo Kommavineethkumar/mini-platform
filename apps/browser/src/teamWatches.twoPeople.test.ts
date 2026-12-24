@@ -18,6 +18,9 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one watched page",
     const mini: Mini = await t.of(name).mini(APP);
     vi.resetModules();
     vi.doMock("./mini", async (orig) => ({ ...(await orig<typeof import("./mini")>()), mini, standalone: false, ready: () => mini.ready() }));
+    // This file runs the round itself, with a page of its own: the real one, which a save sets off, is teamWatches.inMini.test.ts.
+    const call = mini.call.bind(mini);
+    vi.spyOn(mini, "call").mockImplementation(((action: string, input?: unknown) => (action === "browser.team.watch.run.v1" ? Promise.resolve({}) : call(action, input))) as never);
     const pages = await import("./teamPages"), w = await import("./teamWatches"), run = await import("./teamWatchRun"), looker = await import("./teamWatchLook");
     pages.startTeamPages();
     const stop = w.startTeamWatches();

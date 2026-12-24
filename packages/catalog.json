@@ -15080,14 +15080,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.49.0",
-    "sha256": "f92eaca273ee49579aa9b1023c78a79a13efaaad0e3f7218310381ec6b632391",
-    "size": 1363755,
+    "version": "1.50.0",
+    "sha256": "14db14c7759b0e4a8ca31d6561d8d7a490d6d3e3a5b1425ba291b87284057877",
+    "size": 1388512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17808,6 +17808,91 @@
           "handler": "worker"
         },
         {
+          "id": "browser.team.watch.run.v1",
+          "title": "Check pages your team watches",
+          "description": "Looks at the pages the team in front watches together that are due, tells the person what is new to them, and puts a change on the Board where a person asked for that. Runs by itself every five minutes while the person is told of one. For the Browser itself only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "One watch, to check it now"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "looked": {
+                "type": "number"
+              },
+              "told": {
+                "type": "number"
+              },
+              "tasks": {
+                "type": "number"
+              },
+              "page": {
+                "type": "string"
+              },
+              "n": {
+                "type": "number"
+              }
+            }
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 180000
+        },
+        {
+          "id": "browser.team.watch.look.v1",
+          "title": "See a page as anyone would",
+          "description": "Looks at one page signed in nowhere, before it is watched for a team. Keeps nothing. For the Browser itself only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "ask": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "problem": {
+                "type": "string"
+              },
+              "means": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "says": {
+                "type": "string"
+              },
+              "already": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 90000
+        },
+        {
           "id": "browser.bookmark.add.v1",
           "title": "Add a bookmark",
           "description": "Bookmarks a web address, optionally into a folder (created if missing).",
@@ -19898,7 +19983,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, add a task to the Board when a page your team watches changes, if someone turned that on, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
         },
         {
           "id": "host.webview",
@@ -19918,7 +20003,7 @@
         },
         {
           "id": "notify",
-          "reason": "Tell you about downloads, agent activity and the pages you watch"
+          "reason": "Tell you about downloads, agent activity and the pages you, or your team, watch"
         },
         {
           "id": "vault",
@@ -19930,11 +20015,11 @@
         },
         {
           "id": "portal.api",
-          "reason": "Send a research packet to a Portal project when you ask."
+          "reason": "Send a research packet to a Portal project when you ask, and keep the pages your team watches together in step."
         },
         {
           "id": "schedule",
-          "reason": "Bring a snoozed tab back at the time you picked, and check the pages you asked Mini to watch, even when the Browser is closed."
+          "reason": "Bring a snoozed tab back at the time you picked, and check the pages you or your team watch, even when the Browser is closed."
         },
         {
           "id": "net.fetch",
@@ -19942,7 +20027,7 @@
             "*"
           ],
           "publicOnly": true,
-          "reason": "Check the pages you asked Mini to watch. Only those pages are asked for, on the schedule you chose, and no cookies are sent"
+          "reason": "Check the pages you asked Mini to watch, and those your team watches that you asked to be told of. Only those pages are asked for, on the schedule you chose, and no cookies are sent"
         },
         {
           "id": "model",
@@ -20233,7 +20318,7 @@
           "key": "labsPageLinks",
           "type": "boolean",
           "title": "Labs: What links to this page",
-          "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
+          "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Words from their titles also find the page in the address field, History and Bookmarks. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -20255,6 +20340,13 @@
           "type": "boolean",
           "title": "Labs: Fill in your details",
           "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSameTab",
+          "type": "boolean",
+          "title": "Labs: A link goes to the page you already have open",
+          "description": "When you press a web link in another Mini app and that page is already open, the Browser shows that tab instead of opening one more. If the link points to another part of the page, or you want a second copy, one press opens it. What you typed on the page stays. Private tabs, the Agent's tabs and tabs in another profile are never used. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
