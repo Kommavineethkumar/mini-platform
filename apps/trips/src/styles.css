@@ -116,6 +116,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-copy { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit); }
 .tr-who { display: flex; align-items: center; gap: var(--sp-2); overflow-wrap: anywhere; }
 .tr-pick { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.tr-call { display: inline-flex; align-items: center; min-height: var(--hit); color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .tr-code { font-family: var(--mono); font-feature-settings: var(--mono-features); font-size: calc(var(--fs-head) * 1.2); font-weight: var(--fw-semibold); letter-spacing: .04em; line-height: var(--lh-tight); }
 
 /* ---------------------------------------------------------------- costs */

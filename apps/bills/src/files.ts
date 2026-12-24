@@ -11,7 +11,7 @@ import { readOften } from "@mini/bring/often";
 import {
   type Bill, BILLS_MAX, cancelBill, firstWhere, hasCardNumber, isCancelled, nameTaken, newBill, NOTE_MAX, parseRhythm, readBill, type Term,
 } from "./core";
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { addDays, compareDays, dayOfMonth, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
 import { KINDS } from "./kinds";
 import { type Cash, readMoney, toDecimal } from "./money";

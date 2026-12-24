@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayName, dayTitle } from "./days";
 import { useChanged } from "./motion";
 import { costs, type Desk, type EntryOut, type GroupFull, minorOf, paidAs, personCalled } from "./shared";
+import { columnDecimals } from "./viewMoney";
 import { foundWords, paymentWords, questionWords } from "./words";
 
 /** Entries drawn at first; a button draws the rest. */
@@ -39,6 +40,8 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
     const about = [[e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), e.next ? `Every month, next on ${dayName(e.next, today)}` : "", added ? `Added by ${e.addedBy}` : ""].filter(Boolean).join(". "), amount = say(minorOf(e.value, g.currency), g.currency);
     return { e, title, about, amount, asks: e.question ? questionWords(e.question) : "", words: plain([title, about, amount, e.value, e.note, ...(e.paid ?? []).map((p) => p.person), ...(e.shares ?? []).map((s) => s.person)].join(" ")) };
   }), [g, say, today]);
+  // Amounts stand under each other, so all are written with as many decimals.
+  const decimals = useMemo(() => columnDecimals(g.entries.map((e) => minorOf(e.value, g.currency)), g.currency), [g]);
   const wanted = plain(query).split(/\s+/).filter(Boolean);
   const found = wanted.length ? rows.filter((r) => wanted.every((w) => r.words.includes(w))) : rows;
   const shown = all ? found : found.slice(0, FIRST);
@@ -84,7 +87,7 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
               <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
                 <ListRow wrap aria-label={[title, amount, about, e.note, asks].filter(Boolean).join(", ")} tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts={fixed ? undefined : "Delete"} onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
                   lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={14} />} title={title} sub={<>{e.note ? `${about}. ${e.note}` : about}{asks && <>{about && ". "}<span class="asks" data-open={e.question?.kept ? undefined : ""}>{asks}</span></>}</>}
-                  trail={<span class="num amount">{amount}</span>}
+                  trail={<span class="num amount">{say(minorOf(e.value, g.currency), g.currency, decimals)}</span>}
                   actions={!fixed && (
                     <button type="button" class="ib mini-ib" aria-label={`More for ${title}`} title="More" aria-haspopup="menu" aria-expanded={menu?.entry.id === e.id} tabIndex={e.id === stop ? 0 : -1} onFocus={() => setAt(e.id)}
                       onClick={(ev) => openMenu(e, ev.currentTarget)}><Icon name="more" size={16} /></button>

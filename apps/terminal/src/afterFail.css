@@ -24,7 +24,10 @@
 @container (max-width: 220px) { .term .after-line { gap: var(--sp-1); padding-inline: var(--sp-2) var(--sp-05); } .term .after-acts { gap: 0; } .term .after-line .btn { padding-inline: var(--sp-2); } }
 @media (forced-colors: active) { .term .after-line { border-top-color: CanvasText; } }
 /* The tests that failed (testList.tsx), over the output and under the find bar, as tall as a few rows. */
-.term .after-tests { box-sizing: border-box; border-top: 1px solid var(--hair); background: var(--sheet); color: var(--ink); font-size: var(--fs-sm); }
+/* It opens out of the line it stands on, and goes back into it. */
+.term .after-tests { position: absolute; right: 0; bottom: 100%; left: 0; animation: mini-pop-c var(--dur-overlay) var(--ease-settle); transform-origin: bottom center; --exit: on; --exit-scale: .98; box-sizing: border-box; border-top: 1px solid var(--hair); background: var(--sheet); color: var(--ink); font-size: var(--fs-sm); }
+:root[data-motion="reduced"] .term .after-tests { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term .after-tests { animation-name: mini-fade; } }
 .term .after-rows { max-height: min(40vh, 18rem); margin: 0; padding: var(--sp-1); overflow-y: auto; list-style: none; }
 .term .after-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-top: 1px solid var(--hair); }
 .term .after-note { color: var(--muted); }
