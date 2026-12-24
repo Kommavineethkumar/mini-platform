@@ -248,3 +248,6 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 .pal-item:not(.with-call, .pal-reel-card, .lp-tile) .tl { flex-wrap: wrap; align-content: flex-start; overflow: hidden; max-height: calc(17px * var(--text-scale)); }
 .pal-item.calc:not(.with-call, .pal-reel-card, .lp-tile) .tl { max-height: calc(19px * var(--text-scale)); }
 .pal-item:not(.with-call, .pal-reel-card, .lp-tile) .tl .b { flex-basis: 5em; }
+
+/* Should the foot still need a second line (very large text), what moves down stays at the end, under what it belongs with. */
+.pal-foot { justify-content: flex-end; }
