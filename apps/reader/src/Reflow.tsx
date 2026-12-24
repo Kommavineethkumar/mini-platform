@@ -110,13 +110,15 @@ export interface ReflowProps {
   notes?: ReviewMarks | null;
   /** Team highlights (Labs): the passages teammates highlighted, and their marks. */
   team?: TeamReading | null;
+  /** Read to here (Labs): the line to stop at, after its page. */
+  stop?: { page: number; line: JSX.Element } | null;
 }
 
 const Markers = ({ marks, current, onPick }: { marks: readonly NoteMark[]; current: string | null; onPick: ReviewMarks["pick"] }) => (
   <div class="note-side">{marks.map((m) => <Marker key={m.key} mark={m} current={m.key === current} onPick={onPick} />)}</div>
 );
 
-const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete, lit, terms, onTable, notes, current = null, onPick, team, onTeam }: { team?: ReturnType<TeamReading["page"]>; onTeam?: TeamReading["onPick"]; notes?: ReturnType<ReviewMarks["reading"]>; current?: string | null; onPick?: ReviewMarks["pick"]; page: ReadingModel["pages"][number]; query: string; isLast: boolean; incomplete?: boolean; lit?: string | null; terms?: TermIndex | null; onTable?: (b: TableBlock) => void }) {
+const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete, lit, terms, onTable, notes, current = null, onPick, team, onTeam, end }: { end?: JSX.Element; team?: ReturnType<TeamReading["page"]>; onTeam?: TeamReading["onPick"]; notes?: ReturnType<ReviewMarks["reading"]>; current?: string | null; onPick?: ReviewMarks["pick"]; page: ReadingModel["pages"][number]; query: string; isLast: boolean; incomplete?: boolean; lit?: string | null; terms?: TermIndex | null; onTable?: (b: TableBlock) => void }) {
   const first = terms?.first(page);
   return (
     <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} style={isLast ? LAST_PAGE : undefined}>
@@ -134,11 +136,12 @@ const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete, l
           </Fragment>
         ) : block;
       })}
+      {end}
     </section>
   );
 });
 
-export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete, lit = null, terms, onTable, notes, team }: ReflowProps) {
+export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete, lit = null, terms, onTable, notes, team, stop }: ReflowProps) {
   const first = model.pages[0]?.blocks[0];
   const titleBlock = first?.type === "heading" && normalizeText(title) !== "" && normalizeText(first.text) === normalizeText(title) ? first : null;
   const lastIdx = model.pages.length - 1;
@@ -147,7 +150,7 @@ export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHe
       <h1 class={titleBlock ? "sr" : "rtitle"}>{title}</h1>
       {model.pages.map((page, i) => (
         <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} incomplete={incomplete} lit={lit && page.blocks.some((b) => b.id === lit) ? lit : null} terms={terms} onTable={onTable}
-          notes={notes?.reading(page.pageNumber)} current={notes?.index.page(page.pageNumber).some((m) => m.key === notes.current) ? notes.current : null} onPick={notes?.pick} team={team?.page(page.pageNumber)} onTeam={team?.onPick} />
+          notes={notes?.reading(page.pageNumber)} current={notes?.index.page(page.pageNumber).some((m) => m.key === notes.current) ? notes.current : null} onPick={notes?.pick} team={team?.page(page.pageNumber)} onTeam={team?.onPick} end={stop?.page === page.pageNumber ? stop.line : undefined} />
       ))}
     </article>
   );

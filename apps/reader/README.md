@@ -19,7 +19,7 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews)
+manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews) + actions.invoke (Focus and Schedule, only for Read to here)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
@@ -30,6 +30,7 @@ src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
+src/sitting/         Read to here (Labs): the ribbon at the page to stop at, its ruler, and a time for it
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
@@ -91,6 +92,29 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   passages the person keeps in Study, and their notes, with teammates who have the same file. Theirs show on the pages, in the
   reading view and in the Study panel, with replies, and what came since the person last looked is marked New. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
   [docs/design/reader-team-highlights.md](../../docs/design/reader-team-highlights.md).
+
+## Read to here (Labs: `labsReadTo`, `src/sitting/`)
+
+A PDF of five pages or more has a ribbon end at the top right. Pulled down (drag it, or press it and use the arrow keys, Page Up
+and Page Down; Enter keeps it, Escape leaves it as it was) it runs along a ruler of the reading ahead, two hours of it at most, and
+stays at the page to stop at. *More › Read to here…* does the same. Pushed back up to the top, it comes off.
+
+* `seam.tsx` is all that loads with the switch off: the switch, what `App` is given, and `openSitting`, which answers view params
+  `{ task: "sit:<id>" }` (Schedule's way back to a planned sitting). `Sitting.tsx` and the rest are fetched with the switch on.
+* `model.ts` (pure): the ruler goes by the words of each page, so equal distance is equal reading time; the ribbon catches within
+  8 px of a chapter's end. Chapters are the outline's top level, and the levels under it while there are fewer than three. A
+  chapter that begins part of the way down a page leaves that page to the one before it.
+* `pace.ts` (pure): the person's own words a minute, from how long each page was in front of them before the next one, once 3,000
+  words have been read that way. Leafing, breaks and pages of pictures do not count. Kept on this device, sent nowhere. While it
+  is on, the time left in the whole PDF goes by the same pace.
+* `time.ts`: what Focus and Schedule are asked, and the words for a time. Both are optional, and each is asked on a press, save for
+  "when is it now" of a sitting that has a time, asked as its PDF opens and as the Reader comes back into sight.
+* `store.ts`: one ribbon a PDF, 40 PDFs a workspace, on this device. A PDF from the computer has one while it is open.
+* The stop is reached when the end of its page has been on screen for a good part of that page's reading time, or on turning past
+  it. Jumping ahead to look at something is neither. A scan has no words to time, so it has pages and no minutes, Focus or plan.
+
+The ribbon hangs in the 12 px beside a page and in the reading view's margin, clear of a scrollbar that takes room, and waits while
+a panel is open beside the page, a review is open, or the PDF is presented or printed.
 
 ## Open at a passage
 

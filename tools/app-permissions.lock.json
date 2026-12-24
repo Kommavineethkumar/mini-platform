@@ -422,8 +422,17 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.7.1",
+    "version": "1.8.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "focus.session.start.v1",
+          "schedule.time.open.v1",
+          "schedule.event.create.v1",
+          "schedule.event.undo.v1",
+          "schedule.about.list.v1"
+        ]
+      },
       "host.fs": {
         "mode": "r",
         "roots": [
