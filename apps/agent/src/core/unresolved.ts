@@ -279,8 +279,10 @@ const ENGLISH = /\b(?:the|is|was|and|your|to|it|done|have|you)\b/i;
 export const ownsUp = (text: string): boolean => NOT.test(text) || !ENGLISH.test(text) || /[?？؟]\s*$/u.test(text);
 
 /** What a model is told when its reply passes over a change that came out other than asked. */
-export function overclaimNote(labels: readonly string[]): string {
-  return `Your reply does not match what the apps answered. ${unresolvedSentences(labels, "Not done")} Put it right now with a tool call, or give your final answer again with what really happened.`;
+export function overclaimNote(steps: readonly Step[]): string {
+  // This is said to the model in Mini's name. What an app answered stands under its own call, marked as the app's, and is left out here.
+  const bare = steps.map((s): Step => ({ ...s, ...(s.status === "error" ? { error: undefined } : {}), ...(s.check ? { check: { state: s.check.state } } : {}) }));
+  return `Your reply does not match what the apps answered. ${unresolvedSentences(unresolvedLabels(bare), "Not done")} Put it right now with a tool call, or give your final answer again with what really happened.`;
 }
 
 /**

@@ -132,14 +132,19 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
       },
       async get(ids, on) {
         if (!room) throw problem("The shared list is still opening. Try again in a moment.");
-        const { shopping, gets } = readShared(room.entries() as readonly SharedEntry[]), lines = ids.map((id) => lineIn(shopping, id)), say = (to: boolean): Promise<void> =>
-          send(lines.map((l): SharedOp => (to ? { op: "set", id: getsKey(l.id), value: { name: me.name } } : { op: "del", id: getsKey(l.id) })));
+        const { shopping, gets } = readShared(room.entries() as readonly SharedEntry[]), lines = ids.map((id) => lineIn(shopping, id)), say = (to: boolean, which = lines): Promise<void> =>
+          send(which.map((l): SharedOp => (to ? { op: "set", id: getsKey(l.id), value: { name: me.name } } : { op: "del", id: getsKey(l.id) })));
         if (on && lines.some((l) => !isLeft(l))) throw problem("Someone got that already.", "conflict");
         // What someone else had said is theirs, so there is no way back to it.
         const theirs = lines.some((l) => gets[l.id] && gets[l.id]?.id !== me.id), what = lines.length === 1 ? (lines[0]?.name ?? "") : counted(lines.length, "thing");
         try { await say(on); } catch (e) { throw plain(e); }
         told({ shopping: on ? "said what they get" : "left something to others" });
-        return { message: on ? `Everyone in ${placeName(team)} sees that you get ${what}.` : `${what} ${lines.length === 1 ? "is" : "are"} left to others.`, ...(theirs ? {} : { undo: async () => { try { await say(!on); } catch (e) { throw plain(e); } } }) };
+        return { message: on ? `Everyone in ${placeName(team)} sees that you get ${what}.` : `${what} ${lines.length === 1 ? "is" : "are"} left to others.`, ...(theirs ? {} : { undo: async () => {
+          // Whoever said since that they get it, does; and what was got or taken off needs nobody.
+          const cur = readShared(room.entries() as readonly SharedEntry[]), still = lines.filter((l) => (on ? cur.gets[l.id]?.id === me.id : cur.shopping.lines[l.id] && !cur.got[l.id] && !cur.gets[l.id]));
+          if (!still.length) throw problem("It was changed again since, so it was left as it is.", "conflict");
+          try { await say(!on, still); } catch (e) { throw plain(e); }
+        } }) };
       },
       async change(id, to) {
         const name = to.name === undefined ? undefined : capital(oneLine(to.name)).slice(0, THING_MAX), amount = to.amount === undefined ? undefined : oneLine(to.amount);
