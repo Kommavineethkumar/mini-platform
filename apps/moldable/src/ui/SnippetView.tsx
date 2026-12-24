@@ -10,6 +10,7 @@ import { Editor } from "./Editor";
 import { MenuButton } from "./MenuButton";
 import { Pins } from "./Pins";
 import { QuestionView, type QuestionProps } from "./QuestionView";
+import { Room, useResultRoom } from "./Room";
 import { SnippetResult } from "./SnippetResult";
 import { StatusPill } from "./StatusPill";
 import { TextSnippet } from "./TextSnippet";
@@ -62,6 +63,7 @@ export function SnippetView(p: Props) {
   const { snippet: s, shared, edits } = p;
   const change = edits?.write ?? (() => {});
   const code = s.kind !== "text", name = p.asks ? "Question" : KIND[s.kind];
+  const room = useResultRoom(p.run?.state ?? "idle");
   const canUp = p.index > 0;
   const canDown = p.index < p.count - 1;
   return (
@@ -94,8 +96,8 @@ export function SnippetView(p: Props) {
         : <TextSnippet source={s.source} onChange={change} readOnly={!edits} start={shared?.start} onOpenTitle={p.onOpenTitle} />}
       {shared?.problem && <ErrorNote error={shared.problem} />}
       {shared?.note && <p role="status" class="sf-muted">{shared.note}</p>}
-      {p.run && <SnippetResult run={p.run} changed={!!shared && p.run.source !== s.source} older={p.answers?.older} missing={p.answers?.missing} session={p.session} onInspect={p.onInspect}
-        pin={shared?.onPin && { again: shared.pins.some((x) => x.mine), onPress: shared.onPin }} />}
+      <Room shows={room.shows}>{p.run && <SnippetResult run={p.run} changed={!!shared && p.run.source !== s.source} older={p.answers?.older} missing={p.answers?.missing} session={p.session} onInspect={p.onInspect} again={room.again}
+        pin={shared?.onPin && { again: shared.pins.some((x) => x.mine), onPress: shared.onPin }} />}</Room>
       {s.kind === "example" && p.examples.length > 0 && (
         <ul class="sf-ex-list" aria-label="Examples in this snippet">
           {p.examples.map((e) => (

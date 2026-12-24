@@ -6,7 +6,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { SourceRef } from "@mini/sdk";
 import { formatReferences } from "@mini/sdk/cite";
-import { Button, ListRow, Portal, Segmented, Sheet } from "@mini/kit";
+import { Button, ListRow, Portal, Segmented, Sheet, useMakesRoom } from "@mini/kit";
 import { MAX_TEXT } from "../core";
 import type { Edit } from "../insert/rules";
 import { applyEdit } from "../insert/textEdit";
@@ -22,6 +22,13 @@ import "./sources.css";
 
 /** Quotes shown under a source before "Show all". */
 const QUOTES = 4;
+
+/** The rest of a source's quotes come in under the first few, and the sources below make room. */
+function Quotes({ label, all, children }: { label: string; all: boolean; children: ComponentChildren }) {
+  const list = useRef<HTMLUListElement>(null);
+  useMakesRoom(list, all ? "all" : "", `:scope > :nth-child(n + ${QUOTES + 1})`);
+  return <ul ref={list} class="sources-quotes" aria-label={label}>{children}</ul>;
+}
 
 export interface SourcesPanelProps {
   sel: Sel;
@@ -150,12 +157,12 @@ function SourcesSheet({ text, now, write, goTo, onOpen, onAsk, onClose }: {
       <li key={s.key}>
         <ListRow wrap icon={s.open.kind === "page" ? "globe" : "doc"} title={s.title} sub={detailOf(s)} trail={s.open.kind === "page" ? "Open" : "Open in Reader"} onClick={() => onOpen(s.open)} />
         {quotes.length > 0 && (
-          <ul class="sources-quotes" aria-label={`Quotes from ${s.title}`}>
+          <Quotes label={`Quotes from ${s.title}`} all={all.has(s.key)}>
             {quotes.map(({ quote }) => (
               <li key={quote.from}><button type="button" class="sources-quote" title="Go to this quote in the note" onClick={() => goTo(quote)}><span>{quote.text}</span></button></li>
             ))}
             {quotes.length < s.quotes.length && <li><Button size="sm" kind="ghost" onClick={() => setAll(new Set([...all, s.key]))}>{`Show all ${s.quotes.length} quotes`}</Button></li>}
-          </ul>
+          </Quotes>
         )}
       </li>
     );

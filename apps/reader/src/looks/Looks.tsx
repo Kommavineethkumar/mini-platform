@@ -53,7 +53,8 @@ export function Looks(p: LooksProps) {
   useSteady(body, `${room?.state}/${says}/${round?.closed}/${looks?.others.length}/${looks?.earlier.length}/${round?.people.map((x) => x.look?.line).join()}`);
 
   // What was pressed may be gone once its press has gone through: the keyboard stays in this section.
-  const answers = useRef<HTMLDivElement>(null);
+  const answers = useRef<HTMLDivElement>(null), draft = useRef(p.draft);
+  draft.current = p.draft;
   const [done, setDone] = useState(0);
   const finished = () => setDone((n) => n + 1);
   useLayoutEffect(() => {
@@ -78,7 +79,9 @@ export function Looks(p: LooksProps) {
     const hash = facts.hashes?.get(latest);
     if (s && !hash) return Promise.resolve();
     return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line: words } : null)).then(() => {
-      p.onDraft(null);
+      // Typed on while the answer was on its way: those words are not sent yet, and stay.
+      if (s !== "changes" || (draft.current?.text ?? words) === words) p.onDraft(null);
+      else if (draft.current) p.onDraft({ ...draft.current, was: words, rev: latest });
       finished();
       if (here.current) didReview(s === "good" ? "said it looks good" : s ? "said it needs changes" : "took back an answer");
     }, () => {});

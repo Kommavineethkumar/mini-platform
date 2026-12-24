@@ -2,14 +2,15 @@
 // books there are, in which order, how thick and tall each one is and what is said of it. Pure: no DOM, no host.
 //
 // Every PDF of the project is a book, whether the Reader still remembers it or not: the ids come from the project, and what the
-// library remembers (DocRecord) is laid over them. The library lets go of its oldest PDFs (core.ts MAX_RECENT) and of the ones the
-// person takes off the list, so a PDF without a record may well have been open once: the words say no page is saved, never that
-// it was not opened.
+// library remembers (DocRecord) is laid over them. A PDF on the shelf keeps its page from the first time it stands there (keep.ts).
+// One read long before that, or taken off Continue reading, has none, so a PDF without a record may well have been open once: the
+// words say no page is saved, never that it was not opened.
 import { isFinished } from "../continueWidget";
 import type { DocRecord } from "../core";
 import { isOpenRow, OPEN_PREFIX } from "../openPdfs";
 import { basename, requirePdfPath } from "../policy";
 import { readFraction, readPercent } from "../readingProgress";
+import { passages } from "./marks";
 
 /** Books shown before "Show all". */
 export const SHELF_FIRST = 40;
@@ -83,15 +84,17 @@ export function booksOf(paths: readonly string[], records: ReadonlyMap<string, D
 export const nextBook = (books: readonly Book[]): Book | undefined =>
   books.reduce<Book | undefined>((best, b) => (b.state === "reading" && (!best || b.updatedAt > best.updatedAt) ? b : best), undefined);
 
-/** Where the person is in it. How long is left is not said: the Reader knows a PDF's words only while it is open. */
-export const whereIn = (b: Book): string =>
-  b.state === "new" ? "No page saved yet" : b.state === "read" ? `Read · ${b.pages} ${b.pages === 1 ? "page" : "pages"}` : `Page ${b.page} of ${b.pages}`;
+const withMarks = (said: string, marked: number, between: string): string => (marked ? `${said}${between}${passages(marked)}` : said);
+
+/** Where the person is in it, and with Study on how many passages are marked. How long is left is not said: the Reader knows a PDF's words only while it is open. */
+export const whereIn = (b: Book, marked = 0): string =>
+  withMarks(b.state === "new" ? "No page saved yet" : b.state === "read" ? `Read · ${b.pages} ${b.pages === 1 ? "page" : "pages"}` : `Page ${b.page} of ${b.pages}`, marked, " · ");
 
 /** What a screen reader hears: the title, how far, and the state. */
-export const bookName = (b: Book): string =>
-  b.state === "new" ? `${b.title}, no page saved yet`
+export const bookName = (b: Book, marked = 0): string =>
+  withMarks(b.state === "new" ? `${b.title}, no page saved yet`
     : b.state === "read" ? `${b.title}, read, ${b.pages} ${b.pages === 1 ? "page" : "pages"}`
-      : `${b.title}, reading, page ${b.page} of ${b.pages}, ${readPercent(b.page, b.pages)}`;
+      : `${b.title}, reading, page ${b.page} of ${b.pages}, ${readPercent(b.page, b.pages)}`, marked, ", ");
 
 /** The line under the shelf while no book is pointed at. */
 export const shelfSum = (books: readonly Book[]): string => `${books.filter((b) => b.state === "read").length} of ${books.length} read`;

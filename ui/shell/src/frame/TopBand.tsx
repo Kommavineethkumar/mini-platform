@@ -3,7 +3,7 @@ import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { batch, effect, signal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip, useMakesRoom } from "@mini/kit";
 import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, itemTitle, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
 import { alone } from "../state/teamSize";
 import { openWhoSees } from "../state/whoCanSeeStore";
@@ -163,6 +163,9 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [dndPick, setDndPick] = useState(false);
   const [quietPick, setQuietPick] = useState(false);
+  // A row that asks "for how long" makes room for its choices: they fade in where it stood, and what is under them slides down.
+  const picks = useRef<HTMLDivElement>(null);
+  useMakesRoom(picks, dndPick ? "dnd" : quietPick ? "quiet" : "", dndPick ? undefined : ":scope > :not(:first-child)");
   const btn = useRef<HTMLButtonElement>(null);
   const presentingOn = presenting.value;
   const dndOn = dnd.value;
@@ -201,13 +204,15 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
         <Popover x={at.x} y={at.y} width={248} label="Controls" onClose={close}>
           <NowItems items={now} close={close} />
           <MenuItem icon={presentingOn ? "eyeoff" : "eye"} check={presentingOn} sub={presentingOn ? "On: private details are hidden" : "Hide private details while you share your screen"} onClick={() => { close(); setPresenting(!presentingOn); }}>Presenting</MenuItem>
-          {dndOn
-            ? <MenuItem icon="bell" check sub={`On ${dndEndText(dndEnds.value, Date.now())}: only urgent alerts come through`} onClick={() => { close(); void setDnd(false); }}>Do Not Disturb</MenuItem>
-            : dndPick
-              ? dndChoices(Date.now()).map((d) => <MenuItem key={d.id} icon="bell" indent={12} onClick={() => { close(); void setDndUntil(d.until); }}>{d.label}</MenuItem>)
-              : <MenuItem icon="bell" sub="Hold back alerts from apps" onClick={() => setDndPick(true)}>Do Not Disturb…</MenuItem>}
-          {!dndPick && <QuietMenuItems close={close} pick={quietPick} onPick={() => setQuietPick(true)} />}
-          {!dndPick && !quietPick && <FocusMenuItems close={close} />}
+          <div ref={picks} class="tb-ctl-picks">
+            {dndOn
+              ? <MenuItem icon="bell" check sub={`On ${dndEndText(dndEnds.value, Date.now())}: only urgent alerts come through`} onClick={() => { close(); void setDnd(false); }}>Do Not Disturb</MenuItem>
+              : dndPick
+                ? dndChoices(Date.now()).map((d) => <MenuItem key={d.id} icon="bell" indent={12} onClick={() => { close(); void setDndUntil(d.until); }}>{d.label}</MenuItem>)
+                : <MenuItem icon="bell" sub="Hold back alerts from apps" onClick={() => setDndPick(true)}>Do Not Disturb…</MenuItem>}
+            {!dndPick && <QuietMenuItems close={close} pick={quietPick} onPick={() => setQuietPick(true)} />}
+            {!dndPick && !quietPick && <FocusMenuItems close={close} />}
+          </div>
           {/* With no other window there is nothing to switch to: the key and the command still open it. */}
           {!focusMode && (others > 0 || relayInMenu) && <MenuSep />}
           {!focusMode && others > 0 && <MenuItem icon="window" sub={`${others} other ${others === 1 ? "window is" : "windows are"} open`} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}

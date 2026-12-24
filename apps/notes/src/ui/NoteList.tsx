@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting, formatShortcut } from "@mini/kit";
+import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting, formatShortcut, useMakesRoom } from "@mini/kit";
 import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
@@ -15,7 +15,6 @@ import { nearQueries } from "../find/near";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
 import { NoteRow } from "../NoteRow";
-import { useMakesRoom } from "./motion";
 import { walkRows } from "../shelf/ShelfRail";
 import { MoreNotesLine, type MoreNotes } from "./moreNotes";
 import type { PurgeChoice, Ref, Sel } from "./types";
@@ -125,7 +124,7 @@ export function NoteListNotices({ moreNotes, todayRow, backChip, inTrash, railOn
     (allTags ? group?.querySelectorAll<HTMLElement>("button[aria-pressed]")[TAG_LIMIT] : group?.querySelector<HTMLElement>('button[aria-expanded="false"]'))?.focus();
   }, [allTags]);
   // The rest of the tags come in under the first ones, and the list slides down for them.
-  useMakesRoom(tagsRef, allTags ? "all" : "", (box) => ([...box.children] as HTMLElement[]).slice(TAG_LIMIT));
+  useMakesRoom(tagsRef, allTags ? "all" : "", `:scope > :nth-child(n + ${TAG_LIMIT + 1})`);
   const foldTags = (all: boolean) => { moved.current = true; setAllTags(all); };
   // Of a part of the library, a count of what is in it would be a wrong number.
   const counted = (n: number) => (n > 0 && moreNotes.total === undefined ? n : undefined);
