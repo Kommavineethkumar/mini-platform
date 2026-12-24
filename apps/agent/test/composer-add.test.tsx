@@ -96,6 +96,9 @@ describe("AGT-03 · Add to this message", () => {
     expect(menu.querySelector(".menu-head")?.textContent).toBe("Add to this message");
     expect([...menu.querySelectorAll(".mrow .l")].map((x) => x.textContent)).toEqual(["Attach files…", "Add context", "Add an image"]);
 
+    const at = async (key: string) => { await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }); return document.activeElement?.querySelector(".l")?.textContent; };
+    expect([await at("End"), await at("ArrowDown"), await at("ArrowUp"), await at("Home")]).toEqual(["Add an image", "Attach files…", "Add an image", "Attach files…"]);
+
     // Attach files…: the path form, then the file reader with that path.
     await act(() => { press("Attach files…"); });
     const input = el<HTMLInputElement>('input[aria-label="File path"]');

@@ -27,6 +27,8 @@ const M = {
 const ACTIONS = M.actions.map((a) => ({ ...a, appId: M.id, appName: M.name, input: { type: "object", properties: { title: { type: "string" }, id: { type: "string" } } } }));
 let answer: (input: any) => unknown;
 const calls: { action: string; input: any }[] = [];
+/** The questions that still hold a connection to Mini. */
+const out = new Set<string>();
 let stored: Record<string, unknown> = {};
 vi.mock("../../api/client", async (orig) => {
   const m = await orig<typeof import("../../api/client")>();
@@ -34,7 +36,7 @@ vi.mock("../../api/client", async (orig) => {
     ...m.api, actions: async () => ACTIONS, iconUrl: () => "",
     coreSettings: async () => stored,
     saveCoreSettings: async (s: Record<string, unknown>) => { stored = { ...stored, ...s }; },
-    invoke: async (r: { action: string; input: unknown }) => { calls.push({ action: r.action, input: r.input }); return { status: "ok", invocation: "i", output: r.action === "books.find.v1" ? await answer(r.input) : {} }; },
+    invoke: async (r: { action: string; input: any }, init?: { signal: AbortSignal }) => { calls.push({ action: r.action, input: r.input }); if (r.input?.query) { out.add(r.input.query); init?.signal.addEventListener("abort", () => out.delete(r.input.query)); } return { status: "ok", invocation: "i", output: r.action === "books.find.v1" ? await answer(r.input) : {} }; },
   } };
 });
 
@@ -62,7 +64,7 @@ const dune = () => ({ screen: "list", search: "app", items: [
 
 beforeEach(async () => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-  localStorage.clear(); calls.length = 0; stored = {}; toasts.value = [];
+  localStorage.clear(); calls.length = 0; out.clear(); stored = {}; toasts.value = [];
   launcherSettings.value = NO_LAUNCHER_SETTINGS;
   paletteSession.value = { shown: false, locked: false, seq: 0 };
   answer = dune;
@@ -227,5 +229,15 @@ describe("a command that takes what was typed", () => {
     await typed("buy milk"); await press("Look up: “buy milk”");
     expect(shown()!.dataset.place).toBe("ask");
     expect(shown()!.textContent).toContain("Helper");
+  });
+});
+
+describe("an app that does not answer", () => {
+  it("holds one connection to Mini at a time, not one for each pause in the typing, and none once nobody waits", async () => {
+    answer = () => new Promise(() => {});
+    for (const text of ["de", "des", "dese", "deser"]) { await typed(text); expect([...out]).toEqual([text]); }
+    expect(finds()).toHaveLength(4);
+    act(() => render(null, root));
+    expect([...out]).toEqual([]);
   });
 });
