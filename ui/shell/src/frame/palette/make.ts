@@ -16,17 +16,22 @@ export const MAKE_SHOWN = 7;
 const PREFIX = "make:";
 export const MAKE_MORE_ID = "make-more";
 
-export const NOTES = "dev.mini.notes", AGENT = "dev.mini.agent", TERMINAL = "dev.mini.terminal", BROWSER = "dev.mini.browser", FILES = "dev.mini.files", CANVAS = "dev.mini.canvas", BOARD = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule";
+export const NOTES = "dev.mini.notes", AGENT = "dev.mini.agent", TERMINAL = "dev.mini.terminal", BROWSER = "dev.mini.browser", FILES = "dev.mini.files", CANVAS = "dev.mini.canvas", BOARD = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule", CREATIVE = "dev.mini.creative";
 export const NOTE_CREATE = "notes.create.v1", FILE_CREATE = "files.create.v1", FOLDER_CREATE = "files.folder.create.v1";
 
+/** The kinds of session Creative has (apps/creative/src/model.ts `KINDS`), and the longest title it takes. */
+export const SESSION_KINDS = ["meeting", "brainstorm", "build", "review"] as const;
+export type SessionKind = (typeof SESSION_KINDS)[number];
+export const SESSION_TITLE_MAX = 120;
+
 /** What is made, small enough for the floating launcher to send to the main window. */
-export interface MakePick { make: "note" | "chat" | "terminal" | "tab" | "private" | "file" | "folder" | "workspace" | "snippet" | "in-app" | "choose-folder"; name?: string; appId?: string }
+export interface MakePick { make: "note" | "chat" | "terminal" | "tab" | "private" | "file" | "folder" | "workspace" | "snippet" | "in-app" | "session" | "choose-folder"; name?: string; appId?: string; /** The kind of a session. (`kind` is the payload's own word.) */ session?: SessionKind }
 export interface MakeRow extends MakePick {
   /** Return opens a short form first: what is still missing is its name. */
   ask?: boolean;
 }
 export const makeOf = (it: PaletteItem | undefined): MakeRow | null => (it?.id.startsWith(PREFIX) ? (it.data as { make: MakeRow }).make : null);
-export const makeVerb = (r: MakeRow): string => (r.make === "choose-folder" ? "choose a folder" : r.ask ? "name it" : "make it");
+export const makeVerb = (r: MakeRow): string => (r.make === "choose-folder" ? "choose a folder" : r.ask ? "name it" : r.make === "session" ? "open it" : "make it");
 
 export interface MakeHere {
   actions: readonly ActionInfo[];
@@ -51,6 +56,8 @@ interface Maker {
   item: (name: string, here: MakeHere) => PaletteItem | null;
   /** It takes what follows as a name (or an address). Without it, words that follow are not for it. */
   named?: boolean;
+  /** Offered only once its word is begun, not for "new" alone. */
+  quiet?: boolean;
   /** Rows elsewhere in the list that do the same. */
   twins: readonly string[];
 }
@@ -87,6 +94,16 @@ const inFiles = (kind: "file" | "folder", action: string, label: string, icon: s
   return make(kind, label, "In this workspace", icon, { make: kind, name, ask: true });
 };
 
+/** A session in Creative, which opens its form with the name and the kind in it: the person starts it there. */
+const session = (id: string, words: readonly string[], title: string, kind?: SessionKind, before = ""): Maker => ({
+  words, named: true, quiet: !!kind, twins: [],
+  item: (typed, h) => {
+    const app = h.app(CREATIVE), name = `${before} ${typed}`.trim().slice(0, SESSION_TITLE_MAX).trimEnd();
+    if (!app) return null;
+    return make(id, name ? `${title}: ${clip(name)}` : title, inApp(app), "users", name || kind ? { make: "session", ...(name ? { name } : {}), ...(kind ? { session: kind } : {}) } : { make: "in-app", appId: CREATIVE });
+  },
+});
+
 /** In the order people reach for them, before Mini has counted anything. */
 const MAKERS: readonly Maker[] = [
   { words: ["note"], named: true, twins: ["action:notes.new.v1", "action:notes.create.v1"],
@@ -116,6 +133,12 @@ const MAKERS: readonly Maker[] = [
     item: (name, h) => withForm({ kind: "reminder", title: name, at: h.now + 3_600_000, needsTime: true, repeat: null, notes: [] }, "New reminder", "reminder", h) },
   { words: ["canvas board", "canvas", "board"], twins: [],
     item: (_n, h) => { const app = h.app(CANVAS); return app ? make("canvas", "New canvas board", inApp(app), "edit", { make: "in-app", appId: CANVAS }) : null; } },
+  session("session", ["session"], "New session"),
+  session("brainstorm", ["brainstorm", "brainstorm session", "workshop"], "New brainstorm", "brainstorm"),
+  session("review", ["review", "review session"], "New review", "review"),
+  // A retro is a review, and says so in its name.
+  session("retro", ["retro", "retrospective"], "New review", "review", "Retro"),
+  session("build", ["build session"], "New build session", "build"),
   { words: ["workspace"], named: true, twins: [],
     item: (name, h) => (h.workspace ? make("workspace", name ? `New workspace: ${clip(name)}` : "New workspace", "Only you use it", "layers", { make: "workspace", ...(name ? { name } : {}) }) : null) },
   { words: ["snippet"], named: true, twins: [], item: (name) => make("snippet", name ? `New snippet: ${clip(name)}` : "New snippet", "Text to use again", "doc", { make: "snippet", ...(name ? { name } : {}) }) },
@@ -123,7 +146,7 @@ const MAKERS: readonly Maker[] = [
   { words: ["command"], twins: [], item: (_n, h) => h.row("command:launcher.newCommand") ?? null },
 ];
 /** Covered above under their own names. */
-const OWN: ReadonlySet<string> = new Set([NOTES, AGENT, TERMINAL, BROWSER, FILES, CANVAS, BOARD, SCHEDULE]);
+const OWN: ReadonlySet<string> = new Set([NOTES, AGENT, TERMINAL, BROWSER, FILES, CANVAS, BOARD, SCHEDULE, CREATIVE]);
 const othersOf = (here: MakeHere): Maker[] => here.others.filter((o) => !OWN.has(o.appId) && /^new\s/i.test(o.label)).map((o) => ({
   words: [o.label.replace(/^new\s+/i, "").toLowerCase()], twins: [],
   item: () => make(`app:${o.appId}`, o.label, inApp(o.app), "plus", { make: "in-app", appId: o.appId }),
@@ -160,7 +183,7 @@ export function makeItems(typed: string, here: MakeHere, quick: readonly string[
   } else {
     const n = (m: Maker) => (rest ? Math.max(...m.words.map((w) => titleMatch(rest, w))) : 1);
     const count = (m: Maker) => Math.max(0, ...m.twins.map((t) => here.usage.get(t) ?? 0));
-    found = makers.map((m, i) => ({ m, i, n: n(m), used: count(m) })).filter((x) => (rest ? x.n >= 2 : true))
+    found = makers.map((m, i) => ({ m, i, n: n(m), used: count(m) })).filter((x) => (rest ? x.n >= 2 : !x.m.quiet))
       .sort((a, b) => b.n - a.n || b.used - a.used || a.i - b.i).flatMap((x) => of(x.m, ""));
   }
   const items = found.map((x) => x.item).filter((i) => !quick.includes(quickOf(i)?.quick.kind ?? ""));

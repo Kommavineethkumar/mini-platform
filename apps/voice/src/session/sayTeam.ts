@@ -2,7 +2,7 @@
 // "Send to the team" or "Share answer", and never a recording. What is in an entry, and what is believed when it comes back, is core/teamSay.ts.
 import type { MiniCollab } from "@mini/sdk";
 import { wordsProblem } from "../core/debrief";
-import { ANSWER_MOST, plain } from "../core/teamHandoff";
+import { ANSWER_MOST, idIn, plain } from "../core/teamHandoff";
 import { MESSAGE_ENTRY_MOST, MESSAGE_MOST, messageEntryProblem, messageKey, oldMessages, parseMessageKey, readTeamMessages, replyKey, TO_MOST, withAnswers, type NewMessage, type TeamMessage } from "../core/teamSay";
 import { openTeamRoom, type TeamPlace } from "./teamRoom";
 
@@ -35,8 +35,8 @@ export async function openSayTeam(collab: Pick<MiniCollab, "scope" | "room">, no
   const onUnsent = r.givenBack((id, value): Unsent | null => {
     const k = parseMessageKey(id);
     if (k?.writer !== me || messageEntryProblem(id, value)) return null;
-    const v = value as { text: unknown; to?: unknown };
-    return k.kind === "t" ? { text: plain(v.text, MESSAGE_MOST), to: plain(v.to, TO_MOST) } : { answers: k.message, text: plain(v.text, ANSWER_MOST) };
+    const v = value as { text: unknown; to?: unknown; toId?: unknown }, toId = idIn(v.toId);
+    return k.kind === "t" ? { text: plain(v.text, MESSAGE_MOST), to: plain(v.to, TO_MOST), ...(toId ? { toId } : {}) } : { answers: k.message, text: plain(v.text, ANSWER_MOST) };
   });
   const may = (problem: string | null) => { if (problem) throw new Error(problem); };
   return {
@@ -44,10 +44,11 @@ export async function openSayTeam(collab: Pick<MiniCollab, "scope" | "room">, no
     onUnsent,
     list: () => readTeamMessages(entries(), { id: me, name: by }, now()),
     async send(id, m) {
-      const text = m.text.trim(), to = m.to.trim();
-      may(wordsProblem([text, to], MESSAGE_MOST));
+      const text = m.text.trim(), to = m.to.trim(), toId = to && idIn(m.toId);
+      // A person who was picked is called what everybody there sees them called, which may be their address.
+      may(wordsProblem(toId ? [text] : [text, to], MESSAGE_MOST));
       const key = messageKey(me, id);
-      await attempt(() => room.update(key, { v: 1, by, text: plain(text, MESSAGE_MOST), ...(to ? { to: plain(to, TO_MOST) } : {}) }));
+      await attempt(() => room.update(key, { v: 1, by, text: plain(text, MESSAGE_MOST), ...(to ? { to: plain(to, TO_MOST) } : {}), ...(toId ? { toId } : {}) }));
       // Room for the next one. It was sent either way, so a clean-up that fails waits for the next.
       if (room.status === "live") await drop(oldMessages(room.entries(), me)).catch(() => {});
       return key;

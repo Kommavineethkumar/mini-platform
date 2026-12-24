@@ -3,7 +3,7 @@
 // whoToAskStore.ts. The words are the workspace's; the list of who to ask is the workspace's and the project's, each on its own.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { CORE_APP, parseCoreDoc, type CoreDoc, type CoreRoom } from "@mini/types/coreRoom";
-import { MEANS_MAX, PREFIX, WORDS_MAX, WORD_MAX, already, explained, findWords, parseWord, waiting, wordValue, type TeamWord } from "@mini/types/teamWords";
+import { MEANS_MAX, PREFIX, WORDS_MAX, WORD_MAX, wordId, already, explained, findWords, parseWord, waiting, wordValue, type TeamWord } from "@mini/types/teamWords";
 import { cleanLines } from "@mini/types/teamStatus";
 import { findTopics, inOrder, parseAsk } from "@mini/types/whoToAsk";
 import { bounded, coded } from "./core";
@@ -67,7 +67,7 @@ export async function explainWord(ctx: WorkerCtx, input: { title?: unknown; text
   const all = await wordsOf(ctx, at), was = already(all, word);
   if (was?.means) throw coded("conflict", `"${was.word}" is written down already: ${was.means} If that is wrong, the person can change it in Mini, under "Words we use".`);
   if (!was && all.length >= WORDS_MAX) throw coded("conflict", `The team has ${WORDS_MAX} words, which is the most a list holds.`);
-  const id = was?.id ?? `${PREFIX}${Array.from({ length: 12 }, () => Math.floor(Math.random() * 36).toString(36)).join("")}`;
+  const id = was?.id ?? wordId(all, word, () => Array.from({ length: 12 }, () => Math.floor(Math.random() * 36).toString(36)).join(""));
   let r: { applied?: unknown[] } | null;
   try {
     r = await portal<{ applied?: unknown[] }>(ctx, "POST", `${roomPath(at, "words")}/ops`, { session: `platform-${id.slice(PREFIX.length)}`, ops: [{ op: "set", id, value: value(was?.asked), ifSeq: was?.seq ?? 0 }] });

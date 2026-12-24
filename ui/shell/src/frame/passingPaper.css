@@ -1,5 +1,5 @@
 /* Passing paper (Labs): the pass dialog and "What crossed" (frame/PassingPaper.tsx). The dialog itself wears shareLayout.css. */
-.pp-preview { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--private-wash); color: var(--private); line-height: 1.4; }
+.pp-preview { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--private-wash); color: var(--private); line-height: var(--lh); }
 .pp-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-15); }
 .pp-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 320px; overflow: auto; }
 .pp-entry { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15); border-radius: var(--r-sm); }
@@ -9,7 +9,7 @@
 .pp-entry.live .pp-what { color: var(--private); }
 .pp-row .grow, .pp-entry .grow { flex: 1; min-width: 0; }
 /* On this device: the line over the Rooms list, and the band on a pane lent into this room (frame/PassingPaper.tsx `LentBand`). */
-.pp-device { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--raised); color: var(--muted); line-height: 1.4; }
+.pp-device { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--raised); color: var(--muted); line-height: var(--lh); }
 .pp-band { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-2); border-bottom: 1px dashed var(--hair2, var(--hair)); background: var(--private-wash); color: var(--private); font-size: var(--fs-sm); }
 .pp-band .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The owner's side (round three): the dashed "Lent to" strip on a pane that is lent now (frame/PassingPaper.tsx `LentToStrip`). */

@@ -5,7 +5,8 @@
 import type { CollabRoomOptions, CollabStatus, MiniCollab } from "@mini/sdk";
 import type { CollabEntry } from "@mini/types";
 import { isOldReply, isShareKey, isSnippetKey, plainName, plainText, plainWords, readShared, readSharedSnippet, shareKey, snippetKey, stored, NOTE_MAX, type SharedCommand, type SharedSnippet } from "./commandShare";
-import { readMark, readRunbook } from "./runbook";
+import { looksLikeBook, markOf, readMark, readRunbook } from "./runbook";
+import { readNote, readRecord } from "./runThrough";
 import { runbooksOf, type RunbookRoom, type Shared } from "./runbookRoom";
 import { readSuggestion, readWorked, suggestionsOf, type SuggestRoom, type TeamSuggestion } from "./suggest";
 
@@ -62,8 +63,8 @@ export interface ShareRoom extends RunbookRoom, SuggestRoom {
   /** Stop sharing one of mine, a command, a suggestion, a snippet or a runbook; the answer puts it back. */
   stop(key: string): Promise<() => Promise<void>>;
   onChange(f: () => void): () => void;
-  /** Something I sent while away was refused later; `f` gets the words for it. */
-  onRefused(f: (message: string) => void): () => void;
+  /** Something I sent while away was refused later; `f` gets the words for it, and the notes on steps that were in it. */
+  onRefused(f: (message: string, notes: { book: string; step: string; text: string }[]) => void): () => void;
   close(): void;
 }
 
@@ -71,7 +72,7 @@ export interface ShareRoom extends RunbookRoom, SuggestRoom {
 export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">): Promise<ShareRoom | null> {
   const scope = collab.scope(), me = scope.self?.id;
   if (scope.kind === "personal" || !me) return null;
-  const options: CollabRoomOptions<Shared> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, notifySetConfirmation: true /* "waits for a connection" ends then */, validate: (id, v) => (readShared(v) || readSharedSnippet(v) || readRunbook(v) || readMark(v) || readSuggestion(v) || readWorked(v) || isOldReply(id) ? null : "not a shared command") };
+  const options: CollabRoomOptions<Shared> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, notifySetConfirmation: true /* "waits for a connection" ends then */, validate: (id, v) => (readShared(v) || readSharedSnippet(v) || readRunbook(v) || readMark(v) || readNote(v) || readRecord(v) || readSuggestion(v) || readWorked(v) || isOldReply(id) ? null : "not a shared command") };
   const room = await collab.room<Shared, never>(SHARES_ROOM, options);
   const name = plainName(scope.self?.name) || "A teammate";
   // A value stays the same object until it changes: reading 100 outputs again for every press of a key would be felt.
@@ -95,7 +96,7 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
 
   const does = async <T>(f: () => Promise<T>): Promise<T> => { try { return await f(); } catch (e) { throw said(e); } };
   const rules = { me, name, called, since, fair, does };
-  const { leftovers, ...books } = runbooksOf(room, rules);
+  const { leftovers, goesWith, ...books } = runbooksOf(room, rules);
   const { leftovers: oldTips, suggestions, mineUnder, ...tipping } = suggestionsOf(room, rules);
 
   /** Bytes a value takes: counted once, not for every key that is pressed while a share is written. */
@@ -166,11 +167,18 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
     stop: (key) => does(async () => {
       // What I wrote under it goes with it. A teammate's suggestion shows nowhere then, and is theirs to remove.
       const was = [key, ...mineUnder(key)].flatMap((id) => { const e = room.get(id); return e ? [{ op: "set" as const, id, value: e.value }] : []; });
-      if (was.length) await room.batch(was.map(({ id }) => ({ op: "del" as const, id })));
-      return () => does(async () => { if (was.length) await room.batch(was); });
+      const along = looksLikeBook(key) && was.length ? goesWith(key) : { ids: [], back: [] };
+      if (was.length) await room.batch([...was.map(({ id }) => id), ...along.ids].map((id) => ({ op: "del" as const, id })));
+      return () => does(async () => { if (was.length) await room.batch([...was, ...along.back]); });
     }),
     onChange(f) { const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { for (const o of off) o(); }; },
-    onRefused: (f) => room.subscribe("unsent", (e) => f(e.message)),
+    onRefused(f) {
+      const offs = [room.subscribe("unsent", (e) => f(e.message, [])), room.subscribe("refused", (e) => f(e.message, e.writes.flatMap((w) => {
+        const at = w.op === "set" ? markOf(w.id, me) : null, n = readNote(w.value);
+        return at?.step && n ? [{ book: at.book, step: at.step, text: n.text }] : [];
+      })))];
+      return () => { for (const o of offs) o(); };
+    },
     close: () => room.close(),
   };
 }

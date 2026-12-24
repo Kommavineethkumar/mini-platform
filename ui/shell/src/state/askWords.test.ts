@@ -48,6 +48,16 @@ describe("what an app asks for", () => {
       .toBe("Check-ins wants to run my bots' tasks on my personal board (Board)");
   });
 
+  test("the host's sentence that names the app already reads the same, and names it once", () => {
+    const said = (from: string, who: string, o: Parameters<typeof request>[0] = {}) => askSentence(request({ from, summary: `${who} wants to create a team board task (Board)`, ...o }));
+    expect(said("dev.mini.checkin", "Check-ins")).toBe("Check-ins wants to add a task to your Board: “Ask Priya for the venue contract”");
+    expect(said("com.acme.notes", "Notes by Acme")).toBe("Notes by Acme wants to add a task to your Board: “Ask Priya for the venue contract”");
+    expect(said("com.sly.notes", "Notes (not from Mini)", { action: "x.do.v1", input: {} })).toBe("Notes (not from Mini) wants to create a team board task (Board)");
+    expect(said("com.acme.notes", "Notes", { action: "cap:vault.list", input: {} })).toBe("Notes by Acme wants to create a team board task (Board)");
+    // Its own action: the host does not name the app again.
+    expect(said("dev.mini.teamboard", "Board", { action: "teamboard.task.delete.v1", input: {}, summary: "Board wants to delete a task" })).toBe("Board wants to delete a task");
+  });
+
   test("Mini's phrase is only for Mini's own app: another app's action of the same name keeps its own words", () => {
     apps["com.acme.board"] = app("Board", "Acme", { firstParty: false, source: "file" });
     expect(askSentence(request({ appId: "com.acme.board" }))).toBe("Check-ins wants to create a team board task (Board): “Ask Priya for the venue contract”");

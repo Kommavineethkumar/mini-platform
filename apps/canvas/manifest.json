@@ -47,6 +47,15 @@
       "handler": "worker"
     },
     {
+      "id": "canvas.page.links.v1",
+      "title": "Pages your boards link to",
+      "description": "Which of your boards name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output": { "type": "object", "properties": { "items": { "type": "array", "items": { "type": "object" } }, "more": { "type": "boolean" } }, "required": ["items"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "canvas.liveboard.apply.v1",
       "title": "Draw a task on the board",
       "description": "Draws the Agent's plan for one task as a frame on the team board that is open, and brings the frame up to date each time it is called: steps and their connectors, ideas, things noticed, notes, and links to other tasks' frames. Shapes people made are never touched. Answers applied: false when no team board is open or the board cannot take it. Needs the Canvas view to be open.",
@@ -871,7 +880,7 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
-  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
+  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "page.links", "version": "1.0.0", "features": [] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true },
