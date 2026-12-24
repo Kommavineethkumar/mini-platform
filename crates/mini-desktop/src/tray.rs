@@ -3,8 +3,8 @@
 //!
 //! * The icon exists exactly while background Mini is on (`app.rs` creates and drops it from the snapshot), and the app never
 //!   offers a way to hide it: the person who wants it gone turns the setting off, which also lets Mini quit with its last window.
-//! * A click on the icon opens the main window (macOS and Windows: left click; the right click shows the menu; Linux: the
-//!   host's "activate", usually the left click, and its own menu gesture).
+//! * A click on the icon opens the popover under it (macOS and Windows: left click; the right click shows the menu). Linux: the
+//!   host's "activate", usually the left click, opens the main window, and the menu has the host's own gesture.
 //! * The menu is [`crate::background::menu_model`] drawn as native items; the tooltip is the constant `Mini`.
 //! * Linux uses the pure-Rust `ksni` backend of `tray-icon` (a D-Bus StatusNotifierItem), so there is no libappindicator to load. It
 //!   needs a tray host on the session bus (KDE, XFCE, Cinnamon, MATE, Budgie, and GNOME with the AppIndicator extension):
@@ -36,6 +36,10 @@ impl Tray {
         let entries = menu_model(snap);
         let menu = build_menu(&entries);
         let b = TrayIconBuilder::new().with_id("mini").with_tooltip(TOOLTIP);
+        // The item's name in the desktop's own tray settings (KDE lists hidden entries by it). A title is text beside the
+        // icon on macOS, and nothing on Windows.
+        #[cfg(target_os = "linux")]
+        let b = b.with_title(TOOLTIP).with_tooltip("");
         // `with_icon_as_template` is deprecated on macOS in favour of a macOS-only method; this one exists on every OS.
         #[allow(deprecated)]
         let b = b.with_icon(icon).with_icon_as_template(template);
@@ -111,6 +115,12 @@ fn install_handlers(proxy: &EventLoopProxy<UserEvent>) {
     let click = Mutex::new(proxy.clone());
     TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, position, .. } = e {
+            // A StatusNotifierItem never says where its icon is, and Wayland lets no window choose its place, so there is
+            // nothing to hang the popover from: the click opens Mini, as in other apps.
+            if Os::current().is_linux() {
+                let _ = click.lock().unwrap_or_else(|p| p.into_inner()).send_event(UserEvent::Tray(TrayCommand::Open));
+                return;
+            }
             let w = rect.size.width as f64;
             let h = rect.size.height as f64;
             let (x, y, w, h) = if w > 0.0 && h > 0.0 {
@@ -141,14 +151,60 @@ pub fn host_available() -> Result<(), String> {
     {
         match std::env::var("MINI_TRAY_HOST").ok().as_deref() {
             Some("assume") => return Ok(()),
-            Some("none") => return Err(crate::background::NO_TRAY_HOST.to_string()),
+            Some("none") => return Err(crate::background::no_tray_host(mini_host::linux_desktop::Desktop::current())),
             _ => {}
         }
         if linux_watcher_present() {
             Ok(())
         } else {
-            Err(crate::background::NO_TRAY_HOST.to_string())
+            Err(crate::background::no_tray_host(mini_host::linux_desktop::Desktop::current()))
         }
+    }
+}
+
+/// The program that draws a tray owns one of these names.
+#[cfg(target_os = "linux")]
+const WATCHERS: [&str; 2] = ["org.kde.StatusNotifierWatcher", "org.freedesktop.StatusNotifierWatcher"];
+
+/// How long a start at login waits for the panel.
+#[cfg(target_os = "linux")]
+pub const LOGIN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Wait for the tray host at most `for_at_most`: at login Mini can start before the panel does, and would open a window
+/// it was asked not to open.
+#[cfg(target_os = "linux")]
+pub fn wait_for_host(for_at_most: std::time::Duration) -> Result<(), String> {
+    let end = std::time::Instant::now() + for_at_most;
+    loop {
+        match host_available() {
+            Err(_) if std::time::Instant::now() < end => std::thread::sleep(std::time::Duration::from_millis(250)),
+            answer => return answer,
+        }
+    }
+}
+
+/// Tell the event loop whenever a tray host comes or goes (the GNOME extension is turned on, the panel restarts), so the
+/// icon comes up and Settings stops saying there is no tray, without a restart of Mini. One thread for the process.
+#[cfg(target_os = "linux")]
+pub fn watch_host(proxy: EventLoopProxy<UserEvent>) {
+    let watch = move || -> zbus::Result<()> {
+        let conn = zbus::blocking::Connection::session()?;
+        let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender("org.freedesktop.DBus")?.interface("org.freedesktop.DBus")?.member("NameOwnerChanged")?.build();
+        for msg in zbus::blocking::MessageIterator::for_match_rule(rule, &conn, Some(64))? {
+            let Ok((name, _old, _new)) = msg?.body().deserialize::<(String, String, String)>() else { continue };
+            if WATCHERS.contains(&name.as_str()) && proxy.send_event(UserEvent::TrayHost).is_err() {
+                break;
+            }
+        }
+        Ok(())
+    };
+    let started = std::thread::Builder::new().name("mini-tray-host".into()).spawn(move || {
+        if let Err(e) = watch() {
+            tracing::debug!("not watching for a system tray: {e}");
+        }
+    });
+    if let Err(e) = started {
+        tracing::debug!("not watching for a system tray: {e}");
     }
 }
 
@@ -158,7 +214,7 @@ fn linux_watcher_present() -> bool {
     use zbus::blocking::{fdo::DBusProxy, Connection};
     let Ok(conn) = Connection::session() else { return false };
     let Ok(bus) = DBusProxy::new(&conn) else { return false };
-    ["org.kde.StatusNotifierWatcher", "org.freedesktop.StatusNotifierWatcher"].iter().any(|name| {
+    WATCHERS.iter().any(|name| {
         zbus::names::BusName::try_from(*name).ok().and_then(|n| bus.name_has_owner(n).ok()).unwrap_or(false)
     })
 }
