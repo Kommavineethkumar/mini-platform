@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.73.0",
+  "version": "0.74.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -297,7 +297,7 @@
                 "host": {"type": "string"},
                 "notes": {"type": "string"},
                 "link": {"type": "string"},
-                "answers": {"type": "object", "description": "names by what they answered: coming, maybe, cannot, noAnswer. Left out when not known"},
+                "answers": {"type": "object", "description": "names by what they answered: coming, maybe, cannot, noAnswer, and late with how long when somebody said so. Left out when not known"},
                 "leads": {"type": "string", "description": "name of the person whose turn it is to lead this date of a repeating event. Left out when nobody takes turns or it is not known"},
                 "busy": {"type": "boolean", "description": "true for a private event"},
                 "yours": { "type": "boolean", "description": "whether the person hosts it or was asked to it; left out when Schedule does not know" },
