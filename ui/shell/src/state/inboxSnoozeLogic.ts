@@ -2,7 +2,8 @@
 // list is read from the core settings. `inboxSnoozes.ts` keeps the list.
 //
 // One rule: a snoozed row is away until its time, or until something new arrives about the same work, whichever is first. Then it
-// is back as an unread row, also when it had been read, and stays so until the person opens it or marks it read.
+// is back as an unread row, also when it had been read, and stays so until the person opens it or marks it read. A task that was
+// finished or went to somebody else meanwhile does not come back.
 import { snoozeChoices, snoozeLabel } from "./sidebarModel";
 import { bare, workKey, type InboxItem, type InboxNote } from "./inboxLogic";
 
@@ -56,6 +57,8 @@ export function putAway(items: readonly InboxItem[], snoozes: readonly Snooze[],
   for (const s of snoozes) {
     const w = snoozeKey(s), rows = byWork.get(w);
     if (!rows) continue;
+    // Done or with somebody else meanwhile: nothing to bring back.
+    if (rows.every((i) => i.note.readAt !== null) && rows.some((i) => i.note.settled)) continue;
     const newer = rows.some((i) => i.note.readAt === null && i.note.createdAt > s.item.note.createdAt);
     if (!newer && now < s.until) { away.push({ snooze: s, rows }); byWork.delete(w); continue; }
     back.add(w);

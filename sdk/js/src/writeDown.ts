@@ -1,5 +1,6 @@
 // Write it down: one field, four places a line can go. Pure: which place Enter picks, the date a line names, and the data
-// each place gets.
+// each place gets. One rule for the Dashboard's box and tile and for what is typed or said to Voice, so the same line goes the
+// same way wherever it is written.
 //
 // The rule is short on purpose, reads the first line only, and is always shown beside the field:
 //   0. a long text pasted into the empty field: Note

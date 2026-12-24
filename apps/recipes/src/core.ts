@@ -10,6 +10,7 @@ import type { ExpectedRoutine, RecipesUndo } from "./undo";
 import { HOME } from "./ready/home";
 import { PLAN } from "./ready/plan";
 import { AHEAD } from "./ready/ahead";
+import { TEAM } from "./ready/team";
 import { TIDY } from "./ready/tidy";
 import { WORK } from "./ready/work";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
@@ -448,6 +449,7 @@ export const BUILTIN: Recipe[] = [
   ...HOME,
   ...PLAN,
   ...AHEAD,
+  ...TEAM,
 ];
 
 // ---------------------------------------------------------------- validation
