@@ -66,3 +66,18 @@ export function carry<T extends { from: number; to: number }>(edits: readonly T[
   const by = s.insert.length - (s.to - s.from);
   return edits.flatMap((e) => (e.to < s.from || (e.to === s.from && e.from < e.to) ? [e] : e.from >= s.to && e.from > s.from ? [{ ...e, from: e.from + by, to: e.to + by }] : []));
 }
+
+/** Where the "(" of the call around `at` is, looking back at most `far` characters; null when there is none. Texts in quotes on one line are skipped. */
+export function callAt(text: string, at: number, far = 4000): number | null {
+  let depth = 0;
+  for (let i = at - 1; i >= Math.max(0, at - far); i--) {
+    const c = text[i] ?? "";
+    if (c === '"' || c === "'" || c === "`") {
+      let j = i - 1;
+      while (j >= 0 && text[j] !== "\n" && (text[j] !== c || text[j - 1] === "\\")) j--;
+      if (text[j] === c) i = j; // an apostrophe on its own is only a sign
+    } else if (c === ")" || c === "]" || c === "}") depth++;
+    else if (c === "(" || c === "[" || c === "{") { if (depth) depth--; else if (c === "(") return i; }
+  }
+  return null;
+}

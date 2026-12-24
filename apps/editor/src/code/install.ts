@@ -1,21 +1,13 @@
-// Code help (Labs, `labsCode`): the line that installs a missing program, put at the prompt of a new Terminal session. It is typed
-// and never run: the person reads it and presses Enter. Where that can't be done, it is copied instead.
+// Code help (Labs, `labsCode`): the line that installs a missing program, put at the prompt of a new Terminal tab in the workspace's
+// folder. It goes as Mini's `open.terminal` (CONTRACT § 3.8), as "Open a terminal here" does, so Terminal comes to the front with
+// the line typed and never run: the person reads it and presses Enter. Where no app takes it, the line is copied instead.
 import { mini } from "@mini/sdk";
 import { copyText } from "../clipboard";
-
-/** Time for a new shell to come to its prompt, so the line is not echoed twice. */
-const PROMPT_MS = 700;
+import { sentPath } from "../handOff";
 
 export async function putInTerminal(line: string, language: string): Promise<void> {
-  try {
-    try { mini.ui.openView({ app: "dev.mini.terminal", view: "main" }); } catch { /* the session still starts in a view that is open */ }
-    const sessionId = (await mini.call<{ sessionId?: string } | null>("terminal.start.v1", { name: `Install for ${language}` }))?.sessionId;
-    if (!sessionId) throw new Error("No session");
-    await new Promise((r) => { setTimeout(r, PROMPT_MS); });
-    await mini.call("terminal.input.v1", { sessionId, data: line, appendNewline: false });
-    mini.ui.toast("The line is in Terminal. Press Enter there to run it.");
-  } catch {
-    if (await copyText(line)) mini.ui.toast("Copied the line. Paste it in a terminal and press Enter.");
-    else mini.ui.toastError(`Terminal could not be opened. Run this line in one: ${line}`);
-  }
+  const went = await mini.intents.send({ intent: "open.terminal", data: { cwd: sentPath(""), command: line, name: `Install for ${language}` } }).catch(() => null);
+  if (went?.ok || went?.status === "cancelled") return; // Terminal is in front with the line in it; or the person closed the choice
+  if (await copyText(line)) mini.ui.toast("Copied the line. Paste it in a terminal and press Enter.");
+  else mini.ui.toastError(`Terminal could not be opened. Run this line in one: ${line}`);
 }

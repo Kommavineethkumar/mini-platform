@@ -13,7 +13,7 @@ import { type RunError, sameMistake } from "../../src/run/model";
 import { openRunError, showRun, stopsNow } from "../../src/run/runField";
 
 const TEXT = "const n: number = greet();\nn.toFixd(2);\nconst c = 3;\n";
-const calls: ProblemsCallbacks = { onShow: () => {}, onFixed: () => {}, onStep: () => {}, key: "Ctrl+.", buttonsKey: "Alt+Enter", onAsk: () => {} };
+const calls: ProblemsCallbacks = { onShow: () => {}, onFixed: () => {}, onStep: () => {}, onNothing: () => {}, key: "Ctrl+.", buttonsKey: "Alt+Enter", onAsk: () => {} };
 const found: Problem[] = [
   { from: 6, to: 7, program: true, grade: "error", words: "This is `string`, but `number` is needed here.", exact: "Type 'string' is not assignable to type 'number'.", name: "typescript 2322" },
   { from: 46, to: 47, program: true, grade: "hint", words: "Nothing uses `c`.", unused: true, name: "typescript 6133" },

@@ -130,12 +130,12 @@ it("shows what it finds, in plain words with the exact ones, and repairs it as o
   expect(root.querySelector(".ed-problem p")?.textContent).toBe("This is string, but number is needed here.");
   expect(root.querySelector(".ed-problem-exact")?.textContent).toBe("Type 'string' is not assignable to type 'number'.");
   await key("F8");
-  await vi.waitFor(() => expect([...root.querySelectorAll(".ed-problem button")].map((b) => b.firstChild?.textContent)).toEqual(["Change spelling to 'toFixed'", "More fixes", "Explain", "Fix with Agent"]), slow);
+  await vi.waitFor(() => expect([...root.querySelectorAll(".ed-problem button")].map((b) => b.firstChild?.textContent)).toEqual(["Change to toFixed", "Declare it", "Explain", "Fix with Agent"]), slow);
   await key("Enter", { altKey: true });
-  expect(document.activeElement?.textContent).toContain("Change spelling");
-  await press("More fixes");
+  expect(document.activeElement?.textContent).toContain("Change to");
+  expect(document.activeElement?.className).toContain("primary");
   expect(button("Two files")).toBeUndefined();
-  expect(button("Declare it")).toBeTruthy();
+  expect(button("Fix all spelling")).toBeUndefined(); // "all" is this one alone
   await key(".", { ctrlKey: true });
   await vi.waitFor(() => expect(editor().state.doc.line(3).text).toBe("n.toFixed(2);"), slow);
   await act(async () => { undo(editor()); });
@@ -148,6 +148,66 @@ it("shows what it finds, in plain words with the exact ones, and repairs it as o
   expect(asked.data.attachments[0]?.text).toContain("n.toFixd(2);");
   expect(asked.data.attachments[1]?.text).toMatch(/typescript \d+\n```\n/);
 }, 30_000);
+
+it("takes the repair's key everywhere, and says quietly when there is nothing to fix", async () => {
+  await running();
+  const fixKey = async () => { const e = new KeyboardEvent("keydown", { key: ".", ctrlKey: true, bubbles: true, cancelable: true }); await act(async () => { editor().contentDOM.dispatchEvent(e); }); return e.defaultPrevented; };
+  expect(await fixKey()).toBe(true);
+  expect(root.querySelector(".ed-problem-nothing")?.textContent).toBe("Nothing to fix here");
+  expect(mocks.toast).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(root.querySelector(".ed-problem-nothing")).toBeNull(), slow);
+  await open("greet.ts");
+  await act(async () => { root.querySelector<HTMLElement>(".ed-code-state")?.click(); });
+  await press("Turn off for this folder");
+  await vi.waitFor(() => expect(state()).toBeUndefined(), slow);
+  expect(await fixKey()).toBe(true); // no program watches the file: still not the window's
+  await open("notes.md");
+  expect(await fixKey()).toBe(false);
+}, 20_000);
+
+it("shows the places that belong to a mistake in its card, goes to them, and folds a long message", async () => {
+  await running();
+  const tall = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(200);
+  found(1, [{ ...TWO[0], message: `Type 'string' is not assignable to type 'number'.\n${"  more\n".repeat(20)}`, relatedInformation: [
+    { location: { uri: "file:///w/app/main.ts", range: at(3, 6, 3, 9) }, message: "Declared here." },
+    { location: { uri: "file:///w/app/greet.ts", range: at(0, 13, 0, 18) }, message: "'greet' is declared here." },
+    { location: { uri: "file:///usr/lib/lib.d.ts", range: at(8, 0, 8, 1) }, message: "In the library." },
+  ] }, { ...TWO[0], code: 9999, message: "Something more about it." }]);
+  await vi.waitFor(() => expect(count()).toBe("1 problem"), slow);
+  await key("F8");
+  const notes = () => [...root.querySelectorAll<HTMLElement>(".ed-problem-note")].map((e) => [e.tagName, [...e.children].map((c) => c.textContent).join(" ")]);
+  expect(notes()).toEqual([["BUTTON", "Line 4 Declared here."], ["BUTTON", "greet.ts:1 'greet' is declared here."], ["P", "lib.d.ts:9 In the library."]]);
+  expect(root.querySelector(".ed-problem")?.textContent).toContain("Something more about it.");
+  await press("Show all");
+  expect(root.querySelector(".ed-problem-exact.whole")).not.toBeNull();
+  tall.mockRestore();
+  await press("Line 4");
+  expect(editor().state.selection.main.head).toBe(MAIN.indexOf("old"));
+  expect(root.querySelector(".ed-problem")).toBeNull();
+  await key("F8");
+  await press("greet.ts:1");
+  await vi.waitFor(() => expect(root.querySelector('.tabs [data-on="true"]')?.getAttribute("title")).toBe("greet.ts"), slow);
+}, 20_000);
+
+it("counts unused code only when the project makes it an error, and marks it the same way", async () => {
+  await running();
+  found(1, [{ ...TWO[2], severity: 2 }]);
+  await vi.waitFor(() => expect(root.querySelector(".cm-unused")).not.toBeNull(), slow);
+  expect([count(), root.querySelector(".cm-problem")]).toEqual([undefined, null]);
+  found(1, [{ ...TWO[2], severity: 1 }]);
+  await vi.waitFor(() => expect(count()).toBe("1 problem"), slow);
+  expect(root.querySelector(".cm-unused.cm-problem")?.textContent).toBe("old");
+}, 20_000);
+
+it("says whose TypeScript a yes would run", async () => {
+  mocks.settings = { labsCode: true };
+  await mount(); await open("main.ts");
+  await vi.waitFor(() => expect(root.querySelector(".ed-code-ask")?.textContent).toContain("with the TypeScript on this computer"), slow);
+  await act(async () => { render(null, root); }); root.remove();
+  files["node_modules/typescript/package.json"] = '{"name":"typescript","version":"5.9.3"}';
+  await mount(); await open("main.ts");
+  await vi.waitFor(() => expect(root.querySelector(".ed-code-ask")?.textContent).toContain("runs this project's own TypeScript"), slow);
+}, 20_000);
 
 it("leaves the line being written alone for longer than the rest", async () => {
   await running();
@@ -193,10 +253,10 @@ it("suggests from the program, brings the import along, and shows a call's param
 it("offers the install line when the program is not there, typed and not run", async () => {
   host.installed = { "typescript-language-server": null, vtsls: null };
   mocks.settings = { labsCode: true };
-  mocks.call.mockImplementation(async (action: string) => (action === "terminal.start.v1" ? { sessionId: "t1" } : { ok: true }));
   await mount(); await open("main.ts");
-  await press("Put the install line in Terminal");
-  await vi.waitFor(() => expect(mocks.call).toHaveBeenCalledWith("terminal.input.v1", { sessionId: "t1", data: "npm install -g typescript-language-server typescript", appendNewline: false }), slow);
+  await press("Put it in Terminal");
+  await vi.waitFor(() => expect(mocks.send).toHaveBeenCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/`, command: "npm install -g typescript-language-server typescript", name: "Install for TypeScript and JavaScript" } }), slow);
+  expect(mocks.openView).not.toHaveBeenCalled();
   expect(host.log).toEqual([]);
   // It has been installed meanwhile: coming back asks the first question.
   host.installed = { "typescript-language-server": "/x" };
@@ -270,11 +330,10 @@ it("More stays short with many labs on, and opens the rest in place", async () =
   const rows = () => [...document.querySelectorAll('[role="menuitem"] .t')].map((e) => e.textContent);
   await act(async () => { root.querySelector<HTMLElement>("[aria-label='More']")?.click(); });
   const before = rows();
-  expect(before).toContain("Turn on code help");
   expect(before).toContain("More tools…");
-  expect(before).not.toContain("Run…");
+  expect(before).not.toContain("Turn on code help");
   await press("More tools…");
-  expect(rows()).toEqual(expect.arrayContaining([...before.filter((r) => r !== "More tools…"), "Run…"]));
+  expect(rows()).toEqual(expect.arrayContaining([...before.filter((r) => r !== "More tools…"), "Run…", "Turn on code help"]));
 }, 20_000);
 
 const ts = programAt("typescript-language-server");
@@ -289,7 +348,7 @@ it.skipIf(!ts)("works with the real TypeScript program: found, repaired, suggest
   await vi.waitFor(() => expect(count()).toBe("2 problems"), { timeout: 20_000 });
   expect(root.querySelector(".cm-unused")?.textContent).toBe("old");
   await key("F8"); await key("F8");
-  await vi.waitFor(() => expect(button("Change spelling to 'toFixed'")).toBeTruthy(), slow);
+  await vi.waitFor(() => expect(button("Change to toFixed")).toBeTruthy(), slow);
   await key(".", { ctrlKey: true });
   await vi.waitFor(() => expect(count()).toBe("1 problem"), slow);
   await act(async () => { editor().dispatch({ selection: { anchor: 11 } }); });
