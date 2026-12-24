@@ -5,10 +5,12 @@ import { api } from "../api/client";
 import { inboxItems, inboxOpen, inboxTeam } from "./inbox";
 import { parseGiven, type GivenTask } from "./inboxGivenLogic";
 
-const read = signal<{ team: string; tasks: GivenTask[] }>({ team: "", tasks: [] });
+const read = signal<{ team: string; tasks: GivenTask[]; more?: boolean }>({ team: "", tasks: [] });
 const teamKey = (t: { account: string; org: string } | null): string => (t ? `${t.account}|${t.org}` : "");
 /** Of the team the inbox shows. */
 export const inboxGiven = computed(() => (read.value.team === teamKey(inboxTeam.value) ? read.value.tasks : []));
+/** The list is full, so older tasks are not in it. */
+export const inboxGivenMore = computed(() => !!inboxGiven.value.length && !!read.value.more);
 
 let asked = 0;
 /** False when it could not be read: what was there stays. A Portal that does not have this list yet answers that it does not know the path. */
@@ -17,8 +19,8 @@ export async function refreshGiven(): Promise<boolean> {
   if (!team) return false;
   const seq = ++asked;
   try {
-    const r = await api.portal<unknown>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/tasks/given`, undefined, { cache: "no-store" });
-    if (seq === asked) read.value = { team: teamKey(team), tasks: parseGiven(r, team.account, team.org, team.orgName) };
+    const r = await api.portal<{ more?: unknown } | null>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/tasks/given`, undefined, { cache: "no-store" });
+    if (seq === asked) read.value = { team: teamKey(team), tasks: parseGiven(r, team.account, team.org, team.orgName), more: r?.more === true };
     return true;
   } catch { return false; }
 }
