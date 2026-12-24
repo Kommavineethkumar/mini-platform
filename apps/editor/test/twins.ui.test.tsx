@@ -69,7 +69,7 @@ const place = () => root.querySelector<HTMLElement>(".status .ed-twin");
 const menuRows = () => all('[role="menuitem"]', document).map((b) => b.textContent ?? "");
 const menuRow = async (label: string) => { const b = all('[role="menuitem"]', document).find((x) => x.textContent === label); if (!b) throw new Error(`no row ${label}: ${menuRows().join(", ")}`); await click(b); };
 const more = () => click(one('button[aria-label="More"]'));
-const choices = () => all('.diff-bar [role="tab"]').map((b) => `${b.textContent}${b.getAttribute("aria-selected") === "true" ? " *" : ""}`);
+const choices = () => all('.diff-bar [role="radio"]').map((b) => `${b.textContent}${b.getAttribute("aria-checked") === "true" ? " *" : ""}`);
 const lines = () => all(".twin .dr:not(.ctx):not(.gap)").map((r) => (r.classList.contains("twin-part") ? r.querySelector("button")?.getAttribute("aria-label") : `${r.querySelector(".sg")?.getAttribute("aria-label")}: ${r.querySelector(".tx")?.textContent}`));
 const button = (label: string) => { const b = all(".ed-pane button").find((x) => x.textContent === label || x.getAttribute("aria-label") === label); if (!b) throw new Error(`no button ${label}`); return b; };
 const has = (label: string) => all(".ed-pane button").some((x) => x.textContent === label);
@@ -114,7 +114,7 @@ it("without the desk's word nothing is asked and nothing shows", async () => {
   await start("shop/conf.json", "off");
   await open("shop/same.txt"); await more();
   expect([place(), menuRows().filter((r) => /Compare|Copy to|project/.test(r)), h.stats.filter((p) => p.startsWith("trip/"))]).toEqual([null, [], []]);
-  await click(all('.phead [role="tab"]').find((b) => b.textContent === "Diff") as HTMLElement);
+  await click(all('.phead [role="tab"]').find((b) => b.textContent === "Changes") as HTMLElement);
   expect([choices(), root.querySelector(".twin-sides"), one(".status").textContent?.includes("Diff · read-only")]).toEqual([["Unsaved changes *", "Last checkpoint"], null, true]);
 });
 
