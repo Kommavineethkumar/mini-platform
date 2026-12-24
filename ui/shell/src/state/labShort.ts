@@ -99,6 +99,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   otherways: "Copies of an app sit under the app they came from.",
   versions: "See every version of your app as a picture, and go back to any of them.",
   askabout: "Ask a question about your app without changing it.",
+  appsends: "Apps you make can add a task or a note to your other apps. Mini asks you each time.",
   allsizes: "See your app on a phone, a tablet and a wide screen at once.",
   lineup: "Type your next changes while one is being made. They run in order.",
   wherechanged: "Points out each part of your app that just changed.",
@@ -298,7 +299,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   // Dashboard
-  wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
+  wrapup: "A late afternoon card that lists what got done and moves what did not to tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
   calmboard: "Softens the widgets that say the same as when you last looked.",
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
@@ -316,6 +317,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   afterfail: "After a failure: open the errors, ask the Agent or run it again.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
+  readaloud: "Listen to a PDF with a voice on this computer.",
+  formblanks: "See which fields of a PDF form are still empty.",
+  chaptertime: "See how long the chapter you are reading still takes.",
   pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",
   pdfreviewmarks: "See on the page where a review's comments are.",
   teammarks: "Share your PDF highlights with teammates who have the same file.",
@@ -338,6 +342,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   noteconnections: "See which notes link to each other and why, and fix links that lead nowhere.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
+  tableask: "Sort a table in a note, see what it adds up to, and ask it something.",
   asknotes: "Answers a question from your own notes, with the line each part came from.",
   notetemplates: "Turn a note into a template, and fill in only what changes.",
   notepictures: "Paste or drop a picture into a note, see it there, and press it to see it large.",
@@ -378,9 +383,14 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
-  fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
+  appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  // Tests
+  testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
+  testcompare: "Send the same requests to two servers and read what differs in their answers.",
+  testwatch: "Runs a set of tests every so often, and tells you only when it starts failing or works again.",
   bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",

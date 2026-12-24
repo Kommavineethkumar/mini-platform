@@ -349,6 +349,8 @@ export class LiveSession {
   /** Where the running or last finished command's output starts (OSC 133 C) and ends (D); they follow scrollback trimming. */
   private outStart: IMarker | null = null;
   private outEnd: IMarker | null = null;
+  /** The column the output ended in: the next prompt is drawn from there. */
+  private outEndCol = 0;
   cwd: string;
   readonly scheduleFit: ReturnType<typeof debounce>;
   /** Labs, Co-pilot terminal: what the overlay shows now (null: nothing), and the overlay itself. */
@@ -528,7 +530,7 @@ export class LiveSession {
         // A replayed screen (reattach) repeats old marks: they say nothing about when a command ran.
         if (!this.settling) h.onCommandStart?.(this.id);
       }
-      if (done && this.outStart && !this.outEnd) this.outEnd = t.registerMarker(0) ?? null;
+      if (done && this.outStart && !this.outEnd) { this.outEnd = t.registerMarker(0) ?? null; this.outEndCol = t.buffer.active.cursorX; }
       if (m.kind === "promptStart") this.promptLine.prompt();
       this.last.mark(m, m.kind === "commandExecuted" ? this.outStart : this.outEnd);
       this.afterFail?.changed();
@@ -649,7 +651,8 @@ export class LiveSession {
     for (let i = a.line; i <= b.line; i++) {
       const l = buf.getLine(i);
       if (!l) continue;
-      const text = l.translateToString(!buf.getLine(i + 1)?.isWrapped); // keep the full width when the line wraps on
+      // Its last row stops where the output did: the prompt after it is no output. Else keep the full width when the line wraps on.
+      const text = i === b.line ? l.translateToString(false, 0, this.outEndCol) : l.translateToString(!buf.getLine(i + 1)?.isWrapped);
       if (l.isWrapped && lines.length) lines[lines.length - 1] += text;
       else lines.push(text);
     }

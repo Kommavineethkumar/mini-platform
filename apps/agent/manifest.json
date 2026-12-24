@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.37.0",
+  "version": "1.39.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2685,6 +2685,15 @@
           }
         }
       },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.ready.v1",
+      "title": "Is the agent ready",
+      "description": "Whether Mini's agent has a model it can use here. Says only yes or no: not which model, provider or key.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "model": { "type": "boolean" } }, "required": ["model"] },
       "sideEffect": "none",
       "handler": "worker"
     },

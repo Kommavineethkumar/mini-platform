@@ -20,7 +20,7 @@ const myName = (scope: CollabScope): string => scope.self?.name || "A teammate";
 
 /** Why it was not kept, in words. */
 export class NotKept extends Error {}
-function why(e: unknown, scope: CollabScope): NotKept {
+export function whyNotKept(e: unknown, scope: CollabScope): NotKept {
   if (e instanceof NotKept) return e;
   if (e instanceof HostError && e.status === 403) return new NotKept(`You can look at this ${scope.kind === "project" ? "project" : "workspace"} but not change it.`);
   if (e instanceof HostError && e.code !== "upstream_error") return new NotKept(explain(e));
@@ -120,7 +120,7 @@ export function tick(id: string, on: boolean): Promise<void> {
     catch (e) {
       const now = stepsRead.peek();
       if (now?.place === place) put(ticked(ticksOf(now, scope, undefined), id, !on));
-      toast(why(e, scope).message, { icon: "warn" });
+      toast(whyNotKept(e, scope).message, { icon: "warn" });
     } finally { if (!--writing) void lookSteps(true); }
   });
   queue = next;
@@ -153,7 +153,7 @@ export async function keepSteps(scope: CollabScope, steps: readonly Step[], was:
     if (!mine) throw new NotKept("A teammate changed this list while you had it open. Save again to put yours in its place, or close to leave theirs.");
     void lookSteps(true);
     return { seq: mine.seq, was: was?.value ?? null };
-  } catch (e) { throw why(e, scope); }
+  } catch (e) { throw whyNotKept(e, scope); }
 }
 /** Put the list back as it was, unless somebody has changed it since. */
 export async function undoSteps(scope: CollabScope, kept: Kept): Promise<void> {
@@ -161,7 +161,7 @@ export async function undoSteps(scope: CollabScope, kept: Kept): Promise<void> {
     const r = await writeCoreRoom(scope, "starters", session, [kept.was ? { op: "set", id: LIST_ID, value: kept.was, ifSeq: kept.seq } : { op: "del", id: LIST_ID, ifSeq: kept.seq }]);
     toast(r?.applied.length ? "The first steps are as they were" : "Somebody has changed the first steps since, so they stay as they are");
     void lookSteps(true);
-  } catch (e) { toast(why(e, scope).message, { icon: "warn" }); }
+  } catch (e) { toast(whyNotKept(e, scope).message, { icon: "warn" }); }
 }
 
 /** For tests: forget everything this window holds. */

@@ -16,10 +16,13 @@
 //     object (`restored`). While it is held the object is kept even with one place, which shows nothing linked there.
 //   - Text is at most SURFACE_TEXT_MAX characters; a longer edit is refused, never cut. The app says its item grew past that
 //     (`grown`), so the other places can say why they show an older text.
-//   - An edit from a place that had not seen the object's newest text overtakes it: the edit shows, and the text it overtook is
+//   - An edit from a place that had not seen the object's newest text is joined with it when the two changes are clearly apart
+//     (`joinTexts`, from the text that place last showed): every place then follows the joined text, and the person can undo the
+//     join (`unjoin`). Anything else overtakes it: the edit shows, and the text it overtook is
 //     kept (`others`) until the person chooses (`choose`). An object with a choice waiting is kept even with one place left.
 //   - A place follows its workspace (`followWorkspaces`): a renamed one renames its canvas, a deleted one takes its places away.
 import { SURFACE_OTHERS_MAX, SURFACE_TEXT_MAX, boardWhere, isSurfaceApp, isSurfaceId, parseSurfaceParams, surfaceWhere, type SurfaceParams, type SurfacePlaceIn, type SurfaceView } from "@mini/types/oneSurface";
+import { joinTexts } from "@mini/types/textMerge";
 
 export interface SurfacePlace { app: string; scope: string; item: string; where: string; params: SurfaceParams; rev: number;
   /** While this place is behind (`rev` under the object's): the text it last showed. */
@@ -40,6 +43,8 @@ export interface SurfaceObject {
   gone?: (SurfacePlace & { at: number })[];
   /** Versions kept for the person to choose from, oldest first. */
   others?: SurfaceOther[];
+  /** Earlier texts of the object that a place which is behind may still say it shows (`seen`), so what it writes on from is known. */
+  past?: { rev: number; text: string }[];
   /** The person chose a version while only one place was left: the object is forgotten once that place shows it. */
   last?: true;
 }
@@ -51,6 +56,9 @@ export const MAX_OBJECTS = 500;
 export const PENDING_MS = 5 * 60_000;
 /** How long a place left by a delete waits for that app's Undo to bring the item back. */
 export const HOLD_MS = 30 * 60_000;
+
+/** At most this many earlier texts of an object are kept; the oldest go first. */
+export const PAST_MAX = 5;
 
 export const emptyBook = (): SurfaceBook => ({ v: 1, objects: [] });
 
@@ -70,10 +78,18 @@ const showing = (p: SurfacePlace, rev: number, base?: string): SurfacePlace => {
   const { base: _b, long: _l, ...rest } = p;
   return { ...rest, rev, ...(base === undefined ? {} : { base }) };
 };
+/** `o` with `text` as its next revision. What it read until now is kept while a place may still say it shows that. */
+const moveOn = (o: SurfaceObject, text: string): SurfaceObject => ({ ...o, text, rev: o.rev + 1, past: [...(o.past ?? []), { rev: o.rev, text: o.text }] });
+/** `o` without the earlier texts no place can say it shows any more: a place only ever moves on from the one it shows. */
+const forgetPast = (o: SurfaceObject): SurfaceObject => {
+  const { past, ...rest } = o;
+  const left = past?.filter((x) => o.places.some((p) => p.rev < x.rev)).slice(-PAST_MAX);
+  return left?.length ? { ...rest, past: left } : rest;
+};
 /** `o` put back in the book, or forgotten when nothing is shared (or waiting for the person) any more. */
 const settle = (b: SurfaceBook, o: SurfaceObject): SurfaceBook => {
   const { last, ...rest } = o;
-  const next = last && o.places.some((p) => p.rev < o.rev) ? o : rest;
+  const next = forgetPast(last && o.places.some((p) => p.rev < o.rev) ? o : rest);
   return shared(next) ? replace(b, next) : withoutObj(b, o.id);
 };
 /** `o` without the versions waiting for a choice, or with `others` in their place. */
@@ -93,7 +109,7 @@ export function objectOfItem(b: SurfaceBook, app: string, scope: string, item: s
 }
 
 export type PutResult =
-  | { ok: true; book: SurfaceBook; id: string }
+  | { ok: true; book: SurfaceBook; id: string; joined?: Joined }
   | { ok: false; reason: string };
 
 /**
@@ -109,9 +125,9 @@ export function putOn(b: SurfaceBook, from: string, place: SurfacePlaceIn, text:
   if (was?.pending && was.pending.app !== to) return { ok: false, reason: `It is still on its way to ${nameOf(was.pending.app)}. Try again once it is there.` };
   if (was) {
     // The text here may be newer than the object's, or have overtaken an edit made elsewhere: the same rules as any edit.
-    const at = edited(b, from, was.id, text).book;
+    const { book: at, joined } = edited(b, from, was.id, text);
     const cur = at.objects.find((x) => x.id === was.id);
-    if (cur) return { ok: true, id: cur.id, book: replace(at, { ...cur, pending: { app: to, at: now }, places: cur.places.map((p) => (p.app === from ? { ...p, where: place.where, params: place.params } : p)) }) };
+    if (cur) return { ok: true, id: cur.id, ...(joined ? { joined } : {}), book: replace(at, { ...cur, pending: { app: to, at: now }, places: cur.places.map((p) => (p.app === from ? { ...p, where: place.where, params: place.params } : p)) }) };
   }
   const id = newId();
   const o: SurfaceObject = { id, text, rev: 1, places: [{ app: from, ...place, rev: 1 }], pending: { app: to, at: now } };
@@ -140,19 +156,24 @@ export function notTaken(b: SurfaceBook, id: string): SurfaceBook {
   return shared(left) ? replace(b, left) : withoutObj(b, id);
 }
 
+/** Two edits joined into one text: the object's revision then, and the two versions, the one whose edit was just heard first. */
+export interface Joined { rev: number; versions: [SurfaceOther, SurfaceOther] }
+
 export interface EditResult {
   book: SurfaceBook;
   changed: boolean;
   /** The text this edit overtook, kept for the person to choose from: the place had not seen it yet. */
   kept?: string;
-  /** Nothing was changed there: the place only has not followed the newest text yet and is to be told it again. */
+  /** This edit and the text it had not seen were joined: every place, this one too, is behind until it follows. */
+  joined?: Joined;
+  /** Nothing new is in it: the place only has not followed the newest text yet and is to be told it again. */
   behind?: true;
 }
 
 /**
  * `app` changed its item of `id` to `text`: the object takes it and every other place is behind until it follows. When this
- * place had not seen the object's newest text, both changed at once: that text is kept in `others`, never dropped, unless it has
- * no words or this one holds it whole.
+ * place had not seen the object's newest text, both changed at once. Changes that are clearly apart are joined, while no choice
+ * waits already. Otherwise the newest text is kept in `others`, never dropped, unless it has no words or this one holds it whole.
  */
 export function edited(b: SurfaceBook, app: string, id: string, text: string): EditResult {
   const o = b.objects.find((x) => x.id === id);
@@ -163,23 +184,35 @@ export function edited(b: SurfaceBook, app: string, id: string, text: string): E
   }
   const behind = p.rev < o.rev;
   if (behind && text === p.base) return { book: b, changed: false, behind: true };
+  const from = o.places.find((x) => x !== p && x.rev === o.rev)?.app ?? o.places.find((x) => x !== p)?.app ?? app;
+  const join = behind && p.base !== undefined && !o.others?.length ? joinTexts(p.base, text, o.text) : null;
+  if (join !== null && join !== text && join.length <= SURFACE_TEXT_MAX) {
+    // This place shows its own words until it follows the joined text, so it stays behind and is known to show them.
+    const wrote = { ...showing(p, p.rev), base: text };
+    if (join === o.text) return { book: settle(b, { ...o, places: o.places.map((x) => (x === p ? wrote : x)) }), changed: false, behind: true };
+    const next = moveOn({ ...o, places: o.places.map((x) => (x === p ? wrote : x.rev === o.rev ? { ...x, base: o.text } : x)) }, join);
+    return { book: settle(b, next), changed: true, joined: { rev: next.rev, versions: [{ app, text }, { app: from, text: o.text }] } };
+  }
   const rev = o.rev + 1;
   const words = o.text.trim();
-  const kept = behind && words && !text.includes(words) ? o.text : undefined;
-  const from = o.places.find((x) => x !== p && x.rev === o.rev)?.app ?? o.places.find((x) => x !== p)?.app ?? app;
+  const kept = behind && join !== text && words && !text.includes(words) ? o.text : undefined;
   // A version is settled once it shows again, and once the place that wrote it has written on from it.
   const others = (o.others ?? []).filter((x) => x.text !== text && x.text !== p.base && x.text !== kept);
   if (kept !== undefined) others.push({ app: from, text: kept });
   const places = o.places.map((x) => (x === p ? showing(x, rev) : x.rev === o.rev ? { ...x, base: o.text } : x));
-  return { book: settle(b, withOthers({ ...o, text, rev, places }, others.slice(-SURFACE_OTHERS_MAX))), changed: true, ...(kept === undefined ? {} : { kept }) };
+  return { book: settle(b, withOthers({ ...moveOn(o, text), places }, others.slice(-SURFACE_OTHERS_MAX))), changed: true, ...(kept === undefined ? {} : { kept }) };
 }
 
-/** `app`'s item of `id` now shows the object as of `rev`. */
+/**
+ * `app`'s item of `id` now shows the object as of `rev`. That can be older than what the shell had it at: the app followed a
+ * text that crossed an edit of its own on the way. Its messages arrive in order, so the last one is what it shows.
+ */
 export function seen(b: SurfaceBook, app: string, id: string, rev: number): SurfaceBook {
   const o = b.objects.find((x) => x.id === id);
   const p = o && placeOf(o, app);
-  if (!o || !p || rev > o.rev || rev <= p.rev) return b;
-  return settle(b, { ...o, places: o.places.map((x) => (x === p ? showing(x, rev) : x)) });
+  if (!o || !p || rev > o.rev || rev === p.rev) return b;
+  const text = rev < o.rev ? o.past?.find((x) => x.rev === rev)?.text : undefined;
+  return settle(b, { ...o, places: o.places.map((x) => (x === p ? showing(x, rev, text) : x)) });
 }
 
 /** `app`'s item of `id` grew past what an object carries, or fits again. */
@@ -205,7 +238,44 @@ export function choose(b: SurfaceBook, app: string, id: string, rev: number, pic
   const next = withOthers(o, []);
   if (!other) return { ok: true, book: settle(b, next) };
   const places = o.places.map((x) => (x.rev === o.rev ? { ...x, base: o.text } : x));
-  return { ok: true, book: settle(b, { ...next, text: other.text, rev: o.rev + 1, places, ...(places.length === 1 ? { last: true as const } : {}) }) };
+  return { ok: true, book: settle(b, { ...moveOn(next, other.text), places, ...(places.length === 1 ? { last: true as const } : {}) }) };
+}
+
+/**
+ * The person undoes a join of `id`: the two versions wait for a choice, as if they had not been joined. When nothing was written
+ * since, the first of them shows; otherwise the text there is now stays, and both wait beside it, so nothing typed since is lost.
+ * The object is left as it is when it is gone or a choice waits already.
+ */
+export function unjoin(b: SurfaceBook, id: string, j: Joined): SurfaceBook {
+  const o = b.objects.find((x) => x.id === id);
+  if (!o || o.others?.length) return b;
+  const [mine, theirs] = j.versions;
+  if (o.rev !== j.rev) return replace(b, withOthers(o, j.versions.filter((v) => v.text !== o.text)));
+  // The place that wrote the first version may not have followed the join yet: it shows that text already.
+  const places = o.places.map((x) => (x.rev === o.rev ? { ...x, base: o.text } : x.base === mine.text ? showing(x, o.rev + 1) : x));
+  return settle(b, { ...withOthers(moveOn(o, mine.text), [theirs]), places });
+}
+
+/**
+ * A join heard right after `was`, by a place that wrote on before it had followed that one: still the same two versions, one of
+ * them longer now, so it is said and undone once. Null when this one stands on its own. `before` is the book `next` was heard in.
+ */
+export function sameJoin(before: SurfaceBook, id: string, was: Joined | undefined, next: Joined): Joined | null {
+  const o = before.objects.find((x) => x.id === id);
+  if (!o || !was || was.rev !== o.rev) return null;
+  const [now] = next.versions;
+  const base = placeOf(o, now.app)?.base;
+  const i = was.versions.findIndex((v) => v.app === now.app && v.text === base);
+  const other = was.versions[1 - i];
+  return i < 0 || !other ? null : { rev: next.rev, versions: [now, other] };
+}
+
+/** What a linked item is in each app, in Mini's words. */
+const ITEM_WORDS: Readonly<Record<string, string>> = { "dev.mini.notes": "note", "dev.mini.canvas": "sticky", "dev.mini.teamboard": "card" };
+/** "Your note and its sticky both changed, so Mini joined them.": the one line a join says, the note first. */
+export function joinWords(j: Joined): string {
+  const [a, b] = Object.keys(ITEM_WORDS).filter((app) => j.versions.some((v) => v.app === app)).map((app) => ITEM_WORDS[app]);
+  return a && b ? `Your ${a} and its ${b} both changed, so Mini joined them.` : "Your note changed in two places, so Mini joined them.";
 }
 
 /** The workspace a place is in, or "" when its scope does not say. A workspace on this device has an id that starts `local:`. */
@@ -348,7 +418,8 @@ export function parseBook(raw: unknown): SurfaceBook {
       gone.push({ app: g.app, scope: g.scope, item: g.item, where, params, rev: Math.min(g.rev as number, o.rev as number), ...extras(g), at: g.at as number });
     }
     const others = (Array.isArray(o.others) ? (o.others as Partial<SurfaceOther>[]) : []).flatMap((x) => (x && isSurfaceApp(x.app) && typeof x.text === "string" && x.text.length <= SURFACE_TEXT_MAX ? [{ app: x.app, text: x.text }] : [])).slice(-SURFACE_OTHERS_MAX);
-    const obj: SurfaceObject = { id: o.id, text: o.text, rev: o.rev as number, places, ...(pending ? { pending } : {}), ...(gone.length ? { gone } : {}), ...(others.length ? { others } : {}), ...(o.last === true ? { last: true as const } : {}) };
+    const past = (Array.isArray(o.past) ? (o.past as { rev: number; text: string }[]) : []).filter((x) => x && Number.isSafeInteger(x.rev) && x.rev < (o.rev as number) && typeof x.text === "string" && x.text.length <= SURFACE_TEXT_MAX).map((x) => ({ rev: x.rev, text: x.text })).slice(-PAST_MAX);
+    const obj: SurfaceObject = { id: o.id, text: o.text, rev: o.rev as number, places, ...(pending ? { pending } : {}), ...(gone.length ? { gone } : {}), ...(others.length ? { others } : {}), ...(past.length ? { past } : {}), ...(o.last === true ? { last: true as const } : {}) };
     if (!places.length || !shared(obj)) continue;
     seenIds.add(o.id);
     objects.push(obj);

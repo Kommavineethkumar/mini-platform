@@ -28,6 +28,7 @@ import { watchCopyCall } from "./ui/copyCall";
 import { watchGravity } from "./ui/gravity";
 import { watchProjectNames } from "./ui/projectNames";
 import { watchLook } from "./ui/look";
+import { seamItemOf } from "./ui/chatPlace";
 
 /** The views whose component is, or holds, a <main> element (the chat beside its list, and two that are one). */
 const OWN_MAIN: ReadonlySet<string> = new Set(["main", "handoff-preview", "task-proposal"]);
@@ -203,6 +204,9 @@ async function boot() {
   if (keptNote) void c.openMemory(keptNote);
   // Opened by the bar's "Browse skills" when no Agent was open (view param `skills`): the Skills sheet.
   if ((init.view?.params as { skills?: unknown } | undefined)?.skills === true) void c.openSkills();
+  // Opened from what "Send to…" sent on (ui/sendTo.ts), with no Agent open yet: the chat is shown, now at that answer.
+  const sentFrom = seamItemOf(init.view?.params);
+  if (sentFrom) void c.seamGoBack(sentFrom.convId, sentFrom.item);
   c.watchHandoffs();
   publishSidebar(mini, c, { kinMoves });
   // Top-bar action "New chat" (AK17).
