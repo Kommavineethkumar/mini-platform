@@ -12,7 +12,9 @@ import { peakOf, type Peak } from "../core/peak";
 import { loadStatus } from "../core/status";
 import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
 import type { Live } from "../live";
+import type { MiniPage } from "../core/advice";
 import { Bars, type BarRow } from "./Bars";
+import { BusyBanner, useBusyNote } from "./BusyBanner";
 import { Legend, LineChart } from "./LineChart";
 import { PageMore, type MoreRow } from "./PageMore";
 import { PondSection, type PondView } from "./Pond";
@@ -25,6 +27,8 @@ export interface Actions {
   copy(text: string): Promise<boolean>;
   openCacheFolder(): Promise<void>;
   clearCaches(): Promise<{ freedBytes: number; folders: number; skippedRunning: string[] }>;
+  /** Opens one of Mini's own pages (Settings, Library), where what the advice names is done. */
+  openPage?(page: MiniPage): void;
 }
 
 type Said = { text: string; ok: boolean };
@@ -145,6 +149,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     setFocusGroup(null);
   }, [shown, focusGroup, techOpen]);
   const snap = live.snap;
+  // The pond's own sentence says this there (Labs); on Numbers a note does.
+  const busyNote = useBusyNote(snap, live.hist, shown === "numbers" && !live.taken);
   // An add-on hand-off brings the first marked row into view once, when the numbers are there.
   const scrolledFor = useRef<AddOnFocus | null>(null);
   useEffect(() => {
@@ -289,11 +295,13 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       {/* Always there (out of the layout while empty), so a result that appears is heard. */}
       <div role="status" class={said ? undefined : "sr-only"}>{said && <p class="muted sm-said">{said.text}</p>}</div>
 
-      {/* One banner at a time: access taken back (it holds the way to the Library), else an error, else the add-on note.
+      {/* One banner at a time: access taken back (it holds the way to the Library), else an error, else the add-on note,
+          else what one busy part of Mini is and what helps.
           A held-back add-on note loses nothing: its rows still say "add-on in …" in Processes. */}
       {live.taken ? <TakenNote live={live} openLibrary={openLibrary} />
         : live.error ? <Banner tone="warn" role="alert">{live.error}</Banner>
         : note && <Banner tone="info" role="note" title={note.title} onDismiss={() => setFocus(null)} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
+      {!live.taken && !live.error && !note && busyNote.note && <BusyBanner note={busyNote.note} appId={snap.groups.find((g) => g.id === busyNote.note?.id)?.appId ?? null} openPage={actions.openPage} onClose={busyNote.close} />}
       {manual !== null && (
         <section class="card" aria-label="Diagnostics text">
           <div class="card-h">

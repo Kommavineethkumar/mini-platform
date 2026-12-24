@@ -81,7 +81,7 @@ export interface Pond {
   basis: string | null;
 }
 
-const PLURAL_KINDS: ReadonlySet<MetricsGroupKind> = new Set(["webview", "terminal", "other"]);
+export const PLURAL_KINDS: ReadonlySet<MetricsGroupKind> = new Set(["webview", "terminal", "other"]);
 const verb = (k: MetricsGroupKind, one: string, many: string) => (PLURAL_KINDS.has(k) ? many : one);
 
 /** How Mini names the kind in "more than Mini expects for …". */
