@@ -90,6 +90,8 @@ const IS = {
   begins: has("new|open|to do|todo|planned|not started|asked|requested|idea|offen|neu|geplant|nouveau|à faire|ouvert|nuevo|pendiente|abierto|novo|aberto|nuovo|aperto|nieuw|yeni|açık|новый|открыт|नया|新規|未着手|待办|신규"),
   hot: has("urgent|high|late|overdue|problem|blocked|broken|critical|out of stock|dringend|hoch|überfällig|haute|en retard|urgente|alta|atrasado|acil|срочно|紧急|緊急|高"),
   wait: has("waiting|pending|on hold|paused|low|wartet|wartend|en attente|pendiente|en espera|in attesa|wacht|bekliyor|ожидание|待機|等待|保留"),
+  hands: has("who|owner|assignee|assigned to|responsible|zuständig|bearbeiter|responsable|encargado|responsável|incaricato|verantwoordelijk|sorumlu|ответственный|担当|担当者|负责人|담당자"),
+  people: has("name|names|contact|person|by|customer|client|company|manager|driver|teacher|student|patient|tenant|guest|kunde|firma|fahrer|client|société|cliente|empresa|klant|müşteri|клиент|компания|ग्राहक|顧客|客户|고객"),
   person: has("who|owner|assignee|assigned to|responsible|person|contact|by|company|client|customer|team|place|location|where|room|ort|firma|zuständig|responsable|lieu|société|empresa|lugar|cliente|verantwoordelijk|ответственный|担当|负责人"),
 } as const;
 
@@ -161,6 +163,8 @@ export const inOrder = (options: readonly string[]): string[] => {
   const at = (o: string) => (IS.begins.test(o) ? 0 : IS.over.test(o) ? 2 : 1);
   return [...options].sort((a, b) => at(a) - at(b));
 };
+/** Whether a field names people or companies. Their names belong in the records, not among the words of a choice, which are part of the app. */
+export const namesPeople = (label: string): boolean => IS.hands.test(label) || IS.people.test(label);
 export const isStatus = (label: string, options: readonly string[]): boolean =>
   options.length <= 8 && (IS.status.test(label) || (options.some((o) => IS.over.test(o)) && options.some((o) => IS.begins.test(o) || IS.wait.test(o))));
 
@@ -202,15 +206,17 @@ export function ownApp(app: OwnApp): ReadySpec {
 
   const day = (f: OwnKey) => (f.type === "datetime" ? `(r.${f.key} || "").slice(0, 10)` : `r.${f.key}`);
   const search = js(`(r) => [${all.filter((f) => !["number", "yesno", "file"].includes(f.type)).map((f) => (f.type === "list" ? `...r.${f.key}` : f.type === "date" ? `dateWords(r.${f.key})` : `r.${f.key}`)).join(", ")}]`);
-  const filters = Object.fromEntries(choices.slice(0, 3).map((f) => [f.label, js(`(r) => r.${f.key}`)]));
+  // Up to three filters: the choices, then who has it.
+  const picks = [...choices, ...rest.filter((f) => f.type === "text" && IS.hands.test(f.label))].slice(0, 3);
+  const filters = Object.fromEntries(picks.map((f) => [f.label, js(`(r) => r.${f.key}`)]));
   const order = Object.fromEntries(choices.slice(0, 3).map((f) => [f.label, f.options ?? []]));
   const nothing = (words: string): readonly [string, string] => [`No ${many} yet`, words];
   const first = `Add the first ${one}, and it shows here.`;
 
   const views: Record<string, ReadyView> = {
     all: {
-      kind: "list", label: capital(many), about: `every ${one}, with search${choices.length ? ` and a filter by ${choices.slice(0, 3).map((f) => f.label).join(", ")}` : ""}`, table, search,
-      ...(choices.length ? { filters, order } : {}), sort: hasOver ? js(`(a, b) => isOver(a) - isOver(b) || byName(${J(title.key)})(a, b)`) : byTitle, empty: nothing(first),
+      kind: "list", label: capital(many), about: `every ${one}, with search${picks.length ? ` and a filter by ${picks.map((f) => f.label).join(", ")}` : ""}`, table, search,
+      ...(picks.length ? { filters, order } : {}), sort: hasOver ? js(`(a, b) => isOver(a) - isOver(b) || byName(${J(title.key)})(a, b)`) : byTitle, empty: nothing(first),
     },
   };
   if (status) views.board = {
@@ -321,7 +327,7 @@ function months() {
     plan: {
       who: `Someone who keeps ${many} and wants to find, change and add them quickly.`,
       features: [
-        `Add, edit and remove ${many}, with Undo`, `Search ${list}${choices.length ? ` and filter by ${choices.slice(0, 3).map((f) => f.label).join(", ")}` : ""}`, `Open one to see everything about it`,
+        `Add, edit and remove ${many}, with Undo`, `Search ${list}${picks.length ? ` and filter by ${picks.map((f) => f.label).join(", ")}` : ""}`, `Open one to see everything about it`,
         ...(status ? [`Drag a ${one} to another ${status.label} on the board`] : []), ...(views.calendar && date ? [`See ${many} on a calendar by ${date.label}`] : []), ...(done ? [`Tick a ${one} off as ${done.label}`] : []),
       ],
       rules: [

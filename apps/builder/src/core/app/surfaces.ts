@@ -455,7 +455,7 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
 // ---- the manifest ------------------------------------------------------------------------------------
 
 /** The ids of the actions a draft's worker answers. Action ids are global in Mini, so they start with the app's own id. */
-const namespaceOf = (appId: string) => appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
+export const namespaceOf = (appId: string) => appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
 export function surfaceActionIds(appId: string) {
   const ns = namespaceOf(appId);
   return { widget: `${ns}.widget.v1`, add: `${ns}.add.v1`, reminders: `${ns}.reminders.v1` };
