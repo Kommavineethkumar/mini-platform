@@ -33,9 +33,9 @@ describe("the card for starting a tool", () => {
   it("names the tool, shows the exact command, and offers Allow once and Don't allow only", () => {
     const c = cardFor(start({}));
     expect(c.what.text).toBe("Start the linear tool");
-    expect(c.what.sub).toBe("Runs a program on this Mac");
+    expect(c.what.sub).toBe("Runs a program on this computer");
     expect(c.preview).toEqual({ kind: "command", text: "npx -y linear-mcp" });
-    expect(c.where.text).toBe("On this Mac");
+    expect(c.where.text).toBe("On this computer");
     expect(c.undo.text).toBe("Stop it in Settings");
     expect(c.offers.map((o) => o.id)).toEqual(["deny", "once"]);
     expect(c.offers.map((o) => o.label)).toEqual(["Don't allow", "Allow once"]);

@@ -154,7 +154,7 @@ describe("the card", () => {
     const c = cardFor(req({ action: "mail.send.v1", task: "t1", detail: { input: { to: ["accounts@northwind.example", "b@x.example"] } } }));
     expect(c.risk).toBe("medium");
     expect(c.where.text).toBe("Mail · accounts@northwind.example +1 others");
-    expect(c.undo).toMatchObject({ state: "no", sub: "It leaves your Mac" });
+    expect(c.undo).toMatchObject({ state: "no", sub: "It leaves your computer" });
     expect(c.offers.map((o) => o.id)).toEqual(["deny", "once"]);
   });
 
@@ -281,7 +281,7 @@ describe("the card", () => {
 
   it("speaks the four cells in order", () => {
     const c = cardFor(req({ action: "mail.send.v1", detail: { input: { to: "a@b.example" } } }));
-    expect(spokenCells(c)).toMatch(/^What: .*\. Where: Mail · a@b\.example\. Cost: Free\. Undo: Can't be undone, It leaves your Mac\.$/);
+    expect(spokenCells(c)).toMatch(/^What: .*\. Where: Mail · a@b\.example\. Cost: Free\. Undo: Can't be undone, It leaves your computer\.$/);
   });
 });
 
@@ -406,7 +406,7 @@ describe("the host's card (TRUST-HOST.md Part 2, spec 5.2)", () => {
     what: { text: "Send 1 email, 86 words", source: "mini" },
     where: { text: "Mail · accounts@northwind.example", sub: "Outside Halden Studio", source: "mini" },
     cost: { text: "Free", source: "mini" },
-    undo: { text: "Can't be undone", sub: "It leaves your Mac", state: "no", source: "mini" },
+    undo: { text: "Can't be undone", sub: "It leaves your computer", state: "no", source: "mini" },
     preview: { kind: "text", text: "Subject: Over budget\n\nHi, the Q3 print run is over budget by £240." },
     offers: [
       { id: "deny", decision: "deny", label: "Don't allow" },

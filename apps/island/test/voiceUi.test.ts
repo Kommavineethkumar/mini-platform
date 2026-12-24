@@ -15,7 +15,7 @@ describe("the Voice button beside Done", () => {
 });
 
 describe("the Voice keys as a person reads them", () => {
-  it("names the Mac keys", () => {
+  it("names your computer keys", () => {
     expect(keyLabels(true)).toEqual({ mute: "⇧⌘M", end: "⌘.", muteAria: "Meta+Shift+M" });
   });
   it("names the keys elsewhere", () => {

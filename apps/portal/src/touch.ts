@@ -113,8 +113,8 @@ export const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.jo
 const inSentence = (name: string): string => (/^Its own /.test(name) ? `i${name.slice(1)}` : name);
 const lower = (s: string) => (s && !/^[A-Z]{2}/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 
-/** The shared sentences say "this Mac" (the reader's own). Here the reader decides for the people who will install it. */
-const theirs = (sentence: string): string => sentence.replace(/\bthis Mac\b/g, "the person's computer");
+/** The shared sentences say "this computer" (the reader's own). Here the reader decides for the people who will install it. */
+const theirs = (sentence: string): string => sentence.replace(/\bthis computer\b/g, "the person's computer");
 
 /** One line of "In plain words" for a lit tile: "Terminal Buddy could open terminal sessions on the person's computer." and its notes. */
 export interface PlainLine { id: string; text: string; notes: string[]; amber: boolean; isNew: boolean }

@@ -90,7 +90,7 @@ async "captour.process.v1"(input, ctx) {
 },
 ```
 
-Name commands exactly; `["git"]` allows `git`, not `/usr/bin/git`. Prefer a specific command over a shell: a `sh` entry lets the app run anything. The review reads "Run programs on this Mac".
+Name commands exactly; `["git"]` allows `git`, not `/usr/bin/git`. Prefer a specific command over a shell: a `sh` entry lets the app run anything. The review reads "Run programs on this computer".
 
 ## host.git
 

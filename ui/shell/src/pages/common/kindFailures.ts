@@ -78,8 +78,8 @@ function read(e: unknown): Read {
  * Each pattern is the start of one fixed sentence; text a host or an app wrote is never matched here.
  */
 const SAID: [RegExp, FailureKind][] = [
-  [/^Mini lost its (?:session with this Mac|connection to the host)\b/, "session"],
-  [/^Cannot reach Mini on this Mac\b|^Mini cannot reach its host\b/, "host"],
+  [/^Mini lost its (?:session with this computer|connection to the host)\b/, "session"],
+  [/^Cannot reach Mini on this computer\b|^Mini cannot reach its host\b/, "host"],
   [/^That took too long\b/, "timeout"],
   [/^The request was declined\.$/, "declined"],
   [/^(?:The request expired before anyone answered it|That request expired)\b/, "expired"],

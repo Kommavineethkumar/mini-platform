@@ -51,7 +51,7 @@ describe("the approval card in the review dialog", () => {
     const undo = [...document.querySelectorAll(".ac-cell")][3];
     expect(undo.querySelector(".ac-glyph")?.textContent).toBe("⚠");
     expect(undo.textContent).toContain("Can't be undone");
-    expect(undo.textContent).toContain("It leaves your Mac");
+    expect(undo.textContent).toContain("It leaves your computer");
   });
 
   it("says the risk in words", () => {
@@ -940,7 +940,7 @@ describe("the card that asks to start a tool the person set up", () => {
     open(start());
     const dl = document.querySelector(".approval-card dl")?.textContent ?? "";
     expect(dl).toContain("Start the linear tool");
-    expect(dl).toContain("On this Mac");
+    expect(dl).toContain("On this computer");
     expect(dl).toContain("Stop it in Settings");
     expect(document.querySelector(".ac-preview")?.textContent).toBe("npx -y linear-mcp");
     expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);

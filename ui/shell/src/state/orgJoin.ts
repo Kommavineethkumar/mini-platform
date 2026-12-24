@@ -38,7 +38,7 @@ export function inviteCard(invite: { portalUrl?: string; token: string } | undef
   return {
     rows,
     note: host
-      ? "An invite link carries the portal and a one-time code, not the organisation, your role or who invited you. Mini shows those once you join; nothing changes on this Mac before you press Join."
+      ? "An invite link carries the portal and a one-time code, not the organisation, your role or who invited you. Mini shows those once you join; nothing changes on this computer before you press Join."
       : "Enter the portal address from your invite. Mini shows the organisation and your role once you join.",
   };
 }

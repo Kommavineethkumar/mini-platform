@@ -291,7 +291,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "cairn",
     name: "A note when you leave a pane",
-    sentence: "When you leave a pane, Mini drafts a two line stone of where you were and what you were about to do. It stays on this Mac, and reopening it puts you back.",
+    sentence: "When you leave a pane, Mini drafts a two line stone of where you were and what you were about to do. It stays on this computer, and reopening it puts you back.",
     where: "Command bar: \"Stones\", and Settings › Hand-off",
     switch: { kind: "core", key: "labs.cairn" },
     place: "history",
@@ -1794,8 +1794,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "sayland",
     name: "Send a thought from your phone",
-    sentence: "On your paired phone, Remote gets a Capture tab: say or type a thought and Mini works out which Room it belongs to and says why, with what it understood as chips. Anything it is unsure of is an amber chip you choose before \"Send to the Mac\" wakes up. It lands in that Room's Notes as a new line, highlighted, or as a draft question in the Agent only if you said \"ask\" or \"compare\"; the Agent never sends it. A thought for another Room waits until you open that Room, and Undo takes it back. Offline, it waits on the phone and says so. To match on the phone, the Mac shares your Room names and a few words from their recent items with your paired phone over the existing link; speech is used only where the phone recognises it itself, otherwise you type.",
-    where: "Remote on your paired phone: the Capture tab; on the Mac, the Room's Notes",
+    sentence: "On your paired phone, Remote gets a Capture tab: say or type a thought and Mini works out which Room it belongs to and says why, with what it understood as chips. Anything it is unsure of is an amber chip you choose before \"Send to your computer\" wakes up. It lands in that Room's Notes as a new line, highlighted, or as a draft question in the Agent only if you said \"ask\" or \"compare\"; the Agent never sends it. A thought for another Room waits until you open that Room, and Undo takes it back. Offline, it waits on the phone and says so. To match on the phone, your computer shares your Room names and a few words from their recent items with your paired phone over the existing link; speech is used only where the phone recognises it itself, otherwise you type.",
+    where: "Remote on your paired phone: the Capture tab; on your computer, the Room's Notes",
     switch: { kind: "core", key: "labs.sayland" },
     place: REMOTE_APP,
   },
@@ -1852,7 +1852,7 @@ export const LABS: readonly Lab[] = [
     id: "remotehand",
     name: "Use your phone as a trackpad",
     sentence: "On your paired phone, Remote gets a Hand tab: a trackpad for your own second cursor inside Mini, drawn in your colour and labelled with the phone. Drag to point, tap to click or place a caret; or focus the pad and use the arrow keys and Enter. It is a pointer, not a key: it can press Don't allow, but it never presses Allow, Approve, or anything that sends, pays, deletes, grants, signs or submits, and says so on the phone. It works only inside Mini, never in other apps, and not while Mini is locked. Unpairing the phone stops it at once.",
-    where: "Remote on your paired phone: the Hand tab; on the Mac, the blue cursor labelled with your phone",
+    where: "Remote on your paired phone: the Hand tab; on your computer, the blue cursor labelled with your phone",
     switch: { kind: "core", key: "labs.remotehand" },
     place: REMOTE_APP,
   },
@@ -2018,7 +2018,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "runcard",
     name: "Agent runs on your phone",
-    sentence: "While an Agent run is going, your paired phone pins a card for it at the top of Remote: the pane or app it works in, the plan's steps with the current one marked, and how far it is. Stop it with two presses (edits so far stay on the Mac), or steer it with a chip: Skip this step, Slower, ask me first, or Wrap up now. Anything else, open Mini and steer in your own words. A steer goes through the Agent's usual rules, so if it needs your approval the phone says so and approves nothing. The card carries no page or file content, only titles and progress.",
+    sentence: "While an Agent run is going, your paired phone pins a card for it at the top of Remote: the pane or app it works in, the plan's steps with the current one marked, and how far it is. Stop it with two presses (edits so far stay on your computer), or steer it with a chip: Skip this step, Slower, ask me first, or Wrap up now. Anything else, open Mini and steer in your own words. A steer goes through the Agent's usual rules, so if it needs your approval the phone says so and approves nothing. The card carries no page or file content, only titles and progress.",
     where: "Remote on your paired phone: the top of Controls",
     switch: { kind: "core", key: "labs.runcard" },
     place: REMOTE_APP,
