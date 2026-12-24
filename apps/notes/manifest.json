@@ -1673,6 +1673,28 @@
       "handler": "worker"
     },
     {
+      "id": "notes.widget.todoNotes.v1",
+      "title": "Notes a widget can show",
+      "description": "The notes edited last that have open to-dos, to choose one from for the To-dos widget. To find notes, use notes.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.new.v1",
       "title": "Start a new note",
       "description": "Opens an empty note in the Notes view, ready to type. Needs the Notes view to be open.",
@@ -2343,6 +2365,20 @@
         "dashboard"
       ],
       "privacy": "private",
+      "options": [
+        {
+          "id": "note",
+          "label": "Note",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Every note"
+            }
+          ],
+          "from": "notes.widget.todoNotes.v1"
+        }
+      ],
       "preview": {
         "kind": "list",
         "title": "To-dos in notes",

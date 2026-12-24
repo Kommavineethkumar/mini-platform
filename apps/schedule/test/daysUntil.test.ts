@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { redactWidgetOutput } from "@mini/types/redaction";
 import manifest from "../manifest.json";
-import { DAYS_ROWS, daysUntilWidget } from "../src/daysUntil";
+import { DAYS_ROWS, daysChoices, daysUntilWidget } from "../src/daysUntil";
 import type { Person, ScheduleEvent, Stored } from "../src/model";
-import { nextWidget } from "../src/widgets";
+import { calendarChoices, chosenEvents, nextWidget } from "../src/widgets";
 
 // Sunday 27 December 2026, at nine in the morning.
 const NOW = new Date(2026, 11, 27, 9).getTime();
@@ -46,5 +46,33 @@ describe("Days until", () => {
     const w = manifest.widgets.find((x) => x.id === "days");
     expect(w).toMatchObject({ action: "schedule.widget.days.v1", needs: ["storage.kv"], privacy: "private" });
     expect(checkWidgetData(w?.preview)).toBeNull();
+  });
+});
+
+describe("choosing what they show", () => {
+  it("counts down to the chosen event, and says when it is over or deleted", () => {
+    const w = daysUntilWidget([goa, mum], NOW, "mum");
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w).toMatchObject({ value: 37, chosen: { text: "Mum's birthday" }, items: [{ title: "Mum's birthday" }] });
+    expect(w.items).toHaveLength(1);
+    expect(JSON.stringify(redactWidgetOutput(w, "private", { presenting: true }))).not.toContain("birthday");
+    expect(daysUntilWidget([goa], NOW, "mum")).toMatchObject({ value: 12, chosen: { gone: "event" }, items: [{ title: "Trip to Goa" }] });
+    expect(daysUntilWidget([goa, mum], day(2027, 1, 9), "goa").chosen).toEqual({ gone: "event" });
+    expect(daysUntilWidget([goa], NOW).chosen).toBeUndefined();
+  });
+  it("offers each day ahead once, soonest first", () => {
+    const yearly = whole("ny", "New year", day(2027, 1, 1), day(2027, 1, 2), { repeat: "yearly" });
+    expect(daysChoices([mum, goa, yearly], NOW)).toEqual([{ value: "ny", label: "New year", hint: "In 5 days" }, { value: "goa", label: "Trip to Goa", hint: "In 12 days" }, { value: "mum", label: "Mum's birthday", hint: "In 37 days" }]);
+  });
+  it("Up next: one of a team's two calendars, and without whole days", () => {
+    const team = { account: "a", org: "o", workspace: "a/ws_1" };
+    const review = whole("r", "Review", NOW + 3600_000, NOW + 7200_000), dentist = whole("d", "Dentist", NOW + 3600_000, NOW + 7200_000, {}, true);
+    expect(calendarChoices({ workspace: "local:w" })).toEqual([]);
+    expect(calendarChoices(team).map((c) => c.value)).toEqual(["mine", "shared"]);
+    expect(chosenEvents([review, dentist], { calendar: "mine" }, team)).toEqual({ events: [dentist], chosen: { text: "Only me" } });
+    expect(chosenEvents([review, dentist], { calendar: "shared" }, team).events).toEqual([review]);
+    // The choice was made in a team's workspace: in a personal one there is one calendar, and it all shows.
+    expect(chosenEvents([review, dentist], { calendar: "shared" }, { workspace: "local:w" })).toEqual({ events: [review, dentist] });
+    expect(chosenEvents([review, goa], { wholeDays: false }, team)).toEqual({ events: [review] });
   });
 });

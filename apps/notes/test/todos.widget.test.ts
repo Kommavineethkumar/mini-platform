@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
+import { redactWidgetOutput } from "@mini/types/redaction";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { todosIn } from "../src/todos/model";
@@ -111,5 +112,42 @@ describe("what the widget does to a note", () => {
     expect(withTodo("A\r\n- [x] One\r\n\r\nLater", "Two")).toBe("A\r\n- [x] One\r\n- [ ] Two\r\n\r\nLater");
     expect(withTodo("A\n```\n- [ ] not one\n```\n", "Two")).toBe("A\n```\n- [ ] not one\n```\n\n- [ ] Two");
     expect(withTodo("", "Two")).toBe("- [ ] Two");
+  });
+});
+
+describe("To-dos of one note", () => {
+  it("shows the chosen note's to-dos, says which, and adds to that note", async () => {
+    const { ctx } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "Launch plan\n- [ ] Ship it" }, ctx);
+    await worker["notes.create.v1"]({ text: "Home\n- [ ] Milk" }, ctx);
+    const w = await worker["notes.widget.todos.v1"]({ note: id }, ctx);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w).toMatchObject({ value: 1, chosen: { text: "Launch plan" }, add: { input: { id }, done: "Added to the note" } });
+    expect(w.items?.map((i) => i.title)).toEqual(["Ship it"]);
+    // The title is the note's own words: it stands in no part that a glance or a notice shows.
+    expect(JSON.stringify([w.glance, w.add])).not.toContain("Launch plan");
+    expect(JSON.stringify(redactWidgetOutput(w, "private", { presenting: true }))).not.toContain("Launch plan");
+    const { note } = await worker["notes.todo.add.v1"]({ text: "Tell Ana", id }, ctx);
+    expect(note.text).toBe("Launch plan\n- [ ] Ship it\n- [ ] Tell Ana");
+  });
+
+  it("offers the notes that have open to-dos, and the chosen one also when it has none", async () => {
+    const { ctx } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "Quiet" }, ctx);
+    const home = await worker["notes.create.v1"]({ text: "Home\n- [ ] Milk\n- [ ] Bread" }, ctx);
+    expect((await worker["notes.widget.todoNotes.v1"]({}, ctx)).choices).toEqual([{ value: home.id, label: "Home", hint: "2 open" }]);
+    expect((await worker["notes.widget.todoNotes.v1"]({ note: id }, ctx)).choices[0]).toEqual({ value: id, label: "Quiet", hint: "0 open" });
+    expect(await worker["notes.widget.todos.v1"]({ note: id }, ctx)).toMatchObject({ kind: "empty", empty: { text: "No open to-dos in this note." }, chosen: { text: "Quiet" } });
+  });
+
+  it("goes back to every note when the chosen one is in Trash, says so, and adds nothing there", async () => {
+    const { ctx } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "Old\n- [ ] Ship it" }, ctx);
+    await worker["notes.create.v1"]({ text: "Home\n- [ ] Milk" }, ctx);
+    await worker["notes.delete.v1"]({ id }, ctx);
+    const w = await worker["notes.widget.todos.v1"]({ note: id }, ctx);
+    expect(w).toMatchObject({ value: 1, chosen: { gone: "note" }, items: [{ title: "Milk" }] });
+    expect(w.add.input).toBeUndefined();
+    await expect(worker["notes.todo.add.v1"]({ text: "Late", id }, ctx)).rejects.toThrow();
   });
 });

@@ -18,7 +18,7 @@ export const fields: FieldDef[] = [
 export interface Call { method: string; path: string; body?: any }
 
 /** The slice of the portal's Team board API the worker uses, in memory, with the portal's response shapes and errors. */
-export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {}) {
+export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; /** Paths that contain a key answer with that status instead. */ fails?: Record<string, number> } = {}) {
   const defs = opts.fields ?? [];
   const tasks: Task[] = [];
   const comments: Comment[] = [];
@@ -69,6 +69,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
   function handle(method: string, rawPath: string, body: any): { status: number; body: any } {
     const [path, query = ""] = rawPath.split("?");
     const q = new URLSearchParams(query);
+    for (const [part, status] of Object.entries(opts.fails ?? {})) if (path?.includes(part)) return err(status, status === 404 ? "not_found" : "internal", "The portal says no.");
     if (method === "GET" && path === "me") return { status: 200, body: { user: ME } };
     if (method === "GET" && /^workspaces\/[^/]+\/projects$/.test(path!)) return { status: 200, body: { projects: [{ id: "prj_1", name: "Apollo", status: "active" }, { id: "prj_2", name: "Borealis", status: "active" }] } };
     if (method === "GET" && /^orgs\/[^/]+\/collab\//.test(path ?? "")) return { status: 200, body: { v: 1, head: 1, entries: rooms.get(path ?? "") ?? {}, arrangement: {} } };

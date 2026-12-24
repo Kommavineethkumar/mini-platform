@@ -52,6 +52,18 @@ describe("Board widgets", () => {
     expect(checkWidgetData(myOpenWidget(board([]), undefined, NOW))).toBeNull();
   });
 
+  it("one label: only its tasks are counted and listed, the title says it, and a new task gets it", () => {
+    const labelled = { ...task("a", "todo", "2026-11-05"), labels: ["Home"] };
+    const w = myOpenWidget(board([labelled, task("b", "todo", null)]), { label: "home" }, NOW);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w).toMatchObject({ value: 1, chosen: { text: "home" }, glance: { text: "1 open, 1 overdue" }, add: { input: { assignee: "me", labels: ["home"] } } });
+    // Two choices read as one line; with nothing chosen nothing is said, and no task carries a board of its own.
+    expect(dueSoonWidget(board([labelled]), { label: "home", project: "prj_1" }, NOW).chosen).toEqual({ text: "Mini 1.4, home" });
+    const plain = dueSoonWidget(board([labelled]), undefined, NOW);
+    expect(plain.chosen).toBeUndefined();
+    expect(plain.items?.[0]?.action?.input ?? {}).not.toHaveProperty("project");
+  });
+
   it("My open tasks: the glance counts what is open and overdue, with no title, and there is none when nothing is open", () => {
     const tasks = [task("a", "todo", null), task("b", "doing", "2026-11-06"), task("c", "done", "2026-11-01"), task("d", "todo", "2026-11-07")];
     expect(myOpenWidget(board(tasks), { limit: 1 }, NOW).glance).toEqual({ text: "3 open, 1 overdue", icon: "kanban" });
