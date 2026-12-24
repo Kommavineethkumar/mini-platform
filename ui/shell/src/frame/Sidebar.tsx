@@ -61,6 +61,7 @@ import { useFrontReveal } from "./sidebar/useFrontReveal";
 import { useNewTabReveal } from "./sidebar/useNewTabReveal";
 import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
+import { dropOnPinStrip, leave, overPinStrip, PIN_STRIP, sbDrop } from "./sidebar/dnd";
 import { useAttentionHold } from "./sidebar/attentionHold";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SnoozePicker } from "./sidebar/SnoozePicker";
@@ -245,10 +246,10 @@ function AllAppsButton({ label, onClick, children, cls = "app-btn", tab }: { lab
  * wraps (kit grid.ts), and Alt or Shift with an arrow stays with the buttons' own keys (reordering a pin). `children` gets
  * each cell's tabIndex, in the order the cells are drawn. Its layout-edit region is passed as the plain data attributes.
  */
-function RovingStrip({ count, label, class: cls, children, ...region }: { count: number; label: string; class: string; "data-mini-region"?: string; "data-mini-region-label"?: string; children: (tab: (i: number) => 0 | -1) => ComponentChildren }) {
+function RovingStrip({ count, label, class: cls, pinDrop, children, ...region }: { count: number; label: string; class: string; /** A tab dropped on the strip, beside its tiles, is pinned last. */ pinDrop?: boolean; "data-mini-region"?: string; "data-mini-region-label"?: string; children: (tab: (i: number) => 0 | -1) => ComponentChildren }) {
   const grid = useRovingGrid(count);
   return (
-    <div {...grid.props} class={cls} role="toolbar" aria-label={label} {...region}>
+    <div {...grid.props} class={cls} role="toolbar" aria-label={label} {...region} {...(pinDrop ? { onDragOver: overPinStrip, onDragLeave: (ev: DragEvent) => leave(PIN_STRIP, ev), onDrop: dropOnPinStrip, "data-drop": sbDrop.value?.key === PIN_STRIP ? "into" : undefined } : {})}>
       {children(grid.tabIndex)}
     </div>
   );
@@ -480,8 +481,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
               <Icon name="search" size={18} />
             </button>}
           </ThreadHeader>
-          {tabPins.length > 0 && <RovingStrip count={tabPins.length} class="sb-pins" label="Pinned tabs">
-            {(tab) => tabPins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} />)}
+          {tabPins.length > 0 && <RovingStrip count={tabPins.length} class="sb-pins" label="Pinned tabs" pinDrop>
+            {(tab) => tabPins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
           </RovingStrip>}
         </div>
       ) : (
@@ -498,9 +499,9 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           {lay === "thread" && <ThreadHeader />}
           {/* One row: the pins, then "All apps" as its last tile (the other pins wait in the launcher's Pinned section). */}
           {(lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length + apps_.length > 0) && (
-            <RovingStrip count={pins.length + favApps.length + pending.length + (apps_.length > 0 ? 1 : 0)} class="sb-pins" label="Favourites and apps" data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
+            <RovingStrip count={pins.length + favApps.length + pending.length + (apps_.length > 0 ? 1 : 0)} class="sb-pins" label="Favourites and apps" pinDrop data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
               {(tab) => <>
-                {pins.map((e, i) => <PinButton key={`${e.appId}/${e.id}`} e={e} tab={tab(i)} />)}
+                {pins.map((e, i) => <PinButton key={`${e.appId}/${e.id}`} e={e} tab={tab(i)} onMenu={onMenu} />)}
                 {favApps.map((a, i) => <AppButton key={a.id} a={a} big tab={tab(pins.length + i)} />)}
                 {pending.map((a, i) => <PendingAppButton key={`pending/${a.id}`} a={a} big tab={tab(pins.length + favApps.length + i)} />)}
                 {apps_.length > 0 && <AllAppsButton cls="sb-allapps sb-allapps-tile" label={hiddenLabel(grid.hidden.length)} onClick={openLauncher} tab={tab(pins.length + favApps.length + pending.length)}><Icon name="grid" size={16} /></AllAppsButton>}

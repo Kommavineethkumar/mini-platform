@@ -4,6 +4,12 @@
 .sb-openapp .sb-r .sb-sub { flex: 1 1 0; max-width: none; }
 .sb-openapp .sb-r .sb-right { margin-left: auto; }
 .sb-openapp[data-front] .sb-r .t { font-weight: var(--fw-medium); }
+/* The plus of the app in front shows without the pointer: starting another board or app is what the row is for. The close button beside
+   it keeps its place, unseen, so the plus does not move under the pointer. */
+.sb-openapp[data-front][data-create] { --sb-actions-opacity: 1; --sb-actions-pointer: auto; }
+/* What the app is showing ends before the buttons. */
+.sb-openapp:is([data-front][data-create], :hover, :has(:focus-visible)) .sb-r { padding-right: calc(2 * var(--hit-sm, 24px) + var(--sp-1)); }
+.sb-openapp[data-front][data-create]:not(:hover, :has(:focus-visible)) .sb-close { pointer-events: none; }
 /* In the Browser layout the list is one column of app rows, which keep their height. The items of an app sit under its name, in line
    with it, and give up room first: past what fits they scroll in their own box, down to four rows, so every open app stays in view. */
 .sidebar.l-browser:not(.rail) .sb-scroll { display: flex; flex-direction: column; }
