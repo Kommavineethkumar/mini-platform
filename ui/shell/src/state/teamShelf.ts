@@ -189,6 +189,23 @@ export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewI
   return true;
 }
 
+/** As above without a word to the person, for something larger that says it itself (starterMake.ts). False when it is not there after. */
+export async function keepQuietly(scope: CollabScope, item: { appId: string; viewId?: string; key: string; title: string }): Promise<boolean> {
+  const id = itemId(item), by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
+  try {
+    await change(scope, (now) => {
+      if (now.has(id)) return {};
+      if (now.size >= SHELF_MAX) throw new Told("The team shelf is full.");
+      return { set: [{ id, app: item.appId, view: item.viewId, key: item.key, title: item.title, by, at: Date.now(), pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
+    });
+    return true;
+  } catch { return false; }
+}
+/** Take off what `keepQuietly` put on. */
+export async function dropQuietly(scope: CollabScope, item: { appId: string; key: string }): Promise<boolean> {
+  try { await change(scope, (now) => { const del = now.get(itemId(item)); return del ? { del } : {}; }); return true; } catch { return false; }
+}
+
 /** Take an item off, with Undo, which puts back what was there: its line, its place, and who kept it. */
 export async function takeOffShelf(scope: CollabScope, id: string): Promise<boolean> {
   let was: ShelfEntry | undefined;

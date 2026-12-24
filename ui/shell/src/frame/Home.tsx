@@ -34,6 +34,7 @@ import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
+import { StarterCard } from "./StarterCard";
 import { sidebarCommand } from "./sidebar/commands";
 import { EntryIcon, EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SnoozePicker } from "./sidebar/SnoozePicker";
@@ -304,6 +305,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         <SeasonCard />
         <MiseCard />
         <NextThingCard />
+        <StarterCard />
         {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}
         <div class="home-main">
           <div class="home-side">
