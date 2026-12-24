@@ -88,6 +88,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
 | `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
 | `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
+| `browser.watch.choices.v1` | `{}` | `{watches}`: id, title, url, setBy, looksFor, once and changedAt of those that are on or paused, to choose one in Recipes. Only for the person and Recipes' own screen |
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks}`, newest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |
@@ -142,7 +143,8 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>`
 | Prices, stock, dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge`. `Reading.data` holds the page's JSON-LD |
 | What is said about failures | `Problem.code`, the `trouble` and `recovered` events, and `problemWords` |
 | A daily summary | `tell: "quiet"`, or the events of the day from `events` |
-| A recipe, a table, a tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
+| A recipe | Done: `startRecipes` in `recipes.ts` ([recipes-page-change.md](recipes-page-change.md)). A watch's own screen can open Recipes with the page chosen |
+| A table, a tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
 | Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
 | The agent | The actions as they are. Creating and checking ask first (`external`) |
 | Battery and memory | `conditions` in `worker.ts` |
