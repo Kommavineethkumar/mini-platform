@@ -307,6 +307,8 @@ export const KV = {
   bookmarkImports: "browser.bookmarkImports",
   /** Read later (core/readLater.ts): pages put aside to read. Never from private tabs, and no agent action reads it. */
   readLater: "browser.readLater",
+  /** A few pages of Read later made ready at a time the person set (core/laterReady.ts). */
+  laterReady: "browser.laterReady",
   /** Read later: whether saving a page closes its tab, and the order of the page. */
   readLaterPrefs: "browser.readLaterPrefs",
   /** Collections (core/collections.ts): one row for each collection, one for each card's small picture, and the one used last. Never from private or agents' tabs, and no agent action reads them. */
