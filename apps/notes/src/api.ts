@@ -38,7 +38,8 @@ export const api = {
   importUndo: (id: string, expectedWorkspace?: string) => notes.call("notes.import.undo.v1", { import: id, expectedWorkspace }),
   /** Every note as files that import brings back exactly, a piece at a time. */
   exportAll: (cursor?: string) => notes.call("notes.export.all.v1", cursor ? { cursor } : {}),
-  restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace }).then((r) => r.note),
+  /** `expectedUpdatedAt`: refuse it when the note changed after that time (an undo of a restore). */
+  restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace, ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }) }).then((r) => r.note),
 };
 
 // region errors

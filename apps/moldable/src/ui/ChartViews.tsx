@@ -1,7 +1,7 @@
 // Graph, bars and treemap as SVG. The drawing is for the eye: every chart has a table of the same data (`toTable`) that works with
 // the keyboard and a screen reader, so the SVG itself is a single labelled image.
 import { useId, useMemo, useState } from "preact/hooks";
-import { numberSaid, scaleOf } from "../core/lineScale";
+import { numberInFull, numberSaid, scaleOf } from "../core/lineScale";
 import { layeredLayout, squarify } from "../core/layout";
 import type { ViewSpec } from "../core/views";
 import type { Inspect } from "./BasicViews";
@@ -47,12 +47,14 @@ export function toTable(spec: Chart): Extract<ViewSpec, { kind: "table" }> {
 /** A bar marked by a change made by talking is drawn in its tone and always carries its word after the value. */
 function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspect }) {
   const noteW = Math.max(0, ...items.map((i) => (i.note ? i.note.length * 7 + 14 : 0)));
-  const [rowH, labelW, valueW] = [24, 120, 90 + noteW];
+  const said = (n: number) => `${numberInFull(n)}${unit ? ` ${unit}` : ""}`;
+  // The longest bar leaves room for its own figure, however long that is.
+  const [rowH, labelW, valueW] = [24, 120, Math.max(90, ...items.map((i) => said(i.n).length * 7 + 14)) + noteW];
   const W = 330 + valueW;
   const max = Math.max(1, ...items.map((i) => i.n));
   const top = items.reduce((a, b) => (b.n > a.n ? b : a), items[0]);
   const marked = items.filter((i) => i.note).length;
-  const summary = `Bar chart, ${items.length} bars${top ? `, largest ${top.label} at ${top.n}${unit ? ` ${unit}` : ""}` : ""}${marked ? `, ${marked} marked` : ""}.`;
+  const summary = `Bar chart, ${items.length} bars${top ? `, largest ${top.label} at ${said(top.n)}` : ""}${marked ? `, ${marked} marked` : ""}.`;
   return (
     <svg class="mo-chart" role="img" style={{ maxWidth: W * 1.2 }} aria-label={summary} viewBox={`0 0 ${W} ${Math.max(rowH, items.length * rowH)}`}>
       {items.map((it, i) => {
@@ -62,7 +64,7 @@ function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspe
             <text class="mo-svg-text" x={labelW - 8} y={16} text-anchor="end">{clip(it.label, 18)}</text>
             <rect class={`mo-bar${it.tone ? ` mo-bar-${it.tone}` : ""}`} x={labelW} y={5} width={w} height={14} rx={2} />
             <text class="mo-svg-text mo-num" x={labelW + w + 6} y={16}>
-              {it.n}{unit ? ` ${unit}` : ""}
+              {said(it.n)}
               {it.note && <tspan class={`mo-bar-note mo-bar-note-${it.tone ?? "warn"}`} dx={8}>{it.note}</tspan>}
             </text>
           </g>
@@ -131,7 +133,7 @@ function TreemapChart({ items, onInspect }: Spec<"treemap"> & { onInspect: Inspe
   return (
     <svg class="mo-chart" role="img" style={{ maxWidth: W * 1.2 }} aria-label={`Treemap, ${items.length} items, total size ${total}.`} viewBox={`0 0 ${W} ${H}`}>
       {items.map((it, i) => {
-        const r = rects[i]!;
+        const r = rects[i];
         if (r.w < 1 || r.h < 1) return null;
         return (
           <g onClick={() => onInspect(it.value, it.label)}>

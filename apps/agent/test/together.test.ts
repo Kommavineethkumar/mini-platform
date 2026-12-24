@@ -61,7 +61,7 @@ describe("the list", () => {
     const r = planTogether(find([MAIL, TRIP, DRAW, ["trips__booking__add__v1", { trip: "{{2.trip.id}}" }], BILL]));
     if ("error" in r) throw new Error(r.error);
     expect(r.changes.map((c) => [c.asked, c.stays])).toEqual([[2, false], [4, false], [5, false], [1, true], [3, true]]);
-    expect(r.changes[1]!.input).toEqual({ trip: "{{1.trip.id}}" });
+    expect(r.changes[1].input).toEqual({ trip: "{{1.trip.id}}" });
   });
   it.each([
     [[["trips__list__v1", {}], TRIP], /changes nothing/], [[["browser__click__v1", {}], TRIP], /web page/], [[BOOKING, TRIP], /listed before it/],
@@ -97,7 +97,7 @@ describe("all of it", () => {
     expect(lists[0]).toMatchObject({ mode: "ask", changes: [{ action: "trips.add.v1" }, { action: "trips.booking.add.v1", input: { trip: "{{1.trip.id}}" } }, { action: "bills.add.v1" }, { action: "mail.send.v1", stays: true }] });
     expect(p.waits).toEqual(["req_list"]);
     expect(did(p)).toEqual(["trips.add.v1", "trips.booking.add.v1", "bills.add.v1", "mail.send.v1"]);
-    expect(p.invocations[1]!.input).toMatchObject({ trip: "trips_1" });
+    expect(p.invocations[1].input).toMatchObject({ trip: "trips_1" });
     expect(listOf(r.run).together).toMatchObject({ status: "made", title: "Plan Lisbon" });
     expect(states(listOf(r.run).together)).toEqual(["made", "made", "made", "made"]);
     expect(said(p.requests[1])).toMatchObject({ content: expect.stringContaining("All 4 changes were made together.") });
@@ -231,11 +231,11 @@ it("puts half a group back, once, when Mini was closed in the middle of it", asy
   await vi.waitFor(() => expect(did(p)).toContain("bills.add.v1"));
   hang = false;
   const q = new FakePlatform({ actions: ACTIONS, script: [[text("Put back."), done()]], invoke });
-  q.store = p.store;
+  q.store = Object.create(p.store) as typeof p.store; // another Mini: the first one is gone, not at work here
   q.answerWith(() => { throw new Error("It asked what to do"); });
   const [found] = await findInterruptedRuns(new AgentStore(q.store), Date.now() + OWNER_TIMEOUT_MS + 1);
   expect(found).toBeDefined();
-  const r = await resumeRun(q, found!.id);
+  const r = await resumeRun(q, found.id);
   expect(did(q)).toEqual(["trips.remove.v1"]);
   expect(kept.size).toBe(0);
   expect(states(listOf(r.run).together)).toEqual(["back", "unknown"]);

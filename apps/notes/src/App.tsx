@@ -42,7 +42,7 @@ import { useSurface } from "./labs/useSurface";
 import { useBaton, useBatonState } from "./labs/useBaton";
 import { BriefSlot, useBrief, useBriefPanel } from "./ui/Brief";
 import { collabApi } from "./ui/collabApi";
-import { useNoteHistory } from "./ui/NoteHistory";
+import { useNoteHistory, UNDO_RESTORE } from "./ui/NoteHistory";
 import { ROOM_OPTS } from "./ui/collabApi";
 import { useCopyActions, usePeersByNote, useRoomSync, type CollabRefs } from "./ui/useCollabSession";
 import { useTrashActions } from "./ui/useTrashActions";
@@ -126,7 +126,7 @@ function wordCount(t: string): number {
   let inWord = false;
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
-    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]!));
+    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]));
     if (ws) inWord = false;
     else if (!inWord) { inWord = true; count++; }
   }
@@ -301,7 +301,7 @@ export function App() {
   /** The organisation a note here can be published to (orgPage.ts): a team workspace's own. A personal workspace has none. */
   const publishOrg = team || personalCopy ? ctx?.org : undefined;
   const [publishing, setPublishing] = useState<PublishTarget | null>(null);
-  const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope!.capabilities.canWrite);
+  const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope.capabilities.canWrite);
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
 
   const openingRead = useRef<NoteReading>();
@@ -377,6 +377,7 @@ export function App() {
   const order = <T extends Note>(list: T[]): T[] => arrangeNotes(list, roomRef.current?.view().arrangement.pinned, sortBy());
   /** The version an edit of `id` is made on: the room refuses it if a newer one has landed meanwhile. */
   const ifSeqFor = (id: string): number | undefined => { const e = roomRef.current?.get(id); return !e ? undefined : e.pending ? sync.baseFor(id)?.seq : e.seq; };
+  const undoRestore = useRef(async () => {});
   const keepsPast = useRef<ReturnType<typeof useNotePast>>();
   const use = (r: NotesRoom | null) => { roomRef.current = r; sync.attach(r); store.current = r ? keepsPast.current?.keeping(roomStore(r, ifSeqFor), r) ?? roomStore(r, ifSeqFor) : api; setRoom(r); };
   const unsynced = (id: string) => pending.current !== null || saving.current || !!roomRef.current?.get(id)?.pending;
@@ -770,6 +771,7 @@ export function App() {
     const offParams = mini.on("command", ({ name, args }) => {
       if (name === "view.params") { applyParams(args); void onceOnly(args, false); }
       else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !putAnswerRef.current.undo() && !cardsRef.current.undo() && !pageDropRef.current.undo() && !listAgainRef.current.undo() && !keepsPast.current?.undo(roomRef.current)) void acts.current.undoDelete();
+      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO_RESTORE) void undoRestore.current();
     });
     // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
@@ -1002,7 +1004,13 @@ export function App() {
     if (takeFocus) setTimeout(() => { const ta = taRef.current; ta?.focus(); if (text) ta?.setSelectionRange(0, 0); }, 0);
     return true;
   };
-  const startNew = () => beginNew(true);
+  /** A new note opens at the top of all notes: under a filter it does not fit, it would be saved and not be in the list. A kept list
+   *  (labs) that is on goes by filters of its own. */
+  const startNew = async () => {
+    if (!await beginNew(true)) return false;
+    if (!lists.on) { setTag(null); setKind(null); setQuick(null); }
+    return true;
+  };
   /** A new note already named (startNamed.ts), beside what the person is doing: the keyboard stays there, and nothing is kept until they type. */
   const startNamed = async (title: string) => {
     const text = startText(title);
@@ -1403,6 +1411,7 @@ export function App() {
     shared: notePast.past && notePast.versions && room ? { past: notePast.past, versions: notePast.versions, place: scopeName(room.scope), fixed: readOnly || !!conflict, write: onInput } : undefined,
     sel, selId, current, draft, save, heldNamed: baton.heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError });
   const { revisions } = history;
+  undoRestore.current = history.undoRestore;
 
   const keyActs = useRef({ startNew, flush, setMode });
   useEffect(() => {
@@ -1719,7 +1728,7 @@ export function App() {
       {showEditor && !keptEntry && !pageShown && !goThrough.shown && (
         <NoteEditor refs={refs} sel={sel} compact={alone} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
-          trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
+          trashError={trashError} loadTrash={loadTrash} trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
           whereKept={whereKept} back={back} startNew={startNew} startFrom={startFrom}
           startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}

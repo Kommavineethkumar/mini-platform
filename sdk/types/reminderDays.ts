@@ -61,6 +61,26 @@ export function nextMoment(at: number, by: Repeats, zone: InZone, now: number, d
   }
 }
 
+/** The next time after `after` that the clock there says `minute` (of the day), on one of `days` (0 is Sunday; without them any day). */
+export function nextOnDays(after: number, minute: number, zone: InZone, days?: readonly number[]): number {
+  const w = wallAt(after, zone), start = new Date(Date.UTC(w.year, w.month, w.date)).getUTCDay();
+  for (let i = 0; ; i++) {
+    if (days?.length && !days.includes((start + i) % 7)) continue;
+    const t = momentOf({ year: w.year, month: w.month, date: w.date + i, minute }, zone);
+    if (t > after) return t;
+  }
+}
+/** The same time on the clock, `n` days after `at` and as often again until it is after `after`. */
+export function nextInDays(at: number, n: number, zone: InZone, after: number): number {
+  const w = wallAt(at, zone);
+  for (let i = Math.max(1, Math.floor((after - at) / (n * 86_400_000))); ; i++) {
+    const t = momentOf({ year: w.year, month: w.month, date: w.date + i * n, minute: w.minute }, zone) + (at % 60_000);
+    if (t > after) return t;
+  }
+}
+/** How far ahead of UTC the clock there is at `t`, in minutes. */
+export const minutesAhead = (t: number, zone: InZone): number => Math.round(offsetAt(t, zone) / 60_000);
+
 const nth = (n: number): string => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 /** What a repeating one is asked for as. */
 export interface RepeatWords { daily?: string; days?: readonly number[]; repeats?: Repeats; day?: number }

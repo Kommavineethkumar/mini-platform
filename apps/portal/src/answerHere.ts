@@ -7,7 +7,7 @@ import { toPortalError, type PortalError } from "./host";
 import type { OrgTask, Person } from "./types";
 import { bare } from "./util";
 
-export { handed, handedWords, lookFor, mayWriteMessages, mayWriteTasks, mentioned, readable, readersOf, replyBody, replyProblem, sendComment } from "@mini/briefs/answer";
+export { handed, handedWords, lookFor, mayStart, mayWriteIn, mayWriteMessages, mayWriteTasks, mentioned, readable, readersOf, replyBody, replyProblem, sendComment } from "@mini/briefs/answer";
 export type { CommentPorts, Me, TaskComment } from "@mini/briefs/answer";
 export type TaskRead = Read<OrgTask & { notes?: string; approvedBy?: string | null; fields?: unknown }>;
 

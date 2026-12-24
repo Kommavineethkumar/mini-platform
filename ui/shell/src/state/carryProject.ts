@@ -1,12 +1,13 @@
 // Copy a project to another workspace (Labs, docs/design/projects.md), the pure part: what goes, what stays, and the words for both.
 // The window is frame/CarryProject.tsx. A project only points at things, and a pointer into another workspace opens nothing there, so
 // only what can be worked with there goes: pages by their address, apps made in Builder as copies, and the project's own words.
+import * as MINI from "@mini/types/appIds";
 import type { ProjectEnv } from "@mini/types/projectEnv";
 import { type CarryPlace, listed } from "./carryApp";
 import { hasItem, MAX_APPS, NOUN, pageLink, type Project, type ProjectItem } from "./projects";
 
 /** The Builder app's id, as in builderHook.ts, which this pure part does not load. */
-const BUILDER_APP = "dev.mini.builder";
+const BUILDER_APP = MINI.builder;
 /** Builder's own id of the app that a thing in a project stands for, or null. Its rows are `app:<id>`. */
 export const madeId = (i: Pick<ProjectItem, "appId" | "id">): string | null => (i.appId === BUILDER_APP && i.id.startsWith("app:") && i.id.length > 4 ? i.id.slice(4) : null);
 export const madeIn = (p: Pick<Project, "items">): ProjectItem[] => p.items.filter((i) => madeId(i) !== null);
@@ -70,7 +71,7 @@ export function envToCarry(env: ProjectEnv | undefined, guide: boolean, parts: b
 
 /** Mini's own apps whose things have a plain name; the rest are named by their app. */
 const THINGS: Readonly<Record<string, readonly [string, string]>> = {
-  "dev.mini.notes": ["note", "notes"], "dev.mini.canvas": ["board", "boards"], "dev.mini.editor": ["file", "files"], [BUILDER_APP]: ["app in Builder", "apps in Builder"],
+  [MINI.notes]: ["note", "notes"], [MINI.canvas]: ["board", "boards"], [MINI.editor]: ["file", "files"], [BUILDER_APP]: ["app in Builder", "apps in Builder"],
 };
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** "4 notes, 2 chats and 1 board", in the order they first came in. */

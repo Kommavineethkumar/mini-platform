@@ -49,7 +49,7 @@ document.body.append(host);
 beforeEach(() => {
   vi.clearAllMocks(); sdk.listeners.clear();
   apiMocks.list.mockResolvedValue(notes); apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]);
-  apiMocks.update.mockImplementation(async (id, patch) => ({ ...notes.find((n) => n.id === id)!, text: patch.text ?? "", title: (patch.text ?? "").split("\n")[0]!, updatedAt: 20_000 }));
+  apiMocks.update.mockImplementation(async (id, patch) => ({ ...notes.find((n) => n.id === id)!, text: patch.text ?? "", title: (patch.text ?? "").split("\n")[0], updatedAt: 20_000 }));
 });
 afterEach(() => render(null, host));
 const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
@@ -103,7 +103,7 @@ describe("the note list while the open note is typed in", () => {
   it("selecting a note refreshes only the row it leaves and the row it opens", async () => {
     await mount();
     const before = mark();
-    await act(async () => { rows()[4]!.click(); });
+    await act(async () => { rows()[4].click(); });
     await tick();
     expect(rows().filter((r) => r.getAttribute("aria-current") === "true").map((r) => r.querySelector(".title")?.textContent)).toEqual(["Note 5"]);
     expect(host.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe("Note 5\nbody of 5");
@@ -135,7 +135,7 @@ const deferred = <T,>() => {
   const promise = new Promise<T>((a, b) => { resolve = a; reject = b; });
   return { promise, resolve, reject };
 };
-const hit = (n: number, snippet = `body of ${n}`) => ({ ...notes[n - 1]!, snippet });
+const hit = (n: number, snippet = `body of ${n}`) => ({ ...notes[n - 1], snippet });
 const titles = () => rows().map((r) => r.querySelector(".title")?.textContent);
 const skeleton = () => host.querySelector(".skel");
 const advance = (ms = 200) => act(async () => { vi.advanceTimersByTime(ms); });
@@ -339,12 +339,12 @@ describe("returning to the app", () => {
     const list = deferred<any[]>();
     apiMocks.list.mockReturnValueOnce(list.promise);
     await act(async () => { window.dispatchEvent(new Event("focus")); sdk.listeners.get("visibility")!(true); });
-    expect(calls()).toEqual([base[0]! + 1, base[1]! + 1]);
+    expect(calls()).toEqual([base[0] + 1, base[1] + 1]);
 
     await settle(list, notes);
     await act(async () => { sdk.listeners.get("visibility")!(true); });
     await tick();
-    expect(calls()).toEqual([base[0]! + 2, base[1]! + 2]);
+    expect(calls()).toEqual([base[0] + 2, base[1] + 2]);
   });
 });
 
@@ -359,7 +359,7 @@ it("labels the last confirmed Notes list after a failed refresh and retries just
   expect(titles()).toContain("Note 2");
   const trashReads = apiMocks.trash.mock.calls.length;
   const reads = apiMocks.list.mock.calls.length;
-  apiMocks.list.mockResolvedValueOnce([notes[0]!]);
+  apiMocks.list.mockResolvedValueOnce([notes[0]]);
   const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry notes");
   await act(async () => { retry!.click(); });
   await tick();

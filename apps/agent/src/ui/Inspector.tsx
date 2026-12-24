@@ -173,7 +173,7 @@ function GoalCard({ goal, c, chatId }: { goal: Goal; c: Controller; chatId: stri
       {head("Goal")}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}>
         <div style={{ flex: 1, fontWeight: 650, overflowWrap: "anywhere" }}>{goal.objective}</div>
-        <Pill kind={kind} dot={goal.status === "active"}>{goal.status[0]!.toUpperCase() + goal.status.slice(1)}</Pill>
+        <Pill kind={kind} dot={goal.status === "active"}>{goal.status[0].toUpperCase() + goal.status.slice(1)}</Pill>
       </div>
       {goal.successCriteria.length ? <ul aria-label="Success criteria" style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         {goal.successCriteria.map((criterion) => <li key={criterion.id} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>

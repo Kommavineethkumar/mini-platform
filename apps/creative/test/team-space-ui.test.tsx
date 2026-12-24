@@ -94,7 +94,7 @@ it("follows the switch in Settings while Creative is open", async () => {
 it("opens the team's page, reads sessions quietly and shows who is adding to what", async () => {
   fx.settings = { labsTeamSpace: true };
   await show();
-  await act(() => { teamButton()!.click(); });
+  await act(() => { teamButton().click(); });
   await settle();
   const p = page()!;
   expect(p.getAttribute("role")).toBe("dialog");
@@ -119,14 +119,14 @@ it("opens the team's page, reads sessions quietly and shows who is adding to wha
 it("opens a session with Join, and goes back to Home with Escape", async () => {
   fx.settings = { labsTeamSpace: true };
   const onOpen = await show();
-  await act(() => { teamButton()!.click(); });
+  await act(() => { teamButton().click(); });
   await settle();
   const join = [...page()!.querySelectorAll<HTMLButtonElement>(".team-going button")].find((b) => b.textContent === "Join")!;
   await act(() => { join.click(); });
   expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ session: "plan", title: "Spring planning" }));
   expect(page()).toBeNull();
 
-  await act(() => { teamButton()!.click(); });
+  await act(() => { teamButton().click(); });
   expect(page()).not.toBeNull();
   await act(() => { page()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(page()).toBeNull();

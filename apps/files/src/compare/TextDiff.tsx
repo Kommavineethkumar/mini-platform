@@ -50,7 +50,9 @@ export function TextDiff({ rows, names, at, open, onOpen, limit, onMore }: { row
   // Equal lines a press shows come in where their button stood, and what is under them makes room.
   const box = useRef<HTMLDivElement>(null), last = [...open].at(-1);
   useMakesRoom(box, [...open].join(" "), `:scope > [data-from="${last}"]`);
-  return <div ref={box} class="cmp-text">
+  // A file that came or went whole has nothing to stand beside: half the pane was an empty column.
+  const alone = useMemo(() => rows.length > 0 && (rows.every((row) => row.kind === "right") || rows.every((row) => row.kind === "left")), [rows]);
+  return <div ref={box} class={`cmp-text${alone ? " alone" : ""}`}>
     {parts.map((part) => part.kind === "fold" && !open.has(part.from)
       ? <button key={part.from} type="button" class="cmp-fold" onClick={() => onOpen(part.from)}><Icon name="down" size={12} />Show {plural(part.rows.length, "equal line")}</button>
       : <div key={part.from} data-from={part.from} tabIndex={-1} class={`cmp-part${part.kind === "place" ? " place" : ""}${part.kind === "place" && part.place === at ? " at" : ""}`}

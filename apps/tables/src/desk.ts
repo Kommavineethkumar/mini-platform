@@ -747,7 +747,13 @@ export class Desk {
   }
   private done(f: OpenFile, words: string): void {
     const at = f.edits.mark();
-    this.d.toast(words, "Undo", () => { if (this.files.includes(f)) { this.show(f); if (f.edits.is(at)) void this.undo(); else this.d.toast("There are newer changes. Use Undo in the menu to go back step by step."); } });
+    const step = f.edits.last;
+    this.d.toast(words, "Undo", () => {
+      if (!this.files.includes(f)) { this.d.toast(`${f.name} is closed, so nothing was changed.`); return; }
+      this.show(f);
+      if (f.edits.is(at)) void this.undo();
+      else this.d.toast(f.edits.tookBack(step) ? "That is already undone." : "There are newer changes. Use Undo in the menu to go back step by step.");
+    });
   }
   /** The person read why it could not be done. */
   understood(): void { if (this.front) { this.front.refused = null; this.tell(); } }

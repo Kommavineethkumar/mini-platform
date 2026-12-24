@@ -19,12 +19,12 @@ export function dragDays(dx: number, dayPx: number): number {
 /** The day `n` days after `day` (`YYYY-MM-DD`), counted on the calendar, so daylight saving never shifts it. */
 export function addDays(day: string, n: number): string {
   const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y!, m! - 1, d! + n)).toISOString().slice(0, 10);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 /** The Monday on or before `day`. */
 export function weekStart(day: string): string {
   const [y, m, d] = day.split("-").map(Number);
-  const dow = new Date(Date.UTC(y!, m! - 1, d!)).getUTCDay(); // 0 = Sunday
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0 = Sunday
   return addDays(day, -((dow + 6) % 7));
 }
 const minDay = (a: string, b: string): string => (a < b ? a : b);
@@ -32,7 +32,7 @@ const maxDay = (a: string, b: string): string => (a > b ? a : b);
 
 export function dayLabel(day: string, opts: Intl.DateTimeFormatOptions): string {
   const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 }
 /** "Dec 3". */
 export const shortDay = (day: string): string => dayLabel(day, { month: "short", day: "numeric" });

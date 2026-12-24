@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BesideView } from "@mini/sdk";
 import { besideChipId, besideNoteId, besideRows, noteChip } from "../src/ui/besideChips";
 import { userContent } from "../src/core/vision";
-import { systemPrompt } from "../src/core/prompt";
+import { attachedRules, systemPrompt } from "../src/core/prompt";
 import { Controller } from "../src/ui/controller";
 import { Composer } from "../src/ui/parts";
 
@@ -106,7 +106,11 @@ describe("beside chips: the message and the prompt", () => {
     expect(userContent("hi", [{ kind: "file", label: "a", text: "b" }]) as string).toContain('<context kind="file" label="a">');
   });
   it("tells the model how to write to a note beside", () => {
-    expect(systemPrompt({ model: "m" } as never, [])).toContain("expectedUpdatedAt");
+    const beside = userContent("Shorten it", [{ kind: "doc", label: "Quarterly plan", text: "One", refId: "beside:note:n1", updatedAt: 5 }]);
+    expect(attachedRules([{ role: "user", content: beside }])).toContain("expectedUpdatedAt");
+    // A chat with nothing attached does not carry the words.
+    expect(attachedRules([{ role: "user", content: "Shorten it" }])).toBe("");
+    expect(systemPrompt({ model: "m" } as never, [])).not.toContain("expectedUpdatedAt");
   });
 });
 

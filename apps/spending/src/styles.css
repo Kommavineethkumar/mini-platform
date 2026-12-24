@@ -87,7 +87,7 @@ body { overflow: hidden; background: var(--ground); }
 .first-ways > div { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- dialogs */
-.fields { display: grid; gap: var(--sp-4); }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
 /* The disclosure's own padding goes outside, so its fields line up with the others. */
 .fields > .mini-disc, .found > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .written-by { margin: 0; font-size: var(--fs-sm); text-wrap: pretty; }

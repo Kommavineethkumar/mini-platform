@@ -54,6 +54,12 @@ at the right (files up to 1 MB). While the file has changes here that are not sa
 answer says `wait`. With `once`, a row that is at the end already is left out, so a call that is made again adds nothing twice. Text of a page is one
 line and never a formula. Not into .xlsx: Mini's workers cannot open a zip.
 
+**A table that follows a page never undoes the person.** `tables.page.start.v1` makes a CSV file with the table of a web page, and
+`tables.page.update.v1` puts in what changed there since ([page-tables.md](../../docs/design/page-tables.md)). `src/pageMerge.ts` compares the
+page as it was, the page now and the file: a cell is written only while it still says what the page had said, the person's columns, rows and
+order are left alone, and rows that are gone from the page are marked, not removed. When the page is not laid out as before it writes nothing
+and says why. `src/pageLink.ts` keeps the link in `tables:page:<id>`, with the page's last table beside it.
+
 **Tidy up** (`ui/tables/src/tidy/`, no model) looks a table over in short turns: figures that are read as words or that a workbook keeps as text, rows
 that are there twice, one word written in several ways, dates written in several ways, stray spaces, empty rows and columns. Certain things start
 ticked, look-alikes ("Travell") never do, and what can be read two ways (3/4/2026, 1,200 beside 12,50) is told about and left. Codes with noughts in
@@ -130,4 +136,4 @@ chats, and the rows go to the model for that one question only (`apps/agent/src/
 a worker's memory holds. `open` in the answer is what `desk.openAt()` takes, so a press under the Agent's answer shows it here with its rows.
 
 **The Agent cannot change a table through this app.** Do not add an action that does, or give these two a wider door, without the person's word.
-`tables.append.v1`, `tables.create.v1` and `tables.files.v1` refuse an agent, a run and every app but the Browser (`forLog` in `worker.ts`).
+`tables.append.v1`, `tables.create.v1`, `tables.files.v1` and the `tables.page.*` actions refuse an agent, a run and every app but the Browser (`forLog` in `worker.ts`).

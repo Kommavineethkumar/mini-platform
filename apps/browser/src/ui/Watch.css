@@ -29,6 +29,8 @@
 
 .wp-head { display: flex; align-items: center; gap: var(--sp-1); }
 .wp-groups { display: flex; flex-direction: column; gap: var(--sp-4); }
+.wp-visited { padding-inline: var(--sp-2); }
+.wp-groups .wp-visited .sec-title { padding-inline: 0; }
 .wp-groups .sec-title { margin: 0; padding-inline: var(--sp-2); }
 .hist-row.wp-row { min-height: 64px; }
 .wp-row > [aria-hidden] { align-self: flex-start; margin-top: var(--sp-25); }
@@ -42,3 +44,18 @@
 }
 @media (max-width: 420px) { .wd-checks li { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 @media (forced-colors: active) { .wd-now { border: 1px solid CanvasText; } }
+/* A table that is kept up to date (WatchTable.tsx). */
+.wt-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); flex: none; }
+.wt-held .wt-acts { margin-top: var(--sp-2); }
+.wt-held p { margin: 0; overflow-wrap: anywhere; }
+
+/* Watch with your sign-in (SignedWatch.tsx): what is allowed stands in one block, in sight. */
+.wd-form .wd-hint { margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.wd-hint[data-tone="warn"] { color: var(--warn-ink); }
+.wd-refresh p { margin: var(--sp-05) 0 0; padding-inline-start: var(--sp-6); font-size: var(--fs-sm); }
+.wd-allow { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--fill); font-size: var(--fs-sm); }
+.wd-allow h3 { margin: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.wd-allow ul { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.wd-allow li { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.wd-allow li > :first-child { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+@media (forced-colors: active) { .wd-allow { border: 1px solid CanvasText; } }

@@ -146,8 +146,8 @@ export function otherWords(b: Brought, add: readonly NewCard[]): string[] {
 /** What is kept about an import, for "Take them back". */
 export interface ImportRecord { id: string; /** Where the tasks came from, in words: “Trip” in Trello. */ from: string; at: number; count: number }
 export const fromWords = (b: Pick<Brought, "tool" | "name">): string => sourceWords(b).slice(5);
-export interface TakenBack { removed: number; /** Changed since, so they stay. */ kept: number }
+export interface TakenBack { removed: number; /** Changed since or linked to something, so they stay. */ kept: number }
 export function takenBackWords(r: TakenBack, from: string): string {
   const main = r.removed ? `Took back ${tasksWord(r.removed)} from ${from}.` : "Nothing was taken back.";
-  return r.kept ? `${main} ${r.kept === 1 ? "1 task was changed since, so it stays." : `${r.kept} tasks were changed since, so they stay.`}` : main;
+  return r.kept ? `${main} ${r.kept === 1 ? "1 task was changed or linked to something since, so it stays." : `${r.kept} tasks were changed or linked to something since, so they stay.`}` : main;
 }

@@ -124,7 +124,7 @@ describe("the rooms store", () => {
     other.rooms[0].name = "Renamed elsewhere";
     localStorage.setItem(key, JSON.stringify(other));
     window.dispatchEvent(new StorageEvent("storage", { key }));
-    expect(rooms.value[0]!.name).toBe("Renamed elsewhere");
+    expect(rooms.value[0].name).toBe("Renamed elsewhere");
     other.rooms = [];
     localStorage.setItem(key, JSON.stringify(other));
     window.dispatchEvent(new StorageEvent("storage", { key }));

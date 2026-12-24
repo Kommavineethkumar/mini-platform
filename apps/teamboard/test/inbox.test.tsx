@@ -603,6 +603,46 @@ describe("the list", () => {
   });
 });
 
+describe("somebody who may only read", () => {
+  const who = (org: string, ws: string) => ({ user: { id: "usr_me", name: "Vinny Kumar" }, orgs: [{ id: "org1", name: "Acme", role: org, workspaces: [{ id: "ws1", name: "Eng", role: ws, projects: [] }] }] });
+  const box = () => document.querySelector("textarea");
+  const row = (title: string) => rows().find((r) => r.querySelector(".tb-in-title")?.textContent === title)?.querySelector("button") ?? rows().find((r) => r.querySelector(".tb-in-title")?.textContent === title);
+
+  it("lets a guest of the organisation read, and offers nothing to write or start", async () => {
+    seedTeam(); fake.portal["/me"] = who("guest", "viewer");
+    await mount(TEAM);
+    expect(btn("New")).toBeUndefined();
+    await click(row("# design"));
+    expect(document.querySelector(".tb-in-items")?.textContent).toContain("Thoughts?");
+    expect(box()).toBeNull();
+    expect(document.querySelector(".tb-in-readonly")?.textContent).toBe("You can read this conversation, but not write in it.");
+    expect(fake.read.length).toBeGreaterThan(0);
+  });
+  it("tells a guest with no conversation what would be here, with nothing to press", async () => {
+    seedTeam(); fake.convs = []; fake.portal["/me"] = who("guest", "viewer");
+    await mount(TEAM);
+    expect(document.body.textContent).toContain("You can read them as a guest, but not write.");
+    expect(btn("New")).toBeUndefined();
+  });
+  it("lets a viewer of the workspace write to a person and only read its channel", async () => {
+    seedTeam(); fake.portal["/me"] = who("member", "viewer");
+    fake.convs[0] = { ...fake.convs[0], scope: { kind: "workspace", id: "ws1" } } as never;
+    await mount(TEAM);
+    expect(btn("New")).toBeDefined();
+    await click(row("# design"));
+    expect(box()).toBeNull();
+    await click(row("Priya Raman"));
+    expect(box()).not.toBeNull();
+  });
+  it("offers everything when the Portal does not say who they are", async () => {
+    seedTeam(); fake.portal["/me"] = { orgs: "?" };
+    await mount(TEAM);
+    expect(btn("New")).toBeDefined();
+    await click(row("# design"));
+    expect(box()).not.toBeNull();
+  });
+});
+
 describe("a personal workspace", () => {
   it("offers the person's own bots as people to message, and sends to one", async () => {
     fake.identity = { account: "personal", org: "personal", personal: true, self: { id: "usr_me", name: "Me" } };

@@ -39,7 +39,7 @@ describe("sharing a PDF for review", () => {
     const texts = pageTexts(null, doc.numPages);
     expect(texts).toEqual(["", ""]);
     expect(sharePlan("scan.pdf", SCAN.length, texts).textPages).toBe(0);
-    expect(anchorFor(texts[0]!, "signature")).toBeNull();
+    expect(anchorFor(texts[0], "signature")).toBeNull();
     expect(locate(null, { reviewId: "drv_1", revision: 1, page: 2, quote: "signature" })).toEqual({ page: 2, exact: false, reason: "no_text" });
     expect(locate(null, { reviewId: "drv_1", revision: 1, page: 2 })).toEqual({ page: 2, exact: true });
   });
@@ -48,7 +48,7 @@ describe("sharing a PDF for review", () => {
 describe("anchors and links", () => {
   it("cuts the passage from the page's own text, so the Portal finds it exactly", async () => {
     const { model, doc } = await bytesModel(V1);
-    const page2 = pageTexts(model, doc.numPages)[1]!;
+    const page2 = pageTexts(model, doc.numPages)[1];
     const a = anchorFor(page2, "  error rate\nfell to two   percent ")!;
     expect(a.quote).toBe("error rate fell to two percent");
     expect(page2).toContain(`${a.prefix}${a.quote}${a.suffix}`);
@@ -67,11 +67,11 @@ describe("anchors and links", () => {
     const at = locate(v1.model, ref);
     expect(at.exact).toBe(true);
     expect(at.page).toBe(2);
-    expect(v1.model!.pages[1]!.blocks.find((b) => b.id === at.blockId)?.text).toContain("two percent");
+    expect(v1.model!.pages[1].blocks.find((b) => b.id === at.blockId)?.text).toContain("two percent");
     // The same reference against the revised copy: page 2 no longer has it, so the view falls back to the page text.
     const v2 = await bytesModel(V2);
     expect(locate(v2.model, ref)).toMatchObject({ page: 2, exact: false, reason: "passage_not_found" });
-    expect(collapse(v2.model!.pages[0]!.text)).toContain("two percent");
+    expect(collapse(v2.model!.pages[0].text)).toContain("two percent");
   });
 
   it.each([

@@ -1,5 +1,6 @@
 // The debrief view: Record (explicit, with a visible "Recording" banner) or paste → editable draft, which goes to any app with "Send to…"
-// or, for a person with a team, there: exact preview → share. The draft lives in a DebriefSession, which holds it in memory only.
+// or, for a person with a team, there: exact preview → share. The draft lives in a DebriefSession, in memory; until it is finished its words
+// are also kept on this device (useUnfinished.ts), so closing Voice loses none of them. The recording is not.
 // In a team workspace the draft can go to the workspace itself, and what the team shared there is listed under the card (Handoffs.tsx).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Checkbox, Disclosure, Field, LinkButton, Pill, SettingRow, Spinner, TextArea, Toggle, SETTLE_SM, personActed, settle } from "@mini/kit";
@@ -10,7 +11,9 @@ import { libraryTarget, micTakenBanner } from "../accessTaken";
 import { KEEP_MOST, pointOf } from "../core/teamHandoff";
 import { isMessageKey, shortOf } from "../core/teamSay";
 import { leftOut, leftOutNote, taskFor, type Line, type LineGroup, type Project } from "../core/debrief";
-import { dueOf, type KeepApps, type Kept } from "../core/debriefKeep";
+import { dueOf, isAllKept, keepPlan, type KeepApps, type Kept } from "../core/debriefKeep";
+import { dayOf } from "../core/recent";
+import { madeOf, readDebrief, type DebriefWords } from "../core/unfinished";
 import { DebriefSession, teamProject, type DebriefPlatform, type DebriefState } from "../session/debrief";
 import { Group, GrowField } from "./DebriefParts";
 import { HandoffList, HandoffPage, hasOpen, StillOpen } from "./Handoffs";
@@ -22,6 +25,7 @@ import { joined, SpeakBox } from "./SpeakBox";
 import { sendTo } from "./sendTo";
 import { tell } from "./tell";
 import type { Speech } from "./useDictation";
+import { useUnfinished } from "./useUnfinished";
 import { useLook, useNamed, type HandoffsView } from "./useHandoffs";
 import type { SaidView } from "./useSaid";
 import { WhoFor } from "./WhoFor";
@@ -40,6 +44,16 @@ function useSession(platform: DebriefPlatform): [DebriefSession, DebriefState] {
   // or put it back (accessTaken.ts).
   useEffect(() => mini.on("access", (c: AccessChange) => session.access(c)), [session]);
   return [session, state];
+}
+
+/** The words that would be lost if Voice closed now, or null: nothing is written, or it went where it was to go. */
+export function stillToDo({ phase, draft: d, sent }: Pick<DebriefState, "phase" | "draft" | "sent">, typed: string, gone: DebriefState["draft"], kept: Kept | null): DebriefWords | null {
+  if (!d) return typed.trim() ? { text: typed } : null;
+  // Once part of it is in a project, or may be, a draft that came back could send those lines again. A workspace takes one draft once.
+  if (d === gone || sent > 0 || (phase === "publishing" && !d.project?.team)) return null;
+  if (kept?.draft !== d.id) return { draft: d };
+  const plan = keepPlan(d, Date.now());
+  return plan && isAllKept(plan, kept) ? null : { draft: d, made: { note: kept.note, tasks: [...kept.tasks] } };
 }
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -92,12 +106,21 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   const [sending, setSending] = useState(false), [sent, setSent] = useState(""), [went, setWent] = useState(false);
   useEffect(() => { if (d) setWent(false); }, [d?.id]);
   useEffect(() => setSent(""), [d]);
+  /** The draft as it was when it went to another app: finished, unless it is changed after that. */
+  const [gone, setGone] = useState<DebriefState["draft"]>(null);
+  const unfinished = useUnfinished<DebriefWords>("debrief", stillToDo(st, pasted, gone, kept), {
+    read: readDebrief,
+    restore: (w) => { if ("text" in w) setPasted(w.text); else { setKept(madeOf(w)); s.restore(w.draft); } },
+    leave: () => { setPasted(""); setKept(null); setGone(null); s.leave(); },
+  });
+  const written = unfinished.from === null ? "" : dayOf(unfinished.from, Date.now());
+  const fromBefore = unfinished.from !== null && <p class="sub">From {written === "Today" ? "" : `${written}, `}<span class="num">{new Date(unfinished.from).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>. Kept on this device until you finish it.</p>;
   const send = async () => {
     const out = s.forSending();
     if (!out || !d || sending) return;
     setSending(true);
     const ok = await sendTo(out.title, out.text, { view: "main", params: { debrief: d.id } }).finally(() => setSending(false));
-    if (ok) setWent(true);
+    if (ok) { setWent(true); setGone(d); }
     if (ok) setSent("Sent. The draft stays here until you discard it.");
   };
   // Read for each draft, and again when the person comes back to a draft that had no project to go to (they may have just made one in Board).
@@ -134,7 +157,8 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   const listed = !!v && v.phase !== "none" && resting;
   // Not while a handoff is open: the person is reading it or writing in it.
   const [back] = v?.returned ?? [];
-  useEffect(() => { if (back && !open && s.takeBack(back)) v?.returned.shift(); }, [back, st.phase, open]);
+  // Nor before what was kept here is back.
+  useEffect(() => { if (back && !open && unfinished.ready && s.takeBack(back)) v?.returned.shift(); }, [back, st.phase, open, unfinished.ready]);
   // Another workspace, or its handoffs opened again: what was open here is not there.
   useLayoutEffect(() => { setOpen(null); setLeft(null); }, [v?.team]);
   // The mark on the mode switch goes at the first look; one of them stays marked until it is opened or heard.
@@ -262,6 +286,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
               <h2 class="title">Write a debrief</h2>
               <p class="sub">Say or type what happened. Voice sorts it into a summary, open questions and tasks. You check every line, then {team ? <>share it with <span dir="auto">{team.name}</span> or send it to another app.</> : apps ? "keep it as a note and tasks, or send it to another app." : "send it to another app or a team project."}</p>
             </div>
+            {fromBefore}
             {speech && said ? <SpeakBox label="Debrief text" value={pasted} onText={setPasted} speech={speech} long={{ placeholder: EXAMPLE, speak: "Record a debrief" }} onStart={() => said.listen.pause()} onBusy={setSpeaking} onLeft={() => (words) => setPasted((was) => joined(was, words))}
               first={(busy) => <Button kind={pasted.trim() && !busy ? "primary" : ""} disabled={busy || !pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>} /> : <>
             <TextArea ariaLabel="Debrief text" rows={6} resizable value={pasted} onInput={setPasted} placeholder={EXAMPLE} />
@@ -282,6 +307,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
       {d && st.phase === "draft" && (
         <section ref={draftEl} tabIndex={-1} class="vcard deb-draft" aria-label="Draft debrief">
           <h2 class="sr-only">Draft debrief</h2>
+          {fromBefore}
           <Field label="Title" value={d.title} onInput={(v) => s.setTitle(v)} />
 
           <Group title="Summary" none={d.summary.length === 0 && "No summary lines."}>{d.summary.map((l) => row("summary", l))}</Group>

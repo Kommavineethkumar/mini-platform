@@ -4,7 +4,7 @@ import {
 } from "../src/core";
 import { addDays, dateText, daysBetween, isDay, localDay, monthsOn, whenText } from "../src/days";
 import { guessKind } from "../src/kinds";
-import { type Cash, plainMoney, readMoney } from "../src/money";
+import { type Cash, plainMoney, readMoney } from "@mini/sdk/money";
 import { asText, billOut, billPage, costs, decisions, groups, overview, type Say, stillToCome, year } from "../src/outlook";
 
 const INR: Cash = { code: "INR", scale: 2 }, JPY: Cash = { code: "JPY", scale: 0 };
@@ -99,7 +99,7 @@ describe("what a person types", () => {
     expect(readMoney("$12", INR)).toEqual({ help: "Amounts here are in Indian rupees. Type it in ₹, without $." });
     expect(parseAmount("12.50", INR)).toBe(1250);
     expect(() => parseAmount("", INR)).toThrow("Type the amount");
-    expect(() => parseAmount("rent", INR)).toThrow("as a number, like 12.50");
+    expect(() => parseAmount("rent", INR)).toThrow("as a number, like 600");
     expect(() => parseAmount(0, INR)).toThrow("above 0");
     expect(() => parseAmount(9.999, INR)).toThrow("at most 2 decimals");
     expect(() => parseAmount(9.5, JPY)).toThrow("whole number");

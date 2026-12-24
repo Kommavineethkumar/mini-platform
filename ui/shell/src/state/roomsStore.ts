@@ -439,13 +439,13 @@ export function resizeRoomPanes(i: number, df: number, o: { free?: boolean; stag
   let next = resizePair(px, i, df * stage, MIN_PANE);
   if (!o.free) {
     // Snap the seam to a detent of the pair (1/4, 1/3, 1/2, 2/3, 3/4), still keeping both sides wide enough.
-    const pair = next[i]! + next[i + 1]!;
-    const f = snapWeight(next[i]! / pair, 0.03);
-    next = resizePair(next, i, f * pair - next[i]!, MIN_PANE);
+    const pair = next[i] + next[i + 1];
+    const f = snapWeight(next[i] / pair, 0.03);
+    next = resizePair(next, i, f * pair - next[i], MIN_PANE);
   }
   setLayout(applyWidths(l, next));
-  const pair = next[i]! + next[i + 1]!;
-  const a = Math.round((next[i]! / pair) * 100);
+  const pair = next[i] + next[i + 1];
+  const a = Math.round((next[i] / pair) * 100);
   return [a, 100 - a];
 }
 /** A grip drag starts: one undo step for the whole drag, autosave waits for the release. */

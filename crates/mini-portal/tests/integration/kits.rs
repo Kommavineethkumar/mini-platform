@@ -8,7 +8,7 @@ fn kits(org: &str) -> String {
     format!("/orgs/{org}/kits")
 }
 
-fn body() -> Value {
+pub(crate) fn body() -> Value {
     json!({
         "format": 1,
         "host": {"minVersion": "0.1.0"},

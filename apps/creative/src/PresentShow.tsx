@@ -381,7 +381,7 @@ export function PresentLayer({ live, room, show, board, stacks, names, me, lanes
   return (
     <ShowFrame layerRef={layer} label={presenter} host={host} onEscape={explore}>
       <header class="show-top">
-        <span class="show-live"><span class="show-live-dot" aria-hidden="true" />{presenter}</span>
+        <span class="show-live"><span class="show-live-dot" aria-hidden="true" /><span class="show-live-words" title={presenter}>{presenter}</span></span>
         <span class="show-count muted">{stepText(show.step, total)}</span>
         <span class="grow" />
         {host && asides > 0 && <span class="show-asides muted"><Icon name="eyeoff" size={12} />{asideText(asides)}</span>}

@@ -4,7 +4,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { MenuItem, MenuSep } from "@mini/kit";
 import { SEND_TO } from "@mini/sdk/sendTo";
-import { addToNote, useAddToNote } from "../readingNote";
+import { addToNote, useAddTo } from "../readingNote";
 import { copyPassage, type PassageCopy } from "../copyPassage";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
@@ -34,7 +34,7 @@ export function ReaderSelectionMenu({ tabId, isPrivate }: { tabId: string; isPri
     document.addEventListener("contextmenu", onContext);
     return () => document.removeEventListener("contextmenu", onContext);
   }, [tabId]);
-  const addTo = useAddToNote(tabId, menu?.text);
+  const addTo = useAddTo(tabId, menu?.text);
   if (!menu) return null;
   const { text, source } = menu;
   const run = (fn: () => unknown) => {
@@ -51,7 +51,8 @@ export function ReaderSelectionMenu({ tabId, isPrivate }: { tabId: string; isPri
       <MenuItem icon="link" onClick={() => copy("link")}>Copy link to this passage</MenuItem>
       {!isPrivate && <>
         <MenuSep />
-        {addTo && <MenuItem icon="note" onClick={() => run(() => addToNote(tabId, text, source))}>{addTo}</MenuItem>}
+        {addTo.note && <MenuItem icon="note" onClick={() => run(() => addToNote(tabId, text, source))}>{addTo.note}</MenuItem>}
+        {addTo.table && <MenuItem icon="grid" onClick={() => run(() => addToNote(tabId, text, source, true))}>{addTo.table}</MenuItem>}
         <MenuItem icon="agent" onClick={() => share("askSelection")}>Ask the agent about the selection</MenuItem>
         <MenuItem icon="note" onClick={() => share("noteSelection")}>Save selection to Notes</MenuItem>
         <MenuItem icon="send" onClick={() => share("sendSelection")}>{SEND_TO}</MenuItem>

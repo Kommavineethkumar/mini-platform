@@ -589,6 +589,11 @@ const out = await ctx.invoke("notes.beside.find.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `keys` | list of strings |  |
+| `tables` | list of strings | The pages or PDFs with a row in a reading table. Left out while reading tables are off. |
+| `table` | object | The reading table with a row for key: its note's id, its title and, when other people read it, the name of the team or project. |
+| `table.id` | string |  |
+| `table.title` | string |  |
+| `table.team` | string |  |
 | `note` | object | The note: its id, its title and, when other people read it, the name of the team or project. |
 | `note.id` | string |  |
 | `note.title` | string |  |
@@ -746,6 +751,7 @@ const out = await ctx.invoke("notes.create.v1", { text: "Call the plumber" });
 | `note.updatedAt` | number | ms time. |
 | `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
 | `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `message` | string | Where the note went, when a team's workspace or project is open: to your own notes, which only you see. |
 
 ## Take a to-do out of a note
 

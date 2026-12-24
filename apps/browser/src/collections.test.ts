@@ -1,5 +1,6 @@
 // Collections, from the press to the stored rows: the page, a picture and selected words; choosing or naming a collection; Undo; the
-// Collections page; and what is refused. A private tab's or an agent's page is never read or stored, and nothing hands collections out.
+// Collections page; and what is refused. A private tab's or an agent's page is never read or stored, and nothing hands collections out but the
+// person's own press on "Compare in a table".
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -356,8 +357,39 @@ describe("the Collections page", () => {
     await tap("More…");
     await openMenuGroup("Save from this page");
     expect(menu()).toContain("Add to collection…");
+    await openMenuGroup("Your lists");
     await tap("Collections");
     expect(tabs.peek().tabs.find((t) => t.id === tabs.peek().activeId)?.url).toBe("mini://collections");
     expect(collectionsStatus.value).toBe("ready");
+  });
+});
+
+describe("a table of its pages (labs, in Notes)", () => {
+  const openView = vi.fn();
+  const withNotes = async (answer: unknown) => {
+    openView.mockClear();
+    const shown = mini.ui;
+    Object.defineProperty(mini, "ui", { value: new Proxy(shown, { get: (t, f) => (f === "openView" ? openView : Reflect.get(t, f)) }) });
+    const call = vi.spyOn(mini, "call").mockResolvedValue(answer as never);
+    await seed("Trip", ["Hotel", "Train"]); await seed("Solo", ["One"]); await showPage();
+    return call;
+  };
+  it("is offered for two pages or more where Notes makes them, and hands over their addresses and titles", async () => {
+    const call = await withNotes({ keys: [], tables: [] });
+    await tap("Trip, 2 cards"); await settle(); await tap("More for Trip"); await tap("Compare in a table");
+    expect(call).toHaveBeenCalledWith("notes.beside.find.v1", {});
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", view: "beside", slot: "pane", params: { table: { at: expect.any(Number), start: { pick: false, sources: [{ kind: "page", url: "https://trip.example/0", title: "Hotel" }, { kind: "page", url: "https://trip.example/1", title: "Train" }] } } } });
+    call.mockRestore();
+  });
+  it("is not there while the switch is off, nor for one page", async () => {
+    const call = await withNotes({ keys: [] });
+    await tap("Trip, 2 cards"); await settle(); await tap("More for Trip");
+    expect(document.body.textContent).toContain("Copy as text with links");
+    expect(document.body.textContent).not.toContain("Compare in a table");
+    call.mockClear().mockResolvedValue({ keys: [], tables: [] } as never);
+    await tap("All collections"); await tap("Solo, 1 card"); await settle(); await tap("More for Solo");
+    expect(document.body.textContent).not.toContain("Compare in a table");
+    expect(call).not.toHaveBeenCalledWith("notes.beside.find.v1", expect.anything());
+    call.mockRestore();
   });
 });

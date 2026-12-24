@@ -22,7 +22,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
 } }));
 vi.mock("../src/host", () => ({ createHost: () => h.host }));
 vi.mock("../src/bridge", async (orig) => ({ ...(await orig<typeof import("../src/bridge")>()),
-  createBridge: () => ({ onLibrary: () => {}, onDashWrite: () => () => {}, send: () => {} }),
+  createBridge: () => ({ onLibrary: () => {}, onStarted: () => () => {}, onDashWrite: () => () => {}, send: () => {} }),
 }));
 vi.mock("../src/startPublisher", () => ({watchStart: () => () => {}}));
 vi.mock("../src/ui/Suggested", async (orig) => ({ ...(await orig<typeof import("../src/ui/Suggested")>()),

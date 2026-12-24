@@ -223,6 +223,32 @@ describe("sync", () => {
     again.close();
   });
 
+  it("sends a change made in the moment between the waiting ones going out and being back online", async () => {
+    const { portal, request } = deltaPortal();
+    let answer: (() => void) | undefined, hold = false;
+    const kv = fakeKv("ws_1");
+    const h = fakeCollabHost(teamScope("member"), { kv, async request(method, path, body) {
+      if (hold && method === "GET") { hold = false; await new Promise<void>((resolve) => { answer = resolve; }); }
+      return request(method, path, body);
+    } });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    portal.up = false;
+    expect((await room.update("a", { title: "waited" })).pending).toBe(true);
+    expect(room.status).toBe("offline");
+    portal.up = hold = true;
+    h.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(portal.entries.a?.value).toEqual({ title: "waited" });
+    // The queue has gone out and the room is still asking what it missed.
+    await room.update("b", { title: "just now" });
+    answer?.();
+    await vi.waitFor(() => expect(room.status).toBe("live"));
+    await vi.waitFor(() => expect(portal.entries.b?.value).toEqual({ title: "just now" }));
+    await vi.waitFor(() => expect(storedOps(kv)).toEqual([]));
+    expect(room.get("b")?.pending).toBeUndefined();
+    room.close();
+  });
+
   it("says which offline changes were refused later, once and with their words, and nothing about the rest", async () => {
     const portal = fakePortal();
     portal.set("a", { title: "one" }); portal.set("b", { title: "two" }); portal.set("c", { title: "three" });
@@ -1032,6 +1058,36 @@ describe("sync", () => {
     } finally { release(); room.close(); }
   });
 
+  it("shows a board made again while its deletion was still being read", async () => {
+    const portal = fakePortal();
+    portal.set("old", { title: "discarded" });
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const h = fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) {
+        const result = await portal.request(method, path, body);
+        if (method === "GET" && portal.gets() === 2) await paused;
+        return result;
+      },
+    });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      portal.drop();
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { deleted: true, head: 0 } });
+      await vi.waitFor(() => expect(portal.gets()).toBe(2));
+      // The empty board is already on its way back when a teammate makes the new one, and no later change follows.
+      portal.drop();
+      portal.set("new", { title: "made again" });
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { head: 1, session: "peer", roomGeneration: portal.roomGeneration } });
+      release();
+      await vi.waitFor(() => expect(room.get("new")?.value.title).toBe("made again"));
+      expect(room.get("old")).toBeUndefined();
+      const settled = portal.gets();
+      await tick();
+      expect(portal.gets()).toBe(settled);
+    } finally { release(); room.close(); }
+  });
+
   it("#22 resync triggers a full reload", async () => {
     const h = fakeCollabHost(teamScope("member"));
     const d = fakeCollabDriver({ c1: { title: "one" } });
@@ -1325,6 +1381,57 @@ describe("presence", () => {
       next.close();
     });
   }
+
+  for (const when of ["before", "after"] as const) {
+    it(`keeps a save made just ${when} the app is told to save, on a hanging connection`, async () => {
+      vi.useFakeTimers();
+      const portal = fakePortal();
+      let hang = false;
+      const h = fakeCollabHost(teamScope("member"), {
+        request: (...a: Parameters<typeof portal.request>) => (hang ? new Promise<never>(() => {}) : portal.request(...a)),
+      });
+      const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+      await room.update("c", { title: "zero" });
+      hang = true;
+      if (when === "after") h.leave();
+      void room.update("c", { title: "kept" }).catch(() => {});
+      await vi.advanceTimersByTimeAsync(50);
+      expect(storedOps(h.kv)).toHaveLength(when === "after" ? 1 : 0);
+      if (when === "before") h.leave();
+      await vi.advanceTimersByTimeAsync(300);
+      vi.clearAllTimers(); // the page is gone
+      const again = fakeCollabHost(teamScope("member"), { request: portal.request, kv: h.kv });
+      const next = await createCollabRoom<Card, string[]>(again.host, "board", { presenceMs: 0 });
+      expect(next.get("c")?.value.title).toBe("kept");
+      await vi.advanceTimersByTimeAsync(45_000);
+      const other = await createCollabRoom<Card, string[]>(fakeCollabHost(teamScope("member"), { request: portal.request }).host, "board", { presenceMs: 0 });
+      expect(other.get("c")?.value.title).toBe("kept");
+      expect(next.unsent()).toEqual([]);
+      other.close();
+      next.close();
+    });
+  }
+
+  it("leaves nothing behind when a save is answered after the app was told to save", async () => {
+    vi.useFakeTimers();
+    const portal = fakePortal();
+    let slow = false;
+    const h = fakeCollabHost(teamScope("member"), {
+      request: async (...a: Parameters<typeof portal.request>) => {
+        if (slow && a[0] === "POST") await new Promise((r) => setTimeout(r, 100));
+        return portal.request(...a);
+      },
+    });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    slow = true;
+    const save = room.update("c", { title: "sent" });
+    h.leave();
+    await vi.advanceTimersByTimeAsync(200);
+    await save;
+    expect(storedOps(h.kv)).toEqual([]);
+    expect(room.status).toBe("live");
+    room.close();
+  });
 
   it("sends a kept save once, and a second window sees it land", async () => {
     vi.useFakeTimers();
