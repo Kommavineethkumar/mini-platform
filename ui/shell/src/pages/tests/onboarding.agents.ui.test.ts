@@ -232,7 +232,7 @@ describe("model and done screens", () => {
     const more = need(document.querySelector<HTMLDetailsElement>('details[data-onb-more="model"]'), "the More options fold");
     expect(more.querySelector("summary")?.textContent).toBe("More options");
     expect(more.open).toBe(false);
-    expect(more.textContent).toContain("How much room it gets");
+    expect(more.textContent).toContain("What it may do on its own");
   });
 
   it("shows an environment key as ready where it was found, with its source, and no Connect button", async () => {
@@ -261,8 +261,8 @@ describe("model and done screens", () => {
 
   it("never says nothing was found above a tool that only needs a sign-in", () => {
     const tool = (name: string, state: "needsSignIn" | "unreachable") => ({ id: name, name, state });
-    expect(notReadySummary([tool("Claude Code", "needsSignIn")])).toBe("Sign in to Claude Code, add a key below, or skip for now.");
-    expect(notReadySummary([tool("Codex", "unreachable")])).toBe("None of these is ready yet. Add a key below, or skip for now.");
+    expect(notReadySummary([tool("Claude Code", "needsSignIn")])).toBe("Sign in to Claude Code, add a key below, or do it later.");
+    expect(notReadySummary([tool("Codex", "unreachable")])).toBe("None of these is ready yet. Add a key below, or do it later.");
   });
 
   it("shows the existing empty state when nothing is detected", async () => {
@@ -270,14 +270,14 @@ describe("model and done screens", () => {
     await act(() => { render(h(ModelStep, ctx()), root); });
     await settle();
     expect(document.querySelector('[data-detect^="agent:"]')).toBeNull();
-    expect(text()).toContain("Nothing found on this computer. Add a key below, or skip for now.");
+    expect(text()).toContain("Nothing found on this computer. Add a key below, or do it later.");
     // Nothing found: the keys the line points at are open, not folded.
     expect(need(document.querySelector<HTMLDetailsElement>('details[data-onb-more="model"]'), "the More options fold").open).toBe(true);
   });
 
   it.each([
-    ["discovery", "Mini couldn’t finish checking for models. Add one below, or skip for now."],
-    ["detection", "Mini couldn’t finish checking for models. Add one below, or skip for now."],
+    ["discovery", "Mini couldn’t finish checking for models. Add one below, or do it later."],
+    ["detection", "Mini couldn’t finish checking for models. Add one below, or do it later."],
     ["partial", "Some checks couldn’t finish. Showing what Mini found so far."],
   ])("distinguishes failed %s from a completed empty model check", async (kind, message) => {
     const m = host({ discovery: kind === "partial" ? ollama : nothing });

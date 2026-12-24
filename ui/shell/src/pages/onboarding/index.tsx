@@ -135,9 +135,13 @@ export function OnboardingPage(props: PageProps) {
   const [cheer, setCheer] = useState(false);
   useEffect(() => { writeProgress({ v: 1, start, step, apps: picked, ...(express ? { express: true } : {}), name, ...(start !== "me" && connectedAccount ? { connectedAccount, joinedDestination } : {}) }); }, [start, step, picked, express, name, connectedAccount, joinedDestination]);
   const go = (s: Step, d: 1 | -1) => { dir.current = d; setStep(s); };
-  const next = () => go(nextStep(start, step, express), 1);
-  const back = () => { const p = prevStep(start, step, express); if (p) go(p, -1); };
-  const info = stepInfo(start, step, express);
+  // With one way to browse there is nothing to pick, so that step is left out; Settings, Browser engine still says why.
+  const engines = useLoad(() => api.engines(), []).data;
+  const oneWay = !!engines && onboardingCards(engines, platformOf(typeof navigator !== "undefined" ? navigator.userAgent : "")).filter((c) => !c.disabled).length <= 1;
+  const without: Step | undefined = oneWay && step !== "engine" ? "engine" : undefined;
+  const next = () => go(nextStep(start, step, express, without), 1);
+  const back = () => { const p = prevStep(start, step, express, without); if (p) go(p, -1); };
+  const info = stepInfo(start, step, express, without);
   const ctx: Ctx = { start, next, back, toast: props.toast, navigate: props.navigate, info };
   const stepRef = useRef<HTMLFieldSetElement>(null);
 
@@ -173,7 +177,7 @@ export function OnboardingPage(props: PageProps) {
   const begin = (s: Start = start) => {
     clearPending(); setExpress(false);
     if (s !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); setStart(s); }
-    go(nextStep(s, "welcome", false), 1);
+    go(nextStep(s, "welcome", false, without), 1);
   };
   /** Fifteen seconds: That's it keeps the sentence for the last step, which installs the starter pack and then applies it. */
   const keepFifteen = (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => {
@@ -240,8 +244,8 @@ export function OnboardingPage(props: PageProps) {
       {labBackdrop.value && <OnboardingBackdrop />}
       <div class={`onb-wrap onb-stage${labBackdrop.value ? " has-backdrop" : ""}`} data-step={step} data-onb-page>
         {labBackdrop.value && step !== "welcome" && <div class="onb-progress" aria-hidden="true"><i style={{ transform: `scaleX(${step === "done" ? 1 : Math.min(1, Math.max(0.04, (info.index - 1) / Math.max(1, info.total - 1)))})` }} /></div>}
-        <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
-          <OnboardingStepper start={start} step={step} express={express} wide={wide} />
+        <div class={`card onb-card${wide && stepsOf(start, step, express, without) ? " has-rail" : ""}`}>
+          <OnboardingStepper start={start} step={step} express={express} wide={wide} without={without} />
           <fieldset key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
             {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} onLook={setLooking} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
@@ -272,8 +276,8 @@ const STEP_NAMES: Record<Start, Partial<Record<Step, string>>> = {
 };
 
 /** The named steps of the chosen path, after Welcome (none for Quick start). Progress is still `mini.onboarding.progress`. */
-function stepsOf(start: Start, step: Step, express: boolean): Step[] | undefined {
-  const flow = flowOf(start, express).slice(1);
+function stepsOf(start: Start, step: Step, express: boolean, without?: Step): Step[] | undefined {
+  const flow = flowOf(start, express, without).slice(1);
   return step === "welcome" || !flow.length ? undefined : flow;
 }
 
@@ -293,8 +297,8 @@ function useWide(): boolean {
   return wide;
 }
 
-function OnboardingStepper({ start, step, express, wide }: { start: Start; step: Step; express: boolean; wide: boolean }) {
-  const flow = stepsOf(start, step, express);
+function OnboardingStepper({ start, step, express, wide, without }: { start: Start; step: Step; express: boolean; wide: boolean; without?: Step }) {
+  const flow = stepsOf(start, step, express, without);
   if (!flow) return <div class="onb-dots" aria-hidden="true" />;
   const at = step === "done" ? flow.length : flow.indexOf(step);
   return (
@@ -752,10 +756,10 @@ export function ModelStep(c: Ctx) {
   const status = (found.loading && !d) || (det.loading && !det.data) ? "Looking for models on this computer…"
     : pendingAgents(det.data).length ? `Checking ${agentSummary(pendingAgents(det.data))}…`
     : pendingEnvKeys(det.data).length && !count ? "Checking the API keys in your environment…"
-    : checkIncomplete ? (count ? "Some checks couldn’t finish. Showing what Mini found so far." : "Mini couldn’t finish checking for models. Add one below, or skip for now.")
+    : checkIncomplete ? (count ? "Some checks couldn’t finish. Showing what Mini found so far." : "Mini couldn’t finish checking for models. Add one below, or do it later.")
     : count ? foundSummary(foundNames)
     : agents.length ? notReadySummary(agents)
-    : "Nothing found on this computer. Add a key below, or skip for now.";
+    : "Nothing found on this computer. Add a key below, or do it later.";
   // Setting a model up by hand and the agent's room wait under More options. The fold opens itself (it never closes itself)
   // when the search settled with nothing usable, a form is open, or the saved mode is not the default.
   const [more, setMore] = useState(false);
@@ -771,8 +775,8 @@ export function ModelStep(c: Ctx) {
     </div>
   );
   return (
-    <Frame title="Give the agent a model" sub="Use one Mini found, add a key, or skip. The agent waits until it has one." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="ghost" onClick={c.next} disabled={act.busy}>Skip for now</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving…" : "Continue"}</Button></>}>
+    <Frame title="Connect a model" sub="A model is what the agent thinks with. Use one Mini found, add a key, or do it later." left={stepText(c)}
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="ghost" onClick={c.next} disabled={act.busy}>Do it later</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving…" : "Continue"}</Button></>}>
       <section ref={foundBox} class="onb-found" aria-labelledby="onb-found-h">
         <div class="onb-found-head">
           <span id="onb-found-h" class="onb-eyebrow">Found on this computer</span>
@@ -810,7 +814,7 @@ export function ModelStep(c: Ctx) {
           </div>
           <div class="onb-mode">
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>How much room it gets</div>
+              <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>What it may do on its own</div>
               <div class="muted onb-desc" style={{ fontSize: "var(--fs-sm)", marginTop: 1 }}>{modeInfo?.sub}</div>
             </div>
             <Segmented<AgentMode> label="Agent mode" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />

@@ -66,11 +66,15 @@ describe("the sidebar menu", () => {
     expect(sidebarLayout.value).toBe("zero");
   });
 
-  it("keeps the order: Layout, Add a widget, Collapse, Sidebar only, Fill window, Sidebar settings, then Close window", () => {
+  it("keeps the order: Layout, Add a widget, Hide sidebar, Sidebar settings, then behind More… Sidebar only, Fill window and Close window", () => {
     act(() => render(h(Frame, {}), root));
     act(() => menuButton().click());
-    const names = rows().map((r) => r.querySelector(".mi-lbl, .t")?.textContent ?? r.textContent ?? "");
-    const order = ["Layout: ", "Add a widget…", "Collapse sidebar", "Sidebar only", "Fill window", "Sidebar settings…", "Close window"];
+    const read = () => rows().map((r) => r.querySelector(".mi-lbl, .t")?.textContent ?? r.textContent ?? "");
+    expect(read().some((n) => n.startsWith("Close window"))).toBe(false);
+    act(() => must(row("More…")).click());
+    expect(document.activeElement?.textContent).toContain("Sidebar only");
+    const names = read();
+    const order = ["Layout: ", "Add a widget…", "Hide sidebar", "Sidebar settings…", "Sidebar only", "Fill window", "Close window"];
     expect(order.map((o) => names.findIndex((n) => n.startsWith(o)))).toEqual(order.map((_, i) => i));
     expect(names.some((n) => n.includes("Launcher strip"))).toBe(false);
   });

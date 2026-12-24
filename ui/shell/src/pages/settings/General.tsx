@@ -87,7 +87,7 @@ export function General(props: PageProps) {
             control={<Toggle label="Show tips" on={!tipsOff.value} onChange={(v) => setTipsOff(!v)} />} />
           <TipsSoFar />
           {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}
-          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, palette and agent. Nothing is changed."
+          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, the search bar and the agent. Nothing is changed."
             control={<Button onClick={() => startTour()}>Replay tour</Button>} />
         </SettingGroup>
       )}

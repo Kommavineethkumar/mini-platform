@@ -165,10 +165,10 @@ export function Appearance(props: PageProps) {
       <SettingGroup title="Sidebar" sub={sidebarNote}>
         {can("layout") && <Setting id="sidebar-layout" title="Sidebar layout" sub="How the sidebar lists your apps, tabs and day." help="Classic puts your groups on today's timeline, with Day, Groups and Tabs one tap apart, and follows the open app and your split panes; Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Groups keeps one group on screen; To do lists open and snoozed items as an inbox. Each window remembers its own."
           control={<Select<SidebarLayout> ariaLabel="Sidebar layout" width={220} value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} options={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />}
-        {can("collapse") && <Setting id="sidebar" title="Sidebar" sub="Collapse the sidebar for more room."
-          control={<Segmented<"full" | "rail"> kind="choice" label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => setSidebarCollapsed(v === "rail")} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />}
-        {can("collapse") && <Setting id="sidebar-collapse" title="When collapsed" sub="Keep a strip of icons or hide the sidebar completely."
-          control={<Segmented<"rail" | "hidden"> kind="choice" label="When collapsed" value={hideSidebarOnCollapse.value ? "hidden" : "rail"} onChange={(v) => {
+        {can("collapse") && <Setting id="sidebar" title="Sidebar" sub="Hide it for more room."
+          control={<Segmented<"full" | "rail"> kind="choice" label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => setSidebarCollapsed(v === "rail")} items={[{ value: "full", label: "Open" }, { value: "rail", label: "Hidden" }]} />} />}
+        {can("collapse") && <Setting id="sidebar-collapse" title="When hidden" sub="Keep a strip of icons, or hide the sidebar completely."
+          control={<Segmented<"rail" | "hidden"> kind="choice" label="When hidden" value={hideSidebarOnCollapse.value ? "hidden" : "rail"} onChange={(v) => {
             hideSidebarOnCollapse.value = v === "hidden";
             if (sidebarCollapsed.value || sidebarHidden.value) setSidebarCollapsed(true);
           }} items={[{ value: "rail", label: "Show icons" }, { value: "hidden", label: "Hide completely" }]} />} />}

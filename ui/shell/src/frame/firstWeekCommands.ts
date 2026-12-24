@@ -18,7 +18,7 @@ export function firstWeekPaletteCommands(): Row[] {
   const keywords = ["first steps", "get started", "getting started", "suggested", "onboarding", ...step.keywords];
   return [
     { name: FIRST_WEEK_DO, title: step.title, sub: step.sub, icon: step.icon, keywords, available: () => !!theWeekStep.value },
-    { name: FIRST_WEEK_SKIP, title: `Hide: ${step.title}`, sub: "Not now; remembered on this device", icon: "x", keywords: [...keywords, "not now", "dismiss", "hide"], available: () => !!theWeekStep.value },
+    { name: FIRST_WEEK_SKIP, title: "Not now", sub: `Stop suggesting “${step.title}”`, icon: "x", keywords: [...keywords, "not now", "dismiss", "hide"], available: () => !!theWeekStep.value },
   ];
 }
 
