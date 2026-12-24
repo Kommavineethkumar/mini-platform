@@ -46,7 +46,7 @@ import { pressTopbarAction, running, strip } from "../../state/topbarActions";
 import { focusStop } from "./listStops";
 import { sidebarCommand } from "./commands";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
-import { AllRow, EarlierFold, EntryIcon, EntryRow, foldKey, Moon, PANE_LABEL, type MenuAt } from "./rows";
+import { AllRow, EarlierFold, EntryIcon, EntryRow, foldKey, laterMeta, Moon, PANE_LABEL, type MenuAt } from "./rows";
 import { KinThread, focusRowOf } from "./Rooms";
 import { KinLooseOffers } from "./kinLoose";
 import { GravitySank, sankNotice } from "./GravitySank";
@@ -615,7 +615,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
         <button type="button" class="th-pill" aria-expanded={open} aria-label={`Later, ${said}`} onClick={() => flip("thread:later", false)}>
           <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{n}</span>
         </button>
-        {open && items.map((l) => rowOf(l.entry, "later", { dim: true, metaLabel: `Snoozed until ${l.label}`, meta: <span class="sb-meta hx">{l.label}</span> }))}
+        {open && items.map((l) => rowOf(l.entry, "later", { dim: true, ...laterMeta(l) }))}
         {open && sunk.length > 0 && items.length > 0 && <div class="sb-sechead">Not opened lately</div>}
         {open && sunk.map((e) => sunkRow(e, "later"))}
       </div>
