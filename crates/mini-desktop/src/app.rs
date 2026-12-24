@@ -1249,10 +1249,13 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Glance { .. } | ShellIpc::GlanceAct { .. } | ShellIpc::GlanceResult { .. } => {
                             tracing::debug!(%win, "a glance message from a window that may not send it");
                         }
-                        ShellIpc::MenubarClose => native.hide_menubar(),
+                        ShellIpc::MenubarClose => native.put_back_menubar(),
+                        ShellIpc::MenubarDrag if win == MENUBAR_WINDOW => native.drag_menubar(),
+                        ShellIpc::MenubarKeep if win == MENUBAR_WINDOW => native.keep_menubar(),
+                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
                         ShellIpc::MenubarToggle => native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())),
                         ShellIpc::MenubarReady => native.push_menubar_state(),
-                        ShellIpc::MenubarSize { height } if win == crate::native::MENUBAR_WINDOW => native.size_menubar(height),
+                        ShellIpc::MenubarSize { height } if win == crate::native::MENUBAR_WINDOW => native.size_menubar(target, height),
                         ShellIpc::MenubarSize { .. } => tracing::debug!(%win, "a menu bar size from a window that is not the menu bar's"),
                         // Only the island's own page shapes the island.
                         ShellIpc::IslandReady if win == crate::native::ISLAND_WINDOW => native.push_island_state(),
@@ -1705,6 +1708,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.glass_key(&id, true);
                     native.push_window_key(&id, true);
+                    if id == MENUBAR_WINDOW {
+                        native.menubar_focused();
+                    }
                     if !native.is_aux(&id) {
                         // The OS may nudge a window while it activates: that is not a drag towards another window.
                         magnet_state.note_focused(&id, Instant::now());
@@ -1736,7 +1742,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             }
             Event::WindowEvent { window_id, event: WindowEvent::Moved(_), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
-                    if !native.is_aux(&id) {
+                    if id == MENUBAR_WINDOW {
+                        native.menubar_moved();
+                    } else if !native.is_aux(&id) {
                         if id == MAIN_WINDOW {
                             dirty = true;
                         } else if !native.is_inspector(&id) {
