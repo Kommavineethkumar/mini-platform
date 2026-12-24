@@ -45,12 +45,12 @@ export function backupFile(note: Note): BackupFile {
 }
 
 /** Takes notes in turn until the answer is full; `offer` says false for the first one that has to wait for the next call. */
-export function backupPage(ask: BackupAsk) {
+export function backupPage(ask: BackupAsk, fileOf: (note: Note) => BackupFile = backupFile) {
   const files: BackupFile[] = [];
   let bytes = 0, last = "", more = false;
   return {
     offer(note: Note): boolean {
-      const file = backupFile(note);
+      const file = fileOf(note);
       const size = byteLength(file.content);
       if (files.length >= ask.limit || (files.length > 0 && bytes + size > BACKUP_BYTES)) { more = true; return false; }
       files.push(file);

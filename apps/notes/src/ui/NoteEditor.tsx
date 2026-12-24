@@ -68,8 +68,8 @@ export interface NoteEditorProps {
   /** Say whether agents may change the open note or only read it. Absent where agents cannot reach the notes (a team's). */
   setAgentAccess?: (access: AgentAccess) => Promise<void>;
   deleting: string | null; onDelete: () => void; onShareBrief: () => void; onPublish?: () => void; copy: () => Promise<boolean>;
-  /** Export the open note as a file; import `.md` files (NoteFiles.tsx). */
-  files: Pick<NoteFiles, "exportAs" | "exportSlides" | "pick">;
+  /** Export the open note or all of them; import notes (NoteFiles.tsx). */
+  files: Pick<NoteFiles, "exportAs" | "exportSlides" | "exportAll" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
   actionItems: unknown[]; handOff: () => void; tickTodo: Todos["tick"]; taskTitleCopy?: ComponentChildren; sharedChanges?: ComponentChildren;
   /** A note for today (labs): the days either side and what the last one left open. */
@@ -197,7 +197,9 @@ export function NoteEditor({
               body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the sidebar, or start from a template." : "Write in Markdown, or start from a template."}
               actions={!readOnly && (<>
                 <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
-                <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={files.pick} />
+                <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={notes?.length ? files.pick : undefined} />
+                {/* Someone with no notes here yet may have them in another app: that way in is not left in a menu. */}
+                {!notes?.length && files.pick && <Button kind="ghost" icon="upload" onClick={files.pick}>Import notes…</Button>}
               </>)} />
           )}
         </div>
