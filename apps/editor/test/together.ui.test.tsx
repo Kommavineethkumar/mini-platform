@@ -386,6 +386,39 @@ describe("a teammate's file", () => {
     await until(() => expect(mocks.invoke).toHaveBeenCalledWith("host.fs", "create", expect.objectContaining({ content: PLAN })));
     expect(bar()).not.toBeNull();
   });
+  it("asks before it is closed with words that have not gone out", async () => {
+    const { ben } = await joined(), room = mine.find((r) => r.name.startsWith("together."));
+    await act(async () => { room?.line(false); });
+    await type(0, "offline ");
+    const asked = "What you typed last reached nobody. It will be lost if you don't save a copy.";
+    for (const close of [() => button("Leave"), () => button("Close cart.js")]) {
+      await press(close());
+      expect(text(dialog())).toContain(asked);
+      await press(button("Cancel"));
+      expect(doc()).toBe(`offline ${PLAN}`);
+    }
+    await press(button("Leave"));
+    await press(button("Save a copy…", dialog() ?? document));
+    await until(() => expect(dialog()?.querySelector("input")?.value).toBe("cart.js"));
+    await press(button("Cancel"));
+    expect(doc()).toBe(`offline ${PLAN}`);
+    // Once they have gone out there is nothing to ask.
+    await act(async () => { room?.line(true); });
+    await until(() => expect(ben.text).toBe(`offline ${PLAN}`));
+    await settle(50);
+    await press(button("Leave"));
+    expect(dialog()).toBeNull();
+    expect(bar()).toBeNull();
+  });
+  it.each(["Leave", "Close cart.js"])("still sends the last words when it is closed right after them (%s)", async (how) => {
+    const { ben } = await joined(), room = mine.find((r) => r.name.startsWith("together."));
+    await type(0, "Ada ");
+    await press(button(how));
+    expect([dialog(), bar()]).toEqual([null, null]);
+    await until(() => expect(ben.text).toBe(`Ada ${PLAN}`));
+    await until(() => expect(room?.status).toBe("closed"));
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
   it("pauses typing while its owner is away, and goes on when they are back", async () => {
     const { ben, lobby } = await joined();
     await act(async () => { lobby.close(); ben.go(); });

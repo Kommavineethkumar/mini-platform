@@ -346,8 +346,9 @@ export class Desk {
     const s = [...this.sessions.values()].find((x) => x.path === path);
     if (!s) return;
     if (s.info.mine) { mini.ui.toast(`${basename(path)} is closed, so editing it together has stopped`); this.stopFile(s.info.id); return; }
+    // The person was asked about words that could not go out, and closed it all the same.
+    if (this.losing(path)) s.close(); else s.leave(() => mini.ui.toast(`The last of what you typed in ${s.info.name} did not reach your teammates`));
     this.sessions.delete(s.info.id);
-    s.close();
     this.changed();
   }
   /** Teammates can type in this file now, so closing it would end that. */
