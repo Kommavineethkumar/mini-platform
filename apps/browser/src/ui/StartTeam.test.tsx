@@ -10,7 +10,7 @@ const fx = await vi.hoisted(async () => {
 });
 vi.mock("./walkthroughState", () => ({ joinWalkthrough: fx.join, walkthroughOn: () => fx.on.value, walkItem: { value: null, peek: () => null } }));
 vi.mock("../teamGroups", () => ({ newTeamGroups: signal([]), teamGroupUntold: fx.added }));
-vi.mock("../teamPassages", async () => { const { computed } = await import("@preact/signals"); return { teamNews: computed(() => ({ pages: fx.pages.value, passages: [] })) }; });
+vi.mock("../teamPassages", async () => { const { computed } = await import("@preact/signals"); return { teamNews: computed(() => ({ pages: fx.pages.value, passages: [], replies: [] })) }; });
 const { StartWalks, teamNewsLine } = await import("./StartTeam");
 const { teamWalks } = await import("../teamPages");
 

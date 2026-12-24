@@ -122,6 +122,25 @@ describe("days", () => {
   });
 });
 
+describe("a date in figures", () => {
+  const typed = (line: string, dayFirst?: boolean) => {
+    const t = readLine(line, { now: NOW, weekStart: 1, names: NAMES, ...(dayFirst === undefined ? {} : { dayFirst }) }), d = typedDraft(newDraft(NOW), t);
+    return `${t.title} | ${d.date} ${d.start}`;
+  };
+  it("goes by how the person writes dates, and a point after both is the day first for everyone", () => {
+    expect([typed("Dentist 5/3 10:00", true), typed("Dentist 5/3 10:00", false)]).toEqual(["Dentist | 2024-03-05 10:00", "Dentist | 2024-05-03 10:00"]);
+    expect([typed("Dentist 5.3. 10:00", true), typed("Dentist 5.3. 10:00", false), typed("on 5.3.2025 dentist 10:00", true)]).toEqual(["Dentist | 2024-03-05 10:00", "Dentist | 2024-03-05 10:00", "dentist | 2025-03-05 10:00"]);
+  });
+  it("takes the one way round that is a day", () => {
+    expect([typed("Dentist 3/25 10:00", true), typed("Dentist 25/3 10:00", false)]).toEqual(["Dentist | 2024-03-25 10:00", "Dentist | 2024-03-25 10:00"]);
+  });
+  it("leaves alone what is no date, and words that came from elsewhere", () => {
+    expect([typed("Support 24/7 rota 10:00", true), typed("Lunch Friday 14.30", true), typed("Split 1/2 day 10:00", true), typed("Dentist 31/31 10:00", true)])
+      .toEqual(["Support 24/7 rota | 2024-02-07 10:00", "Lunch | 2024-02-09 14:30", "Split 1/2 day | 2024-02-07 10:00", "Dentist 31/31 | 2024-02-07 10:00"]);
+    expect(read("Dentist 5/3 10:00")).toMatchObject({ title: "Dentist 5/3", dayNamed: false });
+  });
+});
+
 describe("repeats", () => {
   it.each([
     ["every day", "daily", 1], ["daily", "daily", 1], ["every other day", "daily", 2], ["every 2 weeks", "weekly", 2], ["every other Tuesday", "weekly", 2], ["Tuesdays", "weekly", 1], ["weekdays", "weekdays", 1],

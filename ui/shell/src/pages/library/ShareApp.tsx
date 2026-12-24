@@ -142,7 +142,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
     const line = came === "asked"
       ? `An admin of ${place.workspaceName} says yes or no first. You both see it in the inbox.`
       : out && audienceSame ? "People who added it are offered this version as an update."
-      : `${who ? (who.length === 1 ? `${names(who)} finds` : `${audience(who, place)} find`) : `Everyone in ${place.name} finds`} it in the inbox and the Library, and can add it with one press.`;
+      : `${who ? (who.length === 1 ? `${names(who)} finds` : `${audience(who, place)} find`) : `Everyone in ${place.name} finds`} it in the inbox and the Library, and can add it from there.`;
     if (records && canRecords) {
       toast(came === "asked" ? "Asked an admin" : `Shared with ${audience(who, place)}`);
       onClose();
@@ -191,7 +191,8 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
         {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's legend is what is measured twice, see above */}
         <div class="sha-part" role="group" aria-labelledby="sha-what"><div class="sha-ask" id="sha-what">What they get</div>
           {canRecords ? <>
-            <Radio name="sha-what" checked={!records} onChange={() => setRecords(false)} label="The app only" sub="This does not share your records. Everyone starts with their own." />
+            <Radio name="sha-what" checked={!records} onChange={() => setRecords(false)} label="The app only"
+              sub={out ? "Records you already share in the app stay shared." : "This does not share your records. Everyone starts with their own."} />
             <Radio name="sha-what" checked={records} onChange={() => setRecords(true)} label="The app and its records"
               sub={`Next, the app asks which records to share. Everyone in ${place.workspaceName} who has the app then sees and changes the same ones${some || place.kind === "project" ? ", not only the people you chose" : ""}.`} />
           </> : <p class="sha-line">The app only. This does not share your records, and everyone starts with their own.{pkg.records && !own ? " To share records too, add the app to your Mini first." : ""}</p>}

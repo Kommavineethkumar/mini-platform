@@ -2,6 +2,7 @@
 // Reading an amount a person typed, and writing one, live here; the view writes amounts with the full `Intl` of the browser
 // (viewMoney.ts) and falls back to `plainMoney`, which the worker always uses. Pure.
 import { currencyOf, isCurrency } from "@mini/types/currencies";
+import { exampleAmount } from "@mini/types/region";
 
 /**
  * How amounts are kept: the currency, and how many decimals a kept amount has. `scale` is the currency's own number of
@@ -100,7 +101,7 @@ export function amountHelp(problem: AmountProblem, cash: Cash): string {
 }
 
 /** An amount to show as an example, in the way the currency is written. */
-export const example = (cash: Cash): string => (decimalsOf(cash) === 0 ? "1200" : decimalsOf(cash) === 3 ? "12.500" : "12.50");
+export const example = (cash: Cash): string => exampleAmount(cash.code);
 
 /** What else people write beside an amount in some currencies. */
 const ALSO: Record<string, string> = { INR: "rs. rs /-", PKR: "rs. /-", LKR: "rs. /-", NPR: "rs.", MUR: "rs.", CHF: "fr.", KES: "sh", TZS: "sh", UGX: "sh", EUR: "euros euro", AED: "dhs dh", CNY: "元", JPY: "円" };
