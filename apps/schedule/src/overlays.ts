@@ -88,6 +88,15 @@ export function dueMinuteOf(due: string): number | undefined {
  * Returns null when the answer does not have that shape: the source is then unavailable, not empty.
  */
 export function boardOverlays(out: unknown): OverlayItem[] | null {
+  return boardRows(out)?.flatMap((t): OverlayItem[] => t.done || !t.due ? []
+    : [{ id: `board:${t.id}`, source: "board", title: t.title, day: t.due, ...(t.dueMinute !== undefined ? { dueMinute: t.dueMinute } : {}), detail: t.column || undefined, open: { ...TARGET.board, params: { task: t.id } } }]) ?? null;
+}
+
+/** A task as the Board tells it, whether or not it is finished or has a date. */
+export interface BoardRow { id: string; title: string; column: string; done: boolean; assignee: string; due?: string; dueMinute?: number }
+
+/** Every task in the Board's answer, finished ones too; null when the answer does not have that shape. */
+export function boardRows(out: unknown): BoardRow[] | null {
   const r = rec(out);
   if (!r || !Array.isArray(r.tasks)) return null;
   const board = rec(r.board);
@@ -96,16 +105,17 @@ export function boardOverlays(out: unknown): OverlayItem[] | null {
   const done = configured ? columns.map(rec).find(c => c?.id === configured) : rec(columns.at(-1));
   const doneId = (configured || str(done?.id)).toLowerCase();
   const doneName = str(done?.name).toLowerCase();
-  return r.tasks.flatMap((x): OverlayItem[] => {
+  return r.tasks.flatMap((x): BoardRow[] => {
     const t = rec(x);
     const id = t && str(t.id), title = t && oneLine(str(t.title));
-    const due = t ? /^(\d{4}-\d{2}-\d{2})/.exec(str(t.due))?.[1] : undefined;
-    if (!t || !id || !title || !due || dayFromKey(due) === null) return [];
+    if (!t || !id || !title) return [];
+    const day = /^(\d{4}-\d{2}-\d{2})/.exec(str(t.due))?.[1];
+    const due = day && dayFromKey(day) !== null ? day : undefined;
     const columnId = str(t.columnId).toLowerCase();
     const column = str(t.column).toLowerCase();
-    if (columnId ? columnId === doneId : column && (column === doneId || column === doneName)) return [];
-    const dueMinute = dueMinuteOf(str(t.due));
-    return [{ id: `board:${id}`, source: "board", title, day: due, ...(dueMinute !== undefined ? { dueMinute } : {}), detail: str(t.column) || undefined, open: { ...TARGET.board, params: { task: id } } }];
+    const finished = columnId ? columnId === doneId : !!column && (column === doneId || column === doneName);
+    const dueMinute = due ? dueMinuteOf(str(t.due)) : undefined;
+    return [{ id, title, column: str(t.column), done: finished, assignee: str(t.assignee), ...(due ? { due } : {}), ...(dueMinute !== undefined ? { dueMinute } : {}) }];
   });
 }
 

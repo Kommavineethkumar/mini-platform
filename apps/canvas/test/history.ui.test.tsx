@@ -253,7 +253,7 @@ describe("opening the history view", () => {
     await closeMenu();
     expect(options()).toEqual([]);
     expect(view()).not.toBeNull();
-    for (const edit of ["Undo", "Redo", "Delete selection", "Duplicate selection", "Bring to front", "Send to back", "New mind map", "Paste as mind map", "Import Mermaid", "Rectangle tool", "Connector tool"]) {
+    for (const edit of ["Undo", "Redo", "Delete selection", "Duplicate selection", "Bring to front", "Send to back", "Tidy up", "Add a sticky note beside", "New mind map", "Paste as mind map", "Import Mermaid", "Rectangle tool", "Connector tool"]) {
       expect(listed.filter((o) => o.startsWith(edit))).toEqual([]);
     }
     // Whatever is offered, run: none of it writes to the board.

@@ -85,7 +85,7 @@ describe("top bar alerts", () => {
   it("shows six apps and any that was changed, and finds one by its alert", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     vi.spyOn(api, "proactive").mockResolvedValue({ dnd: false, policy: { allowed: true }, apps: Array.from({ length: 12 }, (_, i) => app(i + 1, i === 9)) } as never);
-    act(() => render(h(TopbarAlerts, {}), root)); await settle();
+    act(() => render(h(TopbarAlerts, { toast: vi.fn() }), root)); await settle();
     expect(shown()).toEqual(["app1", "app2", "app3", "app4", "app5", "app6", "app10"]);
     expect([...root.querySelectorAll('[role="group"][aria-label="Show"] button')].map((b) => b.textContent)).toEqual(["All12", "Allowed11", "Muted1"]);
     type(find("Find an app"), "build");
