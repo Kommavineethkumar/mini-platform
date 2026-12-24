@@ -526,6 +526,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-kept-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-body); overflow-wrap: anywhere; }
 .ag-kept-row .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-list .hit:hover { background: var(--c-row-hov-c, var(--hover)); }
+.ag-list .hit-top { display: flex; align-items: baseline; gap: var(--sp-2); }
+.ag-list .hit-top .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ag-list .hit mark { background: transparent; color: var(--ink); font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-color: var(--agent); text-underline-offset: 2px; }
 .ag-list .hit .t { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .ag-list .hit .s { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .ag-list .inp, .rowmenu .inp { border: 0; border-radius: var(--c-field-r, var(--r-md)); background: var(--fill2); padding: 0 var(--sp-2); font: inherit; font-size: var(--fs-body); color: var(--ink); outline: none; }

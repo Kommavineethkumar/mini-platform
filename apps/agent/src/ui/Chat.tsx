@@ -58,6 +58,7 @@ import { LongText } from "./LongText";
 import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
 import { chatDays, YESTERDAY } from "./chatDays";
+import { foundWords } from "./foundWords";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { CheckpointPicker } from "./Checkpoints";
 import { GoBack } from "./GoBack";
@@ -715,6 +716,11 @@ export function matchesFilter(s: Pick<UiState, "sessions" | "conv"> & LiveView, 
   return true;
 }
 
+/** Beside a found chat: when it was last used, and that it is archived, which is why the list did not show it. */
+function HitWhen({ cv }: { cv: ConversationSummary | undefined }) {
+  return cv ? <span class="status">{cv.archived && "Archived · "}<ShortAgo at={cv.updatedAt} /></span> : null;
+}
+
 /** How many rows the chat list draws at a time (more than fit a tall window), and how near the last of them the keyboard brings more. */
 const LIST_ROWS = 60, LIST_AHEAD = 8;
 
@@ -931,8 +937,11 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           ) : (
             search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
               <button key={h.id} type="button" class="hit" onClick={() => { if (currentSearch()) openHit(h.id); }}>
-                <span class="t">{byId.get(h.id)?.title ?? h.title}</span>
-                {h.excerpt && <span class="s">{h.excerpt}</span>}
+                <span class="hit-top">
+                  <span class="t">{foundWords(byId.get(h.id)?.title ?? h.title, query)}</span>
+                  <HitWhen cv={byId.get(h.id)} />
+                </span>
+                {h.excerpt && <span class="s">{foundWords(h.excerpt, query)}</span>}
               </button>
             ))
           )
