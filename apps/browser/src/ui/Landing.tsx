@@ -4,8 +4,7 @@
 // every drag has buttons beside it. Nothing is opened or run on its own. The strip sits in the pane's flow under the page, so
 // it never covers a native page. With the Labs switch off it draws nothing.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton } from "@mini/kit";
-import { useRowMotion } from "./rowMotion";
+import { Button, Icon, IconButton, useListMotion } from "@mini/kit";
 import { canOpenInReader, nameWarning, sourceLine, type Download } from "../core/downloads";
 import { SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
 import { closeStrip, downloadsLandOn, landed, openShelf, settle, shelf, shelfHistory, shelfOpen, takeOffShelf } from "../landing";
@@ -64,7 +63,7 @@ export function DownloadLanding() {
   };
   const rest = open ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
   const row = useRef<HTMLDivElement>(null);
-  useRowMotion(row, [...cards, ...rest].map((d) => d.id));
+  useListMotion(row, [...cards, ...rest].map((d) => d.id));
   if (!drawn) return null;
   const count = onShelf.length;
   return (

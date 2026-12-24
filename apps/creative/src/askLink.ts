@@ -13,7 +13,8 @@
 //   value but true, any other key, and a card with both a writer and an app).
 // - Answers: people answer by adding cards the normal way. A card counts as an answer when it sits right under the question in
 //   its lane (written after it, and before the next question from Builder in that lane), or is stacked on it (Card stacks,
-//   Labs). A card stacked on an answer answers the same question. They come home to Builder with `answers: <the question's
+//   Labs). A card stacked on an answer answers the same question. An answer given on the question card itself (answers.ts) answers
+//   it too. They come home to Builder with `answers: <the question's
 //   id>` (feedbackLink.ts). The question itself is never a note, and votes on it, like every vote, never leave.
 // - At most 3 open questions from Builder in one session; a question with no answer yet is open. A fourth is refused.
 // - A view-only session, or one whose live session has ended, is not changed: the answer is "not done".
@@ -49,17 +50,19 @@ export function questionLane(kind: Kind): string {
 export const askedText = (question: string): string => `${CARD_APP_NAME[IN_STEP_APP]} asked: ${oneLine(question, 80)}`;
 
 /**
- * Which question each answering card answers, by entry id (card → question card). A card answers a question when it is stacked
+ * Which question each answer is for, by entry id (answer → question card). An answer on the question's own card is for it. A card answers a question when it is stacked
  * on it (or on a card that answers it), else when it sits right under it in its lane: written after the question and before the
  * next question from Builder in that lane. App cards never answer. Pure: the same entries always give the same answers.
  */
 export function answersOf(entries: Iterable<{ id: string; value: unknown }>): Map<string, string> {
   const cards = new Map<string, Card>();
   const links = new Map<string, { onto: string; at: number }>();
+  const onCard: [string, string][] = [];
   for (const e of entries) {
     if (validItem(e.id, e.value) !== null) continue;
     const v = e.value as Item;
     if (v.t === "card") cards.set(e.id, v);
+    else if (v.t === "answer") onCard.push([e.id, v.card]);
     else if (v.t === "stack") {
       const was = links.get(v.card);
       if (!was || was.at < v.at || (was.at === v.at && was.onto < v.onto)) links.set(v.card, { onto: v.onto, at: v.at });
@@ -100,6 +103,7 @@ export function answersOf(entries: Iterable<{ id: string; value: unknown }>): Ma
     const q = top !== id && isQuestion(topCard) ? top : topCard.fromApp ? undefined : below(top, topCard);
     if (q) out.set(id, q);
   }
+  for (const [id, q] of onCard) if (questions.some(([asked]) => asked === q)) out.set(id, q);
   return out;
 }
 

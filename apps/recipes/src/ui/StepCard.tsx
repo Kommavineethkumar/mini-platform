@@ -62,6 +62,8 @@ export function useSteps(start: StepDraft[], prompt: () => string, setPrompt: (t
         el?.focus();
       }, 0);
     },
+    /** Other steps altogether, as an earlier version of the recipe had them. */
+    replace(steps: StepDraft[]) { setSaid(""); put({ steps, keys: steps.map(newKey) }); },
     patch(key: string, patch: Partial<StepDraft>) {
       const { steps, keys } = now.current;
       put({ keys, steps: steps.map((s, i) => (keys[i] === key ? { ...s, ...patch } : s)) });
