@@ -199,6 +199,16 @@ describe("what is saved", () => {
   });
 });
 
+describe("keeping the pages opened in it", () => {
+  it("is off unless it was turned on, is read back, and only a plain yes counts", () => {
+    const p = { id: "pj_aaaaaaaa", name: "Trip", color: "blue", apps: [], items: [], openedAt: 1, createdAt: 1 };
+    const on = updateProject({ v: 1, projects: [p] }, p.id, { keep: true });
+    expect(parseProjects(serializeProjects(on)).state.projects[0]?.keep).toBe(true);
+    expect(updateProject(on, p.id, { keep: undefined }).projects[0]).toEqual(p);
+    for (const keep of [false, 1, "true", null]) expect(parseProjects(JSON.stringify({ v: 1, projects: [{ ...p, keep }] })).state.projects[0]).not.toHaveProperty("keep");
+  });
+});
+
 describe("one project asking another", () => {
   const two = (): ProjectsState => addProject(addProject(emptyProjects(), project("trip")), project("budget"));
   const at = (s: ProjectsState, name: string) => s.projects.find((p) => p.name === name) as Project;

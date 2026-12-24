@@ -12,7 +12,7 @@ import { labProjects } from "../state/labSignals";
 import { emptyProjects } from "../state/projects";
 import { newProject, projectCarry, projectPick, projects, projectsLocked, projectsState } from "../state/projectsStore";
 import { sidebarEntries } from "../state/sidebar";
-import { apps, contexts, toasts } from "../state/store";
+import { apps, contexts, focusedId, layout, toasts } from "../state/store";
 import type { FrameCtx } from "./bridge";
 import { ProjectPickMount } from "./sidebar/ProjectPanels";
 import { ProjectsShelf } from "./sidebar/Projects";
@@ -130,6 +130,49 @@ it("takes a drag from the app's list on a project, only with its mark and until 
   say(FILES, { type: "project.carry", items: [ITEM] });
   window.dispatchEvent(new Event("pointermove"));
   expect(projectCarry.value).toEqual([]);
+});
+
+it("takes a page by its address from the Browser alone, as a page that is not open", () => {
+  const B = "dev.mini.browser", BROWSER = frame(B), url = "https://a.test/tram";
+  const page = { type: "project.pick", items: [{ id: `page:${url}`, title: "Tram", url }] };
+  newProject([], { name: "Trip" });
+  act(() => render(el(ProjectPickMount, {}), root));
+  say(FILES, page); say(FILES, { type: "project.carry", items: page.items });
+  expect(projectPick.value).toBeNull();
+  expect(projectCarry.value).toEqual([]);
+  say(BROWSER, page);
+  act(() => row("Trip").click());
+  expect(projects.value[0]?.items).toMatchObject([{ appId: B, id: `page:${url}`, kind: "tab", title: "Tram", url }]);
+  // The tab that opens it is that page.
+  sidebarEntries.value = [{ appId: B, id: "t9", kind: "tab", title: "Tram", url }];
+  say(BROWSER, page);
+  expect(row("Trip").getAttribute("aria-current")).toBe("true");
+});
+
+it("hears nothing of the Browser while a private or an agent's tab is in front, nor of an agent's or an unlisted tab", () => {
+  const B = "dev.mini.browser", BROWSER = frame(B), url = "https://a.test/";
+  const tab = (id: string, x: object = {}) => ({ appId: B, id, kind: "tab" as const, title: id, url: `https://${id}.test/`, ...x });
+  const page = { type: "project.pick", items: [{ id: `page:${url}`, title: "A", url }] }, open = (id: string) => ({ type: "project.pick", items: [{ id, title: "x" }] });
+  apps.value = [{ id: B, enabled: true, scope: { kind: "local" }, manifest: { id: B, name: "Browser", capabilities: [], views: [] } }] as never;
+  layout.value = { mode: 1, items: [{ id: "v1", appId: B, viewId: "main", slot: "pane" }] } as never; focusedId.value = "v1";
+  for (const f of [{ private: true, state: { active: true } }, { subtitle: "Private", url: undefined, state: { active: true } }, { state: { agent: true, active: true } }]) {
+    sidebarEntries.value = [tab("f", f), tab("t")];
+    say(BROWSER, page); say(BROWSER, open("t"));
+    expect(projectPick.value).toBeNull();
+  }
+  sidebarEntries.value = [tab("t", { state: { active: true } }), tab("g", { state: { agent: true } })];
+  say(BROWSER, open("g")); say(BROWSER, open("nowhere"));
+  expect(projectPick.value).toBeNull();
+  say(BROWSER, open("t"));
+  expect(projectPick.value?.rows).toMatchObject([{ id: "t", kind: "tab" }]);
+  layout.value = { mode: 1, items: [] }; focusedId.value = null;
+});
+
+it("reads an address only when it is clean, and gives the page its id itself", () => {
+  const src = {}, read = (items: object[]) => parseAppMessage({ source: src, origin: "null", data: { mini: 1, type: "project.pick", items } } as never, src);
+  expect(read([{ url: "https://A.test/x?q=1", title: "A" }])).toEqual({ type: "project.pick", items: [{ id: "page:https://a.test/x?q=1", title: "A", url: "https://a.test/x?q=1" }] });
+  for (const url of ["https://a.test/?access_token=s", "https://v:pw@a.test/", "https://a.test/#access_token=s", "file:///etc/hosts", "data:text/html,hi", "mini://history", "javascript:alert(1)", "about:blank", `https://a.test/${"x".repeat(2100)}`, 7, null, ""]) expect(read([{ url, title: "A" }]), String(url)).toBeNull();
+  expect(read([{ id: "t1", url: "https://a.test/", title: "A" }])).toBeNull();
 });
 
 it("reads only a well formed message, and never whose app it says it is", () => {

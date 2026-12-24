@@ -103,3 +103,23 @@ it("does not offer Save page as PDF where the page's engine cannot print", async
   await unfold();
   expect(names()).not.toContain("Save page as PDF");
 });
+
+it("offers Add to project… for a web page in front, after Read page later, and only while Mini offers it", async () => {
+  const { setCanAddToProject } = await import("@mini/kit"), { openTab } = await import("../tabActions");
+  await act(async () => { await openTab("https://a.example/tram"); await new Promise((r) => setTimeout(r, 30)); });
+  await openMore();
+  expect(names()).not.toContain("Add to project…");
+  await act(async () => { setCanAddToProject(true); });
+  expect(names().indexOf("Add to project…")).toBe(names().findIndex((n) => n?.startsWith("Read page later")) + 1);
+  const real = Object.getOwnPropertyDescriptor(window, "parent"), said: unknown[] = [];
+  Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: (m: unknown) => said.push(m) } });
+  await act(() => row("Add to project…").click());
+  if (real) Object.defineProperty(window, "parent", real);
+  const id = (await import("../state")).tabs.peek().activeId;
+  expect(said).toContainEqual(expect.objectContaining({ type: "project.pick", items: [expect.objectContaining({ id })] }));
+  expect(rows()).toEqual([]);
+  await act(async () => { await openTab("https://a.example/", { private: true }); await new Promise((r) => setTimeout(r, 30)); });
+  await openMore();
+  expect(names()).not.toContain("Add to project…");
+  await act(async () => { setCanAddToProject(false); });
+});

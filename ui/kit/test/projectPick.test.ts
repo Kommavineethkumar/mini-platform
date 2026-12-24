@@ -44,6 +44,15 @@ it("leaves out what can't be named, in plain words", () => {
   expect(said).toHaveBeenCalledTimes(1);
 });
 
+it("names a page by its address, and never one with a sign-in in it", () => {
+  setCanAddToProject(true);
+  expect(addToProject([{ url: "https://a.test/x", title: "X" }])).toBeNull();
+  expect(said).toHaveBeenCalledExactlyOnceWith({ mini: 1, type: "project.pick", items: [{ url: "https://a.test/x", title: "X" }] }, "*");
+  said.mockClear();
+  for (const url of ["https://a.test/?token=1", "file:///a", "mini://history"]) addToProject([{ url, title: "X" }]);
+  expect(said).not.toHaveBeenCalled();
+});
+
 it("puts only a mark on a drag, and says when it is over", () => {
   const setData = vi.fn(), data = { setData } as unknown as DataTransfer;
   carryToProject(data, [A]);
