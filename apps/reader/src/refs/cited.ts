@@ -84,7 +84,7 @@ export async function firstCited(model: ReadingModel, sections: readonly RefSect
           const wait = breathe(); if (wait) await wait;
           if (!folded[j].includes(key.first)) continue;
           const m = re.exec(u.text);
-          if (m) { found[i] = { u, start: m.index, end: m.index + m[0].length }; break; }
+          if (m) { const end = m.index + m[0].length; found[i] = { u, start: m.index, end: end + (/[([][^)\]]*$/.test(m[0]) && /^[)\]]/.test(u.text.slice(end)) ? 1 : 0) }; break; }
         }
       }
     }

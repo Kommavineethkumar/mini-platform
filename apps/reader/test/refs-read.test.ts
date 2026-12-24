@@ -58,7 +58,7 @@ describe("a list by author and year", () => {
   it("is cut where a line hangs out, and cited by name and year", async () => {
     const list = await listOf([{ words: column(["# Tides", "Walls move (Smith et al., 2020; Lee, 2019b). As Kahneman and Tversky (1979) showed, people fear a loss.", "", PROSE], 60, 700) }, { words: column(HANGING, 60, 700) }]);
     expect(list?.refs.map((r) => r.text)).toEqual([`${HANGING[1]} ${HANGING[2]?.slice(1)}`, HANGING[3], HANGING[4], `${HANGING[5]} ${HANGING[6]?.slice(1)}`]);
-    expect(list?.refs.map((r) => r.cited?.text.slice(...(r.cited.marks[0] ?? [0, 0])))).toEqual(["Kahneman and Tversky (1979", undefined, "Lee, 2019b", "Smith et al., 2020"]);
+    expect(list?.refs.map((r) => r.cited?.text.slice(...(r.cited.marks[0] ?? [0, 0])))).toEqual(["Kahneman and Tversky (1979)", undefined, "Lee, 2019b", "Smith et al., 2020"]);
   });
   it("is cut at the gaps where every line starts at the margin", async () => {
     const flat = ["# References", "Kahneman, D., & Tversky, A. (1979). Prospect theory: An analysis of", "decision under risk. Econometrica, 47(2), 263–291.", "", "Lee, A. (2019). Tides of the harbour. Coast, 3, 1–9.", "", "Smith, J. (2020). Walls that move in the", "night and the day. Coast, 5, 1–9."];

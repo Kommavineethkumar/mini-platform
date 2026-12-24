@@ -16,8 +16,8 @@ export interface OwnPdf { path: string; title: string; doi?: string; arxiv?: str
 
 /** A title as it is compared: letters and figures alone. */
 export const plainTitle = (s: string): string => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-/** Whether a title says enough to know a work by: not "Introduction" or "Annual report 2019". */
-const telling = (plain: string): boolean => plain.replace(/ /g, "").length >= 14 && (plain.split(" ").length >= 3 || /\p{Script=Han}/u.test(plain));
+/** Whether a title says enough to know a work by: not "Introduction" or "Report". */
+const telling = (plain: string): boolean => plain.replace(/ /g, "").length >= 12 && (plain.includes(" ") || /\p{Script=Han}/u.test(plain));
 
 const MOST = 2000;
 /** The PDFs whose details the Reader has kept: from opening them (cite/), from searching in them (findall/) and from where on the web they came. */
