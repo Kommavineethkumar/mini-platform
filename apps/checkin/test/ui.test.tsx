@@ -1307,3 +1307,25 @@ it("copies a past check-in as text", async () => {
   await vi.waitFor(() => expect(host.textContent).toContain("Check-in copied."));
   expect(writeText).toHaveBeenCalledWith("Shipped login");
 });
+
+it("shows a worked example in the empty boxes until the first check-in, never as part of the draft, and says who will see a post", async () => {
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s);
+  const boxes = () => [...host.querySelectorAll("textarea")];
+  expect(host.textContent).toContain("Only you can see what you post here.");
+  expect(boxes()[0]?.placeholder).toBe("What you finished since your last check-in");
+  await act(async () => { must(button("See an example"), "the example").click(); });
+  expect(boxes().map(b => b.value)).toEqual(["", "", ""]);
+  expect(boxes()[0]?.placeholder).toContain("Sent the budget draft");
+  expect(host.textContent).toContain("it is never posted");
+  // The person's own words stand in the place of the example, and only they are posted.
+  await act(async () => { const b = must(boxes()[0], "Completed"); b.value = "Wrote the plan"; b.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { must(button("Post check-in"), "Post").click(); });
+  await vi.waitFor(() => expect(host.textContent).not.toContain("No check-ins yet."));
+  expect(JSON.stringify([...mocks.store.values()])).not.toContain("budget draft");
+  expect(button("See an example")).toBeUndefined();
+  expect(button("Hide the example")).toBeUndefined();
+  expect(host.textContent).not.toContain("Only you can see what you post here.");
+  expect(boxes()[1]?.placeholder).toBe("What you will work on next");
+});

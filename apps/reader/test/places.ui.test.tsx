@@ -535,8 +535,8 @@ it("opens a pinned PDF from its row, marks one that left the folder, and gives t
   await act(async () => { must(fx.listeners.get("context"))({} as never); });
   await flush();
   expect(lastRows()[0]?.subtitle).toBe("Not in the folder now · papers");
-  // seam.* commands come only from the shell (no manifest declares them, CONTRACT section 5), so the Agent cannot call them.
-  expect(fx.handled.every((id) => /^(reader|seam)\./.test(id))).toBe(true);
+  // seam.* commands and file.bring come only from the shell (no manifest declares them, CONTRACT section 5), so the Agent cannot call them.
+  expect(fx.handled.every((id) => (/^(reader|seam)\./.test(id) || id === "file.bring"))).toBe(true);
   expect(fx.handled.some((id) => /place|pin|spot/i.test(id))).toBe(false);
 }, 30_000);
 
