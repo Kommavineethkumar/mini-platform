@@ -2,7 +2,7 @@
 
 ## Task score
 
-**Before you merge a change to the agent, run `pnpm eval:agent` from the repository root.** It takes about 20 seconds, needs no network and no key, and says whether the agent got better or worse: how many of 37 everyday tasks pass, how many steps they take and what they cost, next to the score kept in `tasks/baseline.json`. The memory eval, the harness eval and the long jobs run beside it. The report is also written to `tmp/agent-evals/tasks.md`.
+**Before you merge a change to the agent, run `pnpm eval:agent` from the repository root.** It takes about 20 seconds, needs no network and no key, and says whether the agent got better or worse: how many of 38 everyday tasks pass, how many steps they take and what they cost, next to the score kept in `tasks/baseline.json`. The memory eval, the harness eval and the long jobs run beside it. The report is also written to `tmp/agent-evals/tasks.md`.
 
 | Command | What it does |
 |---|---|

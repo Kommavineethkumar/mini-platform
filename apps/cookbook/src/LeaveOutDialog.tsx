@@ -21,7 +21,7 @@ export function LeaveOutDialog({ was, desk, onClose }: { was: readonly string[];
   return (
     <Dialog title="Foods to leave out" width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <FoodsField label="Leave out" text={text} hint="With commas between. Only you see this." onText={(t) => { setText(t); setError(""); }} />
+        <FoodsField label="Leave out" text={text} hint="With commas between. It is not shared with a team." onText={(t) => { setText(t); setError(""); }} />
         <p class="muted small">Dishes with these are not picked for your week. Mini goes by the words in a dish and can miss some, so check the labels when it matters.</p>
         <ErrorNote error={error} />
         <button type="submit" hidden>Save</button>
