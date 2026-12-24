@@ -39,15 +39,20 @@ export function tabCardOf(e: SbEntry, ctx: CardContext): TabCard | null {
   return { title, site: site === title ? "" : site, engine: engineLine(e), thumbnail };
 }
 
-/** The card for an open row. The picture is a plain `<img>` of a data URL the Browser made, never HTML. */
-export function TabCardBody({ hc, card }: { hc: HoverCardHandle; card: TabCard }) {
-  if (!hc.open || !hc.anchor || !hc.describedBy) return null;
+/** What the card says of the tab itself. The picture is a plain `<img>` of a data URL the Browser made, never HTML. */
+export function TabCardFacts({ card }: { card: TabCard }) {
   return (
-    <HoverCard anchor={hc.anchor} id={hc.describedBy}>
+    <>
       {card.thumbnail && <img class="mini-hovercard-thumb" src={card.thumbnail} alt="" decoding="async" draggable={false} />}
       <span class="mini-hovercard-title">{card.title}</span>
       {card.site && <span class="mini-hovercard-site">{card.site}</span>}
       {card.engine && <span class="mini-hovercard-site">{card.engine}</span>}
-    </HoverCard>
+    </>
   );
+}
+
+/** The card for an open row. */
+export function TabCardBody({ hc, card }: { hc: HoverCardHandle; card: TabCard }) {
+  if (!hc.open || !hc.anchor || !hc.describedBy) return null;
+  return <HoverCard anchor={hc.anchor} id={hc.describedBy}><TabCardFacts card={card} /></HoverCard>;
 }

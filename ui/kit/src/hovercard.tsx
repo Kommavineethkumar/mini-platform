@@ -142,8 +142,9 @@ export function useHoverCard(opts: { id: string; disabled: boolean }): HoverCard
 /** The card itself: read-only (no buttons, never takes focus) but it does take the pointer. A card below a row sits over the next rows,
  *  so a pointer on its way to the card would otherwise land on one of them and swap the card; while the pointer is on the card it
  *  stays open (`enterCard`), and it closes after the pointer leaves it. `id` must be the row's `describedBy`. It is placed after it
- *  is measured, and dropped when there is no clear place. */
-export function HoverCard({ anchor, id, children }: { anchor: HTMLElement; id: string; children: ComponentChildren }) {
+ *  is measured, and dropped when there is no clear place. `fits` changes when what the card holds has another size: it is then placed
+ *  again, so a card that grew never runs off the window or under a page. */
+export function HoverCard({ anchor, id, fits, children }: { anchor: HTMLElement; id: string; fits?: string; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   useLayoutEffect(() => {
@@ -154,7 +155,7 @@ export function HoverCard({ anchor, id, children }: { anchor: HTMLElement; id: s
     const spot = placeCard({ x: a.x, y: a.y, w: a.width, h: a.height }, { w: el.offsetWidth || CARD_WIDTH, h: el.offsetHeight }, obstacles, { w: window.innerWidth, h: window.innerHeight });
     if (!spot) intent.dismiss();
     else setAt(spot);
-  }, [anchor]);
+  }, [anchor, fits]);
   return (
     <Portal>
       <div
