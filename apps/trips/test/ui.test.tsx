@@ -246,6 +246,19 @@ describe("the plan", () => {
     await save();
     expect(part("Saturday 15 May")).toContain("10:15Train");
   });
+  it("takes the days of what is to do before along with the trip, but not of what is done", async () => {
+    const id = await tuscany(), due = async () => ((await run("trips.get.v1", { trip: id })) as unknown as TripOut).todo?.map((t) => `${t.text} ${t.day}`).sort();
+    await run("trips.todo.add.v1", { trip: id, text: "Visa", day: "2027-05-10" });
+    const { item } = (await run("trips.todo.add.v1", { trip: id, text: "Money", day: "2027-05-08" })) as unknown as { item: { id: string } };
+    await run("trips.todo.update.v1", { trip: id, item: item.id, done: true });
+    await mount({ trip: id });
+    await press("More"); await press("Edit trip…"); await type("First day", "2027-05-28");
+    expect(dialog()?.textContent).toContain("The day for 1 thing to do before goes 14 days later. Bookings keep their dates.");
+    await save();
+    expect(await due()).toEqual(["Money 2027-05-08", "Visa 2027-05-24"]);
+    await press("Undo");
+    expect(await due()).toEqual(["Money 2027-05-08", "Visa 2027-05-10"]);
+  });
   it("copies the plan as text, with codes only when ticked", async () => {
     const id = await tuscany();
     await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", fromTime: "15:00", code: "HX7K2P" });
