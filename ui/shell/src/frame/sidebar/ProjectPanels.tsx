@@ -62,7 +62,7 @@ function ProjectPick({ rows, x, y }: { rows: readonly SbEntry[]; x: number; y: n
   const close = () => { projectPick.value = null; };
   const list = projects.value;
   const can = rows.filter(canHold);
-  const what = rows.length === 1 ? rows[0]?.title : `${rows.length} tabs`;
+  const what = rows.length === 1 ? rows[0]?.title : `${rows.length} ${rows.every((e) => e.kind === "tab") ? "tabs" : "items"}`;
   return (
     <Popover x={x} y={y} width={244} onClose={close} label={`Projects for ${what}`}>
       <div class="sb-mh">{can.length ? "Add to project" : "This can't go in a project"}</div>

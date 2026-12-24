@@ -63,6 +63,27 @@ remembered. The Reader remembers the page of the last 30 PDFs only, so an older 
 opened. How long is left is not said, since the Reader knows a PDF's words only while it is open. The pages are read by Reader's own view
 from its own storage: no action hands them out. Code: `apps/reader/src/shelf/`.
 
+## From inside an app
+
+A thing goes into a project from where the person sees it, not only from the sidebar. "Add to project…" is in Files (a row's menu, the More of
+the open file and of several picked rows) and in Reader's More for a PDF of the workspace. Mini's own picker takes the menu's place, with
+the projects of that workspace, a mark on those that have all of it already, and "New project". A row of the Files list can also be dragged onto
+a project in the sidebar.
+
+* **The app names its things, and Mini asks which project.** An app says only which of its own things it means, by the ids its sidebar rows have
+  (`project.pick`). Which app that is comes from the frame, never from the message. Nothing is added without a press in Mini's picker or a drop
+  on a project.
+* **The app learns nothing.** It hears `labs.projects.pick {on}`, so it can show the command, and nothing else: no project's name, not that there
+  is one, not which was chosen.
+* **When it is offered.** With the lab on, to the apps on a short list (`MAY_PICK`), and not while presenting, locked, or with someone beside the
+  person. An ask is heard only from the frame the person is using, in the workspace in front.
+* **A drag carries a mark, not a name.** What it stands for goes from Files to Mini's window alone (`project.carry`), and is forgotten when the drag
+  is over.
+* **What can't go.** A path too long to be an id (200 bytes) is left out, and the app says so. A PDF from outside the workspace has no command,
+  because nothing could open it again.
+
+Code: `sdk/types/projectPick.ts` (shape and what is refused, shared), `frame/projectPickFrames.ts`, and `@mini/kit` `projectPick.ts` for any app.
+
 ## Environments
 
 A project can say what it needs to be worked on. The idea is Claude Code's cloud environments, where Claude can propose the settings on a
@@ -169,7 +190,7 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   "more". In the tabs-only sidebar the shelf is one folded line, which opens by itself when a tab is held over it.
 * **Going in.** The tile glides from its row to the top, and the list becomes the project: the band, now made of buttons that open
   each app, then its things by app, open ones first. "Everything" goes back.
-* **Adding.** Drag rows onto a project, or press `P` on a row, or "Add to project…" in its menu. Several picked tabs go together.
+* **Adding.** From an app, see "From inside an app". Here: drag rows onto a project, or press `P` on a row, or "Add to project…" in its menu. Several picked tabs go together.
   The plus in a project lists what is open and the apps, and from two letters on also finds notes, chats, files, tasks, bookmarks
   and visited pages that are not open, with the search the palette uses. A file is listed once, with its folder and the app that opens
   it: Reader for a PDF it knows, else Files, else the Editor, unless the project has it under one of them already. "New note" inside a
