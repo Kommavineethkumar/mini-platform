@@ -4,6 +4,7 @@
 import { Button, Dialog, Empty, Field, Icon } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { type Choice, grouped, searchChoices } from "../stepChoices";
+import { AppMark } from "./AppMark";
 
 export function PickStep({ title, sub, choices, onPick, onClose }: { title: string; sub?: string; choices: readonly Choice[]; onPick: (id: string) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
@@ -44,7 +45,7 @@ export function PickStep({ title, sub, choices, onPick, onClose }: { title: stri
           : <>
             {groups.map((g) => (
               <section key={g.app} aria-label={g.app}>
-                <div class="rc-pick-app"><Icon name={g.icon} size={12} />{g.app}</div>
+                <div class="rc-pick-app"><AppMark app={g.choices[0]?.appId ?? ""} icon={g.icon} size={12} />{g.app}</div>
                 <ul class="pk">{g.choices.map((c) => row(c, false))}</ul>
               </section>
             ))}
