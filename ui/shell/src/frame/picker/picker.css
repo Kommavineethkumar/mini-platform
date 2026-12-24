@@ -28,6 +28,9 @@
 .lp-ask { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-body); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 .lp-ask > :first-child { flex: none; margin-top: var(--sp-05); }
 .lp-mark { display: inline-grid; place-items: center; flex: none; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); line-height: 1; }
+/* A tag's tint is mixed for the launcher's own ground. The chosen row is filled with the accent, so there the tag brings that ground along. */
+.lp-row-tag { display: inline-flex; flex: none; border-radius: var(--r-pill); }
+.pal-item[aria-selected="true"] .lp-row-tag { background: var(--raised); }
 .palette .lp-grid { display: block; }
 .lp-grid .lp-sec { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--sp-2); padding: var(--sp-15); }
 .lp-grid .pal-sec { grid-column: 1 / -1; padding-inline: 0; }

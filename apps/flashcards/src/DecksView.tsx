@@ -9,7 +9,7 @@ import { useChanged } from "./motion";
 import { More, Words } from "./parts";
 import { moveRows, useRowStops } from "./rowStops";
 
-const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : "", d.team ? `With ${d.team.where}` : ""].filter(Boolean).join(" · ");
+const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : "", d.team ? `With ${d.team.where}` : "", d.team?.news ? `${[d.team.news.added && `${grouped(d.team.news.added)} added`, d.team.news.changed && `${grouped(d.team.news.changed)} changed`].filter(Boolean).join(", ")} since you looked` : ""].filter(Boolean).join(" · ");
 
 /** The first screen: what is ready, and every deck. */
 export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, onAdd, onNewDeck, onSample, onLimit, live, children }: {
