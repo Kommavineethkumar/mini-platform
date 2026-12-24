@@ -9,6 +9,7 @@ import type { Controller, UiState } from "../controller";
 import { errText, loadBots } from "./actions";
 import { templateChoices, templateSeed } from "./draft";
 import { botRoster, recentBots } from "./roster";
+import { teamScope } from "../workScope";
 
 /** What a bot is, in one sentence, for someone who has none. */
 const WHAT_A_BOT_IS = "A bot is an assistant with its own name, instructions and limits that you can chat with, and that can also work on a schedule or when something happens.";
@@ -42,6 +43,14 @@ function useBots(c: Controller, s: UiState): Loaded & { retry: () => void } {
   const open = s.conv?.bot ? s.conv : undefined;
   const bots = loaded.bots?.map((x) => (open && open.id === x.id ? open : x));
   return { ...(bots ? { bots } : {}), ...(loaded.error ? { error: loaded.error } : {}), retry: () => { setLoaded((cur) => (cur.bots ? { bots: cur.bots } : {})); setAgain((n) => n + 1); } };
+}
+
+/** In a team workspace, the way to the Portal's Team bots, where one is added to this Agent. Nothing is read here: the Portal shows the list. */
+function TeamBotsLink({ c }: { c: Controller }) {
+  const team = teamScope(c.mini);
+  if (!team) return null;
+  const open = () => c.mini.ui.openView({ app: "dev.mini.portal", view: "main", slot: "pane", newInstance: true, params: { section: "teambots", account: team.account, org: team.org, workspace: team.workspace } });
+  return <div><Button size="sm" kind="ghost" icon="org" onClick={open}>See the bots your team publishes</Button></div>;
 }
 
 export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; onOpen: (id: string) => void; onNew: (template?: string) => void }) {
@@ -103,6 +112,7 @@ export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; o
             ))}
           </div>
         </section>
+        <TeamBotsLink c={c} />
       </div>
     </div>
   );

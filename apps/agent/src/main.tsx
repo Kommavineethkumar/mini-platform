@@ -181,8 +181,11 @@ async function boot() {
   // Customs (labs), round fifty-nine: a crossing from another Room is used once, so a Room reopened later does not put the
   // question back; a fresh start from there opens an empty new chat.
   const handed = await c.claimArrival(launch);
-  await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(handed) || !!params.conversationId });
-  c.applyLaunch(handed);
+  // "Tell the Agent it still fails", from Terminal: in the chat that worked on it.
+  const ownChat = params.conversationId ?? (await c.chatOfLaunch(handed));
+  await c.load({ conversationId: ownChat, openLast: !hasLaunch(handed) || !!params.conversationId });
+  if (handed.chat && ownChat) c.applyResult(handed); else c.applyLaunch(handed);
+  if (!ownChat) c.sayNewChat(handed);
   // Replay (labs): opened from a step of the run inspector's trace, at that step of this chat. It only looks.
   c.applyReplayParams(init.view?.params);
   // Replay (labs): opened from a rewind tick in the Trust ledger, at that run's chat and turn. It only looks.
