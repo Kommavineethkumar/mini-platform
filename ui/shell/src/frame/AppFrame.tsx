@@ -1136,7 +1136,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         sandbox={frameSandbox(app)} allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
       />
       {phase === "loading" && !hidden && (layered
-        ? !loaded && <BootNote app={app} />
+        ? !loaded && <BootNote key={attempt} app={app} onRetry={() => setAttempt((n) => n + 1)} />
         : <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />)}
       {phase === "ready" && oldUnsaved && !fault?.blank && (
         <div class="mini-toast frame-fault" role="alert">
@@ -1202,20 +1202,33 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   );
 }
 
+/** An app that is still not up after this long says so in words, with a way to start it again. */
+const SLOW_BOOT_MS = 6000;
+
 /** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). Both fade off the
  *  app's first picture (kit exit.ts), each from as much of it as had come in, so a quick start shows no icon at all. */
-function BootNote({ app }: { app: ShellApp }) {
+function BootNote({ app, onRetry }: { app: ShellApp; onRetry: () => void }) {
   const layers = useIconLayers(app);
   const ground = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLDivElement>(null);
   useExit(ground);
   useExit(mark);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), SLOW_BOOT_MS); return () => clearTimeout(t); }, []);
+  const name = app.manifest.name;
+  const words = slow ? (connection.value === "online" ? `${name} is taking longer than usual to open.` : `Mini is not answering. ${name} opens once it does.`) : "";
   return (
     <>
-      <div ref={ground} class="fl-boot" role="status" aria-label={`Opening ${app.manifest.name}`} />
-      <div ref={mark} class="fl-boot-mark" aria-hidden="true">
+      <div ref={ground} class="fl-boot" role="status" aria-label={slow ? undefined : `Opening ${name}`}>{slow && <span class="sr-only">{words}</span>}</div>
+      <div ref={mark} class="fl-boot-mark" aria-hidden={slow ? undefined : "true"}>
         <AppIcon src={api.iconUrl(app.id)} size={28} fallback="box" layers={layers} play="open" />
         <Spinner size={14} color="var(--muted)" />
+        {slow && (
+          <div class="fl-boot-slow">
+            <span aria-hidden="true">{words}</span>
+            <Button size="sm" icon="refresh" onClick={onRetry}>Try again</Button>
+          </div>
+        )}
       </div>
     </>
   );

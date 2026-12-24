@@ -60,6 +60,25 @@ describe("the host comes back", () => {
     expect(root.textContent).not.toContain("could not start");
   });
 
+  it("says so when an app is slow to open, and Try again starts it afresh", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const issue = vi.spyOn(api, "appToken").mockReturnValue(new Promise(() => {}));
+      await act(async () => render(h(AppFrame, { item, app, layered: true }), root));
+      expect(root.querySelector(".fl-boot")?.getAttribute("aria-label")).toBe("Opening Notes");
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(root.querySelector(".fl-boot-mark button")).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(root.querySelector(".fl-boot")?.textContent).toContain("Notes is taking longer than usual to open.");
+      await act(async () => { connection.value = "reconnecting"; });
+      expect(root.querySelector(".fl-boot")?.textContent).toContain("Mini is not answering. Notes opens once it does.");
+      const asked = issue.mock.calls.length;
+      await act(async () => { must(root.querySelector<HTMLButtonElement>(".fl-boot-mark button")).click(); });
+      expect(issue).toHaveBeenCalledTimes(asked + 1);
+      expect(root.querySelector(".fl-boot-mark button")).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("asks for the window's token again, and says only a new one is new", async () => {
     vi.restoreAllMocks();
     let token = "msh_one", up = true;
