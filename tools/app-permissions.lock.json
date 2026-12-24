@@ -137,7 +137,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
