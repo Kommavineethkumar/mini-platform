@@ -9,7 +9,7 @@ import { asksFirstStep, EmptyPanel, ErrorNote, Skeleton, ToastStack, UNDO_WINDOW
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CostForm } from "./CostForm";
 import { DeletedCosts } from "./DeletedCosts";
-import { guessCurrency } from "./currencies";
+import { guessCurrency } from "@mini/types/currencies";
 import { BudgetDialog, DayDialog, EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
 import type { FirstCostValues } from "./readFirst";
 import { GroupPage, type Ask } from "./GroupPage";

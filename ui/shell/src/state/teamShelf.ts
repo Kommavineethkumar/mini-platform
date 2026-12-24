@@ -209,13 +209,13 @@ export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewI
 }
 
 /** As above without a word to the person, for something larger that says it itself (starterMake.ts). False when it is not there after. */
-export async function keepQuietly(scope: CollabScope, item: { appId: string; viewId?: string; key: string; title: string }): Promise<boolean> {
+export async function keepQuietly(scope: CollabScope, item: { appId: string; viewId?: string; key: string; title: string; /** What kept it for the person: a rule of the team's. */ via?: string }): Promise<boolean> {
   const id = itemId(item), by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
   try {
     await change(scope, (now) => {
       if (now.has(id)) return {};
       if (now.size >= SHELF_MAX) throw new Told("The team shelf is full.");
-      return { set: [{ id, app: item.appId, view: item.viewId, key: item.key, title: item.title, by, at: Date.now(), pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
+      return { set: [{ id, app: item.appId, view: item.viewId, key: item.key, title: item.title, by, ...(item.via ? { via: item.via } : {}), at: Date.now(), pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
     });
     return true;
   } catch { return false; }

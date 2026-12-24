@@ -5,7 +5,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type InvoiceOut, invoiceOut, type RowOut, rowOut, type TaxOut, type WaitingOut } from "./answers";
 import { amountFrom, type Content, dayFrom, needsBeforeSending, textOf, withContent } from "./content";
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { dayOf, daysBetween, shortDay, yearOf } from "./days";
 import { findScreen, waitingWidget } from "./glances";
 import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, NAME_MAX, NO_DETAILS, paidOf, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";

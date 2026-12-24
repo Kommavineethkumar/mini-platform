@@ -6,7 +6,7 @@ import { call, type Desk, messageOf } from "./api";
 import { COMMON, type Exercise, nameKey, STARTERS } from "./exercises";
 import { LeaveDialog, More, Top, useEscape, useLinkable, Words } from "./parts";
 import { PickExercise } from "./PickExercise";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { type AnyDistance, clock, readNumber, readTime, type SetVals, shownIn, bareTime } from "./sets";
 import { metresFor, SETS_MAX, type Target, TITLE_MAX } from "./workout";
 

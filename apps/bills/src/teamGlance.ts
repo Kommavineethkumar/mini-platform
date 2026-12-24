@@ -3,7 +3,7 @@
 import type { LinkedItem } from "@mini/sdk/linked";
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { dateText, daysBetween, fullDate, rhythmText } from "./days";
-import { plainMoney } from "./money";
+import { plainMoney } from "@mini/sdk/money";
 import { limitOf, limitText } from "./limit";
 import { capital } from "./outlook";
 import { asksFirst, asksUse, questionOf } from "./asking";
@@ -43,6 +43,8 @@ export const teamLinks = (c: TeamCopy, today: string): LinkedItem[] => [
   ...rowsOf(c.entries, today).map((r) => ({ key: r.key, title: r.sub.name, kind: "Subscription", detail: `Shared in ${c.name}` })),
   ...wishesOf(c.entries).map((w) => ({ key: w.key, title: w.wish.name, kind: "Subscription", detail: `Asked for in ${c.name}` })),
 ];
+/** Whether the team shares a subscription here that still runs. */
+export const teamHas = (c: TeamCopy, today: string): boolean => rowsOf(c.entries, today).some((r) => r.where !== "over");
 
 /** What waits for this person: to be decided about, or to be cancelled. `own`: ids of their own bills, which say it themselves. */
 export function teamWaiting(c: TeamCopy, own: ReadonlySet<string>, today: string): WidgetItem[] {

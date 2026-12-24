@@ -48,7 +48,7 @@ import { exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, clearBotMemoryFor, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, replaceBotMemoryFor, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
 import { botMemCustomsNote, botMemoryFor } from "./core/customs-botmem";
 import { runBotSandboxTest } from "./core/bot-test";
-import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
+import { BOT_LIMITS, checkBotBound, clampBotIdentity, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
 import { boardForgetter } from "./core/liveboard/forget";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
 import { nowOf, nowAfter } from "./core/liveboard/now";

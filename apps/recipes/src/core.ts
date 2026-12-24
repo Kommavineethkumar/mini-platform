@@ -29,6 +29,7 @@ import type { TextJoinInput, TextJoinOutput, TextLinesInput, TextLinesOutput } f
 import { TEXT_FIND, type TextFindInput, type TextFindOutput, saysOfDocument } from "./readInside";
 import { type AfterRef, afterWords } from "./chainWords";
 import { EVENTS, eventLabel } from "./events";
+import type { RecordStart } from "./recordStart";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
 import type { Asked } from "./asking";
 import { didWithout, plainWhy } from "./whyFailed";
@@ -188,6 +189,8 @@ export interface Routine {
   triggerOnEvent?: string;
   /** With `triggerOnEvent` `recipes.recipe.finished`: which recipe or routine it runs after (chain.ts). */
   after?: AfterRef;
+  /** With `triggerOnEvent` `recipes.record.changed`: what it waits for in an app the person made (recordStart.ts). */
+  record?: RecordStart;
   /** With `triggerOnEvent` `browser.page.changed`: only this one of the pages the person watches (pageChange.ts). Absent: any of theirs. */
   watch?: WatchRef;
   /** Answers taken from what happened, for a run its event starts: the input's name and the payload's key (events.ts). */
@@ -327,7 +330,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", day: "event-day:", next: "event-turn:", appTold: "event-told:", appMisses: "event-misses:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", day: "event-day:", next: "event-turn:", appTold: "event-told:", appMisses: "event-misses:", recordLook: "record-look:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -378,7 +381,12 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.testing": { name: "Tests", icon: "box" },
   "dev.mini.vault": { name: "Vault", icon: "box" },
 };
-export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
+/** The names of the apps that are here and not in the list above, as the host says them (`nameApps`). */
+const NAMED = new Map<string, string>();
+export function nameApps(actions: readonly { appId?: unknown; appName?: unknown }[]): void {
+  for (const a of actions) if (typeof a.appId === "string" && typeof a.appName === "string" && a.appName.trim() && !APP_INFO[a.appId]) NAMED.set(a.appId, a.appName.replace(/\s+/g, " ").trim().slice(0, 40));
+}
+export const appInfo = (id: string) => APP_INFO[id] ?? (NAMED.has(id) ? { name: NAMED.get(id) as string, icon: "box" } : undefined) ?? { name: id.split(".").pop() ?? id, icon: "box" };
 
 export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
   read: { label: "Read", sub: "Only reads; changes nothing." },
@@ -1198,7 +1206,7 @@ export function scheduleArgs(f: ScheduleForm): Record<string, unknown> {
 export const hostOn = (r: Pick<Routine, "enabled" | "schedule">): boolean => r.enabled && r.schedule.kind !== "event";
 
 /** When a routine runs, in words: its times, "Runs when a page is bookmarked", or both. */
-export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when" | "watch">): string {
+export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when" | "watch" | "record">): string {
   const when = waitWords(r), after = afterWords(r).replace(/^A/, "a");
   if (after) return r.schedule.kind === "event" ? `Runs ${after}` : `${describeSchedule(r.schedule)}, and ${after}`;
   if (r.schedule.kind === "event") return when ? `Runs when ${when}` : "Waits for something to happen";
@@ -1336,6 +1344,8 @@ export interface RunInput {
   fromTeam?: string[];
   /** Set on a run that a recipe's own step asked for: what waits for this recipe is not started (chain.ts). */
   alone?: boolean;
+  /** When the card this was pressed on was made: a run that began after that is the one the press was for (pressedTwice.ts). */
+  since?: number;
 }
 export interface RunOutput extends RunRecord {
   handoff?: { app: string; view: string; params: Record<string, unknown> };
@@ -1380,7 +1390,7 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   }).sort((a, b) => a.rank - b.rank || (a.next ?? Infinity) - (b.next ?? Infinity) || a.r.createdAt - b.r.createdAt);
   const on = rows.filter((x) => x.r.enabled).length, look = rows.filter((x) => x.rank === 0).length;
   const soonest = rows.find((x) => x.rank === 1 && x.next !== undefined), id = soonest?.r.id;
-  const run = (routine: string, label: string): WidgetButton => ({ id: "recipes.routine.run.v1", label, icon: label === "Run again" ? "refresh" : "play", input: { id: routine }, done: "Started. It says so when it is done" });
+  const run = (routine: string, label: string): WidgetButton => ({ id: "recipes.routine.run.v1", label, icon: label === "Run again" ? "refresh" : "play", input: { id: routine, since: now }, done: "Started. It says so when it is done" });
   const resume = (routine: string): WidgetButton => ({ id: "recipes.routine.resume.v1", label: "Resume", icon: "play", input: { id: routine }, done: "Switched on", undo: { id: "recipes.routine.pause.v1", input: { id: routine } } });
   const other = ({ r, next, failed, waits }: (typeof rows)[number]): WidgetButton[] => {
     if (!r.enabled) return [];
@@ -1497,7 +1507,7 @@ export type RecipesActions = {
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
   "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
   "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
-  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
+  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean; since?: number }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
   /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
   "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
   "recipes.routine.delete.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { deleted: boolean; undo?: RecipesUndo } };

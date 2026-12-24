@@ -137,7 +137,9 @@ export function savedSaid(from: ScheduleEvent, to: ScheduleEvent, now: number, h
 }
 
 /** The message after a new event was saved on a day that is not on screen. */
-export const addedSaid = (at: Span, now: number, hour12: boolean): string => `Added to ${dayWords(at.start, now)}, ${isWholeDays(at) ? "all day" : rangeLabel(at.start, at.end, hour12)}`;
+export const addedSaid = (at: Span, now: number, hour12: boolean): string => (isWholeDays(at) && daysOf(at) > 1
+  ? `Added from ${dayWords(at.start, now)} to ${dayWords(lastDayOf(at), now)}, all day`
+  : `Added to ${dayWords(at.start, now)}, ${isWholeDays(at) ? "all day" : rangeLabel(at.start, at.end, hour12)}`);
 
 /** The message after one date of a series was changed by itself. */
 export const oneChangedSaid = (day: number, now: number): string => `Changed only ${dayWords(day, now)}`;

@@ -15,6 +15,7 @@ import { Bringer, useBringer } from "./bring";
 import { BringDialog } from "./BringDialog";
 import { BringLine } from "./BringLine";
 import { Cover } from "./Cover";
+import { holdPlace } from "./holdPlace";
 import { HighlightsLink, HighlightsPage } from "./HighlightsPage";
 import { Sun } from "./marks";
 import { useLabSwitch } from "./labSwitch";
@@ -253,13 +254,16 @@ export function App() {
     store.go(place.words ? { at: "words" } : null);
   }, []);
 
+  // Lists read again on coming back may be longer above what the person sees: the row at the top of the screen stays there.
+  const putBack = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => { putBack.current?.(); putBack.current = null; }, [state.news, state.saved, state.sites]);
   const settled = () => !now.current.reading && (list.current?.scrollTop ?? 0) < 40;
   useEffect(() => {
     void readTextSize().then(setTextStep);
     void store.load().then(() => store.look(true, settled));
     const off = [
       mini.onViewParams((p) => go(p)),
-      mini.on("visibility", (on) => { if (on) { void store.back(settled); void store.renewMarked(); } }),
+      mini.on("visibility", (on) => { if (on) { void store.back(settled, () => { putBack.current = holdPlace(list.current); }); void store.renewMarked(); } }),
     ];
     const ready = keepSearchable();
     const line = () => store.set({ offline: !navigator.onLine });

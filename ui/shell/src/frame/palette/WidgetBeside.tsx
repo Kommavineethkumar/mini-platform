@@ -10,8 +10,8 @@ import { PEEK_REST_MS } from "./peekRead";
 
 const HOLDER = "palette";
 
-/** Give it the row's id as its key. */
-export function WidgetBeside({ w, onClose }: { w: SidebarWidget; onClose: () => void }) {
+/** Whether `w` is to be drawn yet: once the bar has rested on it, and only while the detail side is on screen. `here` goes on a node in it. */
+export function useWidgetResting(w: SidebarWidget) {
   const here = useRef<HTMLDivElement>(null);
   const [on, setOn] = useState(false);
   useEffect(() => {
@@ -22,5 +22,11 @@ export function WidgetBeside({ w, onClose }: { w: SidebarWidget; onClose: () => 
     }, PEEK_REST_MS);
     return () => { clearTimeout(t); void unwatchWidgets(HOLDER); };
   }, []);
+  return { here, on };
+}
+
+/** Give it the row's id as its key. */
+export function WidgetBeside({ w, onClose }: { w: SidebarWidget; onClose: () => void }) {
+  const { here, on } = useWidgetResting(w);
   return <div ref={here} data-testid="palette-widget">{on && <PeekBody w={w} beside onClose={onClose} />}</div>;
 }

@@ -40,7 +40,7 @@ const isoOf = (ms: number): string | undefined => {
  * The note as a Markdown file: a header other tools read (title, the note's `#tags`, when it was made and last edited), a
  * blank line, then the text exactly as written. `readMarkdownFile` takes the header off again.
  */
-export function noteMarkdown(note: Exportable): string {
+export function noteMarkdown(note: Exportable, text = note.text): string {
   const created = isoOf(note.createdAt);
   const updated = isoOf(note.updatedAt);
   const head = [
@@ -51,7 +51,7 @@ export function noteMarkdown(note: Exportable): string {
     ...(updated ? [`updated: ${updated}`] : []),
     "---",
   ];
-  return `${head.join("\n")}\n\n${note.text}${note.text.endsWith("\n") ? "" : "\n"}`;
+  return `${head.join("\n")}\n\n${text}${text.endsWith("\n") ? "" : "\n"}`;
 }
 
 // ---------------------------------------------------------------- the note as a web page
@@ -274,8 +274,11 @@ const PAGE_STYLE = [
 /** Added only to a page that holds pictures. */
 const PICTURE_STYLE = "img{max-width:100%;max-height:30rem;height:auto;border-radius:6px;vertical-align:middle}li img,td img{max-height:6rem}.pictures{display:flex;flex-wrap:wrap;gap:.5rem}.pictures img{flex:0 1 auto;min-width:0}.pictures img:not(:only-child){max-width:calc(50% - .25rem);object-fit:contain}"; // style-ok: the exported page stands alone, without Mini's tokens
 
+/** The text a file holds in place of the note's own: its sources written another way (leave/). The header and the name stay the note's. */
+export interface WrittenAs { markdown?: string; html?: string; css?: string }
+
 /** The note as one web page that needs nothing else: its title, its text drawn as the preview draws it, its tags. */
-export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string>): string {
+export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string>, as: WrittenAs = {}): string {
   const title = escapeHtml(titleOf(note.text));
   const tags = extractTags(note.text);
   const updated = isoOf(note.updatedAt);
@@ -287,11 +290,11 @@ export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${title}</title>`,
     ...(tags.length ? [`<meta name="keywords" content="${escapeHtml(tags.join(", "))}">`] : []),
-    `<style>${PAGE_STYLE}${pictures?.size ? PICTURE_STYLE : ""}</style>`,
+    `<style>${PAGE_STYLE}${pictures?.size || as.html?.includes("<img ") ? PICTURE_STYLE : ""}${as.css ?? ""}</style>`,
     "</head>",
     "<body>",
     "<article>",
-    markdownHtml(note.text, pictures),
+    as.html ?? markdownHtml(note.text, pictures),
     "</article>",
     ...(tags.length || updated ? [
       "<footer>",
@@ -306,11 +309,11 @@ export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string
 }
 
 /** The note as a file in `format`, named after its title. `pictures`: the bytes of its pictures, for a web page to hold. */
-export function exportNote(note: Exportable, format: ExportFormat, pictures?: ReadonlyMap<string, string>): ExportedFile {
+export function exportNote(note: Exportable, format: ExportFormat, pictures?: ReadonlyMap<string, string>, as?: WrittenAs): ExportedFile {
   const title = titleOf(note.text);
   return format === "html"
-    ? { fileName: exportFileName(title, "html"), mime: "text/html;charset=utf-8", text: noteHtml(note, pictures), title }
-    : { fileName: exportFileName(title, "md"), mime: "text/markdown;charset=utf-8", text: noteMarkdown(note), title };
+    ? { fileName: exportFileName(title, "html"), mime: "text/html;charset=utf-8", text: noteHtml(note, pictures, as), title }
+    : { fileName: exportFileName(title, "md"), mime: "text/markdown;charset=utf-8", text: noteMarkdown(note, as?.markdown), title };
 }
 
 // ---------------------------------------------------------------- a .md file as a note

@@ -47,6 +47,7 @@ import { addLabel, labelChoices } from "./labelPick";
 import { projectRowId } from "./inProject";
 import { shownTask } from "./openTasks";
 import { useHandOver } from "./HandOver";
+import { useAway } from "./useAway";
 import { useLookOver } from "./LookOver";
 import { useHowGoing } from "./AskProgress";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
@@ -68,7 +69,7 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, reads, following = null, onHeard, linked = null, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, reads, following = null, onHeard, linked = null, asked, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
   reads?: NewComments | undefined;
@@ -79,6 +80,8 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   /** One surface (labs): a question about this card's versions that waits for an answer, so it stands first. */
   linked?: ComponentChildren;
   /** What made this task, with the way back (AddArrived.tsx). */
+  /** The request form it was asked for with, by name. */
+  asked?: string | undefined;
   origin?: ComponentChildren;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   elsewhere?: ComponentChildren;
@@ -509,6 +512,8 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
   const isDone = task.column === boardDoneColumn(data.board);
+  const away = useAway(data.people, meId, today, !data.board.personal && !isDone);
+  const awayNow = away.line((!data.board.personal && !canEdit ? assignedUserId(task) : assignee.match(/^user:(.+)$/)?.[1]) ?? "", displayedDue || null);
   const planning = usePlanTime({ task: planTask(task, mini.context), due: displayedDue, today, done: isDone });
   const focusing = useFocusTask({ task, done: isDone, shared: !data.board.personal });
   // Notes that are nothing but steps would say every line twice, so their box folds away. It stays as it is once the person is in it.
@@ -870,6 +875,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
     const value = userAddress(p.id);
     return value ? [{ value, label: pickName(p, meId), email: typeof p.email === "string" ? p.email.trim() : "" }] : [];
   });
+  const awaySub = (value: string) => { const sub = canEdit ? away.beside(value.replace(/^user:/, ""), displayedDue || null) : ""; return sub ? { sub } : {}; };
   const labelKey = (label: string) => label.trim().toLowerCase();
   const contactsByLabel = new Map<string, string[]>();
   if (canEdit && !data.board.personal) for (const { label, email } of humanAssignees) {
@@ -883,7 +889,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
     .map(([key]) => key));
   const assigneeOptions = [
     { value: "", label: "Unassigned" },
-    ...humanAssignees.map(({ value, label, email }) => ({ value, label: distinctLabels.has(labelKey(label)) ? `${label} · ${email}` : label })),
+    ...humanAssignees.map(({ value, label, email }) => ({ value, label: distinctLabels.has(labelKey(label)) ? `${label} · ${email}` : label, ...awaySub(value) })),
     // a person who left the board (or is not on it any more) stays selectable so saving does not drop them silently
     ...(kind === "user" && !knownIds.has(assignedUserId(task) ?? "") ? [{ value: current, label: `${assigneeName(task)} (no longer on this board)` }] : []),
     ...bots.flatMap((b) => { const v = myBotAddress(meId, b); return v ? [{ value: v, label: botLabel(b, bots), lead: <BotAvatar {...botLookOf(b.look, b.id)} src={pictures[b.id]} size="sm" /> }] : []; }),
@@ -1012,7 +1018,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   const shownRows = places.shown.filter((id) => id !== "blockers"), foldedRows = places.folded.filter((id) => id !== "blockers");
   // What Mini knows about the task: quiet lines in one place and always in the same order, so a late answer only adds its own.
   const about: Record<AboutId, ComponentChildren> = {
-    created: <p><span>Created by {task.createdBy.name}{task.via ? <> <ViaPill via={task.via} /></> : null} · {ago(task.createdAt)}</span></p>,
+    created: <p><span>{asked ? <>Asked by {task.createdBy.name} with “{asked}”</> : <>Created by {task.createdBy.name}</>}{task.via ? <> <ViaPill via={task.via} /></> : null} · {ago(task.createdAt)}</span></p>,
     origin,
     note: <FromNotes task={task} />,
     planned: planning.line,
@@ -1151,6 +1157,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
             <span class="k">Assignee</span>
             <div class="stack">
               <Listbox ariaLabel="Assignee" value={!personal && !canEdit ? current : assignee} options={assigneeOptions} disabled={!canEdit || saving} onChange={(value) => editDraft(() => setAssignee(value))} />
+              <div class="away-line" role="status" hidden={!awayNow}>{awayNow && <span>{awayNow}.</span>}</div>
               {!data.board.personal && canEdit && directory?.error && <div>
                 <p role="status">Could not load team bots: {directory.error}</p>
                 <Button size="sm" disabled={saving} onClick={() => editDraft(() => setBotReadAttempt(botReadAttempt + 1))}>Retry team bots</Button>
@@ -1163,9 +1170,11 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
             {task.work && (
               <>
                 <span class="k">Bot work</span>
-                <span class="v" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
-                  {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
-                  {onDeclineWork && task.work.state === "waiting_owner" && task.work.wait !== "result" ? <> <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button></> : null}
+                <span class="v kv-work" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
+                  {task.work.state === "waiting_owner" && task.work.wait !== "result" && (onStartWork || onDeclineWork) && <span class="work-acts">
+                    {onStartWork && task.work.wait === "start" && <Button size="sm" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button>}
+                    {onDeclineWork && <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button>}
+                  </span>}
                 </span>
                 {heldReadError && task.work.state === "waiting_owner" && task.work.wait === "result" && <>
                   <span class="k">Report</span>
@@ -1182,11 +1191,13 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
                         onCompositionStart={() => { composingHeld.current = true; }}
                         onCompositionEnd={e => { composingHeld.current = false; setHeldText(e.currentTarget.value); }} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
-                      {onPostReport && <Button size="sm" disabled={!heldText.trim() || !!discard} onClick={() => {
-                        const text = heldInput.current?.value;
-                        if (sheet.open && !currentDiscard.current && heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
-                      }}>Post report</Button>}
-                      {onDeclineWork && heldReview && <Button size="sm" disabled={!!discard} onClick={() => { if (sheet.open && !currentDiscard.current) onDeclineWork(task, heldReview); }}>Turn down</Button>}
+                      <div class="work-acts">
+                        {onPostReport && <Button size="sm" disabled={!heldText.trim() || !!discard} onClick={() => {
+                          const text = heldInput.current?.value;
+                          if (sheet.open && !currentDiscard.current && heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
+                        }}>Post report</Button>}
+                        {onDeclineWork && heldReview && <Button size="sm" disabled={!!discard} onClick={() => { if (sheet.open && !currentDiscard.current) onDeclineWork(task, heldReview); }}>Turn down</Button>}
+                      </div>
                     </div>
                   </>
                 )}

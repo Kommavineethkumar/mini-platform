@@ -40,6 +40,8 @@ export function teamSection(c: TeamCopy, query: string, today: string, max: numb
 
 /** For links from other apps: where a thing is kept, never who has it. */
 export const teamLinks = (c: TeamCopy, today: string): LinkedItem[] => rowsOf(c.entries, c.me, today).map(({ key, item: i }) => ({ key, title: i.name, kind: "Belonging", detail: [`Shared in ${c.name}`, i.place].filter(Boolean).join(" · ") }));
+/** Whether the team shares any thing here. */
+export const teamHas = (c: TeamCopy, today: string): boolean => rowsOf(c.entries, c.me, today).length > 0;
 
 /** What this person has to do something about within a week: bring back what they have, take what they booked, or look after what is theirs to. The first day first. */
 export function teamComing(c: TeamCopy, today: string): WidgetItem[] {

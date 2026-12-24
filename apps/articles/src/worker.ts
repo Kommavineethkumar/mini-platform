@@ -15,6 +15,7 @@ import { addWord, removeWord, shownPost, wordsSeen } from "./core/chosenStore";
 import { fetchPage, fetchPicture } from "./core/fetchPage";
 import { findFeeds } from "./core/find";
 import { addHighlight, changeHighlight, markedArticles, removeHighlight, restoreHighlight, sweepHighlights } from "./core/keptHighlights";
+import { checkQuotes, keepCopy, listCopies, quotedPage, quotedPages } from "./core/copies";
 import { askedOf, keptAbout, keptItem, keptList } from "./core/kept";
 import { fail } from "./core/net";
 import { askerOf, markedLately, mayAsk, recipesReadSaved, unread, type MarkedList, type UnreadList } from "./core/recipes";
@@ -292,6 +293,23 @@ export default defineWorker<All>({
       if (waits(page)) return { page: publicPage(page) };
     }
     return { page: publicPage(await finishPage(ctx, id)) };
+  },
+
+  async "articles.copies.list.v1"(input, ctx) {
+    allowedKept(ctx);
+    return { copies: await listCopies(ctx, quotedPages(input?.pages)) };
+  },
+
+  async "articles.copies.keep.v1"(input, ctx) {
+    allowedKept(ctx);
+    const kept = await keepCopy(ctx, quotedPage(input), input.newer === true);
+    if (kept.copy) await searchable(ctx, 500);
+    return kept;
+  },
+
+  async "articles.copies.check.v1"(input, ctx) {
+    allowedKept(ctx);
+    return checkQuotes(ctx, quotedPage(input));
   },
 
   async "articles.saved.list.v1"(_input, ctx) {

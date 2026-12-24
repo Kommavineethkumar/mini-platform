@@ -10,6 +10,7 @@ import { addProblem, backLine, boardAt, forWhom, messageLink, noteText, startOf,
 import { mini, toPortalError } from "../host";
 import { copyText, toast } from "../kitx";
 import { isoDay } from "../projects";
+import { Panel } from "../moves";
 import type { Session } from "../session";
 import { openBoard } from "./Projects";
 import { StatusSays } from "./StatusSays";
@@ -132,6 +133,8 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
       {as !== "pin" && <textarea class="inp" autofocus rows={2} maxLength={as === "event" ? TITLE_MAX.event : TITLE_MAX.task} aria-label={ASKS[as]} aria-describedby={id} value={as === "event" ? d.title.slice(0, TITLE_MAX.event) : d.title}
         onInput={(e) => change({ title: e.currentTarget.value })}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); void add(); } }} />}
+      {/* Another place has its own fields, words and button: they settle as one, and the pop-up takes their size. */}
+      <Panel shows={as}>
       {as === "task" && <>
         {boards.length > 1 && <Select label="On" value={board} options={boards} onChange={(v) => { setError(""); setBoard(v); }} />}
         <div class="brief-keep-when">
@@ -152,6 +155,7 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
         <Button size="sm" onClick={onDone}>Cancel</Button>
         <Button size="sm" type="submit" kind="primary" disabled={busy}>{as === "pin" ? (up ? "Unpin message" : "Pin message") : busy ? "Adding…" : VERB[as]}</Button>
       </div>
+      </Panel>
     </form>
   );
 }

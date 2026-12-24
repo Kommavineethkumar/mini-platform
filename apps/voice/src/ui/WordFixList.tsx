@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { Banner, Button, Dialog, Icon, IconButton, Skeleton, Toggle, Waiting, SETTLE_SM, personActed, settle, useListMotion } from "@mini/kit";
 import { cleanFix, shareProblem, type TeamWord } from "../core/teamWords";
 import { FIX_TEXT_MAX, FIXES_MAX, wordKey, type WordFix } from "../core/wordFixes";
-import { useKeepFocus } from "./keepFocus";
+import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import type { TeamWords, WordFixes } from "./useWordFixes";
 
 const FAILED = "That could not be saved. Try again.";

@@ -744,6 +744,7 @@ describe("a shared chore", () => {
     await put("asha", factsId("bins1"), bins());
     await put("asha", doneId("bins1", "2026-12-16", "asha"), { name: "Asha" });
     await put("me1", doneId("bins1", "2026-12-20", "me1"), { name: "Ben", note: "New bags" });
+    const marked = team.all("chores").find((e) => e.id === doneId("bins1", "2026-12-20", "me1"))?.at;
     await mount();
     await press("Take out the bins");
     expect(buttons().map(nameOf).filter((n) => n.startsWith("Change "))).toHaveLength(1);
@@ -751,7 +752,7 @@ describe("a shared chore", () => {
     await press("Remove");
     expect(ids()).not.toContain(doneId("bins1", "2026-12-20", "me1"));
     await press("Undo");
-    expect(team.all("chores").find((e) => e.id === doneId("bins1", "2026-12-20", "me1"))?.value).toEqual({ name: "Ben", note: "New bags" });
+    expect(team.all("chores").find((e) => e.id === doneId("bins1", "2026-12-20", "me1"))?.value).toEqual({ name: "Ben", note: "New bags", at: marked });
   });
   it("keeps what a teammate changed while the form was open, and Undo takes back only one's own change", async () => {
     await put("asha", factsId("bins1"), bins({ place: "Hall" }));
@@ -893,5 +894,60 @@ describe("the days on a shared chore's page, with the keyboard alone", () => {
     expect(document.activeElement).toBe(all().at(-1));
     expect(all().filter((b) => b.tabIndex === 0)).toEqual([document.activeElement]);
     vi.restoreAllMocks();
+  });
+});
+
+describe("two people at the shared chores in the same moment", () => {
+  const CHANGED = "It was changed again since, so it was left as it is.", LID = { name: "Asha", day: TODAY, note: "The lid is loose" };
+  const facts = (id = "bins1") => team.all("chores").find((e) => e.id === factsId(id))?.value;
+  const at = (hour: number) => host.clock.set(new Date(2026, 11, 24, hour));
+  const correct = async (words: string) => { await press("Change 24 December"); await type("Note (optional)", words); await press("Save changes"); };
+  it("keeps a teammate's note for next time when an entry of the same day is corrected, taken off, or brought back", async () => {
+    await put("asha", factsId("bins1"), bins()); await put("me1", doneId("bins1", TODAY, "me1"), { name: "Ben", note: "New bgs" });
+    at(11); await put("asha", noteId("bins1", "asha"), LID); at(12); await mount(); await press("Take out the bins"); expect(dialog()).toContain("The lid is loose");
+    await correct("New bags"); expect(dialog()).toContain("New bags"); expect(dialog()).toContain("The lid is loose"); expect(row("bins1")).toContain("Note from Asha");
+    await press("Undo"); expect(dialog()).toContain("New bgs"); expect(dialog()).toContain("The lid is loose");
+    await press("Change 24 December"); await press("Remove"); await press("Undo"); expect(dialog()).toContain("New bgs"); expect(dialog()).toContain("The lid is loose");
+  });
+  it("lets go of the note once it is really done again, and has it back when that is taken back", async () => {
+    await put("asha", factsId("bins1"), bins()); await put("me1", doneId("bins1", TODAY, "me1"), { name: "Ben" }); at(11); await put("asha", noteId("bins1", "asha"), LID);
+    at(12); await mount(); await press("Take out the bins"); await press("More for Take out the bins"); await press("Done on another day…"); await type("Day it was done", TODAY); await press("Mark done");
+    expect(dialog()).not.toContain("The lid is loose"); await press("Undo"); expect(dialog()).toContain("The lid is loose");
+  });
+  it("keeps thanks, a turn passed on, a tick and a day put off when the day of an entry is corrected, and when that is taken back", async () => {
+    await put("asha", factsId("bins1"), bins({ parts: ["Paper", "Glass"], putOff: { to: "2026-12-30", from: "2026-12-23" } }));
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 1, to: { id: "cara", name: "Cara", round: "2026-12-23", at: 3 } }); await put("cara", turnId("bins1", "cara"), { name: "Cara", since: 2 }); await put("kim", turnId("bins1", "kim"), { name: "Kim", since: 0 });
+    await put("asha", doneId("bins1", "2026-12-20", "asha"), { name: "Asha" }); await put("me1", doneId("bins1", "2026-12-23", "me1"), { name: "Ben" });
+    await put("asha", thanksId("bins1", "2026-12-23", "asha"), { name: "Asha" }); await put("cara", partsId("bins1", "cara"), { name: "Cara", round: "2026-12-23", parts: ["Glass"] });
+    await mount(); await press("Take out the bins");
+    const all = () => { const said = dialog(); for (const words of ["Cara's turn", "Thanks from Asha", "Glass"]) expect(said).toContain(words); expect(row("bins1")).toContain("1 of 2 parts done"); expect(text()).toContain("30 Dec"); };
+    all(); await press("Change 23 December"); await type("Day it was done", "2026-12-22"); await press("Save changes"); expect(ids()).toContain(doneId("bins1", "2026-12-22", "me1")); all();
+    await put("kim", thanksId("bins1", "2026-12-22", "kim"), { name: "Kim" }); expect(dialog()).toContain("Asha and Kim");
+    await press("Undo"); expect(ids()).toContain(doneId("bins1", "2026-12-23", "me1")); all(); expect(dialog()).toContain("Asha and Kim");
+  });
+  it("keeps a new chore that a teammate changed, joined or did when it is taken back, and says so", async () => {
+    await mount(); const add = async (name: string) => { await press("Add"); await type("What needs doing", name); await act(async () => { buttons().filter((b) => nameOf(b) === "Add chore").at(-1)?.click(); }); await act(async () => {}); const id = team.all("chores").find((e) => e.value.name === name)?.id.slice(2); if (!id) throw new Error("not added"); return id; };
+    const one = await add("Water the plants"); await put("asha", turnId(one, "asha"), { name: "Asha", since: 1 }); await press("Undo");
+    expect(document.body.textContent).toContain("Someone else has used it since, so it stays on the list."); expect(facts(one)).toBeDefined();
+    const two = await add("Clear the sink"); await put("asha", factsId(two), { ...facts(two), notes: "Hot water" }); await press("Undo"); expect(facts(two)).toMatchObject({ notes: "Hot water" });
+    const three = await add("Sweep the hall"); team.state.first = () => team.put("chores", "asha", factsId(three), { ...facts(three), notes: "Both floors" }); await press("Undo"); expect(facts(three)).toMatchObject({ notes: "Both floors" });
+  });
+  it("says so when all or some of a change stays as a teammate has it", async () => {
+    await put("asha", factsId("bins1"), bins()); await mount(); await press("More for Take out the bins"); await press("Edit"); await type("Notes", "Blue bags"); await press("Save changes");
+    await put("asha", factsId("bins1"), { ...facts(), notes: "Black bags" }); await press("Undo"); expect(document.body.textContent).toContain(CHANGED); expect(facts()).toMatchObject({ notes: "Black bags" });
+    await press("More for Take out the bins"); await press("Edit"); await type("Notes", "Red bags"); await type("Place or group", "Yard"); await press("Save changes");
+    await put("asha", factsId("bins1"), { ...facts(), notes: "Green bags" }); await press("Undo");
+    expect(document.body.textContent).toContain("Some of it was changed again since, and that stays."); expect(facts()).toMatchObject({ notes: "Green bags" }); expect(facts()).not.toHaveProperty("place");
+  });
+  it("does not clear a chore, or its days, that a teammate brings back just then", async () => {
+    await put("asha", factsId("bins1"), bins({ gone: "2026-11-01" })); await put("asha", doneId("bins1", "2026-10-30", "asha"), { name: "Asha" });
+    team.state.first = () => team.put("chores", "asha", factsId("bins1"), bins()); await mount();
+    expect(ids()).toEqual([factsId("bins1"), doneId("bins1", "2026-10-30", "asha")].sort()); expect(row("bins1")).toContain("Take out the bins");
+  });
+  it("sends only what the person changed after a refusal, never what the form had read before", async () => {
+    await put("asha", factsId("bins1"), bins({ place: "Hall", notes: "Old bags" })); await mount(); await press("More for Take out the bins"); await press("Edit"); await type("What needs doing", "Bins out");
+    await put("asha", factsId("bins1"), bins({ name: "The bins", place: "Yard", notes: "Black bags", every: 2 })); await press("Save changes"); expect(dialog()).toContain("Someone else just changed this.");
+    await put("asha", factsId("bins1"), bins({ name: "The bins", place: "Shed", notes: "Green bags", every: 3 })); await press("Save changes");
+    expect(facts()).toMatchObject({ name: "Bins out", place: "Shed", notes: "Green bags", every: 3 });
   });
 });

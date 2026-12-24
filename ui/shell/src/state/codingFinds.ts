@@ -53,4 +53,9 @@ export const CODING_FINDS: readonly CodingFind[] = [
     say: "The Editor always shows a mark beside each test and script. Press it to run that one.",
     words: ["run one test", "run a single test", "run this test"], labs: ["lab-runandfix"],
   },
+  {
+    id: "tests", title: "Go from a file to its tests", sub: "Editor: in More, while a file with code is open", app: EDITOR_APP, icon: "code",
+    say: "The Editor always does this. It is in More while a file with code is open, and goes back from the tests too.",
+    words: ["go to test", "go to tests", "go to its tests", "find the tests", "jump to test", "open the test file", "write tests", "unit tests"], labs: ["lab-runandfix"],
+  },
 ];

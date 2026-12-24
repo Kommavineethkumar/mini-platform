@@ -216,6 +216,7 @@
 .bd-notes-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
 .bd-notes-line > svg { flex: none; margin-inline: 1px; }
 .bd-notes-line.has-notes > svg { color: var(--accent); }
+p.bd-going { margin: var(--sp-2) var(--sp-3) 0; text-wrap: pretty; }
 .bd-notes-offer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin: var(--sp-15) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .bd-notes-offer > p { margin: 0; }
 /* The box grows with what is typed (field-sizing), up to a third of the window; then it scrolls. */

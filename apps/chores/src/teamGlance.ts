@@ -37,11 +37,16 @@ export const teamSection = (c: TeamCopy, today: string): LauncherSection =>
 
 /** For links from other apps. */
 export const teamLinks = (c: TeamCopy, today: string): LinkedItem[] => listOf(c, today).map(({ row }) => ({ key: row.id, title: row.name, kind: "Chore", detail: `Shared in ${c.name}` }));
+/** "due 3 days ago" as the person's own rows say what is late (glances.ts). */
+const late = (when: string): string => (when === "due yesterday" ? "overdue 1 day" : when.replace(/^due (\d.*) ago$/, "overdue $1"));
 
 /** The shared chores that are due and wait for this person, then those someone asks for a hand with. */
 export const teamWaiting = (c: TeamCopy, today: string): WidgetItem[] => ((all) => [...all.filter((x) => isMine(x, c.me)), ...all.filter((x) => asked(x, c.me))])(listOf(c, today)).map(({ row, ...x }) => ({
-  id: `team:${row.id}`, title: row.name, subtitle: [turnText(x, c.me) ?? "Your turn", row.when, asOf(c, today)].filter(Boolean).join(" · "), icon: "bell", open: { app: APP, view: "main", params: { shared: row.id } },
+  id: `team:${row.id}`, title: row.name, subtitle: [turnText(x, c.me) ?? "Your turn", late(row.when), asOf(c, today)].filter(Boolean).join(" · "), icon: "bell", open: { app: APP, view: "main", params: { shared: row.id } },
 }));
+
+/** Whether the team shares any chore here. */
+export const teamHas = (c: TeamCopy, today: string): boolean => listOf(c, today).length > 0;
 
 /** For Schedule: the next day it is this person's turn on each shared chore, in the four weeks to come. Whoever else has a turn is nobody's calendar. */
 export const teamDates = (c: TeamCopy, today: string): DateItem[] => listOf(c, today).flatMap((x): DateItem[] => {

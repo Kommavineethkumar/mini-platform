@@ -455,6 +455,7 @@ const out = await ctx.invoke("recipes.run.v1", { id: "<its id>" });
 | --- | --- | --- |
 | `id` (needed) | string | Recipe id from recipes.list.v1. |
 | `inputs` | object | Input values by name. |
+| `since` | integer | When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out. |
 | `alone` | boolean | Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for. |
 | `headless` | boolean | Run the agent part in the background instead of handing it to the Agent view. |
 | `tzOffsetMinutes` | integer | Minutes east of UTC for dates in templates. |
@@ -838,6 +839,7 @@ const out = await ctx.invoke("recipes.routine.run.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `id` (needed) | string |  |
+| `since` | integer | When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out. |
 | `alone` | boolean | Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for. |
 | `wait` | boolean | Answer once the run has finished, with its record. Off: answer as soon as it starts. |
 

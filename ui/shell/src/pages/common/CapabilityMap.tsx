@@ -16,7 +16,7 @@
 // Round one hundred and three: across your apps too. A tile says which apps it was taken back from and when, and a tile no
 // app reaches any more, which says so, can still be pressed to pick it, so the page can list what each app heard. It only shows.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Icon, useRovingGrid } from "@mini/kit";
+import { Icon, useRovingGrid, SETTLE_SM, useSettle } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
 import { OWN_FOCUS, focusIsLost } from "./keepPlace";
@@ -116,6 +116,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const areas = row ? [{ id: "reach", name: "", tiles: all.flatMap((a) => a.tiles).filter((t) => !away.includes(t)) }].filter((a) => a.tiles.length > 0) : all;
   const tiles = areas.flatMap((a) => a.tiles);
   const grid = useRovingGrid<HTMLDivElement>(tiles.length);
+  // Everything it can't reach joins the map, or leaves it again: another map in the same place, so it settles as one.
+  useSettle(grid.props.ref, whole, SETTLE_SM);
   const mode: MapMode = props.onPick ? "across" : props.onRevoke ? "installed" : "review";
   const [uid] = useState(() => `cmap${++seq}`);
   const anyLit = tiles.some((t) => t.state === "lit");

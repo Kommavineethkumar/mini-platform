@@ -7,7 +7,7 @@ import { dayTitle } from "./days";
 import { Editor } from "./Editor";
 import type { Exercise } from "./exercises";
 import { LeaveDialog, More, NotRead, Top, useEscape, useLinkable, Words } from "./parts";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sets";
 import { doneItems, type Last, type OpenItem } from "./workout";
 
