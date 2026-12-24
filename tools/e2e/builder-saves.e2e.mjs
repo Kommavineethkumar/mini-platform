@@ -94,6 +94,9 @@ await run(async () => {
     const kept = Object.values((await asha.call("POST", "/actions/invoke", { action: `${id}.visits.list.v1`, input: {} })).output.items).map((v) => v.who);
     must(kept.includes("Hill Farm"), `the visit was not saved: ${kept}`);
     await asha.picture("3-too-large");
+    // The app's code does not catch that its storage is full: that one error is the app's own, and the only one.
+    must(asha.errors.length > 0 && asha.errors.every((e) => /larger than the 1 MB Mini keeps under one key/.test(e)), asha.errors.join(" / "));
+    asha.errors.length = 0;
   });
 
   await check("closing the app with that note in it keeps it, and says why; it is still there when she opens it again", async () => {

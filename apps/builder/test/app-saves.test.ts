@@ -214,6 +214,22 @@ describe("the page of an installed app", () => {
     expect([kv.get("ls:app:notes"), line()]).toEqual(["shorter", null]);
   });
 
+  it("a value Mini could never take is not sent, can be copied, and what was saved before stays", async () => {
+    await start();
+    write("short");
+    await vi.advanceTimersByTimeAsync(400);
+    const calls = sent.length;
+    const long = "x".repeat(1_100_000);
+    write(long);
+    expect(said()).toContain("It is more than Mini can keep in one place.");
+    expect([...(line()?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["Copy it", "Hide"]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect([sent.length, kv.get("ls:app:notes"), toShell.filter((m) => m.type === "unsaved").at(-1)]).toEqual([calls, "short", { mini: 1, type: "unsaved", on: true }]);
+    write("shorter");
+    await vi.advanceTimersByTimeAsync(400);
+    expect([kv.get("ls:app:notes"), line(), toShell.filter((m) => m.type === "unsaved").at(-1)]).toEqual(["shorter", null, { mini: 1, type: "unsaved", on: false }]);
+  });
+
   it("a page Mini no longer knows says how to go on, and saves with a new token", async () => {
     await start();
     mode = 401;

@@ -308,7 +308,8 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     const head = one ? "Your latest change isn't saved" : "Your latest changes aren't saved";
     const it = one ? "it" : "them";
     const base = { head, again: true, ...(copy ? { copy } : {}) };
-    if (s.why === "big") return { ...base, more: "It is more than Mini can keep in one place. Shorten it or remove something, and it is saved by itself." };
+    // Sending the same again would come to the same.
+    if (s.why === "big") return { ...base, again: false, more: "It is more than Mini can keep in one place. Shorten it or remove something, and it is saved by itself." };
     if (s.why === "refused") return { ...base, more: `Mini says: ${sentence(s.message)} Copy what you need before you close this.` };
     if (s.why === "lost") return { ...base, more: `This app lost its connection to Mini. Copy what you need, then close the app and open it again.` };
     // Most calls that get no answer get one a second later. Only what lasts is worth a word.

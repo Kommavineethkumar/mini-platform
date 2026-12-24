@@ -31,8 +31,8 @@ or for a call that works at the second try.
 | When | What it says | What it offers |
 | --- | --- | --- |
 | Mini does not answer | "Your latest change isn't saved. Mini isn't answering. Keep this open: it saves it by itself when Mini is back." | Try again, Copy it, Hide |
-| Too large (one value holds 1 MB). `setItem` throws a `QuotaExceededError` at once, so the app can say it too, and what was saved before stays | "It is more than Mini can keep in one place. Shorten it or remove something, and it is saved by itself." | The same |
-| Mini says no | "Mini says: …" with Mini's own reason | The same |
+| Too large (one value holds 1 MB). `setItem` throws a `QuotaExceededError` at once, so the app can say it too, and what was saved before stays | "It is more than Mini can keep in one place. Shorten it or remove something, and it is saved by itself." | Copy it, Hide |
+| Mini says no | "Mini says: …" with Mini's own reason | Try again, Copy it, Hide |
 | The page lost its connection, such as after an update | "Copy what you need, then close the app and open it again." | The same |
 | What was saved is not here yet | "Nothing is lost: it opens by itself when Mini is back." The app waits, so nothing typed can go over it | Try again |
 | A record does not fit | The sentence that says why, such as "The notes can have up to 20,000 characters. This has 20,001." | Got it |
