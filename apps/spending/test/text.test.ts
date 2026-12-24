@@ -173,6 +173,15 @@ describe("the day at the end of the line", () => {
     ["lunch 12 3 dec", "12|lunch|2026-12-03"], ["12.50 dec 3", "12.5||2026-12-03"], ["12 party 5 jan 2027", "12|party|2027-01-05"],
   ])("%s", (text, understood) => expect(line(text)).toBe(understood));
 
+  it.each([
+    ["30 groceries on monday", "30|groceries|2026-12-21"], ["uber 14 on fri", "14|uber|2026-12-18"], ["dinner 60 last night", "60|dinner|2026-12-23"], ["bus 2 3 days ago", "2|bus|2026-12-21"],
+    ["12 lunch two days ago", "12|lunch|2026-12-22"], ["40 petrol a week ago", "40|petrol|2026-12-17"], ["30 haircut on the 12th", "30|haircut|2026-12-12"], ["haircut 30 on 1st", "30|haircut|2026-12-01"],
+  ])("%s", (text, understood) => expect(line(text)).toBe(understood));
+  it("leaves a weekday or a number of the month that may be another one", () => {
+    // It is a Thursday, the 24th.
+    for (const t of ["lunch on thursday", "tickets for friday", "black friday", "train last friday", "party on the 31st"]) expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);
+  });
+
   it("stays in the text when it could mean something else", () => {
     for (const t of ["parking until 3 dec", "milk for yesterday", "cake for today", "the best of yesterday", "ticket 28 dec", "tax 31 feb", "drinks friday", "lunch 3/12", "lunch 03.12.2026", "song: jan 2025", "book the 3rd december", "pass 3 dec 25"]) {
       expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);

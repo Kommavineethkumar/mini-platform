@@ -21,7 +21,10 @@ const DOUBT = new Set("for of until till since before after by from to not no li
 /** A date without a year may be from the end of last year ("28 dec" typed in January), but not from long ago. */
 const LAST_YEAR_DAYS = 60;
 
-/** Takes a day off the end of `text`: today, yesterday, 3 dec, dec 3, 3 dec 2025 or 2026-12-03. Null when none is certain. */
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const FEW = ["", "", "two", "three", "four", "five", "six"];
+
+/** Takes a day off the end of `text`: today, yesterday, last night, on Monday, 3 days ago, on the 12th, 3 dec, dec 3, 3 dec 2025 or 2026-12-03. Null when none is certain. */
 export function takeDay(text: string, today: string): { rest: string; date: string } | null {
   const found = (at: number, date: string | null): { rest: string; date: string } | null => {
     if (!date) return null;
@@ -29,10 +32,26 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
     const before = /(\S+)$/.exec(rest)?.[1]?.toLowerCase().replace(/[^\p{L}]/gu, "") ?? "";
     return DOUBT.has(before) ? null : { rest, date };
   };
-  const word = /(?:^|\s)((?:the )?day before yesterday|yesterday|today)$/i.exec(text);
+  const word = /(?:^|\s)((?:the )?day before yesterday|yesterday|last night|today)$/i.exec(text);
   if (word) {
     const said = (word[1] ?? "").toLowerCase();
-    return found(word.index, addDays(today, said === "today" ? 0 : said === "yesterday" ? -1 : -2));
+    return found(word.index, addDays(today, said === "today" ? 0 : /^(?:yesterday|last night)$/.test(said) ? -1 : -2));
+  }
+  const ago = /(?:^|\s)(\d{1,2}|two|three|four|five|six|a|one) (day|week)s? ago$/i.exec(text);
+  if (ago) {
+    const said = (ago[1] ?? "").toLowerCase(), n = /^(?:a|one)$/.test(said) ? 1 : FEW.indexOf(said) > 0 ? FEW.indexOf(said) : Number(said);
+    return found(ago.index, addDays(today, -n * (ago[2]?.toLowerCase() === "week" ? 7 : 1)));
+  }
+  // The last one there was: "drinks friday" may be the plan for the next one, and on a Monday "on Monday" could be today or a week ago.
+  const weekday = new RegExp(`(?:^|\\s)on (${WEEKDAYS.join("|")}|sun|mon|tues?|wed|thu(?:rs?)?|fri|sat)$`, "i").exec(text);
+  if (weekday) {
+    const back = (new Date(`${today}T00:00:00Z`).getUTCDay() - WEEKDAYS.findIndex((d) => d.startsWith((weekday[1] ?? "").toLowerCase().slice(0, 3))) + 7) % 7;
+    return back === 0 ? null : found(weekday.index, addDays(today, -back));
+  }
+  const ofMonth = /(?:^|\s)on (?:the )?(\d{1,2})(?:st|nd|rd|th)$/i.exec(text);
+  if (ofMonth) {
+    const date = makeDay(Number(today.slice(0, 4)), Number(today.slice(5, 7)), Number(ofMonth[1]));
+    return found(ofMonth.index, date && date <= today ? date : null);
   }
   const iso = /(?:^|\s)(\d{4}-\d\d-\d\d)$/.exec(text);
   if (iso) return found(iso.index, isDay(iso[1]) ? iso[1] : null);

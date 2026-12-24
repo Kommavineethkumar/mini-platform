@@ -22,12 +22,14 @@ const RHYTHMS: readonly [RegExp, (m: RegExpExecArray) => Rhythm][] = [
   [/\b(?:half[- ]yearly|twice a year)\b/, () => ({ every: 6, unit: "month" })],
   [/\b(?:just once|only once|once|one[- ]time|one[- ]off)\b(?! an? )/, () => ({ every: 1, unit: "year", once: true })],
   [/(?:\b(?:monthly|(?:of )?(?:every|each) month|(?:a|per|once a) month)\b|\/\s?(?:month|mo)\b|\bp\.?m\.?(?=\s|$))/, () => ({ every: 1, unit: "month" })],
-  [/(?:\b(?:yearly|annually|(?:every|each) year|(?:a|per|once a) year)\b|\/\s?(?:year|yr)\b|\bp\.?a\.?(?=\s|$))/, () => ({ every: 1, unit: "year" })],
+  [/(?:\b(?:yearly|annual(?:ly)?|per annum|(?:every|each) year|(?:a|per|once a) year)\b|\/\s?(?:year|yr)\b|\bp\.?a\.?(?=\s|$))/, () => ({ every: 1, unit: "year" })],
   [/(?:\b(?:weekly|(?:every|each) week|(?:a|per|once a) week)\b|\/\s?(?:week|wk)\b)/, () => ({ every: 1, unit: "week" })],
   [/\bdaily\b/, () => ({ every: 1, unit: "day" })],
 ];
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+/** "fri" is a day only after "on" or "every". */
+const SHORT_DAY = "(sun|mon|tues?|wed|thu(?:rs?)?|fri|sat)";
 const MONTH = `(${MONTHS.map((m) => `${m.slice(0, 3)}(?:${m.slice(3)})?`).join("|").replace("sep(?:tember)?", "sep(?:t(?:ember)?)?")})\\.?`;
 /** Words that lead to the day, and go with it. */
 const LEAD = "(?:(?:,|\\b(?:next|due|paid|starting|starts|from|on|the|by|every))\\s*)*";
@@ -46,7 +48,7 @@ function forward(date: string, today: string, r: Rhythm, on: number): string {
   return monthsOn(date, k, on);
 }
 
-interface Day { date: string; last?: true; /** "every Friday" says how often too. */ weekly?: true }
+interface Day { date: string; last?: true; /** "every Friday" and "in March" say how often too. */ often?: "week" | "year" }
 /** Each finds a day in the text and says which one it is; null when there is no such day. */
 function days(today: string): [RegExp, (m: RegExpExecArray, r: Rhythm) => Day | null][] {
   const year = Number(today.slice(0, 4));
@@ -56,18 +58,31 @@ function days(today: string): [RegExp, (m: RegExpExecArray, r: Rhythm) => Day | 
     const date = [year, year + 1, year + 2, year + 3].map(at).find((d) => isDay(d));
     return date ? { date: forward(date, today, r, Number(day)), ...(Number(day) === 31 ? { last: true as const } : {}) } : null;
   };
+  /** A month alone is its first day, or today while it is that month. */
+  const month = (name: string | undefined, y: string | undefined, r: Rhythm): Day | null => {
+    const m = pad(MONTHS.findIndex((x) => x.startsWith((name ?? "").slice(0, 3))) + 1);
+    if (y) return `${y}-${m}` < monthOf(today) ? null : { date: `${y}-${m}` === monthOf(today) ? today : `${y}-${m}-01` };
+    return { date: `${year}-${m}` === monthOf(today) ? today : forward(`${year}-${m}-01`, today, r.unit === "year" ? r : { every: 1, unit: "year" }, 1) };
+  };
+  const weekday = (name: string | undefined, weekly: boolean): Day => {
+    const now = new Date(`${today}T00:00:00Z`).getUTCDay();
+    return { date: addDays(today, (WEEKDAYS.findIndex((x) => x.startsWith((name ?? "").slice(0, 3))) - now + 7) % 7), ...(weekly ? { often: "week" as const } : {}) };
+  };
   return [
     [new RegExp(`${LEAD}\\b(\\d{4}-\\d\\d-\\d\\d)\\b`), (m) => (isDay(m[1]) ? { date: m[1] } : null)],
     [new RegExp(`${LEAD}\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH}(?![a-z])(?:,? (20\\d\\d)\\b)?`), (m, r) => named(m[1], m[2], m[3], r)],
     [new RegExp(`${LEAD}\\b${MONTH} (\\d{1,2})(?:st|nd|rd|th)?\\b(?![.,]\\d)(?:,? (20\\d\\d)\\b)?`), (m, r) => named(m[2], m[1], m[3], r)],
     [/\b(?:on |at )?(?:the )?(?:last day|end)(?: of (?:the|every|each) month)?(?=\s|,|$)/, () => ({ date: lastDayOf(monthOf(today)), last: true })],
+    [/\b(?:on |at )?(?:the )?(?:first(?: day)?|start|beginning) of (?:the|every|each) month\b/, () => ofMonth(1)],
     [new RegExp(`${LEAD}\\b(\\d{1,2})(?:st|nd|rd|th)\\b(?: of (?:the|every|each) month)?`), (m) => ofMonth(Number(m[1]))],
     [/(?:\bon the|\bon|\bdue) (\d{1,2})(?=\s*(?:,|$))/, (m) => ofMonth(Number(m[1]))],
     [new RegExp(`${LEAD}\\b(today|tomorrow)\\b`), (m) => ({ date: m[1] === "today" ? today : addDays(today, 1) })],
-    [new RegExp(`(\\bevery )?${LEAD}\\b(${WEEKDAYS.join("|")})s?\\b`), (m) => {
-      const now = new Date(`${today}T00:00:00Z`).getUTCDay();
-      return { date: addDays(today, (WEEKDAYS.indexOf(m[2] ?? "") - now + 7) % 7), ...(/every/.test(m[0]) ? { weekly: true as const } : {}) };
-    }],
+    [new RegExp(`(\\bevery )?${LEAD}\\b(${WEEKDAYS.join("|")})(s)?\\b`), (m) => weekday(m[2], /every/.test(m[0]) || !!m[3])],
+    [new RegExp(`\\b(on|every|each) ${SHORT_DAY}\\b`), (m) => weekday(m[2], m[1] !== "on")],
+    [new RegExp(`\\b(in|every|each) ${MONTH}(?![a-z])(?: (20\\d\\d)\\b)?`), (m, r) => { const d = month(m[2], m[3], r); return d && { ...d, often: "year" as const }; }],
+    [new RegExp(`\\b(?:from|starting|starts|due|next)(?: in)? ${MONTH}(?![a-z])(?: (20\\d\\d)\\b)?`), (m, r) => month(m[1], m[2], r)],
+    // "600 a year, March"
+    [new RegExp(`\\b${MONTH}$`), (m, r) => (r.unit === "year" ? month(m[1], undefined, r) : null)],
   ];
   function ofMonth(on: number): Day | null {
     if (on < 1 || on > 31) return null;
@@ -81,12 +96,16 @@ const cut = (text: string, at: number, length: number): string => `${text.slice(
 /** What an example amount looks like in the currency, for the line to show. */
 export const lineExample = (cash: Cash): string => `Music ${currencyOf(cash.code).digits === 0 ? "1200" : cash.code === "INR" || cash.code === "PKR" ? "119" : "11"} monthly on the 5th`;
 
+/** "for 10 months" and "until June 2027" are no amounts. */
+const isCount = (words: readonly string[], i: number): boolean => /^(?:days?|weeks?|months?|years?|times|payments?|instal?lments?)\b/i.test(words[i + 1] ?? "") ||
+  (/^20\d\d[.,;]?$/.test(words[i] ?? "") && new RegExp(`^(?:until|till|${MONTH.slice(1, -4)})\\.?$`, "i").test(words[i - 1] ?? ""));
+
 /** The amount: a number with the currency beside it, else one with decimals, else the last one ("Office 365 99"). */
 function takeAmount(text: string, cash: Cash): { minor: number; rest: string } | { help: string } {
   const words = text.split(" "), found: { minor: number; from: number; to: number; rank: number }[] = [];
   let help = "";
   words.forEach((w, i) => {
-    if (!/\d/.test(w)) return;
+    if (!/\d/.test(w) || isCount(words, i)) return;
     const near = [[i, i], [i - 1, i], [i, i + 1]] as const;
     for (const [from, to] of near) {
       const piece = words.slice(from, to + 1);
@@ -122,7 +141,7 @@ export function readBillLine(line: string, cash: Cash, today: string): LineReadi
   if ("help" in read) return { ok: false, help: read.help || `Add the amount, like ${lineExample(cash)}.` };
   const name = read.rest.replace(/^[\s,;:.()-]+|[\s,;:(-]+$/g, "").replace(/^(?:for|pay) (?=\S)/i, "").replace(/\s+(?:for|is|costs|at|of|every|on|the|and)$/i, "").replace(/\s+([,;])/g, "$1").trim();
   if (!name) return { ok: false, help: `Say what it is for, like ${lineExample(cash)}.` };
-  const r: Rhythm = rhythm ?? (day?.weekly ? { every: 1, unit: "week" } : { every: 1, unit: "month" });
+  const r: Rhythm = rhythm ?? { every: 1, unit: day?.often ?? "month" };
   const next = day?.date ?? (r.unit === "day" || r.unit === "week" ? addDays(today, r.every * (r.unit === "week" ? 7 : 1)) : monthsOn(today, r.once ? 0 : r.every * (r.unit === "year" ? 12 : 1)));
   if (r.once && !day) return { ok: false, help: "Say on which day it is due, like 5 March." };
   // Typed on the 31st with no day in it, it means the 31st too.
