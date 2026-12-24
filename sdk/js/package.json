@@ -113,6 +113,14 @@
       "types": "./src/lastRun.ts",
       "default": "./src/lastRun.ts"
     },
+    "./editor-front": {
+      "types": "./src/editorFront.ts",
+      "default": "./src/editorFront.ts"
+    },
+    "./coding-checks": {
+      "types": "./src/codingChecks.ts",
+      "default": "./src/codingChecks.ts"
+    },
     "./relay-rpc": {
       "types": "./src/relayRpc.ts",
       "default": "./src/relayRpc.ts"

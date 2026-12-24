@@ -4,7 +4,7 @@
 // carefully as what was stored: anything may be missing, too long or made up. Pure.
 import { isCurrency } from "./currencies";
 import { monthOf } from "./days";
-import { type Entry, freeName, type Group, GROUP_NAME_MAX, isPayment, ME, NAME_MAX, newestFirst, NO_SUMS, NOTE_MAX, oneLine, type Person, readEntry, sumsOf, type Team, type Teammate, WHAT_MAX } from "./group";
+import { type Entry, freeName, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, NAME_MAX, newestFirst, NO_SUMS, NOTE_MAX, oneLine, type Person, readEntry, sumsOf, type Team, type Teammate, WHAT_MAX } from "./group";
 
 export const LIST_ROOM = "groups";
 export const roomOf = (group: string): string => `group.${group}`;
@@ -12,7 +12,7 @@ export const roomOf = (group: string): string => `group.${group}`;
 export const TEAM_ENTRIES_MAX = 1900;
 
 /** A shared group in the list of them. */
-export interface Listed { v: 1; name: string; currency: string; by: Teammate; at: number; archived?: true }
+export interface Listed { v: 1; name: string; currency: string; by: Teammate; at: number; archived?: true; trip?: string }
 /** An entry of a room, as much of it as matters here. */
 export interface Row { id: string; value: unknown; at: number; by?: string }
 /** A group with its entries. */
@@ -33,13 +33,13 @@ const isEntryOf = (id: string, group: string): boolean => id.startsWith(`${group
 export function readListed(id: string, v: unknown): Listed | null {
   const by = isObj(v) ? teammate(v.by) : null, name = isObj(v) ? line(v.name, GROUP_NAME_MAX) : "";
   if (!isObj(v) || !isGroupId(id) || !by || !name || !isCurrency(v.currency)) return null;
-  return { v: 1, name, currency: v.currency, by, at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, ...(v.archived === true ? { archived: true as const } : {}) };
+  return { v: 1, name, currency: v.currency, by, at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, ...(v.archived === true ? { archived: true as const } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}) };
 }
 
-interface Head { name: string; currency: string; archived: boolean }
+interface Head { name: string; currency: string; archived: boolean; trip?: string }
 function readHead(v: unknown): Head | null {
   const name = isObj(v) ? line(v.name, GROUP_NAME_MAX) : "";
-  return isObj(v) && name && isCurrency(v.currency) ? { name, currency: v.currency, archived: v.archived === true } : null;
+  return isObj(v) && name && isCurrency(v.currency) ? { name, currency: v.currency, archived: v.archived === true, ...(isTripId(v.trip) ? { trip: v.trip } : {}) } : null;
 }
 interface TeamPerson { id: string; name: string; pos: number; user?: string; gone: boolean }
 function readPerson(id: string, v: unknown): TeamPerson | null {
@@ -93,7 +93,7 @@ export function fromRoom(id: string, rows: readonly Row[], team: Omit<Team, "unr
   let last: { at: number; payer: string } | null = null;
   for (const e of entries) if (!isPayment(e) && e.paid.length === 1 && e.paid[0] && (!last || e.at > last.at)) last = { at: e.at, payer: e.paid[0][0] };
   const group: Group = {
-    id, name: head.name, currency: head.currency, people, months: [...new Set(entries.map((e) => monthOf(e.date)))].sort(), ...(head.archived ? { archived: true as const } : {}),
+    id, name: head.name, currency: head.currency, people, months: [...new Set(entries.map((e) => monthOf(e.date)))].sort(), ...(head.archived ? { archived: true as const } : {}), ...(head.trip ? { trip: head.trip } : {}),
     changed: Math.floor(Math.max(0, ...rows.map((r) => r.at))), ...(last ? { last: last.payer } : {}), sums: NO_SUMS, team,
   };
   return { group: { ...group, sums: sumsOf(group, entries) }, entries };
@@ -101,7 +101,7 @@ export function fromRoom(id: string, rows: readonly Row[], team: Omit<Team, "unr
 
 /** A shared group nobody here has looked into yet: its name, and that it is not read. */
 export const unreadCopy = (id: string, l: Listed, place: Pick<Team, "scope" | "project" | "place" | "self">): Group => ({
-  id, name: l.name, currency: l.currency, people: [], months: [], ...(l.archived ? { archived: true as const } : {}), changed: Math.floor(l.at), sums: NO_SUMS, team: { ...place, by: l.by, unread: true },
+  id, name: l.name, currency: l.currency, people: [], months: [], ...(l.archived ? { archived: true as const } : {}), ...(l.trip ? { trip: l.trip } : {}), changed: Math.floor(l.at), sums: NO_SUMS, team: { ...place, by: l.by, unread: true },
 });
 
 // ------------------------------------------------------------------ sharing, and back
@@ -127,8 +127,8 @@ export function rowsFor({ group, entries }: Whole, self: Teammate): { id: string
     ...entries.map((e) => ({ id: `e.${e.id}`, value: toRow(e, e.by ?? self) })),
   ];
 }
-const headRow = (g: Group): Obj => ({ v: 1, name: g.name, currency: g.currency, archived: !!g.archived });
-export const listedFrom = (g: Group, by: Teammate, at: number): Listed => ({ v: 1, name: g.name, currency: g.currency, by, at, ...(g.archived ? { archived: true as const } : {}) });
+const headRow = (g: Group): Obj => ({ v: 1, name: g.name, currency: g.currency, archived: !!g.archived, ...(g.trip ? { trip: g.trip } : {}) });
+export const listedFrom = (g: Group, by: Teammate, at: number): Listed => ({ v: 1, name: g.name, currency: g.currency, by, at, ...(g.archived ? { archived: true as const } : {}), ...(g.trip ? { trip: g.trip } : {}) });
 
 /** A shared group as a person's own again: whoever they are in it is "Me", and nothing says who the others are in the workspace. */
 export function toOwn({ group, entries }: Whole): Whole {
@@ -158,7 +158,7 @@ const entryReads = (e: Entry | null | undefined): string | null => { if (!e) ret
 /** What a change to a group comes to, entry by entry of its room. */
 export function changesFrom(before: Whole, after: Whole, self: Teammate): Change[] {
   const out: Change[] = [], a = before.group, b = after.group;
-  if (a.name !== b.name || a.currency !== b.currency || !!a.archived !== !!b.archived) out.push({ id: "g", was: null, value: (there) => ({ ...there, ...headRow(b) }) });
+  if (a.name !== b.name || a.currency !== b.currency || !!a.archived !== !!b.archived || a.trip !== b.trip) out.push({ id: "g", was: null, value: (there) => ({ ...there, ...headRow(b), ...(a.trip && !b.trip ? { trip: null } : {}) }) });
   for (const p of b.people) {
     const was = a.people.find((x) => x.id === p.id);
     if (!was) out.push({ id: `p.${p.id}`, was: null, value: () => ({ v: 1, name: p.name, pos: Math.floor(b.changed / 1000), ...(p.user ? { user: p.user } : {}) }) });

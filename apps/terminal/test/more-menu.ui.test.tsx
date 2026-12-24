@@ -240,6 +240,16 @@ it("offers Copy and Ask the agent once something is selected", async () => {
   expect(row("Save selection as snippet…")).toBeTruthy();
 });
 
+it("a selection that names lines in files offers them, and the snippet waits behind More", async () => {
+  await start();
+  await act(() => { fixture.panes.get("one")?.onSelection("src/a.ts(3,1): error TS1: No\nsrc/b.ts(4,1): error TS1: No"); });
+  await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
+  await vi.waitFor(() => expect(row("Open the places in this selection").textContent).toContain("2 lines in files"), { timeout: 5000 });
+  expect(rows().some((r) => r.startsWith("Save selection"))).toBe(false);
+  await act(() => { row("More…").click(); });
+  expect(row("Save selection as snippet…")).toBeTruthy();
+});
+
 const openSelectionMenu = async () => {
   await act(() => fixture.panes.get("one")?.onSelection("some output"));
   await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));

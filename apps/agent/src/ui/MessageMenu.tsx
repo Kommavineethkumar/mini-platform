@@ -6,12 +6,13 @@
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
 import { createPortal } from "preact/compat";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { deckWorthy } from "@mini/deck/markdown";
 import { forkPreview, type ForkPreview } from "../core/branch";
 import { isKept } from "../core/kept-answers";
 import { savedPromptOf } from "../core/templates";
 import type { Run, Source } from "../core/types";
+import { TeamDoor } from "./team/door";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
 import { copyText } from "./copy";
@@ -253,6 +254,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     close();
     if (notes) void sendAnswer(c, notes, itemId, text, { picked: part, sources }, () => { if (back?.isConnected) back.focus({ preventScroll: true }); });
   };
+  const door = useContext(TeamDoor);
   // A message of yours, kept to send again: "/" in the message box lists it.
   const kept = open?.kind === "menu" && what === "message" ? savedPromptOf(text, c.state.templates) : undefined;
   const keepPrompt = async () => {
@@ -327,6 +329,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={() => void keepPrompt()}>
                   <span class="l"><Icon name="pin" size={13} />{kept ? "Remove from saved prompts" : "Save as a prompt"}</span>
                   {!kept && <span class="s">Bring it back by typing / in an empty box</span>}
+                </button>
+              )}
+              {door?.scope.capabilities.canWrite && text.trim() && what === "message" && (
+                <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); door.prompts(text.trim()); }}>
+                  <span class="l"><Icon name="users" size={13} />Share as a prompt…</span>
+                  <span class="s">{door.team} can use it too</span>
                 </button>
               )}
               {text.trim() && what === "answer" && (
