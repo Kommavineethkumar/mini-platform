@@ -58,6 +58,8 @@ button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outl
 /* Keep the exact confirmed place readable when two conversations have the same title. */
 .msg-thread-title > .muted.ell[title] { white-space: normal; overflow-wrap: anywhere; }
 /* What the conversation keeps at its top (PinnedMessages.tsx): one line, and the rest under a press. */
+/* "Copy link" in the "Add to…" form: apart from the two that end it. */
+.msg-copy-link { margin-inline-end: auto; }
 .msg-pins { border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); }
 .msg-pins-line, .msg-pins li { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-05) var(--sp-25) var(--sp-05) var(--sp-15); }
 .msg-pins-head { flex: 1; min-width: 0; padding-inline-start: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
