@@ -45,8 +45,8 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const BROWSER = "dev.mini.browser";
 const LABS = {
-  labsHands: "Visible hands", labsLookAgain: "Look again", labsAskWhere: "Ask from where it asked", labsGathered: "Gathered highlights",
-  labsDownloads: "Downloads land", labsZoom: "Pinch to shorten in Reader", labsTypeset: "Typeset Reader", labsXray: "X-ray", labsLens: "Engine as a lens",
+  labsHands: "Pause the Agent's pointer", labsLookAgain: "What changed on a page", labsAskWhere: "Answer a site under its address", labsGathered: "Gathered highlights",
+  labsDownloads: "A card for finished downloads", labsZoom: "Pinch to shorten in Reader", labsTypeset: "Typeset Reader", labsXray: "Other sites a page contacts", labsLens: "See which engine draws a tab",
 };
 // Each switch's row on the Labs page, by the lab's id in the registry.
 const ROWS = {

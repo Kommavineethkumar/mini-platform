@@ -147,13 +147,13 @@ it("the switch flipped while a table is open keeps the text, both ways", async (
 it("sorts and filters as a view only, and an edit in the sorted view lands in its own row", async () => {
   await open("items.csv"); await ready();
   await act(async () => { must(grid().querySelector<HTMLElement>('[aria-label="Sort by amount, small to large"]')).click(); });
-  expect(shown().map((r) => r[0])).toEqual(["Lamp", "Chair", "Desk, oak"]);
+  await vi.waitFor(() => { expect(shown().map((r) => r[0])).toEqual(["Lamp", "Chair", "Desk, oak"]); });
   expect(doc()).toBe(TEXT);
-  expect(root.querySelector(".g-bar")?.textContent).toContain("The file keeps its own order.");
+  await vi.waitFor(() => { expect(root.querySelector(".g-bar")?.textContent).toContain("The file keeps its own order."); });
   const filter = must(root.querySelector<HTMLInputElement>('[aria-label="Show only rows with this text"]'));
   await act(async () => { filter.value = "ana"; filter.dispatchEvent(new Event("input", { bubbles: true })); });
-  expect(shown().map((r) => r[0])).toEqual(["Chair", "Desk, oak"]);
-  expect(status()).toContain("2 of 3 rows");
+  await vi.waitFor(() => { expect(shown().map((r) => r[0])).toEqual(["Chair", "Desk, oak"]); });
+  await vi.waitFor(() => { expect(status()).toContain("2 of 3 rows"); });
   await act(async () => { grid().focus(); });
   await key("Home", { ctrlKey: true });
   await type("Stool");

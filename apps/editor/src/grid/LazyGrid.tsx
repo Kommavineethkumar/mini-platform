@@ -6,8 +6,7 @@ type Props = ComponentProps<typeof Grid>;
 let loaded: ComponentType<Props> | undefined;
 
 /**
- * The grid, fetched with the first table. Not `lazyModule`: that one puts the panel in place anew the next time the app draws
- * after it loads, and a grid put in place anew would lose the cell being typed in. If it cannot be fetched the file opens as text.
+ * The grid, fetched with the first table. Not `lazyModule`: that one has no way to say it could not be loaded. If it cannot be fetched the file opens as text.
  */
 export function LazyGrid(props: Props) {
   const [Pane, setPane] = useState(() => loaded);

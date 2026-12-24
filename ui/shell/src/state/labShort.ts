@@ -283,6 +283,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   openerrors: "When a command fails, lists the errors it named and opens each at its line.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
+  pagebeside: "Keep one page of a PDF in view while you read on.",
+  copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
   keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
@@ -297,6 +299,16 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   relatednotes: "Shows other notes that share this one's unusual words, ready to link.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
+  // Files
+  comparefiles: "See which of two files is newer and what differs between them.",
+  foldernote: "Shows a folder's README beside its files, or offers to start one.",
+  tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
+  filetree: "Opens folders in place, so you see the whole tree at once.",
+  // Editor
+  twofiles: "Keep one file open to read beside the one you are writing.",
+  fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
+  replacefiles: "See each change first, then replace a word across the whole folder in one press.",
+  filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

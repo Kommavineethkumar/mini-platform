@@ -18522,14 +18522,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "sha256": "0f6afbfc65cf6989360ab438833f370664beb44779af0164d6379cd36e38a2e6",
     "size": 862179,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19277,6 +19277,20 @@
           "type": "boolean",
           "title": "Labs: Terms explained",
           "description": "Rest on a term a PDF defines, or a short form such as SLA, to see the PDF's own words for it, with its page and a way there and back. The reading view marks the first use on each page, and More › Terms in this PDF lists them all. Found on this device; nothing is explained that the PDF does not define itself. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPageBeside",
+          "type": "boolean",
+          "title": "Labs: Keep a page beside",
+          "description": "Keep one page of a PDF in view, such as definitions or a price table, while you read on. It opens beside the pages, or under them in a narrow window, and one press swaps the two. It goes when you close it or the PDF. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCopyTable",
+          "type": "boolean",
+          "title": "Labs: Copy a table as cells",
+          "description": "Point at a table in a PDF, or use More › Tables in this PDF, to look over its cells, then copy them for a spreadsheet or save them as a CSV file. Works for tables with or without lines, and says when the columns are a guess. A table that is a picture is not found. Read on this device. Off by default; also in Settings › Labs.",
           "default": false
         }
       ]
