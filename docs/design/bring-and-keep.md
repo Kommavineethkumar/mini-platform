@@ -14,6 +14,9 @@ Mini. The shared parts are in `ui/bring` (`@mini/bring`).
 4. **A file is untrusted.** Its size is checked before it is read, counts and unpacked sizes are capped (`unzip.ts`), paths are
    never followed out of the file, words are shown as text and never run, and nothing in a file is fetched. A web address is kept only when it is http or https.
 5. **Say what does not come along.** Pictures, comments, people: if they are left behind, the preview says so in a line.
+   Notes brings pictures too while “Pictures in notes” is on: the preview says how many and how large, each is kept by Files
+   only after the press, one at a time and once, and one that fails leaves its name and never the note. Taking the import
+   back leaves them in the Pictures folder and says so, as Files has no way to remove only what one import kept.
 6. **Nothing is uploaded.** Files are read in the window.
 
 ## Rules for an export

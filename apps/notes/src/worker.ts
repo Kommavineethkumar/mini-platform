@@ -7,6 +7,7 @@ import { withWholeText } from "@mini/sdk/wholeText";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { backKey } from "./bringback/model";
+import { goKey } from "./gothrough/model";
 import { sentKey, wayKey } from "./board/send";
 import { decisionOrigin } from "./board/origin";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
@@ -16,7 +17,7 @@ import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { readsEchoes } from "./about/echoes";
 import { isPageLinksActor } from "@mini/sdk/page-links";
-import { notePageLinks } from "./about/pageLinks";
+import { notePageLinks, teamCopyOf } from "./about/pageLinks";
 import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
@@ -115,17 +116,17 @@ type Row = { key: string; value: unknown };
  * The first `limit` notes in key order by one `getPrefix`; `whole` when the reply came back short of `limit`, so it
  * is the entire library. A host without the operation gives no rows; any other storage error rejects.
  */
-async function firstPage(ctx: WorkerCtx, limit: number): Promise<{ rows: Row[]; whole: boolean }> {
+async function firstPage(ctx: WorkerCtx, limit: number, prefix = KEY_PREFIX): Promise<{ rows: Row[]; whole: boolean }> {
   try {
-    const r = await ctx.cap<{ entries?: Row[] }>("storage.kv", "getPrefix", { prefix: KEY_PREFIX, limit });
+    const r = await ctx.cap<{ entries?: Row[] }>("storage.kv", "getPrefix", { prefix, limit });
     if (r && Array.isArray(r.entries)) return { rows: r.entries, whole: r.entries.length < limit };
   } catch (e) { if (!unsupported(e)) throw e; }
   return { rows: [], whole: false };
 }
 
 /** Every note key, sorted, as `list` names them. */
-async function listKeys(ctx: WorkerCtx): Promise<string[]> {
-  const r = await ctx.cap<{ keys?: unknown }>("storage.kv", "list", { prefix: KEY_PREFIX });
+async function listKeys(ctx: WorkerCtx, prefix = KEY_PREFIX): Promise<string[]> {
+  const r = await ctx.cap<{ keys?: unknown }>("storage.kv", "list", { prefix });
   if (!Array.isArray(r?.keys)) throw new Error("Notes could not be read: storage did not list its keys.");
   return r.keys.filter((k): k is string => typeof k === "string");
 }
@@ -148,12 +149,13 @@ type Opening = { keys: string[]; have: Map<string, unknown>; whole: boolean };
 /**
  * One `getPrefix` for the first window, then `list` for every key unless that reply came back short and so was the
  * library. `whole` when the values in hand are every note: a library within one window, or a host that ignores
- * `limit` and has sent everything already. A host without `getPrefix` starts from the keys alone.
+ * `limit` and has sent everything already. A host without `getPrefix` starts from the keys alone. `prefix`: the kept
+ * copy of a team's notes, which is read the same way (about/pageLinks.ts).
  */
-async function opening(ctx: WorkerCtx): Promise<Opening> {
-  const first = await firstPage(ctx, SEARCH_WINDOW);
+async function opening(ctx: WorkerCtx, prefix = KEY_PREFIX): Promise<Opening> {
+  const first = await firstPage(ctx, SEARCH_WINDOW, prefix);
   const have = new Map(first.rows.map(({ key, value }) => [key, value]));
-  const keys = first.whole ? [...have.keys()] : await listKeys(ctx);
+  const keys = first.whole ? [...have.keys()] : await listKeys(ctx, prefix);
   return { keys, have, whole: first.whole || keys.every((k) => have.has(k)) };
 }
 
@@ -463,13 +465,14 @@ async function forgetSpot(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: placesKey(id) }); } catch (e) { ctx.log("places not removed", String((e as Error)?.message ?? e)); }
 }
 
-/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board, where it came from and the day it was to come back on. */
+/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board, where it came from, the day it was to come back on and the times its list was gone through. */
 async function forgetHeld(ctx: WorkerCtx, id: string) {
   for (const key of [sentKey(id), wayKey(id)]) {
     try { await ctx.cap("storage.kv", "delete", { key }); } catch (e) { ctx.log("board record or way back not removed", String((e as Error)?.message ?? e)); }
   }
   try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
   try { await ctx.cap("storage.kv", "delete", { key: backKey(id) }); } catch (e) { ctx.log("day to come back not removed", String((e as Error)?.message ?? e)); }
+  try { await ctx.cap("storage.kv", "delete", { key: goKey(id) }); } catch (e) { ctx.log("times through the list not removed", String((e as Error)?.message ?? e)); }
 }
 
 /**
@@ -1152,11 +1155,17 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     }, readsEchoes(ctx.actor, ctx.task));
   },
 
-  // Which pages the notes name (about/pageLinks.ts), for the Browser alone: the whole library a window at a time, as above.
+  // Which pages the notes name (about/pageLinks.ts), for the Browser alone: the whole library a window at a time, as above. In a
+  // team workspace or project also the team's notes, from the copy this device keeps of their room: the room is not opened.
   async "notes.page.links.v1"(_input, ctx) {
     if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
     const found = notePageLinks();
     await eachWindow(manyReader(ctx), await opening(ctx), (rows) => found.offer(rows.map((row) => row.value)));
+    const team = teamCopyOf(ctx.context);
+    // A copy kept from before this person's access was taken away is not theirs to see.
+    if (team && (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: team.removed }))?.value !== true) {
+      await eachWindow(manyReader(ctx), await opening(ctx, team.entries), (rows) => found.offerTeam(rows.map((row) => row.value), team.name));
+    }
     return found.answer();
   },
 }));

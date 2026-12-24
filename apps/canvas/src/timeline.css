@@ -1,0 +1,7 @@
+/* The two small panels of a timeline (TimelinePanels.tsx): a date, a choice, one muted line and one button. */
+.timeline-pop { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); }
+.timeline-pop .mini-seg { display: flex; }
+.timeline-pop [role="radio"] { flex: 1; justify-content: center; text-align: center; }
+.timeline-pop p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; font-variant-numeric: tabular-nums; }
+.timeline-pop p[data-problem] { color: var(--danger-ink); }
+.timeline-pop > .btn { align-self: flex-end; }
