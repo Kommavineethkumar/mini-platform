@@ -840,7 +840,7 @@ Standard intents and their `data`:
 
 | intent | data |
 | --- | --- |
-| `share.text` | `{text, title?}` |
+| `share.text` | `{text, title?, url?, sourceTitle?, source?}` (`url`, `sourceTitle`: the page the words came from; `source`: their own place, a `note` or a `page` of [`docs/design/sources.md`](design/sources.md). The launcher's "Send to…" sends it for a note, and Board links the task back to it) |
 | `share.url` | `{url, title?, excerpt?}` |
 | `share.file` | `{path}` (host.fs path) or `{name, mime, base64}` (≤ 2 MB) |
 | `open.url` | `{url, kinFrom?, peek?}` (`kinFrom`: Kin, the sender's own entry the link was followed from; the Browser's new tab names it. `peek: true` asks for a temporary preview over the page the Browser is showing; only honoured for a personal profile and a live web page in front, otherwise a normal tab opens in front) |

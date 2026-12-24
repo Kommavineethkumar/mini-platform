@@ -274,14 +274,17 @@ app holds is sent as that app (`POST /api/v1/intents/deliver`, `from` = the app 
 app it was selected in, as the Lasso card sends it; the host checks both as for any send. Words the person typed or copied have no
 sending app, and the host delivers only as an installed one, so no app is named in its place: `sendOwn` (`frame/IntentChooser.tsx`)
 offers only handlers that open a view, and the shell opens that view itself with `params: { intent, data }` and no `from`. Every row
-is checked against the workspace in front before and after the read. Left out while Mini is locked and in the floating launcher.
+is checked against the workspace in front before and after the read. Left out while Mini is locked. The floating launcher has no
+window for the chooser: it sends the main window `{ kind: "send", hit | words }`, which names the thing (id, kind, title, app,
+address or reference, workspace) or holds the words, never what is in the thing; the main window works everything out again
+(`sendTo.ts` `runSendPayload`), reads the content and shows the chooser. Words too long for that message (7,000 bytes) are refused in words.
 
 | Row | Read with | What is sent (`data`, exact keys) | Private state left out | Test |
 |---|---|---|---|---|
 | open tab | `browser.tabs.list.v1`, again at the press | `share.url` `{ url, title }`, as the Browser | a private tab is never listed, and one marked `private` is refused; a tab that is gone is refused; its group, project and times stay | `frame/palette/sendContent.test.ts` |
 | bookmark | `browser.kept.about.v1` | `share.url` `{ url, title }`, as the Browser | the person's own list holds bookmarks made in a private tab; this action never names one, and a bookmark it does not name is refused | the same |
 | history page | nothing more | `share.url` `{ url, title }`, as the Browser | private tabs are never recorded; only http(s) addresses leave | the same |
-| note | `notes.get.v1` | `share.text` `{ title?, text }`, as Notes | a note in Trash is refused by Notes; its kind, pin and times stay | the same |
+| note | `notes.get.v1` | `share.text` `{ title?, text, source: { kind: "note", id, title? } }`, as Notes; `source` is the note's own place ([sources](sources.md)) | a note in Trash is refused by Notes; its kind, pin and times stay | the same |
 | file | `files.read.v1` (`trackRecent: false`) | `share.text` `{ title, text }`, as Files: the file's name, and its text up to 100,000 bytes, else its path in the workspace | contents of a bigger file, a picture, a PDF or a table | the same |
 | file open in the Editor | `editor.read.v1` | `share.text` `{ title, text }`, as the Editor, the same way | the same | the same |
 | chat | `agent.conversations.read.v1` with `turns` | `share.text` `{ title, text }`, as the Agent: Mini's last answer | the person's own messages; a private chat, or one kept in a Room, is refused by the Agent | the same |
@@ -289,9 +292,21 @@ is checked against the workspace in front before and after the read. Left out wh
 | selected text | nothing more | `share.text` `{ text }`, or `share.url` `{ url, title }` when it is one web address, as the app it was selected in | a password field's or a private tab's selection is never reported (`readBarSelection`) | the same |
 | typed text, clipboard entry | nothing more | the same two shapes, with no sender | copies that look like a secret never reach the clipboard list | the same; `frame/palette.sendTo.ui.test.ts`, `frame/intentChooser.choose.ui.test.ts` |
 
+Apps that take what is sent, beside the Agent, the Editor and Notes' "Save to Notes". Nothing goes before the person's press in the chooser:
+
+| Exit | Handler | What the receiver does with it | What stays out | Test |
+|---|---|---|---|---|
+| `share.text` to Board, "Add as a task" | action `teamboard.task.share.v1` (no `map`: `text`, `title?`, `url?`, `sourceTitle?`, `source?`), run as the sending app by the host's rules | a task in the first column: the title given, else the first line; the rest as notes, up to 10,000 characters, with the address of the page it came from under them. A note it came from becomes linked work on the task (`apps/teamboard/src/sharedTask.ts`): the worker leaves `{ task, title, noteId }` in Board's own storage and the board keeps the link the next time it is open | nobody is assigned, no due day is guessed; an address with a user name in it; a chat's or a file's own place, which has no link on a board. On a team's board the team sees the task and the note's title and id, as with "Add to a task…" | `apps/teamboard/test/shared-task.test.ts`, `linked-work.ui.test.tsx` |
+| `share.text` to Schedule, "Add to your calendar" | view `main` | the New event form filled in (`apps/schedule/src/sharedEvent.ts`): the day and time when the words name them, the title, the words as notes. Only me where such events are kept. Saved only on Create event; the shell drops the text from the pane once the frame has it (`state/agentHandoff.ts`) | people named in the words are not invited | `apps/schedule/test/shared-event.ui.test.tsx`, `state/agentHandoff.test.ts` |
+| `share.text`, `share.url` to Notes, "Add to a note" | view `append` | the "Save to Notes" sheet, opened on the choice of an existing note; saved only on Save there | as for `capture` | `apps/notes/test/capture.ui.test.tsx` |
+
+After an action took it, the notice has Open, which opens the task, note or event the action answered (`state/madeThing.ts`), and Undo
+when the answer names one of the same app's own actions that takes it back (`frame/palette/sentMade.ts`; Board on a personal board,
+`teamboard.task.delete.v1` with `expectedUpdatedAt`, so a task worked on since stays). Both work only in the workspace it was made in.
+
 The chooser keeps which app took each kind of thing last on this device only (`ui/shell/src/state/intentLast.ts`,
-`mini.intents.last.v1`): the kind (`share.text`, `open.url:web`) and the handler's id, never what was sent
-(`state/intents.choose.test.ts`). "Copy instead" puts the text or the address on the clipboard and sends nothing; the sender hears `cancelled`.
+`mini.intents.last.v1`): the kind (`share.text`, `open.url:web`, and `share.text/note` for a found note) and the handler's id, never what was sent
+(`state/intents.choose.test.ts`, `frame/intentChooser.choose.ui.test.ts`). "Copy instead" puts the text or the address on the clipboard and sends nothing; the sender hears `cancelled`.
 
 ## Answer here, from the launcher
 

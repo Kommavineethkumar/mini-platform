@@ -61,3 +61,12 @@ describe("a tab another app asked for in the Terminal is opened once", () => {
     expect(restingParams("dev.mini.editor", file)).toBe(file);
   });
 });
+
+describe("text sent to Schedule", () => {
+  const sent = { intent: "share.text", data: { text: "Dentist Friday 15:00" }, from: "dev.mini.notes" };
+  it("fills in its form once: the pane does not keep it, and a saved one is dropped", () => {
+    expect(withoutHandoff("dev.mini.schedule", sent)).toBeUndefined();
+    expect(restingParams("dev.mini.schedule", sent)).toBeUndefined();
+  });
+  it("stays with an app that shows what it was given", () => { expect(withoutHandoff("dev.mini.editor", sent)).toBe(sent); });
+});

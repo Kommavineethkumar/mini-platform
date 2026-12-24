@@ -694,6 +694,8 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     void import("./palette/hitRun").then((m) => m.runHitPayload(payload), failToast);
     return;
   }
+  // "Send to…" pressed there: the chooser is in this window (palette/sendTo.ts).
+  if (kind === "send") { void import("./palette/sendTo").then((m) => m.runSendPayload(payload), failToast); return; }
   // Something new to make (palette/make.ts), picked in the floating launcher.
   if (kind === "make") { void import("./palette/makeRun").then((m) => m.runMakePayload(payload), failToast); return; }
   // The same for several picked at once (palette/groupActions.ts).

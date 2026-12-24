@@ -105,6 +105,17 @@ describe("the list", () => {
 });
 
 describe("the app used last", () => {
+  it("leads by the kind of thing that was found: a note's place says nothing about a task's", async () => {
+    const send = async (thing: string) => { const done = sendIntent("dev.mini.schedule", "share.text", { text: "x" }, true, undefined, undefined, undefined, thing); await vi.waitFor(() => expect(document.activeElement).toBe(field())); return done; };
+    const pick = async (thing: string, n: string) => { void send(thing); await vi.waitFor(() => expect(intentAsk.value).not.toBeNull()); const lead = names()[0]; await type(n); await press("Enter"); await vi.waitFor(() => expect(intentAsk.value).toBeNull()); await vi.waitFor(() => expect(localStorage.getItem("mini.intents.last.v1")).toContain(`/${thing}"`)); return lead; };
+    await pick("note", "Notes");
+    await pick("task", "Editor");
+    expect(await pick("note", "Notes")).toBe("Notes · Used last");
+    expect(await pick("task", "Editor")).toBe("Editor · Used last");
+    // A kind never sent before starts with the place used last of all.
+    expect(await pick("chat", "Agent")).toBe("Editor · Used last");
+  });
+
   it("leads the next time the same kind of thing is sent, and not for another kind", async () => {
     await start();
     act(() => must(rows()[2]).click());

@@ -1603,7 +1603,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     copied: (text) => { if (!standalone) toast(text, { icon: "copy" }); },
   }, picks.held);
   /** "Send to…" (palette/sendTo.ts): gives what the row holds to another app through the chooser, once the launcher has closed. */
-  const sendTo = (it: PaletteItem | undefined) => sendToAction(foundOf(it), { off: locked || standalone, typed: q, selection: seedSel, actions, close });
+  const sendTo = (it: PaletteItem | undefined) => sendToAction(foundOf(it), { off: locked, typed: q, selection: seedSel, actions, close, ...(standalone ? { post: (p: Record<string, unknown>) => { if (tooLong(p)) return false; dispatchPalettePayload(p); return true; } } : {}) });
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
     const out: RowAction[] = [{ id: "main", title: hits.openTitle(it) ?? mainLabel(), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
