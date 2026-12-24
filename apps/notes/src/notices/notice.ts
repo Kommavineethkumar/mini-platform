@@ -24,6 +24,8 @@ export interface Notice {
   people: Author[];
   channel: string;
   body: string;
+  /** What is saved while they were not told, where it is not what `missedText` is given. */
+  what?: string;
 }
 
 /**
@@ -89,5 +91,5 @@ export function namesOf(people: readonly Author[]): { who: string; many: boolean
 /** `what`: "Your comment", or for several "3 comments". */
 export function missedText(notices: readonly Notice[], one: string, several: string): string {
   const { who, many } = namesOf(notices.flatMap((n) => n.people));
-  return notices.length > 1 ? `${notices.length} ${several} are saved, but ${who} ${many ? "were" : "was"} not told about them.` : `${one} is saved, but ${who} ${many ? "were" : "was"} not told about it.`;
+  return notices.length > 1 ? `${notices.length} ${several} are saved, but ${who} ${many ? "were" : "was"} not told about them.` : `${notices[0]?.what ?? one} is saved, but ${who} ${many ? "were" : "was"} not told about it.`;
 }

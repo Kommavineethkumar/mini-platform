@@ -1491,6 +1491,8 @@ type MaybePromise<T> = Promise<T> | T;
 export interface AgentHooks {
   callbackTimeoutMs?: number;
   inheritedProjectInstructions?: ProjectContextInfo;
+  /** A line for the person at the start of the run, such as a project's commands waiting for their yes (hook-config.ts). */
+  notice?: string;
   onEvent?: (event: HookEvent, payload: Record<string, unknown>) => MaybePromise<HookOutput | void>;
   beforeToolCall?: (ctx: { mode?: Mode; action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string; hookId?: string } | void>;
   afterToolResult?: (ctx: { mode?: Mode; action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
@@ -2174,6 +2176,8 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 export interface InvokeExtra {
   stain?: TrustStain;
   idempotencyKey?: string;
+  /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */
+  mustAsk?: true;
 }
 
 export interface RunOptions {
@@ -2242,6 +2246,15 @@ export interface AgentPlatform {
     look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null>;
     /** May this chat ask that project. `allow` only once the person pressed Allow on the card in this run. */
     pair?(o: { chat: string; project: string; workspace?: string; allow?: true }, signal?: AbortSignal): Promise<import("@mini/types/projectNames").PairAnswer | null>;
+  };
+  /**
+   * The chats the person's team shared, as they can read them where the window is now. `offered` says whether there is a team.
+   * Headless platforms omit it: a shared room belongs to an open window.
+   */
+  teamChats?: {
+    offered(): boolean;
+    /** `from` is the run that asks: its chat, and the place it runs in, which must be where the window is. */
+    look(ask: import("./team/look").LookAsk, from: { chat: string; scope: { workspace?: string | undefined; project?: string | undefined }; signal?: AbortSignal }): Promise<import("./team/look").Look>;
   };
 }
 
