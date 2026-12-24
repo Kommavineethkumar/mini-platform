@@ -14,7 +14,7 @@ import { scopeFor } from "./collabScope";
 import { resolveContext } from "./contextSwitch";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom } from "./coreRooms";
 import {
-  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead,
+  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead, startedOver,
   type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
 } from "./itemDiscussionsLogic";
 import type { InboxItem, NoteWords } from "./inboxLogic";
@@ -93,22 +93,27 @@ function putIndex(scope: CollabScope, change: Partial<DiscussionIndex>): void {
 const reads = new Map<string, Promise<void>>();
 /** Read what the index holds since it was last read; the whole room the first time. One read at a time per scope. */
 export function loadIndex(scope: CollabScope): Promise<void> {
-  const under = reads.get(scope.key);
+  const under = reads.get(scope.key), have = indexes.peek().get(scope.key), first = have?.status !== "ready";
+  // Also when a read from before the person left and came back is under way: its answer needs an index to go to.
+  if (under ? !have : first) putIndex(scope, { status: "loading" });
   if (under) return under;
-  const have = indexes.peek().get(scope.key), first = have?.status !== "ready";
-  if (first) putIndex(scope, { status: "loading" });
+  const since = first ? 0 : have.head, lost = () => startedOver(since, indexes.peek().get(scope.key));
   const read = (async () => {
+    let again = false;
     try {
-      const since = first ? 0 : have.head, doc = await readCoreRoom(scope, "items", since);
+      const doc = await readCoreRoom(scope, "items", since);
       const cur = indexes.peek().get(scope.key);
-      if (!doc || !cur) return;
+      again = lost();
+      if (again || !doc || !cur) return;
       putIndex(scope, { status: "ready", ...afterRead(cur, since, doc, parseEntry) });
       if (first && doc.entries.length) void learnMarks(scope);
     } catch (e) {
+      again = lost();
+      if (again) return;
       // Offline: what is known stays, and the next resync reads again. No longer this person's to see, or a Portal without the room: nothing.
       const cur = indexes.peek().get(scope.key), closed = roomClosed(e);
       if (cur && (first || closed)) putIndex(scope, { status: "failed", ...(closed ? { head: 0, entries: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await loadIndex(scope); }
   })();
   reads.set(scope.key, read);
   return read;

@@ -10,7 +10,7 @@ import { parseSharedItem } from "@mini/types/sharedItem";
 import { HostError } from "../api/client";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { activeTeamScope, closeDiscussions, discussionSheet, eventIn } from "./itemDiscussions";
-import { missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
 import { showOpen } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
@@ -63,27 +63,31 @@ function put(scope: CollabScope, change: Partial<Activity>): void {
 const reads = new Map<string, Promise<void>>();
 /** Read what the room holds since it was last read; the whole of it the first time and after a failure. One read at a time. */
 export function loadActivity(scope: CollabScope): Promise<void> {
-  const under = reads.get(scope.key);
+  const under = reads.get(scope.key), have = rooms.peek().get(scope.key), since = have?.status === "ready" ? have.head : 0;
+  // Also when a read from before the person left and came back is under way: its answer needs a room to go to.
+  if (under ? !have : !have?.slots.size && have?.status !== "ready") put(scope, { status: "loading" });
   if (under) return under;
-  const have = rooms.peek().get(scope.key), since = have?.status === "ready" ? have.head : 0;
-  if (!have?.slots.size && have?.status !== "ready") put(scope, { status: "loading" });
+  const lost = () => startedOver(since, rooms.peek().get(scope.key));
   const read = (async () => {
+    let again = false;
     try {
       const doc = await readCoreRoom(scope, "activity", since);
       const cur = rooms.peek().get(scope.key);
-      if (!doc || !cur) return;
+      again = lost();
+      if (again || !doc || !cur) return;
       // The Portal answers with the whole room also when it has started over: what was known then is older, whatever its numbers say.
-      const again = doc.whole && doc.head < cur.head, from = again || !since ? new Map<string, ActivitySlot>() : cur.slots;
-      const head = again ? doc.head : Math.max(cur.head, doc.head);
+      const anew = doc.whole && doc.head < cur.head, from = anew || !since ? new Map<string, ActivitySlot>() : cur.slots;
+      const head = anew ? doc.head : Math.max(cur.head, doc.head);
       put(scope, { status: "ready", head, slots: patchEntries(from, doc, parseSlot) });
       // Never been here, on this computer: from now on there is a "since".
       if (scope.self && untracked(() => marks.value[placeOf(scope)]) === undefined) setMark(scope, head);
     } catch (e) {
-      if (!rooms.peek().has(scope.key)) return;
+      again = lost();
+      if (again || !rooms.peek().has(scope.key)) return;
       // No longer this person's to see. Anything else is a Portal that did not answer: what is known stays.
       const closed = e instanceof HostError && (e.status === 403 || e.status === 404);
       put(scope, { status: "failed", ...(closed ? { slots: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await loadActivity(scope); }
   })();
   reads.set(scope.key, read);
   return read;

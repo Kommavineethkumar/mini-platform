@@ -10,7 +10,7 @@ import { HostError, api, explain } from "../api/client";
 import { scopeFor } from "./collabScope";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { bareId, eventIn } from "./itemDiscussions";
-import { missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { peopleHere } from "./peopleHere";
@@ -80,15 +80,20 @@ function load(scope: CollabScope): Promise<void> {
   const under = reads.get(scope.key);
   if (under) return under;
   const read = (async () => {
-    const have = room.peek(), whole = have?.status !== "ready";
+    const have = room.peek(), whole = have?.status !== "ready", since = whole ? 0 : have.head;
+    const lost = () => { const now = room.peek(); return now?.scope.key === scope.key && startedOver(since, now); };
+    let again = false;
     try {
-      const doc = await readCoreRoom(scope, "status", whole ? 0 : have.head), cur = room.peek();
-      if (!doc || cur?.scope.key !== scope.key) return;
+      const doc = await readCoreRoom(scope, "status", since), cur = room.peek();
+      again = lost();
+      if (again || !doc || cur?.scope.key !== scope.key) return;
       put(scope, { status: "ready", head: whole ? doc.head : Math.max(cur.head, doc.head), entries: patchEntries(whole ? new Map() : cur.entries, doc, parse) });
     } catch (e) {
+      again = lost();
+      if (again) return;
       const closed = e instanceof HostError && (e.status === 403 || e.status === 404);
       put(scope, { status: "failed", ...(closed ? { entries: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await load(scope); }
   })();
   reads.set(scope.key, read);
   return read;
