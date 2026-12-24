@@ -1,15 +1,16 @@
 // The dish of a dinner on the team's week: read, cooked from and, on a press, kept among one's own. It is as it was when it was
 // planned; whoever planned it still has their own, with their notes.
-import { Button, EmptyPanel, LinkButton, NumberField, Skeleton, Waiting } from "@mini/kit";
+import { Button, EmptyPanel, Icon, LinkButton, NumberField, Skeleton, Waiting } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import type { Desk } from "./api";
 import { dayInWords } from "./days";
-import { About, copying, Ingredients, Steps, textOfDish } from "./DishPage";
+import { About, copying, Ingredients, NewAmounts, Steps, textOfDish } from "./DishPage";
 import { LIMITS } from "./dish";
-import { More, Top, useEscape } from "./parts";
+import { More, Top, useEscape, Words } from "./parts";
 import { useOnShow } from "./told";
 import type { SharedDinners } from "./useDinners";
+import type { NotEaten } from "./useNotEaten";
 
 export const servingsAsked = (n: number | null): number | undefined => (n !== null && Number.isInteger(n) && n >= 1 && n <= LIMITS.serves ? n : undefined);
 
@@ -23,6 +24,7 @@ export function DishBody({ dish, saved, asked, onAsked, short }: { dish: DishOut
           <NumberField label="Serves" value={asked ?? saved} min={1} max={LIMITS.serves} steppers onInput={onAsked} />
           {dish.servings !== saved && <LinkButton onClick={() => onAsked(null)}>{`Back to ${saved}`}</LinkButton>}
         </div>
+        <NewAmounts servings={dish.servings} />
         {dish.ingredients.length > 0 ? <Ingredients dish={dish} /> : <p class="muted">None written down.</p>}
         {dish.unscaled && <p class="muted small">Lines with a number that could not be read stay as they were written.</p>}
       </section>
@@ -34,7 +36,10 @@ export function DishBody({ dish, saved, asked, onAsked, short }: { dish: DishOut
   );
 }
 
-export function SharedDish({ id, servings, shared, desk, onCook, onBack }: { id: string; servings?: number; shared?: SharedDinners; desk: Desk; onCook: (dish: DishOut) => void; onBack: () => void }) {
+/** Who does not eat something in it, a line each. */
+export const NotFor = ({ lines }: { lines: readonly string[] }) => (lines.length ? <ul class="not-for">{lines.map((l) => <li key={l}><Icon name="info" size={14} /><Words>{l}</Words></li>)}</ul> : null);
+
+export function SharedDish({ id, servings, shared, eaters, desk, onCook, onBack }: { id: string; servings?: number; shared?: SharedDinners; eaters?: NotEaten; desk: Desk; onCook: (dish: DishOut) => void; onBack: () => void }) {
   /** For how many the person asked, or null for as many as are planned. */
   const [asked, setAsked] = useState<number | null>(servings ?? null);
   const valid = servingsAsked(asked);
@@ -63,6 +68,7 @@ export function SharedDish({ id, servings, shared, desk, onCook, onBack }: { id:
       </Top>
       <p class="muted">{`Planned for ${dayInWords(there.date, desk.today)}`}</p>
       <About dish={dish} copy={copy} />
+      <NotFor lines={eaters?.dinner(shared?.all.find((d) => d.id === id)) ?? []} />
       <DishBody dish={dish} saved={planned} asked={asked} onAsked={setAsked} short={there.short ? "They are too long to share. Ask whoever planned it." : ""} />
     </>
   );

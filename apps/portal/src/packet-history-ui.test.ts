@@ -1547,7 +1547,8 @@ it.each([false, true])("keeps stale snapshot contents hidden until a failed read
     return held;
   });
   const show = (id: string) => render(h(SnapshotSheet, { id, onOpen: vi.fn(), onClose: vi.fn(), onDelete: vi.fn(async () => false) }), root);
-  const copy = () => [...root.querySelectorAll("button")].find(btn => btn.getAttribute("aria-label") === "Copy contents" || btn.textContent?.trim() === "Copy contents");
+  // Copying sits in the "Use in…" menu (use-shared.ui.test.tsx), so no contents can be copied while its button is gone.
+  const copy = () => button("Use in…");
   try {
     await act(() => show("original"));
     await waitText(first.snapshot.title);

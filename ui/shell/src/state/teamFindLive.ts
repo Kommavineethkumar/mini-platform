@@ -1,0 +1,69 @@
+// A team's shared items in Mini's search, from what this window holds (teamFind.ts has the rules): the list for the workspace or
+// project on screen, asking for what it does not hold yet when the search opens, and finding an item again by its id to open it.
+import { computed, untracked } from "@preact/signals";
+import type { CollabScope } from "@mini/types";
+import { activeTeamScope, indexOf, loadIndex, openDiscussion, openItemOf } from "./itemDiscussions";
+import { copyItemLink, linkOf } from "./itemLinks";
+import { peopleHere } from "./peopleHere";
+import { sharedViews } from "./sharedItems";
+import { appById, toast } from "./store";
+import { activityOf, loadActivity } from "./teamActivity";
+import { NO_TEAM, teamIndex, type TeamIndex, type TeamItem } from "./teamFind";
+import { blockedWords, loadShelf, shelfOf } from "./teamShelf";
+import { shelfOrder } from "./teamShelfLogic";
+
+let last: { scope: string; index: TeamIndex } | null = null;
+/** Made when a search first asks for it, and again only when one of its sources changed. Empty in a personal workspace. */
+export const teamItems = computed<TeamIndex>(() => {
+  const scope = activeTeamScope.value;
+  if (!scope) { last = null; return NO_TEAM; }
+  const apps = appById.value;
+  const index = teamIndex({
+    shelf: shelfOrder(shelfOf(scope)?.entries.values() ?? []),
+    discussions: indexOf(scope)?.entries.values() ?? [],
+    activity: [...(activityOf(scope)?.slots.values() ?? [])].flatMap((s) => (s.entry ? [s.entry] : [])),
+    people: peopleHere.value,
+    views: [...sharedViews.value.values()].filter((v) => v.scope.key === scope.key),
+    me: scope.self?.id,
+    app: (id) => ({ name: apps.get(id)?.manifest.name, blocked: blockedWords(apps.get(id)) }),
+  }, last?.scope === scope.key ? last.index : undefined);
+  last = { scope: scope.key, index };
+  return index;
+});
+
+/**
+ * The search was opened: read what is not here yet, once. A window that hears no changes (`deaf`, the floating launcher) asks for
+ * what is new each time it is shown. Nothing that fails is said: what is known is searched.
+ */
+export function loadTeamItems(deaf = false): void {
+  const scope = activeTeamScope.peek();
+  if (!scope) return;
+  untracked(() => {
+    for (const [have, load] of [[shelfOf, loadShelf], [indexOf, loadIndex], [activityOf, loadActivity]] as const) {
+      const status = have(scope)?.status;
+      if (status !== "loading" && (deaf || status !== "ready")) void load(scope);
+    }
+  });
+}
+
+const find = (id: string): { item: TeamItem; scope: CollabScope } | null => {
+  const scope = activeTeamScope.peek(), item = teamItems.peek().items.get(id);
+  return scope && item ? { item, scope } : null;
+};
+const gone = (): false => { toast("Mini cannot find that item any more.", { icon: "warn" }); return false; };
+
+/** Open the item as the team's lists do, or say why it cannot be. With `talk`, its discussion beside it, which can also be read without its app. */
+export function openTeamItem(id: string, talk = false): boolean {
+  const f = find(id);
+  if (!f) return gone();
+  const { item: i, scope } = f;
+  const opened = !i.blocked && openItemOf(i, scope);
+  if (talk) { openDiscussion({ ...i, scope }); return true; }
+  if (!opened) toast(`${i.title} cannot be opened. ${i.blocked ?? "Its app did not open it."}`, { icon: "warn" });
+  return opened;
+}
+
+/** Whether this person can discuss it: they may write here, or there is something to read. */
+export const canDiscuss = (i: TeamItem): boolean => !!i.discussed || activeTeamScope.peek()?.capabilities.canWrite === true;
+export const canLink = (i: TeamItem): boolean => { const scope = activeTeamScope.peek(); return !!scope && untracked(() => linkOf({ ...i, scope })) !== null; };
+export function copyTeamLink(i: TeamItem): void { const scope = activeTeamScope.peek(); if (scope) void copyItemLink({ ...i, scope }); }
