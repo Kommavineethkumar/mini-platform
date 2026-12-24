@@ -119,7 +119,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     words: "saved publication action rehearsal receipt", run: () => openView(c, { view: "playbook-checks", slot: "pane" }) });
   if (streamOn(c.mini.settings)) out.push({ id: "stream", label: "Open Stream", group: "Workspace", icon: "list", words: "labs notes timeline thoughts tags",
     run: () => openView(c, { view: "stream", slot: "full-page" }) });
-  if (nightCrewOn(c.mini.settings)) out.push({ id: "nightcrew", label: "Open the night crew", group: "Workspace", icon: "kanban", words: "labs night crew overnight board standup budget queue",
+  if (nightCrewOn(c.mini.settings)) out.push({ id: "nightcrew", label: "Open overnight tasks", group: "Workspace", icon: "kanban", words: "open the night crew labs night crew overnight board standup budget queue",
     run: () => openView(c, { view: "nightcrew", slot: "full-page" }) });
   out.push({ id: "memory", label: "Open memory", group: "Workspace", icon: "note", keys: "mod+shift+m", run: () => c.openMemory() });
   out.push({ id: "memory.notes", label: "Show memory in Notes", group: "Workspace", icon: "note", words: "kept shelf notes memory", run: () => c.openMemoryInNotes() });

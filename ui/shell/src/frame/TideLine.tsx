@@ -493,7 +493,7 @@ export function TideLine() {
       data-asks={w ? "" : undefined} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); close(true); } }}>
       <span class="tide-line" aria-hidden="true" />
       <button ref={count} type="button" class="tide-count" aria-expanded={open} aria-controls={open ? trayId : undefined}
-        aria-label={tideCountLabel(n, w, needing)} title={open ? "Hide the tide" : w ? "Show what waits for you" : "Show missed notices"} onClick={toggle}>
+        aria-label={tideCountLabel(n, w, needing)} title={open ? "Hide missed notices" : w ? "Show what waits for you" : "Show missed notices"} onClick={toggle}>
         {tideCountText(n, w)}
       </button>
       {open && (
