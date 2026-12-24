@@ -282,7 +282,7 @@ function App() {
         <Cell id="kit-subnav--default" half>
           <div style={{ height: 260, display: "flex" }}>
             <SubNav title="Settings" value="two" onChange={noop} width={220}
-              items={[{ group: "General" }, { value: "one", label: "Profile", icon: "user" }, { value: "two", label: "Appearance", icon: "palette", right: <Badge>3</Badge> }, { group: "Advanced" }, { value: "three", label: "Keys", icon: "key" }]} />
+              items={[{ group: "General" }, { value: "one", label: "Profile", icon: "user" }, { value: "two", label: "Appearance", icon: "palette", right: 3 }, { group: "Advanced" }, { value: "three", label: "Keys", icon: "key" }]} />
           </div>
         </Cell>
       </Sec>

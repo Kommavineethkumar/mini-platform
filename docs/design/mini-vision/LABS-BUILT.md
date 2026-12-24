@@ -791,7 +791,7 @@ From a design post ("50 shades of composer"): one message box that changes shape
 - Second round: the box covers the whole run, not only its middle.
   - How it ended. A run that failed, was stopped or was cut off stays on the line in words ("The run failed: …") with Send again (the same `retryRun` as the thread's retry) and a dismiss, until a new run starts. A run you watched finish says "Done in 1m 05s · 6 steps · you allowed 2" for a moment; one that hit its step or token limit says which. A chat opened after its run finished says nothing.
   - A short question answered on the line. When the agent asks something with up to four choices, the choices sit on the line and a press answers through the shell (`question.answer`), exactly as the card in the thread does; a typed answer, several questions or a hand-off still go to the card (More / Answer).
-  - With Crew on too, a split across sub-agents shows on the line as a dot per sub-agent in its crew colour (beating while it works) and the count in words ("Crew: 2 working, 1 waiting, 1 returned"), with Show to bring the crew card into view. When Porthole is on its card already says this, so the line leaves it to Porthole.
+  - With Crew on too, a split across sub-agents shows on the line as a dot per sub-agent in its crew colour (beating while it works) and the count in words ("Crew: 2 working, 1 waiting, 1 returned"), with Show to bring the crew card into view. When Porthole is on and the run is in an app, the live preview in the chat already says this, so the line leaves it to Porthole.
 - Nothing here answers a request: requests are still reviewed in the shell. Tests: `apps/agent/test/shades.test.tsx`, `apps/agent/test/shades-round2.test.tsx`.
 - Not built: typing a question's answer in the box itself, and the line's look in a running Mini.
 
@@ -807,14 +807,15 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 
 ### Porthole (from a reference, not in the hub's queue)
 
-A card for each Agent run: its plan ticking off, a small window onto the page or app it is working in, where it has been, and a Stop that halts it. Agent app setting `labsPorthole`, off by default. Shown at Agent, over the message box. Pure part `apps/agent/src/ui/portholeModel.ts`, view `apps/agent/src/ui/Porthole.tsx`, placing the picture `apps/agent/src/ui/pointParts.ts`, styles in `apps/agent/src/ui/agent.css`.
+A live preview of where the Agent is working, in the chat with the run it belongs to. Without the lab it is there for a Browser tab the run opened and goes when the run ends; with it (Agent app setting `labsPorthole`, off by default) it follows the run through every app, keeps the places it has been, and stays for ten minutes after the end, folded. Pure part `apps/agent/src/ui/portholeModel.ts`, view `apps/agent/src/ui/Porthole.tsx` (`RunPreview`, placed at the end of the thread by `Chat.tsx` and `Panel.tsx`), styles in `apps/agent/src/ui/agent.css`.
 
-- The card: a ring that fills with the plan, the run's title and a short status line in words ("Working", "Asking you something", "Stopped"). Open, it shows the plan as a checklist that fills in as steps finish, a window onto the page or app the run is acting in (the site, a live dot and the step it is on; "Not in an app yet" before the first one), the places it has been with "Back to now", and Stop. Collapse keeps the head. An ended run's card stays for ten minutes, folded.
-- What it may do: Stop calls the controller's `stop()`, the same as the composer's Stop, and nothing else. The live picture asks the Browser for a screenshot of the run's own tab (`browser.screenshot.v*`, read-only, runs without asking), at most once per new Browser step and never more often than every few seconds, only while the card is open. A tab that did not open, was closed, or whose picture failed shows a sketch of the place in words instead of an old picture.
-- With Shades on too, the status is said once: the card says what the run is doing and Shades' working line over the box stays quiet.
-- A Stop that the run does not take leaves the button usable again after a few seconds, so it can be pressed again.
-- Tests: `apps/agent/test/porthole.test.tsx`. In a running Mini: `tools/e2e/labs-app-agent.e2e.mjs` (off: no card; on: the plan and the window; Stop halts the run and the card says so; survives a reload; off again: gone).
-- Not built: a picture of apps other than the Browser (they show the sketch in words).
+- Nothing until there is something to show: a run that has opened no app has no card, and the Agent's own steps do not count as an app. An app with no picture to give is one line, never an empty window.
+- The card: the page or app, what the run is doing there, and one dot in words ("Live", "Waiting for you", "Stopped"). For the run's own Browser tab a picture of the page under it, and Show, which brings the tab up beside the chat. With the lab on, the places it has been, each with its picture until "Back to now". The plan and Stop are the message box's, so they are not repeated here.
+- Out of view while the run goes on: a small copy floats at the thread's edge and takes no room in the chat. It sits beside the column where the window has space there, else it is a one-line pill over the foot of the thread. Pressing it goes back to the card; × puts it away for that run.
+- What it may do: nothing here acts on the run. The picture asks the Browser for a screenshot of the run's own tab (`browser.screenshot.v*`, read-only, runs without asking), at most once per new Browser step and never more often than every few seconds, only while the card is open. When a picture fails the card is one line for the rest of that run.
+- With Shades on too, the status is said once: while there is a preview Shades' working line over the box stays quiet.
+- Tests: `apps/agent/test/porthole.test.tsx`. In a running Mini: `tools/e2e/labs-app-agent.e2e.mjs` (on: no card for a run in no app; the switch survives a reload).
+- Not built: a picture of apps other than the Browser.
 
 ### Theme wipe (from a reference, not in the hub's queue)
 
