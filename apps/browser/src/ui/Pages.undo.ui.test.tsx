@@ -161,3 +161,17 @@ it("does not file a bookmark back over a move made elsewhere since", async () =>
   expect(root.querySelector('[role="alert"]')?.textContent).toContain("moved to another folder");
   expect(S.bookmarks.value.items.find((x) => x.id === "b")?.folder).toBe("h");
 });
+
+it("reads the bookmarks as a list, and says what was done from one line that was there before it", async () => {
+  await open();
+  const rows = () => root.querySelectorAll('ul[aria-label="Bookmarks"] > li').length, many = rows();
+  expect(many).toBe(saved().items.length);
+  const lines = [...root.querySelectorAll('[role="status"]')];
+  await press(button("Remove bookmark Lamps"));
+  expect(rows()).toBe(many - 1);
+  const saying = [...root.querySelectorAll('[role="status"]')].filter((el) => el.textContent?.startsWith("Removed “"));
+  expect(saying).toHaveLength(1);
+  expect(lines).toContain(saying[0]);
+  await press(button("Undo"));
+  expect(saying[0]?.textContent).toBe("");
+});

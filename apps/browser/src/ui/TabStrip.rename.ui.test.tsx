@@ -17,7 +17,7 @@ const context = { account: "fixture-account", org: "fixture-org", workspace: "fi
 vi.mock("../mini", () => ({ standalone: true, mini: { context } }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
-vi.mock("../pages", () => ({ audible: signal<ReadonlySet<string>>(new Set()), tabMuteStatus: signal({}), owners, setTabMuted: vi.fn(async () => {}), retryTabMute: vi.fn(async () => {}), engineOfTab: () => undefined }));
+vi.mock("../pages", () => ({ pages: signal({}), audible: signal<ReadonlySet<string>>(new Set()), tabMuteStatus: signal({}), owners, setTabMuted: vi.fn(async () => {}), retryTabMute: vi.fn(async () => {}), engineOfTab: () => undefined }));
 vi.mock("../sidebar", () => ({ handleSidebarCommand }));
 vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
