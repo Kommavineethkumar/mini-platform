@@ -35,6 +35,7 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | `vault` | 0 | **1** | `status` | s m (s) | sidebar, dashboard, topbar | **secret** | metric | Filled, **glance only**: locked or unlocked and the number of items, as a `metric` with no `items` array, never a name, site or kind. Read from the vault's own `status` op, which is never asked per use, so a refresh raises no Credential request (CR `WG-VAULT1`, 2026-12-16). |
 | `voice` | 0 | **1** | `status` | s m (s) | sidebar, dashboard | public | list | Filled from Voice's own settings and kv `voice.target` (whether a bot answers, never which). |
 | `voice` (2) | | | `recent` | s m (m) | sidebar, dashboard | private | list | Filled from kv `voice.recent`: the last 5 transcripts that went to a bot (200 characters each, time, which bot), kept only while the setting "Keep my last 5 transcripts" is on, deleted when it is turned off and after the transcripts retention period (CR `WG-VOICE1`, 2026-12-16). |
+| `voice` (3) | | | `messages` | s m l (m) | sidebar, menubar, dashboard | private | list | Filled from kv `voice.messages`: what bots left or answered and the person has not heard, what was not sent today, and what is on its way (2026-12-24). A tick marks one heard, with Undo; the box leaves a typed message for the main Agent, which the Voice session hands over as it does a spoken one. Only the person may use those two actions. |
 | `voice-island` | 0 | 0 | none | | | | | **Retired, none by design.** Replaced by Voice and Island (`RETIRED` in `tools/pack-apps.mjs`); it is not packed or listed. |
 
 Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: browser 2, builder 1, canvas 1, editor 1, moldable 1, portal 2, vault 1, voice 1), and **32** with the Editor and Voice `recent` widgets of 2026-12-16. Apps with no widget by design: `browser-chromium`, `island`, `voice-island`.
@@ -55,6 +56,7 @@ Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: b
 | `vault/status` | `vault` | `vault/status`: only `locked` and the item count | `secret`: glance only; no list |
 | `editor/recent` | `storage.kv` | `editor.recent.v1:<workspace>` | paths `private: true` |
 | `voice/recent` | `storage.kv`, `actions.invoke` | `voice.recent`, and bot names from `agent.bots.list.v1` | rows `private: true`; the glance is a count |
+| `voice/messages` | `storage.kv` | `voice.messages` | rows `private: true`; the glance is a count |
 | `voice/status` | `storage.kv` | `ctx.settings` and `voice.target` | public |
 
 Every `needs` is a subset of the app's own capabilities; no capability was added to any app. The Editor and Voice `recent` widgets (2026-12-16) also use capabilities those apps already declared.
