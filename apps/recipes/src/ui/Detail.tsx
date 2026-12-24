@@ -2,12 +2,13 @@
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed } from "../core";
+import { type Mode, type Recipe, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, runFailed } from "../core";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { changesSomething } from "../previewWords";
 import { needsModel } from "../needs";
 import { doesWithout } from "../stepFail";
+import { type WrongAnswer, wrongAnswer } from "../missingAnswer";
 import { BeforeRun, Leaves } from "./Before";
 import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
 import { isQuestion } from "../question";
@@ -44,7 +45,8 @@ export function initialValues(recipe: Recipe, given?: Record<string, string>): R
   return Object.fromEntries(recipe.inputs.map((i) => [i.name, given?.[i.name] ?? i.default ?? ""]));
 }
 
-export function InputsForm({ recipe, values, onChange, onComposition, names }: {
+export function InputsForm({ recipe, values, onChange, onComposition, names, wrong, onEnter }: {
+  /** The answer that keeps it from running, said at its field. */ wrong?: WrongAnswer | null; /** Enter in a field of one line. */ onEnter?: () => void;
   recipe: Recipe; /** What a thing handed over by another app is called, by its value. */ names?: Readonly<Record<string, string>>; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
   onComposition?: (name: string, composing: boolean) => void;
 }) {
@@ -56,21 +58,22 @@ export function InputsForm({ recipe, values, onChange, onComposition, names }: {
       {recipe.inputs.map((i) => {
         const set = (v: string) => { draft.current = { ...draft.current, [i.name]: v }; onChange(draft.current); };
         const label = `${i.label}${i.required ? "" : " (optional)"}`;
-        if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
-        if (i.type === "note") return <NoteField key={i.name} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
-        if (i.type === "folder") return <FolderField key={i.name} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} />;
+        const error = wrong?.name === i.name ? wrong.says : undefined;
+        if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} invalid={!!error} hint={error && <span class="rc-wrong" role="alert">{error}</span>} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
+        if (i.type === "note") return <NoteField key={i.name} error={error} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
+        if (i.type === "folder") return <FolderField key={i.name} error={error} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} />;
         if (i.type === "task" || i.type === "event") {
           const Pick = i.type === "task" ? TaskField : EventField;
-          return <Pick key={i.name} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
+          return <Pick key={i.name} error={error} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
         }
         if (i.multiline) return (
           <div key={i.name} class="rc-lines" onCompositionStart={onComposition && (() => onComposition(i.name, true))}
             onCompositionEnd={onComposition && ((e) => { if (e.target instanceof HTMLTextAreaElement) set(e.target.value); onComposition(i.name, false); })}>
-            <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} placeholder={i.placeholder} required={i.required} />
+            <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} placeholder={i.placeholder} required={i.required} error={error} />
           </div>
         );
         return (
-          <Field key={i.name} label={label} value={values[i.name] ?? ""} onInput={set}
+          <Field key={i.name} label={label} value={values[i.name] ?? ""} onInput={set} error={error} onEnter={onEnter}
             onCompositionStart={onComposition && (() => onComposition(i.name, true))}
             onCompositionEnd={onComposition && (value => { set(value); onComposition(i.name, false); })}
             placeholder={i.placeholder ?? (i.type === "url" ? "https://…" : "")}
@@ -107,7 +110,9 @@ const NO_ACTIONS: ActionInfo[] = [];
 export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, allRoutines = NO_ROUTINES, onThen, onOpenRoutine, actions = NO_ACTIONS, model = null, onRunsChanged, installed, catalogue = "pending", team, onShared, onShareResult, onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** Every routine, for what runs after this recipe. */ allRoutines?: RoutineRow[]; /** "Then do…": choose what runs after it. */ onThen?: () => void; onOpenRoutine?: (r: RoutineRow) => void; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; /** Look over what a run made before it goes to the team. */ onShareResult?: (recipe: Recipe, run: RunRecord) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
-  const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
+  // The answer that kept it from running: the person is taken to it, and the words go with the next change.
+  const [wrong, setWrong] = useState<WrongAnswer | null>(null);
+  const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); setWrong(null); };
   // The inputs as they were given, to tell what the person typed.
   const given = useRef(values);
   useEffect(() => {
@@ -174,6 +179,18 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   const sharing = useSharing(recipe, team, routines, (key, suggest) => onShared?.(key, suggest)); // with a team: rows in More, and a line at the top
   const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a row in More
   const share = (r: RunRecord) => <ShareResultButton run={r} team={team} onShare={onShareResult && ((x) => onShareResult(recipe, x))} />;
+  /** Can't it run yet for want of an answer? Then the person is at that field. */
+  const stopsAt = (): boolean => { const w = wrongAnswer(recipe, draft.current); setWrong(w); return w !== null; };
+  useLayoutEffect(() => {
+    if (wrong) body.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>('.db [aria-invalid="true"]')?.focus();
+  }, [wrong]);
+  /** What the run on show was given: Enter once more on the same words reads the result, it does not do it all twice. */
+  const ranWith = useRef<Record<string, string> | null>(null);
+  const enter = () => {
+    if (missing.length || busy !== null) return;
+    if (result && ranWith.current === draft.current) { outcome.current?.focus(); return; }
+    void run();
+  };
   const makeRoutine = () => {
     if (!visible.current || composing.current.size || running.current || activeReview.current) return;
     visible.current = false;
@@ -194,7 +211,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       setError("The recipe or its run settings changed. Review the run again.");
       return;
     }
-    try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
+    if (stopsAt()) return;
     if (asking.length && !confirmed) {
       const token = Symbol();
       activeReview.current = { token, recipe, inputs: reviewed, background, context };
@@ -225,6 +242,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       if (!runFailed(out)) last.ran(recipe, reviewed, workspace);
       if (!visible.current) { if (out.status === "waiting") api.tellWaiting(out, recipe.title); return; }
       setResult(out);
+      ranWith.current = runFailed(out) ? null : reviewed;
       // The same project view that started this foreground call must still own the exact result.
       if (scope && mini.visible && attempt === boardAttempt.current && scope === projectKey() && currentRecipe.current === recipe) {
         const text = reportText(out, recipe.id);
@@ -276,7 +294,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       setMenu(menu ? null : { x: b.left, y: b.top - 4 });
     }} />
     <div>
-      {practice.on && (practice.practice !== null || changesSomething(recipe, actions)) && <PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />}
+      {practice.on && (practice.practice !== null || changesSomething(recipe, actions)) && <PracticeButton p={{ ...practice, start: () => { if (!stopsAt()) practice.start(); } }} disabled={inputComposing || busy !== null || review !== null} />}
       {!byHand && <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>}
       <Button kind={review === null && !asksNow && !noModel ? "primary" : ""} icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : practice.ready ? "Run it now" : "Run"}</Button>
     </div>
@@ -346,7 +364,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       {!list.rows && onOpenRoutine && <ThenLines recipe={recipe} routines={allRoutines} onOpen={onOpenRoutine} />}
       {list.on ? <RunListPanel list={list} recipe={recipe} values={values} onChange={editValues} onComposition={compose} onClose={close} /> : <>
         {last.row}
-        {recipe.inputs.length > 0 && <InputsForm recipe={recipe} values={values} names={names} onChange={editValues} onComposition={compose} />}
+        {recipe.inputs.length > 0 && <InputsForm recipe={recipe} values={values} names={names} wrong={wrong} onEnter={enter} onChange={editValues} onComposition={compose} />}
       </>}
       <RunListEntry list={list} disabled={busy !== null || review !== null || practice.running || inputComposing} />
 
