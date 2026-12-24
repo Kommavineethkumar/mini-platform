@@ -47,7 +47,7 @@ export function useSmaller(chosen: readonly Chosen[], wants: readonly Want[]): W
 
   const wanted = wants.map(wantKey).join("\n"), latest = useRef(wants);
   latest.current = wants;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `wanted` says when the wishes differ, whichever way they were written down
+  // `wanted` says when the wishes differ, whichever way they were written down.
   useEffect(() => {
     let live = true;
     void (async () => {

@@ -11,7 +11,7 @@ import { readAll, Stopped } from "../pdfpages/read";
 import { pathSafety, WORKSPACE } from "../policy";
 import { shelf } from "../sendready/useWork";
 import { cutInto } from "./cut";
-import { fit, lightest, sizeOf, upTo, worstOf, type Choice } from "./fit";
+import { fitted, lightest, sizeOf, upTo, worstOf, type Choice } from "./fit";
 import { pictureOf, rewritten, type Known } from "./pdf/pictures";
 import { tidy, type Tidied } from "./pdf/tidy";
 import { walkPages } from "./pdf/walk";
@@ -132,7 +132,7 @@ export class Book {
   private async under(limit: number): Promise<{ picks: number[]; size: number } | undefined> {
     const { choices } = this, low = lightest(choices), bare = (await this.compose(low)).length - sizeOf(choices, low);
     for (let room = limit - bare, turn = 0; turn < 6; turn++) {
-      const picks = fit(choices, room);
+      const picks = fitted(choices, room);
       if (!picks) return undefined;
       const size = (await this.compose(picks)).length;
       if (size <= limit) return { picks, size };

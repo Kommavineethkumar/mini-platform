@@ -23,7 +23,7 @@ export const worstOf = (choices: readonly Choice[], picks: readonly number[]): n
  * One way for each picture, all of them together in `room` bytes. Each step gives up what saves the most for what it costs;
  * at the end what room is left goes back to where it does the most good. Nothing when even the lightest are too heavy.
  */
-export function fit(choices: readonly Choice[], room: number): number[] | undefined {
+export function fitted(choices: readonly Choice[], room: number): number[] | undefined {
   // Written better with nothing lost comes first, and is never taken back.
   const picks = upTo(choices, 0), start = [...picks];
   let size = sizeOf(choices, picks);

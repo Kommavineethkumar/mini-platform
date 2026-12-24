@@ -171,7 +171,7 @@ export async function tidy(file: PdfFile, source: Uint8Array, rest: () => Promis
   const old = archive === 1;
 
   // ---- packed well ----
-  for (const [i, num] of order.entries()) {
+  for (const num of order) {
     const value = alone(num);
     if (!(value instanceof Stream)) { plain.push(num); continue; }
     if (!(await rest())) return undefined;
@@ -180,9 +180,9 @@ export async function tidy(file: PdfFile, source: Uint8Array, rest: () => Promis
   }
 
   // ---- written, but for the pictures ----
-  const streamed = (num: number, stream: Stream) => pointing(stream, to) as Stream;
+  const streamed = (stream: Stream) => pointing(stream, to) as Stream;
   const head = new Map<number, Stream>();
-  for (const [num, stream] of fixed) head.set(num, streamed(num, stream));
+  for (const [num, stream] of fixed) head.set(num, streamed(stream));
   const boxes: { nums: number[]; stream: Stream }[] = [], values = new Map<number, Uint8Array>();
   let loose = 0;
   for (const [i, num] of plain.entries()) { if (!(i & 255) && !(await rest())) return undefined; const bytes = written(pointing(alone(num), to)); values.set(num, bytes); loose += bytes.length; }
@@ -211,7 +211,7 @@ export async function tidy(file: PdfFile, source: Uint8Array, rest: () => Promis
     if (old) for (const num of plain) put(ids.get(num) ?? 0, values.get(num) ?? new Uint8Array());
     const gone = changed && archive !== undefined && said && about instanceof Ref ? about.num : undefined;
     for (const [num, stream] of head) put(ids.get(num) ?? 0, num === gone && said ? new Stream(new Map<string, Value>([["Type", name("Metadata")], ["Subtype", name("XML")]]), notArchived(said)) : stream);
-    for (const { num, stream } of pictures) put(ids.get(num) ?? 0, streamed(num, chosen.get(num) ?? stream));
+    for (const { num, stream } of pictures) put(ids.get(num) ?? 0, streamed(chosen.get(num) ?? stream));
     for (const [i, box] of boxes.entries()) { const own = order.length + 1 + i; put(own, box.stream); for (const [k, num] of box.nums.entries()) { const each = ids.get(num) ?? 0; kinds[each] = 2; at[each] = own; index[each] = k; } }
     const trailer: Dict = new Map<string, Value>([["Size", total], ["Root", pointing(file.trailer.get("Root") ?? null, to)]]), table = ink.size;
     if (info !== undefined) trailer.set("Info", pointing(info, to));

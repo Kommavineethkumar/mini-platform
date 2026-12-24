@@ -95,7 +95,7 @@ const turned = (raster: Raster, over: boolean | undefined): Raster => { if (over
 async function veilOf(veil: Picture, w: number, h: number, jpeg: OpenJpeg): Promise<Uint8Array | undefined> {
   if (veil.w * veil.h > MOST_DOTS) return undefined;
   const own = await open(veil, await numbers(veil), veil.w, veil.h, jpeg);
-  if (!own || own.parts !== 1) return undefined;
+  if (own?.parts !== 1) return undefined;
   if (own.w === w && own.h === h) return own.data;
   const out = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) { const row = Math.floor((y * own.h) / h) * own.w; for (let x = 0; x < w; x++) out[y * w + x] = own.data[row + Math.floor((x * own.w) / w)]; }
@@ -118,8 +118,9 @@ export function lookAt(raster: Raster): Look {
   if (share < SPOILED && paper.share > (clean ? 0.35 : 0.6)) return clean ? as("drawing") : as("print", uneven(lit()));
   if (w <= 200 || h <= 200 || !looksPrinted(page, 0.002)) return as("photo");
   // Looked at once more as if the light were even: a page with a shadow over it is still print.
-  const even = evened(page, lit()), ground = paperOf(even);
-  if (ground.share > 0.6 && spoiled(even, ground, inFew(even, ground)(16)).share < SPOILED) return as("print", true);
+  const even = evened(page, lit()), ground = paperOf(even), shaded = shades(lit());
+  // Paper in the shade is still paper. What is far darker is the sea under a sky.
+  if (shaded(0.05) > shaded(0.95) * 0.5 && ground.share > 0.6 && spoiled(even, ground, inFew(even, ground)(16)).share < SPOILED) return as("print", true);
   return as(paper.share > 0.4 || ground.share > 0.4 ? "mixed" : "photo");
 }
 const SPOILED = 0.015;
@@ -245,7 +246,7 @@ export async function crunch(picture: Picture, jpeg: OpenJpeg, rest: () => Promi
       const at = across(dpi), key = `veil ${dpi}`;
       if (only && only !== key) continue;
       const raster = await open(picture, data, at.w, at.h, jpeg);
-      if (!raster || raster.parts !== 1) return done("veil", false);
+      if (raster?.parts !== 1) return done("veil", false);
       // Turned back: what its numbers mean is left as it was.
       const as = turned(raster, picture.over), flat = await deflate(lessRows(as.data, at.w, 1)), soft = writeJpeg(as, quality);
       put(key, loss, at, flat.length <= soft.length * 1.1 ? { write: { filter: "flate", bits: 8, parts: 1, space: "same", asWas: true, rows: 15 }, bytes: flat } : { write: { filter: "jpeg", bits: 8, parts: 1, space: "same", asWas: true }, bytes: soft });
@@ -282,7 +283,10 @@ export async function crunch(picture: Picture, jpeg: OpenJpeg, rest: () => Promi
     if (step.as === "jpeg") put(key, step.loss, raster, { write: { filter: "jpeg", bits: 8, parts: raster.parts, space }, bytes: writeJpeg(raster, step.quality, look.kind === "mixed" && look.colour) });
     else if (step.as === "few") {
       here.look ??= { ...look, few: inFew(raster) };
-      put(key, step.loss, raster, await fewRung(here.look.few(step.most), raster.w, raster.h, space));
+      // A red mark stays red: where these are too few to tell colours apart, it gets twice as many.
+      let few = here.look.few(step.most);
+      for (let most = step.most * 2; few.faded > 0.25 && most <= 16; most *= 2) few = here.look.few(most);
+      put(key, step.loss, raster, await fewRung(few, raster.w, raster.h, space));
     } else put(key, step.loss, raster, { write: { filter: "fax", bits: 1, parts: 1, space: "grey" }, bytes: writeFax(inkOf(raster, look), raster.w, raster.h) });
     await rest();
   }
@@ -295,8 +299,10 @@ function restless(data: Uint8Array, w: number, h: number): boolean {
   for (let y = 0; y < h; y += 3) for (let i = 0; i < stride; i++) { const v = data[y * stride + i], d = (v ^ (v >> 1)) & 127; n += 7; for (let k = d; k; k &= k - 1) turns++; }
   return turns > n * 0.14;
 }
-/** The paper is clearly darker in one part of the page than in another. */
-function uneven({ paper }: Light): boolean {
-  const shades = Float32Array.from({ length: paper.length / 3 }, (_, c) => paper[c * 3 + 1]).sort();
-  return shades[Math.floor(shades.length * 0.95)] - shades[Math.floor(shades.length * 0.05)] > 22;
+/** How light the paper is, from its darkest part (0) to its lightest (1). */
+function shades({ paper }: Light): (part: number) => number {
+  const all = Float32Array.from({ length: paper.length / 3 }, (_, c) => paper[c * 3 + 1]).sort();
+  return (part) => all[Math.floor((all.length - 1) * part)];
 }
+/** The paper is clearly darker in one part of the page than in another. */
+const uneven = (light: Light): boolean => { const shade = shades(light); return shade(0.95) - shade(0.05) > 22; };

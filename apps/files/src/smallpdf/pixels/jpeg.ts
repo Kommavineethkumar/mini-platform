@@ -19,9 +19,9 @@ function waves(d: Float32Array): void {
     for (let k = 0, i = 0; k < 8; k++, i += next) {
       const a0 = d[i], a1 = d[i + step], a2 = d[i + 2 * step], a3 = d[i + 3 * step], a4 = d[i + 4 * step], a5 = d[i + 5 * step], a6 = d[i + 6 * step], a7 = d[i + 7 * step];
       const t0 = a0 + a7, t7 = a0 - a7, t1 = a1 + a6, t6 = a1 - a6, t2 = a2 + a5, t5 = a2 - a5, t3 = a3 + a4, t4 = a3 - a4;
-      const e0 = t0 + t3, e3 = t0 - t3, e1 = t1 + t2, e2 = t1 - t2, z1 = (e2 + e3) * 0.707106781;
+      const e0 = t0 + t3, e3 = t0 - t3, e1 = t1 + t2, e2 = t1 - t2, z1 = (e2 + e3) * Math.SQRT1_2;
       d[i] = e0 + e1; d[i + 4 * step] = e0 - e1; d[i + 2 * step] = e3 + z1; d[i + 6 * step] = e3 - z1;
-      const o0 = t4 + t5, o1 = t5 + t6, o2 = t6 + t7, z5 = (o0 - o2) * 0.382683433, z2 = 0.541196100 * o0 + z5, z4 = 1.306562965 * o2 + z5, z3 = o1 * 0.707106781, z11 = t7 + z3, z13 = t7 - z3;
+      const o0 = t4 + t5, o1 = t5 + t6, o2 = t6 + t7, z5 = (o0 - o2) * 0.382683433, z2 = 0.541196100 * o0 + z5, z4 = 1.306562965 * o2 + z5, z3 = o1 * Math.SQRT1_2, z11 = t7 + z3, z13 = t7 - z3;
       d[i + 5 * step] = z13 + z2; d[i + 3 * step] = z13 - z2; d[i + step] = z11 + z4; d[i + 7 * step] = z11 - z4;
     }
   }

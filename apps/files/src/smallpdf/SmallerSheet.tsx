@@ -50,7 +50,7 @@ export function SmallerSheet({ pdfs, more, onMake, onClose }: {
     let live = true;
     looker.little(worst.book, worst.page).then((url) => { if (live) setLittle({ key: littleKey, url }); }, () => {});
     return () => { live = false; };
-    // biome-ignore lint/correctness/useExhaustiveDependencies: `worst` is made anew each time it is drawn; its page and its book say when it differs
+    // `worst` is made anew each time it is drawn; its page and its book say when it differs.
   }, [worst?.book, littleKey, looker]);
 
   const compare = going.find(({ item }) => item.path === compared);

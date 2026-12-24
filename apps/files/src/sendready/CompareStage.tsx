@@ -35,7 +35,7 @@ export function CompareStage({ name, words, pair, open }: {
     const mine: string[] = [], url = (blob: Blob) => { const made = URL.createObjectURL(blob); mine.push(made); return made; };
     void ask.current().then(({ was, now, near }) => { if (!live) return; if (near) { setAt(near); setClose(true); } setUrls({ was: url(was), now: url(now) }); }, () => { if (live) setUrls("failed"); });
     return () => { live = false; for (const one of mine) URL.revokeObjectURL(one); };
-    // biome-ignore lint/correctness/useExhaustiveDependencies: asked again only for another pair, not each time it is drawn
+    // Asked again only for another pair, not each time it is drawn.
   }, [pair]);
   useLayoutEffect(() => {
     const box = stage.current;

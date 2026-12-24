@@ -8,7 +8,7 @@ import type { JobWatch } from "../src/pick/job";
 import { latin, Stream, type Pieces, type Ref } from "../src/pdfpages/pdf/objects";
 import { PdfFile } from "../src/pdfpages/pdf/open";
 import { cutInto } from "../src/smallpdf/cut";
-import { fit, lightest, sizeOf, upTo, worstOf, type Choice } from "../src/smallpdf/fit";
+import { fitted, lightest, sizeOf, upTo, worstOf, type Choice } from "../src/smallpdf/fit";
 import { pictureOf, rewritten } from "../src/smallpdf/pdf/pictures";
 import { tidy } from "../src/smallpdf/pdf/tidy";
 import { fromHex, fromLetters, fromRuns, lessRows, plainRows } from "../src/smallpdf/pdf/unpack";
@@ -147,6 +147,26 @@ describe("what a picture is", () => {
     expect(made?.rungs.some(({ key }) => key.startsWith("few"))).toBe(false);
     expect(made?.rungs.at(-1)?.key).toMatch(/^ink/);
   });
+  it("does not take a sky over a dark sea for paper in the shade", async () => {
+    // Sixteen greys, as an old scanner gives them, with waves that look a little like lines of words.
+    const w = 1200, h = 800, sea = new Uint8Array(w * h), next = chance(5);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) sea[y * w + x] = Math.round((y < h / 2 ? 205 - (y / h) * 30 : 78) / 17) * 17;
+    for (let i = 0; i < 900; i++) { const at = (h / 2 + Math.floor(next() * (h / 2 - 6))) * w + Math.floor(next() * (w - 40)); for (let r = 0; r < 4; r++) sea.fill(136, at + r * w, at + r * w + 14 + next() * 24); }
+    const made = await crunch(asPicture({ data: sea, w, h, parts: 1 }, { w: 330, h: 220 }), noJpeg);
+    expect(made?.rungs.some(({ key }) => key.startsWith("ink"))).toBe(false);
+  });
+  it("keeps red, green and amber apart however few the colours", async () => {
+    // A list on a screen: lots of dark words, and small marks whose colour is what they say.
+    const page = print(1200, 1700), marks = [[200, 60, 60], [46, 125, 80], [230, 150, 40]];
+    for (let row = 0; row < 30; row++) for (let y = 0; y < 18; y++) for (let x = 0; x < 90; x++) page.data.set(marks[row % 3], ((140 + row * 40 + y) * 1200 + 1090 + x) * 3);
+    expect(inFew(page)(4).faded).toBeGreaterThan(0.25);
+    const few = (await kindOf(page))?.rungs.filter(({ key }) => key.startsWith("few")) ?? [];
+    expect(few.length).toBeGreaterThan(0);
+    for (const { write } of few) for (const mark of marks) {
+      const palette = Array.from({ length: (write.palette?.length ?? 0) / 3 }, (_, i) => write.palette?.subarray(i * 3, i * 3 + 3) ?? []);
+      expect(Math.min(...palette.map((c) => Math.hypot(c[0] - mark[0], c[1] - mark[1], c[2] - mark[2])))).toBeLessThan(45);
+    }
+  });
   it("never blows a small one up, and changes nothing whose size on the page is not known", async () => {
     const small = await crunch(asPicture(photo(120, 90), A4), noJpeg);
     expect(small?.rungs.every(({ w, h }) => w === 120 && h === 90)).toBe(true);
@@ -166,7 +186,7 @@ describe("the search for a size", () => {
   const book = Array.from({ length: 30 }, () => page());
   it("stays under it and uses what there is", () => {
     for (const room of [29_000, 6000, 4000, 2500, 1500, 990]) {
-      const picks = fit(book, room) ?? [];
+      const picks = fitted(book, room) ?? [];
       expect(sizeOf(book, picks)).toBeLessThanOrEqual(room);
       // No page could be better in what is left.
       const left = room - sizeOf(book, picks);
@@ -174,21 +194,21 @@ describe("the search for a size", () => {
     }
   });
   it("says so when it can't be done", () => {
-    expect(fit(book, 989)).toBeUndefined();
+    expect(fitted(book, 989)).toBeUndefined();
     expect(sizeOf(book, lightest(book))).toBe(990);
   });
   it("lets the pages share it, and spoils none for the others", () => {
-    const picks = fit(book, 4500) ?? [];
+    const picks = fitted(book, 4500) ?? [];
     expect(Math.max(...picks) - Math.min(...picks)).toBeLessThanOrEqual(1);
   });
   it("takes what costs nothing first", () => {
     const all: Choice[] = [{ cover: 1, ways: [{ size: 900, loss: 0 }, { size: 500, loss: 0 }, { size: 100, loss: 4 }] }];
-    expect(fit(all, 2000)).toEqual([1]);
+    expect(fitted(all, 2000)).toEqual([1]);
     expect(upTo(all, 0)).toEqual([1]);
     expect(worstOf(all, [2])).toBe(4);
   });
   it("gives up more of what is small on the page", () => {
-    expect(fit([page(1), page(0.02)], 1200)).toEqual([0, 1]);
+    expect(fitted([page(1), page(0.02)], 1200)).toEqual([0, 1]);
   });
   it("cuts a file into parts that each fit", () => {
     const even = cutInto(30, 2, 16, (a, b) => b - a);
@@ -315,7 +335,7 @@ describe("the whole file written again", () => {
     const thing = (page: number, kind: string, key: string) => file.dict(file.dict(file.pages[page].dict.get("Resources"))?.get(kind))?.get(key);
     expect((thing(0, "XObject", "P") as Ref).num).toBe((thing(1, "XObject", "P") as Ref).num);
     expect((thing(0, "Font", "F") as Ref).num).toBe((thing(1, "Font", "F") as Ref).num);
-    const looks = (file.array(file.pages[0].dict.get("Annots")) ?? []).slice(1).map((note) => (file.dict(file.dict(note)?.get("AP"))?.get("N") as Ref).num);
+    const looks = (file.array(file.pages[0].dict.get("Annots")) ?? []).slice(1).map((note) => (file.dict(file.dict(note)?.get("AP"))?.get("N") as Ref | undefined)?.num);
     expect(new Set(looks).size).toBe(2);
   });
   it("lets a broken signature claim nothing", async () => {

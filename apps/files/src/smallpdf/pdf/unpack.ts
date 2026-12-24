@@ -104,7 +104,7 @@ export function lessRows(data: Uint8Array, row: number, step: number): Uint8Arra
     let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;
     for (let i = 0; i < row; i++) {
       const v = data[at + i] ?? 0, a = i >= step ? data[at + i - step] : 0, b = r ? data[at + i - row] : 0, c = r && i >= step ? data[at + i - row - step] : 0, p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
-      s0 += cost(same[i] = v); left[i] = v - a; s1 += cost(left[i]); up[i] = v - b; s2 += cost(up[i]); mid[i] = v - ((a + b) >> 1); s3 += cost(mid[i]);
+      same[i] = v; s0 += cost(v); left[i] = v - a; s1 += cost(left[i]); up[i] = v - b; s2 += cost(up[i]); mid[i] = v - ((a + b) >> 1); s3 += cost(mid[i]);
       near[i] = v - (pa <= pb && pa <= pc ? a : pb <= pc ? b : c); s4 += cost(near[i]);
     }
     sums[0] = s0; sums[1] = s1; sums[2] = s2; sums[3] = s3; sums[4] = s4;
