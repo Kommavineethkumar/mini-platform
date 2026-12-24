@@ -151,12 +151,15 @@ export function pickedPartScript(selector: string): string {
 /**
  * Where the page shows each of these words, for a card the agent suggests: one selector per entry, or null when the words are not
  * there or are there more than once with nothing beside them that is like the label. `text` is matched whole, spaces aside.
+ * With `to`, the last words of a larger part, the answer is the smallest part of the page that holds both.
  */
-export function findWordsScript(words: readonly { label: string; text: string }[]): string {
+export function findWordsScript(words: readonly { label: string; text: string; to?: string }[]): string {
   return `(function(words){
   try {${COMMON}
   ${PATH_FN}
   var tidy = function(v){ return String(v == null ? "" : v).replace(/\\s+/g, " ").trim(); };
+  var asked = words; words = [];
+  for (var w = 0; w < asked.length; w++) { words.push(asked[w]); if (asked[w].to) words.push({ label: "", text: asked[w].to, end: true }); }
   var hits = words.map(function(){ return []; });
   var walk = document.createTreeWalker(document.body, 4), n, seen = 0;
   while ((n = walk.nextNode()) && seen++ < 50000) {
@@ -170,16 +173,30 @@ export function findWordsScript(words: readonly { label: string; text: string }[
       hits[i].push(el);
     }
   }
-  return hits.map(function(found, i){
-    if (found.length === 1) return path(found[0]);
+  var one = function(found, i){
+    if (found.length === 1) return found[0];
     var label = words[i].label.toLowerCase();
     if (!found.length || !label) return null;
     // What stands right before the words settles it first, then what is around them.
     var says = function(n, max){ var t = tidy((n || {}).textContent).toLowerCase(); return t.length < max && t.indexOf(label) >= 0; };
     var near = found.filter(function(el){ return says(el.previousElementSibling, 80); });
     if (!near.length) near = found.filter(function(el){ return says(el.parentElement, 200); });
-    return near.length === 1 ? path(near[0]) : null;
-  });
+    return near.length === 1 ? near[0] : null;
+  };
+  var out = [];
+  for (var q = 0; q < words.length; q++) {
+    var start = one(hits[q], q);
+    if (!words[q + 1] || !words[q + 1].end) { out.push(start && path(start)); continue; }
+    // The smallest part that holds the first words and the nearest last words after them; never the whole page.
+    var ends = hits[++q], best = null;
+    for (var z = 0; start && z < ends.length; z++) {
+      if (!(start.compareDocumentPosition(ends[z]) & 4)) continue;
+      var up = start; while (up && !up.contains(ends[z])) up = up.parentElement;
+      if (up && up !== document.body && up !== document.documentElement && (!best || best.contains(up))) best = up;
+    }
+    out.push(best && path(best));
+  }
+  return out;
   } catch (e) { return null; }
-})(${JSON.stringify(words.map((w) => ({ label: w.label, text: w.text }))).replace(/</g, "\\u003c")})`;
+})(${JSON.stringify(words.map((w) => ({ label: w.label, text: w.text, ...(w.to ? { to: w.to } : {}) }))).replace(/</g, "\\u003c")})`;
 }

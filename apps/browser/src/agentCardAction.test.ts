@@ -25,7 +25,9 @@ it("shows the card and says it is not saved, with only the agent's own labels in
   expect(await suggestCardAction({ tabId: "t", name: "My order", parts })).toEqual({
     shown: true, saved: false, parts: [{ label: "Status", found: true }, { label: "Due", found: false }], note: expect.stringContaining("decides whether to save"),
   });
-  expect(suggestCardDraft).toHaveBeenCalledWith("t", "My order", parts);
+  expect(suggestCardDraft).toHaveBeenCalledWith("t", "My order", parts, {}, "page");
+  await suggestCardAction({ tabId: "t", parts: [{ label: "Tracking", text: "On the way", to: "Friday" }], look: "facts" });
+  expect(suggestCardDraft).toHaveBeenLastCalledWith("t", "", [{ label: "Tracking", text: "On the way", to: "Friday" }], {}, "facts");
   expect(cardShown.value).toBe(true);
   expect(quietToast).not.toHaveBeenCalled();
 });

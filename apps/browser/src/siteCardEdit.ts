@@ -120,19 +120,19 @@ export async function addPart(deps: Partial<EditDeps> = {}): Promise<AddOutcome>
   } finally { cardPicking.value = false; }
 }
 
-/** Words the agent wants on a card: a name for each, and the words as the page shows them now. */
-export interface Wanted { label: string; text: string }
+/** Words the agent wants on a card: a name for each, and the words as the page shows them now; `to`: the last words of a larger part. */
+export interface Wanted { label: string; text: string; to?: string }
 export type SuggestOutcome = { state: "shown"; found: boolean[] } | { state: "none" | "busy" | "unavailable" };
 /**
  * A card the agent suggests for a tab: its words are looked up on the open page, and the ones found become a draft the person
  * sees filled in, changes and saves, or closes. It never keeps a card, and never replaces a draft the person is working on.
  */
-export async function suggestCardDraft(tabId: string, name: string, wanted: readonly Wanted[], deps: Partial<EditDeps> = {}): Promise<SuggestOutcome> {
+export async function suggestCardDraft(tabId: string, name: string, wanted: readonly Wanted[], deps: Partial<EditDeps> = {}, look: Look = "page"): Promise<SuggestOutcome> {
   const d = { ...defaults, ...deps }, url = editable(tabId)?.url;
   const working = () => cardPicking.peek() || !!cardDraft.peek()?.changed;
   if (!url) return { state: "unavailable" };
   if (working()) return { state: "busy" };
-  const words = wanted.slice(0, MAX_PARTS).map((w) => ({ label: line(w.label, MAX_LABEL), text: line(w.text, 400) }));
+  const words = wanted.slice(0, MAX_PARTS).map((w) => ({ label: line(w.label, MAX_LABEL), text: line(w.text, 400), ...(w.to ? { to: line(w.to, 400) } : {}) }));
   const at = await d.evalIn(tabId, findWordsScript(words)).catch(() => null);
   if (!Array.isArray(at)) return { state: "unavailable" };
   const parts: (CardPart | null)[] = [];
@@ -146,7 +146,7 @@ export async function suggestCardDraft(tabId: string, name: string, wanted: read
   if (!good.length) return { state: "none" };
   if (working()) return { state: "busy" };
   if (!(await openCardDraft(tabId))) return { state: "unavailable" };
-  patch({ parts: good, suggested: true, ...(line(name, MAX_NAME) ? { name: line(name, MAX_NAME) } : {}) });
+  patch({ parts: good, suggested: true, look, ...(line(name, MAX_NAME) ? { name: line(name, MAX_NAME) } : {}) });
   return { state: "shown", found: parts.map((p) => p !== null) };
 }
 
@@ -154,7 +154,7 @@ export async function suggestCardDraft(tabId: string, name: string, wanted: read
 export function describeAsk(d: Pick<CardDraft, "tabId" | "host">, want: string): string {
   return `Suggest a live card for the page on ${d.host} that is open in my tab ${d.tabId}. I want it to show: ${line(want, 300)}
 
-Read that tab, then use browser.card.suggest.v1 with its tab id, a short name for the card, and up to ${MAX_PARTS} parts. Give each part a short label and the exact words the page shows for it now. I check the card before it is saved.`;
+Read that tab, then use browser.card.suggest.v1 with its tab id, a short name for the card, and up to ${MAX_PARTS} parts. Give each part a short label and the exact words the page shows for it now; for a larger part, like a whole panel, give its first words as text and its last words as to. The card shows the parts in the page's own look unless I asked only for facts. I check the card before it is saved.`;
 }
 
 /** The card the draft would keep, or null while it has no name or no parts. */
