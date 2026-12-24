@@ -253,10 +253,10 @@ function Reader({ c, host, chat, now, back, onUpdate, onOpenChat, onTold }: { c:
       {may && mine && talk.available && <Button size="sm" haspopup="dialog" disabled={!online || stopping} onClick={() => c.mini.shared?.handOver?.()}>Hand over…</Button>}
       {may && host.mayStop(chat) && <Button size="sm" haspopup="dialog" disabled={!online || stopping} onClick={() => setAsking(true)}>{stopping ? "Stopping…" : "Stop sharing…"}</Button>}
     </div>
-    {may && fresh > 0 && <p class="tc-note"><Icon name="info" size={13} /><span>Your chat has {fresh === 1 ? "1 newer message" : `${fresh.toLocaleString("en-US")} newer messages`}. Teammates see them once you update this.</span></p>}
-    {may && mine && own?.kind === "gone" && <p class="tc-note"><Icon name="info" size={13} /><span>Your own chat is gone, so this copy can't be updated. Teammates can still read it.</span></p>}
+    {may && fresh > 0 && <p class="tc-note"><Icon name="info" size={14} /><span>Your chat has {fresh === 1 ? "1 newer message" : `${fresh.toLocaleString("en-US")} newer messages`}. Teammates see them once you update this.</span></p>}
+    {may && mine && own?.kind === "gone" && <p class="tc-note"><Icon name="info" size={14} /><span>Your own chat is gone, so this copy can't be updated. Teammates can still read it.</span></p>}
     {error && <Banner tone="danger" role="alert" onDismiss={() => setError("")}>{error}</Banner>}
-    {!mine && doing && <p class="tc-note" role="status"><Icon name={doing.is === "working" ? "agent" : doing.is === "waiting" ? "clock" : "check"} size={13} /><span>{doing.is === "working" ? `${chat.by.name}'s agent is working on this chat now. You see what it adds once ${chat.by.name} updates this copy.`
+    {!mine && doing && <p class="tc-note" role="status"><Icon name={doing.is === "working" ? "agent" : doing.is === "waiting" ? "clock" : "check"} size={14} /><span>{doing.is === "working" ? `${chat.by.name}'s agent is working on this chat now. You see what it adds once ${chat.by.name} updates this copy.`
       : doing.is === "waiting" ? `This chat waits for an answer from ${chat.by.name}.` : `${chat.by.name}'s agent finished more work on this chat ${when(doing.at, now)}. This copy is from before that.`}</span></p>}
     {may && mine && here && <SettingRow first title="Show when your agent is working" sub="Teammates see that it is working, waiting for you or finished, and none of its words." control={<Toggle on={here.tells} label="Show when your agent is working" disabled={telling || !host.tellLive} onChange={(on) => void tell(on)} />} />}
     <TipList host={host} chat={chat} now={now} mine={mine} canUse={!!here} onUse={use} onError={setError} />

@@ -313,7 +313,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
         )}
         {outside.length > 0 && (
           <div role="note" class="ag-replay-outside" style={{ padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--warn-wash)", color: "var(--warn-ink)" }}>
-            <Icon name="warn" size={13} /> <b>Can't be taken back after this point:</b> {outside.slice(0, OUTSIDE_SHOWN).map(shownMasked).join(", ")}{outside.length > OUTSIDE_SHOWN ? `, and ${outside.length - OUTSIDE_SHOWN} more` : ""}.
+            <Icon name="warn" size={14} /> <b>Can't be taken back after this point:</b> {outside.slice(0, OUTSIDE_SHOWN).map(shownMasked).join(", ")}{outside.length > OUTSIDE_SHOWN ? `, and ${outside.length - OUTSIDE_SHOWN} more` : ""}.
           </div>
         )}
       </aside>

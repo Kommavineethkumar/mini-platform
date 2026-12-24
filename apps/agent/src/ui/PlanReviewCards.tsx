@@ -158,7 +158,7 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
       {risks.length > 0 && (
         <div>
           <button type="button" class="plan-risks-toggle" aria-expanded={risksOpen} onClick={() => setRisksOpen(!risksOpen)} style={toggle}>
-            <Icon name={risksOpen ? "down" : "right"} size={10} />
+            <Icon name={risksOpen ? "down" : "right"} size={12} />
             <Icon name="warn" size={12} />
             {risks.length} risk{risks.length === 1 ? "" : "s"}
           </button>

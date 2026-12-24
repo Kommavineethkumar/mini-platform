@@ -72,9 +72,9 @@ export function BotHeader({ c, s, conv, onEdit, studio = true }: { c: Controller
           <MenuItem icon="refresh" disabled={!conv.items.length} onClick={pick(() => setAsk("fresh"))}>Start fresh</MenuItem>
           <MenuSep />
           <MenuItem icon="edit" onClick={pick(onEdit)}>Edit profile</MenuItem>
-          <MenuItem icon="wand" onClick={pick(() => c.openBotStudio(conv.id))}>Open bot settings</MenuItem>
+          <MenuItem icon="gear" onClick={pick(() => c.openBotStudio(conv.id))}>Open bot settings</MenuItem>
           <MenuItem icon="copy" disabled={copying} onClick={pick(() => void duplicate())}>Duplicate</MenuItem>
-          <MenuItem icon="upload" onClick={pick(() => setAsk("export"))}>Export</MenuItem>
+          <MenuItem icon="download" onClick={pick(() => setAsk("export"))}>Export</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => setAsk("delete"))}>Delete</MenuItem>
         </Popover>
