@@ -2389,7 +2389,8 @@ function Card({ task, completed, alsoOn = "", linked, quietDays, since, several,
       {(!quietOwner || milestone || task.work || targetDate || due || steps || task.commentCount > 0 || linked > 0) && <span class="t-meta">
         {quietOwner && milestone && <MilestoneBadge title={milestone} />}
         {!quietOwner && <><AssigneeMark task={task} />
-        {isBotTask(task) ? <span class="who">{/^(a )?bot$/i.test(who) ? who : `Bot · ${who}`}</span>
+        {isBotTask(task) ? /^(a )?bot$/i.test(who) ? <span class="who">{who}</span>
+          : <span class="who words" title={`Bot · ${who}`}><span>Bot</span> {who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{i === 0 ? `· ${w}` : w}</span>)}</span>
           : /^\S{15}/.test(who) ? <span class="who" title={who}><span class="sr-only">Assigned to </span>{who}</span>
           : <span class="who words" title={who}>{who !== "Unassigned" && <span class="sr-only">Assigned to </span>}{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}</>}
         {task.work && <WorkPill work={task.work} />}

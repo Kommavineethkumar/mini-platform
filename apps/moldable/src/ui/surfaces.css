@@ -44,12 +44,9 @@
 .sf-main { min-width: 0; overflow: auto; }
 .sf-page { display: flex; flex-direction: column; }
 /* On a page a team shares */
-.sf-page > .sf-toolbar > .sf-grow { min-width: min(100%, 16ch); }
+:is(.sf-page, .sf-tool-edit) > .sf-toolbar > .sf-grow { min-width: min(100%, 16ch); }
 .sf-page-title { margin: 0; min-height: var(--hit); align-content: center; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .sf-page-about { margin: 0; padding: var(--sp-2) var(--sp-3) 0; overflow-wrap: anywhere; }
-.sf-people { display: inline-flex; align-items: center; min-height: var(--hit); }
-.sf-people-all { list-style: none; margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.sf-people-all li { padding: var(--sp-05) 0; }
 .sf-made { list-style: none; margin: 0; padding: var(--sp-2) var(--sp-3) 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .sf-made li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 /* A teammate is writing in this snippet: their colour and shape, and their name in words. It sits on the edge, so nothing moves. */
@@ -116,6 +113,13 @@
 .sf-tool-title { flex: 1; min-width: 0; min-height: 28px; text-align: left; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; font: inherit; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
 .sf-tool-title:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-tool-title[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.sf-tool-team { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.sf-shared-row { display: flex; flex-direction: column; width: 100%; padding: var(--sp-1) var(--sp-2); }
+.sf-shared-about { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-3); overflow-wrap: anywhere; }
+/* A script to read before it is trusted: long lines wrap, so nothing in it sits out of sight. */
+.sf-script .mo-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sf-tool-edit > .sf-script { margin: 0 var(--sp-3); }
+.sf-share .sf-script .mo-code { max-height: 40vh; }
 .sf-tool-edit { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .sf-tool-edit > .mo-editor { margin: 0 var(--sp-3); }
 .sf-preview { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-3); }

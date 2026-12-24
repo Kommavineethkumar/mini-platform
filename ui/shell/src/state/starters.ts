@@ -43,6 +43,10 @@ export const closeStarters = (): void => { starterSheet.value = null; };
 export const shapeSheet = signal<CollabScope | null>(null);
 export function openShape(scope = activeTeamScope.peek()): void { if (scope && canKeepSet.peek()) shapeSheet.value = scope; }
 export const closeShape = (): void => { shapeSheet.value = null; };
+/** The story so far (frame/StoryDialog.tsx), which anybody in the place may read. */
+export const storySheet = signal<CollabScope | null>(null);
+export function openStory(scope = activeTeamScope.peek()): void { if (scope?.self) storySheet.value = scope; }
+export const closeStory = (): void => { storySheet.value = null; };
 /** "the project Launch", "the workspace Design". */
 export const placeName = (s: CollabScope): string => s.label.project ?? s.label.workspace;
 export const placeWord = (s: CollabScope): string => (s.kind === "project" ? "project" : "workspace");
@@ -139,4 +143,4 @@ export async function undoStarter(scope: CollabScope, made: Made): Promise<void>
 }
 
 /** For tests: forget everything this window holds. */
-export function resetStartersForTests(): void { starterSheet.value = null; shapeSheet.value = null; offered.value = null; asked.clear(); done = readDone(); lastMade.value = readMade(); }
+export function resetStartersForTests(): void { starterSheet.value = null; shapeSheet.value = null; storySheet.value = null; offered.value = null; asked.clear(); done = readDone(); lastMade.value = readMade(); }
