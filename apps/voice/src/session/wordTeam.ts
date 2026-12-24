@@ -1,7 +1,7 @@
 // The word fixes a workspace shares: a room of Voice's own in the workspace Voice is open in. A fix goes there only when the person
 // presses Share on the two words (ui/WordFixList.tsx). What may be shared, and what is believed when it comes back, is core/teamWords.ts.
 import type { Mini, MiniCollab } from "@mini/sdk";
-import { cleanFix, offKey, readOff, readTeamWords, readWord, teamWordKey, WORD_ENTRY_MOST, wordProblem, WORDS_MOST, type TeamWord } from "../core/teamWords";
+import { cleanFix, offKey, readOff, readTeamWords, readWord, teamWordKey, shareProblem, WORD_ENTRY_MOST, WORDS_MOST, type TeamWord } from "../core/teamWords";
 import { wordKey, type WordFix } from "../core/wordFixes";
 import { teamOf } from "./teamOf";
 import { openTeamRoom, type TeamPlace } from "./teamRoom";
@@ -36,7 +36,7 @@ export async function openWordTeam(collab: Pick<MiniCollab, "scope" | "room">): 
     offKey: offKey(place.key, me),
     list,
     async share(fix) {
-      const { from, to } = cleanFix(fix), key = teamWordKey(from), problem = wordProblem({ from, to });
+      const { from, to } = cleanFix(fix), key = teamWordKey(from), problem = shareProblem({ from, to });
       if (problem) throw new Error(problem);
       const now = list(), there = now.find((w) => w.key === key), cur = room.get(key);
       if (there && !there.mine) throw new Error(`A fix for “${there.from}” is already shared by ${there.by}.`);
