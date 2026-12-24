@@ -10,6 +10,7 @@ import { segments, type Person } from "@mini/sdk/conversations";
 import type { Message } from "@mini/types";
 import { api } from "../api/client";
 import { itemLinkParts } from "@mini/types/itemLink";
+import type { SharedTo } from "@mini/types/sharedItem";
 import { announce } from "../state/announce";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, yoursIn, type DiscussionSheet } from "../state/itemDiscussions";
 import { doneWords, listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, type TaskFrom, resolvedWords } from "../state/itemDiscussionsLogic";
@@ -175,7 +176,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
       <Body t={t} item={item} hand={hand && !task} decided={entry?.decided} tasks={entry?.tasks} lit={lit} onLeft={() => setLit(null)} onTask={(m) => { setHand(false); setAsking(null); setTask(m); }} onWrite={write} />
       <WaitingComments list={waitingAt(ref)} onEdit={canWrite && !task && !hand && !asking ? () => setPut((n) => n + 1) : undefined} />
       <div ref={foot} class="idisc-end">{t?.status === "ready" && (t.canWrite
-        ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand t={t} item={item} onDone={closeHand} onCancel={onlyHand ? closeDiscussions : closeHand} />
+        ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand key={s.to?.id} t={t} item={item} to={s.to} onDone={closeHand} onCancel={onlyHand ? closeDiscussions : closeHand} />
           : asking === "question" ? <AskForm key={ref} t={t} title={titleOf(item) || item.title} onDone={asked} />
             : asking ? <LookForm key={`${ref} ${asking.instead?.m.id ?? ""}`} t={t} item={item} title={titleOf(item) || item.title} ask={asking} onDone={asked} />
               : <Composer key={ref} t={t} item={item} still={toComment.current} put={put} onAsk={() => setAsking("question")} onLook={() => setAsking({ people: [] })} />
@@ -408,7 +409,7 @@ function Composer({ t, item, still, put, onAsk, onLook }: { t: Thread; item: Dis
 
 const PEOPLE_SHOWN = 8;
 
-function Hand({ t, item, onDone, onCancel }: { t: Thread; item: DiscussedItem; onDone: () => void; onCancel: () => void }) {
+function Hand({ t, item, to, onDone, onCancel }: { t: Thread; item: DiscussedItem; /** Whom its app has on it: chosen already once the team knows them. */ to?: SharedTo; onDone: () => void; onCancel: () => void }) {
   const [q, setQ] = useState("");
   const [who, setWho] = useState<Person | null>(null);
   const [note, setNote] = useState<Draft>({ text: "", picked: [] });
@@ -420,6 +421,9 @@ function Hand({ t, item, onDone, onCancel }: { t: Thread; item: DiscussedItem; o
   const clientId = useRef({ words: "", id: "" });
   const id = useId();
   const found = usePeople(item, q);
+  // The name shown is the team's, never the app's: an id nobody here has, or somebody else's name, chooses nobody.
+  const known = usePeople(item, to ? to.name : null).people.find((p) => p.address === `user:${to?.id}`);
+  useEffect(() => { if (known) { setWho((w) => w ?? known); if (document.activeElement === search.current && !search.current?.value) noteField.current?.focus(); } }, [known?.address]);
   // The person picked stays in the list while another name is looked for, so the choice is always in view.
   const people = who && !found.people.some((p) => p.address === who.address) ? [who, ...found.people] : found.people;
   // Somebody who is away may have said who looks after things until then.

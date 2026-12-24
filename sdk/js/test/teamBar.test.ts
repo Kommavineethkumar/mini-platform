@@ -2,7 +2,7 @@
 // The line in an app that shares records: what it says for each state, that it survives an app redrawing its page, and that
 // a page with no SDK reaches team rooms through the bridge its boot gives it.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { barView, didWords, mountTeamBar, namesOf, newsRow, saysMe, titleOfAll } from "../src/teamBar";
+import { barView, didWords, mountTeamBar, namesOf, personOn, newsRow, saysMe, titleOfAll } from "../src/teamBar";
 import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
@@ -441,12 +441,68 @@ describe("comments on a record", () => {
     await type("@Ben Ode can you?"); await press("Comment");
     expect(bar()?.textContent).toContain("Ben will see this in the app. Hand it to them, and it is in their inbox too.");
     await press("Hand to a teammate…");
-    expect(hand).toHaveBeenCalledWith({ table: "deals", id: "a" });
+    expect(hand).toHaveBeenCalledWith({ table: "deals", id: "a" }, { id: "b", name: "Ben Ode" });
     // Named in an earlier one, or here now: the usual words.
     await type("Thanks"); await press("Comment");
     expect(bar()?.textContent).not.toContain("in their inbox too");
     await press("Back");
     expect(shows.at(-1)).toBeNull();
+  });
+
+  describe("a teammate's name put on a record", () => {
+    const owned = { deals: { one: "deal", title: "name", fields: [{ name: "name", type: "text" }, { name: "owner", type: "text" }, { name: "team", type: "tags" }] } }, at = { table: "deals", id: "a" };
+    async function put(first: Partial<TeamState>, was: Record<string, unknown> | undefined, now: Record<string, unknown>, more: { id: string; name: string }[] = []) {
+      const f = talkTeam(first), hand = vi.fn(), all = [...f.team.people(), ...more];
+      f.records[0] = { ...at, value: { name: "Acme", ...now }, at: 4 } as never;
+      Object.assign(f.team, { people: () => all });
+      let kept: ((on: typeof at, was: Record<string, unknown> | undefined, now: Record<string, unknown>) => void) | undefined, handed: ((on: typeof at) => void) | undefined;
+      off = mountTeamBar(f.team, document, undefined, { words: owned, can: () => !f.team.state().readOnly, hand, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; } }); await tick();
+      kept?.(at, was && { name: "Acme", ...was }, { name: "Acme", ...now }); await tick();
+      return { ...f, hand, handed: (on: typeof at) => handed?.(on), buttons: () => [...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.textContent) };
+    }
+    it("is offered to be handed to them, with one press, and stays a line", async () => {
+      const f = await put({}, { owner: "" }, { owner: "Ben Ode" });
+      expect(bar()?.querySelector("[role=status]")?.textContent).toBe("You put Ben's name on Acme.");
+      expect(f.buttons()).toEqual(["Hand it to Ben…", "Not now"]);
+      expect(bar()?.hasAttribute("data-open")).toBe(false);
+      await press("Hand it to Ben…");
+      expect(f.hand).toHaveBeenCalledWith(at, { id: "b", name: "Ben Ode" });
+      expect(bar()?.textContent).toContain("Shared with");
+    });
+    it("goes away with Not now, when the name is gone again, and when they open the app", async () => {
+      const f = await put({}, undefined, { owner: "ben ode" });
+      await press("Not now");
+      expect(bar()?.textContent).toContain("Shared with");
+      off?.(); const g = await put({}, undefined, { owner: "Ben Ode" });
+      g.to({ here: ["Ben Ode"] }); await tick(); expect(bar()?.textContent).not.toContain("You put");
+      g.to({ here: [] }); await tick(); expect(bar()?.textContent).toContain("You put");
+      g.records[0] = { ...at, value: { name: "Acme" }, at: 5 }; g.to({}); await tick();
+      expect(bar()?.textContent).not.toContain("You put");
+      expect(f.hand).not.toHaveBeenCalled();
+    });
+    it("goes away once that record is handed over from somewhere else in the app", async () => {
+      const f = await put({}, undefined, { owner: "Ben Ode" });
+      f.handed({ table: "deals", id: "b" }); await tick(); expect(bar()?.textContent).toContain("You put");
+      f.handed(at); await tick(); expect(bar()?.textContent).not.toContain("You put");
+    });
+    it("is not said for one's own name, one that stood there, the record's own name, or where nothing can be handed over", async () => {
+      for (const [state, was, now] of [[{}, {}, { owner: "Kim Park" }], [{}, { owner: "Ben Ode" }, { owner: "Ben Ode", team: ["x"] }], [{}, undefined, { name: "Ben Ode" }], [{ readOnly: true }, {}, { owner: "Ben Ode" }], [{ here: ["Ben Ode"] }, {}, { owner: "Ben Ode" }]] as const) {
+        await put(state as Partial<TeamState>, was, now);
+        expect(bar()?.textContent).not.toContain("You put");
+        off?.(); off = undefined;
+      }
+    });
+    it("names two, and leaves the choice to Mini where two people have one name", async () => {
+      const f = await put({}, {}, { team: ["Ben Ode", "Lee Wu"] }, [{ id: "l", name: "Lee Wu" }, { id: "l2", name: "Lee Wu" }]);
+      expect(bar()?.querySelector("[role=status]")?.textContent).toBe("You put Ben's and Lee's names on Acme.");
+      await press("Hand it to Lee…");
+      expect(f.hand).toHaveBeenCalledWith(at, undefined);
+    });
+    it("personOn is the one teammate on a record, and nobody where there are more", async () => {
+      const f = await put({}, {}, { owner: "Ben Ode", team: ["Kim Park"] });
+      expect(personOn(f.team, owned, at)).toEqual({ id: "b", name: "Ben Ode" });
+      expect(personOn(f.team, owned, { table: "deals", id: "b" })).toBeUndefined();
+    });
   });
 
   it("does not send someone to the inbox who has the app open", async () => {

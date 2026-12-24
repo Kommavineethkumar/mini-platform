@@ -533,6 +533,28 @@ describe("resolving and handing over", () => {
     expect(must(entry()).resolved).toBeUndefined();
   });
 
+  it("has the teammate its app names chosen already, by the team's own word for them, and sends nothing by itself", async () => {
+    const picked = () => [...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.checked)?.closest("label")?.textContent;
+    await show();
+    await act(async () => { sharedAsked.value = { view: view(), act: "handOver", to: { id: "u_priya", name: "Priya" } }; }); await flush(); await flush(200);
+    expect(picked()).toBe("Priya");
+    expect(document.activeElement).toBe(sheet().querySelector('textarea[aria-label="Note"]'));
+    expect(portal.convs).toHaveLength(0);
+    await click(button("Hand over", sheet()));
+    expect(entry()).toMatchObject({ with: { to: "u_priya", toName: "Priya" } });
+  });
+
+  it("chooses nobody for an id the team does not have under that name", async () => {
+    await show();
+    for (const to of [{ id: "u_other", name: "Priya" }, { id: "u_priya", name: "The boss" }]) {
+      await act(async () => { sharedAsked.value = { view: view(), act: "handOver", to }; }); await flush(); await flush(200);
+      expect([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((r) => r.checked)).toContain(false);
+      expect([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].some((r) => r.checked)).toBe(false);
+      expect(sheet().textContent).not.toContain("The boss");
+      expect(must(button("Hand over", sheet())).disabled).toBe(true);
+    }
+  });
+
   it("sends nothing until Hand over is pressed, then tells the person and shows who has it", async () => {
     await show(); await open({ hand: true });
     await flush(200);
