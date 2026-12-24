@@ -430,6 +430,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const s = store.current.doc.get(id);
     return frameTitle(s, frameName(id), (titleCount.get(frameTitle(s, "")) ?? 0) > 1);
   };
+  // Still on its way: the room itself has not answered yet, or it has and its shapes are being read.
+  const opening = room ? rs.status === "loading" : !error;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
   useSettleBoard(canvasRef, room ? JSON.stringify([room.scope.key, room.name]) : "", !unavailable && rs.status !== "loading");
   // The Layers pane slides out when closed; a canvas that has gone away takes it at once, and so does less motion.
@@ -1055,7 +1057,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         </div>
       )}
       <div class="main" data-front={sheets.current.front}>
-        <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
+        <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={opening ? "true" : undefined}>
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="application" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
             aria-describedby={!unavailable && boardHint ? BOARD_HINT_ID : undefined}
             onBlur={(e) => { delete e.currentTarget.dataset.pressed; }}
@@ -1198,7 +1200,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           )}
           {floating && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
-          <BoardLoading on={!!room && rs.status === "loading"} />
+          <BoardLoading on={opening} />
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet. Shapes appear here when someone who can edit adds them.</div>}
           {room && !readOnly && rs.status !== "loading" && !count && !editing && toolHint(tool, TOOLS) && <p class="hint tool-hint">{toolHint(tool, TOOLS)} <Kbd>{hintText("Escape")}</Kbd> goes back to Select.</p>}
           {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} timeline={p.timelines?.starter}

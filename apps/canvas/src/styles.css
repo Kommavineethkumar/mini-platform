@@ -581,7 +581,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   /* Never scrolled: bringing a row into view while the sheet is still sliding up from under the edge would carry the whole app, toolbar and all, up with it. */
   .canvas-app .main { overflow: clip; }
   /* Inspect is a sheet too: the shape whose size and colour it changes stays in sight above it. */
-  .canvas-app .layers-pane, .canvas-app .chat:is(.feedback, .review) { position: absolute; inset: auto 0 0 0; width: auto; max-width: none; max-height: 70%; border-left: 0; border-top: 1px solid var(--hair); border-radius: var(--r-xl) var(--r-xl) 0 0; background: linear-gradient(var(--side), var(--side)), var(--ground-solid); box-shadow: var(--pop-shadow); animation-name: canvas-sheet-in; z-index: 8; } /* style-ok: the narrow chat's layer (8), over the board's markers and notes, under the notices (10) */
+  .canvas-app .layers-pane, .canvas-app .chat.feedback, .canvas-app .chat.review { position: absolute; inset: auto 0 0 0; width: auto; max-width: none; max-height: 70%; border-left: 0; border-top: 1px solid var(--hair); border-radius: var(--r-xl) var(--r-xl) 0 0; background: linear-gradient(var(--side), var(--side)), var(--ground-solid); box-shadow: var(--pop-shadow); animation-name: canvas-sheet-in; z-index: 8; } /* style-ok: the narrow chat's layer (8), over the board's markers and notes, under the notices (10) */
   .canvas-app .layers-pane { padding-bottom: var(--safe-bottom, 0px); }
   .canvas-app .chat.feedback { height: 70%; }
   .canvas-app .chat.review { height: 60%; }
