@@ -17,7 +17,7 @@ vi.mock("./live", () => ({ quietToast }));
 const { sharePageAction } = await import("./integrations");
 const { buildPacket, packetShare } = await import("./core/share");
 
-const ACTIONS = ["askPage", "askSelection", "notePage", "noteSelection", "sendSelection", "editor", "recipe", "speak"] as const;
+const ACTIONS = ["askPage", "askSelection", "notePage", "noteSelection", "collectSelection", "sendSelection", "editor", "recipe", "speak"] as const;
 const everythingSent = () => JSON.stringify([send.mock.calls, openView.mock.calls, call.mock.calls]);
 
 beforeEach(() => {

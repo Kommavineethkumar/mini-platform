@@ -187,7 +187,7 @@ import { ReaderSelectionMenu } from "./ReaderSelectionMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
 import { isAway } from "../core/place";
-import { agentStorageShortcut, backToPinShortcut, findInTabsShortcut, inspectShortcut, markdownLinkShortcut, newTabInGroupShortcut, readLaterShortcut, sendPageShortcut } from "../engines/input";
+import { agentStorageShortcut, backToPinShortcut, findInTabsShortcut, inspectShortcut, markdownLinkShortcut, newTabInGroupShortcut, readLaterShortcut, sendPageShortcut, keepPassageShortcut } from "../engines/input";
 import { SAVE_LATER_KEY, SEND_PAGE_KEY } from "../core/tabMenuKeys";
 import { allowTabDrop, dropTab } from "../tabDrag";
 import { OffscreenPages } from "./Offscreen";
@@ -204,7 +204,9 @@ import { DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
-import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
+import { readerSelectedText } from "../readerSelection";
+import { askCollecting, collectLabel, collectingNote } from "../collectNote";
+import { capturePageActionSource, isCurrentPageActionSource, keepPassage, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 
 type ReaderSource = { url: string; wvId?: string; loadStart?: number; loadCompletion?: number };
 type ReaderState = { source: ReaderSource } & ({ state: "loading" } | { state: "ready"; article: Article & { url: string }; position: { top: number } });
@@ -830,6 +832,7 @@ export function Main() {
         break;
       }
       case "browser.sendPage": void sharePage(); break;
+      case "browser.keepPassage": { const t = activeTab.peek(); if (t) void keepPassage(t.id, readerSelectedText()); break; }
       case "browser.backToPin": void backToPin(); break;
       // The shell's Agent button in front of this view (flow SHL-07): the Agent opens beside the page, with it attached.
       case "browser.askAgent": {
@@ -955,6 +958,7 @@ export function Main() {
     if (agentStorageShortcut(e)) { e.preventDefault(); runCommand("browser.agentStorage"); return; }
     if (findInTabsShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.findInTabs"); return; }
     if (markdownLinkShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.copyMarkdownLink"); return; }
+    if (keepPassageShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.keepPassage"); return; }
     if (sendPageShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.sendPage"); return; }
     if (readLaterShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.readLater"); return; }
     if (newTabInGroupShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.newTabInGroup"); return; }
@@ -1393,6 +1397,9 @@ export function Main() {
       return p.press(source.tabId, step.action);
     }).catch(toastErr);
   };
+  // The note a passage goes to, for its row in More: asked again with each page and each time the person comes back.
+  const collectsHere = web && !tab?.private && visible.value;
+  useEffect(() => { if (collectsHere) void askCollecting(); }, [collectsHere, tab?.id, tab?.url]);
   const toolbarInput: ToolbarInput = {
     noConnection: notOpen || opening,
     tabId: tab?.id ?? null,
@@ -1401,7 +1408,7 @@ export function Main() {
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: summary.visibleNonPrivateCount + (tab && !tab.peek && !tab.snoozedUntil && tab.private ? 1 : 0),
     bookmarked: !!bookmarked, waitsToBeRead: toRead, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
-    downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, print: canSavePdf(engInfo, tab, info) ? printLabel(engInfo) : undefined, standalone, canShare: !!shareData(tab), teamPage: canAskTeamPage(tab), pick: pickLabel(tab),
+    downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, print: canSavePdf(engInfo, tab, info) ? printLabel(engInfo) : undefined, standalone, canShare: !!shareData(tab), collectIn: collectingNote.value && !tab?.private ? collectLabel(collectingNote.value.title) : undefined, teamPage: canAskTeamPage(tab), pick: pickLabel(tab),
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
     practice: canPractice,

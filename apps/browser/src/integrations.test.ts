@@ -9,8 +9,10 @@ vi.mock("./mini", () => ({ mini: { context: scope, intents: { send }, ui: { open
 vi.mock("./pages", () => ({ evalIn, pages }));
 vi.mock("./state", () => ({ tabs }));
 vi.mock("./live", () => ({ quietToast }));
-const { sharePageAction } = await import("./integrations");
+const { keepPassage, sharePageAction } = await import("./integrations");
+const { collectingNote } = await import("./collectNote");
 beforeEach(() => {
+  collectingNote.value = null;
   vi.resetAllMocks();
   tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] };
   pages.value = { a: { wvId: "view-a", loading: false, loadStart: 1, loadCompletion: 1 } };
@@ -57,6 +59,23 @@ it("sends the selected words with their page to an app the person picks, for Sen
   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: "The ferry taught the town to wait.", title: "Source",
     url: "https://source.example/", sourceTitle: "Source", app: "Browser", back: { view: "main", params: { url: "https://source.example/" } } } });
   expect(quietToast).not.toHaveBeenCalled();
+});
+it("adds the selected words to the note the menu named, by its id, and nothing when there is none", async () => {
+  await sharePageAction("a", "collectSelection", "The ferry taught the town to wait.");
+  expect(send).not.toHaveBeenCalled();
+  collectingNote.value = { id: "n_1", title: "Ferries" };
+  await sharePageAction("a", "collectSelection", "The ferry taught the town to wait.");
+  collectingNote.value = null;
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "collect.text", data: { text: "The ferry taught the town to wait.", title: "Source", url: "https://source.example/", app: "Browser", note: "n_1" } });
+  expect(openView).not.toHaveBeenCalled();
+});
+it("the key adds to the note Notes names, and opens Notes' sheet while there is none", async () => {
+  call.mockResolvedValueOnce({ note: { id: "n_1", title: "Ferries" } });
+  await keepPassage("a", "Said once.");
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "collect.text", data: expect.objectContaining({ text: "Said once.", note: "n_1" }) });
+  call.mockResolvedValueOnce({});
+  await keepPassage("a", "Said once.");
+  expect(sheet().capture).toMatchObject({ selection: "Said once.", prefer: "clip" });
 });
 it("opens the sheet with the page's text for Save page to Notes, and says when only its start was read", async () => {
   await sharePageAction("a", "notePage");

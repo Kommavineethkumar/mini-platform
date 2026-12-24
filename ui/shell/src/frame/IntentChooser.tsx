@@ -15,12 +15,14 @@
 // first (Remote with no phone paired) stands last and says so; one that cannot work here at all is not offered (`offered`).
 import { livePhones, type PairedPhones } from "../../../../apps/remote/src/phones";
 import type { IntentHandler } from "@mini/types";
+import { isMiniAppId } from "@mini/types/appNames";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { askingApp } from "../state/askWords";
 import { activeWorkspaceId, appById, openView, readSetting, relaySessionId, failToast, toast } from "../state/store";
 import { DEFAULTS_KEY, asksForSite, choiceDoing, choiceNoun, defaultKey, fileFacts, fitting, mayAnswer, needsFacts, noAppWords, noteHanded, onlyView, opensDirectly, pinnedView, pressedAction, ranked, rememberedChoice, offered, type Fact, type Offered, withDefault } from "../state/intents";
 import { lastHandler, noteHandler, usedHandlers } from "../state/intentLast";
+import { COLLECT, collectedWords } from "../state/collected";
 import { labsKnown } from "../state/labSignals";
 import { recordIntentSeam } from "../state/seamsSession";
 import { recordWent, wireWentTo } from "../state/wentTo";
@@ -120,7 +122,7 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
       toast(`${label}. You chose it for ${choiceDoing(intent, data)}.`, open ? { ...open, second: { label: "Change", run: change } } : { action: "Change", onAction: change });
     } else if (h.kind === "action") {
       const undo = await undoSent(h, r.output);
-      toast(`${label}.`, { icon: "check", ...(undo ? { action: "Undo", undo: true, onAction: undo, ttl: UNDO_MS, ...(show ? { second: { label: "Open", run: show } } : {}) } : open) });
+      toast((intent === COLLECT && collectedWords(r.output)) || `${label}.`, { icon: "check", ...(undo ? { action: "Undo", undo: true, onAction: undo, ttl: UNDO_MS, ...(show ? { second: { label: "Open", run: show } } : {}) } : open) });
     }
   } else sayNot(h, r);
   return answered(r);
@@ -179,7 +181,7 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     // shows them everything before anything is done. One that names an action still goes through the choice.
     // And so is any send that only one of Mini's own views takes (`onlyView` says why an action still asks), and an action of Mini's own
     // that only changes things here, right after a press in the sending app (`pressedAction`).
-    const direct = opensDirectly(intent, handlers) || onlyView(handlers) || ((!!only || replyTo !== undefined) && pinnedView(handlers)) || (!only && replyTo === undefined && pressed && pressedAction(handlers)) ? handlers[0] : undefined;
+    const direct = opensDirectly(intent, handlers) || onlyView(handlers) || ((!!only || replyTo !== undefined) && pinnedView(handlers)) || (!only && replyTo === undefined && (pressed || keepsPassage(appId, intent)) && pressedAction(handlers)) ? handlers[0] : undefined;
     if (direct) return deliver(appId, intent, data, direct, false, fromItem, place, started);
     const remembered = rememberedChoice(await readDefaults(), intent, data, handlers);
     if (remembered) return deliver(appId, intent, data, remembered, true, fromItem, place, started);
@@ -191,6 +193,13 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
   if (picked.length > 1) return toSeveral(picked, async (h) => note(h, await hand(appId, intent, data, h, fromItem, place)), started);
   return note(one, await deliver(appId, intent, data, one, false, fromItem, place, started));
 }
+
+/**
+ * A passage for the note the person collects in, from one of Mini's own apps. Those are often sent by a key on a web page or by a row of the
+ * Browser's menu in the shell's own bar, neither of which is a press in the app's frame. The person picked that note themselves, nothing
+ * leaves this device, and the notice says where it went, with Undo.
+ */
+const keepsPassage = (appId: string, intent: string): boolean => intent === COLLECT && isMiniAppId(appId);
 
 /** Ask the person which app, and keep "Always use this" when they turned it on. Several when they picked several, none when they chose none. */
 async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[], choose: boolean, everyTime = false): Promise<IntentHandler[]> {

@@ -6,7 +6,7 @@
 //   if (req) void sendTo(mini, req, () => button.focus());
 import type { IntentRequest } from "./intents";
 import type { IntentResult } from "@mini/types";
-import { SELECTION_WORDS } from "./selection";
+import { SELECTION_WORDS, type SelectionWords } from "./selection";
 
 export { selectedMarkdown } from "./selectedMarkdown";
 
@@ -94,10 +94,13 @@ export async function sendTo(mini: SendHost, req: IntentRequest, stay?: () => vo
   return false;
 }
 
+/** What an app's own row sends, and for the card's rows that quote and cite by themselves the words alone and where they are. */
+export type AnsweredWords = SendTextData & Pick<SelectionWords, "plain" | "source">;
+
 /**
  * Answer "Send to…" on the shell's card beside words selected in this view with what the app's own row would send: `words` gives that
  * request, or null to let the plain words go (CONTRACT § 5, `selection.words`). Asked only on the person's press. Returns what stops it.
  */
-export function answerSelection(mini: { handle?(name: string, fn: () => unknown): () => void }, words: () => { data: SendTextData } | null | Promise<{ data: SendTextData } | null>): () => void {
+export function answerSelection(mini: { handle?(name: string, fn: () => unknown): () => void }, words: () => { data: AnsweredWords } | null | Promise<{ data: AnsweredWords } | null>): () => void {
   return mini.handle?.(SELECTION_WORDS, async () => (await words())?.data ?? null) ?? (() => {});
 }

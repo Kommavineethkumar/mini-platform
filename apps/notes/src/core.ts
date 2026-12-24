@@ -94,6 +94,9 @@ export type NotesActions = {
   "notes.todos.open.v1": { input: import("./todos/list").OpenTodosInput | undefined; output: import("./todos/list").OpenTodosAnswer };
   "notes.copy.v1": { input: import("./copyNote").CopyInput; output: { id: string; note: NoteView; undo?: UndoHint } };
   "notes.unchanged.v1": { input: import("./unchanged").UnchangedInput | undefined; output: import("./unchanged").UnchangedAnswer };
+  "notes.collecting.v1": { input: { expectedWorkspace?: string } | undefined; output: { note?: { id: string; title: string } } };
+  "notes.collect.v1": { input: { text: string; title?: string; url?: string; app?: string; path?: string; page?: number; back?: unknown; note?: string; expectedWorkspace?: string }; output: { id: string; title: string; added: boolean; undo?: UndoHint } };
+  "notes.collect.undo.v1": { input: { id: string; key: string; expectedWorkspace?: string }; output: { id: string } };
   "notes.append.v1": { input: import("./append").AppendInput; output: { id: string; created: boolean; note: NoteView; undo?: UndoHint } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number; /** Notes' own: keep the text before this change however recently one was kept. */ keepVersion?: boolean }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };

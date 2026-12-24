@@ -55,7 +55,7 @@ import { FieldLight } from "./labs/FieldLight";
 import { useReaderLabs } from "./labs/useReaderLabs";
 import { readable, useFill } from "./fill/useFill";
 import { answerSelection, SEND_TO, sendTo } from "@mini/sdk/sendTo";
-import { passageRequest } from "./sendTo";
+import { passageRequest, plainPassage } from "./sendTo";
 import { useStudy, useStudyLab } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { useAllStudies } from "./study/useAllStudies";
@@ -1394,10 +1394,13 @@ export function App() {
   const [notesHasSelection, setNotesHasSelection] = useState(false);
   // "Send to…" (sendTo.ts): what is selected on the pages while the More menu is open.
   const [passage, setPassage] = useState<SelectedPages | null>(null);
-  const passageNow = (at: SelectedPages | null) => {
+  const passageNow = (at: SelectedPages | null, forCard = false) => {
     if (!model || !at) return null;
     const words = (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text;
-    return passageRequest({ title: s.title, path: s.path }, { text: words, from: at.from }, citation(s.title, model, at.from, undefined, at.to).label);
+    const req = passageRequest({ title: s.title, path: s.path }, { text: words, from: at.from }, citation(s.title, model, at.from, undefined, at.to).label);
+    // The card's Notes rows quote the words and cite the page themselves, so the note's source opens the PDF there.
+    const source = forCard ? passageSource({ title: s.title, path: s.path }, at.from) : null;
+    return req && source ? { ...req, data: { ...req.data, plain: plainPassage(words), source } } : req;
   };
   const sendPassage = () => {
     if (!currentMenuPage()) return;
@@ -1407,7 +1410,7 @@ export function App() {
   };
   // The same, for "Send to…" on the shell's card beside the selection.
   const selectedPassage = useRef(passageNow); selectedPassage.current = passageNow;
-  useEffect(() => answerSelection(mini, () => selectedPassage.current(selectedPages(scroller.current))), []);
+  useEffect(() => answerSelection(mini, () => selectedPassage.current(selectedPages(scroller.current), true)), []);
   useLayoutEffect(() => {
     if (popover !== "more") return;
     const doc = scroller.current?.ownerDocument;

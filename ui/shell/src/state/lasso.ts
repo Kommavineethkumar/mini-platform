@@ -9,7 +9,7 @@ import { api, explain } from "../api/client";
 import { callFrame, frameById } from "../frame/bridge";
 import { sendIntent } from "../frame/IntentChooser";
 import {
-  actionInputFor, BUILTIN_ACTIONS, DEFAULT_PREFS, freeTextPrompt, LASSO_KEY, parsePrefs, promptFor, serializePrefs, urlFor,
+  actionInputFor, BUILTIN_ACTIONS, DEFAULT_PREFS, freeTextPrompt, LASSO_KEY, NOTES_CAPTURE, parsePrefs, promptFor, serializePrefs, urlFor,
   type LassoAction, type LassoContext, type LassoPrefs,
 } from "./lassoActions";
 import { openUrl } from "./openUrl";
@@ -207,6 +207,20 @@ const ctxOf = (s: LassoSelection): LassoContext => ({ kind: s.kind, text: s.text
 const noteTitle = (s: LassoSelection) => (s.title?.trim() || s.text.replace(/\s+/g, " ").trim().slice(0, 60) || "Note");
 const afterMs = (p: Promise<unknown>, ms: number): Promise<"timeout"> => new Promise((res) => { const t = setTimeout(() => res("timeout"), ms); void p.finally(() => clearTimeout(t)).catch(() => {}); });
 
+/**
+ * What Notes is handed to quote and cite itself, when the app said where the words are (a PDF and its page): the words alone, and the
+ * place, so the note's source opens it again. Null when it did not say.
+ */
+export function passageData(sel: LassoSelection, words: SelectionWords | null): Record<string, unknown> | null {
+  const at = words?.source;
+  if (!words || (at?.kind !== "document" && at?.kind !== "page")) return null;
+  const title = at.title || words.title || sel.title?.trim();
+  return {
+    text: words.plain ?? sel.text, ...(title ? { title, sourceTitle: title } : {}), ...(sel.appName ? { app: sel.appName } : {}),
+    ...(at.kind === "page" ? { url: at.url } : { path: at.path, ...(at.page ? { page: at.page } : {}) }),
+  };
+}
+
 /** Run a shortcut (or the text the person typed) on the current selection. A second call while one is running is ignored. */
 export async function runLasso(what: LassoAction | { typed: string }, d: LassoDeps = realDeps): Promise<void> {
   const sel = lassoSelection.peek();
@@ -238,12 +252,14 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
       // `share.text` (the "Save to Notes" sheet, or any app that takes text) names where the text came from: the page or file's
       // title and the app, so the sheet cites it; the title is never made up from the text. Other intents keep their shape.
       // "Send to…" asks the app for the words as it keeps them: a checklist with its boxes, and the way back (CONTRACT § 5).
-      const own = run.choose && run.intent === "share.text" && sel.item ? await d.words(sel.item, sel.app).catch(() => null) : null;
+      const words = (run.choose || run.handler === NOTES_CAPTURE) && run.intent === "share.text" && sel.item ? await d.words(sel.item, sel.app).catch(() => null) : null;
       if (!live()) return;
-      const data: Record<string, unknown> = own ? { ...own, ...(!own.title && sel.title?.trim() ? { title: sel.title.trim() } : {}), ...(sel.url ? { url: sel.url } : {}), ...(sel.appName ? { app: sel.appName } : {}) }
+      const passage = run.handler === NOTES_CAPTURE && !run.choose ? passageData(sel, words) : null;
+      const own = run.choose && words ? { text: words.text, ...(words.title ? { title: words.title } : {}), ...(words.back ? { back: words.back } : {}) } : null;
+      const data: Record<string, unknown> = passage ?? (own ? { ...own, ...(!own.title && sel.title?.trim() ? { title: sel.title.trim() } : {}), ...(sel.url ? { url: sel.url } : {}), ...(sel.appName ? { app: sel.appName } : {}) }
         : run.intent === "share.text"
         ? { text: sel.text, ...(sel.title?.trim() ? { title: sel.title.trim(), sourceTitle: sel.title.trim() } : {}), ...(sel.url ? { url: sel.url } : {}), ...(sel.appName ? { app: sel.appName } : {}) }
-        : { text: sel.text, title: noteTitle(sel), ...(sel.url ? { url: sel.url } : {}) };
+        : { text: sel.text, title: noteTitle(sel), ...(sel.url ? { url: sel.url } : {}) });
       await (run.choose ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item, sel.place, true)
         : sel.item && sel.place ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item, sel.place)
         : sel.item ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item) : d.sendIntent(sel.app, run.intent, data, run.handler));

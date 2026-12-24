@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, backToPinShortcut, buttonName, findInTabsShortcut, inspectShortcut, isAppShortcut, keyEvent, markdownLinkShortcut, modifiers, mouseEvent, newTabInGroupShortcut, readLaterShortcut, sendPageShortcut, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
+import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, backToPinShortcut, buttonName, findInTabsShortcut, inspectShortcut, isAppShortcut, keyEvent, markdownLinkShortcut, modifiers, mouseEvent, newTabInGroupShortcut, readLaterShortcut, sendPageShortcut, keepPassageShortcut, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
 
 const mods = (o: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>> = {}) => ({ altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...o });
 
@@ -276,6 +276,14 @@ describe("native editing and Browser shortcuts", () => {
     expect(markdownLinkShortcut({ ...mods({ metaKey: true, altKey: true }), ...c })).toBe(false);
     expect(markdownLinkShortcut({ ...mods({ shiftKey: true, altKey: true }), ...c })).toBe(false);
     expect(markdownLinkShortcut({ ...mods({ ctrlKey: true, shiftKey: true, altKey: true }), ...c, getModifierState: (m: string) => m === "AltGraph" })).toBe(false);
+  });
+  it("keeps the selected words with ⌥⇧⌘N and Ctrl+Alt+Shift+N, and leaves a new private tab its key", () => {
+    const n = { key: "˜", code: "KeyN" };
+    for (const m of [{ metaKey: true }, { ctrlKey: true }]) {
+      expect(keepPassageShortcut({ ...mods({ ...m, shiftKey: true, altKey: true }), ...n })).toBe(true);
+      expect(isAppShortcut({ ...mods({ ...m, shiftKey: true, altKey: true }), ...n })).toBe(true);
+      expect(keepPassageShortcut({ ...mods({ ...m, shiftKey: true }), ...n })).toBe(false);
+    }
   });
   it("sends the page with ⌥⇧⌘S and Ctrl+Alt+Shift+S, and leaves ⇧⌘S and AltGr alone", () => {
     const s = { key: "Í", code: "KeyS" };

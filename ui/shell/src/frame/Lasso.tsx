@@ -6,7 +6,7 @@
 // "Add to People" shows only beside someone's contact details, while People is on (state/lassoPeople.ts).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, ListRow, Portal, Spinner, useOverlayHold, useOverlayReady } from "@mini/kit";
-import { visibleActions, type LassoContext } from "../state/lassoActions";
+import { visibleActions, type LassoAction, type LassoContext } from "../state/lassoActions";
 import {
   AGENT_APP, closeLasso, lassoImmediate, lassoPanelFocused, lassoPrefs, lassoRun, lassoSelection, placePanel, resetLassoRun, runLasso, type LassoSelection, type Side,
 } from "../state/lasso";
@@ -14,12 +14,15 @@ import { BROWSER_APP, labSeams } from "../state/labs";
 import { isAddPerson, peopleTakes } from "../state/lassoPeople";
 import { quoteLabel, quoteTargetName, quoteTargets, runQuote, seamLayout } from "../state/seamQuote";
 import { apps, openCore, openView, toast } from "../state/store";
+import { collectLabel } from "../state/collected";
+import { askCollecting, collectingNote, collects, runCollect } from "../state/collecting";
 import { askWhereFrom, WHERE_FROM_LABEL } from "../state/whereFrom";
 import { intentAsk } from "./IntentChooser";
 import "./lasso.css";
 
 /** After the last selection report, so dragging a selection does not flicker a panel. */
 const APPEAR_MS = 250;
+const COLLECT_ROW = "collect";
 const IMAGE_TYPE = /^image\/(png|jpeg|webp|gif)$/;
 
 export function Lasso() {
@@ -31,6 +34,9 @@ export function Lasso() {
   // What the person selected, not the report: the SDK repeats the same selection (keyup, mouseup) and that must not restart the wait.
   const key = on && sel && sel.app !== BROWSER_APP && !immediate
     ? `${sel.app}|${sel.item}|${sel.kind}|${sel.text}|${sel.image?.data.length ?? 0}` : "";
+  // The note the "Add to “…”" row names, asked for while the person is still selecting, so that the row is there with the others.
+  const words = on && !!sel && collects(sel) ? `${sel.app}|${sel.item}|${sel.text}` : "";
+  useEffect(() => { if (words) void askCollecting(); }, [words]);
   useEffect(() => {
     setShownKey("");
     if (!key) return;
@@ -51,15 +57,19 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
   const prefs = lassoPrefs.value;
   const run = lassoRun.value;
   const ctx: LassoContext = { kind: sel.kind, text: sel.text, app: sel.app, appName: sel.appName, url: sel.url, title: sel.title };
-  const rows = visibleActions(prefs, ctx).filter((a) => !isAddPerson(a) || peopleTakes(apps.value, sel.app));
+  // The note passages are collected in stands right above "Save to Notes", which is the way to pick another; without that row, neither.
+  const note = collects(sel) ? collectingNote.value : null;
+  const rows = visibleActions(prefs, ctx).filter((a) => !isAddPerson(a) || peopleTakes(apps.value, sel.app))
+    .flatMap((a): LassoAction[] => (note && a.id === "save-note" ? [{ ...a, id: COLLECT_ROW, label: collectLabel(note.title), icon: "plus" }, a] : [a]));
   const quotes = labSeams.value && sel.kind === "text" ? quoteTargets(sel.item, seamLayout.value) : [];
   // The app's own answer to "where does this come from", when it said it has one for these words: first, as it is about them alone.
   const own = sel.kind === "text" && sel.whereFrom && sel.item ? 1 : 0;
   const count = own + rows.length + quotes.length;
+  const runRow = (a: LassoAction) => { if (note && a.id === COLLECT_ROW) void runCollect(note); else void runLasso(a); };
   const pick = (i: number) => {
     if (i < own) { void askWhereFrom(); return; }
     const a = rows[i - own];
-    if (a) void runLasso(a); else { const q = quotes[i - own - rows.length]; if (q) void runQuote(q); }
+    if (a) runRow(a); else { const q = quotes[i - own - rows.length]; if (q) void runQuote(q); }
   };
   const [active, setActive] = useState(0);
   const [typed, setTyped] = useState("");
@@ -142,7 +152,7 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
                 const i = own + j;
                 return (
                   <ListRow key={a.id} role="option" data-i={i} selected={i === active} tabIndex={i === active ? 0 : -1} lead={<Icon name={a.icon} size={15} />}
-                    title={a.label} onMouseEnter={() => setActive(i)} onClick={() => void runLasso(a)} />
+                    title={a.label} onMouseEnter={() => setActive(i)} onClick={() => runRow(a)} />
                 );
               })}
               {quotes.map((q, j) => {

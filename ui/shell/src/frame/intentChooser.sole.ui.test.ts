@@ -59,6 +59,21 @@ async function asks(done: Promise<unknown>) {
   expect(delivered).toEqual([]);
 }
 
+describe("a passage for the note the person collects in", () => {
+  const notes: IntentHandler = { ...focus("local"), id: "dev.mini.notes/notes.collect.v1", appId: "dev.mini.notes", appName: "Notes", title: "Add to the note you collect in", intent: "collect.text", action: "notes.collect.v1" };
+  it("goes there from one of Mini's own apps without a press in its frame (a key on a web page), and the notice names the note", async () => {
+    installed = [notes]; active = false;
+    answer = { ok: true, status: "ok", output: { id: "n_1", title: "Laptops", added: true }, open: { appId: "dev.mini.notes", view: "main", params: { noteId: "n_1" } } };
+    await send("collect.text");
+    expect(delivered).toEqual([notes.id]);
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Added to “Laptops”.", action: "Open" });
+  });
+  it("is asked about when someone else's app sends it by itself", async () => {
+    installed = [notes]; active = false;
+    await asks(sendIntent("com.example.reader", "collect.text", { text: "x" }));
+  });
+});
+
 describe("the only app that takes it", () => {
   it("opens its view at once", async () => {
     installed = [view]; answer = { ok: true, status: "opened" }; active = false;

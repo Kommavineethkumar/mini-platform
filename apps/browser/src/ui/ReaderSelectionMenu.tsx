@@ -9,6 +9,7 @@ import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, 
 import { quietToast } from "../live";
 import { readerSelectedText } from "../readerSelection";
 import { tabs } from "../state";
+import { askCollecting, collectLabel, collectingNote } from "../collectNote";
 import { copyAndToast } from "../tabActions";
 import { canAskTeamPage } from "../teamPages";
 import { POINT_OUT_LABEL, askTeamPassage } from "../teamPassages";
@@ -28,13 +29,14 @@ export function ReaderSelectionMenu({ tabId, isPrivate }: { tabId: string; isPri
       e.preventDefault();
       // The menu key gives no pointer place: open by the words.
       const r = e.clientX || e.clientY ? null : document.getSelection()?.getRangeAt(0).getBoundingClientRect();
+      if (!isPrivate) void askCollecting();
       setMenu({ x: r ? r.left : e.clientX, y: r ? r.bottom + 6 : e.clientY, text, source });
     };
     document.addEventListener("contextmenu", onContext);
     return () => document.removeEventListener("contextmenu", onContext);
-  }, [tabId]);
+  }, [tabId, isPrivate]);
   if (!menu) return null;
-  const { text, source } = menu;
+  const { text, source } = menu, note = isPrivate ? null : collectingNote.value;
   const run = (fn: () => unknown) => {
     setMenu(null);
     if (!isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
@@ -50,6 +52,7 @@ export function ReaderSelectionMenu({ tabId, isPrivate }: { tabId: string; isPri
       {!isPrivate && <>
         <MenuSep />
         <MenuItem icon="agent" onClick={() => share("askSelection")}>Ask the agent about the selection</MenuItem>
+        {note && <MenuItem icon="plus" onClick={() => share("collectSelection")}>{collectLabel(note.title)}</MenuItem>}
         <MenuItem icon="file" onClick={() => share("noteSelection")}>Save selection to Notes</MenuItem>
         <MenuItem icon="send" onClick={() => share("sendSelection")}>{SEND_TO}</MenuItem>
         {canAskTeamPage(tabs.value.tabs.find((t) => t.id === tabId)) && <MenuItem icon="users" onClick={() => run(() => askTeamPassage(tabId, text, source))}>{POINT_OUT_LABEL}</MenuItem>}

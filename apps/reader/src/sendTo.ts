@@ -13,10 +13,13 @@ export interface Passage { text: string; from: number }
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const back = (d: SendDoc, page?: number) => (d.path ? { view: "main", params: { path: d.path, ...(page ? { page } : {}) } } : null);
 
+/** The words with the breaks a page puts at its margin taken out: one line a paragraph. An empty line is a new paragraph. */
+const paragraphsOf = (text: string) => text.slice(0, MAX_SHARED_TEXT).split(/\n[ \t]*\n/).map(oneLine).filter(Boolean);
+export const plainPassage = (text: string): string => paragraphsOf(text).join("\n\n");
+
 /** `label` is the page as the PDF numbers it: the citation's own "Title, p. 12". */
 export function passageRequest(d: SendDoc, passage: Passage, label: string) {
-  // A page breaks its lines at the margin, not where a sentence ends; an empty line is a new paragraph.
-  const paragraphs = passage.text.slice(0, MAX_SHARED_TEXT).split(/\n[ \t]*\n/).map(oneLine).filter(Boolean);
+  const paragraphs = paragraphsOf(passage.text);
   if (!paragraphs.length) return null;
   return sendTextRequest({ text: `${paragraphs.map((p) => `> ${p}`).join("\n>\n")}\n\n[${oneLine(label)}]`, title: sendTitle(label), back: back(d, passage.from) });
 }

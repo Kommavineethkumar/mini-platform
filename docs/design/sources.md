@@ -51,6 +51,13 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   In a note other people can open, a PDF is named by its title and page, never its path, and what an app keeps for the person
   alone with no page or PDF behind it (Agent memory) is not offered. The same quote can start a note, or go into one the person
   picks, from a row opened in the sources list.
+* **Collecting in one note** (`apps/notes/src/capture/collect.ts`). Once a passage was saved with the sheet, the note it went to is named in the
+  apps the person reads in, and the next one goes there with one press: "Add to “Why the ferries work”" on the card beside selected
+  words (a PDF, an article, Reader mode, any app), in the Browser's menus, and with ⌥⇧⌘N on a page (Ctrl+Alt+Shift+N). It is quoted
+  and cited like any other, a passage the note holds is not added twice, and Undo takes out that passage alone, also after more was
+  written. The sheet offers the same note first and has "Another note…" beside it. Notes remembers the note's id and when, per
+  workspace on this device, for two weeks after the last passage; a whole page or a bookmark saved as a note of its own starts
+  nothing. In a team's place the sheet asks each time.
 * **A quote added to a note** whose last quote is from the same place (the same citation to the letter) joins it above that one
   line, so the citation stays the last line, where Stream reads it (`apps/notes/src/capture/add.ts`).
 

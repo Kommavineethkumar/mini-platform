@@ -17,6 +17,8 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   if (code === "KeyC" && e.shiftKey && e.altKey && !e.getModifierState?.("AltGraph")) return "browser.copyMarkdownLink";
   // Send to… (⌥⇧⌘S, Ctrl+Alt+Shift+S): the page to an app the person picks, by the physical key for the same reasons.
   if (code === "KeyS" && e.shiftKey && e.altKey && !e.getModifierState?.("AltGraph")) return "browser.sendPage";
+  // The words selected on the page, kept in a note (⌥⇧⌘N, Ctrl+Alt+Shift+N), by the physical key for the same reasons.
+  if (code === "KeyN" && e.shiftKey && e.altKey && !e.getModifierState?.("AltGraph")) return "browser.keepPassage";
   // New tab in this group (⌥⌘T): the Mac only. Ctrl+Alt+T is the Linux terminal and AltGr+T on Windows layouts, so it has no key there.
   if (code === "KeyT" && e.altKey && !e.shiftKey && e.metaKey && !e.ctrlKey) return "browser.newTabInGroup";
   // Agent storage (⌥⌘K, Ctrl+Alt+K): by the physical key, as Option changes what K types on a Mac. Not where Ctrl+Alt is AltGr, which
@@ -63,4 +65,4 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
 }
 
 /** Commands that must be sent once while a key is held: the frame still consumes the repeats. */
-export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.newPrivateTab" || cmd === "browser.reopenClosedTab" || cmd === "browser.reopenWindow" || cmd === "browser.pinTab" || cmd === "browser.copyMarkdownLink" || cmd === "browser.sendPage" || cmd === "browser.newTabInGroup" || cmd === "browser.findInTabs" || cmd === "browser.readLater";
+export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.newPrivateTab" || cmd === "browser.reopenClosedTab" || cmd === "browser.reopenWindow" || cmd === "browser.pinTab" || cmd === "browser.copyMarkdownLink" || cmd === "browser.sendPage" || cmd === "browser.keepPassage" || cmd === "browser.newTabInGroup" || cmd === "browser.findInTabs" || cmd === "browser.readLater";

@@ -10,6 +10,7 @@ import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
 import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
 import { relayedSource } from "./capture/relay";
+import { COLLECT_KEY, collectCapture, collected, holds, readCollecting, withoutAdded, type Collecting } from "./capture/collect";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
@@ -524,6 +525,17 @@ const DATED_MOST = 500;
 const TICKED_MOST = 100;
 /** The notes looked into for them, the latest changed first. */
 const TICKED_NOTES = 60;
+/** The note the person is collecting in, while it can still be added to. */
+async function collectingNote(ctx: WorkerCtx, expectedWorkspace?: string): Promise<{ kept: Collecting; note: Note } | null> {
+  const kept = readCollecting((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: COLLECT_KEY }))?.value);
+  const note = kept && await kv.get(ctx, kept.id, expectedWorkspace);
+  return kept && note && !isTrashed(note) ? { kept, note } : null;
+}
+const inWorkspace = (expected: string | undefined, ctx: WorkerCtx): void => {
+  if (expected !== undefined && expected !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+};
+const NOT_COLLECTING = "The note you were adding to is gone. Use Save to Notes to pick another.";
+
 /** Times an append reads a note that keeps changing before it gives up. */
 const APPEND_ATTEMPTS = 3;
 
@@ -703,6 +715,50 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
         if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
       }
     }
+  },
+  /** The note a passage goes to with one press (capture/collect.ts): what a menu names it by. */
+  async "notes.collecting.v1"(input, ctx) {
+    inWorkspace(input?.expectedWorkspace, ctx);
+    const cur = await collectingNote(ctx, input?.expectedWorkspace);
+    return cur ? { note: { id: cur.note.id, title: titleOf(cur.note.text) } } : {};
+  },
+  /**
+   * One more passage in that note, quoted with where it is from. The person's press in the app they read in: an agent adds with
+   * `notes.append.v1`. `note` is the one the menu named; when another is collected in by now, nothing is added.
+   */
+  async "notes.collect.v1"(input, ctx) {
+    inWorkspace(input?.expectedWorkspace, ctx);
+    const actor = ctx.actor as { kind?: unknown; appId?: unknown } | null | undefined;
+    if (actor?.kind === "agent") throw new Error("Only the person collects passages. Add to a note with notes.append.v1.");
+    const from = typeof actor?.appId === "string" ? actor.appId : undefined;
+    const c = collectCapture(input, from);
+    if (!c || !(c.selection || c.pageText)) throw new Error('"text" is empty, so there is nothing to add');
+    for (let attempt = 1; ; attempt++) {
+      const cur = await collectingNote(ctx, input.expectedWorkspace);
+      if (!cur || (input.note !== undefined && input.note !== cur.note.id)) throw new Error(NOT_COLLECTING);
+      const { note } = cur, title = titleOf(note.text);
+      if (holds(note.text, c)) return { id: note.id, title, added: false };
+      const key = newId(), next = collected(note.text, c, key);
+      try {
+        await worker["notes.update.v1"]({ id: note.id, text: next.text, expectedUpdatedAt: note.updatedAt, ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+      } catch (e) {
+        if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
+        continue;
+      }
+      const kept: Collecting = { id: note.id, at: Date.now(), added: next.added };
+      // The passage is in the note by now: what is remembered beside it is no reason to say it is not.
+      const known = await ctx.cap("storage.kv", "set", { key: COLLECT_KEY, value: kept }).then(() => true, () => false);
+      return { id: note.id, title, added: true, ...(known ? { undo: { action: "notes.collect.undo.v1", input: { id: note.id, key }, title: `Take the passage out of “${title}”` } } : {}) };
+    }
+  },
+  /** Take out the passage that was added last, while it stands there as it was put. */
+  async "notes.collect.undo.v1"(input, ctx) {
+    inWorkspace(input?.expectedWorkspace, ctx);
+    const id = requireId(input?.id), cur = await collectingNote(ctx, input.expectedWorkspace), added = cur?.kept.added;
+    if (!cur || cur.note.id !== id || !added || added.key !== input.key) throw changedSince();
+    await worker["notes.update.v1"]({ id, text: withoutAdded(cur.note.text, added), expectedUpdatedAt: cur.note.updatedAt, ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+    await ctx.cap("storage.kv", "set", { key: COLLECT_KEY, value: { id, at: cur.kept.at } });
+    return { id };
   },
   /** A new note from one that is there (copyNote.ts), saved by the create action itself, so its undo is that one's. */
   async "notes.copy.v1"(input, ctx) {

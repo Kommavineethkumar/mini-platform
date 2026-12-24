@@ -63,7 +63,8 @@ const type = async (input: HTMLInputElement, value: string) => { await act(async
 /** With one way to save, there is no "Save as" choice, only the words for that way. */
 const onlyWay = () => { expect(group("Save as")).toBeUndefined(); return host.querySelector(".capture-one")?.firstElementChild?.textContent; };
 const lineField = () => must(host.querySelector<HTMLInputElement>('input[placeholder="Optional"]'));
-const writes = () => sdk.call.mock.calls.filter(([a]) => a !== "notes.list.v1" && a !== "notes.search.v1");
+const READS = ["notes.list.v1", "notes.search.v1", "notes.get.v1", "notes.collecting.v1"];
+const writes = () => sdk.call.mock.calls.filter(([a]) => !READS.includes(a));
 
 describe("the sheet", () => {
   it("says where the capture came from and offers what the payload supports", async () => {
@@ -88,8 +89,8 @@ describe("the sheet", () => {
     expect(sdk.setTitle).toHaveBeenCalledWith("Save to Notes", "github.com");
     // A frame may not take the keyboard before the person has acted in it, so nothing is focused on opening.
     expect(document.activeElement).not.toBe(lineField());
-    // Nothing is saved, or even read, by opening the sheet.
-    expect(sdk.call).not.toHaveBeenCalled();
+    // Nothing is saved, and no note read, by opening the sheet: it only asks which note passages go to.
+    expect(sdk.call.mock.calls).toEqual([["notes.collecting.v1", {}]]);
   });
 
   it("leaves out Clip with no selection and Bookmark with no address", async () => {
@@ -314,8 +315,8 @@ describe("the sheet", () => {
   });
 
   it("shows why a save failed and keeps the sheet", async () => {
-    sdk.call.mockRejectedValueOnce(new Error("Workspace changed; return to the original workspace to save."));
     await mount();
+    sdk.call.mockRejectedValueOnce(new Error("Workspace changed; return to the original workspace to save."));
     await click(button("Save"));
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Workspace changed");
     expect(button("Save")?.disabled).toBe(false);
@@ -632,5 +633,60 @@ describe("adding under a heading", () => {
     expect(host.textContent).toContain("Added under “Food”");
     await click(button("Save"));
     expect(writes()).toEqual([["notes.update.v1", expect.objectContaining({ id: "n_3", text: `# Trip\n\n## Food\n\n- soup\n\n> A ring buffer is a queue.\n\n> — Source: [Ring buffers](${URL_A}) · via Browser\n\n## Trains` })]]);
+  });
+});
+
+describe("collecting in one note", () => {
+  const inNote = (over: object = {}) => {
+    const answer = must(sdk.call.getMockImplementation());
+    sdk.call.mockImplementation(async (action, input) => (action === "notes.collecting.v1" ? { note: { id: "n_1", title: "Reading list" } } : action === "notes.get.v1" ? { note: { ...NOTES[0], ...over } } : answer(action, input)));
+  };
+  const add = () => button("Add to “Reading list”");
+
+  it("offers the last note by its name, adds with one press, and Undo puts back which note it was", async () => {
+    inNote(); sdk.kv.set("collecting.v1", { id: "n_1", at: 5 });
+    await mount();
+    await click(add());
+    expect(writes()).toEqual([["notes.update.v1", expect.objectContaining({ id: "n_1", expectedUpdatedAt: 5_000, text: expect.stringContaining("> A ring buffer is a queue.\n\n> — Source: [Ring buffers]") })]]);
+    expect(host.textContent).toContain("Added to “Reading list”");
+    expect(sdk.kv.get("collecting.v1")).toMatchObject({ id: "n_1", at: expect.any(Number) });
+    await click(button("Undo"));
+    expect(sdk.kv.get("collecting.v1")).toEqual({ id: "n_1", at: 5 });
+  });
+
+  it("says so when the note has the passage, and writes nothing", async () => {
+    inNote({ text: `Reading list\n\n> A ring buffer is a queue.\n\n> — Source: [Ring buffers](${URL_A}) · via Browser` });
+    await mount();
+    await click(add());
+    expect(writes()).toEqual([]);
+    expect(host.textContent).toContain("Already in “Reading list”");
+    expect(button("Undo")).toBeUndefined();
+  });
+
+  it("another note is one press to the list, and a saved passage starts a collection while a whole page does not", async () => {
+    inNote();
+    await mount();
+    await click(button("Another note…"));
+    expect(radio("Add to", "Existing note")?.checked).toBe(true);
+    expect(add()).toBeUndefined();
+    await click(radio("Add to", "New note"));
+    await click(radio("Save as", "Whole page"));
+    await click(button("Save"));
+    expect(sdk.kv.get("collecting.v1")).toBeUndefined();
+    await click(button("Undo"));
+    await click(radio("Save as", "Clip"));
+    await click(button("Save"));
+    expect(sdk.kv.get("collecting.v1")).toMatchObject({ id: "n_new" });
+  });
+
+  it("names no note before the first one, but a note you have is one press away, and the end says what comes next", async () => {
+    await mount();
+    expect(host.querySelector(".capture-gather")?.textContent).toBe("Add to a note you have…");
+    await click(button("Add to a note you have…"));
+    expect(radio("Add to", "Existing note")?.checked).toBe(true);
+    expect(host.querySelector(".capture-gather")).toBeNull();
+    await click(radio("Add to", "New note"));
+    await click(button("Save"));
+    expect(host.textContent).toContain("The next words you select can go here too, with one press.");
   });
 });

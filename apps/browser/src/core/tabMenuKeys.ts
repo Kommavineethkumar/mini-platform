@@ -5,6 +5,8 @@
 export const SAVE_LATER_KEY = "Mod+Shift+B";
 /** Send to…: the page in front, to an app the person picks. Beside ⌥⇧⌘C (its link as Markdown), as ⇧⌘S is another key of Mini's elsewhere. */
 export const SEND_PAGE_KEY = "Mod+Alt+Shift+S";
+/** The words selected on the page, to the note they are collected in; with no such note yet, to Notes' sheet. N as in note. */
+export const KEEP_PASSAGE_KEY = "Mod+Alt+Shift+N";
 
 /** The chord (as `formatShortcut` reads it) for a tab-menu action, or undefined when that row has no key. */
 export function tabMenuKey(actionId: string, apple: boolean): string | undefined {

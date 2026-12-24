@@ -5,7 +5,7 @@ import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } f
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
-import { SAVE_LATER_KEY, SEND_PAGE_KEY } from "./tabMenuKeys";
+import { KEEP_PASSAGE_KEY, SAVE_LATER_KEY, SEND_PAGE_KEY } from "./tabMenuKeys";
 import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
@@ -69,6 +69,8 @@ export interface ToolbarInput {
   print?: string;
   standalone: boolean;
   canShare: boolean;
+  /** The words of the row that adds what is selected to the note the person collects in (collectNote.ts). Absent: there is no such note. */
+  collectIn?: string;
   /** Mini is in a team's workspace or project, and this page can go on its reading list. */
   teamPage?: boolean;
   /** The page belongs to a group the team shares: what picking it is called now. */
@@ -237,6 +239,8 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   list.push(later);
   // The page to any app: a page item too, so it is one press away in More and can stand in the bar.
   if (!i.standalone && i.canShare) list.push({ id: "menu:share", name: "Send to…", title: "Send to…", icon: "send", default: "menu", shortcut: SEND_PAGE_KEY });
+  // The words selected on it to the note they are collected in, by its name. In the bar, that is one press a passage. No key beside it: the name needs the room.
+  if (!i.standalone && i.canShare && i.collectIn) list.push({ id: "page:collectSelection", name: "Keep selected words", title: i.collectIn, icon: "note", default: "menu" });
   const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: i.downloadsBusy || i.downloadsUnseen ? "band" : "menu" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   list.push(downloads);
@@ -308,7 +312,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && i.siteSearch) m.push({ id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" });
   if (i.web) {
     for (const entry of MENU_PAGE_ENTRIES) {
-      m.push(entry);
+      m.push(entry.id === "page:noteSelection" && i.canShare && !i.collectIn ? { ...entry, shortcut: KEEP_PASSAGE_KEY } : entry);
       if (entry.id === "page:notePage" && i.followSite) m.push(MENU_FOLLOW_SITE);
     }
   }

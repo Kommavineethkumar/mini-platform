@@ -6,11 +6,12 @@ import { tabs } from "./state";
 import { citedPageOf, citedTabOf } from "./core/kinCited";
 import { quietToast } from "./live";
 import { recipesFor } from "./recipeThis";
+import { askCollecting, askCollectingSoon, collectingNote } from "./collectNote";
 
 export const readPageSelection = (tabId: string) => evalIn<string>(tabId, 'String(window.getSelection?.() ?? "").trim().slice(0, 4000)');
 /** How much of a page's text "Save page to Notes" reads for the sheet's "Whole page" choice. */
 export const NOTE_PAGE_TEXT = 20_000;
-export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelection" | "sendSelection" | "editor" | "recipe" | "speak";
+export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelection" | "collectSelection" | "sendSelection" | "editor" | "recipe" | "speak";
 export function capturePageActionSource(tabId: string) {
   const tab = tabs.value.tabs.find(t => t.id === tabId);
   if (!tab) return undefined;
@@ -28,6 +29,16 @@ export function isCurrentPageActionSource(source: PageActionSource) {
   return !!now && Object.keys(source).every(key => now[key as keyof PageActionSource] === source[key as keyof PageActionSource]);
 }
 export const pageActionChanged = "The page or workspace changed. Select the content again.";
+
+/**
+ * One key for the words selected on a page (`KEEP_PASSAGE_KEY`): into the note passages are collected in, or, before there is one, into
+ * Notes' sheet, where the person picks it.
+ */
+export async function keepPassage(tabId: string, selected?: string): Promise<void> {
+  const source = capturePageActionSource(tabId);
+  if (source && !source.private) await askCollecting();
+  await sharePageAction(tabId, collectingNote.peek() ? "collectSelection" : "noteSelection", selected || undefined, source);
+}
 
 export async function sharePageAction(tabId: string, action: PageAction, selected?: string, captured?: PageActionSource) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
@@ -71,13 +82,19 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
       text = read;
     }
     if (!isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
-    if (["askSelection", "noteSelection", "sendSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
+    if (["askSelection", "noteSelection", "collectSelection", "sendSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
     if (action === "speak") {
       if (text.length > 2000) { quietToast("Select up to 2,000 characters to read aloud."); return; }
       try { await mini.call("voice.speak.v1", { text }); } catch { quietToast("Voice is unavailable right now."); }
       return;
     }
     if (action === "editor") { mini.ui.openView({ app: "dev.mini.editor", view: "main", slot: "pane", params: { draft: { text, title, sourceUrl: tab.url } } }); return; }
+    if (action === "collectSelection") {
+      // One press: the passage joins the note the row named. Mini's notice says where it went, or why it did not.
+      const page = shareData(tab), note = collectingNote.peek();
+      if (page && note) await mini.intents.send({ intent: "collect.text", data: { text, title: page.title, url: page.url, app: "Browser", note: note.id } });
+      return;
+    }
     if (action === "sendSelection") {
       // "Send to…": the selected words and the page they are from, as a highlight's own Send to… has them, to an app the person picks.
       const page = shareData(tab), req = sendTextRequest({ text, title });
@@ -97,6 +114,7 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
         ? { url: tab.url, title, text, ...(text.length >= NOTE_PAGE_TEXT ? { textCut: true } : {}), app: "Browser", prefer: "page" }
         : { url: tab.url, title, selection: text, app: "Browser", prefer: "clip" };
       mini.ui.openView({ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture, ...(kinFrom ? { kinFrom } : {}), ...(kinPage ? { kinPage } : {}) } });
+      askCollectingSoon();
       return;
     }
     const result = await mini.intents.send({ intent: "ask.agent", data: { prompt: action === "askPage" ? `Help me understand ${title}` : `Explain this selection from ${title}`, attachments: [{ kind: "page", title, url: tab.url, text }] } });

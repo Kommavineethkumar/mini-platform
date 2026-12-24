@@ -237,10 +237,16 @@ describe("runLasso", () => {
     await runLasso(act("send-to"), quiet);
     expect(quiet.sendIntent.mock.calls[0]?.[2]).toMatchObject({ text: "Hello brave world", title: "A page" });
   });
-  it("asks no app for its words before Send to… is pressed, and sends nothing when the card was closed meanwhile", async () => {
+  it("Save to Notes hands over the words alone and the place in the PDF, when the app says where they are", async () => {
+    setLassoSelection(sel({ item: "r1", app: "dev.mini.reader", appName: "Reader", url: undefined, title: undefined }));
+    const d = deps({ words: vi.fn(async () => ({ text: "> Hello\n\n[Vents, p. 12]", title: "Vents, p. 12", plain: "Hello", source: { kind: "document" as const, path: "papers/vents.pdf", page: 14, title: "Vents" } })) });
+    await runLasso(act("save-note"), d);
+    expect(d.sendIntent.mock.calls[0]?.slice(0, 4)).toEqual(["dev.mini.reader", "share.text", { text: "Hello", title: "Vents", sourceTitle: "Vents", app: "Reader", path: "papers/vents.pdf", page: 14 }, "dev.mini.notes/view:capture"]);
+  });
+  it("asks no app for its words before a row that hands them over is pressed, and sends nothing when the card was closed meanwhile", async () => {
     setLassoSelection(sel({ item: "n1" }));
     const d = deps({ words: vi.fn(async () => { closeLasso(); return null; }) });
-    await runLasso(act("save-note"), d);
+    await runLasso(act("copy"), d);
     expect(d.words).not.toHaveBeenCalled();
     setLassoSelection(sel({ item: "n1" }));
     d.sendIntent.mockClear();

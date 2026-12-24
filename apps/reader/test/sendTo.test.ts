@@ -1,11 +1,15 @@
 // "Send to…" in the Reader (src/sendTo.ts): exactly what leaves for a passage and for the kept excerpts.
 import { describe, expect, it } from "vitest";
 import { openTarget } from "../src/policy";
-import { excerptsRequest, passageRequest } from "../src/sendTo";
+import { excerptsRequest, passageRequest, plainPassage } from "../src/sendTo";
 import type { Excerpt } from "../src/study/model";
 import { excerptsMarkdown, shareDoc } from "../src/study/share";
 
 const doc = { title: "Deep-sea vents", path: "papers/vents.pdf" };
+
+it("the words alone, for a note that quotes and cites them itself: one line a paragraph", () => {
+  expect(plainPassage("Vents were\nfound in 1977.\n \nLife was\nthere.")).toBe("Vents were found in 1977.\n\nLife was there.");
+});
 
 describe("passageRequest", () => {
   it("quotes the passage with its page, and opens the PDF there again", () => {

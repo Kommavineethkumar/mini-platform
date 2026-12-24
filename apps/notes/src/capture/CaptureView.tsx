@@ -10,6 +10,7 @@ import type { Note } from "../core";
 import { ROOM_OPTS, collabApi } from "../ui/collabApi";
 import { CAPTURE_SOURCE_APP, MAX_LINE, appLabel, captureModes, defaultMode, docWhere, hostOf, parseCapture, previewOf, sourceLine, type Capture, type CaptureMode } from "./capture";
 import { headingsToAddUnder } from "./add";
+import { COLLECT_KEY, holds } from "./collect";
 import { teamStore, workerStore, type CaptureStore, type Saved, type Target } from "./store";
 import { digestOf, endedHere, setEnded, type Ended } from "../dealtWith";
 import { useLabSwitch } from "../labSwitch";
@@ -19,6 +20,7 @@ import { CapturedPicture } from "../pictures/PictureViews";
 import "./capture.css";
 
 type Place = "mine" | "team";
+interface Gathering { id: string; title: string }
 type Phase = "form" | "saving" | "saved" | "cancelled";
 
 const count = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "character" : "characters"}`;
@@ -162,12 +164,15 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // `opens`: one that was saved before this pane started again, and whether Notes can show it from here.
-  const [saved, setSaved] = useState<{ result: Saved; place: Place; opens?: boolean } | null>(ended?.was === "saved" ? { result: { id: ended.note, title: "", appended: ended.added }, place: "mine", opens: ended.opens } : null);
+  const [saved, setSaved] = useState<{ result: Saved; place: Place; opens?: boolean; held?: true } | null>(ended?.was === "saved" ? { result: { id: ended.note, title: "", appended: ended.added }, place: "mine", opens: ended.opens } : null);
   const key = useMemo(() => digestOf(capture), [capture]);
   // How to open it again where it came from stays beside a note of the person's own, on this device.
   const way = (note: string, keep: boolean) => (capture.back && capture.fromApp && place === "mine"
     ? keepWay(note, { app: capture.fromApp, name: appLabel(capture) || "the app it came from", title: capture.title, ...capture.back }, keep, workspace.current) : undefined);
   const [undoing, setUndoing] = useState(false);
+  // The note passages are collected in (collect.ts): one press adds this one to it as well. `was`: what is remembered of it, for Undo.
+  const [gathering, setGathering] = useState<Gathering | null>(null);
+  const was = useRef<unknown>(undefined);
   // "More options" holds the rarer choices; it stays open while one of them is in use.
   const [moreOpen, setMoreOpen] = useState(false);
   // The team workspace or project the person is in, once its room is open and they may write there.
@@ -213,6 +218,22 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
     return () => { gone = true; room?.close(); };
   }, []);
 
+  // Only its name is shown; its text is read at the press. In a team's place the notes listed are the team's.
+  const personal = !inTeam;
+  useEffect(() => {
+    if (!personal) return;
+    let live = true;
+    void Promise.resolve(mini.call("notes.collecting.v1", {})).then((r) => { if (live) setGathering((r as { note?: Gathering } | null)?.note ?? null); }, () => { /* not offered */ });
+    return () => { live = false; };
+  }, [personal]);
+  const collectIn = async (id: string) => {
+    try {
+      was.current = await mini.kv.get(COLLECT_KEY, workspace.current) ?? null;
+      await mini.kv.set(COLLECT_KEY, { id, at: Date.now() }, workspace.current);
+    } catch { /* the next passage goes through the sheet again */ }
+  };
+  const collectAsBefore = async () => { try { if (was.current !== undefined) await mini.kv.set(COLLECT_KEY, was.current, workspace.current); } catch { /* the same */ } };
+
   // Mod+Enter saves from anywhere on the sheet.
   const saveRef = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
@@ -243,15 +264,24 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
 
   // In a team scope the Notes view lists the team's notes, so a note kept as "Mine" is not there to open.
   const opensHere = (kept: Place) => !(inTeam && kept === "mine");
-  const save = async () => {
-    if (busy.current || !canSave) return;
+  const save = async (into?: Gathering) => {
+    if (busy.current || (into ? phase !== "form" : !canSave)) return;
     busy.current = true; setPhase("saving"); setError(null); setNotice(null);
     try {
-      const result = existing && target ? await store.append(target, capture, mode, line, heading?.at) : await store.create(capture, mode, line);
+      const to = into && ((await mini.call("notes.get.v1", { id: into.id })) as { note: Target }).note;
+      if (to && !line && holds(to.text, capture, mode)) {
+        handoff.finish();
+        setSaved({ result: { id: to.id, title: to.title, appended: true }, place: "mine", held: true }); setPhase("saved");
+        return;
+      }
+      const result = to ? await mine.append(to, capture, mode, line) : existing && target ? await store.append(target, capture, mode, line, heading?.at) : await store.create(capture, mode, line);
+      const kept = to ? "mine" : place;
       handoff.finish();
-      setSaved({ result, place }); setPhase("saved");
+      // A whole page or a bookmark is a note of its own; passages, and anything added to a note, are the start of a collection.
+      if (kept === "mine" && personal && (result.appended || mode === "clip")) await collectIn(result.id);
+      setSaved({ result, place: kept }); setPhase("saved");
       await way(result.id, true);
-      void setEnded(key, { was: "saved", note: result.id, added: result.appended, opens: opensHere(place) });
+      void setEnded(key, { was: "saved", note: result.id, added: result.appended, opens: opensHere(kept) });
       requestAnimationFrame(() => openRef.current?.querySelector<HTMLElement>("button")?.focus());
     } catch (e) {
       // A note that changed since it was listed is left alone: the picker reads it again.
@@ -264,6 +294,7 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
     setUndoing(true);
     try {
       await saved.result.undo();
+      await collectAsBefore();
       void way(saved.result.id, false);
       void setEnded(key, null);
       handoff.typed(line !== "");
@@ -279,16 +310,19 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
     closeSheet();
   };
 
-  saveRef.current = save;
+  saveRef.current = () => save();
 
   if (phase === "saved" && saved) {
     const r = saved.result;
+    // Only once passages are collected in it: what the menus of other apps offer from now on.
+    const goesOn = was.current !== undefined && !saved.held;
     const canOpen = saved.opens ?? opensHere(saved.place), before = saved.opens !== undefined;
     return (
       <div class="capture mini-root">
         <div class="capture-done" role="status" ref={openRef}>
-          <div class="capture-done-head"><Icon name="check" size={16} color="var(--ok)" /><span>{before ? "This is in your notes already" : r.appended ? `Added to “${r.title}”` : "Saved to Notes"}</span></div>
+          <div class="capture-done-head"><Icon name="check" size={16} color="var(--ok)" /><span>{before ? "This is in your notes already" : saved.held ? `Already in “${r.title}”` : r.appended ? `Added to “${r.title}”` : "Saved to Notes"}</span></div>
           {before ? capture.title && <div class="muted capture-sm">{capture.title}</div> : !r.appended && <div class="muted capture-sm">{r.title}</div>}
+          {goesOn && <div class="muted capture-sm">The next words you select can go here too, with one press.</div>}
           {!canOpen && <div class="muted capture-sm">Kept in your own notes on this device. Notes shows the team's notes here, so it is not in that list.</div>}
           {error && <Problem text={error} />}
           <div class="capture-actions">
@@ -386,6 +420,13 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
           )}
         </fieldset>
       </details>
+
+      {!existing && (
+        <div class="capture-gather">
+          {gathering && personal && <Button icon="plus" title={`Add to “${gathering.title}”`} disabled={saving} onClick={() => void save(gathering)}><span class="capture-gather-name">Add to “{gathering.title}”</span></Button>}
+          <LinkButton size="inline" disabled={saving} onClick={() => { setExisting(true); requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>(".capture-picker input.inp")?.focus()); }}>{gathering && personal ? "Another note…" : "Add to a note you have…"}</LinkButton>
+        </div>
+      )}
 
       {sourceWords(capture) && <p class="muted capture-sm capture-fine">{sourceWords(capture)}</p>}
       {error && <Problem text={error} />}

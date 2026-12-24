@@ -202,6 +202,13 @@ describe("toolbarMenu", () => {
   });
   it("leaves out what does not apply", () => {
     // Send to… is a page item, so it is at rest in More and can stand in the bar: only for a page that may be sent.
+    // The note passages are collected in is named by a page item; without one, the key stands by "Save selection to Notes".
+    const row = (i: ToolbarInput, id: string) => [...toolbarItems(i), ...toolbarMenu(i)].find((x) => x.id === id);
+    expect(row({ ...base, collectIn: "Add to “Laptops”" }, "page:collectSelection")).toMatchObject({ title: "Add to “Laptops”", default: "menu" });
+    expect(row({ ...base, collectIn: "Add to “Laptops”" }, "page:noteSelection")).not.toHaveProperty("shortcut");
+    expect(row(base, "page:collectSelection")).toBeUndefined();
+    expect(row(base, "page:noteSelection")).toHaveProperty("shortcut", "Mod+Alt+Shift+N");
+    expect(row({ ...base, canShare: false, collectIn: "Add to “Laptops”" }, "page:collectSelection")).toBeUndefined();
     const send = (i: ToolbarInput) => toolbarItems(i).find((x) => x.id === "menu:share");
     expect(send({ ...base, canShare: true })).toMatchObject({ title: "Send to…", default: "menu", shortcut: "Mod+Alt+Shift+S" });
     expect(send({ ...base, canShare: false })).toBeUndefined();

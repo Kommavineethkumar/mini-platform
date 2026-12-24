@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "preact/hooks";
-import { MenuItem, MenuSep } from "@mini/kit";
+import { MenuItem, MenuSep, formatShortcut } from "@mini/kit";
 import { SEND_TO } from "@mini/sdk/sendTo";
+import { KEEP_PASSAGE_KEY } from "../core/tabMenuKeys";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
 import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
 import { FOLLOW_SITE_LABEL, articleMenuOpened, canFollow, followSite } from "../articles";
 import { tabs } from "../state";
+import { askCollecting, collectLabel, collectingNote } from "../collectNote";
 import { siteKey, tabGetsLayout } from "../siteLayout";
 import { editSite, revertSite, siteEditCount } from "../siteLayoutLive";
 import { copyPassage, type PassageCopy } from "../copyPassage";
@@ -72,7 +74,13 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
   // Never on a private tab, whose words no other app gets.
   const sendSelection = <MenuItem icon="send" sub="The words you selected" onClick={() => run("sendSelection")}>{SEND_TO}</MenuItem>;
   const isPrivate = !!tabs.value.tabs.find((t) => t.id === tabId)?.private;
-  if (part === "daily") return <>{askPage}{!!selection && askSelection}{!!selection && sendAtRest && !isPrivate && sendSelection}</>;
+  // The note passages are collected in, by its name; "Save selection to Notes" is the way to another.
+  const words = (part === "all" || !!given) && !isPrivate;
+  useEffect(() => { if (words) void askCollecting(); }, [words]);
+  const note = words ? collectingNote.value : null;
+  const key = formatShortcut(KEEP_PASSAGE_KEY);
+  const collect = note && <MenuItem icon="plus" shortcut={part === "all" ? key : undefined} sub={part === "all" ? "The words you selected" : undefined} onClick={() => run("collectSelection")}>{collectLabel(note.title)}</MenuItem>;
+  if (part === "daily") return <>{askPage}{!!selection && askSelection}{collect}{!!selection && sendAtRest && !isPrivate && sendSelection}</>;
   // The right-click menu offers selection rows only with a selection; the Browser's own menu (no selection known) keeps them.
   const selectionRows = part === "rest" ? !!selection : selection === undefined || !!selection;
   return <>
@@ -87,7 +95,8 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
       {!!selection && offersShortcuts(tabs.value.tabs.find((t) => t.id === tabId)) && SELECTION_SHORTCUTS.map((sc) => (
         <MenuItem key={sc.action} icon={sc.icon} onClick={() => { if (claim()) runSelectionShortcut(sc.action, selection, tabs.value.tabs.find((t) => t.id === tabId), at); }}>{sc.label}</MenuItem>
       ))}
-      <MenuItem icon="file" onClick={() => run("noteSelection")}>Save selection to Notes</MenuItem>
+      {part === "all" && collect}
+      <MenuItem icon="file" shortcut={part === "all" && !note && !isPrivate ? key : undefined} onClick={() => run("noteSelection")}>Save selection to Notes</MenuItem>
       {part === "rest" && !sendAtRest && !isPrivate && sendSelection}
       {part === "all" && !isPrivate && <MenuItem icon="send" onClick={() => run("sendSelection")}>Send selection to…</MenuItem>}
       <MenuItem icon="copy" onClick={() => copyWords("source")}>Copy with source</MenuItem>

@@ -2,6 +2,7 @@ import type { Bridge } from "./bridge";
 import type { IntentBack } from "@mini/types";
 import { parseSeamPlace, type SeamPlace } from "@mini/types/seam";
 import { parseIntentBack } from "./intents";
+import { parseSource, type SourceRef } from "./source";
 
 /** What the person has selected in an app frame (CONTRACT § 5, "Selection report"). Empty `text` means cleared. */
 export interface SelectionReport {
@@ -28,16 +29,24 @@ export const SELECTION_WHERE = "selection.where";
  * passage with its page), a name for them and the way back to them. An app that does not handle it sends the plain words.
  */
 export const SELECTION_WORDS = "selection.words";
-export interface SelectionWords { text: string; title?: string; back?: IntentBack }
+export interface SelectionWords {
+  text: string;
+  title?: string;
+  back?: IntentBack;
+  /** The words alone, when `text` dresses them up (quote marks, the citation under them): for an app that quotes and cites them its own way. */
+  plain?: string;
+  /** Where the words are (docs/design/sources.md): a PDF and its page, say. */
+  source?: SourceRef;
+}
 const WORDS_MAX = 200_000, WORDS_TITLE_MAX = 300;
 
-/** An answer to `selection.words` as a plain copy: text cut to 200,000 characters, a one-line title, a way back that is one. Null when it holds no words. */
+/** An answer to `selection.words` as a plain copy: text cut to 200,000 characters, a one-line title, a way back and a source that are ones. Null when it holds no words. */
 export function parseSelectionWords(raw: unknown): SelectionWords | null {
-  const v = raw as { text?: unknown; title?: unknown; back?: unknown } | null | undefined;
+  const v = raw as { text?: unknown; title?: unknown; back?: unknown; plain?: unknown; source?: unknown } | null | undefined;
   if (typeof v !== "object" || !v || typeof v.text !== "string" || !v.text.trim()) return null;
   const title = typeof v.title === "string" ? v.title.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, WORDS_TITLE_MAX) : "";
-  const back = parseIntentBack(v.back);
-  return { text: v.text.slice(0, WORDS_MAX), ...(title ? { title } : {}), ...(back ? { back } : {}) };
+  const back = parseIntentBack(v.back), source = parseSource(v.source), plain = typeof v.plain === "string" && v.plain.trim() ? v.plain.slice(0, WORDS_MAX) : "";
+  return { text: v.text.slice(0, WORDS_MAX), ...(title ? { title } : {}), ...(back ? { back } : {}), ...(plain ? { plain } : {}), ...(source ? { source } : {}) };
 }
 
 export interface SelectionUi {

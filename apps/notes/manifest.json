@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.38.0",
+  "version": "1.39.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1061,6 +1061,182 @@
         "kind": "text",
         "template": "Adds to a note: “{text}”"
       }
+    },
+    {
+      "id": "notes.collecting.v1",
+      "title": "Which note passages go to",
+      "description": "The note the person is collecting passages in: the one they last saved a page or a passage to from another app, in the last two weeks. Its id and title only. Nothing when there is none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the call if the active workspace has changed"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ]
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.collect.v1",
+      "title": "Add a passage to the note you collect in",
+      "description": "Adds a passage the person chose in another app to the note they are collecting in, as a quote with where it is from. A passage that is in the note already is not added again. For the person's own press: an agent adds to a note with notes.append.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The passage"
+          },
+          "title": {
+            "type": "string",
+            "description": "The title of the page or file it is from"
+          },
+          "sourceTitle": {
+            "type": "string",
+            "description": "The same, when title names the passage itself"
+          },
+          "url": {
+            "type": "string",
+            "description": "The page it is from, http or https"
+          },
+          "app": {
+            "type": "string",
+            "description": "What the sending app calls itself"
+          },
+          "path": {
+            "type": "string",
+            "description": "The PDF it is from, by its path in the workspace"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The page of the PDF"
+          },
+          "web": {
+            "type": "string",
+            "description": "The address the PDF came from"
+          },
+          "back": {
+            "type": "object",
+            "description": "The way back to it in the sending app: view and params"
+          },
+          "note": {
+            "type": "string",
+            "description": "The id of the note the menu named. Nothing is added when the person collects in another one by now"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the call if the active workspace has changed"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "title": {
+            "type": "string",
+            "description": "The note's title"
+          },
+          "added": {
+            "type": "boolean",
+            "description": "false when the note held the passage already"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take the passage out again: one of Notes' own actions and its input, with what it does in a line",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "added"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds a passage to the note you collect in: “{text}”"
+      }
+    },
+    {
+      "id": "notes.collect.undo.v1",
+      "title": "Take the last passage out again",
+      "description": "Takes the passage that was added last out of the note, only while it stands there as it was put. What was written after it stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "key": {
+            "type": "string",
+            "description": "The key notes.collect.v1 answered with in its undo"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the call if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     },
     {
       "id": "notes.copy.v1",
@@ -2656,6 +2832,17 @@
         "kind": "$.kind"
       },
       "result": { "view": "main", "params": { "noteId": "$.id" } }
+    },
+    {
+      "intent": "collect.text",
+      "title": "Add to the note you collect in",
+      "action": "notes.collect.v1",
+      "result": {
+        "view": "main",
+        "params": {
+          "noteId": "$.id"
+        }
+      }
     }
   ],
   "capabilities": [

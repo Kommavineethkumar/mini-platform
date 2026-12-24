@@ -108,6 +108,12 @@ describe("browserShortcutCommand", () => {
     expect(browserShortcutCommand({ ...ctrlAlt, getModifierState: (k: string) => k === "AltGraph" } as unknown as KeyboardEvent, true)).toBeNull();
     expect(browserKeyOnce("browser.copyMarkdownLink")).toBe(true);
   });
+  it("keeps the selected words with ⌥⇧⌘N and Ctrl+Alt+Shift+N, once while held; ⇧⌘N stays a private tab", () => {
+    expect(browserShortcutCommand(key("˜", "KeyN", { shift: true, alt: true }), true)).toBe("browser.keepPassage");
+    expect(browserShortcutCommand({ ...key("N", "KeyN", { shift: true, alt: true }), metaKey: false, ctrlKey: true }, true)).toBe("browser.keepPassage");
+    expect(browserShortcutCommand(key("N", "KeyN", { shift: true }), true)).toBe("browser.newPrivateTab");
+    expect(browserKeyOnce("browser.keepPassage")).toBe(true);
+  });
   it("sends the page with ⌥⇧⌘S and Ctrl+Alt+Shift+S, once while held", () => {
     expect(browserShortcutCommand(key("Í", "KeyS", { shift: true, alt: true }), true)).toBe("browser.sendPage");
     expect(browserShortcutCommand({ ...key("S", "KeyS", { shift: true, alt: true }), metaKey: false, ctrlKey: true }, true)).toBe("browser.sendPage");

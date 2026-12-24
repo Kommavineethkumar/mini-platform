@@ -12,6 +12,11 @@ describe("the answer to selection.words", () => {
     expect(parseSelectionWords({ text: "x", title: 4, back: { view: "", params: {} } })).toEqual({ text: "x" });
     expect(parseSelectionWords({ text: "x".repeat(300_000) })?.text).toHaveLength(200_000);
   });
+  it("keeps the words alone and where they are, read as any source is", () => {
+    const source = { kind: "document", path: "papers/a.pdf", page: 3, title: "Vents" };
+    expect(parseSelectionWords({ text: "> a", plain: "a", source: { ...source, secret: 1 } })).toEqual({ text: "> a", plain: "a", source });
+    expect(parseSelectionWords({ text: "> a", plain: " ", source: { kind: "folder", path: "x" } })).toEqual({ text: "> a" });
+  });
   it("is nothing without words", () => {
     for (const bad of [null, undefined, "text", [], {}, { text: " \n" }, { text: 3 }]) expect(parseSelectionWords(bad)).toBeNull();
   });

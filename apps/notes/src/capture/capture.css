@@ -45,3 +45,8 @@
 .capture-done { display: flex; flex-direction: column; gap: var(--sp-2); }
 .capture-done .capture-actions { justify-content: flex-start; margin-top: var(--sp-2); }
 .capture-done-head { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+/* The note passages are collected in, one press away. A long name is cut, never the way to another note. */
+.capture-gather { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.capture-gather > .btn { flex: 0 1 auto; min-width: 0; }
+.capture-gather > :last-child { flex: none; }
+.capture-gather-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
