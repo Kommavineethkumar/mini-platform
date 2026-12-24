@@ -470,15 +470,15 @@ export function App() {
         .catch((e) => setNotice(explain(e)));
     };
     const bootParams = mini.view.params;
-    let receivedBoot = false, bootFromParams = false;
+    let receivedBoot = false, bootFromParams = false, booted = false;
     // SDK flushes held params before its queued initial intent if this listener subscribes first. During boot the
     // actual queued params take priority over both the startup snapshot and its intent notification.
-    let offBootParams: (() => void) | undefined = mini.on("params", (p) => {
-      if (!live) return;
+    // It stays for what is opened later: a view that is open already is handed its new params here. An intent comes by itself then.
+    const offParams = mini.on("params", (p) => {
+      if (!live || (booted && !!p && typeof p === "object" && "intent" in p)) return;
       receivedBoot = bootFromParams = true;
       openParams(p);
     });
-    const stopBootParams = () => { offBootParams?.(); offBootParams = undefined; };
     const offIntent = mini.on("intent", (d) => {
       if (!live || bootFromParams) return;
       receivedBoot = true;
@@ -493,13 +493,13 @@ export function App() {
       openParams(args);
     });
     queueMicrotask(() => {
-      stopBootParams();
+      booted = true;
       bootFromParams = false;
       if (live && !receivedBoot) openParams(bootParams);
     });
     // What it can touch (accessTaken.ts): the shell's word that the person took the workspace folder back on the map, or put it back.
     const offAccess = mini.on("access", (change) => { session.folder.access(change); });
-    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); stopBootParams(); offIntent(); offCmd(); offAccess(); };
+    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); offParams(); offIntent(); offCmd(); offAccess(); };
   }, [loadRecent]);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------
