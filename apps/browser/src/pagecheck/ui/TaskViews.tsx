@@ -1,6 +1,6 @@
 // A failed page check as a task: the dialog that shows what goes, and the lines under a result (add it, the task it became, and
 // saying there that the check passes again). What a press does is ../task.ts.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { Banner, Button, BusyButton, Checkbox, Dialog, Disclosure, ErrorNote, Field, TextArea } from "@mini/kit";
 import { TITLE_MAX, typedTitle, WORDS_MAX, placeOf } from "../core/task";
@@ -44,6 +44,9 @@ export function TaskDialog({ a }: { a: TaskAsk }) {
   const [title, setTitle] = useState(a.title), [words, setWords] = useState(""), [withPicture, setWith] = useState(true);
   void checks.value; void runs.value;
   const busy = !!a.busy, stale = busy ? null : taskStale(a), team = isTeamWorkspace(mini.context);
+  // Said at the top, and brought into sight: with a picture the dialog is longer than its window, and "Add task" is always in reach.
+  const sorry = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (stale || a.problem) sorry.current?.scrollIntoView?.({ block: "nearest" }); }, [stale, a.problem]);
   // The panel can go on to a run, or to nothing, with this open: then it is closed for good.
   useEffect(() => closeTaskAsk, []);
   // Read at the press: the dialog's Escape keeps the way to close it was opened with.
@@ -53,6 +56,12 @@ export function TaskDialog({ a }: { a: TaskAsk }) {
     <Dialog title="Add a task" width={480} first="textarea" onClose={close} sub={`This is what the task will say.${team ? " Everyone who sees the board sees it." : ""}`}
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><BusyButton kind="primary" busy={busy} disabled={!!stale || !typedTitle(title)} onClick={() => add(withPicture)}>Add task</BusyButton></>}>
       <div class="pc-ask">
+        {(stale || a.problem) && (
+          <div ref={sorry} class="pc-ask-sorry">
+            <ErrorNote error={stale ? STALE[stale] : a.problem?.text ?? ""} />
+            {!stale && a.problem?.without && <Button size="sm" onClick={() => { setWith(false); add(false); }}>Add without the picture</Button>}
+          </div>
+        )}
         <Field label="Title" value={title} disabled={busy} onInput={(v) => setTitle(v.slice(0, TITLE_MAX))} onEnter={() => add(withPicture)} />
         <TextArea label="Your own words" rows={2} value={words} maxLength={WORDS_MAX} disabled={busy} onInput={setWords} hint="Optional. They come before the report." />
         {a.shot && <>
@@ -60,8 +69,6 @@ export function TaskDialog({ a }: { a: TaskAsk }) {
           {withPicture && <img class="pc-ask-shot" src={`data:${a.shot.mime};base64,${a.shot.data}`} alt="The page where the check failed" />}
         </>}
         <Disclosure title="The report that goes with it"><pre class="pc-report">{taskWords(a, words, withPicture).report}</pre></Disclosure>
-        {stale ? <ErrorNote error={STALE[stale]} /> : a.problem && <ErrorNote error={a.problem.text} />}
-        {!stale && a.problem?.without && <div><Button size="sm" onClick={() => { setWith(false); add(false); }}>Add without the picture</Button></div>}
       </div>
     </Dialog>
   );

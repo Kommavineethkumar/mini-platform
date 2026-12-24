@@ -114,7 +114,8 @@ export async function addCheckTask(typed: string, words: string, withPicture: bo
   const here = workspace() === a.workspace && !!checkById(a.checkId);
   if (!r.ok) { if (here) waiting.value = { ...waiting.peek(), [a.checkId]: a.last.at }; return; }
   const id = boardTaskId(r), stored = !here || await keepTask(a.checkId, { ...(id ? { id } : {}), title, at: d.now(), failedAt: placeOf(a.last) });
-  d.note(stored ? "Task added." : "Task added. This page check couldn't keep it in mind, so its link goes when the Browser closes.");
+  // That it was added is said by Mini itself, which delivered it.
+  if (!stored) d.note("Task added. This page check couldn't keep it in mind, so its link goes when the Browser closes.");
 }
 
 /** Why nothing was said on the task, as a sentence. Never another program's own words. */

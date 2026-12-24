@@ -212,7 +212,7 @@ describe("what changes meanwhile", () => {
     await act(async () => { change(); });
     w.go(board); await settle();
     expect([...store.keys()].filter((k) => k.includes(".task."))).toEqual([]); expect(C.tasks.peek()).toEqual({});
-    expect(quietToast).toHaveBeenCalledWith("Task added.");
+    expect(quietToast).not.toHaveBeenCalled();
   });
 
   it("deleting takes the task away, Undo brings it back, and a copy or a file never has it", async () => {
