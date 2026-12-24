@@ -78,7 +78,7 @@ function Card({ card, online, haptic, last, newId, send }: {
         <ol class="rc-steps" aria-label="Plan">
           {card.steps.map((s, i) => (
             <li class={`rc-step ${s.state}`} aria-current={i === card.current ? "step" : undefined}>
-              <span class="rc-mark" aria-hidden="true">{s.state === "done" ? "✓" : i === card.current ? "›" : "·"}</span>
+              <span class="rc-mark" aria-hidden="true">{s.state === "done" ? <Icon name="check" size={12} /> : i === card.current ? <Icon name="right" size={12} /> : "·"}</span>
               <span>{s.title || `Step ${i + 1}`}</span>
             </li>
           ))}

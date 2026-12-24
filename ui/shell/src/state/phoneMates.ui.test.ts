@@ -7,10 +7,10 @@ import { api } from "../api/client";
 import { must } from "../testSupport";
 import { __resetPhoneMatesForTests, phoneMatesDigest, takeMatesFromPhone } from "./phoneMates";
 
-const h = vi.hoisted(() => ({ go: vi.fn(() => true), locked: { value: false }, scope: { value: null as unknown }, here: { value: [] as unknown[] }, away: { value: [] as unknown[] }, status: new Map<string, unknown>(), all: { people: [] as unknown[], whole: true }, join: null as unknown as Record<string, { value: unknown }> & { ask: ReturnType<typeof vi.fn> } }));
+const h = vi.hoisted(() => ({ go: vi.fn(() => true), led: { value: null as unknown }, locked: { value: false }, scope: { value: null as unknown }, here: { value: [] as unknown[] }, away: { value: [] as unknown[] }, status: new Map<string, unknown>(), all: { people: [] as unknown[], whole: true }, join: null as unknown as Record<string, { value: unknown }> & { ask: ReturnType<typeof vi.fn> } }));
 vi.mock("./audience", async (real) => { h.locked = signal(false); return { ...(await real<typeof import("./audience")>()), lockedNow: h.locked }; });
 vi.mock("./itemDiscussions", () => { h.scope = signal<unknown>(null); return { activeTeamScope: h.scope }; });
-vi.mock("./peopleHere", () => { h.here = signal<unknown[]>([]); return { peopleHere: h.here, goToPerson: h.go }; });
+vi.mock("./peopleHere", () => { h.here = signal<unknown[]>([]); h.led = signal<unknown>(null); return { peopleHere: h.here, goToPerson: h.go, following: h.led, follow: (p: { id: string; name: string }) => { h.led.value = { id: p.id, name: p.name }; }, stopFollowing: () => { h.led.value = null; } }; });
 vi.mock("./teamStatus", () => { h.away = signal<unknown[]>([]); return { awayWithStatus: h.away, statusClock: signal(1), statusOf: (id: string) => h.status.get(id) }; });
 vi.mock("./joinMe", () => {
   h.join = { joinItem: signal<unknown>(null), canAsk: signal<unknown[]>([]), askedPeople: signal<unknown>(new Map()), askShowsMore: signal(false), joinClock: signal(1), ask: vi.fn() } as unknown as typeof h.join;
@@ -33,7 +33,7 @@ beforeEach(() => {
   h.all = { whole: true, people: [{ userId: "u_me", name: "Asha" }, { userId: "u_ben", name: "Ben" }, { userId: "u_cy", name: "Cy" }] };
   vi.spyOn(api, "portal").mockImplementation((async (_a: string, _m: string, path: string, body?: unknown) => { calls.push({ path, body }); if (down) throw new Error("offline"); return { conversation: { id: "cv_9" }, message: {} }; }) as typeof api.portal);
 });
-afterEach(() => { __resetPhoneMatesForTests(); h.status.clear(); h.locked.value = false; h.join.joinItem.value = null; h.join.canAsk.value = []; h.join.askedPeople.value = new Map(); h.join.askShowsMore.value = false; vi.restoreAllMocks(); });
+afterEach(() => { __resetPhoneMatesForTests(); h.status.clear(); h.locked.value = false; h.led.value = null; h.join.joinItem.value = null; h.join.canAsk.value = []; h.join.askedPeople.value = new Map(); h.join.askShowsMore.value = false; vi.restoreAllMocks(); });
 
 it("lists who is here with what they say or show, then who left word, and nothing of an account", () => {
   expect(now()).toMatchObject({ where: "Design", read: "some", people: [{ name: "Ben", line: "Launch plan in Canvas", here: true }, { name: "Priya", line: "Back on Monday" }] });
@@ -132,4 +132,27 @@ it("opens on the computer what one of them has open, if it is still that", async
   h.here.value = [{ id: "u_ben", name: "Ben", app: { id: "c", name: "Canvas" }, item: { key: "other", title: "Budget" } }];
   await press({ press: "go", to, item: at.id });
   expect([h.go.mock.calls.length, now().last]).toMatchObject([0, { ok: false, say: "Not opened. Ben has something else open now." }]);
+});
+it("follows one who is here, says whom it follows, and stops", async () => {
+  await press({ press: "follow", to: idOf("Ben") });
+  expect(h.led.value).toEqual({ id: "u_ben", name: "Ben" });
+  expect(now()).toMatchObject({ follows: idOf("Ben"), last: { ok: true, say: "Ben is in Launch plan in Canvas." } });
+  await press({ press: "stop" });
+  expect(h.led.value).toBeNull();
+  expect(now().follows).toBeUndefined();
+  expect(now().last).toMatchObject({ ok: true, say: "Your computer no longer follows Ben." });
+  await press({ press: "stop" });
+  expect(now().last).toMatchObject({ ok: true, say: "Your computer follows nobody now." });
+});
+it("follows nobody who is away, unlisted, or in another place, and nothing while Mini is locked", async () => {
+  await press({ press: "follow", to: idOf("Priya") });
+  expect(now().last).toMatchObject({ ok: false, say: "Not followed. Priya is not here now." });
+  await press({ press: "follow", to: "x-99" });
+  expect(now().last).toMatchObject({ ok: false, say: "Not followed. They are no longer in this list." });
+  const ben = idOf("Ben"), was = now().place;
+  h.scope.value = scope("w:a/o/other", "Sales");
+  await press({ press: "follow", to: ben, place: was });
+  h.locked.value = true;
+  await takeMatesFromPhone({ mates: 1, place: was, cmd: "lk", press: "follow", to: ben });
+  expect(h.led.value).toBeNull();
 });
