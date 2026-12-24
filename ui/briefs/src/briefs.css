@@ -42,17 +42,20 @@
 .brief-firsts { width: min(560px, 100%); display: flex; flex-direction: column; gap: var(--sp-6); }
 .brief-with { gap: var(--sp-25); }
 .brief-with h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-.brief-with .brief-first-sub { margin-inline-start: auto; flex: none; }
+.brief-with .brief-first-sub { margin-inline-start: auto; flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brief-with .brief-first-sub[data-standing="needs"], .brief-with .brief-first-sub[data-standing="failed"] { color: var(--ink); font-weight: var(--fw-medium); }
-li.brief-could { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-25); }
-.brief-first .brief-could > button { flex: 1; min-width: 0; width: auto; padding-inline-end: var(--sp-2); }
-.brief-first li > button.brief-could-words { flex: 1; min-width: 0; width: auto; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-2) var(--sp-25) var(--sp-4); }
+/* A bot with a long name takes a line of its own for its button, so the words it is about keep a readable width. */
+li.brief-could { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-25); }
+.brief-first .brief-could > button { flex: 1 1 calc(var(--sp-10) * 5); min-width: 0; width: auto; padding-inline-end: var(--sp-2); }
+.brief-first li > button.brief-could-words { flex: 1 1 calc(var(--sp-10) * 5); min-width: 0; width: auto; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-2) var(--sp-25) var(--sp-4); }
 .brief-could-ask { font-weight: var(--fw-medium); line-height: 1.35; overflow-wrap: anywhere; }
 .brief-could .brief-could-words > .brief-first-sub { margin: 0; max-width: 100%; }
-.brief-standing { flex: none; align-self: center; display: flex; align-items: center; gap: var(--sp-2); }
+/* What stopped a bot is said in its own words, which can be a long sentence: it wraps, and leaves the question most of the row. */
+.brief-standing { flex: none; max-width: 45%; align-self: center; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); text-align: end; overflow-wrap: anywhere; }
 .brief-standing:is([data-standing="needs"], [data-standing="failed"]) { color: var(--ink); font-weight: var(--fw-medium); }
 .brief-could-foot { margin: calc(-1 * var(--sp-3)) 0 0; font-size: var(--fs-sm); }
 .brief-could-acts { flex: none; display: flex; align-items: center; gap: var(--sp-05); }
+.brief-could > :is(.brief-could-acts, .brief-giving) { margin-inline-start: auto; padding-block: var(--sp-15); }
 .brief-giving { flex: none; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
 .brief-undo, .brief-held > div { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--ink2); animation: brief-in var(--dur-enter) var(--ease); }
 .brief-undo { margin: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-lift); }
