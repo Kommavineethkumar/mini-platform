@@ -4,8 +4,9 @@
 // (apps/schedule/src/replies.ts).
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { CoreEntry } from "@mini/types/coreRoom";
+import type { Actor } from "@mini/types/discussionIndex";
 import { samePerson } from "../../schedule/src/freeTime";
-import { addDays, expandEvents, type Occurrence, type Stored } from "../../schedule/src/model";
+import { addDays, expandEvents, type Occurrence, type Person, type Stored } from "../../schedule/src/model";
 import { NOTE_MAX, REPLIES_ROOM, dayOfReply, noteOf, readReplies, replyId, turnoutOf, type Answer, type Reply, type Said, type Turnout } from "../../schedule/src/replies";
 import { bounded, coded } from "./core";
 import { TEAM_WORDS, askedPerson, placeOf, portal, type Place, type Untrusted } from "./team";
@@ -25,27 +26,34 @@ const about = (o: Occurrence, first: Stored, said: ReadonlyMap<string, readonly 
   turnoutOf({ event: first.value, day: o.day, start: o.value.start, said: said.get(o.eventId) ?? [], me: at.me });
 const repliesOf = (list: readonly CoreEntry[]): Map<string, Said[]> => readReplies(list.map((e) => ({ id: e.id, value: e.value, by: e.by, seq: e.seq })));
 
-export async function teamMeetings(ctx: WorkerCtx, input: { show?: unknown; person?: unknown; days?: unknown; limit?: unknown }): Promise<Meetings> {
-  if (input.show !== undefined && input.show !== "all" && input.show !== "asks") throw coded("invalid_input", "show must be all or asks.");
-  const limit = bounded(input.limit, 20, 1, 50), days = bounded(input.days, DAYS, 1, DAYS_MAX), at = await placeOf(ctx), who = await askedPerson(ctx, at, input.person), now = Date.now(), gaps: string[] = [];
-  const [events, said] = await Promise.all([
+/** A meeting with whoever set it up and those on it who have not answered this time, for a list that goes by person. */
+export interface Ahead { meeting: Meeting; host: Person; open: Person[] }
+/** The meetings of the next days the person is on, or the ones `who` is on, soonest first. */
+export async function meetingsAhead(ctx: WorkerCtx, at: Place, o: { who?: Actor | null; days?: number; now: number }): Promise<{ rows: Ahead[]; gaps: string[] }> {
+  const gaps: string[] = [], [events, said] = await Promise.all([
     readSchedule(ctx, at, "schedule").then(eventsIn),
     readSchedule(ctx, at, REPLIES_ROOM).then(repliesOf).catch(() => { gaps.push("Who is coming could not be read just now."); return new Map<string, Said[]>(); }),
   ]);
   const by = new Map(events.map((e) => [e.id, e]));
-  const rows = expandEvents(events, { start: now, end: addDays(now, days) }).sort((a, b) => a.value.start - b.value.start).flatMap((o): Meeting[] => {
-    const e = o.value, t = about(o, by.get(o.eventId) as Stored, said, at), others = [e.host, ...e.attendees];
+  const rows = expandEvents(events, { start: o.now, end: addDays(o.now, o.days ?? DAYS) }).sort((a, b) => a.value.start - b.value.start).flatMap((row): Ahead[] => {
+    const e = row.value, t = about(row, by.get(row.eventId) as Stored, said, at), others = [e.host, ...e.attendees], who = o.who;
     // An event nobody else is on is time of one person, not a meeting. One the person is not on is a colleague's, and is only told when asked about them.
     if (others.length < 2 || !(who ? others.some((p) => samePerson(p, who)) : t.mine)) return [];
-    const asks = t.asks && !gaps.length && e.start > now;
-    if (input.show === "asks" && !asks) return [];
-    const mine = t.mine && !t.mine.assumed ? t.mine.answer : null, note = (e.notes ?? "").trim();
-    return [{
-      event: o.eventId, title: e.title, start: stamp(e.start), end: stamp(e.end), ...(o.repeating ? { repeats: true as const } : {}), host: t.mine?.host ? "You" : e.host.name, ...(t.mine?.host ? { hosting: true as const } : {}),
+    const asks = t.asks && !gaps.length && e.start > o.now, mine = t.mine && !t.mine.assumed ? t.mine.answer : null, note = (e.notes ?? "").trim();
+    const meeting: Meeting = {
+      event: row.eventId, title: e.title, start: stamp(e.start), end: stamp(e.end), ...(row.repeating ? { repeats: true as const } : {}), host: t.mine?.host ? "You" : e.host.name, ...(t.mine?.host ? { hosting: true as const } : {}),
       people: t.people.filter((p) => !p.me).map((p) => ({ name: p.person.name, ...(p.host ? { host: true as const } : {}), ...(p.answer && !p.assumed ? { answer: SAID[p.answer] } : {}), ...(p.note ? { note: p.note } : {}), ...(p.via ? { via: p.via } : {}), ...(p.changed ? { beforeItMoved: true as const } : {}) })),
       ...(mine ? { yours: SAID[mine] } : {}), ...(asks ? { asks: true as const } : {}), ...(note ? { note: note.length > NOTE_SHOWN ? `${note.slice(0, NOTE_SHOWN)}…` : note } : {}),
-    }];
+    };
+    return [{ meeting, host: e.host, open: gaps.length || e.start <= o.now ? [] : t.people.filter((p) => !p.me && !p.host && (!p.answer || p.changed)).map((p) => p.person) }];
   });
+  return { rows, gaps };
+}
+
+export async function teamMeetings(ctx: WorkerCtx, input: { show?: unknown; person?: unknown; days?: unknown; limit?: unknown }): Promise<Meetings> {
+  if (input.show !== undefined && input.show !== "all" && input.show !== "asks") throw coded("invalid_input", "show must be all or asks.");
+  const limit = bounded(input.limit, 20, 1, 50), days = bounded(input.days, DAYS, 1, DAYS_MAX), at = await placeOf(ctx), who = await askedPerson(ctx, at, input.person), now = Date.now();
+  const { rows: all, gaps } = await meetingsAhead(ctx, at, { who, days, now }), rows = all.map((r) => r.meeting).filter((m) => input.show !== "asks" || m.asks);
   return { place: { kind: at.kind, name: at.name }, now: stamp(now), asks: rows.filter((r) => r.asks).length, meetings: rows.slice(0, limit), ...(rows.length > limit ? { more: rows.length - limit } : {}), gaps, untrusted: TEAM_WORDS };
 }
 

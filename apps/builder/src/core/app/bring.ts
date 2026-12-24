@@ -63,7 +63,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
   /** The record a link's value names, by id or by its name when only one has it. */
   const linked = (f: TableField, v: unknown): AppRecord => {
     const spec = tables.find((x) => x.name === f.table);
-    if (!spec) throw new Error(`The ${tools.say(f.name)} cannot be set.`);
+    if (!spec) throw new Error(`The ${tools.say(f)} cannot be set.`);
     const at = indexOf(spec);
     const wanted = tools.text(v && typeof v === "object" ? (v as { id?: unknown }).id : v, 200, false);
     const r = at.ids.get(wanted) ?? at.names.get(key(wanted));
@@ -128,7 +128,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
             return;
           }
           const has = said ? (matches.get(said) ?? fresh.get(said)) : undefined;
-          if (said && has === undefined && matches.has(said)) throw new Error(`Several ${t.many} have the ${tools.say(by.name)} "${tools.text(values[by.name], 80, false)}", so it is not clear which one is meant.`);
+          if (said && has === undefined && matches.has(said)) throw new Error(`Several ${t.many} have the ${tools.say(by)} "${tools.text(values[by.name], 80, false)}", so it is not clear which one is meant.`);
           from = has ?? null;
         }
         if (from) {
@@ -206,9 +206,10 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
   ];
 
   /** How sure it is that a column belongs to a field, 0 when it cannot. */
-  const score = (t: TableSpec, f: TableField, c: SheetColumn): number => {
+  const score = (t: TableSpec, f: TableField, c: SheetColumn): number => Math.max(scoreAs(f.name, t, f, c), f.label ? scoreAs(f.label, t, f, c) : 0);
+  const scoreAs = (name: string, t: TableSpec, f: TableField, c: SheetColumn): number => {
     if (f.type === "file") return 0;
-    const a = bare(f.name);
+    const a = bare(name);
     const b = bare(c.header);
     let n = 0;
     if (a.replace(/ /g, "") === b.replace(/ /g, "")) n = 100;
@@ -344,7 +345,7 @@ export function recordWriter(tools: Tools, kind: string) {
       return /[",;\n\r\t]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-    const lines = [t.fields.map((f) => cell(capital(tools.say(f.name)))).join(",")];
+    const lines = [t.fields.map((f) => cell(capital(tools.say(f)))).join(",")];
     for (const r of rowsOf(t.name)) lines.push(t.fields.map((f) => cell(r[f.name], f)).join(","));
     return `\ufeff${lines.join("\r\n")}\r\n`;
   };

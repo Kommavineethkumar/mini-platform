@@ -43,6 +43,7 @@ function host(start: TabsState, site: (url: string) => Answer) {
       case "schedule/remove": schedules.delete(args.id); return {};
       case "shell.sidebar/list": return { entries: [] };
       case "shell.sidebar/upsert": case "notify/toast": return {};
+      case "notify/dnd": return { on: false, until: null };
       default: throw new Error(`unexpected ${capability}/${op}`);
     }
   };
@@ -53,7 +54,7 @@ function host(start: TabsState, site: (url: string) => Answer) {
     tab: (id: string) => (kv.get(KV.tabs) as TabsState).tabs.find((t) => t.id === id) as Tab,
     act: (...a: TabAction[]) => { kv.set(KV.tabs, a.reduce(tabsReducer, kv.get(KV.tabs) as TabsState)); },
     watches: () => (kv.get(WATCH_KV.list) as { watches: Watch[] } | undefined)?.watches ?? [],
-    toasts: () => calls.filter((c) => c.cap === "notify").map((c) => c.args),
+    toasts: () => calls.filter((c) => c.cap === "notify" && c.op === "toast").map((c) => c.args),
     fetched: () => calls.filter((c) => c.cap === "net.fetch").length,
     /** Mini's own minute, `n` times: the snoozed tabs, and the watcher every 15 of them. */
     async minutes(n: number) {

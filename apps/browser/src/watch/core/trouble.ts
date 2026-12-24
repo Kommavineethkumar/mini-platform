@@ -3,7 +3,7 @@
 // it is about, and comes at most once an hour, so one bad hour is one notice and not ten. Pure.
 import { cut, hostName } from "./page";
 import { lasting } from "./health";
-import { DAY, HOUR, MINUTE, type Problem, type ProblemCode, type Watch } from "./types";
+import { DAY, HOUR, MINUTE, tellsPerson, type Problem, type ProblemCode, type Watch } from "./types";
 
 /** What the one button does, on a press. open: the page in a tab. pick: the same, to pick the part again. follow: watch the page the address leads to. address: change the watch's address. again: check now. settings: the Browser's permissions. model: Settings, Models. */
 export type Fix = "open" | "pick" | "follow" | "address" | "again" | "settings" | "model";
@@ -41,7 +41,7 @@ const WORDS: Record<ProblemCode, Words> = {
   too_large: ["This page is too large to check", "The page is too large to check.", LOOK, "open"],
   empty: ["The page came back empty", "The page came back without any words on it.", "Mini keeps trying. Open the page to see if it works for you.", "open"],
   looks_wrong: ["Much of the page is missing", "The page came back with much less on it than usual.", "Mini keeps trying. Open the page to see if it works for you.", "open"],
-  part_gone: ["The part you watch is not on the page", "The page opens, but the part you picked is not there. The page may have changed.", "Open the page and pick the part again.", "pick"],
+  part_gone: ["The part you watch is not on the page", "The page opens, but the part you picked is not there, or Mini can’t tell which it is.", "Open the page and pick the part again.", "pick"],
   not_public: ["This page is not on the public web", "This address is not on the public web.", "Mini checks only public pages by itself. Open this one to look for yourself.", "open"],
   blocked: ["Your organisation does not allow this page", "Your organisation’s rules do not let Mini open this page.", "If you need it, ask your organisation."],
   not_allowed: ["Mini may not open pages by itself", "The Browser is not allowed to read web pages in the background.", "Allow it in the Browser’s permissions, and checks go on.", "settings"],
@@ -117,7 +117,7 @@ const REMIND = 7 * DAY;
 export function worthNotice(w: Watch, now: number): boolean {
   const p = w.problem;
   // Without a connection no page can be reached, and the person sees that for themselves.
-  if (!p || p.code === "no_connection" || w.status !== "on" || w.tell !== "notice") return false;
+  if (!p || p.code === "no_connection" || w.status !== "on" || !tellsPerson(w)) return false;
   const stays = lasting(p.code), sure = stays ? p.code === "blocked" || p.n >= 2 : w.fails >= 3 && now - p.first >= patience(w.every);
   if (!sure) return false;
   const n = w.noticed;
@@ -132,6 +132,6 @@ export function troubleNotice(watches: readonly Watch[]): string {
   const first = watches[0];
   if (!first?.problem) return "";
   const name = (w: Watch, max: number) => `“${cut((w.title || hostName(w.url)).replace(/[“”]/g, '"'), max)}”`;
-  if (watches.length === 1) { const t = troubleOf(first.problem, first.url); return `Mini can’t check ${name(first, 60)}. ${t.title}.`; }
+  if (watches.length === 1) { const t = troubleOf(first.problem, first.url); return `Mini can’t check ${first.part ? `“${cut(first.part.name.replace(/[“”]/g, '"'), 40)}” on ${name(first, 40)}` : name(first, 60)}. ${t.title}.`; }
   return `Mini can’t check ${watches.length} pages you watch: ${watches.slice(0, 3).map((w) => name(w, 30)).join(", ")}${watches.length > 3 ? " and more" : ""}.`;
 }

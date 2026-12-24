@@ -13,6 +13,7 @@ import { ACTIVITY_MAX, activityId } from "../state/teamActivityLogic";
 import { keepForTeam, openShelf, resetShelfForTests, shelfSheet, wireShelf } from "../state/teamShelf";
 import { must } from "../testSupport";
 import { paletteCommands, runCommand } from "./commands";
+import { installFocusKeeper } from "./focusKeeper";
 import { TeamActivity } from "./TeamActivity";
 
 type Op = { op: string; id: string; value: Record<string, unknown>; ifSeq?: number };
@@ -312,8 +313,31 @@ describe("reading it", () => {
     for (let i = 0; i < 40; i++) mate(`k${i}`, "u_priya");
     await start(); await open();
     expect(rows()).toHaveLength(25);
+    act(() => must(button("Show 15 more")).focus());
     await click(button("Show 15 more"));
     expect(rows()).toHaveLength(40);
+    // The button went with its press: the keyboard is on the first row it brought, not in the app beside the sheet.
+    const all = [...sheet().querySelectorAll<HTMLElement>(".team-list li button")];
+    expect(all.indexOf(document.activeElement as HTMLElement)).toBe(25);
+    // One stop for Tab in a list this long, and the arrows go through it.
+    expect(all.filter((b) => b.tabIndex === 0)).toEqual([all[25]]);
+    act(() => { all[25]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(all[26]);
+  });
+
+  it("Try again goes with its press, and the keyboard stays in the sheet", async () => {
+    portal.down = true;
+    // The window's own keeper (focusKeeper.ts) gives a lost keyboard to the view in front, else to the top bar.
+    const stop = installFocusKeeper(), bar = document.createElement("div");
+    bar.className = "topband"; bar.innerHTML = "<button>Top</button>"; document.body.appendChild(bar);
+    await start(); await open();
+    act(() => must(button("Try again")).focus());
+    portal.down = false; mate("launch", "u_priya");
+    await click(button("Try again"));
+    expect(rows()).toHaveLength(1);
+    await act(async () => { await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => requestAnimationFrame(r)); }); await pass(100);
+    stop(); bar.remove();
+    expect(sheet().contains(document.activeElement)).toBe(true);
   });
 });
 

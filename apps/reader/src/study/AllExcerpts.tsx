@@ -1,6 +1,6 @@
 // All PDFs (Labs, `labsStudy`): every excerpt of the workspace in the Study panel, grouped by PDF, with a search over the
 // passages and the person's own words. Pressing one opens its PDF at the passage. Ticking some, or all that were found, sends
-// them on as one set. What it lists and picks is useAllStudies.ts; what it sends, share.ts.
+// them on as one set; a project's list also goes whole, as one note or copied. What it lists and picks is useAllStudies.ts; what it sends, share.ts.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Field, MenuItem, MenuSep } from "@mini/kit";
 import { SEND_TO } from "@mini/sdk/sendTo";
@@ -9,6 +9,7 @@ import { onRowKey } from "../labs/PanelShell";
 import { pickKey, type PdfExcerpts } from "./library";
 import type { Excerpt } from "./model";
 import { MoreMenu } from "./MoreMenu";
+import { marksTitle } from "../shelf/marks";
 import { excerptWords, shareDoc } from "./share";
 import { keysOf, type AllApi } from "./useAllStudies";
 import type { ShareApi } from "./useShare";
@@ -73,6 +74,7 @@ function PdfGroup({ d, rows, all }: { d: PdfExcerpts; rows: readonly Excerpt[]; 
 export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
   const found = keysOf(all.found), n = all.chosen.reduce((c, d) => c + d.excerpts.length, 0);
   const docs = () => all.chosen.map((d) => shareDoc(d, d.excerpts));
+  const whole = () => (all.project?.docs ?? []).map((d) => shareDoc(d, d.excerpts));
   // The foot changes with the first and the last one picked, and takes the button that was pressed with it.
   const foot = useRef<HTMLDivElement>(null), had = useRef(n > 0), cleared = useRef(false); // from the menu, whose own button goes too
   useLayoutEffect(() => { if (had.current !== n > 0 && (cleared.current || focusLost())) foot.current?.querySelector("button")?.focus({ preventScroll: true }); had.current = n > 0; cleared.current = false; }, [n > 0]);
@@ -81,7 +83,11 @@ export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
   const selectAll = `Select all ${found.length}${all.query.trim() ? " found" : ""}`;
   return (
     <div ref={foot} class="study-foot">
-      {n === 0 ? <Button size="sm" onClick={() => all.pick(found, true)}>{selectAll}</Button> : <>
+      {n === 0 && all.project && !all.query.trim() ? <>
+        <Button size="sm" kind="primary" icon="note" title="Opens Notes with a new note to save" onClick={() => share.toNotes(whole(), marksTitle(all.project?.name ?? ""))}>Save all to Notes</Button>
+        <Button size="sm" icon="copy" onClick={() => share.copy(whole())}>Copy all</Button>
+        <MoreMenu label="More for these excerpts" up>{(close) => <MenuItem icon="check" onClick={() => { close(); all.pick(found, true); }}>{selectAll}</MenuItem>}</MoreMenu>
+      </> : n === 0 ? <Button size="sm" onClick={() => all.pick(found, true)}>{selectAll}</Button> : <>
         <Button size="sm" kind="primary" icon="note" onClick={() => share.toNotes(docs())}>Send to Notes</Button>
         <MoreMenu label="More for the selected excerpts" up>{(close) => <>
           <MenuItem icon="agent" onClick={() => { close(); share.ask(docs()); }}>Ask the Agent about these</MenuItem>

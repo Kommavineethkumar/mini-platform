@@ -110,9 +110,9 @@ export const oftenChosen = (zones: Zone[], own: string): Zone[] =>
 
 // ------------------------------------------------------------------ reading a time in the zone
 
-interface Reading { hour: number; minute: number; /** Days since 1970 of the calendar date there. */ day: number }
+export interface Reading { hour: number; minute: number; /** Days since 1970 of the calendar date there. */ day: number }
 
-function readIn(ts: number, zone: string): Reading {
+export function readIn(ts: number, zone: string): Reading {
   const v: Record<string, number> = {};
   for (const p of fieldsFormat(zone).formatToParts(ts)) if (p.type !== "literal") v[p.type] = Number(p.value);
   const { year = 1970, month = 1, day = 1, hour = 0, minute = 0 } = v;
