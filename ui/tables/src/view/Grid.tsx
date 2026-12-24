@@ -102,7 +102,7 @@ function Row({ id, sheet, row, v, cols, pin, before, edges, on, sel, lit, patter
     const line = oneLine(text), worked = formulaAt(sheet, row, c) !== null;
     return (
       <span key={c} id={`${id}-${v}-${c}`} role="gridcell" aria-colindex={c + 2} aria-selected={picked || on === c} aria-readonly={worked || undefined} data-c={c}
-        class={`tb-cell${number ? " n" : ""}${pin && c === 0 ? " pin" : ""}${worked ? " fx" : ""}${picked ? " sel" : ""}${on === c ? " on" : ""}`} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0) }}>
+        data-cut-tip="" class={`tb-cell${number ? " n" : ""}${pin && c === 0 ? " pin" : ""}${worked ? " fx" : ""}${picked ? " sel" : ""}${on === c ? " on" : ""}`} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0) }}>
         {pattern && line ? line.split(pattern).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part)) : line}
       </span>
     );
