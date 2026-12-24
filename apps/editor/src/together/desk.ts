@@ -349,6 +349,8 @@ export class Desk {
     s.close();
     this.changed();
   }
+  /** Teammates can type in this file now, so closing it would end that. */
+  shares(path: string): boolean { return [...this.sessions.values()].some((s) => s.path === path); }
   /** Files moved within the folder: `to` gives the new path, or null for one that stays. */
   renamed(to: (path: string) => string | null): void {
     let any = false;

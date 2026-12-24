@@ -5,6 +5,7 @@ import type { Mini } from "@mini/sdk";
 import { render } from "preact";
 import { expect, it } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
+import { withGuide } from "../src/core/team/guide";
 import type { Conversation, Run } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
@@ -192,4 +193,53 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a question the agent asked is put to th
     if (parent) Object.defineProperty(window, "parent", parent);
     await t.end();
   }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a team's guidelines are followed only by those who read them and turned them on", async () => {
+  await preloadLazyModules();
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const [ma, mb, mv] = await Promise.all(["Asha", "Ben", "Vic"].map((who) => t.of(who).mini(APP))) as [Mini, Mini, Mini];
+    const area = async (v: string) => { const e = await until("room for words", () => document.querySelector<HTMLTextAreaElement>(".mini-dialog textarea")); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); };
+    const toggle = (on: boolean) => until(`the switch ${on}`, () => document.querySelector<HTMLElement>(`.mini-dialog [role=switch][aria-checked=${on}]`));
+    /** What a run in this person's chat would be told. */
+    const told = async (page: Awaited<ReturnType<typeof openAgent>>, mini: Mini) =>
+      (await withGuide(page.c.store.kv, undefined, {}, { workspace: mini.context.workspace, project: mini.context.project }))?.text;
+
+    const asha = await openAgent(ma);
+    await asha.pick("Team guidelines");
+    await press("Write guidelines");
+    await area("Write dates as 24 December.\nKeep it short.");
+    await press("Share guidelines");
+    await toggle(true);
+    expect(await told(asha, ma)).toContain("Keep it short.");
+    await asha.close();
+
+    const ben = await openAgent(mb);
+    await ben.pick("Team guidelines");
+    const off = await toggle(false);
+    expect(await told(ben, mb)).toBeUndefined();
+    off.click();
+    await toggle(true);
+    expect(await told(ben, mb)).toBe("## Team guidelines\nWrite dates as 24 December.\nKeep it short.");
+    await press("Close");
+    // Asha changes them while he has the Agent open. His agent goes by what he read until he has seen the new ones.
+    const hers = await ma.collab.room("chat-guide", { presenceMs: 0 }), at = await until("them at Asha", () => hers.entries()[0]);
+    await hers.update("guidelines", { ...(at.value as object), at: Date.now(), text: "Write dates as 24 December.\nUnder 100 words." });
+    await until("the line", () => document.body.textContent?.includes("Asha changed the team guidelines"));
+    expect(await told(ben, mb)).toContain("Keep it short.");
+    await press("See what changed");
+    await until("the change", () => document.querySelector(".mini-dialog ins")?.textContent === "Under 100 words.");
+    await press("Use the new ones");
+    await until("the new ones", async () => (await told(ben, mb))?.includes("Under 100 words."));
+    await ben.close();
+
+    const vic = await openAgent(mv);
+    await vic.pick("Team guidelines");
+    await toggle(false);
+    expect(all(".mini-dialog button").some((b) => /Change|Remove/.test(b.textContent ?? ""))).toBe(false);
+    expect(await told(vic, mv)).toBeUndefined();
+    await vic.close();
+    hers.close();
+  } finally { await t.end(); }
 }, 90_000);

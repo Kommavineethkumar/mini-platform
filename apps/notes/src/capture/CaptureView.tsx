@@ -11,7 +11,10 @@ import { ROOM_OPTS, collabApi } from "../ui/collabApi";
 import { CAPTURE_SOURCE_APP, MAX_LINE, appLabel, captureModes, defaultMode, docWhere, hostOf, parseCapture, previewOf, sourceLine, type Capture, type CaptureMode } from "./capture";
 import { headingsToAddUnder } from "./add";
 import { teamStore, workerStore, type CaptureStore, type Saved, type Target } from "./store";
+import { digestOf, endedHere, setEnded, type Ended } from "../dealtWith";
 import { useLabSwitch } from "../labSwitch";
+import { Markdown } from "../markdown";
+import { keepWay } from "../wayBack";
 import { CapturedPicture } from "../pictures/PictureViews";
 import "./capture.css";
 
@@ -52,7 +55,8 @@ const previewScope = () => {
 };
 
 type CaptureOffer = { capture: Capture; key: number };
-type HeldCapture = { capture: Capture | null; n: number; offer?: CaptureOffer };
+/** `ended`: how this pane ended this capture before it was handed over again; undefined while that is looked up. */
+type HeldCapture = { capture: Capture | null; n: number; offer?: CaptureOffer; ended?: Ended | null };
 type CaptureHandoff = {
   offer?: CaptureOffer;
   typed(dirty: boolean): void;
@@ -73,11 +77,16 @@ export function CaptureView() {
   const switchFocus = useRef<{ n: number; from: HTMLButtonElement; scope: string }>();
   const capture = held.capture;
   const show = (next: HeldCapture) => { latest.current = next; setHeld(next); };
+  // Only what the pane was opened with can be an old one: Mini hands it over again after a restart.
+  useEffect(() => {
+    const first = latest.current;
+    if (first.capture) void endedHere(digestOf(first.capture)).then((ended) => { if (mounted.current && latest.current === first) show({ ...first, ended }); });
+  }, []);
   const replace = (next: Capture, keyboardFrom?: HTMLButtonElement) => {
     typed.current = false;
     const n = latest.current.n + 1;
     switchFocus.current = keyboardFrom ? { n, from: keyboardFrom, scope: previewScope() } : undefined;
-    show({ capture: next, n });
+    show({ capture: next, n, ended: null });
   };
   const owned = () => mounted.current && latest.current.n === held.n;
 
@@ -116,21 +125,23 @@ export function CaptureView() {
     finish() {
       if (!owned()) return;
       typed.current = false;
-      if (latest.current.offer) show({ capture, n: held.n });
+      if (latest.current.offer) show({ capture, n: held.n, ended: null });
     },
     choose(offer, switchPreview, keyboardFrom) {
       if (!owned() || busy.current || latest.current.offer !== offer) return false;
       if (switchPreview) replace(offer.capture, keyboardFrom);
-      else show({ capture, n: held.n });
+      else show({ capture, n: held.n, ended: null });
       return true;
     },
   };
   const setHeading = (element: HTMLElement | null) => { heading.current = element; };
-  return capture ? <Sheet key={held.n} capture={capture} busy={busy} handoff={handoff} setHeading={setHeading} /> : <Nothing />;
+  if (!capture) return <Nothing />;
+  if (held.ended === undefined) return <div class="capture mini-root" aria-busy="true" />;
+  return <Sheet key={held.n} capture={capture} ended={held.ended} busy={busy} handoff={handoff} setHeading={setHeading} />;
 }
 
-function Sheet({ capture, busy, handoff, setHeading }: {
-  capture: Capture; busy: { current: boolean }; handoff: CaptureHandoff; setHeading(element: HTMLElement | null): void;
+function Sheet({ capture, ended, busy, handoff, setHeading }: {
+  capture: Capture; ended: Ended | null; busy: { current: boolean }; handoff: CaptureHandoff; setHeading(element: HTMLElement | null): void;
 }) {
   const [mode, setMode] = useState<CaptureMode>(() => defaultMode(capture));
   const [line, setLine] = useState("");
@@ -147,10 +158,15 @@ function Sheet({ capture, busy, handoff, setHeading }: {
   const [under, setUnder] = useState<{ note: Target; index: number } | null>(null);
   const headings = useMemo(() => (target ? headingsToAddUnder(target.text) : []), [target]);
   const heading = under && under.note === target ? headings[under.index] : undefined;
-  const [phase, setPhase] = useState<Phase>("form");
+  const [phase, setPhase] = useState<Phase>(ended?.was === "saved" || ended?.was === "cancelled" ? ended.was : "form");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [saved, setSaved] = useState<{ result: Saved; place: Place } | null>(null);
+  // `opens`: one that was saved before this pane started again, and whether Notes can show it from here.
+  const [saved, setSaved] = useState<{ result: Saved; place: Place; opens?: boolean } | null>(ended?.was === "saved" ? { result: { id: ended.note, title: "", appended: ended.added }, place: "mine", opens: ended.opens } : null);
+  const key = useMemo(() => digestOf(capture), [capture]);
+  // How to open it again where it came from stays beside a note of the person's own, on this device.
+  const way = (note: string, keep: boolean) => (capture.back && capture.fromApp && place === "mine"
+    ? keepWay(note, { app: capture.fromApp, name: appLabel(capture) || "the app it came from", title: capture.title, ...capture.back }, keep, workspace.current) : undefined);
   const [undoing, setUndoing] = useState(false);
   // "More options" holds the rarer choices; it stays open while one of them is in use.
   const [moreOpen, setMoreOpen] = useState(false);
@@ -210,18 +226,23 @@ function Sheet({ capture, busy, handoff, setHeading }: {
   }, [shown]);
 
   const modes = captureModes(capture);
-  const preview = previewOf(capture, mode);
+  // A text that is kept as it is shows as the note will read; a quote as the words it is of.
+  const asText = mode === "page", preview = previewOf(capture, mode, asText ? 1200 : undefined);
   const from = sourceLine(capture), { back } = capture;
   const needsMore = line !== "" || place !== "mine" || existing;
   const showPicture = useLabSwitch("labsPictures");
   const pictureBox = capture.picture && <CapturedPicture picture={capture.picture} show={showPicture} />;
-  const textBox = preview.text
+  const textBox = preview.text && asText
+    ? <><div class="notes capture-preview capture-text"><Markdown text={preview.text} readOnly /></div>{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</>
+    : preview.text
     ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
     : <div class="capture-preview capture-bookmark"><span>{capture.title || hostOf(capture.url)}</span><span class="muted capture-url">{capture.url ?? (capture.doc ? docWhere(capture.doc) : "")}</span></div>;
   // Under a picture the title and address would only say again what is over it.
   const previewBox = <>{pictureBox}{(!pictureBox || preview.text) && textBox}</>;
   const canSave = phase === "form" && (!existing || !!target);
 
+  // In a team scope the Notes view lists the team's notes, so a note kept as "Mine" is not there to open.
+  const opensHere = (kept: Place) => !(inTeam && kept === "mine");
   const save = async () => {
     if (busy.current || !canSave) return;
     busy.current = true; setPhase("saving"); setError(null); setNotice(null);
@@ -229,6 +250,8 @@ function Sheet({ capture, busy, handoff, setHeading }: {
       const result = existing && target ? await store.append(target, capture, mode, line, heading?.at) : await store.create(capture, mode, line);
       handoff.finish();
       setSaved({ result, place }); setPhase("saved");
+      await way(result.id, true);
+      void setEnded(key, { was: "saved", note: result.id, added: result.appended, opens: opensHere(place) });
       requestAnimationFrame(() => openRef.current?.querySelector<HTMLElement>("button")?.focus());
     } catch (e) {
       // A note that changed since it was listed is left alone: the picker reads it again.
@@ -241,6 +264,8 @@ function Sheet({ capture, busy, handoff, setHeading }: {
     setUndoing(true);
     try {
       await saved.result.undo();
+      void way(saved.result.id, false);
+      void setEnded(key, null);
       handoff.typed(line !== "");
       setSaved(null); setPhase("form"); setTarget(null);
       setNotice(saved.result.appended ? "Taken back. The note is as it was." : "Taken back. The new note is in Trash.");
@@ -248,22 +273,28 @@ function Sheet({ capture, busy, handoff, setHeading }: {
     finally { setUndoing(false); }
   };
 
+  /** Closing takes the page away, so what it says about itself is written first, for as long as that takes and no longer. */
+  const leave = async () => {
+    await Promise.race([setEnded(key, { was: "cancelled" }), new Promise((r) => setTimeout(r, 400))]);
+    closeSheet();
+  };
+
   saveRef.current = save;
 
   if (phase === "saved" && saved) {
     const r = saved.result;
-    // In a team scope the Notes view lists the team's notes, so a note kept as "Mine" is not there to open.
-    const canOpen = !(inTeam && saved.place === "mine");
+    const canOpen = saved.opens ?? opensHere(saved.place), before = saved.opens !== undefined;
     return (
       <div class="capture mini-root">
         <div class="capture-done" role="status" ref={openRef}>
-          <div class="capture-done-head"><Icon name="check" size={16} color="var(--ok)" /><span>{r.appended ? `Added to “${r.title}”` : "Saved to Notes"}</span></div>
-          {!r.appended && <div class="muted capture-sm">{r.title}</div>}
+          <div class="capture-done-head"><Icon name="check" size={16} color="var(--ok)" /><span>{before ? "This is in your notes already" : r.appended ? `Added to “${r.title}”` : "Saved to Notes"}</span></div>
+          {before ? capture.title && <div class="muted capture-sm">{capture.title}</div> : !r.appended && <div class="muted capture-sm">{r.title}</div>}
           {!canOpen && <div class="muted capture-sm">Kept in your own notes on this device. Notes shows the team's notes here, so it is not in that list.</div>}
           {error && <Problem text={error} />}
           <div class="capture-actions">
             {canOpen && <Button kind="primary" onClick={() => { mini.ui.openView({ view: "main", params: { noteId: r.id } }); closeSheet(); }}>Open note</Button>}
             {r.undo && <Button onClick={() => void undo()} disabled={undoing}>Undo</Button>}
+            {before && <Button onClick={() => { setSaved(null); setPhase("form"); }}>Save it again</Button>}
             <Button kind={canOpen ? "ghost" : "primary"} onClick={closeSheet}>Done</Button>
           </div>
         </div>
@@ -277,7 +308,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
         <div class="capture-done" role="status">
           <div class="capture-done-head"><span>Nothing was saved</span></div>
           <div class="muted capture-sm">You can close this pane.</div>
-          <div class="capture-actions"><Button onClick={() => { handoff.typed(line !== ""); setPhase("form"); }}>Back to the capture</Button></div>
+          <div class="capture-actions"><Button onClick={() => { void setEnded(key, null); handoff.typed(line !== ""); setPhase("form"); }}>Back to the capture</Button></div>
         </div>
       </div>
     );
@@ -360,7 +391,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
       {error && <Problem text={error} />}
 
       <footer class="capture-actions">
-        <Button onClick={() => { handoff.finish(); setPhase("cancelled"); closeSheet(); }} disabled={saving}>Cancel</Button>
+        <Button onClick={() => { handoff.finish(); setPhase("cancelled"); void leave(); }} disabled={saving}>Cancel</Button>
         <Button kind="primary" onClick={() => void save()} disabled={!canSave} title={`Save (${formatShortcut("Mod+Enter")})`}>{saving ? <><Spinner /> Saving</> : "Save"}</Button>
       </footer>
     </div>

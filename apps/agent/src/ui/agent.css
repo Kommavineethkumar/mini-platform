@@ -550,11 +550,26 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 /* A faded or replaced memory says so on its pill; its text steps back to the muted ink, never through opacity, which took it and its buttons under 4.5:1. */
 .mem-item:is(.dormant, .superseded) .mem-text { color: var(--muted); }
 .mem-item.held { border-left: 3px solid var(--danger-ink); background: var(--danger-wash); }
-.mem-item.focus { box-shadow: inset 3px 0 0 var(--accent); }
+.mem-list li.mem-item.focus { box-shadow: inset 3px 0 0 var(--accent); padding-inline-start: var(--sp-3); }
 .mem-held-source { color: var(--danger-ink); }
+.mem-chips:empty { display: none; }
+.mem-chat { padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.mem-details { margin: var(--sp-2) 0 0; display: flex; flex-direction: column; gap: var(--sp-05); font-size: calc(11.5px * var(--text-scale)); }
+.mem-details > div { display: flex; gap: var(--sp-2); }
+.mem-details dt { flex: 0 0 9em; color: var(--muted); }
+.mem-details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.mem-more > summary { width: fit-content; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); cursor: pointer; padding: var(--sp-1) 0; }
+.mem-notice { position: sticky; top: var(--sp-6); z-index: 2; border-radius: var(--r-md); background: var(--sheet); } /* style-ok: over the rows it stays above, inside the sheet only */
+/* To check: each part says what it is about once; notes that disagree share one frame, so they read as one question. */
+.mem-check { padding-top: var(--sp-2); }
+.mem-check + .mem-check { margin-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.mem-check-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
+.mem-check-head .menu-head { padding: 0; }
+.mem-list > li.mem-group { display: block; margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-3) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
 .mem-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
 .mem-acts { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; min-width: 0; margin-inline: calc(-1 * var(--sp-2)); }
-.mem-acts select.inp { height: 24px; padding-block: 0; font-size: var(--fs-sm); }
+/* A drawn button lines up with the words above it; only bare ones hang their padding outside. */
+.mem-acts:has(> .btn:first-child:not(.ghost)) { margin-inline-start: 0; }
 .mem-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .mem-foot > .muted { flex: 1 1 100%; font-size: var(--fs-sm); padding-bottom: var(--sp-05); }
 .mem-foot > .btn:first-of-type { margin-inline-start: calc(-1 * var(--sp-2)); }

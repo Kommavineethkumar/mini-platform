@@ -55,6 +55,9 @@ function singular(word: string): string {
   return /(oes|ches|shes|xes|sses)$/.test(w) ? cut(2) : cut(1);
 }
 
+/** The words of a name, each as one of it: to look for a food in a line. */
+export const foodWords = (name: string): string[] => wordsOf(name).map((w) => singular(w).toLowerCase());
+
 function plural(word: string): string {
   const w = word.toLowerCase();
   if (w.endsWith("s")) return word;
