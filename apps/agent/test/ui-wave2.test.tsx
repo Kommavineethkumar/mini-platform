@@ -853,12 +853,12 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(c.state.attaching).toBeUndefined();
   });
 
-  it("dropping a .pdf or .txt shows the refusal, starts no read and attaches nothing", async () => {
+  it("dropping a .txt or .mp3 shows the refusal, starts no read and attaches nothing", async () => {
     const { c } = await setup();
     await show(c);
     const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
     const started = [vi.spyOn(c, "attachImageFiles"), vi.spyOn(c, "attachDocumentFiles")];
-    await act(async () => { drag(box, "drop", [new File(["%PDF-1.4"], "report.pdf", { type: "application/pdf" }), new File(["hi"], "notes.txt", { type: "text/plain" })]); });
+    await act(async () => { drag(box, "drop", [new File(["x"], "song.mp3", { type: "audio/mpeg" }), new File(["hi"], "notes.txt", { type: "text/plain" })]); });
     expect(root.querySelector(".composer-inner")?.textContent).toContain(OFFICE_ATTACH.refused);
     expect(started[0]).not.toHaveBeenCalled();
     expect(started[1]).not.toHaveBeenCalled();
