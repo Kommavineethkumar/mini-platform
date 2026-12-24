@@ -1,0 +1,27 @@
+// People deleted in the last 30 days, each with a way back.
+import { Button, Dialog, ErrorNote, ListRow, Skeleton, useKeepFocus } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { capital } from "./glances";
+import { explain, keep } from "./usePeople";
+
+export function DeletedDialog({ onRestore, onClose }: { onRestore: (id: string) => Promise<void>; onClose: () => void }) {
+  const [gone, setGone] = useState<{ id: string; name: string; when: string }[] | null>(null);
+  const [error, setError] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  useKeepFocus(list);
+  useEffect(() => { keep.call("keepintouch.deleted.v1", {}).then((r) => setGone(r.people), (e) => setError(explain(e))); }, []);
+  async function restore(id: string) {
+    setError("");
+    try { await onRestore(id); setGone((all) => all?.filter((c) => c.id !== id) ?? null); } catch (e) { setError(explain(e)); }
+  }
+  return (
+    <Dialog title="Deleted people" sub="Each is kept for 30 days, with everything about them." width={440} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+      <div ref={list} class="kt-deleted">
+        {!gone && !error && <Skeleton height={34} />}
+        {gone?.length === 0 && <p class="muted">Nobody left to bring back.</p>}
+        {gone?.map((c) => <ListRow key={c.id} size="lg" wrap title={c.name} sub={capital(c.when)} actions={<Button size="sm" label={`Bring back ${c.name}`} onClick={() => void restore(c.id)}>Bring back</Button>} />)}
+      </div>
+      <ErrorNote error={error} />
+    </Dialog>
+  );
+}

@@ -1,5 +1,6 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { restoreProblem, stateBefore, undoCancel, undoEnd, undoExtend, undoPause, undoRestore, undoResume, undoStart } from "./undo";
+import { digestText } from "./digestText";
 import { focusScreen } from "./launcherScreen";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
 
@@ -209,7 +210,8 @@ async function digest(i: Input, c: WorkerCtx) {
  }
  const completed=days.reduce((n,d)=>n+d.completed,0), focusedMinutes=days.reduce((n,d)=>n+d.focusedMinutes,0);
  let streakDays=0; for (let n=days.length-1;n>=0;n--) { if(days[n]!.completed>0) streakDays++; else if(n===days.length-1) continue; else break; }
- return {rangeDays:raw,days,totals:{completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0},categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
+ const totals={completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0};
+ return {rangeDays:raw,days,totals,text:digestText({rangeDays:raw,days,totals}),categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
 }
 async function replaceSession(c: WorkerCtx, i: Input, expected: Session | undefined, replacement: Session, conflictMessage: string) {
   const conflict = () => Object.assign(new Error(conflictMessage), { code: "conflict" });

@@ -16,8 +16,9 @@
 .panes[data-dock="all"] > .pane:not([data-dock], [data-slide-over]) .fl-slot[data-native-page],
 .panes[data-dock="first"] > .pane:not([data-dock], [data-pos="mid"], [data-pos="last"]) .fl-slot[data-native-page] { bottom: 6px; }
 
-/* Boot placeholder: the ground at once (no blank flash), the app icon and a spinner only if booting takes a moment. */
-.fl-boot { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; }
-.fl-boot > * { opacity: 0; animation: fl-boot-in var(--t-quick, 160ms) var(--e-quick, ease-out) 140ms forwards; }
-@keyframes fl-boot-in { to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .fl-boot > * { animation: none; opacity: 1; } }
+/* Boot placeholder: the ground at once (no blank flash), the app icon and a spinner only if booting takes a moment. The mark fades
+   as one piece: the icon plays its own opening spring, which would replace an animation set on it. */
+.fl-boot, .fl-boot-mark { position: absolute; inset: 0; pointer-events: none; }
+.fl-boot { background: var(--ground); }
+.fl-boot-mark { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); animation: fl-boot-in var(--t-quick, 160ms) var(--e-quick, ease-out) 140ms backwards; }
+@keyframes fl-boot-in { from { opacity: 0; } }

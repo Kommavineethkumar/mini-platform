@@ -152,6 +152,8 @@ const LABELS: Record<string, { verb: string; noun: string }> = {
   "create.note": { verb: "New note", noun: "new notes" },
   "create.task": { verb: "New task", noun: "new tasks" },
   "ask.agent": { verb: "Ask", noun: "questions" },
+  // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
+  "recipe.run": { verb: "Run a recipe on this", noun: "recipes" },
 };
 export const intentVerb = (intent: string) => LABELS[intent]?.verb ?? "Send to";
 /** The words on the chooser's button. */

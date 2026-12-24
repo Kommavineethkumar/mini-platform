@@ -1,6 +1,6 @@
 // Saved commands: search, insert or run, add and delete. Placeholders (`{{name}}`) are asked for before the text is typed.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Chip, Kbd, LinkButton, useFocusScope, formatShortcut } from "@mini/kit";
+import { Button, Checkbox, Chip, Kbd, LinkButton, useExit, useFocusScope, formatShortcut } from "@mini/kit";
 import { expandSnippet, placeholders, searchSnippets, snippetParts, type Snippet } from "./profiles";
 
 /** `autofocus` works once per page, so a form's first field takes the keyboard itself. One function, so only a new field does. */
@@ -58,6 +58,7 @@ export function SnippetPicker(props: {
   const input = useRef<HTMLInputElement>(null);
   // The picker floats over the terminal, which answers no key while it is open: Tab stays inside, so Escape always closes it.
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   useFocusScope(root, { trap: true, restore: false, autofocus: false });
   const results = useMemo(() => searchSnippets(props.snippets, q), [props.snippets, q]);
   useLayoutEffect(() => { if (!adding && !filling) input.current?.focus(); }, [adding, filling]);
