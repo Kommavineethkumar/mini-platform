@@ -68,6 +68,18 @@ export function layerRowName(s: Shape | undefined, get: (id: ShapeId) => Shape |
   return from && to ? `${layerName(s)}: ${from} to ${to}` : layerName(s);
 }
 
+/** What the eye reads off the board and a row's indent, after its name: the ends of a connector whose name does not say both, and the frame a shape is in. */
+export function layerWhere(id: ShapeId, { doc, tree }: { doc: Doc; tree: Tree }): string {
+  const s = doc.get(id);
+  if (!s) return "";
+  const named = (of: ShapeId) => { const at = doc.get(of); return at ? layerName(at) : "a removed shape"; };
+  const end = (e: Connector["from"]) => ("shape" in e ? named(e.shape) : "");
+  const ends = isConnector(s) && !layerRowName(s, (of) => doc.get(of)).startsWith(`${layerName(s)}: `) ? [end(s.from), end(s.to)] : [];
+  const joins = ends[0] && ends[1] ? `, from ${ends[0]} to ${ends[1]}` : ends[0] ? `, from ${ends[0]}` : ends[1] ? `, to ${ends[1]}` : "";
+  const parent = tree.parents.get(id);
+  return `${joins}${parent && parent !== "root" ? `, in ${named(parent)}` : ""}`;
+}
+
 // ------------------------------------------------------------------ Inspect
 
 export type NumberField = "x" | "y" | "w" | "h" | "rot";
