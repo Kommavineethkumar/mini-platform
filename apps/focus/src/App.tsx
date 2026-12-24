@@ -571,6 +571,17 @@ export function App() {
     const step = nextStep.taking(current.title);
     begin({ title: current.title.trim() || block?.title || "", minutes: block?.minutes ?? 25 }, answer => { taskLink.started(answer, fromTask); nextStep.started(answer, step); });
   };
+  // The timer is asked for again each time Focus comes back into view, which is when these are pressed most. A press meanwhile is
+  // kept and goes once the answer is here, unless a block runs by then. When there is no answer, the page says that instead.
+  const kept = useRef<{ version: number; go: () => void }>();
+  const confirmed = !!state && state === confirmedStatus.current;
+  const onceConfirmed = (go: () => void) => { if (confirmed) go(); else if (!statusError) kept.current = { version: generation.current, go }; };
+  useEffect(() => {
+    const press = kept.current;
+    if (!press || (!confirmed && !statusError)) return;
+    kept.current = undefined;
+    if (confirmed && !active && press.version === generation.current) press.go();
+  });
   /** A block of the person's own that ends in the same minute as theirs. The end may have come closer since the line was drawn. */
   const joinIn = (row: FocusRow) => {
     const left = Math.floor(row.until / 60_000) - Math.floor(Date.now() / 60_000);
@@ -585,6 +596,8 @@ export function App() {
     had.current = card.current;
     start({ title: row.words || (row.names.length ? `Focus with ${peopleWords({ me: false, names: row.names })}` : "Focus together"), minutes: left });
   };
+  const latest = useRef({ joinIn, startPlan });
+  latest.current = { joinIn, startPlan };
   /** Plan a few blocks (labs): the setup fields fill the plan instead of starting. */
   const addToPlan = () => {
     if (plan.full || starting || composingIntentionAt.current === generation.current || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
@@ -825,7 +838,7 @@ export function App() {
     </section>}
     {inFocus && notes && <NotesForMe key={`notes ${inFocus.at}`} notes={notes} show={notesDue} place={inFocus.place} whenOf={whenShort} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
     {parkLab && !active && state && draftWorkspace && <ParkedList key={draftWorkspace} parked={parked} workspace={draftWorkspace} project={mini.context?.project} shared={!!mini.context?.org} />}
-    {inFocus && <InFocusView key={inFocus.at} focus={inFocus} notes={notes} together={together} began={state?.session?.startedAt ? Date.parse(state.session.startedAt) : null} usual={minutes} lengths={presets.map(p => p.minutes)} active={active} canJoin={!!state && !active} onJoin={joinIn} onPlan={startPlan} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
+    {inFocus && <InFocusView key={inFocus.at} focus={inFocus} notes={notes} together={together} began={state?.session?.startedAt ? Date.parse(state.session.startedAt) : null} usual={minutes} lengths={presets.map(p => p.minutes)} active={active} canJoin={!!state && !active} onJoin={row => onceConfirmed(() => latest.current.joinIn(row))} onPlan={row => onceConfirmed(() => latest.current.startPlan(row))} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
     {hasStats && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       {today > 0 && <span class="stat"><b><RollingNumber value={today} /></b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}

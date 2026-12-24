@@ -216,6 +216,53 @@ it("opened ten minutes late: the line says when it began, and the block still en
   expect(Math.floor(Date.parse(session().endsAt) / MIN)).toBe((THREE + 45 * MIN) / MIN);
 });
 
+/** Back to the window: the timer is asked for again, and the answer comes when `answer` is called. */
+const backWithSlowTimer = async (answers: () => Promise<unknown>) => {
+  const call = host.mini.call;
+  let answer = () => {};
+  const come = new Promise<void>((ok) => { answer = ok; });
+  host.mini.call = (async (name: string, input?: Record<string, unknown>) => {
+    if (name !== "focus.session.status.v1") return call(name, input);
+    await come;
+    await answers();
+    return call(name, input);
+  }) as typeof host.mini.call;
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  return { answer: async () => { await act(async () => { answer(); }); await flush(); }, end: () => { host.mini.call = call; } };
+};
+
+it("Start pressed while the timer is asked for again starts one block once the answer is here", async () => {
+  await plan("a", "Asha"); await plan("me1", "Ben");
+  vi.setSystemTime(THREE + 2_000);
+  await mount();
+  const back = await backWithSlowTimer(async () => {});
+  try {
+    await press(inside("Start")); await press(inside("Start"));
+    expect(session()).toBeUndefined();
+    await back.answer();
+    expect(session()).toMatchObject({ title: "Focus with Asha", durationMin: 45 });
+    expect(host.callsTo("focus.session.start.v1")).toHaveLength(1);
+  } finally { back.end(); }
+});
+
+it("Start pressed then does nothing when there is no answer, and does not go later by itself", async () => {
+  await plan("a", "Asha"); await plan("me1", "Ben");
+  vi.setSystemTime(THREE + 2_000);
+  await mount();
+  let broken = true;
+  const back = await backWithSlowTimer(async () => { if (broken) throw new Error("No answer"); });
+  try {
+    await press(inside("Start"));
+    await back.answer();
+    expect(root.textContent).toContain("No answer");
+    broken = false;
+    await press(buttons().find((b) => b.textContent === "Try again"));
+    expect(session()).toBeUndefined();
+    await press(inside("Start"));
+    expect(session()).toMatchObject({ durationMin: 45 });
+  } finally { back.end(); }
+});
+
 it("a plan that passes simply goes, and Not this time takes it away at once", async () => {
   await plan("a", "Asha"); await plan("me1", "Ben");
   await mount();
