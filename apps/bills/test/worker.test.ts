@@ -38,6 +38,21 @@ describe("the manifest", () => {
   });
 });
 
+describe("the coming payments as text", () => {
+  it("lists them with their total and what to cancel in time, and says nothing when there is nothing", async () => {
+    expect(await run("bills.upcoming.v1", { days: 7 })).toMatchObject({ count: 0, text: "" });
+    await add("Music", 119);
+    await run("bills.add.v1", { name: "Power", amount: 900, howOften: "1 month", next: "2026-12-24", payMyself: true, changesEachTime: true });
+    const r = await run("bills.upcoming.v1", { days: 7 });
+    expect(r.count).toBe(2);
+    expect(r.text).toBe("- Power: about ₹900, today\n- Music: ₹119, in 3 days, 27 Dec\n\nAbout ₹1,019 together.");
+    await run("bills.add.v1", { name: "Films", amount: 499, howOften: "1 month", next: "2027-01-05", cancelDaysBefore: 3 });
+    const d = await run("bills.upcoming.v1", { days: 7 });
+    expect(d.count).toBe(3);
+    expect(d.text).toMatch(/\n\n- Films: cancel by 2 Jan if you do not want to pay ₹499$/);
+  });
+});
+
 describe("adding and changing", () => {
   it("adds with a sentence that says how it was understood, and takes it back without a trace", async () => {
     const r = await add("Music", 119);
@@ -164,6 +179,21 @@ describe("what is asked", () => {
     const empty = await createTestHost({ manifest }).run(worker, "bills.widget.upcoming.v1", {});
     expect(checkWidgetData(empty)).toBeNull();
     expect(empty).toMatchObject({ kind: "empty", empty: { text: "No bills yet. Open Bills to add the first one." } });
+  });
+  it("marks one payment from the widget, and Undo takes back that one", async () => {
+    const press = (a: { id: string; input?: unknown } | undefined) => host.run(worker, a?.id ?? "", a?.input);
+    const first = async () => (await run("bills.widget.upcoming.v1", {})).items?.find((i) => i.title === "Water");
+    await add("Water", 300, { next: "2026-12-12", howOften: "1 week", payMyself: true });
+    host.clock.advance(14 * 86_400_000);
+    const before = await run("bills.widget.upcoming.v1", {}), water = await first();
+    expect(water).toMatchObject({ title: "Water", action: { label: "Mark the oldest as paid", icon: "check", done: "Marked the oldest one as paid" } });
+    const waiting = async () => (await list()).bills.find((b) => b.name === "Water")?.waiting ?? 0, n = await waiting();
+    expect(n).toBeGreaterThan(1);
+    await press(water?.action);
+    expect(await waiting()).toBe(n - 1);
+    await press(water?.action?.undo);
+    expect(await run("bills.widget.upcoming.v1", {})).toEqual(before);
+    expect(JSON.stringify([water?.action?.done, water?.action?.label])).not.toContain("Water");
   });
   it("answers the launcher with a screen whose actions are its own", async () => {
     const s = await run("bills.launcher.upcoming.v1", {});

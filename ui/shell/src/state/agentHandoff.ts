@@ -22,12 +22,17 @@ const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", 
 const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes"]);
 /** Text sent to Schedule fills in its New event form once; coming back with a saved layout it would open that form again. */
 const SCHEDULE = "dev.mini.schedule";
+/**
+ * Someone's details, or a contacts file, sent to People: its Add box and its import hold them from there. Kept with the pane, an old
+ * signature would open the Add box again at every start, and the words would stay in the saved layout.
+ */
+const PEOPLE = "dev.mini.people", PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
 const withoutIntent = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
 const usedOnce = (appId: string, params: Record<string, unknown>): boolean =>
-  typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === SCHEDULE && params.intent === "share.text"));
+  typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === SCHEDULE && params.intent === "share.text") || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)));
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 

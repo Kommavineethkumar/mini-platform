@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.3.1",
+  "version": "0.4.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -58,7 +58,7 @@
       "key": "remind",
       "type": "boolean",
       "title": "Remind me in the morning",
-      "description": "Says how many bills are to pay, and when a free trial or a last day to cancel is near. Nothing on other days. Only while Mini is open.",
+      "description": "Says how many bills are to pay, and when a free trial or a last day to cancel is near, also for a team subscription you look after. Nothing on other days. Only while Mini is open.",
       "default": false
     },
     {
@@ -201,6 +201,14 @@
               ]
             },
             "description": "Payments that can still be avoided, when the last day to cancel is within 14 days"
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many payments and decisions “text” tells of"
+          },
+          "text": {
+            "type": "string",
+            "description": "The payments, their total and what must be decided soon, as a list to keep in a note. Empty when there is nothing"
           }
         },
         "required": [
@@ -211,7 +219,9 @@
           "total",
           "estimated",
           "payments",
-          "decisions"
+          "decisions",
+          "count",
+          "text"
         ]
       },
       "sideEffect": "none",
@@ -926,7 +936,7 @@
     {
       "id": "bills.add.v1",
       "title": "Add a bill",
-      "description": "Adds a subscription or a regular bill the person already has. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
+      "description": "Adds a subscription, a regular bill, or one that comes once, which the person has to pay. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again, or have to pay by a day. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
       "input": {
         "type": "object",
         "properties": {
@@ -944,7 +954,7 @@
           },
           "howOften": {
             "type": "string",
-            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
+            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
           },
           "next": {
             "type": "string",
@@ -1261,7 +1271,7 @@
           },
           "howOften": {
             "type": "string",
-            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
+            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
           },
           "next": {
             "type": "string",
@@ -2567,6 +2577,10 @@
           "message": {
             "type": "string"
           },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when there were any."
+          },
           "undo": {
             "type": "object",
             "properties": {
@@ -2873,7 +2887,7 @@
     {
       "id": "bills.remind.v1",
       "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many bills are to pay, and that a free trial or a last day to cancel is near, at most once a day. Only Bills itself can run it.",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many bills are to pay, and that a free trial or a last day to cancel is near, also for a team subscription they look after, at most once a day. Only Bills itself can run it.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3047,6 +3061,7 @@
         "kind": "list",
         "title": "Bills",
         "subtitle": "$84.99 still to come in March",
+        "unit": "bills",
         "glance": {
           "text": "2 bills this week",
           "icon": "cal"
@@ -3055,7 +3070,25 @@
           {
             "title": "Electricity",
             "subtitle": "Was due yesterday · about $62",
-            "icon": "bell"
+            "icon": "bell",
+            "action": {
+              "id": "bills.paid.v1",
+              "label": "Mark as paid",
+              "icon": "check",
+              "input": {
+                "id": "electricity",
+                "date": "2026-03-23"
+              },
+              "done": "Marked as paid",
+              "undo": {
+                "id": "bills.paid.v1",
+                "input": {
+                  "id": "electricity",
+                  "date": "2026-03-23",
+                  "paid": false
+                }
+              }
+            }
           },
           {
             "title": "Music",

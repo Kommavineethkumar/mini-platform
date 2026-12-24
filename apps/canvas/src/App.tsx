@@ -119,11 +119,12 @@ import { alike, moreAlike, type Alike } from "./alike";
 import { frameAroundOps, unframeOps } from "./framing";
 import { canReshape, RESHAPE_KINDS, reshapable, reshapeOps, type ReshapeKind } from "./reshape";
 import { useBoardClipboard } from "./useBoardClipboard";
-import { pasteOps, type CopiedShapes } from "./boardClipboard";
+import { pasteOps, pastePoint, type CopiedShapes } from "./boardClipboard";
 import { useShapeSources, type ShapeSources } from "./useShapeSources";
 import { layoutWithHeld, withHeld } from "./shapeSource";
 import { LINKS_MAX, linkCards, linkSource, linksWords, pastedLinks, siteOf, wordsCard, type Link } from "./linkCards";
 import { useBoardDrops } from "./useBoardDrops";
+import { usePageDrop } from "./usePageDrop";
 import { AGENT_PANEL, agentParams, boardWords, notesParams, WORDS_MAX } from "./boardWords";
 import { scopeIds, type ExportScope } from "./exportScope";
 import { diagramOn } from "./diagramAsk";
@@ -131,7 +132,8 @@ import { useMindMap } from "./mindmap";
 import { boardOnDevice } from "./linkBoard";
 import { encodeLink, linkOfParams, placeOf } from "./links";
 import { useNavigation } from "./navigation";
-import { useBoardHistory } from "./useBoardHistory";
+import { useBoardHistory, type BoardHistory } from "./useBoardHistory";
+import { WayBar } from "./WayBar";
 import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
 import {
   APP_NAME, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, readBoardArrival, readSeen,
@@ -1789,11 +1791,14 @@ export function App() {
   annotating.current = { allowed: canAnnotate, picking: canAnnotate && commenting };
   // Board history (useBoardHistory.tsx): recording while the board is edited, and the view that plays it back. While
   // the view is up the board underneath is not edited: the menu's editing commands see it as read-only.
-  const past = useBoardHistory({
+  /** The run on this chat's board, for "Try another way" (WayBar.tsx). */
+  const wayRun = useRef<string | null>(null);
+  const past: BoardHistory = useBoardHistory({
     collab, room: room && rs.status !== "loading" ? room : null, board: copyBoard, readOnly, doc: () => store.current.doc, peers: rs.peers,
     client: client.current.id, newId: nextId, setSelection,
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     viewport: () => vpRef.current, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, toast: setToast, say,
+    ...(isChatBoard(copyBoard) ? { foot: (m) => <WayBar host={{ board: copyBoard, running: wayRun.current, call: (action, input) => mini.call(action, input), tell: setToast, go: (board) => { past.close(); setCopyBoard(board); } }} at={m.at} /> } : {}),
   });
   // Command menu, presenting and links (navigation.tsx). Its commands are the toolbar's, so they share these conditions.
   useBoardViews({ room, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", vpRef, setViewport, fit });
@@ -1812,7 +1817,7 @@ export function App() {
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
     removeSelection, duplicateSelection, reorderSelection, zoomBy, fit, overview: { on: overview.on, set: overview.set },
-    peers: room?.presence() ?? [], present, speakerNotes: speakerNotes.notesFor,
+    peers: room?.presence() ?? [], present, speakerNotes: speakerNotes.notesFor, phone: mini.phone,
     panels: [
       { id: "layers", label: "Layers", available: true, open: layersOpen, show: () => setLayersOpen(true) },
       { id: "comments", label: "Comments", available: !!room, open: feedbackOpen, show: () => setFeedbackOpen(true) },
@@ -2660,8 +2665,9 @@ export function App() {
   const boardId = () => `board.${nextId().replace(/[^A-Za-z0-9._:-]/g, "_")}`;
   // Running that agent from here: pause, stop, its question, and what is given to a card (useRun.tsx).
   const shellAsk = useMemo(() => askShell(), []);
+  wayRun.current = liveboard.film?.active ? liveboard.film.task : null;
   const runView = useRun({
-    film: liveboard.film, board: chatBoardOn, blocked: filmBlocked, stage: stageRef, vp, bounds: (id) => store.current.bounds(id), title: cardTitle, picked: pickedCard,
+    film: liveboard.film, board: chatBoardOn, blocked: filmBlocked, stage: stageRef, vp, bounds: (id) => store.current.bounds(id), title: cardTitle, picked: pickedCard, path: (id) => store.current.path(id), ...(past.available ? { lookBack: past.show } : {}),
     call: (action, input) => mini.call(action, input), shell: shellAsk, newId: boardId, leave: () => canvasRef.current?.focus({ preventScroll: true }),
     // In the sidebar's panel, so that the board stays in view.
     openChat: (conversationId) => { try { mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { conversationId } }); } catch (e) { setToast(`The chat could not be opened: ${e instanceof Error ? e.message : String(e)}`); } },
@@ -2685,6 +2691,11 @@ export function App() {
       if (made === "long") { setToast(`Text is at most ${MAX_TEXT} characters. Drop it in parts.`); return; }
       putDown(made, at, "What you dropped is on the board as a sticky note.");
     },
+  });
+  usePageDrop({
+    open: !!room && roomBoard === copyBoard && rs.status !== "loading",
+    state: () => ({ readOnly, past: past.open, presenting: !!nav.presenting, busy: mode.current.kind !== "idle" }),
+    put: ({ pages, at }) => { putLinks(pages, pastePoint(stageRef.current, vpRef.current, at ?? null), false); },
   });
   const boardTalk = useBoardAsk({
     on: boardTalkOn && !filmView.node && !!room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !nav.presenting && !past.open && !cardOpen,

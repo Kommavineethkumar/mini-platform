@@ -2,10 +2,10 @@
 // workspace nothing is opened.
 import type { CollabScope } from "@mini/sdk";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { nameTaken, newChore, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
+import { nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
 import {
-  checkRoom, doneId, doneOps, entryProblem, factsId, factsOf, goneOps, keyOf, myName, readShared, ROOM, thanksId, turnId,
-  type FactsValue, type Person, type SharedChore, type SharedEntry, type SharedOp, type SharedValue, type TurnValue,
+  awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsId, factsOf, goneOps, keyOf, myName, readShared, ROOM, thanksId, turnId,
+  type Away, type AwayValue, type FactsValue, type Person, type SharedChore, type SharedEntry, type SharedOp, type SharedValue, type TurnValue,
 } from "./shared";
 import { useTeamRoom } from "./useTeamRoom";
 
@@ -27,13 +27,18 @@ export interface Shared {
   /** `past`: what comes along of a chore that was a person's own. */
   add(fields: ChoreFields & { lastDone?: unknown }, past?: { days: readonly string[]; putOff?: string }): Promise<{ id: string; name: string; back: Back }>;
   edit(c: SharedChore, fields: ChoreFields): Promise<Back>;
-  putOff(c: SharedChore, by: PutOffBy | null): Promise<Back>;
+  putOff(c: SharedChore, by: PutOffBy | { to: string } | null): Promise<Back>;
   done(c: SharedChore, day?: string, note?: string): Promise<Back>;
   /** Changes, or with no `to` removes, a time this person did it. */
   changeDone(c: SharedChore, day: string, to: { day: string; note: string } | null): Promise<Back>;
   join(c: SharedChore): Promise<Back>;
   leave(c: SharedChore): Promise<Back>;
   pass(c: SharedChore, to: Person): Promise<Back>;
+  /** The days this person is away, now or soon. */
+  away?: Away;
+  /** This person takes turns on something here. */
+  takesTurns: boolean;
+  setAway(to: Away | null): Promise<Back>;
   thank(c: SharedChore, day: string): Promise<Back>;
   takeOff(c: SharedChore): Promise<Back>;
   bringBack(id: string): Promise<void>;
@@ -55,6 +60,8 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
   const entries = rs.entries as readonly SharedEntry[], meId = team?.self?.id;
   const list = useMemo(() => (room && today && rs.status !== "loading" ? readShared(entries, meId, today) : null), [room, entries, meId, today, rs.status]);
   const gone = useMemo(() => entries.flatMap((e) => { const f = e.value as FactsValue; return keyOf(e.id)?.kind === "c" && f.gone ? [{ id: e.id.slice(2), name: f.name, on: f.gone }] : []; }).sort((a, b) => (a.on < b.on ? 1 : -1)), [entries]);
+
+  const away = useMemo(() => (today ? awayOf(entries, meId, today) : undefined), [entries, meId, today]);
 
   // What was taken off a month ago is cleared once by whoever has Chores open; a refusal is not tried round and round.
   const swept = useRef<unknown>(null);
@@ -99,6 +106,11 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
     place: team.label.project ?? team.label.workspace, me, list, gone,
     mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
     live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
+    ...(away ? { away } : {}), takesTurns: !!list?.some((c) => c.line.some((p) => p.id === me.id)),
+    setAway: (to) => {
+      const at = awayId(me.id), times = awayTimes(now(at) as AwayValue | undefined, to, today);
+      return times.length ? put(at, { name: me.name, times }) : take(at);
+    },
     async add(fields, past) {
       const made = newChore(newId(), fields, today), log = past ? [...past.days].sort() : made.log;
       const chore = { ...made, log, ...(past?.putOff ? { putOff: { to: past.putOff, from: log[log.length - 1] ?? null } } : {}) };
@@ -112,7 +124,10 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       taken(next.name, c.chore.id);
       return change(c.chore.id, ({ log, putOff, gone: g }) => ({ ...factsOf(next), log, ...(putOff ? { putOff } : {}), ...(g ? { gone: g } : {}) }));
     },
-    putOff: (c, by) => change(c.chore.id, ({ putOff: _was, ...f }) => (by ? { ...f, putOff: { to: putOffTo(c.row, by, today), from: c.round || null } } : f)),
+    putOff: async (c, by) => {
+      const to = by && (typeof by === "string" ? putOffTo(c.row, by, today) : parseLater(c.chore, by.to, today));
+      return change(c.chore.id, ({ putOff: _was, ...f }) => (to ? { ...f, putOff: { to, from: c.round || null } } : f));
+    },
     done: async (c, day = today, words = "") => {
       const note = parseNote(words), on = parsePast(day, today), id = doneId(c.chore.id, on, me.id), was = now(id);
       await run(doneOps(entries, c.chore.id, on, me, note || noteOf(c, on)));

@@ -342,7 +342,7 @@ describe("what is due, for the Agent and the widget", () => {
     const widget = async () => { const w = await run("flashcards.widget.due.v1", {}); expect(checkWidgetData(w)).toBeNull(); expect(w.glance?.text?.length).toBeLessThanOrEqual(24); return w; };
     expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "No cards yet. Make your first deck in Flashcards." } });
     await add("A", 2); await add("B", 12);
-    expect(await widget()).toMatchObject({ kind: "list", glance: { text: "12 cards" }, items: [{ title: "B", badge: "10" }, { title: "A", badge: "2" }] });
+    expect(await widget()).toMatchObject({ kind: "list", glance: { text: "12 cards" }, footer: { text: "Review 12 cards", open: { params: { review: true } } }, items: [{ title: "B", badge: "10" }, { title: "A", badge: "2" }] });
     for (const i of await review()) await run("flashcards.review.answer.v1", { deck: i.deck, card: i.card.id, answer: "easy", reps: 0 });
     expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "Nothing to review now. 2 cards tomorrow." } });
   });

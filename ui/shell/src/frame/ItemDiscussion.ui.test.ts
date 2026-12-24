@@ -10,6 +10,7 @@ import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsFo
 import { inboxItems, openInboxItem } from "../state/inbox";
 import { toItems } from "../state/inboxLogic";
 import { apps, contexts, eventTaps, focusedId, layout, toasts } from "../state/store";
+import { resetStatusForTests, wireStatus } from "../state/teamStatus";
 import { DiscussionButton } from "./DiscussionButton";
 import { COPY_LINK, DISCUSS, HAND_OVER, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
 import { ItemDiscussion } from "./ItemDiscussion";
@@ -22,7 +23,7 @@ type Body = Record<string, unknown> & { title: string; scope: Conv["scope"]; bod
 const NO_BODY = { title: "", scope: { kind: "", id: "" }, body: "", ops: [] } as Body;
 const portal = vi.hoisted(() => ({
   convs: [] as Conv[], room: new Map<string, { value: unknown; seq: number }>(), head: 0, log: [] as string[],
-  offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
+  offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out", status: {} as Record<string, unknown>,
 }));
 /** What must be there, or the test stops here. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -62,6 +63,7 @@ vi.mock("../api/client", async (orig) => {
   };
   const req = async (method: string, path: string, body = NO_BODY) => {
     if (portal.offline) throw new TypeError("Failed to fetch");
+    if (path.includes("/status")) return json({ head: 1, entries: portal.status });
     if (!path.includes("/items")) return {};
     if (method === "GET") return json({ head: portal.head, entries: Object.fromEntries([...portal.room].map(([id, e]) => [id, { ...e, by: "u_priya", at: 1 }])) });
     portal.conflict?.(); portal.conflict = null;
@@ -122,7 +124,7 @@ const entry = (key = "launch") => portal.room.get(discussionEntryId(CANVAS, key)
 const count = () => document.querySelector<HTMLButtonElement>(".ph-talk");
 
 beforeEach(() => {
-  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null });
+  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {} });
   localStorage.clear();
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [{ id: "p", appId: CANVAS, viewId: "main", slot: "pane" }] } as never;
@@ -132,7 +134,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = [];
-  await act(async () => { resetDiscussionsForTests(); contexts.value = null; });
+  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); contexts.value = null; });
   // A test's index belongs to its Portal.
   await flush();
 });
@@ -407,6 +409,28 @@ describe("resolving and handing over", () => {
     expect(must(entry()).with).toBeUndefined();
   });
 
+  it("says under the choice what the person says of themselves, and stops nobody", async () => {
+    portal.status = { "status:u_priya": { value: { v: 1, text: "Back on Monday", at: 1 }, seq: 1, by: "u_priya", at: 1 }, "status:u_dev": { value: { v: 1, text: "Gone", at: 1 }, seq: 1, by: "u_priya", at: 1 } };
+    const hint = () => must(sheet().querySelector(".idisc-says")).textContent;
+    await show(); await act(async () => { wireStatus(); }); await open({ hand: true });
+    await flush(200);
+    const pick = (name: string) => click([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")?.textContent === name));
+    expect(hint()).toBe("");
+    await pick("Priya");
+    expect(hint()).toBe("Priya says: Back on Monday");
+    // Dev's was written by somebody else.
+    await pick("Dev");
+    expect(hint()).toBe("");
+    await pick("Priya");
+    await click(button("Hand over", sheet()));
+    expect(entry()).toMatchObject({ with: { to: "u_priya" } });
+    // The same beside a mention, while the name is in the words.
+    await type(box(), "Over to @pri"); await flush(200); await press(box(), "Tab");
+    expect(hint()).toBe("Priya says: Back on Monday");
+    await type(box(), "Over to nobody");
+    expect(hint()).toBe("");
+  });
+
   it("lets the one who has it say Done, and posts nothing for it", async () => {
     const c = talk("launch", ["Hi"]);
     note("launch", { conversation: c.id, with: { to: "u_me", toName: "Sara", by: "u_priya", byName: "Priya", at: 1 } });
@@ -484,12 +508,12 @@ describe("the list", () => {
     note("d", { conversation: d.id, resolved: { by: "u_priya", byName: "Priya", at: 1 } }, "Done thing");
     await show();
     await act(async () => { openDiscussionList(); }); await flush();
-    const rows = () => [...sheet().querySelectorAll<HTMLButtonElement>(".idisc-row")];
-    expect(rows().map((r) => must(r.querySelector(".idisc-who")).textContent)).toEqual(["Copy", "Budget"]);
+    const rows = () => [...sheet().querySelectorAll<HTMLButtonElement>(".idisc-list .mini-lr")];
+    expect(rows().map((r) => must(r.querySelector(".mini-lr-title")).textContent)).toEqual(["Copy", "Budget"]);
     expect(rows()[0].textContent).toContain("With you, from Priya");
     expect(rows()[0].textContent).toContain("2 comments, 2 unread");
     await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Resolved"));
-    expect(rows().map((r) => must(r.querySelector(".idisc-who")).textContent)).toEqual(["Done thing"]);
+    expect(rows().map((r) => must(r.querySelector(".mini-lr-title")).textContent)).toEqual(["Done thing"]);
     await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Open"));
     await click(rows()[0]);
     expect(layout.value.items.some((i) => i.appId === CANVAS && (i.params as { sharedItem?: string })?.sharedItem === "c")).toBe(true);
@@ -503,7 +527,7 @@ describe("the list", () => {
     portal.room.set("junk2", { value: "nope", seq: ++portal.head });
     await show();
     await act(async () => { openDiscussionList(); }); await flush();
-    expect(sheet().querySelectorAll(".idisc-row")).toHaveLength(0);
+    expect(sheet().querySelectorAll(".idisc-list .mini-lr")).toHaveLength(0);
     expect(sheet().textContent).toContain("No open discussions");
   });
 });

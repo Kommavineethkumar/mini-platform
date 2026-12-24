@@ -134,6 +134,10 @@ export const looksAfter = (sub: Sub, me: Me): boolean => sub.owner.id === me.id 
 /** It waits for me: I look after it, and it has to be decided about or cancelled. */
 export const needsMe = (row: Row, me: Me): boolean => row.sub.owner.id === me.id && (row.where === "decide" || row.where === "cancel");
 
+/** What waits for me, for the morning reminder: the id a bill of my own has too, and the last day for it. */
+export const waiting = (entries: readonly Entry[], me: string, today: string): { id: string; by: string }[] =>
+  rowsOf(entries, today).filter((r) => needsMe(r, { id: me, name: "", manages: false })).map((r) => ({ id: r.key.slice(2), by: r.by }));
+
 export interface Told { name: string; amount: number; currency: string; varies: boolean; every: number; unit: Unit; next: string; last: boolean; cancelDays: number | null; about: string }
 /** What was typed, as it is kept. A plan stays while it is still about the same renewal. */
 export function tell(was: Pick<Sub, "owner"> & Partial<Sub>, t: Told, today: string): Sub {
@@ -150,8 +154,11 @@ export const planned = (row: Row, say: Plan["say"], me: Person): Sub => ({ ...wi
 export const ended = (sub: Sub, today: string): Sub => ({ ...without(sub, "plan"), over: today });
 /** Without its end or its plan: it runs on. */
 export const runsOn = (sub: Sub): Sub => without(sub, "plan", "over");
-export const sameWords = (a: Sub, b: Sub): boolean => JSON.stringify(without(a, "plan", "over", "owner")) === JSON.stringify(without(b, "plan", "over", "owner"));
-export const sameSub = (a: Sub, b: Sub): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** The Portal gives an entry's fields back in an order of its own. */
+const inOrder = (v: unknown): unknown => (Array.isArray(v) ? v.map(inOrder) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, inOrder(v[k])])) : v);
+const alike = (a: object, b: object): boolean => JSON.stringify(inOrder(a)) === JSON.stringify(inOrder(b));
+export const sameWords = (a: Sub, b: Sub): boolean => alike(without(a, "plan", "over", "owner"), without(b, "plan", "over", "owner"));
+export const sameSub = (a: Sub, b: Sub): boolean => alike(a, b);
 export const showsCard = (about: string): boolean => hasCardNumber(about, true);
 
 // ---------------------------------------------------------------- in words

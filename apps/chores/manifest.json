@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.2.1",
+  "version": "0.3.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1928,17 +1928,65 @@
           {
             "title": "Change the water filter",
             "subtitle": "Due 3 days ago",
-            "icon": "bell"
+            "icon": "bell",
+            "action": {
+              "id": "chores.done.v1",
+              "label": "Done today",
+              "icon": "check",
+              "input": {
+                "id": "chore-1"
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "chores.entry.remove.v1",
+                "input": {
+                  "id": "chore-1",
+                  "date": "2026-12-24"
+                }
+              }
+            }
           },
           {
             "title": "Wash the bed sheets",
             "subtitle": "Due today",
-            "icon": "bell"
+            "icon": "bell",
+            "action": {
+              "id": "chores.done.v1",
+              "label": "Done today",
+              "icon": "check",
+              "input": {
+                "id": "chore-2"
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "chores.entry.remove.v1",
+                "input": {
+                  "id": "chore-2",
+                  "date": "2026-12-24"
+                }
+              }
+            }
           },
           {
             "title": "Service the car",
             "subtitle": "Due in 9 days",
-            "icon": "clock"
+            "icon": "clock",
+            "action": {
+              "id": "chores.done.v1",
+              "label": "Done today",
+              "icon": "check",
+              "input": {
+                "id": "chore-3"
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "chores.entry.remove.v1",
+                "input": {
+                  "id": "chore-3",
+                  "date": "2026-12-24"
+                }
+              }
+            }
           }
         ]
       }

@@ -40,7 +40,7 @@ describe("a folder's entries", () => {
     expect(folderNamed(list, "cat.png")).toBeUndefined();
   });
   it("say how big and when", () => {
-    expect(changedWords(NOW, NOW)).toBe("Changed today at 11:20");
+    expect(changedWords(NOW, NOW)).toBe("Changed today at 11:20 AM");
     expect(changedWords(new Date(2025, 0, 3).getTime(), NOW)).toMatch(/2025/);
   });
 });
@@ -62,7 +62,7 @@ describe("walked", () => {
   it("gives each entry as the found thing its preview and its actions know", () => {
     const w = must(go("docs/", "docs"));
     expect([w.how, w.title]).toEqual(["folder", "docs"]);
-    expect(w.items.map((i) => [i.kind, i.title, i.sub])).toEqual([["folder", "notes", "Changed today at 11:20"], ["file", "a.md", "2.0 KB · Changed today at 11:20"]]);
+    expect(w.items.map((i) => [i.kind, i.title, i.sub])).toEqual([["folder", "notes", "Changed today at 11:20 AM"], ["file", "a.md", "2.0 KB · Changed today at 11:20 AM"]]);
     expect(w.items[1]?.data).toMatchObject({ kind: "file", appId: "dev.mini.files", ref: "docs/a.md", workspace: "ws" });
   });
   it("offers to make a name the folder has not got, and asks for it first; a word after a bare slash is not one", () => {

@@ -25,13 +25,16 @@ import { spanIn } from "./secondClock";
 import { useSecondClock } from "./SecondClockView";
 import { DayTogether } from "./DayTogether";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
-import type { Written } from "./fitWrites";
+import { write, type Written } from "./fitWrites";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
 import { blockSaid } from "./taskBlocks";
 import { goesBy } from "./findTime";
 import { ShareFreeDialog } from "./ShareFreeDialog";
 import type { OnlyMeRead } from "./shareFree";
 import { ImportDialog } from "./ImportDialog";
+import { RepeatWeekDialog, type CopyAnswer, type CopyAsk } from "./RepeatWeekDialog";
+import { WeekWentDialog } from "./WeekWentDialog";
+import { eventsWord, weekWords, type Goes } from "./repeatWeek";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
@@ -61,7 +64,7 @@ import { readShared, sharedDraft, type SharedText } from "./textEvent";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
   KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
-  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOnDay, startOfMonth, statusOf, upNext, validEvent, weekDays, withoutAbout,
+  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOnDay, startOfMonth, startOfWeek, statusOf, upNext, validEvent, weekDays, withoutAbout,
   type EventAbout, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
 import {
@@ -73,6 +76,7 @@ import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, ta
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
+import { RecipeThis } from "./RecipeThis";
 import { TakeNotes } from "./TakeNotes";
 import { meetingFacts, meetingId } from "./meetingNotes";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
@@ -301,6 +305,10 @@ export function App() {
   const [importReview, setImportReview] = useState<ImportReview | null>(null);
   /** "Share when you are free" (Labs): its panel is open. */
   const [sharing, setSharing] = useState(false);
+  /** "Repeat a week" (Labs): its dialog is open. */
+  const [repeating, setRepeating] = useState(false);
+  /** "Where the week went" (Labs): its dialog is open. */
+  const [wentOpen, setWentOpen] = useState(false);
   /** "Everyone's day" (Labs): Day has a column for each person. */
   const [together, setTogether] = useState(false);
   const filePicker = useRef<HTMLInputElement>(null);
@@ -391,6 +399,8 @@ export function App() {
       setOpen(null);
       setImportReview(null);
       setSharing(false);
+      setRepeating(false);
+      setWentOpen(false);
       setPlanned(null);
       setOpenFailure(null);
       setPrivateRecovery(null);
@@ -476,6 +486,9 @@ export function App() {
 
   useEffect(() => { if (!labs.typeEvent) setOpen((o) => (o?.mode === "line" ? null : o)); }, [labs.typeEvent]);
   useEffect(() => { if (!labs.shareFree) setSharing(false); }, [labs.shareFree]);
+  useEffect(() => { if (!labs.repeatWeek) setRepeating(false); }, [labs.repeatWeek]);
+  // It is about the week on screen, so it goes with it.
+  useEffect(() => { if (!labs.weekWent || view !== "week") setWentOpen(false); }, [labs.weekWent, view]);
   useEffect(() => { if (!labs.everyonesDay) setTogether(false); }, [labs.everyonesDay]);
 
   // Meeting reminders (opt-in): the `meetingReminders` setting, followed live. The worker arms or removes its one-minute
@@ -911,6 +924,7 @@ export function App() {
     room.capabilities.canRead && rs.status !== "closed" && rs.status !== "access-removed";
   // A shared schedule this role cannot change still lets the person keep their own events beside it.
   const canCreate = !rs.readOnly || (privateRoom !== null && !ps.readOnly);
+  const repeatShown = labs.repeatWeek && canCreate;
   const defaultVisibility: Visibility = rs.readOnly && privateRoom ? "me" : "everyone";
   // The month's grid also holds days of the months either side: "this period" is the month, not the grid.
   const showsToday = view === "month" ? startOfMonth(anchor) === startOfMonth(now) : days.includes(todayStart);
@@ -925,7 +939,7 @@ export function App() {
     portfolio.close();
     setAnchor((current) => (view === "month" ? addMonths(current, direction) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
   };
-  onShortcut.current = open || importReview || sharing ? null : (s) => {
+  onShortcut.current = open || importReview || sharing || (repeating && repeatShown) || wentOpen ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
     else if (s === "undo") undoLast.current?.();
@@ -1021,10 +1035,10 @@ export function App() {
       if (roomFor(it.private) !== it.room) return;
       for (const d of done) if (d.seq) undos.current.putBack(d.it, d.seq);
       if (done.length > 0 && !rest) {
-        const said = it.also || it.value === null ? blocksBackSaid(done.length) : backSaid(it.day, Date.now());
+        const said = it.also || it.value === null ? blocksBackSaid(done.length, it.noun) : backSaid(it.day, Date.now());
         if (typeof mini.ui.toast === "function") mini.ui.toast(said); else setSpoken(said);
       }
-      if (changed > 0) setNotice(leftSaid(changed, 1 + (it.also?.length ?? 0)));
+      if (changed > 0) setNotice(leftSaid(changed, 1 + (it.also?.length ?? 0), it.noun));
       if (queued > 0) setInfo("The undo is queued for syncing. It isn’t confirmed yet.");
       if (!rest) return;
       // Kept, so pressing the keys again tries again.
@@ -1040,6 +1054,49 @@ export function App() {
       room: target, private: own, id: w.id, value: w.before, before: w.ifSeq, ...(w.after ? { after: w.seq } : {}), day: (w.before ?? w.after)?.start ?? now,
     }));
     if (first) offerUndo(others.length ? { ...first, also: others } : first, said, `${said}.`);
+  };
+
+  // "Repeat a week" (Labs, repeatWeek.ts). A copy goes where a new event would: a shared event's to the shared schedule, or to the Only me
+  // events where this role cannot add to it, and an Only me event's to the Only me events.
+  const ownCopies: Goes = privateRoom && !ps.readOnly ? "me" : null;
+  const sharedCopies: Goes = rs.readOnly ? ownCopies : "everyone";
+  /** Writes the copies as new events, and offers one Undo for those that were added. */
+  const addCopies = async (asks: CopyAsk[], into: number): Promise<CopyAnswer> => {
+    const answer: CopyAnswer = { added: [], queued: [], why: "" };
+    const undo: Undoable<Room>[] = [];
+    if (roomContext.current !== scheduleContext()) return { ...answer, why: "This workspace changed. Open Repeat a week again." };
+    const [mine, all] = [roomFor(true), roomFor(false)];
+    for (const own of [true, false]) {
+      const target = own ? mine : all;
+      const list = asks.filter((a) => a.own === own);
+      if (list.length === 0) continue;
+      if (!target) { answer.why ||= "That schedule is not available right now."; continue; }
+      // One from an earlier try whose answer was lost may be there after all: it is never written twice.
+      const { written, error } = await write(target, list.filter((a) => target.get(a.id) === undefined).map((a) => ({ id: a.id, before: null, after: keptIn(target, a.value), ifSeq: 0 })));
+      if (error !== undefined) answer.why ||= explain(error);
+      const seqs = new Map(written.map((w) => [w.id, w.seq]));
+      for (const a of list) {
+        const now = target.get(a.id);
+        // Added though the answer was lost. One that somebody changed since is there too, but it is no longer only this press's to take back.
+        const landed = now && !now.pending ? now : undefined;
+        const seq = seqs.get(a.id) ?? (landed && eventFingerprint(landed.value) === eventFingerprint(keptIn(target, a.value)) ? landed.seq : undefined);
+        if (seq !== undefined) {
+          answer.added.push(a.id);
+          undo.push({ room: target, private: own, id: a.id, value: null, before: 0, after: seq, day: a.value.start, noun: "event" });
+        } else if (landed) answer.added.push(a.id);
+        else if (now) answer.queued.push(a.id);
+      }
+    }
+    // Another workspace was opened meanwhile: what was added stays there, and nothing is said about it here.
+    if (roomFor(false) !== all || !all) return answer;
+    const [first, ...others] = undo;
+    if (first) {
+      portfolio.close();
+      setAnchor(startOfDay(Math.min(...undo.map((u) => u.day))));
+      const said = `Added ${eventsWord(undo.length)} to ${weekWords(into, Date.now())}${busyShown && undo.some((u) => u.private) ? ". Others here see when you are busy then" : ""}`;
+      offerUndo(others.length ? { ...first, also: others } : first, said, `${said}.`);
+    }
+    return answer;
   };
 
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
@@ -1505,7 +1562,8 @@ export function App() {
       setInfo(!sharesBusy ? WHAT_OTHERS_SEE : away ? "You are offline. Others stop seeing when you are busy once you are back online." : "Others here no longer see when you are busy.");
     }, (e) => { if (ownsOverlayRoom()) setNotice(explain(e)); });
   };
-  const hasMore = offersBusy || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || (labs.everyonesDay && view === "day") || fitShown;
+  const wentShown = labs.weekWent && view === "week";
+  const hasMore = offersBusy || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -1565,7 +1623,8 @@ export function App() {
     if (!meeting) return undefined;
     return (changed) => <TakeNotes meeting={meeting} changed={changed} shared={!s.private && scope.kind !== "personal"}
       current={() => roomFor(s.private) === source}
-      facts={() => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12)} />;
+      facts={() => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12)}
+      also={(alone) => <RecipeThis alone={alone} id={meeting.key} title={s.value.title} onlyMe={s.private || scope.kind === "personal"} />} />;
   };
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   // Without it the form still says when someone on the event shares that they are busy then.
@@ -1667,9 +1726,11 @@ export function App() {
             {canExport && <MenuItem icon="download" onClick={() => moreRow(exportEvents)}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => filePicker.current?.click())}>Import a calendar file</MenuItem>}
           </>}
-          {(offersBusy || labs.shareFree || (labs.everyonesDay && view === "day") || fitShown) && <>
+          {(offersBusy || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
+            {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
+            {wentShown && <MenuItem icon="clock" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
             {offersBusy && <MenuItem icon="clock" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
               sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
@@ -1880,6 +1941,16 @@ export function App() {
       {sharing && labs.shareFree && (
         <ShareFreeDialog stored={stored} me={me} ready={rs.status !== "loading"} onlyMe={onlyMeRead} offline={rs.status === "offline"}
           now={now} hour12={hour12} otherZone={otherZone?.zone} onClose={() => setSharing(false)} />
+      )}
+      {repeating && repeatShown && (
+        <RepeatWeekDialog stored={stored} me={me} allMine={scope.kind === "personal"} ready={rs.status !== "loading"} onlyMe={onlyMeRead}
+          shown={startOfWeek(view === "month" && showsToday ? now : anchor, weekStart)} weekStart={weekStart} now={now} hour12={hour12}
+          shared={sharedCopies} own={ownCopies} audience={everyone} offline={rs.status === "offline"} onAdd={addCopies} onClose={() => setRepeating(false)} />
+      )}
+      {wentOpen && wentShown && (
+        <WeekWentDialog stored={stored} me={me} week={firstDay} ready={rs.status !== "loading"} onlyMe={onlyMeRead}
+          answers={replies.state === "off" ? "none" : replies.state === "failed" ? "missing" : replies.state === "opening" ? "opening" : "read"}
+          declined={(o) => whoOf(o)?.mine?.answer === "no"} offline={rs.status === "offline"} now={now} hour12={hour12} onClose={() => setWentOpen(false)} />
       )}
       {importReview && (
         <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private} othersSeeBusy={busyShown}

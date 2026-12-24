@@ -16,6 +16,6 @@ export function linkRow(text: string, installed: ReadonlyMap<string, LinkApp>, n
   const link = parseOpenLink(text, installed);
   if (!link.ok) return { id: LINK_MISS_ID, kind: "view", title: link.reason, sub: "From a link. Nothing opens.", icon: "link", data: {} };
   const item = link.item === undefined ? null : { app: link.appId, key: link.item, ...link.place };
-  const place = item ? itemLinkWords(nameOf?.(item), link.appName).label : link.appId === AGENT_LINK_APP && link.params.conversationId ? `Open the linked chat in ${link.appName}` : Object.keys(link.params).length ? `Open ${link.appName} at the linked place` : `Open ${link.appName}`;
+  const place = item ? itemLinkWords(nameOf?.(item), link.appName, item.key).label : link.appId === AGENT_LINK_APP && link.params.conversationId ? `Open the linked chat in ${link.appName}` : Object.keys(link.params).length ? `Open ${link.appName} at the linked place` : `Open ${link.appName}`;
   return { id: LINK_ROW_ID, kind: "view", title: place, sub: "From a link", icon: "link", data: { url: text.trim() } };
 }

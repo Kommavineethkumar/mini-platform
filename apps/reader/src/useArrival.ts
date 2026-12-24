@@ -43,8 +43,8 @@ export function makeArrival(deps: () => ArrivalDeps): Arrival {
       const mine = ++latest, { session } = deps();
       // The session names the PDF being opened at once, before its bytes are read.
       const { generation } = session.state;
-      // By path too: with the folder taken back, the PDF asked for is not opened and another one stays on screen.
-      const current = () => mine === latest && session.state.generation === generation && session.state.path === path;
+      // (`askedFor`: it was renamed since.) By path too: with the folder taken back, the PDF asked for is not opened and another one stays on screen.
+      const current = () => mine === latest && session.state.generation === generation && (session.state.path === path || session.askedFor === path);
       const changed = () => new Promise<void>((done) => { const off = session.subscribe(() => { off(); done(); }); });
       try { await opening; } catch { return; } // whoever opened it says why it could not be
       // A PDF with a password is waited for until it is given; another PDF ends the wait.

@@ -25,7 +25,8 @@ export function dueWidget(rows: readonly ChoreRow[], today: string): WidgetData 
     items: now.slice(0, WIDGET_ROWS).map((r) => ({
       id: r.id, title: r.name, subtitle: capital(r.when), icon: r.status === "due" ? "bell" : "clock",
       open: { app: APP, view: "main", params: { chore: r.id } },
-      action: { id: "chores.done.v1", label: "Done", input: { id: r.id } },
+      // The day is written out, so a card drawn before midnight marks the day it shows, and Undo takes that day back.
+      action: { id: "chores.done.v1", label: "Done today", icon: "check", input: { id: r.id, date: today }, done: "Marked done", undo: { id: "chores.entry.remove.v1", input: { id: r.id, date: today } } },
     })),
     ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),
   };
