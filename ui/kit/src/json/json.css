@@ -1,0 +1,125 @@
+/* JsonView (jsonView.tsx): JSON to read. Names in the interface's type, values in the code type, and one ink for all of it:
+   what a value is shows by its shape (quotes, figures, small words), not by a colour each. */
+/* It fills a place that has a height. In one that grows with what is in it, it stops at the window, or every row would be drawn. */
+.jv { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; max-height: calc(100 * var(--dvh)); container-type: inline-size; background: var(--ground); color: var(--ink); font-size: var(--fs-sm); }
+.jv-main-area { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+.jv mark { background: color-mix(in srgb, var(--warn) 28%, transparent); color: inherit; border-radius: var(--r-2xs); }
+.jv-grow { flex: 1; }
+
+.jv-bar { display: flex; flex: none; align-items: center; gap: var(--sp-1); min-height: calc(var(--hit) + var(--sp-2)); padding: 0 var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
+.jv-find { display: flex; flex: 0 1 300px; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-2); box-sizing: border-box; border-radius: var(--r-sm); background: var(--field); box-shadow: var(--pill-shadow); color: var(--muted); cursor: text; }
+.jv-find:focus-within { outline: 2px solid var(--focus-ring); }
+.jv-find svg { flex: none; }
+.jv-find input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--field-fs); }
+.jv-find input::placeholder { color: var(--muted); }
+.jv-found { flex: none; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.jv-box { position: relative; flex: 1; min-height: 0; overflow: auto; outline: none; overscroll-behavior: contain; isolation: isolate; }
+.jv-in { position: relative; }
+.jv-probe { position: absolute; width: 0; height: max(26px, var(--row)); visibility: hidden; }
+
+/* One step in is 18 px; a deep file steps less, and past twelve levels hardly at all, so the words keep their room. */
+.jv-row { --jv-step: 18px; position: absolute; left: 0; right: 0; display: flex; align-items: center; box-sizing: border-box; padding-left: calc(var(--sp-2) + var(--jv-d) * var(--jv-step) + var(--jv-deep) * var(--sp-05)); line-height: var(--lh-tight); }
+@container (max-width: 520px) { .jv-row { --jv-step: 11px; } }
+/* The lines that show which rows belong together. */
+.jv-row::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--sp-2) + 8px); width: calc(var(--jv-d) * var(--jv-step)); background: repeating-linear-gradient(to right, var(--hair) 0 1px, transparent 1px var(--jv-step)); pointer-events: none; }
+.jv-row:hover { background: var(--hover); }
+.jv-row[aria-selected="true"] { background: var(--sel); }
+.jv-box:focus-visible .jv-row[aria-selected="true"] { box-shadow: inset 0 0 0 2px var(--focus-ring); /* style-ok: inside the row, so its neighbours do not cover it */ border-radius: var(--r-xs); }
+.jv-foot > .btn { flex: none; }
+:is(.jv-mark, .jv-twice) > svg { flex: none; }
+.jv-chev { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 17px; align-self: stretch; color: var(--muted); }
+.jv-row[aria-expanded="true"] .jv-chev svg { transform: rotate(90deg); }
+.jv-main { display: flex; flex: 1; align-items: center; gap: var(--sp-25); min-width: 0; padding-left: var(--sp-05); }
+.jv-key { flex: 0 0 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.jv-at { min-width: 2ch; font-variant-numeric: tabular-nums; }
+.jv-row[aria-expanded="true"] .jv-key { color: var(--ink); font-weight: var(--fw-medium); }
+.jv-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); color: var(--ink); }
+.jv-q { color: var(--faint); }
+.jv-number { font-variant-numeric: tabular-nums; }
+.jv-boolean, .jv-null { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--fill2); color: var(--ink2); }
+.jv-null { background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); color: var(--muted); }
+.jv-none { color: var(--muted); font-family: var(--font); }
+.jv-link .jv-v { text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 2px; }
+.jv-link { display: contents; }
+.jv-swatch { display: inline-block; width: 11px; height: 11px; margin-right: var(--sp-15); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hair3); vertical-align: -1px; }
+.jv-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.jv-count { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.jv-inside { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; overflow: hidden; }
+.jv-few { gap: var(--sp-15); }
+.jv-tell { display: flex; flex: 0 1 auto; gap: var(--sp-15); min-width: 3ch; }
+.jv-few .jv-tell { gap: 0; }
+.jv-tell:first-child { flex-shrink: 0.5; }
+.jv-tell:has(.jv-number, .jv-boolean) { flex-shrink: 0; }
+.jv-tk { flex: none; color: var(--muted); }
+.jv-inside .jv-v { color: var(--ink2); }
+.jv-main > .jv-count { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.jv-inside .jv-count { flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; }
+.jv-whole { flex: 1; max-height: 340px; margin: var(--sp-1) 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh); user-select: text; }
+.jv-row[data-tall] { align-items: flex-start; }
+.jv-row[data-tall] .jv-main { align-items: flex-start; }
+.jv-row[data-tall] :is(.jv-key, .jv-hint) { padding-top: var(--sp-1); line-height: var(--lh); }
+
+.jv-mark, .jv-twice { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--sp-1); min-width: 16px; max-width: 46ch; padding: 1px var(--sp-15); border-radius: var(--r-xs); white-space: nowrap; font-size: var(--fs-meta); }
+.jv-mark-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.jv-mark[data-tone="ok"] { background: var(--ok-wash); color: var(--ok-ink); }
+.jv-mark[data-tone="bad"] { background: var(--danger-wash); color: var(--danger-ink); }
+.jv-twice { background: var(--warn-wash); color: var(--warn-ink); }
+
+/* What can be done with a row, at its right end over the words: on the row the person is on or points at. */
+.jv-acts { position: sticky; right: 0; display: none; flex: none; align-self: stretch; align-items: center; padding: 0 var(--sp-2); }
+.jv-row:is(:hover, [aria-selected="true"], :focus-within) .jv-acts, .jv-acts[data-stay] { display: flex; }
+.jv-acts:empty { display: none; }
+.jv-acts .btn { min-height: calc(max(26px, var(--row)) - 4px); color: var(--ink2); }
+.jv-acts[data-stay] .btn { color: var(--muted); }
+.jv-row:not(:hover, [aria-selected="true"], :focus-within) .jv-acts[data-stay] .jv-pick { display: none; }
+
+.jv-foot { display: flex; flex: none; align-items: center; gap: var(--sp-05); min-height: calc(var(--hit) + var(--sp-1)); padding: 0 var(--sp-1) 0 var(--sp-15); border-top: 1px solid var(--hair); }
+.jv-crumbs { display: flex; flex: 1; align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: none; font-family: var(--mono); }
+.jv-crumbs button { flex: none; max-width: 32ch; min-height: var(--hit-sm); padding: 0 var(--sp-05); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.jv-crumbs button:first-child { margin-right: var(--sp-1); padding: 0 var(--sp-15); font-family: var(--font); }
+.jv-crumbs button:hover { background: var(--hover); color: var(--ink); }
+.jv-crumbs button[aria-current] { color: var(--ink); }
+.jv-crumbs button:focus-visible { outline-offset: -2px; }
+.jv-said { flex: none; padding: 0 var(--sp-15); color: var(--muted); white-space: nowrap; }
+@container (max-width: 560px) {
+  .jv-word { display: none; }
+  .jv-foot { flex-wrap: wrap; }
+  .jv-crumbs { flex: 1 0 100%; border-bottom: 1px solid var(--hair-0); }
+  .jv-said { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .jv-row .jv-hint { flex-shrink: 4; }
+}
+
+.jv-tbar { display: flex; flex: none; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding: 0 var(--sp-3) 0 var(--sp-15); border-bottom: 1px solid var(--hair); }
+.jv-grid .jv-in { width: max-content; min-width: 100%; }
+.jv-thead { position: sticky; top: 0; z-index: 2; /* style-ok: order inside the table's own layer (isolated) */ display: flex; width: max-content; min-width: 100%; background: linear-gradient(var(--wash), var(--wash)), var(--ground); box-shadow: inset 0 -1px 0 0 var(--hair2); }
+.jv-tr { position: absolute; left: 0; display: flex; min-width: 100%; box-shadow: inset 0 -1px 0 0 var(--hair-0); }
+.jv-th, .jv-td { position: relative; display: flex; flex: none; align-items: center; gap: var(--sp-15); min-width: 0; box-sizing: border-box; padding: 0 var(--sp-3); overflow: hidden; white-space: nowrap; font-family: var(--mono); }
+/* The code type is on the heading too, so that a column is as wide there as in its cells: widths are in characters. */
+.jv-th { padding: 0; }
+.jv-th button { display: flex; align-items: center; gap: var(--sp-1); width: 100%; height: 100%; min-width: 0; padding: 0 var(--sp-3); border: 0; background: transparent; color: var(--ink); font: inherit; font-family: var(--font); font-weight: var(--fw-semibold); text-align: start; cursor: pointer; }
+.jv-th button:hover { background: var(--hover); }
+.jv-n { justify-content: flex-end; font-variant-numeric: tabular-nums; }
+.jv-th.jv-n button { flex-direction: row-reverse; }
+.jv-rh { position: sticky; left: 0; z-index: 1; /* style-ok: order inside the table's own layer (isolated) */ justify-content: flex-end; width: calc(5ch + var(--sp-5)); background: var(--ground); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; box-shadow: inset -1px 0 0 0 var(--hair); }
+.jv-thead .jv-rh { background: linear-gradient(var(--wash), var(--wash)), var(--ground); }
+.jv-td:not([data-n]) { background: var(--wash); }
+.jv-td[data-n] { cursor: pointer; }
+.jv-tr:hover { background: var(--hover); }
+.jv-td .jv-inside { gap: var(--sp-2); }
+.jv-td .jv-mark { padding: 1px var(--sp-05); }
+.jv-box:focus-visible :is(.jv-td, .jv-th)[data-on] { box-shadow: inset 0 0 0 2px var(--focus-ring); /* style-ok: inside the cell, so no neighbour covers it */ }
+.jv-box:not(:focus-visible) .jv-td[data-on] { background: var(--sel); }
+
+.jv-line { display: flex; gap: var(--sp-3); max-width: min(640px, 100%); margin: 0 0 var(--sp-4); padding: var(--sp-2) var(--sp-3); box-sizing: border-box; border-radius: var(--r-md); background: var(--field); box-shadow: var(--pill-shadow); font-family: var(--mono); font-size: var(--fs-sm); text-align: start; }
+.jv-ln { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.jv-line code { min-width: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.jv-line mark { background: var(--danger-wash); color: var(--danger-ink); text-decoration: underline var(--danger) var(--bw-strong); text-underline-offset: 3px; }
+
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .jv-chev svg { transition: transform var(--dur-fast) var(--ease); } }
+@media (hover: none) { .jv-acts .btn { min-height: calc(var(--row) - 4px); } }
+@media (forced-colors: active) {
+  .jv-row[aria-selected="true"], .jv-td[data-on] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .jv mark { background: Highlight; color: HighlightText; }
+  .jv-boolean { border: 1px solid CanvasText; }
+}
