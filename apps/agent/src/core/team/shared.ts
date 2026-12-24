@@ -19,6 +19,11 @@ export const PIECE_CHARS = (PIECE_BYTES / 3) * 4;
 export const NAME_MAX = 120;
 export const NOTE_MAX = 200;
 export const MAX_TURNS = 2000;
+/** What the checklist goes by among the ticks a device remembers. No message of a chat has this id. */
+export const STANDS = "where it stands";
+/** The most of a checklist that goes, and of one line of it. */
+export const MAX_STANDS = 40;
+export const STAND_CHARS = 240;
 /** A filter earns its place once the list no longer fits a look. */
 export const FILTER_FROM = 9;
 
@@ -31,6 +36,9 @@ export interface SharedChat {
 }
 /** One message of a copy: what the person wrote, or what the Agent answered. */
 export interface SharedTurn { who: "person" | "agent"; text: string; at?: number }
+/** One line of the chat's own checklist: done, being done, left to do, or blocked, with what it waits for. */
+export interface StandItem { state: "done" | "now" | "left" | "stuck"; text: string; why?: string }
+export interface SharedCopy { turns: SharedTurn[]; /** Where the work stands, when the sharer sent it along. */ stands?: StandItem[] }
 /** What a room hands out, as far as this needs it. `by` is stamped by Mini, not by the writer. */
 export interface Row<T = unknown> { id: string; value: T; by: string; at: number; seq?: number; pending?: true }
 
@@ -90,7 +98,8 @@ const REFUSED = {
 
 /** One message the person may tick, with its words exactly as they would go. */
 export interface Choice extends SharedTurn { /** The message's id in the person's own chat. It stays on this device. */ id: string; /** Secrets taken out of it. */ hidden: number }
-export type Choices = { ok: true; turns: Choice[]; /** The answer being written now is not in it. */ writing: boolean } | { ok: false; message: string };
+export interface Standing { items: StandItem[]; hidden: number }
+export type Choices = { ok: true; turns: Choice[]; /** Its checklist, while something on it is still to be done. */ stands?: Standing; /** The answer being written now is not in it. */ writing: boolean } | { ok: false; message: string };
 
 /** The words of a chat that may be shared, or why none may. Every run of it, and every helper under them, is checked first. */
 export function choicesOf(conv: Conversation, runs: ReadonlyMap<string, Run>, children: ReadonlyMap<string, Run>, place: Place): Choices {
@@ -114,18 +123,32 @@ export function choicesOf(conv: Conversation, runs: ReadonlyMap<string, Run>, ch
     }
   }
   if (!turns.length) return { ok: false, message: REFUSED.empty };
-  return { ok: true, turns, writing };
+  const stands = standingOf(conv.todo);
+  return { ok: true, turns, writing, ...(stands ? { stands } : {}) };
+}
+
+const STATE = { done: "done", in_progress: "now", pending: "left", blocked: "stuck" } as const;
+/** The checklist as it would go. One with nothing left says nothing the answers don't, so it is not offered. */
+function standingOf(todo: Conversation["todo"]): Standing | undefined {
+  let hidden = 0;
+  const line = (raw: unknown) => { const { text, count } = redactSecrets(cleanLine(typeof raw === "string" ? raw : "", STAND_CHARS * 4)); hidden += count; return cleanLine(text, STAND_CHARS); };
+  const items: StandItem[] = [];
+  for (const item of (todo ?? []).slice(0, MAX_STANDS)) {
+    const text = line(item.text), why = item.status === "blocked" ? line(item.blockedReason) : "";
+    if (text) items.push({ state: STATE[item.status] ?? "left", text, ...(why ? { why } : {}) });
+  }
+  return items.some((i) => i.state !== "done") ? { items, hidden } : undefined;
 }
 
 // ------------------------------------------------------------------ a copy's words as bytes
 
-export function encodeCopy(turns: readonly SharedTurn[]): Uint8Array<ArrayBuffer> {
+export function encodeCopy({ turns, stands }: { turns: readonly SharedTurn[]; stands?: readonly StandItem[] | undefined }): Uint8Array<ArrayBuffer> {
   const plain = turns.map((t) => ({ w: t.who === "person" ? "p" : "a", t: t.text, ...(t.at ? { at: t.at } : {}) }));
-  return new TextEncoder().encode(JSON.stringify({ v: 1, turns: plain }));
+  return new TextEncoder().encode(JSON.stringify({ v: 1, turns: plain, ...(stands?.length ? { stands: stands.map(({ state, text, why }) => ({ s: state, t: text, ...(why ? { why } : {}) })) } : {}) }));
 }
 
-/** The messages in a copy, or nothing when it is not one. A field this version doesn't know is left out, never shown. */
-export function parseCopy(bytes: Uint8Array<ArrayBuffer>): SharedTurn[] | undefined {
+/** What a copy holds, or nothing when it is not one. A field this version doesn't know is left out, never shown. */
+export function parseCopy(bytes: Uint8Array<ArrayBuffer>): SharedCopy | undefined {
   let value: unknown;
   try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { return undefined; }
   if (!isRecord(value) || value.v !== 1 || !Array.isArray(value.turns) || value.turns.length > MAX_TURNS) return undefined;
@@ -134,6 +157,19 @@ export function parseCopy(bytes: Uint8Array<ArrayBuffer>): SharedTurn[] | undefi
     if (!isRecord(t) || (t.w !== "p" && t.w !== "a") || typeof t.t !== "string") return undefined;
     const text = cleanText(t.t);
     if (text) out.push({ who: t.w === "p" ? "person" : "agent", text, ...(whole(t.at, 1, LATEST) ? { at: t.at } : {}) });
+  }
+  const stands = parseStands(value.stands);
+  return out.length ? { turns: out, ...(stands ? { stands } : {}) } : undefined;
+}
+
+/** A line that can't be read is left out: the messages are what was shared, and they still open. */
+function parseStands(raw: unknown): StandItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: StandItem[] = [];
+  for (const i of raw.slice(0, MAX_STANDS)) {
+    if (!isRecord(i) || typeof i.t !== "string" || (i.s !== "done" && i.s !== "now" && i.s !== "left" && i.s !== "stuck")) continue;
+    const text = cleanLine(i.t, STAND_CHARS), why = i.s === "stuck" && typeof i.why === "string" ? cleanLine(i.why, STAND_CHARS) : "";
+    if (text) out.push({ state: i.s, text, ...(why ? { why } : {}) });
   }
   return out.length ? out : undefined;
 }
