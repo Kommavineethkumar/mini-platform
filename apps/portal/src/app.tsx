@@ -14,6 +14,7 @@ import { usePremended } from "./premended";
 import { PremendedSectionFailed } from "./premendedCard";
 import { AdminFold, FindPage, NarrowSectionBar, NarrowSectionList, useDrillFocus } from "./NarrowNav";
 import { useFold } from "./fold";
+import { useSlashKey } from "./pageSearch";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
 import { ADMIN_FOLD, groupLabel, hasTabs, isAdminItem, navFrom, type NavId, type NavItem } from "./nav";
@@ -126,6 +127,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
 
 export function Shell({ session: s, pendingSection, pendingParams, clearPending, answer }: { session: Session; pendingSection: string | null; pendingParams?: Record<string, string>; clearPending: () => void; answer?: AnswerLaunch }) {
   const allowed = useMemo(() => sectionsFor(s.role, s.isOperator), [s.role, s.isOperator]);
+  useSlashKey();
   useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection, pendingParams ?? {}); if (pendingSection) clearPending(); }, [pendingSection]);
 
   const [openedAnswer, setOpenedAnswer] = useState(false);
@@ -145,7 +147,8 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   useSettle(page, section);
   useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
-  const badge = (id: SectionId): number => (id === "members" ? s.badges.members : id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0) || 0;
+  // Only what waits for someone: how many people there are is on Members itself, and as a count here it kept Admin open for everyone.
+  const badge = (id: SectionId): number => (id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0) || 0;
   // The side nav lists nav items; each owns one or more of the allowed sections (`nav.ts`). The open section picks its item.
   const nav = useMemo(() => navFrom(allowed), [allowed]);
   const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];
