@@ -2,8 +2,8 @@
 // the widget, the hourly check and the Browser's "Save to read later" all go through these actions; storage is `storage.kv` (core/store.ts).
 //
 // Who may call (`allowed`): the person, Articles' own code, and for finding, following and saving also the Browser, which offers them on
-// the page in front of you, and Notes, which lists what they saved and highlighted (core/kept.ts). No agent, inside Mini or outside it, may use or read any of this yet: what a person reads is theirs, and
-// whether an agent may see it is a question for them.
+// the page in front of you. Notes may read what they saved and highlighted (`allowedKept`, core/kept.ts). No agent, inside Mini or
+// outside it, may use or read any of this yet: what a person reads is theirs, and whether an agent may see it is a question for them.
 import { isNotesActor, keptLimit, parseKeptItemInput, parseKeptSubject, type KeptActions, type KeptItemActions } from "@mini/sdk/kept";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";

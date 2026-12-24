@@ -10,7 +10,7 @@ import { Highlight } from "../NoteRow";
 import "../picknotes/pick.css";
 import { kitIcon } from "../shelf/model";
 import { blockOf } from "./edit";
-import { firstGroups, groupRows, shownFor, whereInGroup, type GatherGroup } from "./groups";
+import { firstGroups, groupRows, shownFor, whereInGroup, withSiblings, type GatherGroup } from "./groups";
 import { forNote, kindsOf, searchRows, usedIn, whereOf, type Gathered, type GatherKind } from "./model";
 import { useGather } from "./useGather";
 import "./gather.css";
@@ -53,7 +53,7 @@ export function GatherList({ notes, openId, basis, text, shared, onAdd, onOpen, 
   const terms = useMemo(() => termsOf(query), [query]);
   const { related, rest } = useMemo(() => {
     const of = kind ? matched.filter((g) => g.kind === kind) : matched;
-    const parts = searching ? { related: [], rest: of } : forNote(of, basis), order = new Map(rows.map((g, i) => [g.key, i]));
+    const parts = searching ? { related: [], rest: of } : withSiblings(forNote(of, basis)), order = new Map(rows.map((g, i) => [g.key, i]));
     return { related: groupRows(parts.related, order), rest: groupRows(parts.rest, order) };
   }, [rows, matched, kind, searching, basis]);
   const used = useMemo(() => usedIn(text), [text]);
@@ -101,7 +101,7 @@ export function GatherList({ notes, openId, basis, text, shared, onAdd, onOpen, 
         <ListRow wrap class="gather-row" lead={inGroup ? undefined : <Icon name={g.kind === "app" ? kitIcon(g.icon) : ICON[g.kind]} size={14} />}
           title={<><span class={words ? "gather-words" : "gather-words plain"} data-found={searching ? "" : undefined}><Highlight text={name} query={query} /></span>
             {line && <span class="gather-line"><Highlight text={line} query={query} /></span>}</>}
-          sub={<span class="gather-where">{here && <span class="gather-here"><Icon name="check" size={11} /> In this note</span>}{where && <span class="gather-from"><Highlight text={where} query={query} /></span>}{g.kind === "app" && <span role="img" aria-label="Only you can see this" title="Only you can see this" class="gather-lock"><Icon name="lock" size={11} /></span>}</span>}
+          sub={(here || where || g.kind === "app") && <span class="gather-where">{here && <span class="gather-here"><Icon name="check" size={11} /> In this note</span>}{where && <span class="gather-from"><Highlight text={where} query={query} /></span>}{g.kind === "app" && <span role="img" aria-label="Only you can see this" title="Only you can see this" class="gather-lock"><Icon name="lock" size={11} /></span>}</span>}
           tip={here ? "Show it in the note" : "Add to the note"} tabIndex={i === at ? 0 : -1} aria-keyshortcuts="Shift+Enter"
           draggable={!here} onDragStart={(e) => { e.dataTransfer?.setData("text/plain", `\n\n${blockOf(g, shared)}\n\n`); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
           onFocus={() => setStop(g.key)}

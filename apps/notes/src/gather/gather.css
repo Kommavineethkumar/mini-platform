@@ -24,9 +24,8 @@
 .gather-in > .gather-row .mini-lr-main { padding-inline-start: var(--sp-05); }
 .gather-group + li, li + .gather-group { margin-top: var(--sp-2); }
 .gather-head-row { padding-right: var(--sp-2); }
-.gather-name { min-width: 0; padding: var(--sp-15) 0 var(--sp-05) var(--sp-05); font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.gather-name { display: flex; flex-wrap: wrap; column-gap: var(--sp-15); min-width: 0; padding: var(--sp-15) 0 var(--sp-05) var(--sp-05); font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .gather-name strong { font-weight: var(--fw-semibold); color: var(--ink); }
-.gather-name strong + span::before { content: " · "; }
 .gather-box { flex: none; display: grid; place-items: start center; width: 28px; min-height: 28px; padding: var(--sp-2) 0 0; border: 0; border-radius: var(--r-sm); background: none; } /* style-ok: the kit check box with room about it */
 button.gather-box { cursor: pointer; }
 button.gather-box:hover > .pick-tick:not([data-on]) { box-shadow: inset 0 0 0 1.5px var(--muted); } /* style-ok: the ring of the kit check box */

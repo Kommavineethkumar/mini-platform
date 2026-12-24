@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { KeptItem, KeptProvider } from "@mini/sdk/kept";
 import { gathersEdit } from "../src/gather/edit";
-import { firstGroups, groupRows, shownFor, whereInGroup } from "../src/gather/groups";
+import { firstGroups, groupRows, shownFor, whereInGroup, withSiblings } from "../src/gather/groups";
 import { fromKept, ownView, searchRows, type Gathered } from "../src/gather/model";
 import { citesOf } from "../src/sources/parse";
 import { applyTo } from "./sources-edit";
@@ -31,6 +31,10 @@ describe("rows by their page or PDF", () => {
     // Unless the search found something in it.
     const found = { ...saved, match: "limestone wall" };
     expect(groupRows([bookmark, a, found])[0]?.rows).toEqual([a, found]);
+    expect(groupRows([a, { ...saved, match: "…quay wall" }])[0]?.rows).toEqual([a]);
+  });
+  it("a page that goes with the note comes whole", () => {
+    expect(withSiblings({ related: [a], rest: [p3, b, p1] })).toEqual({ related: [a, b], rest: [p3, p1] });
   });
   it("things of no page stand alone, and Show more never cuts a page in two", () => {
     const own = (id: string): Gathered => ({ ...a, key: id, place: null, kind: "app" });
@@ -46,7 +50,7 @@ describe("what a search shows of a row", () => {
     const g = { ...mark("a", "x"), words: LONG, cut: false };
     expect(shownFor(g, []).words).toBe(LONG);
     const { words, line } = shownFor(g, ["limestone"]);
-    expect(words).toMatch(/^….*limestone wall is awake\.$/); expect(words.length).toBeLessThanOrEqual(110); expect(line).toBe("");
+    expect(words).toMatch(/^….*limestone wall is awake\.$/); expect(words.length).toBeLessThanOrEqual(78); expect(line).toBe("");
   });
   it("the line its app answered: in place of the words of the same passage, under them for the person's note or a saved page", () => {
     expect(shownFor(mark("a", "The harbour sleeps…", { match: "…the limestone wall is awake" }), ["limestone"])).toEqual({ words: "…the limestone wall is awake", line: "" });

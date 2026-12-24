@@ -4,9 +4,17 @@ import { sourceKey } from "@mini/sdk";
 import { keptAround } from "@mini/sdk/kept";
 import { siteOf } from "../sources/parse";
 import { saidWords } from "./edit";
-import { whereOf, type Gathered } from "./model";
+import { flat, whereOf, type Gathered } from "./model";
 
 export interface GatherGroup { key: string; title: string; /** The page's site, where its title does not say it. */ site: string; rows: Gathered[] }
+
+const placeKey = (g: Gathered): string => (g.place ? sourceKey(g.place) : g.key);
+
+/** A page or PDF with something that goes with the note comes whole: its other rows are taken from the rest. */
+export function withSiblings({ related, rest }: { related: readonly Gathered[]; rest: readonly Gathered[] }): { related: Gathered[]; rest: Gathered[] } {
+  const keys = new Set(related.map(placeKey));
+  return { related: [...related, ...rest.filter((g) => keys.has(placeKey(g)))], rest: rest.filter((g) => !keys.has(placeKey(g))) };
+}
 
 const page = (g: Gathered): number => (g.place?.kind === "document" ? g.place.page ?? 0 : 0);
 
@@ -17,10 +25,12 @@ const page = (g: Gathered): number => (g.place?.kind === "document" ? g.place.pa
  */
 export function groupRows(rows: readonly Gathered[], order: ReadonlyMap<string, number> = new Map()): GatherGroup[] {
   const by = new Map<string, Gathered[]>();
-  for (const g of rows) { const key = g.place ? sourceKey(g.place) : g.key, held = by.get(key); if (held) held.push(g); else by.set(key, [g]); }
+  for (const g of rows) { const key = placeKey(g), held = by.get(key); if (held) held.push(g); else by.set(key, [g]); }
   return [...by].map(([key, all]) => {
     const said = all.filter((g) => g.words), names = all.filter((g) => !g.words);
-    const place = names.find((g) => g.match) ?? (said.length ? undefined : names[0]);
+    // Words found in a saved copy that are a highlight here too are there once.
+    const again = (g: Gathered) => { const line = flat((g.match ?? "").replace(/^…|…$/g, "")); return said.some((q) => flat(q.words).includes(line) || line.includes(flat(q.words))); };
+    const place = names.find((g) => g.match && !again(g)) ?? (said.length ? undefined : names[0]);
     const at = (g: Gathered) => order.get(g.key) ?? 0;
     const kept = [...said.sort((a, b) => page(a) - page(b) || at(a) - at(b)), ...(place ? [place] : [])];
     const lead = kept.find((g) => g.kind !== "notes" && g.title) ?? kept[0], site = lead?.place?.kind === "page" ? siteOf(lead.place.url) : "";
@@ -38,7 +48,7 @@ export function firstGroups(groups: readonly GatherGroup[], most: number): Gathe
 export const whereInGroup = (g: Gathered): string => [g.place?.kind === "document" && g.place.page ? `Page ${g.place.page}` : "", g.words ? "" : whereOf(g), g.note ? `in ${g.note}` : ""].filter(Boolean).join(" · ");
 
 /** How much of a text the three lines of a found row hold. */
-const SEEN = 110;
+const SEEN = 78;
 const LABEL = /^((?:Your note|Note): )([\s\S]*)$/;
 
 /**
