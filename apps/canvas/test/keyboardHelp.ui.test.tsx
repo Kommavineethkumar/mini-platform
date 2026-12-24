@@ -113,10 +113,10 @@ describe("the rows", () => {
     expect(view?.rows[1]?.keys).toEqual([HELP_KEY]);
   });
 
-  it("names Shift for drawing and resizing, and Shift does both", () => {
+  it("names Shift for dragging, drawing and resizing, and Shift does all three", () => {
     const view = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: false, comment: false }).at(-1);
     const shift = view?.rows.filter((r) => r.keys.includes(SHIFT)).map((r) => [r.label, r.hold]);
-    expect(shift).toEqual([["While drawing, keep a square or a straight line", true], ["While resizing, keep the proportions", true]]);
+    expect(shift).toEqual([["While dragging, move straight across or down", true], ["While drawing, keep a square or a straight line", true], ["While resizing, keep the proportions", true]]);
     const ctx = (tool: Ctx["tool"]): Ctx => ({ tool, selection: [], viewport: { x: 0, y: 0, zoom: 1 }, now: 0, readOnly: false, rectOf: () => undefined, within: () => [] });
     const down: Input = { type: "down", at: { x: 0, y: 0 }, screen: { x: 0, y: 0 }, hit: null, handle: null, shift: true, pan: false };
     let m = step({ kind: "idle" }, down, ctx("rect")).mode;
@@ -126,6 +126,8 @@ describe("the rows", () => {
       rect: { x: 0, y: 0, w: 100, h: 50 }, written: { x: 0, y: 0, w: 100, h: 50 }, writtenAt: 0 };
     const r = step(resizing, { type: "move", at: { x: 300, y: 60 }, screen: { x: 300, y: 60 }, shift: true }, ctx("select")).mode;
     expect(r.kind === "resizing" && r.rect.w / r.rect.h).toBe(2);
+    const dragging: Mode = { kind: "dragging", ids: [A], from: { x: 0, y: 0 }, dx: 0, dy: 0, moved: false, written: { x: 0, y: 0 }, writtenAt: 0 };
+    expect(step(dragging, { type: "move", at: { x: 60, y: 20 }, screen: { x: 60, y: 20 }, shift: true }, ctx("select")).mode).toMatchObject({ dx: 60, dy: 0 });
   });
 
   it("a view-only board lists no key that changes it", () => {

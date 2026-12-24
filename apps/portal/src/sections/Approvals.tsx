@@ -150,7 +150,7 @@ export function Approvals() {
         <Panel shows={kind}>
         {kind === "agent" ? (<>
         {tab === "decided" && decided.length > 1 && <search class="adm-queue-find">
-          <SearchBox value={find} onInput={setFind} placeholder="Find a decision" />
+          <SearchBox value={find} onInput={setFind} placeholder="Find a decision" page />
           {find.trim() !== "" && <p class="muted" role="status"><span class="num">{found.length}</span> of {plural(decided.length, "decision")}</p>}
         </search>}
         <Async res={res} rows={4} isEmpty={() => list.length === 0} empty={tab === "decided" && decided.length > 0 ? <EmptyState icon="search" title="No decisions match" sub="Try a person, a word from the request or what was decided." action={<Button onClick={() => setFind("")}>Show all decisions</Button>} />

@@ -3,7 +3,7 @@
 // question, and one of its models becomes the Agent's default model; the built-in loop puts a model of your providers back.
 import { useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Select } from "@mini/kit";
-import { api, type AcpRegistration, type ModelProvider } from "../../api/client";
+import { HostError, api, type AcpRegistration, type ModelProvider } from "../../api/client";
 import { contexts, modelsTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { Loading } from "../common/ui";
@@ -34,13 +34,15 @@ export function EnableRuntimeDialog({ name, busy, error, confirm, note, onCancel
   </Dialog>;
 }
 
-export function AgentHarness({ providers, registrations, onChanged, onSetUp, toast }: Pick<PageProps, "toast"> & {
+export function AgentHarness({ providers, registrations, onChanged, onSetUp, onLibrary, toast }: Pick<PageProps, "toast"> & {
   providers: readonly ModelProvider[] | undefined;
   registrations: readonly AcpRegistration[] | undefined;
   /** A registration was turned on: the page reads the registrations again. */
   onChanged: () => void;
   /** Open the Add an assistant dialog with this preset filled in. */
   onSetUp: (preset: RuntimePreset) => void;
+  /** Opens the Library, where Agent is installed from when it is not here. */
+  onLibrary?: () => void;
 }) {
   const settings = useLoad(() => api.settings(AGENT_APP), []);
   const detected = useLoad(api.detected, []);
@@ -75,6 +77,14 @@ export function AgentHarness({ providers, registrations, onChanged, onSetUp, toa
     if (reg && !reg.allowTurns) setEnabling(reg);
     else void choose(choice);
   };
+
+  // Without Agent there are no chats to run, so there is nothing to pick here: say where to get it, not that something failed.
+  if (!settings.data && settings.cause instanceof HostError && settings.cause.code === "not_found") {
+    return <SettingGroup id="agent-harness" title="Which assistant runs your chats">
+      <Setting id="agent-harness-missing" title="Agent is not installed" sub="Install it from the Library to chat and pick what runs your chats."
+        control={onLibrary && <Button onClick={onLibrary}>Open Library</Button>} />
+    </SettingGroup>;
+  }
 
   return <SettingGroup id="agent-harness" title="Which assistant runs your chats" sub="What runs new chats in Agent (the agent harness). The plan card and approvals look the same whichever you pick.">
     {settings.loading && !settings.data ? <Loading rows={2} /> : (
