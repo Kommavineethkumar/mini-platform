@@ -83,7 +83,8 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   const [moves, setMoves] = useState(0);
   const [hunt, setHunt] = useState<Hunt | null>(null);
   const huntNow = useRef(0);
-  const undoing = useRef<(() => Promise<void>) | null>(null);
+  /** Stops listening for the last line's Undo. */
+  const undoing = useRef<(() => void) | null>(null);
   /** The opening that "This PDF was renamed" was said for. */
   const said = useRef(-1);
   const known = home.ws === workspace ? home.home : EMPTY_HOME;
@@ -114,24 +115,23 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     return () => { session.renamedTo = undefined; };
   }, []);
 
-  // The Undo of the last line said here. Pressed once, and not after another one was said.
-  useEffect(() => {
+  // The Undo of the last line said here: listened for only while it can be pressed, once, and not after another line was said.
+  const say = useCallback((text: string, undo: () => Promise<void>) => {
+    undoing.current?.();
     let off: unknown;
+    const done = () => { clearTimeout(timer); if (typeof off === "function") (off as () => void)(); if (undoing.current === done) undoing.current = null; };
+    const timer = setTimeout(done, UNDO_MS);
+    undoing.current = done;
     try {
       off = mini.on("command", (cmd) => {
-        if (cmd?.name !== "toast.action" || (cmd.args as { action?: unknown } | undefined)?.action !== "Undo") return;
-        const undo = undoing.current;
-        undoing.current = null;
-        if (undo) void undo().catch(() => deps.current.tell("That could not be undone. Nothing was lost."));
+        if (cmd?.name !== "toast.action" || (cmd.args as { action?: unknown } | undefined)?.action !== "Undo" || undoing.current !== done) return;
+        done();
+        void undo().catch(() => deps.current.tell("That could not be undone. Nothing was lost."));
       });
-    } catch { return undefined; }
-    return typeof off === "function" ? () => { (off as () => void)(); } : undefined;
-  }, []);
-  const say = useCallback((text: string, undo: () => Promise<void>) => {
-    undoing.current = undo;
-    setTimeout(() => { if (undoing.current === undo) undoing.current = null; }, UNDO_MS);
+    } catch { /* not hosted: the line has no button */ }
     deps.current.tell(text, "Undo");
   }, []);
+  useEffect(() => () => undoing.current?.(), []);
 
   /** What was kept at `from` goes to `to`, and `from` leads there from now on. The line to say about it, with its Undo. */
   const bring = useCallback(async (ws: string, kv: CarryKv, from: string, to: string): Promise<{ excerpts: number; pin: boolean; page: number; left: number; undo(): Promise<void> }> => {

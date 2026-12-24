@@ -30,7 +30,7 @@ export const EMPTY_HOME: Home = { pdfs: [], moved: [], apart: [] };
 
 /** A page of the web as another app named it, or null: any other kind of source, or an address that cannot be kept. */
 export function webHome(raw: unknown): WebHome | null {
-  const s = parseSource(raw);
+  const s = raw && typeof raw === "object" ? parseSource(raw) : null;
   return s?.kind === "page" ? { url: s.url, ...(s.title ? { title: s.title } : {}) } : null;
 }
 /** What an `open.file` hand-off says of where its file is from (CONTRACT.md, `source`), or null. */
@@ -57,7 +57,7 @@ export function readHome(raw: unknown): Home {
     const at = path(p?.path);
     if (!at || seen.has(at)) return [];
     seen.add(at);
-    const web = webHome({ kind: "page", url: p?.web?.url, title: p?.web?.title });
+    const web = p?.web ? webHome({ kind: "page", url: p.web.url, title: p.web.title }) : null;
     return [{ path: at, at: typeof p?.at === "number" && Number.isFinite(p.at) ? p.at : 0, ...(typeof p?.print === "string" && PRINT.test(p.print) ? { print: p.print } : {}), ...(web ? { web } : {}) }];
   });
   return { pdfs: pdfs.slice(0, MAX_PDFS), moved: pairs(r.moved), apart: pairs(r.apart) };
