@@ -99,6 +99,7 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
 
   const total = (plan.current?.milestones.length ?? 0) + (plan.current?.tasks.length ?? 0);
   const elsewhere = !!place && !!row && place.id !== row.workspaceId;
+  const seen = place && !row ? `Everyone in ${place.name} can open it.` : undefined;
   const held = bring ? heldWords(bring, draft) : "";
   const parts = bring ? [
     ...(bring.milestones.length ? [{ key: "milestones" as const, label: milestoneWords(bring) }] : []),
@@ -113,9 +114,8 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
         <Button kind="primary" disabled={busy || !bring} busy={busy} onClick={() => void start()}>{busy ? (total ? `Making… ${count} of ${total}` : "Making…") : stopped ? "Go on" : "Start project"}</Button></>}>
       <Field label="Name" value={draft.name} onInput={(name) => edit({ name })} onEnter={() => void start()} disabled={locked} autoFocus placeholder="Autumn launch" />
       {places.length > 1
-        ? <Select label="Workspace" value={place?.id ?? ""} options={places.map((p) => ({ value: p.id, label: p.name }))} onChange={(workspace) => edit({ workspace })} disabled={locked} />
-        : <div><span class="lbl">Workspace</span><div style={{ overflowWrap: "anywhere" }}>{place?.name}</div></div>}
-      {place && !row && <div class="hint">Everyone in {place.name} can open it.</div>}
+        ? <Select label="Workspace" value={place?.id ?? ""} options={places.map((p) => ({ value: p.id, label: p.name }))} onChange={(workspace) => edit({ workspace })} disabled={locked} hint={seen} />
+        : <div><span class="lbl">Workspace</span><div style={{ overflowWrap: "anywhere" }}>{place?.name}</div>{seen && <div class="hint">{seen}</div>}</div>}
       <DateField label="Target date (optional)" value={draft.targetDate} onInput={(targetDate) => edit({ targetDate })} disabled={locked} hint={(bring && row && dateWords(bring, draft, row.name)) || undefined} />
       {sources.length > 0 && <Select label="Start from" value={from} options={[{ value: "", label: "Nothing" }, ...sources.map((p) => ({ value: p.id, label: p.label }))]} onChange={pick} disabled={locked} />}
       {row && (!bring ? (read.error ? <ErrorState error={read.error} onRetry={() => void read.reload()} read /> : <LoadingRows rows={2} />) : <>
