@@ -324,6 +324,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
   // Recipes
+  recipeshere: "In any app, find the recipes that use it from the command bar.",
   recipeideas: "Offers a recipe for things you do again and again.",
   pagewatch: "Checks a web page at times you choose and tells you what changed.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
