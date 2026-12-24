@@ -93,7 +93,7 @@ import { APPS_PATH, joinInMini } from "./live";
 import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
-import { eventBack, eventText, onDay } from "./sendOut";
+import { eventBack, eventText, eventToTask, onDay } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
 import { findMany, isMany, type Many } from "./sentMany";
 import { DONE_KEY, handoffKey, readDone, readSent, sentDraft, withDone, type Sent } from "./sentIn";
@@ -988,8 +988,8 @@ export function App() {
   const takeBrought = useRef<(file: File) => unknown>(() => false);
   takeBrought.current = () => false;
   useEffect(() => onBroughtFile(mini, (file) => takeBrought.current(file)), []);
-  // An app takes back the event it just added (askedEvent.ts): bound the same way.
-  const undoer = useRef<((input: unknown, app: string) => Promise<UndoAnswer | null>) | null>(null);
+  // An app, or the person, takes back the event just added (askedEvent.ts): bound the same way.
+  const undoer = useRef<((input: unknown, app: string | null) => Promise<UndoAnswer | null>) | null>(null);
   undoer.current = null;
   useEffect(() => {
     bindUndoer((input, app) => (undoer.current ? undoer.current(input, app) : Promise.resolve(null)));
@@ -1309,6 +1309,11 @@ export function App() {
     try {
       await mini.intents.send({ intent: "share.text", choose: true, data: { title: v.title, text: eventText(v, hour12), back: eventBack(s.id, day) } });
     } catch (e) { toast(`Could not send the event: ${explain(e)}`, true); }
+  };
+
+  /** "Add to a task…": Board asks which task. Mini itself says when no app takes it, so only a send that broke is said here. */
+  const eventOnTask = async (s: Stored, title: string, day: string) => {
+    try { await mini.intents.send(eventToTask(title, s.id, day)); } catch (e) { toast(`Could not add the event to a task: ${explain(e)}`, true); }
   };
 
   /** Says what a change did, with Undo, in the shell's own message; `spokenOnly` is for a host without them. */
@@ -2682,7 +2687,7 @@ export function App() {
           elsewhere={elsewhere}
           apps={apps} onOpenOrigin={openOrigin}
           doing={doingFor(editing, open.at, open.day)}
-          onSend={(value) => void sendEvent(editing, value, open.day)}
+          onSend={(value) => void sendEvent(editing, value, open.day)} onToTask={(value) => void eventOnTask(editing, value.title, open.day)}
           alsoThen={askingWho?.mine?.answer === "no" ? undefined : alsoThen(editing.private)}
           onClose={() => setOpen(null)}
         />

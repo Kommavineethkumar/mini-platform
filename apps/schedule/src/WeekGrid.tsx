@@ -556,7 +556,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
           <div class="allday-days" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
           {bars.map(wholeBar)}
           {days.map((d, i) => (
-            <div key={d} class="allday-cell" style={{ gridColumn: i + 1, gridRow: `1 / ${barRows + 2}`, paddingTop: barRows ? `calc(${barRows} * var(--whole-row) + 3px)` : undefined }} {...(sharedByDay[i]?.length || allDay[i]?.length ? { role: "group", "aria-label": dayLabel(d) } : {})}>
+            <div key={d} class="allday-cell" style={{ gridColumn: i + 1, gridRow: `1 / ${barRows + 2}`, paddingTop: barRows ? `calc(${barRows} * var(--whole-row) + 3px)` : undefined /* style-ok: under the whole days, with the cell's own 3px */ }} {...(sharedByDay[i]?.length || allDay[i]?.length ? { role: "group", "aria-label": dayLabel(d) } : {})}>
               {(sharedByDay[i] ?? []).map(item =>
                 <span key={item.shareId} class="ov-chip portfolio-milestone" data-shared-day={item.day}>
                   Shared milestone · {item.projectLabel}: {item.title}
