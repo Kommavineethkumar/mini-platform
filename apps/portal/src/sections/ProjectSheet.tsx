@@ -2,7 +2,7 @@
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, DateField, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
+import { Button, DateField, Dialog, Field, IconButton, KV, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { looksLikeSecret } from "../approvalCard";
 import { addHappened, foundAny, happenedWords, healthHint, wordingAsk, whatHappened } from "../checkinDraft";
@@ -23,6 +23,7 @@ import { ExternalReviews } from "./ExternalReviews";
 import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
+import { SendTo, maySend } from "./SendTo";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 import { Panel, Rows } from "../moves";
 import { SEEN_AT_ONCE, SeenByLine } from "./SeenByLine";
@@ -53,6 +54,8 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
   const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [sending, setSending] = useState(false);
+  const item = isProject && row.projectId ? { kind: "project" as const, id: row.projectId, title: row.name, workspaceId: row.workspaceId, projectId: row.projectId } : undefined;
   useEffect(() => { const t = tabFrom(initialTab); if (t) setTab(t); }, [initialTab, row.key]);
   const visibleTab = tab === "access" && !row.manages ? "overview" : tab;
   useEffect(() => { if (visibleTab !== tab) setTab(visibleTab); }, [tab, visibleTab]);
@@ -61,6 +64,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
     <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
       footer={<>
         <MoreMenu label={`More for ${row.name}`} up items={[
+          ...(item && maySend(s, item) ? [{ label: "Send to a teammate…", icon: "send", onClick: () => setSending(true) }] : []),
           ...(canEditProject(row) ? [{ label: "Edit project", icon: "edit", onClick: () => setEditing(true) }, { label: "Export…", icon: "download", onClick: () => setExporting(true) }] : []),
           ...(isProject && row.manages ? [{ label: "Who has access", icon: "user", onClick: () => setTab("access") }] : []),
         ]} />
@@ -87,6 +91,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         : <Milestones row={row} today={today} fromRoadmap={initialMilestone} onChanged={onChanged} />}
       </Panel>
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
+      {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
     </Sheet>
   );
@@ -472,13 +477,13 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
       </div>}
       <fieldset class="portal-fieldset" disabled={busy}>
         <legend class="lbl">Health</legend>
-        <div class="portal-toolbar" role="radiogroup" aria-label="Health">
+        <RadioGroup class="portal-toolbar" label="Health">
           {HEALTH.map((h) => (
             <button key={h} type="button" role="radio" aria-checked={health === h} class="portal-choice" onClick={() => edit({ health: h })}>
               <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
             </button>
           ))}
-        </div>
+        </RadioGroup>
         {hint && <div class="hint">{hint}</div>}
       </fieldset>
       <Field label="Title" disabled={busy} value={title} onInput={title => edit({ title })} onCompositionStart={() => startText("title")} onCompositionEnd={text => finishText("title", text)} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />

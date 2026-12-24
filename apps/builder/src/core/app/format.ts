@@ -37,7 +37,7 @@ export type FormatCode = "no-html" | "truncated" | "bad-header" | "no-blocks";
 
 export type ParsedReply =
   | { kind: "full"; say?: string; header: AppHeader; html: string; fixes: string[]; useProblems?: string[] }
-  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[]; name?: string; icon?: string; draws?: DrawAsk[] }
+  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[]; name?: string; icon?: string; description?: string; draws?: DrawAsk[] }
   | { kind: "error"; code: FormatCode; detail: string };
 
 /** Names small models reach for that the kit spells differently. */
@@ -60,7 +60,8 @@ export const ICON_ALIASES: Readonly<Record<string, string>> = {
 
 const PERMISSIONS: readonly AppPermission[] = ["storage.kv", "notify", "net.fetch", "model"];
 const NAME_MAX = 40;
-const DESCRIPTION_MAX = 120;
+/** The most a description holds, in the header and on an `@@ABOUT` line. */
+export const DESCRIPTION_MAX = 120;
 const SAY_MAX = 280;
 const DRAW_MAX = 400;
 const DEFAULT_NAME = "My app";
@@ -93,15 +94,15 @@ export function parseReply(reply: string): ParsedReply {
   text = text.replace(/^[ \t]*@@DRAW\b[ \t]*#?(icon|art-[a-z][a-z0-9-]{0,30})[ \t]*[:,-]?[ \t]*(.*)$\n?/gim, (_, what: string, wish: string) => { draws.push({ what: what.toLowerCase(), wish: cap(wish.trim(), DRAW_MAX) }); return ""; });
   const naming = namingLines(text);
   text = naming.rest;
-  const named = naming.name !== undefined || naming.icon !== undefined;
+  const named = naming.name !== undefined || naming.icon !== undefined || naming.description !== undefined;
 
   const docStart = documentStart(text);
   const search = SEARCH_ANYWHERE.exec(text);
-  // A new name or icon can be the whole change: code changes the title and the heading itself.
+  // A new name, icon or description can be the whole change: code changes the title and the heading itself.
   if ((search && (docStart < 0 || search.index < docStart)) || (named && docStart < 0)) {
     const parsed = search ? parseBlocks(text) : { blocks: [] };
     if ("code" in parsed) return { kind: "error", ...parsed };
-    return { kind: "edits", ...(say ? { say } : {}), ...(naming.name !== undefined ? { name: naming.name } : {}), ...(naming.icon !== undefined ? { icon: naming.icon } : {}), ...(draws.length ? { draws } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
+    return { kind: "edits", ...(say ? { say } : {}), ...(naming.name !== undefined ? { name: naming.name } : {}), ...(naming.icon !== undefined ? { icon: naming.icon } : {}), ...(naming.description !== undefined ? { description: naming.description } : {}), ...(draws.length ? { draws } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
   }
 
   if (docStart < 0 && draws.length) return { kind: "edits", ...(say ? { say } : {}), draws, blocks: [] };
@@ -124,11 +125,11 @@ export function parseReply(reply: string): ParsedReply {
 }
 
 /**
- * `@@NAME New name` and `@@ICON cal`: how a change renames the app or gives it another icon, since an edit never carries the header.
- * Read only above the first edit block, so a line of the app that looks like one is left alone. A name that is empty, or an icon
- * nobody draws, counts as no line at all. `rest` is the reply without the lines.
+ * `@@NAME New name`, `@@ICON cal` and `@@ABOUT What it is for`: how a change renames the app, gives it another icon or says anew what
+ * it is, since an edit never carries the header. Read only above the first edit block, so a line of the app that looks like one is
+ * left alone. A name or description that is empty, or an icon nobody draws, counts as no line at all. `rest` is the reply without the lines.
  */
-export function namingLines(reply: string): { name?: string; icon?: string; rest: string } {
+export function namingLines(reply: string): { name?: string; icon?: string; description?: string; rest: string } {
   const at = SEARCH_ANYWHERE.exec(reply)?.index ?? reply.length;
   const doc = documentStart(reply);
   const end = doc >= 0 ? Math.min(at, doc) : at;
@@ -142,7 +143,72 @@ export function namingLines(reply: string): { name?: string; icon?: string; rest
   const name = capWords(take(/^[ \t]*@@NAME\b[ \t]*(.*)$/m) ?? "", NAME_MAX);
   const asked = (take(/^[ \t]*@@ICON\b[ \t]*(.*)$/m) ?? "").toLowerCase();
   const icon = Object.hasOwn(ICON_ALIASES, asked) ? ICON_ALIASES[asked] : asked;
-  return { ...(name ? { name } : {}), ...(isGlyph(icon) ? { icon } : {}), rest: top + reply.slice(end) };
+  const description = capWords(take(/^[ \t]*@@ABOUT\b[ \t]*(.*)$/m) ?? "", DESCRIPTION_MAX);
+  return { ...(name ? { name } : {}), ...(isGlyph(icon) ? { icon } : {}), ...(description ? { description } : {}), rest: top + reply.slice(end) };
+}
+
+/** The html document of a reply so far, or "" when it holds none (edits, or only a header). */
+export function documentOf(reply: string): string {
+  const start = documentStart(reply);
+  const edits = SEARCH_ANYWHERE.exec(reply);
+  return start < 0 || (edits && edits.index < start) ? "" : reply.slice(start);
+}
+
+/** The most of a reply's end that a continuation is looked through for. */
+const OVERLAP_MAX = 8000;
+/** Letters and digits enough to say that two pieces of text are the same place, not two lines that look alike. */
+const OVERLAP_WORDS = 12;
+const wordCount = (s: string): number => s.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+
+/**
+ * A cut-off reply and what the model sent to go on with it, as one. Models are asked for the exact next character and most give
+ * it; these are the ways they miss, put right here: a fence or a "Here is the rest:" first, the last lines or the last word said
+ * again, an edit block started again from its first marker, and the whole file from its start (which is then the reply, when it
+ * is complete). Null when the file was started again and that one has no end either, or when nothing came.
+ */
+export function joinReply(cut: string, more: string): string | null {
+  const have = cut.replace(/\r\n?/g, "\n");
+  let next = more.replace(/\r\n?/g, "\n");
+  if (/^\s*<think>/i.test(next)) next = afterThinking(next);
+  next = next.replace(/^\s*```[\w-]*[ \t]*\n/, "").replace(/^\s*(?:here(?:'|’)?s?|continuing|continued|sure|the rest)\b[^\n<>{}()=;]*:[ \t]*\n/i, "");
+  if (!next.trim()) return null;
+
+  const document = documentOf(have);
+  if (document) {
+    // The file from its start. A page may also write a document in its own script, inside quotes: that is no new start.
+    const again = /^\s*(?:@@(?:SAY|APP)\b[\s\S]{0,2000}?)?(?:<!doctype html|<html[\s>])/i.test(next) && !/["'`]\s*$/.test(have);
+    if (again) {
+      if (!/<\/html>/i.test(next)) return null;
+      return /@@APP\b/.test(next) ? next : have.slice(0, have.length - document.length) + documentOf(next);
+    }
+  } else if (/^\s*<{5,9} ?SEARCH[ \t]*\n/.test(next)) {
+    // A marker inside an open block is that block started again.
+    const open = have.search(/^[ \t]*<{5,9} ?SEARCH[ \t]*\n(?![\s\S]*^[ \t]*>{5,9} ?REPLACE)[\s\S]*$/m);
+    if (open >= 0) return have.slice(0, open) + next.trimStart();
+  }
+
+  // The repeated line may come with other spaces in front of it, so it is looked for without them too.
+  for (const from of [next, next.trimStart()]) {
+    for (let k = Math.min(have.length, from.length, OVERLAP_MAX); k >= 2; k -= 1) {
+      if (have.endsWith(from.slice(0, k)) && samePlace(have.slice(0, have.length - k), from.slice(0, k))) return have + from.slice(k);
+    }
+  }
+  return have + next;
+}
+
+/** Whether `text`, at the end of a reply and again at the start of what follows, was said twice, and is not code that repeats. */
+function samePlace(before: string, text: string): boolean {
+  // Closing tags follow each other in any page, so they say nothing.
+  const said = text.replace(/<\/[\w-]+>/g, "");
+  const words = wordCount(said);
+  if (words >= OVERLAP_WORDS) return true;
+  // The end of one line and the start of the next, both there twice.
+  if (/\n.*\w.*$/.test(said)) return true;
+  if (words < 3) return false;
+  // A short piece counts when it is the whole last line so far, or the start of a word that was cut in two.
+  const wholeLine = /(?:^|\n)[ \t]*$/.test(before);
+  const cutWord = /\w$/.test(text) && !/\w$/.test(before);
+  return wholeLine || cutWord;
 }
 
 /** The list on an `@@USES` line. Text that is not a JSON list is a problem the model can fix. */
