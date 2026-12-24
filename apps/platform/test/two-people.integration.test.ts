@@ -463,6 +463,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent finds a time with a teammate a
     const MEET = "platform.team.meetings.v1", ANSWER = "platform.team.meeting.answer.v1", asked = async (p: Person, input = {}) => (await p.asAgent("Claude", MEET, input)).output;
     const [one, ...rest] = (await asked(ben, { show: "asks" })).meetings;
     expect([one, rest]).toMatchObject([{ event: done.output.event, title: "Launch check", start: first.start, host: "Asha", asks: true }, []]);
+    // It is among what waits, on both sides.
+    const waits = async (p: Person) => (await p.asAgent("Claude", "platform.team.waiting.v1")).output;
+    expect([(await waits(ben)).onYou.meetings, (await waits(asha)).onOthers.meetings]).toMatchObject([[{ event: one.event, host: "Asha" }], [{ event: one.event, notYet: ["Ben"] }]]);
     const maybe = { event: one.event, title: one.title, start: one.start, answer: "Maybe", note: "10 minutes late" }, his = await allowed(ben, ANSWER, maybe);
     expect(his.card).toMatchObject({ what: { text: "Answer an invitation: 'Launch check'" }, preview: { text: expect.stringMatching(/ at \d\d:\d\d\nYour answer: Maybe\n10 minutes late$/) } });
     expect(his.done).toMatchObject({ status: "ok", output: { answered: true, answer: "Maybe", host: "Asha" } });

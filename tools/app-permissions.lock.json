@@ -199,7 +199,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.34.0",
+    "version": "0.34.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -429,7 +429,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.37.0",
+    "version": "1.38.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
