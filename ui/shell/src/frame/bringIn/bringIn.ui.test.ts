@@ -92,6 +92,11 @@ describe("the sheet", () => {
     expect(button("Continue in Vault")).toBeUndefined();
     expect([...(dialog()?.querySelectorAll(".btn.primary") ?? [])].map((b) => b.textContent)).toEqual(["Add Vault"]);
   });
+  it("opens with the keyboard on Choose files", async () => {
+    openBringIn();
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Choose files"));
+    expect(button("Choose a folder")).toBeDefined();
+  });
   it("only says what is wrong with a file it cannot take", async () => {
     openBringIn({ files: [file("paper.pdf", "hello"), file("nothing.txt", "")] });
     await says("Named like a PDF");
