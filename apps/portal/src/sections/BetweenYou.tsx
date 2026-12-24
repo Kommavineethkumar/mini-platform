@@ -1,5 +1,6 @@
 // "Between you two" on a person's sheet: what this teammate has open that the reader can see, what the two gave each other,
-// and the projects both are in; and giving them a task on a board both are on. The pure parts are ../personWork.ts and ../giveTask.ts.
+// and the projects both are in; giving them a task on a board both are on, and getting ready to talk with them (TalkMenu.tsx).
+// The pure parts are ../personWork.ts, ../giveTask.ts and ../pairDigest.ts.
 import { useState } from "preact/hooks";
 import { Button, LinkButton, Section } from "@mini/kit";
 import * as api from "../portal";
@@ -12,6 +13,7 @@ import type { OrgTask, Person } from "../types";
 import { bare } from "../util";
 import { meOf } from "./answerParts";
 import { GiveTask } from "./GiveTask";
+import { TalkMenu } from "./TalkMenu";
 
 export function BetweenYou({ person, onOpen }: { person: Person; onOpen: (task: OrgTask) => void }) {
   const s = useSession();
@@ -33,7 +35,11 @@ function Between({ person, onOpen }: { person: Person; onOpen: (task: OrgTask) =
   const shared = sharedWords(sharedProjects(s.org.workspaces, person));
   return (
     <Section title="Between you two" sub={betweenWords(rows)}
-      right={(boards.both.length > 0 || boards.ask.length > 0) && <Button size="sm" haspopup="dialog" onClick={() => setGiving(true)}>Give a task…</Button>}>
+      right={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+        {(boards.both.length > 0 || boards.ask.length > 0) && <Button size="sm" haspopup="dialog" onClick={() => setGiving(true)}>Give a task…</Button>}
+        {/* Not while the tasks are still on their way: they would be called unread. */}
+        {(tasks.data || tasks.error) && <TalkMenu person={person} rows={tasks.data && rows} stale={!!tasks.error} />}
+      </div>}>
       {tasks.error && <ErrorState error="Could not read tasks" onRetry={tasks.reload} read />}
       {tasks.data === undefined ? !tasks.error && <LoadingRows rows={2} />
         : rows.length === 0 ? !tasks.error && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No open tasks you can see.</div> : (
