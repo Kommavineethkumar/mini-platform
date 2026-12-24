@@ -10,6 +10,7 @@ import type { CollabEntry } from "@mini/types";
 import { type Recipe, type RecipeInput, KEY, MODE_INFO } from "./core";
 import { type OpenedRecipe, makeRecipeFile, readRecipeFile, seen, stepRows } from "./recipeFile";
 import { changeWords, diffValues } from "./runDiff";
+import { eachLong, whenWords } from "./stepEach";
 
 export const TEAM_ROOM = "recipe-library";
 /** The most that one entry of a room may hold. */
@@ -161,6 +162,15 @@ export function standing(item: TeamRecipe, recipes: readonly Recipe[], links: Te
   return { is: "added", recipe: copy, newer: links[copy.id]?.digest !== item.digest, edited: links[copy.id]?.copy !== recipeDigest(copy) };
 }
 
+/** A newer version for the person's copy: the notes they chose for it stay chosen, as a note is never shared. */
+export const withNotesOf = (copy: Recipe, next: Recipe): Recipe => ({
+  ...next,
+  inputs: next.inputs.map((i) => {
+    const note = i.type === "note" && copy.inputs.find((c) => c.name === i.name && c.type === "note")?.default;
+    return note ? { ...i, default: note } : i;
+  }),
+});
+
 // ---------------------------------------------------------------- what a newer version changes
 
 const inputHolds = (i: RecipeInput): string => [i.type, i.required ? "needed" : "optional", i.default ?? "", (i.options ?? []).join(", "), i.placeholder ?? ""].filter(Boolean).join(", ");
@@ -174,6 +184,7 @@ function lines(r: Recipe): Map<string, string> {
   for (const i of r.inputs) put(`What it asks you for, ${i.label}`, inputHolds(i));
   for (const s of r.steps) {
     const step = put(`Step “${s.label ?? s.action}”`, [s.action, s.ask ? "asks first" : "", s.onFail === "retry" ? "tries again" : s.onFail ? "carries on" : ""].filter(Boolean).join(", "));
+    put(`${step}, when it runs`, [s.each ? eachLong(s.each) : "", s.when ? whenWords(s.when, r.inputs) : ""].filter(Boolean).join(", "));
     for (const row of stepRows(s.input)) if (row.value) put(`${step}, ${row.label}`, row.value);
   }
   put("What the agent is asked", r.prompt);

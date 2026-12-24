@@ -1,0 +1,279 @@
+// @vitest-environment happy-dom
+// The real view over the real worker, on the test host: what a person sees and presses.
+import { createTestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+
+type Listener = (v: unknown) => void;
+const shell = vi.hoisted(() => ({
+  call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
+  listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+}));
+vi.mock("@mini/sdk", () => {
+  const call = (action: string, input: unknown) => shell.call(action, input);
+  return { mini: {
+    app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
+    typed: () => ({ call }), call,
+    on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
+    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
+  } };
+});
+import { App } from "../src/App";
+
+let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement, wide = false;
+const settle = async (ms = 0) => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
+const send = (name: string, v: unknown) => { for (const fn of shell.listeners.get(name) ?? []) fn(v); };
+const run = (action: string, input: unknown) => host.run<{ bill: { id: string } }>(worker, action, input);
+const nameOf = (e: Element) => e.getAttribute("aria-label") ?? (e as HTMLElement).textContent?.trim() ?? "";
+const buttons = () => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")];
+function button(name: string): HTMLElement {
+  const hit = buttons().find((b) => nameOf(b) === name) ?? buttons().find((b) => nameOf(b).startsWith(name));
+  if (!hit) throw new Error(`No “${name}” among ${buttons().map(nameOf).join(" | ")}`);
+  return hit;
+}
+const has = (name: string) => buttons().some((b) => nameOf(b) === name);
+const press = async (name: string) => { const b = button(name); await act(async () => { b.focus(); b.click(); }); await settle(); };
+async function type(label: string, value: string) {
+  const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent === label) || i.getAttribute("aria-label") === label);
+  if (!el) throw new Error(`No field “${label}”`);
+  await act(async () => { el.focus(); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  return el;
+}
+const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+const text = () => root.textContent ?? "";
+/** Presses the main button of the open dialog. */
+const confirm = async () => { await act(async () => { dialog()?.querySelector<HTMLElement>(".df .btn.primary")?.click(); }); await settle(); };
+const add = (name: string, amount: number, x: Record<string, unknown> = {}) => run("bills.add.v1", { name, amount, howOften: "1 month", next: "2026-12-27", ...x });
+const stored = async () => (await host.run<{ bills: Record<string, unknown>[] }>(worker, "bills.list.v1", {})).bills;
+const group = (title: string) => [...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === title)?.textContent ?? "";
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
+
+beforeEach(async () => {
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
+  restore = host.clock.install();
+  shell.call = (action, input) => host.run(worker, action, input);
+  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {};
+  wide = false;
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("860") && wide, addEventListener() {}, removeEventListener() {} }));
+  await run("bills.currency.set.v1", { currency: "INR" });
+  root = document.createElement("div"); document.body.append(root);
+});
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); });
+
+describe("first run", () => {
+  it("offers one thing to do, and adds a bill with Enter", async () => {
+    await mount();
+    expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
+    expect(text()).toContain("Amounts are in Indian rupees.");
+    await press("Add bill");
+    await type("Name", "Music");
+    await type("Next payment", "2026-12-27");
+    const amount = await type("Amount (₹)", "1,119");
+    await act(async () => { amount.form?.requestSubmit(); }); await settle(); // what Enter does in a browser
+    expect(dialog()).toBeNull();
+    expect(group("Next 7 days")).toContain("MusicIn 3 days, 27 Dec · every month ₹1,119");
+    expect(text()).toContain("₹1,119 still to come in December");
+    expect(text()).toContain("Added: Music");
+    expect(shell.setTitle).toHaveBeenLastCalledWith("Bills", "1 bill this week");
+    expect(await stored()).toMatchObject([{ kind: "Subscription", payMyself: false }]);
+    await press("Undo");
+    expect(text()).toContain("See your bills before they are due");
+  });
+  it("starts from a common bill, with the amount left to type", async () => {
+    await mount();
+    await press("Electricity");
+    await act(async () => { await new Promise((r) => requestAnimationFrame(r)); });
+    expect((document.activeElement as HTMLInputElement).labels?.[0]?.textContent).toBe("Last amount (₹)");
+    expect(dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+  });
+  it("says beside each field what is missing, and keeps what was typed", async () => {
+    await mount();
+    await press("Add bill"); await confirm();
+    const alert = () => dialog()?.querySelector('[role="alert"]')?.textContent;
+    expect(alert()).toContain("Give the bill a name");
+    await type("Name", "Gym"); await confirm();
+    expect(alert()).toBe("Type the amount.");
+    await type("Amount (₹)", "free"); await confirm();
+    expect(alert()).toContain("as a number");
+    await type("Amount (₹)", "20"); await confirm();
+    expect(alert()).toBe("Choose the day of the next payment.");
+    await type("Next payment", "2027-01-05"); await press("More details");
+    await type("How it is paid", "4242 4242 4242 4242"); await confirm();
+    expect(alert()).toContain("looks like a whole card number");
+    await type("How it is paid", "Visa card"); await confirm();
+    expect(await stored()).toMatchObject([{ name: "Gym", paidWith: "Visa card", next: "2027-01-05" }]);
+  });
+  it("asks about the last day of a short month only when it can mean two things", async () => {
+    await mount();
+    await press("Add bill");
+    await type("Name", "Rent"); await type("Amount (₹)", "5");
+    await type("Next payment", "2027-01-31");
+    expect(dialog()?.textContent).not.toContain("Always on the last day");
+    await type("Next payment", "2027-02-28");
+    await act(async () => { [...(dialog()?.querySelectorAll<HTMLLabelElement>("label.mini-check") ?? [])].find((l) => l.textContent?.startsWith("Always on"))?.querySelector("input")?.click(); });
+    await confirm();
+    expect(await stored()).toMatchObject([{ lastDayOfMonth: true }]);
+  });
+});
+
+describe("the list", () => {
+  beforeEach(async () => {
+    await add("Rent", 25_000, { next: "2026-12-20", payMyself: true });
+    await add("Music", 119);
+    await add("Newspaper", 1499, { howOften: "1 year", next: "2027-01-05", cancelDaysBefore: 3 });
+    await add("Electricity", 1800, { next: "2026-12-12", changesEachTime: true, payMyself: true });
+  });
+
+  it("groups by when, with what waits and what to decide first", async () => {
+    await mount();
+    expect([...root.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Decide soon", "To pay", "Next 7 days", "Next month and after"]);
+    expect(group("Decide soon")).toContain("Cancel Newspaper by 2 Jan to avoid ₹1,499");
+    expect(group("To pay")).toContain("RentWas due 20 Dec · every month");
+    expect(shell.setTitle).toHaveBeenLastCalledWith("Bills", "2 to pay");
+  });
+  it("marks as paid where it stands, once, keeps the keyboard there, and undoes it", async () => {
+    await mount();
+    await press("Mark Rent as paid");
+    expect(nameOf(document.activeElement ?? root)).toBe("Rent, marked as paid");
+    expect(group("To pay")).toContain("Rent"); // in its place while Undo is on screen
+    await press("Rent, marked as paid");
+    expect((await stored()).find((b) => b.name === "Rent")).toMatchObject({ next: "2027-01-20", waiting: 0 });
+    await press("Undo");
+    expect((await stored()).find((b) => b.name === "Rent")).toMatchObject({ next: "2026-12-20", waiting: 1 });
+    expect(has("Mark Rent as paid")).toBe(true);
+  });
+  it("asks what it came to when the amount changes each time", async () => {
+    await mount();
+    await press("Mark Electricity as paid");
+    expect(dialog()?.textContent).toContain("Paid: Electricity");
+    await key(await type("What it came to (₹)", "2140"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(group("Next month and after")).toContain("about ₹2,140");
+    await press("Electricity");
+    expect(dialog()?.textContent).toContain("12 December 2026Paid 24 Dec₹2,140");
+  });
+  it("keeps or cancels before the last day, each with a way back", async () => {
+    await mount();
+    await press("Keep Newspaper");
+    expect(group("Decide soon")).toBe("");
+    expect(document.activeElement).not.toBe(document.body);
+    await press("Undo");
+    await press("I cancelled Newspaper");
+    expect(text()).toContain("The company is not told.");
+    await press("Cancelled (1)");
+    expect(root.querySelector(".bi-over")?.textContent).toContain("You no longer pay ₹1,499 a year");
+    await press("Newspaper"); await press("Use it again");
+    expect(group("Decide soon")).toContain("Newspaper");
+  });
+  it("keeps the old price when it changed, and forgets a mistake", async () => {
+    await mount();
+    await press("Music"); await press("Edit");
+    expect(dialog()?.textContent).not.toContain("The price changed");
+    await type("Amount (₹)", "149");
+    await press("Save changes");
+    expect((await host.run<{ prices: unknown[] }>(worker, "bills.bill.v1", { name: "Music" })).prices).toEqual([{ amount: 119, from: "2026-12-24" }, { amount: 149, from: "2026-12-27" }]);
+    await press("Edit"); await type("Amount (₹)", "159");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Fix a mistake")?.click(); });
+    await press("Save changes");
+    expect((await host.run<{ prices: { amount: number }[] }>(worker, "bills.bill.v1", { name: "Music" })).prices.map((p) => p.amount)).toEqual([119, 159]);
+  });
+  it("sends only what was changed, so a payment that waits is not touched by a note", async () => {
+    await mount();
+    await press("Rent"); await press("Edit"); await press("More details");
+    await type("Note", "Ask Sam");
+    await press("Save changes");
+    expect((await stored()).find((b) => b.name === "Rent")).toMatchObject({ note: "Ask Sam", waiting: 1, next: "2026-12-20" });
+    await press("Edit"); await press("Save changes");
+    expect(dialog()?.getAttribute("aria-label") ?? dialog()?.textContent).toContain("Rent"); // nothing changed: only the form goes
+  });
+  it("corrects a past payment", async () => {
+    await mount();
+    await press("Rent"); await press("Change the payment of 20 December 2026");
+    await act(async () => { document.querySelector<HTMLElement>('[role="switch"][aria-label="Paid"]')?.click(); });
+    await type("What it came to (₹)", "24000");
+    await press("Save");
+    expect((await host.run<{ payments: unknown[] }>(worker, "bills.bill.v1", { name: "Rent" })).payments[0]).toEqual({ date: "2026-12-20", amount: 24_000, estimated: false, paid: true, paidOn: "2026-12-24" });
+  });
+  it("deletes with a way back", async () => {
+    await mount();
+    await press("Music"); await press("More for Music"); await press("Delete");
+    expect(group("Next 7 days")).toBe("");
+    await press("Undo");
+    expect(group("Next 7 days")).toContain("Music");
+  });
+  it("moves between rows with the arrow keys, past rows without that button", async () => {
+    await mount();
+    for (const li of root.querySelectorAll("li")) li.getClientRects = () => [{}] as unknown as DOMRectList;
+    const from = button("Mark Electricity as paid");
+    from.focus();
+    await key(from, "ArrowDown");
+    expect(nameOf(document.activeElement ?? root)).toBe("Mark Rent as paid");
+    await key(button("Rent, ₹25,000"), "ArrowDown");
+    expect(nameOf(document.activeElement ?? root)).toContain("Music, ₹119");
+  });
+  it("shows the expensive month and opens it", async () => {
+    await mount();
+    await press("By month");
+    expect(text()).toContain("January 2027 costs the most, about ₹28,418, because of Newspaper.");
+    await press("January 2027");
+    expect(root.querySelector('[aria-label="Bills in January 2027"]')?.textContent).toContain("Rent20 Jan₹25,000");
+    await press("Newspaper5 Jan");
+    expect(dialog()?.textContent).toContain("Next payment in 12 days, 5 Jan");
+  });
+  it("shows what each bill and each kind costs in a year", async () => {
+    await mount();
+    await press("Costs");
+    expect([...root.querySelectorAll('[aria-labelledby="bi-each"] .bi-bar-name')].map((n) => n.textContent)).toEqual(["Rent", "Electricity", "Newspaper", "Music"]);
+    expect(root.querySelector('[aria-labelledby="bi-kinds"]')?.textContent).toContain("Homeabout ₹3,21,600");
+  });
+  it("copies the list, and changes the currency with a way back", async () => {
+    const copied = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: copied }, configurable: true });
+    await mount();
+    await press("More"); await press("Copy as text");
+    expect(copied).toHaveBeenCalledWith(expect.stringContaining("Rent: ₹25,000, was due 20 Dec, every month"));
+    await press("More"); await press("Currency");
+    const pick = document.querySelector<HTMLSelectElement>('[role="dialog"] select');
+    await act(async () => { if (pick) { pick.value = "EUR"; pick.dispatchEvent(new Event("change", { bubbles: true })); } });
+    await press("Save");
+    expect(group("Next 7 days")).toContain("€119");
+    await press("Undo");
+    expect(group("Next 7 days")).toContain("₹119");
+  });
+  it("opens beside the list where there is room, and Escape puts it away", async () => {
+    wide = true;
+    await mount();
+    await press("Music");
+    expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe("Music");
+    await key(button("Close"), "Escape");
+    expect(root.querySelector("aside")).toBeNull();
+  });
+  it("follows a change made elsewhere, a bill asked for, and the turn of the day", async () => {
+    await mount();
+    const { bill } = await run("bills.paid.v1", { name: "Rent" });
+    send("storage.changed", { appId: "dev.mini.bills", workspace: "local:ws_1", key: "bill:x" });
+    await settle(80);
+    expect(group("To pay")).not.toContain("Rent");
+    await act(async () => send("params", { bill: bill.id })); await settle();
+    expect(dialog()?.textContent).toContain("Rent");
+    host.clock.set(new Date(2026, 11, 28, 0, 0, 5));
+    await act(async () => { for (const tick of shell.ticks) tick(); }); await settle();
+    expect(group("Next month and after")).toContain("Music27 Jan");
+  });
+  it("shows the host's words when the list cannot be read, and when a change fails", async () => {
+    const real = shell.call;
+    shell.call = () => Promise.reject(new Error("Bills has not been allowed to use storage.kv."));
+    await mount();
+    expect(text()).toContain("has not been allowed");
+    shell.call = real;
+    await press("Try again");
+    shell.call = (a, i) => (a === "bills.paid.v1" ? Promise.reject(new Error("Try again in a moment.")) : real(a, i));
+    await press("Mark Rent as paid");
+    expect(text()).toContain("Try again in a moment.");
+    expect(has("Mark Rent as paid")).toBe(true);
+  });
+});

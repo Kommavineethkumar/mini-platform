@@ -80,6 +80,8 @@ const samShares = async (r = make()) => { sam ??= await openTeamRecipes(collabOf
 const words = (e: Element | null | undefined) => (e?.textContent ?? "").replace(/\s+/g, " ");
 const buttons = (scope: ParentNode | null = document) => [...(scope ?? document).querySelectorAll<HTMLElement>("button, [role=menuitem], [role=tab]")];
 const button = (text: string, scope?: ParentNode | null) => buttons(scope).find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text) as HTMLButtonElement | undefined;
+/** The rows of the menu that is open. */
+const menu = () => [...document.querySelectorAll("[role=menuitem]")].map((m) => m.textContent?.trim());
 const press = async (text: string, scope?: ParentNode | null) => { const b = button(text, scope); if (!b) throw new Error(`No button ${text} in ${buttons(scope).map((x) => x.textContent || x.getAttribute("aria-label")).join(" | ")}`); await act(() => { b.click(); }); await settle(); };
 const tab = () => press(buttons(root).find((b) => b.textContent?.startsWith("Shared"))?.textContent?.trim() ?? "Shared");
 const card = async (title: string) => { const c = [...root.querySelectorAll<HTMLElement>(".rc-card")].find((x) => x.querySelector(".title")?.textContent === title); if (!c) throw new Error(`No card ${title}`); await act(() => { c.click(); }); await settle(); };
@@ -93,7 +95,9 @@ it("in a personal workspace nothing is new, and no room is opened", async () => 
   await open(ownScope());
   expect(buttons(root).some((b) => b.textContent?.startsWith("Shared"))).toBe(false);
   await card("Digest");
-  expect(button("More for this recipe")).toBeUndefined();
+  await press("More for this recipe");
+  expect(menu()).toEqual(["Edit", "Keep in Notes", "Copy steps"]);
+  await press("More for this recipe");
   expect(words(sheet())).not.toMatch(/shared|team/i);
   expect(net.members.size).toBe(0);
 });
@@ -212,7 +216,9 @@ it("a viewer can look and add a copy, and is offered nothing that would share", 
   await samShares();
   await open(teamScope("usr_lee", "Lee", "viewer"));
   await card("Own");
-  expect(button("More for this recipe")).toBeUndefined();
+  await press("More for this recipe");
+  expect(menu()).toEqual(["Edit", "Keep in Notes", "Copy steps"]);
+  await press("More for this recipe");
   await press("Close", sheet());
   await tab();
   await card("Digest");

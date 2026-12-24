@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CollabEntry } from "@mini/types";
 import { type Recipe, KEY, validateRecipe } from "../src/core";
 import { makeRecipeFile } from "../src/recipeFile";
-import { type TeamLinks, type TeamRecipe, type TeamRecipes, changesIn, openTeamRecipes, readLinks, recipeDigest, sameAsShared, standing, teamKey, teamList } from "../src/teamRecipes";
+import { type TeamLinks, type TeamRecipe, type TeamRecipes, changesIn, openTeamRecipes, readLinks, recipeDigest, sameAsShared, standing, teamKey, teamList, withNotesOf } from "../src/teamRecipes";
 import { collabOf, fakeKv, ownScope, relay, teamScope } from "./teamNet";
 
 const make = (over: Partial<Recipe> = {}): Recipe => ({ ...validateRecipe({
@@ -104,6 +104,28 @@ describe("what a newer version changes", () => {
   });
   it("never says that nothing changed", () => {
     expect(changesIn(make(), make())).toHaveLength(1);
+  });
+  it("says when a step goes through a list now, or runs only sometimes", () => {
+    const two = (over: object) => make({ actions: ["notes.search.v1", "notes.create.v1"], steps: [{ action: "notes.search.v1", label: "Find notes" }, { action: "notes.create.v1", label: "Keep it", ...over }] });
+    const said = changesIn(two({}), two({ each: "{{steps.0.output.notes}}", when: { value: "{{steps.0.output.count}}", is: "above", than: 3 } }));
+    expect(said).toEqual(["Step “Keep it”, when it runs is new"]);
+    const fewer = changesIn(two({ when: { value: "{{steps.0.output.count}}", is: "above", than: 3 } }), two({ when: { value: "{{steps.0.output.count}}", is: "above", than: 9 } }));
+    expect(fewer).toHaveLength(1);
+    expect(fewer[0]).toContain("9");
+  });
+});
+
+describe("a note chosen for a recipe", () => {
+  const noted = (note?: string): Recipe => make({ inputs: [{ name: "from", label: "Note", type: "note", ...(note ? { default: note } : {}) }] });
+  it("never goes to the team, and is not a change to share", () => {
+    expect(JSON.stringify(value(noted("note_mine")))).not.toContain("note_mine");
+    expect(sameAsShared(noted("note_mine"), shared(noted()))).toBe(true);
+    expect(makeRecipeFile(noted("note_mine"), { defaults: true, reader: "adds it" }).left).toEqual(["The note chosen for “Note”, which is yours alone. Whoever adds it picks one of theirs."]);
+  });
+  it("stays chosen in a copy that takes a newer version", () => {
+    expect(withNotesOf(noted("note_mine"), noted()).inputs[0]?.default).toBe("note_mine");
+    expect(withNotesOf(noted(), noted()).inputs[0]?.default).toBeUndefined();
+    expect(withNotesOf(noted("note_mine"), make()).inputs).toEqual(make().inputs);
   });
 });
 

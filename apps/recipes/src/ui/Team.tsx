@@ -6,7 +6,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, BOT_TRIGGER, BUILTIN } from "../core";
 import { makeRecipeFile, readRecipeFile, recipeToAdd } from "../recipeFile";
-import { type Standing, type TeamRecipe, changesIn, recipeDigest, standing } from "../teamRecipes";
+import { type Standing, type TeamRecipe, changesIn, recipeDigest, standing, withNotesOf } from "../teamRecipes";
 import { type RoutineRow, api, explain } from "./api";
 import { whenWords } from "./fresh";
 import { AppTiles, type CatalogueStatus } from "./parts";
@@ -157,7 +157,7 @@ function SharedSheet({ item, gone, next, team, recipes, routines, onClose, onOpe
       if (!left.current) { mini.ui.toast(`Added “${saved.title}” to your recipes`); onAdded(saved); }
       return;
     }
-    const { recipe: saved, back } = await api.replace({ ...mine, id: copy.id });
+    const { recipe: saved, back } = await api.replace({ ...withNotesOf(copy, mine), id: copy.id });
     await team.added(item, saved).catch(() => undefined);
     onUpdated(saved, back && (async () => { await back(); if (link) await team.relink(copy, link); }));
   });
@@ -170,7 +170,7 @@ function SharedSheet({ item, gone, next, team, recipes, routines, onClose, onOpe
   return (
     <>
       <Sheet title={opened.recipe.title} sub={`${sharedBy(item)} ${whenWords(item.at, Date.now())}`} width={540} onClose={close} label={`Shared recipe ${opened.recipe.title}`}
-        footer={<div class="rc-foot"><div>{item.mine && team.canWrite && !gone && <Button kind="ghost" onClick={() => setAsk("stop")} disabled={busy}>Stop sharing…</Button>}</div><div>{main}</div></div>}>
+        footer={<div class="rc-foot">{item.mine && team.canWrite && !gone && <Button kind="ghost" onClick={() => setAsk("stop")} disabled={busy}>Stop sharing…</Button>}<div>{main}</div></div>}>
         <div class="rf">
           {opened.recipe.description && <div class="rv-text">{opened.recipe.description}</div>}
           {gone && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{by} stopped sharing this.{copy ? " Your copy stays yours." : ""}</span></div>}

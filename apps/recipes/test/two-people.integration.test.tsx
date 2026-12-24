@@ -90,7 +90,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Sam shares a recipe, Kim adds a copy an
   await l.card("Friday digest");
   await l.press("Add to my recipes");
   await l.says("Added from Sam’s shared recipe.");
-  expect(l.button("More for this recipe")).toBeUndefined();
+  await l.press("More for this recipe");
+  expect(l.button("Copy steps")).toBeDefined();
+  expect(l.button(/^(Share with|Stop sharing)/)).toBeUndefined();
+  await l.press("More for this recipe");
 
   // Sam changes the recipe: nobody has the change before Sam shares it, nor in their copy before they take it.
   await sam.action("recipes.save.v1", { recipe: recipe({ steps: [{ action: "notes.search.v1", label: "Find the notes", input: { query: "{{q}} this week" } }] }) });
