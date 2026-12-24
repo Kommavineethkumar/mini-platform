@@ -1189,6 +1189,7 @@ impl Bridge {
             stain: None,
             claim: None,
             idempotency_key: None,
+            attended: false,
         };
         let fut = self.env.invoke(actor, req);
         self.on_host(async move {

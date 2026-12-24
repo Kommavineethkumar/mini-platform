@@ -13,10 +13,17 @@ use std::sync::Arc;
 
 pub struct HostEnvImpl {
     state: S,
+    /// The only servers `net.fetch` may reach for this call, redirects included (`ask_every.rs`). `None`: what the grant allows.
+    only_to: Option<Arc<Vec<String>>>,
 }
 
 pub fn host_env(state: &S) -> Arc<dyn HostEnv> {
-    Arc::new(HostEnvImpl { state: state.clone() })
+    Arc::new(HostEnvImpl { state: state.clone(), only_to: None })
+}
+
+/// The host's side for one run the person allowed for these servers and no others.
+pub(crate) fn host_env_to(state: &S, servers: Arc<Vec<String>>) -> Arc<dyn HostEnv> {
+    Arc::new(HostEnvImpl { state: state.clone(), only_to: Some(servers) })
 }
 
 impl HostEnvImpl {
@@ -249,8 +256,14 @@ impl HostEnv for HostEnvImpl {
         Box::pin(async move { dispatch::invoke(&state, actor, request).await })
     }
 
-    fn cap(&self, actor: Actor, app_id: String, context: Context, capability: String, op: String, args: Value) -> BoxFuture<'static, MiniResult<CapOutput>> {
+    fn cap(&self, actor: Actor, app_id: String, context: Context, capability: String, op: String, mut args: Value) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let state = self.state.clone();
+        if let (Some(servers), "net.fetch") = (&self.only_to, capability.as_str()) {
+            if !args.is_object() {
+                args = serde_json::json!({});
+            }
+            args["onlyTo"] = serde_json::json!(servers.as_slice());
+        }
         Box::pin(async move { caps::call(&state, actor, app_id, Some(context), &capability, &op, args).await })
     }
 

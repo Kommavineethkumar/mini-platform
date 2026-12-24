@@ -9,7 +9,7 @@ import worker from "../src/worker";
 describe("manifest", () => {
   it("is valid, and is what the code says it is", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    expect(manifest).toMatchObject({ id: APP_ID, name: "Tests", version: "1.2.0", category: "developer" });
+    expect(manifest).toMatchObject({ id: APP_ID, name: "Tests", version: "1.3.0", category: "developer" });
   });
   it("asks for the network, a vault, the Browser's page checks, a schedule, a notice and storage, and nothing else", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["net.fetch", "vault", "actions.invoke", "shell.views", "schedule", "notify", "storage.kv"]);
@@ -18,7 +18,9 @@ describe("manifest", () => {
   });
   it("answers every worker action, and says honestly what each does", () => {
     const actions = manifest.actions as { id: string; handler: string; sideEffect: string }[];
-    expect(actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    // `describeCall` is no action: only the host calls it, before it asks the person about the Agent's run.
+    expect(actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).filter((k) => k !== "describeCall").sort());
+    expect(manifest.actions.filter((a) => "asks" in a).map((a) => [a.id, a.asks])).toEqual([["testing.run.v1", "every-time"]]);
     expect(Object.fromEntries(actions.map((a) => [a.id, a.sideEffect]))).toMatchObject({ "testing.collections.v1": "none", "testing.results.v1": "none", "testing.run.v1": "external", "testing.request.open.v1": "local" });
   });
   it("has commands and a widget Mini can draw", () => {

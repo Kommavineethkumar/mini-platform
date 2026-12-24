@@ -196,7 +196,7 @@ async fn status(State(s): State<S>, c: Caller, Path((app_id, surface)): Path<(St
     }
     let action = def.action.clone().unwrap_or_default();
     let claim = Claim::new(&app, &def);
-    let req = InvokeRequest { action, input: json!({}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+    let req = InvokeRequest { action, input: json!({}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
     let resp = with_claim(claim, dispatch::invoke(&s, Actor::App { app_id: app.id.clone() }, req)).await?;
     let output = match resp {
         InvokeResponse::Ok { output, .. } => output,

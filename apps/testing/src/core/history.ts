@@ -5,7 +5,7 @@ import type { Collection } from "./types";
 export const KEEP_RUNS = 20;
 /** One request in a run: `ok`, and each check by its id. `not`: it was not sent. `skip`: a page check the Browser could not run. */
 export interface Fact { r: string; ok: boolean; ms?: number; status?: number; checks?: [string, boolean][]; not?: true; skip?: true }
-export interface Run { id: string; at: number; ms: number; set?: string; passed: number; total: number; /** Page checks that could not run. */ skipped?: number; facts: Fact[] }
+export interface Run { id: string; at: number; ms: number; set?: string; passed: number; total: number; /** Page checks that could not run. */ skipped?: number; /** Mini's Agent asked for it, and the person said yes. */ by?: "agent"; facts: Fact[] }
 /** The newest result of each request, whether it was sent alone or in a run. */
 export interface Last { at: number; ok: boolean; failed: number; status?: number; not?: true; skip?: true }
 export interface Book { runs: Run[]; last: Record<string, Last> }
@@ -20,12 +20,12 @@ export const lastOf = (o: Outcome): Last => ({ at: o.at, ok: o.state === "passed
 
 export const noteOne = (b: Book, o: Outcome): Book => ({ ...b, last: { ...b.last, [o.id]: lastOf(o) } });
 /** The run added, the oldest dropped. Newest last. A run that was stopped is not a result, so only its requests are noted. */
-export function noteRun(b: Book, c: Collection, res: RunResult, id: string, set?: string): Book {
+export function noteRun(b: Book, c: Collection, res: RunResult, id: string, set?: string, by?: "agent"): Book {
   const last = { ...b.last };
   for (const o of res.outcomes) last[o.id] = lastOf(o);
   if (res.stopped || !res.outcomes.length) return { ...b, last };
   const facts = res.outcomes.map(factOf), skipped = facts.filter((f) => f.skip).length;
-  const run: Run = { id, at: res.at, ms: res.ms, ...(set ? { set } : {}), passed: facts.filter((f) => f.ok).length, total: c.requests.length, ...(skipped ? { skipped } : {}), facts };
+  const run: Run = { id, at: res.at, ms: res.ms, ...(set ? { set } : {}), passed: facts.filter((f) => f.ok).length, total: c.requests.length, ...(skipped ? { skipped } : {}), ...(by ? { by } : {}), facts };
   return { runs: [...b.runs, run].slice(-KEEP_RUNS), last };
 }
 /** What belongs to requests that are gone goes too. */

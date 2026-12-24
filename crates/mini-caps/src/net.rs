@@ -396,6 +396,42 @@ fn origin(t: &Target) -> (Option<&str>, &str, u16) {
     (scheme, t.host.as_str(), port)
 }
 
+/// The origin an address goes to, as `onlyTo` compares it (`http://127.0.0.1:4010`), and the name a person reads for it: the host,
+/// with its port unless it is https on the usual one. Read with the parser a request is sent with, so both name the server that is
+/// really reached. `None` for an address `net.fetch` would not send to at all.
+pub fn origin_of(url: &str) -> Option<(String, String)> {
+    let t = parse_target(url, &["*".into()], false, true).ok()?;
+    let host = t.plain_host();
+    let host = if host.contains(':') { format!("[{host}]") } else { host };
+    let scheme = t.uri.scheme_str()?;
+    let port = t.port();
+    let name = if scheme == "https" && port == 443 { host.clone() } else { format!("{host}:{port}") };
+    (!host.is_empty()).then(|| (format!("{scheme}://{host}:{port}"), name))
+}
+
+/// `onlyTo`: the origins this request may reach, itself and every redirect. Absent: wherever the grant allows.
+fn only_to(args: &Value) -> MiniResult<Option<Vec<String>>> {
+    match args.get("onlyTo") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(list)) => list
+            .iter()
+            .map(|v| v.as_str().and_then(origin_of).map(|(origin, _)| origin).ok_or_else(|| MiniError::invalid("`onlyTo` must be a list of web addresses")))
+            .collect::<MiniResult<Vec<_>>>()
+            .map(Some),
+        Some(_) => Err(MiniError::invalid("`onlyTo` must be a list of web addresses")),
+    }
+}
+
+/// Refuse a hop to a server that is not in `onlyTo`, before anything is sent to it.
+fn stay(only_to: Option<&[String]>, t: &Target) -> MiniResult<()> {
+    let Some(list) = only_to else { return Ok(()) };
+    let here = origin_of(&t.uri.to_string());
+    match here {
+        Some((origin, _)) if list.contains(&origin) => Ok(()),
+        _ => Err(refused(format!("`{}` is not one of the servers this may go to, so nothing was sent there", t.host), "other_server")),
+    }
+}
+
 /// The grant's `publicOnly: true`: every listed host is treated as a public one. An exact entry then gets no pass to
 /// loopback or private addresses, neither by name nor by what the name resolves to. Builder sets it on the apps it writes,
 /// whose hosts come from generated code.
@@ -622,6 +658,7 @@ struct Plan {
     follow: bool,
     timeout: Option<Duration>,
     attach: Option<Attach>,
+    only_to: Option<Vec<String>>,
 }
 
 struct Attach {
@@ -660,6 +697,7 @@ impl Plan {
             follow: flag(args, "followRedirects", true)?,
             timeout,
             attach: Attach::of(args)?,
+            only_to: only_to(args)?,
         };
         if actor.is_agentic() && plan.attach.is_some() {
             return Err(refused("agents cannot send your saved keys", "agent"));
@@ -914,6 +952,7 @@ async fn run(call: CapCall, veil: &mut Veil) -> MiniResult<Value> {
     }
     let url = arg_str(args, "url")?.to_string();
     let mut target = parse_target(&url, &plan.hosts, plan.public_only, plan.ask_local)?;
+    stay(plan.only_to.as_deref(), &target)?;
 
     let mut headers: Vec<(String, String)> = Vec::new();
     match args.get("headers") {
@@ -1037,6 +1076,7 @@ async fn run(call: CapCall, veil: &mut Veil) -> MiniResult<Value> {
                     ..e
                 };
                 let mut next_t = parse_target(&next, &plan.hosts, plan.public_only, plan.ask_local).map_err(elsewhere)?;
+                stay(plan.only_to.as_deref(), &next_t)?;
                 if origin(&next_t) != origin(&target) {
                     headers.retain(|(k, _)| {
                         !matches!(

@@ -2096,6 +2096,8 @@ async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<
 async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
     let mode = body.get("mode").and_then(|m| m.as_str()).map(String::from);
     let mut req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
+    // Only a view on screen has a person in front of it: any other caller's word for it is dropped (ask_every.rs).
+    req.attended = req.attended && c.kind == TokenKind::App && c.instance.is_some() && c.surface.is_none();
     let pinned = match view_authority(&c)? {
         Some(view) => {
             req.context.get_or_insert_with(|| view.context.clone());
