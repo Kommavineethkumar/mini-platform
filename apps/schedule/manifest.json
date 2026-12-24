@@ -817,6 +817,42 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.from.list.v1",
+      "title": "When events made from an app's things are",
+      "description": "The coming events on this workspace's or project's shared schedule that were made from a thing in the asking app, and those over for less than a week: the way back to that thing, the event's id, its day, start and end. Answered only to that app.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "back": {"type": "object", "description": "the view params that open the thing in the asking app"},
+                "eventId": {"type": "string"},
+                "day": {"type": "string", "description": "YYYY-MM-DD; with eventId it opens the event"},
+                "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "past": {"type": "boolean", "description": "true when it is over"}
+              }
+            }
+          },
+          "incomplete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "events"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.about.today.v1",
       "title": "Board tasks planned earlier today",
       "description": "The Board tasks the person had set time aside for today, where that time is over and no other time is planned: each task's id and that time. Answered only to the Dashboard and to the person.",

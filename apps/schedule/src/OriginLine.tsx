@@ -9,7 +9,7 @@ export function OriginLine({ origin, apps, beside, shared, still, onOpen, onRemo
   /** The title in sight above it, which this line does not say again. */
   beside: string;
   /** Others see the event; this line stays on this device. */
-  shared?: boolean;
+  shared?: boolean | undefined;
   /** Pressing it would leave a form that is not saved, so it only says it. */
   still?: boolean;
   onOpen: (origin: Origin) => void;
@@ -28,7 +28,7 @@ export function OriginLine({ origin, apps, beside, shared, still, onOpen, onRemo
         ? <button type="button" class="origin-open" title={follows ? "Open that event" : how === "back" ? `Open in ${name}` : "Open the page"} onClick={() => onOpen(origin)}>{words}<Icon name="right" size={11} /></button>
         : <span class="origin-open still">{words}</span>}
       {onRemove && <IconButton icon="x" size={12} label="Leave out where it came from" onClick={onRemove} />}
-      {shared && <p class="when-said">Only you see this line.</p>}
+      {shared && !origin.everyone && <p class="when-said">Only you see this line.</p>}
     </div>
   );
 }

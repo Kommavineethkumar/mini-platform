@@ -24,6 +24,7 @@ import { labsOf } from "./labs";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
+import { appAsking, eventsFromApp, type FromApp } from "./fromApp";
 import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
 import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesActionId, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
 import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKey } from "./readyCard";
@@ -44,6 +45,7 @@ export type ScheduleActions = {
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
   "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
+  "schedule.from.list.v1": { input: Record<string, never> | undefined; output: FromApp };
   "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
@@ -366,6 +368,14 @@ export default defineWorker<ScheduleActions>({
     if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app a task belongs to can ask when it is planned."), { code: "forbidden" });
     const { events, capped } = await readEvents(ctx, { own: true });
     return { ...plannedFor(events, input, Date.now(), capped), ...(labsOf(ctx.settings).dateTime ? { dates: true as const } : {}) };
+  },
+
+  // The team's coming events that were made from an app's things (fromApp.ts), for that app alone, as the host names it.
+  async "schedule.from.list.v1"(_input, ctx) {
+    const app = appAsking(ctx.actor, ctx.task);
+    if (!app) throw Object.assign(new Error("Only the app that events were made from can ask when they are."), { code: "forbidden" });
+    const { events, capped } = await readEvents(ctx);
+    return eventsFromApp(events, app, ctx.context, Date.now(), capped);
   },
 
   // When one event is, by the id the Dashboard was handed with it, for a tile that keeps showing it (eventWhen.ts). It tells that an
