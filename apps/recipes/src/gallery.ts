@@ -113,7 +113,7 @@ const SAME: readonly (readonly string[])[] = [
   ["big", "large", "huge"],
   ["meeting", "event", "appointment", "call"],
 ];
-const SMALL = new Set(["a", "an", "and", "for", "in", "into", "my", "of", "on", "the", "this", "to", "with"]);
+export const SMALL: ReadonlySet<string> = new Set(["a", "an", "and", "for", "in", "into", "my", "of", "on", "the", "this", "to", "with"]);
 
 export const plain = (s: string): string => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
 const hasWord = (hay: string, word: string): boolean => {
@@ -135,6 +135,9 @@ export function termsOf(q: string): Term[] {
   for (const w of said.length || terms.length ? said : words) terms.push({ typed: w, same: SAME.filter((row) => row.some((s) => s === w || `${s}s` === w || (w.length > 2 && s.startsWith(w)))).flat() });
   return terms;
 }
+
+/** Every other word for one of them ("clean up" and "organise" for "tidy"). */
+export const otherWords = (w: string): readonly string[] => SAME.filter((row) => row.includes(w)).flat();
 
 export const wordsOf = (r: Recipe): string => plain([
   r.title, r.description, groupLabel(groupOf(r)), CATEGORIES.find((c) => c.value === r.category)?.label ?? "Other",
