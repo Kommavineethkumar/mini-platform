@@ -374,6 +374,7 @@ export function App() {
       room.subscribe("access", () => retire(!room.capabilities.canRead, !room.capabilities.canRead || room.readOnly)),
       room.subscribe("change", ({ removed }) => retire(!!watch.review && removed.includes(watch.review.id),
         !!watch.edit && removed.includes(watch.edit.id))),
+      room.subscribe("refused", ({ message }) => setNotice(message)),
       // A pending overlay can mask a remote deletion; never trust equality after our queued draft is refused.
       room.subscribe("conflict", ({ id }) => retire(false, watch.edit?.id === id)),
       c.onScope(s => {

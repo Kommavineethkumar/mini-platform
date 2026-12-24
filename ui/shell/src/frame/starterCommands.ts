@@ -3,23 +3,26 @@
 import { openHelp } from "../state/firstDayStore";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { paletteOpen } from "../state/store";
-import { canStart, openShape, openStarters, placeName, placeWord, undoStarter, undoable } from "../state/starters";
+import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, placeWord, undoStarter, undoable } from "../state/starters";
 
 export const STARTER_PREFIX = "starter.";
 const TAKE_OUT = "starter.takeOut";
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getStarted: () => { paletteOpen.value = false; openHelp(); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); } };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "kickoff", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
 }, {
   name: "saveAsSet", title: "Save this as a set…", sub: "Keep the shape of this workspace or project for the next one",
-  keywords: ["save", "set", "template", "reuse", "copy", "project", "shape", "next", "again", "duplicate"], icon: "bookmark", available: () => canStart.value,
+  keywords: ["save", "set", "template", "reuse", "copy", "project", "shape", "next", "again", "duplicate"], icon: "bookmark", available: () => canKeepSet.value,
 }, {
   name: "getStarted", title: "Get a teammate started…", sub: "A first task, a time to say hello and a few words",
   keywords: ["welcome", "teammate", "joined", "onboard", "first", "day", "hello", "task", "new", "person"], icon: "users", available: () => canStart.value,
+}, {
+  name: "readStory", title: "Read the story so far…", sub: "What was finished, written and held here, week by week, and what is next",
+  keywords: ["story", "history", "catch up", "past", "progress", "summary", "timeline", "weeks", "what happened", "milestones", "project"], icon: "history", available: () => activeTeamScope.value?.self != null,
 }];
 export function starterPaletteCommands(): Row[] {
   const scope = activeTeamScope.value;

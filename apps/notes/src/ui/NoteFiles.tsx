@@ -11,6 +11,7 @@ import { titleOf, type NoteView } from "../core";
 import { PICK_ACCEPT, importFiles, importSummary, runImport, saveTextFile, type SendImport } from "../noteFiles";
 import { labSwitchOn } from "../labSwitch";
 import { picturesForPage } from "../pictures/host";
+import { usePrint } from "../print/usePrint";
 import { exportNote, type ExportFormat, type ImportFile, type ImportReport } from "../portable";
 import type { Announce, Ref } from "./types";
 
@@ -19,6 +20,8 @@ export interface NoteFiles {
   exportAs: (format: ExportFormat) => void;
   /** Save the open note as a PowerPoint file: each heading a slide. */
   exportSlides: () => void;
+  /** Print the open note, or save it as a PDF (labs): absent while the switch is off, or with no note open. */
+  print: (() => void) | undefined;
   /** Open the file picker. Absent where importing does not apply (a shared space, or view only). */
   pick: (() => void) | undefined;
   /** The hidden picker and the import report; drawn once, by the app's root. */
@@ -27,22 +30,25 @@ export interface NoteFiles {
 
 type Outcome = { report: ImportReport; duplicates: ImportFile[]; workspace: string | undefined };
 
-export function useNoteFiles({ current, draft, canImport, load, workspace, announce }: {
-  current: NoteView | undefined; draft: string; canImport: boolean; load: () => Promise<void>; workspace: Ref<string | undefined>; announce: Announce;
+export function useNoteFiles({ current, draft, open, canImport, load, workspace, announce }: {
+  current: NoteView | undefined; draft: string; /** A note is in the editor. */ open: boolean; canImport: boolean; load: () => Promise<void>; workspace: Ref<string | undefined>; announce: Announce;
 }): NoteFiles {
   const input = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
   const [working, setWorking] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
-  const exportAs = async (format: ExportFormat) => {
+  const pagePictures = async () => (labSwitchOn("labsPictures") && draft.includes("![") ? picturesForPage(draft) : undefined);
+  const exportAs = async (format: ExportFormat, said?: string) => {
     const now = Date.now();
-    const pictures = format === "html" && labSwitchOn("labsPictures") && draft.includes("![") ? await picturesForPage(draft) : undefined;
+    const pictures = format === "html" ? await pagePictures() : undefined;
     const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now }, format, pictures);
     // The frame's downloads take it from here: Notes cannot see where it lands, so it says "Saving", not "Saved".
-    if (saveTextFile(file)) void mini.ui.toast(`Saving as ${file.fileName}`);
+    if (saveTextFile(file)) void mini.ui.toast(said ?? `Saving as ${file.fileName}`);
     else mini.ui.toastError("Could not save a file here. Use Copy as Markdown instead.");
   };
+
+  const print = usePrint({ draft, open, pictures: pagePictures, saveInstead: (said) => void exportAs("html", said) });
 
   const exportSlides = () => {
     void import("@mini/deck/save").then((m) => m.saveSlides({ title: titleOf(draft), words: draft, team: mini.team ?? null })).catch(() => null)
@@ -103,5 +109,5 @@ export function useNoteFiles({ current, draft, canImport, load, workspace, annou
       )}
     </>
   );
-  return { exportAs: (format) => void exportAs(format), exportSlides, pick: canImport ? () => input.current?.click() : undefined, view };
+  return { exportAs: (format) => void exportAs(format), exportSlides, print, pick: canImport ? () => input.current?.click() : undefined, view };
 }

@@ -47,8 +47,8 @@ import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusa
 import { appWords, askSentence, askingApp } from "../state/askWords";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
-import { activeBindings, shortcutOs } from "../state/shortcuts";
-import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, spokenChord } from "../state/shortcutsModel";
+import { activeBindings, chordLabel, shortcutOs } from "../state/shortcuts";
+import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, spokenChord, TOAST_GO } from "../state/shortcutsModel";
 import { SaidWhenSettled } from "../pages/common/said";
 import { buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
 import { loadCommands } from "./commandsLoader";
@@ -299,7 +299,7 @@ export function Toasts() {
   useToastLift(ref, items.map((t) => t.id).join("\n"));
   return (
     <div ref={ref} class="toasts">
-      <ToastStack items={items} label="Notifications" {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id, reason) => {
+      <ToastStack items={items} label="Notifications" goShortcut={chordLabel(TOAST_GO)} {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id, reason) => {
         // Requests are never timed and never collect in the tide line.
         if (typeof id === "string" && id.startsWith("req:")) dismissedRequests.value = new Set([...dismissedRequests.value, id.slice(4)]);
         else if (reason === "timeout") toastTimedOut(id as number);

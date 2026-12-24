@@ -69,6 +69,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await act("Asha", "flashcards.cards.update.v1", { deck: "Spanish", card: hers, front: "w0, too" });
     await has("Ben", [...many.slice(1), "w0, too", "tres"]);
     expect((await cards("Ben")).find((c) => c.front === "w0, too")?.plan.k).not.toBe("new");
+    // Each is told what the others did, and not what they did themselves.
+    await ben.says("Asha changed 1 card since you last looked."); await vic.says("added 1 card and changed 1 since you last looked."); await asha.says("Ben added 1 card since you last looked.");
 
     // Asha leaves a way to remember it: Ben and Vic have it with the answer, and Vic can only read it.
     await asha.press("More for w0, too"); await asha.menu("A way to remember it");
@@ -111,6 +113,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
     await asha.press("Spanish"); await asha.press("More"); await asha.menu("Share with "); await asha.confirm("Share deck"); await asha.says("Shared with");
     const known = async () => ((await t.of("Asha").action("flashcards.deck.get.v1", { deck: "Spanish" })) as Actions["flashcards.deck.get.v1"]["output"]).cards.map((c) => [c.front, c.plan]);
     const before = await known();
+    // A time for it, set by one and called off by another.
+    await asha.press("More"); await asha.menu("Set a time for a live round"); await asha.confirm("Set the time");
+    for (const p of all) await p.says("Live round tomorrow at 10:00");
+    await cy.says("Set by Asha."); await cy.press("More for the live round of Spanish"); await cy.menu("Call it off");
+    await until("no time on Asha's page", () => !asha.root.textContent?.includes("Live round tomorrow"));
     await asha.press("More"); await asha.menu("Start a live round"); await asha.says("Only you are here so far.");
     for (const p of [ben, cy]) { await p.says("Live round. Started by Asha."); await p.press("Join the live round of Spanish"); await p.says("Asha starts the round."); }
     await asha.says("Ben"); await asha.says("Cy"); await asha.press("Start");

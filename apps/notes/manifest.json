@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.28.0",
+  "version": "1.30.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2324,6 +2324,13 @@
       "default": false
     },
     {
+      "key": "labsTeamToday",
+      "type": "boolean",
+      "title": "Labs: A team note for today",
+      "description": "Adds Today to the notes of a team or project: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type after, and arrows walk between the days. It also says how many to-dos the last daily note left open. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "sort",
       "type": "enum",
       "title": "Sort notes by",
@@ -2387,6 +2394,13 @@
       "type": "boolean",
       "title": "Labs: Tables that are easy to fill in",
       "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPrint",
+      "type": "boolean",
+      "title": "Labs: Print a note",
+      "description": "Adds “Print or save as PDF” to an open note's More menu, and Ctrl or Cmd+P. The note is laid out for paper: black on white in dark mode too, its first line as the heading, checkboxes you can tick by hand, tables that repeat their heading on each page, and page numbers where the print window can draw them. Your computer's own print window opens, where a PDF is one of the choices. Where it can't open, the note is saved as a web page to print from a browser. Nothing leaves this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -2,6 +2,7 @@
 // list and the rows of the Changed view, and why there are none. Plain data in and out.
 import type { GitStatus } from "@mini/types";
 import { TRASH_DIR, type FileEntry } from "../core";
+import { isKeptDir } from "../keepfolder/keep";
 import { parentPath, pathSafety } from "../policy";
 
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -22,7 +23,7 @@ export function changesOf(status: Pick<GitStatus, "files">): Map<string, Change>
   const add = (name: string, mark: Mark, from?: string | null) => {
     const path = name.replace(/\/$/, "");
     // Files' own Trash is not the person's work.
-    if (!path || path === TRASH_DIR || path.startsWith(`${TRASH_DIR}/`)) return;
+    if (!path || path === TRASH_DIR || path.startsWith(`${TRASH_DIR}/`) || isKeptDir(path)) return;
     const had = out.get(path)?.mark;
     // Taken out of git but still on disk: there before and there now.
     const both = (had === "deleted" && mark === "new") || (had === "new" && mark === "deleted");

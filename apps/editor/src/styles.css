@@ -251,9 +251,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 @media (max-width: 560px) {
   .ed .cm-editor .cm-panel.cm-search > .cm-textfield { max-width: none; }
+}
+/* The three choices keep together on a row of their own, rather than one or two of them falling off the end. It is the text's own
+   width that decides: beside the file list it is this narrow in a window of 800. */
+.ed .cm-editor .cm-panels-top { container-type: inline-size; }
+@container (max-width: 600px) {
   .ed .cm-editor .cm-panel.cm-search label { order: 1; }
   .ed .cm-editor .cm-panel.cm-search .cm-button + label { margin-left: 0; }
-  /* The three choices keep together on a row of their own, rather than one of them falling off the end. */
   .ed .cm-editor .cm-panel.cm-search::before { content: ""; flex-basis: 100%; height: 0; order: 1; }
 }
 /* In a narrow window a notice's buttons go under its words, which they had squeezed into a thin column. */
@@ -514,8 +518,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .mini-root .md li > ul, .mini-root .md li > ol { margin: 0.2em 0; }
 /* What follows an item's first line stands clear of it; it was drawn as if it were the next line of the same words. */
 .mini-root .md li > :is(p, pre, blockquote, table) { margin: var(--sp-2) 0; }
-.mini-root .md li.task { list-style: none; margin-left: -1.4em; }
-.mini-root .md li.task input { margin: -0.15em 0.5em 0 0; vertical-align: middle; }
+/* The box starts at the page's edge, as the paragraphs do, and stands in the middle of the capitals beside it. */
+.mini-root .md li.task { list-style: none; margin-left: -1.6em; }
+.mini-root .md li.task input { margin: 0 0.5em 0 0; vertical-align: -0.14em; }
 /* Task boxes in Preview, and the find bar's options: the system's own small boxes came out washed out when read-only and as
    solid light squares in dark. Read-only ones are ink, not the accent, since they cannot be pressed. */
 .mini-root .md li.task input, .ed .cm-search input[type="checkbox"] { appearance: none; -webkit-appearance: none; box-sizing: border-box; flex: none; width: calc(14px * var(--text-scale)); height: calc(14px * var(--text-scale)); display: inline-grid; place-content: center; border: var(--bw-md) solid var(--faint); border-radius: var(--r-xs); background: transparent; opacity: 1; }

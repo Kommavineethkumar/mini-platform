@@ -78,9 +78,9 @@ export interface RouteEnv {
 
 /** Activities the shell made itself, by owner name: what the person does with one is answered here and reaches no app. */
 export const shellActivities = new Map<string, (op: "open" | "dismiss" | "action", action: string | undefined, id: string) => void>();
-/** The registry without them, for whatever leaves this window: a paired device, the menu bar's popover. */
-export function withoutShellActivities(st: ActivityState): ActivityState {
-  const own = Object.values(st.items).filter((a) => shellActivities.has(a.appId));
+/** The registry without them, for whatever leaves this window: a paired device, the menu bar's popover. `keep`: owners that may. */
+export function withoutShellActivities(st: ActivityState, keep: readonly string[] = []): ActivityState {
+  const own = Object.values(st.items).filter((a) => shellActivities.has(a.appId) && !keep.includes(a.appId));
   if (!own.length) return st;
   const items = { ...st.items };
   for (const a of own) delete items[a.key];
