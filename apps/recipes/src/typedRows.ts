@@ -114,6 +114,10 @@ export async function typedAnswer(input: { query?: unknown } | undefined, from: 
   const query = typeof input?.query === "string" ? input.query.trim() : "", none: LauncherAnswer = { screen: "list", placeholder: "Search recipes", search: "app", items: [], empty: { title: "No recipe does that", text: "Type a recipe’s name, then what it is for." } };
   if (query.length < 2 || query.length > QUERY_MAX || /[\r\n]/.test(query)) return none;
   const ask = routineAsk(query);
+  // Read once for one answer.
+  const load = from.recipes;
+  let read: Promise<readonly Recipe[]> | undefined;
+  from = { ...from, recipes: () => (read ??= load()) };
   let routines: LauncherItem[] = [];
   if (ask) {
     const [{ routines: list, pause }, clock, recipes] = await Promise.all([from.routines(), from.clock(), ask.do === "run" ? from.recipes() : []]);

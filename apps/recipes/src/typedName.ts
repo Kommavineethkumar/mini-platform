@@ -100,11 +100,34 @@ export function namedBy(typed: string, words: readonly Word[], recipe: Recipe): 
   return core >= 2 && core * 2 >= name.core.length && some.found.has(0) ? got(1, some.last) : null;
 }
 
+// A list is long and this is looked at after every pause in typing, so what cannot be named by the words is left out by a plain
+// look at its letters before its name is taken apart.
+const PLAIN = /^[\x20-\x7e]*$/;
+const hays = new WeakMap<Recipe, { title: string; hay: string }>();
+const hayOf = (r: Recipe): string => {
+  const kept = hays.get(r);
+  if (kept?.title === r.title) return kept.hay;
+  const hay = PLAIN.test(r.title) ? r.title.toLowerCase().replaceAll("'", "").replaceAll("-", "") : fold(r.title);
+  hays.set(r, { title: r.title, hay });
+  return hay;
+};
+const stem = (w: string): string => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w);
+/** The letters one of which a name must have to be named by these words. */
+function lettersOf(words: readonly Word[]): string[] {
+  const at = words.findIndex((w) => !small(w.text)), first = words[Math.max(0, at)]?.text ?? "", pair = words[1] ? `${words[0]?.text} ${words[1].text}` : "";
+  return [...new Set([first, ...otherWords(first), ...(pair ? otherWords(pair) : [])].filter(Boolean).map(stem))];
+}
+const mayName = (r: Recipe, typed: string, letters: readonly string[]): boolean => {
+  const hay = hayOf(r);
+  return letters.some((l) => hay.includes(l)) || (!PLAIN.test(r.title) && typed.startsWith(r.title.trim().toLowerCase()));
+};
+
 /** The recipes the typed words begin with: those named best, the longest name first. */
 export function namedRecipes(recipes: readonly Recipe[], typed: string): Named[] {
   const words = wordsAt(typed);
   if (!typed.trim()) return [];
-  const all = recipes.flatMap((r) => namedBy(typed, words, r) ?? []);
+  const letters = lettersOf(words), low = typed.trim().toLowerCase();
+  const all = recipes.flatMap((r) => (mayName(r, low, letters) ? namedBy(typed, words, r) ?? [] : []));
   const best = Math.max(0, ...all.map((n) => n.rank));
   // Named in full and named but for the thing it takes are both a name; half a name is one only where there is no better.
   return all.filter((n) => (best >= 2 ? n.rank >= 2 : true)).sort((a, b) => b.rank - a.rank || a.rest.length - b.rest.length || Number(!!a.recipe.builtin) - Number(!!b.recipe.builtin));
@@ -112,6 +135,7 @@ export function namedRecipes(recipes: readonly Recipe[], typed: string): Named[]
 
 /** For "run …": recipes whose name has every typed word, the last one perhaps still being typed. */
 export function holdsAll(title: string, words: readonly Word[]): boolean {
+  if (PLAIN.test(title)) { const low = title.toLowerCase().replaceAll("'", "").replaceAll("-", ""); if (!words.every((w) => low.includes(stem(w.text)))) return false; }
   const names = wordsAt(title).map((w) => w.text), last = words.length - 1;
   return words.length > 0 && words.every((w, i) => names.some((n) => same(n, w.text) || (i === last && n.startsWith(w.text))));
 }

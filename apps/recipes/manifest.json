@@ -602,7 +602,7 @@
     },
     {
       "id": "recipes.run.undo.delete.v1",
-      "title": "Undo a run and what it made",
+      "title": "Undo it all",
       "description": "Takes back every step of a run that can be taken back, also those whose way back deletes what the step made. Only for the person.",
       "input": {
         "type": "object",

@@ -19,7 +19,7 @@ export const currentRecipes = (things: readonly PaletteItem[], query: string): P
 
 /** Without the recipes that have such a row already. */
 export function withoutSaid(hits: readonly CrossHit[], things: readonly PaletteItem[]): CrossHit[] {
-  const said = new Set(things.flatMap((i) => (isRecipes(i) ? [thingOf(i)!.item.id] : [])));
+  const said = new Set(things.flatMap((i) => (isRecipes(i) ? thingOf(i)?.item.id ?? [] : [])));
   return said.size ? hits.filter((h) => !(h.appId === RECIPES_APP && ((h.kind === "recipe" && said.has(`say:${h.ref}`)) || (h.kind === "routine" && said.has(`run:${h.ref}`))))) : [...hits];
 }
 
@@ -34,9 +34,9 @@ export function placeSaid(groups: PaletteGroup[], query: string): PaletteGroup[]
   const key = keyOf(query);
   const said = groups.flatMap((g) => g.items).filter((i) => isRecipes(i) && madeFor(i) === key);
   if (!said.length) return groups;
-  const twice = new Set(said.map((i) => SAME[thingOf(i)!.item.id])), gone = (i: PaletteItem) => said.includes(i) || twice.has(i.id);
+  const twice = new Set(said.map((i) => SAME[thingOf(i)?.item.id ?? ""])), gone = (i: PaletteItem) => said.includes(i) || twice.has(i.id);
   const rest = groups.map((g) => (g.items.some(gone) ? { ...g, items: g.items.filter((i) => !gone(i)) } : g)).filter((g) => g.items.length);
   let at = 0;
   rest.forEach((g, i) => { if (FIRST.has(g.kind) ? at === i : !ANY.has(g.kind) && g.items.some((x) => titleMatch(query, x.title) >= 2)) at = i + 1; });
-  return [...rest.slice(0, at), { kind: "thing", key: SAID_GROUP_KEY, title: thingOf(said[0])!.search.label, items: said }, ...rest.slice(at)];
+  return [...rest.slice(0, at), { kind: "thing", key: SAID_GROUP_KEY, title: thingOf(said[0])?.search.label ?? "Recipes", items: said }, ...rest.slice(at)];
 }

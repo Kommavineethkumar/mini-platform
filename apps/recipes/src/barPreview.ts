@@ -8,7 +8,7 @@
 // ask first, an app that is not installed).
 //
 // Since one undo came to Recipes (undo.ts), the strip also says whether Undo in the bar can take a pause or a resume back,
-// and that a run can't be.
+// and that of a run only the steps that can be undone come back.
 //
 // Pure: worked out only from what the view already holds (the recipes, routines and installed actions as last listed).
 // Nothing is read, written, stored or sent. Return in the bar runs the action as before, through the usual path.
@@ -308,7 +308,7 @@ export function dryUndo(run: RecipesDryRun): string | null {
       : run.reason ? "For 10 minutes, Undo in the bar can pause it again, if it has not changed since, but the note on why it was paused would not come back."
         : "For 10 minutes, Undo in the bar can pause it again, if it has not changed since.";
     case "run":
-    case "routineRun": return "Undo in the bar can't take a run back: its steps may already have reached other apps.";
+    case "routineRun": return "For 10 minutes, Undo in the bar takes back the steps that can be undone. The others stay as they are.";
     case "heartbeat": return "Undo in the bar can't take this back: the message would already be in the chat.";
     case "refused": return null;
   }
