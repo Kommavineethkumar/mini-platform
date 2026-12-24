@@ -1,6 +1,7 @@
 // Carry on from last time, with the Board: some of the actions the last session left became tasks (cardTasks.ts), and the Board
 // knows which of those were done since. Those are not brought in again, and the line says how many they are (lastTimeText). One
-// that is brought keeps its task: the new card gets a link to the same one, written with the card, so nobody makes a second.
+// that is brought keeps its task: the new card gets a link to the same one, written with the card, so nobody makes a second. A card that
+// was made from a task keeps it by its source, with no link to write.
 //
 // Only a task the Board says is done is left out. One it does not list, or a Board that is not here or does not answer, says
 // nothing: its action is offered as before.
@@ -23,7 +24,7 @@ export function sinceThen(l: LastTime, read: BoardRead | null): LastTime {
     if (s?.is === "known" && s.state.done) { done++; continue; }
     // A task that was deleted on the Board leaves no mark on a card, so none comes along.
     const one = s?.is === "gone" ? { id: c.id, card: c.card } : c;
-    writes -= one.task ? 2 : 1;
+    writes -= one.task && !one.task.from ? 2 : 1;
     if (writes >= 0 && cards.length < LAST_LIMITS.cards) cards.push(one);
   }
   return { ...l, cards, done };
