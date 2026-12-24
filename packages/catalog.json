@@ -13865,14 +13865,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.38.0",
-    "sha256": "b4fb6921a78e73dffca6d611c208956ad6f71b14c9fdd8414d742a009d809792",
-    "size": 1065244,
+    "version": "1.39.0",
+    "sha256": "f7d988834a06dff84ba0bc5472b2e5f34321c63d5522451a51567d63f04b9e21",
+    "size": 1159639,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.38.0",
+      "version": "1.39.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18071,7 +18071,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
         },
         {
           "id": "host.webview",
@@ -18332,6 +18332,13 @@
           "type": "boolean",
           "title": "Labs: Make a how-to guide",
           "description": "Do something on a website once, and Mini writes the guide: a sentence and a picture for each step, with a ring around what to press. What you type is never kept, fields for passwords, cards and codes are always covered, and other personal details are covered until you say otherwise. Change anything, then save it to Notes or as a page to send. Private tabs are never recorded. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCollect",
+          "type": "boolean",
+          "title": "Labs: Save what's on this page",
+          "description": "See every document, picture and recording a page holds in one list, tick what you want, and save it all to one folder in Files. Files get readable names from the page, nothing is replaced, and a note in the folder says where they are from. Come back later and Mini ticks only what is new. It reads the one page you are on. Private tabs leave nothing behind but the files. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
