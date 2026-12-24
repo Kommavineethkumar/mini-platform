@@ -275,7 +275,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
         {retryAllowed && !storageWarning && <Button size="sm" disabled={working} onClick={() => void perform(pending, "write")}>Repeat this exact request</Button>}
         {dismissAllowed && !storageWarning && <>
           <p>This will not change anything saved in Portal.</p>
-          <Button size="sm" disabled={working} onClick={() => void dismiss(pending)}>Dismiss local check for version {pending.revision.number}</Button>
+          <Button size="sm" disabled={working} onClick={() => void dismiss(pending)}>Stop checking version {pending.revision.number}</Button>
         </>}
       </>}
       {!snapshot && error && !pending && <Button size="sm" disabled={working} onClick={() => void read()}>Retry verification list</Button>}

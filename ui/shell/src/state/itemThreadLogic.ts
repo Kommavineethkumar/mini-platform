@@ -3,6 +3,7 @@
 import { encodeMentions, noteLine, segments, NO_WORDS, type Names, type Person } from "@mini/sdk/conversations";
 import type { Address, ChatMessage, Message } from "@mini/types";
 import type { Decision } from "@mini/types/discussionIndex";
+import { withoutEnd } from "@mini/types/itemLink";
 import { answerIn, decidedLine, parseQuestion } from "./itemQuestionLogic";
 
 export { HANDOVER_SUBJECT, NO_WORDS, handoverBody, viaWords } from "@mini/sdk/conversations";
@@ -46,27 +47,45 @@ export function taskNotes(m: Said, nameOf: (address: string) => string, o: { tit
 }
 
 /** A decision's line: the message's own words. Of a question, which of its answers it was comes from whoever marked it. */
-function decidedWords(d: Decision, m: Message, nameOf: (address: string) => string): string {
+function decidedWords(d: Pick<Decision, "text">, m: Message, nameOf: (address: string) => string): string {
   const q = parseQuestion(m), answer = q && answerIn(q, d.text);
   return q && answer !== null ? decidedLine(m, q, answer, nameOf) : lineOf(m, nameOf) || NO_WORDS;
 }
 
 /**
  * A decision as it may be shown. `message`: here is the message, and the line is its own words. `noted`: it could not be read, so the
- * line is only what whoever marked it left. One whose message is not in the discussion is no decision and is left out.
+ * line is only what whoever marked it left. One whose message is not in the discussion is no decision and is left out. `before`: the
+ * same of the one it took the place of.
  */
-export type ShownDecision = { d: Decision; line: string; from: "message" | "noted" };
+export type ShownDecision = { d: Decision; line: string; from: "message" | "noted"; before?: string };
 /** What was found when a message was looked for: itself, null when the discussion has no such message, `unread` when nobody could say. */
 export type Looked = Readonly<Record<string, Message | null | "unread">>;
 export function shownDecisions(decided: readonly Decision[], messages: readonly Message[], looked: Looked, nameOf: (address: string) => string): { shown: ShownDecision[]; look: Decision[] } {
   const shown: ShownDecision[] = [], look: Decision[] = [];
-  for (const d of decided) {
-    const m = messages.find((x) => x.id === d.id) ?? looked[d.id];
+  const read = (d: Decision): Omit<ShownDecision, "d"> | null => {
+    const m = messages.find((x) => x.id === d.id) ?? (Object.hasOwn(looked, d.id) ? looked[d.id] : undefined);
     if (m === undefined) look.push(d);
-    else if (m === "unread") shown.push({ d, line: d.text, from: "noted" });
-    else if (m) shown.push({ d, line: decidedWords(d, m, nameOf), from: "message" });
+    return m === "unread" ? { line: d.text, from: "noted" } : m ? { line: decidedWords(d, m, nameOf), from: "message" } : null;
+  };
+  for (const d of decided) {
+    const now = read(d), was = d.was && read(d.was);
+    if (now) shown.push({ d, ...now, ...(was ? { before: was.line } : {}) });
   }
   return { shown, look };
+}
+
+const SENTENCE = ".,;:!?";
+/** An address without what belongs to the sentence after it. A bracket that was opened before the address closes after it. */
+function trimmed(raw: string): string {
+  let url = withoutEnd(raw, SENTENCE), open = 0;
+  for (const c of url) open += c === "(" ? 1 : c === ")" ? -1 : 0;
+  // Counted once: with thousands of brackets, counting again for each would hold up everyone who reads the comment.
+  while (open < 0 && url.endsWith(")")) {
+    let end = url.length;
+    while (open < 0 && url.charAt(end - 1) === ")") { end--; open++; }
+    url = withoutEnd(url.slice(0, end), SENTENCE);
+  }
+  return url;
 }
 
 const LINK = /https?:\/\/[^\s<>"'`{}|\\^]+/gi;
@@ -75,9 +94,7 @@ export function linkParts(text: string): ({ text: string } | { url: string })[] 
   const out: ({ text: string } | { url: string })[] = [];
   let last = 0;
   for (const m of text.matchAll(LINK)) {
-    let url = m[0].replace(/[.,;:!?]+$/, "");
-    // A bracket that was opened before the address closes after it.
-    while (url.endsWith(")") && url.split("(").length < url.split(")").length) url = url.slice(0, -1).replace(/[.,;:!?]+$/, "");
+    const url = trimmed(m[0]);
     const parsed = URL.canParse(url) ? new URL(url) : null;
     if (!parsed?.hostname || parsed.username || parsed.password) continue;
     if (m.index > last) out.push({ text: text.slice(last, m.index) });
@@ -100,4 +117,26 @@ export function wireBody(text: string, picked: readonly Person[]): string {
   const by = new Map<string, Set<Address>>();
   for (const p of picked) by.set(p.name, (by.get(p.name) ?? new Set()).add(p.address));
   return encodeMentions(text.trim(), picked.filter((p, i) => p.name && by.get(p.name)?.size === 1 && picked.findIndex((x) => x.address === p.address) === i));
+}
+
+// ---------------------------------------------------------------- one of the team's items in what is written
+
+/** An item put in what somebody writes: the box says `#` and its name, and the link goes in its place when it is sent. */
+export interface PickedLink { name: string; link: string }
+
+/** The words with the item noted. A name that already stands for another item gets a number, so that each leads to its own. */
+export function notePick(had: readonly PickedLink[] | undefined, text: string, title: string, link: string): { name: string; items: PickedLink[] } {
+  const items = (had ?? []).filter((i) => text.includes(`#${i.name}`));
+  let name = title;
+  for (let n = 2; items.some((i) => i.name === name && i.link !== link); n++) name = `${title} ${n}`;
+  return { name, items: items.some((i) => i.name === name) ? items : [...items, { name, link }] };
+}
+
+const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** What is sent for `#Launch plan`: the link. A name that was changed by hand stays the words it is. */
+export function withLinks(text: string, items: readonly PickedLink[] | undefined): string {
+  let out = text;
+  for (const i of [...(items ?? [])].sort((a, b) => b.name.length - a.name.length))
+    out = out.replace(new RegExp(`(^|\\s)#${literal(i.name)}(?=$|[\\s.,!?;:)])`, "g"), (_, lead: string) => `${lead}${i.link}`);
+  return out;
 }

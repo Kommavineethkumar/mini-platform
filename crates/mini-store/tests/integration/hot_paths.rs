@@ -41,6 +41,7 @@ fn visit(at: i64, title: &str) -> HistoryEntry {
             app: None,
             profile: None,
         },
+        workspace: None,
     }
 }
 

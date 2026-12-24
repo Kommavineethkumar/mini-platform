@@ -3,9 +3,12 @@
 //
 // Page checks in a collection are run by the Browser, asked with the person's own press behind the call (core/pages.ts).
 //
-// Agents get none of it for now: what someone tests, and a press that reaches a server, are the person's own (`forPerson`).
+// What someone tests is the person's own (`forPerson`): agents and other apps are refused. One door is open, with a Labs switch: Mini's
+// own Agent may run a collection (`testing.run.v1`, `asks: "every-time"`), and the host asks the person before every single run. It
+// has `describeCall` say what would happen, and gives the run what the person said yes to (core/agentRun.ts).
 import type { LauncherAnswer } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { CHANGED, type Described, describeRun, LEFT_OUT, type Loaded, nameFor, noneCalled, OFF, sayRun } from "./core/agentRun";
 import { noteRun } from "./core/history";
 import { isPractice, practiceShop } from "./core/practice";
 import { labelOf } from "./core/address";
@@ -19,11 +22,13 @@ import { runWatch } from "./core/watch";
 import { type Row, collectionsList, findCollection, noCollection, resultsList, setsScreen, testsWidget } from "./core/widgets";
 
 export interface RunInput { collection: string }
-export interface RunOutput { message: string; passed: number; total: number; ok: boolean; requests: { name: string; passed: boolean }[] }
+export interface RunOutput { message: string; passed: number; total: number; ok: boolean; requests: { name: string; passed: boolean }[]; /** For the Agent's chat: the run in Tests. */ open?: { app: string; view: string; params: { collection: string } } }
 export type TestingActions = {
   "testing.collections.v1": { input: Record<string, never>; output: ReturnType<typeof collectionsList> };
   "testing.results.v1": { input: Record<string, never>; output: ReturnType<typeof resultsList> };
   "testing.run.v1": { input: RunInput; output: RunOutput };
+  /** Not an action: only the host calls it, before it asks the person (CONTRACT § 4.2). */
+  describeCall: { input: { action?: string; input?: { collection?: unknown } }; output: Described };
   "testing.watch.run.v1": { input: { collection: string }; output: { ran: boolean; told: boolean } };
   "testing.launcher.sets.v1": { input: Record<string, never>; output: LauncherAnswer };
   "testing.widget.tests.v1": { input: { limit?: number }; output: ReturnType<typeof testsWidget> };
@@ -44,6 +49,15 @@ const rows = async (ctx: WorkerCtx): Promise<Row[]> => {
   const list = await loadCollections(ctx.cap), books = await loadBooks(ctx.cap, list.map((c) => c.id));
   return list.map((c) => ({ c, book: books[c.id] ?? { runs: [], last: {} } }));
 };
+/** Everything a run reads. The name is matched here; `missing` says what to answer when it fits none, or several. */
+async function load(ctx: WorkerCtx, said: unknown, missing: (all: Collection[], said: string) => Error): Promise<Loaded> {
+  const all = await loadCollections(ctx.cap), name = typeof said === "string" ? said : "", c = findCollection(all, name);
+  if (!c) throw missing(all, name);
+  const values = await loadValues(ctx.cap), set = values.sets.find((s) => s.id === values.active) ?? values.sets[0], fillChecks = ctx.settings?.labsRows === true;
+  // Labs, "Run once for each row": the same run the view does for a collection with a table.
+  const table = fillChecks ? (await loadTables(ctx.cap, [c.id]))[c.id]?.table : undefined;
+  return { c, ...(set ? { set } : {}), ...(set && values.sets.length > 1 ? { setName: set.name } : {}), ...(table ? { table } : {}), fillChecks };
+}
 const named = (c: Collection) => c.requests.map((r) => ({ id: r.id, name: labelOf(r) }));
 
 export default defineWorker<TestingActions>({
@@ -57,26 +71,41 @@ export default defineWorker<TestingActions>({
     return resultsList(await rows(ctx), Date.now());
   },
 
+  // Called by the host alone. What it answers is what the person reads before the Agent's run.
+  async describeCall(input, ctx) {
+    if (input?.action !== "testing.run.v1") throw refused("Tests is not asked about this.");
+    if (ctx.settings?.labsAgentRuns !== true) throw refused(OFF);
+    return describeRun(await load(ctx, input.input?.collection, (_all, said) => noneCalled(said)));
+  },
+
   async "testing.run.v1"(input, ctx) {
-    need(ctx, "run your tests");
-    const all = await loadCollections(ctx.cap), c = findCollection(all, typeof input?.collection === "string" ? input.collection : "");
-    if (!c) throw Object.assign(new Error(noCollection(all)), { code: "not_found" });
+    // The host puts this in itself, and only after the person said yes to this run. A Mini that does not know how leaves it out.
+    const plan = (input as { $asked?: { plan?: unknown } } | undefined)?.$asked?.plan, agent = (ctx.actor as Who)?.kind === "agent" && typeof plan === "string";
+    if (!agent) need(ctx, "run your tests");
+    if (agent && ctx.settings?.labsAgentRuns !== true) throw refused(OFF);
+    const got = await load(ctx, input?.collection, agent ? (_all, said) => noneCalled(said) : (all) => Object.assign(new Error(noCollection(all)), { code: "not_found" })), { c, set, setName, table, fillChecks } = got;
     if (!c.requests.length) throw Object.assign(new Error(`${c.name} has no requests yet. Open Tests to add one.`), { code: "invalid_input" });
-    const values = await loadValues(ctx.cap), set = values.sets.find((s) => s.id === values.active) ?? values.sets[0], shop = practiceShop(), mini = sender(ctx.cap), invoke: Invoke = (a, i) => ctx.invoke(a, i), now = () => Date.now();
-    const deps: Deps = { now, send: async (w) => (isPractice(w.url) ? shop(w) : mini<WireAnswer>(w)), page: pageRunner(invoke, { now, wait: (ms) => new Promise((r) => setTimeout(r, ms)) }), fillChecks: ctx.settings?.labsRows === true }, setName = values.sets.length > 1 ? set?.name : undefined;
-    // Labs, "Run once for each row": the same run the view does for a collection with a table.
-    const table = deps.fillChecks ? (await loadTables(ctx.cap, [c.id]))[c.id]?.table : undefined;
+    if (agent && describeRun(got).plan !== plan) throw Object.assign(new Error(CHANGED), { code: "conflict" });
+    const shop = practiceShop(), mini = sender(ctx.cap), invoke: Invoke = (a, i) => ctx.invoke(a, i), now = () => Date.now(), by = agent ? "agent" as const : undefined;
+    const deps: Deps = {
+      now, fillChecks, send: async (w) => (isPractice(w.url) ? shop(w) : mini<WireAnswer>(w)),
+      page: agent ? async () => { throw refused(LEFT_OUT); } : pageRunner(invoke, { now, wait: (ms) => new Promise((r) => setTimeout(r, ms)) }),
+    };
+    const name = agent ? nameFor(c) : (id: string) => named(c).find((n) => n.id === id)?.name ?? "Request", ok = (o: Outcome) => o.state === "passed";
+    const answer = (message: string, outcomes: Outcome[]): RunOutput => {
+      const passed = outcomes.filter(ok).length;
+      return { message, passed, total: c.requests.length, ok: passed === c.requests.length, requests: outcomes.map((o) => ({ name: name(o.id), passed: ok(o) })), ...(agent ? { open: { app: APP_ID, view: "main", params: { collection: c.id } } } : {}) };
+    };
     if (table) {
       const outcomes = new Map<string, Outcome>(), grid = await runRows(c, table, set, deps, { cell: (i, j, { answer: _large, ...o }) => { if (o.state !== "passed") outcomes.set(`${i}:${j}`, o); }, stopped: () => false }), all = overAll(outcomes, c, grid.cells, grid.at), { set: _named, ...kept } = grid;
       await saveTable(ctx.cap, c.id, { table, last: { ...kept, ...(setName ? { set: setName } : {}) } });
-      await changeBook(ctx.cap, c, (b) => noteRun(b, c, { outcomes: all, ms: grid.ms, at: grid.at, stopped: false, kept: {} }, newId("u"), setName));
-      const { head, rest } = saysRows(table, grid.cells, named(c).map((n) => n.name)), passed = all.filter((o) => o.state === "passed").length;
-      return { message: `${c.name}: ${head}${rest ? ` ${rest}` : ""}`, passed, total: c.requests.length, ok: passed === c.requests.length, requests: all.map((o) => ({ name: named(c).find((n) => n.id === o.id)?.name ?? "Request", passed: o.state === "passed" })) };
+      await changeBook(ctx.cap, c, (b) => noteRun(b, c, { outcomes: all, ms: grid.ms, at: grid.at, stopped: false, kept: {} }, newId("u"), setName, by));
+      const { head, rest } = saysRows(table, grid.cells, named(c).map((n) => n.name));
+      return answer(agent ? sayRun(c, all, grid) : `${c.name}: ${head}${rest ? ` ${rest}` : ""}`, all);
     }
     const res = await runAll(c, set, deps);
-    await changeBook(ctx.cap, c, (b) => noteRun(b, c, res, newId("u"), setName));
-    const names = named(c), ok = (o: Outcome) => o.state === "passed", passed = res.outcomes.filter(ok).length;
-    return { message: `${c.name}: ${summary(names, res.outcomes)}`, passed, total: c.requests.length, ok: passed === c.requests.length, requests: res.outcomes.map((o) => ({ name: names.find((n) => n.id === o.id)?.name ?? "Request", passed: ok(o) })) };
+    await changeBook(ctx.cap, c, (b) => noteRun(b, c, res, newId("u"), setName, by));
+    return answer(agent ? sayRun(c, res.outcomes) : `${c.name}: ${summary(named(c), res.outcomes)}`, res.outcomes);
   },
 
   // Labs, "Run by itself": called by Mini's schedule as this app, and by nobody else. Whether to tell is worked out in core/watch.ts.

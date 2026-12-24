@@ -19,6 +19,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-filters > .mini-chips { flex-basis: 100%; }
 .bl-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
 .bl-starters { justify-content: center; }
+/* The first thing, on the empty page: labels at the start of the line, the rest in the middle like the words above it. */
+.bl-first, .belongings .mini-empty-panel-extra { width: 100%; }
+.bl-new { display: flex; flex-direction: column; gap: var(--sp-4); width: min(480px, 100%); text-align: start; }
+.bl-warranty { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); }
+.bl-new > .hint { margin: calc(-1 * var(--sp-2)) 0 0; }
+.bl-do { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+.bl-example { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+.bl-example > p { flex: 1 1 200px; }
 
 /* ---------------------------------------------------------------- list */
 .bl-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
@@ -123,4 +131,4 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Everyone is asked to look for the team's things: how far they are, and on a thing's page the question itself. */
 .bl-look { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); overflow-wrap: anywhere; }
 /* Which things need somebody else to look after them: a long list scrolls in the form. */
-.bl-picks { display: grid; gap: var(--sp-1); max-height: 14rem; overflow-y: auto; }
+.bl-picks { display: grid; gap: var(--sp-1); }

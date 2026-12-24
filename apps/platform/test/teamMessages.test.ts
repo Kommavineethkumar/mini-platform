@@ -8,7 +8,7 @@ import { fakePortal, type FakePortal } from "./fakePortal";
 // biome-ignore lint/suspicious/noExplicitAny: read field by field
 type Out = Record<string, any>;
 const act = (id: string) => (p: FakePortal, input: unknown = {}, over: Partial<WorkerCtx> = {}): Promise<Out> => (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<Out>>)[id](input, p.ctx(over));
-const messages = act("platform.team.messages.v1"), send = act("platform.team.message.send.v1");
+const messages = act("platform.team.messages.v1"), send = act("platform.team.message.send.v1"), correct = act("platform.team.message.correct.v1"), takeBack = act("platform.team.message.takeback.v1");
 const dm = (p: FakePortal, who: string, read = 0) => Object.assign(p.channel("", ["u_asha", who]), { kind: "dm" as const, read });
 
 function talks() {
@@ -91,4 +91,53 @@ it("says which one is meant when two conversations have the same title", async (
   await expect(send(p, { conversation: other.id, to: "General · Launch", text: "Hi" })).rejects.toThrow(/everyone in the organization/);
   expect(p.sent).toEqual([]);
   expect(await send(p, { conversation: general.id, to: "general · launch", text: "Hi" })).toMatchObject({ sent: true, seq: 2 });
+});
+
+it("says what is pinned, and which message was corrected or taken back", async () => {
+  const { p, ben } = talks();
+  p.say(ben, "u_ben", "At ten", { edited: 5 });
+  p.say(ben, "u_ben", "This message was taken back.", { removed: 6 });
+  Object.assign(ben, { pins: [{ message: "m1", seq: 1, from: "user:u_asha", at: 1, text: "Ask @{user:u_ben} for", by: "u_ben", pinnedAt: 2, cut: true }, { seq: "x" }] });
+  const r = await messages(p, { with: "Ben" });
+  expect(r.pinned).toEqual([{ seq: 1, from: expect.any(String), text: "Ask @Ben for…", by: "Ben" }]);
+  expect(r.messages.map((m: Out) => [m.corrected ?? false, m.takenBack ?? false])).toEqual([[false, false], [false, false], [true, false], [false, true]]);
+  expect(await messages(p, { with: "Ben", before: 3 })).not.toHaveProperty("pinned");
+  // A Portal from before pins is read all the same.
+  const old = fakePortal({ oldPortal: true });
+  old.say(dm(old, "u_ben"), "u_ben", "Hi");
+  expect(await messages(old, { with: "Ben" })).toMatchObject({ messages: [{ text: "Hi" }] });
+});
+
+it("corrects what an agent wrote for the person, and nothing they wrote themselves", async () => {
+  const { p, general, ben } = talks();
+  const sent = p.say(ben, "u_asha", "See you Tursday", { via: "Claude" });
+  const it = { to: "Ben", conversation: ben.id, seq: 3, was: "See you Tursday" };
+  await expect(correct(p, { ...it, to: "Vic", text: "x" })).rejects.toThrow(/called “Ben”/);
+  await expect(correct(p, { ...it, was: "See you Friday", text: "x" })).rejects.toThrow(/not what the message says now/);
+  await expect(correct(p, { ...it, seq: 9, text: "x" })).rejects.toThrow(/no message 9/);
+  await expect(correct(p, { ...it, seq: 2, was: "Almost, @Asha.\nTomorrow", text: "x" })).rejects.toThrow(/Asha did not write that one/);
+  await expect(correct(p, { ...it, seq: 1, was: "Is the **page** ready?", text: "x" })).rejects.toThrow(/wrote that message themselves/);
+  await expect(correct(p, { ...it, conversation: p.channels[3].id, text: "x" })).rejects.toThrow(/discussion of an item/);
+  expect(p.sent).toEqual([]);
+  expect(await correct(p, { ...it, text: "See you Thursday" })).toEqual({ changed: true, seq: 3 });
+  expect(sent).toMatchObject({ body: "See you Thursday" });
+  expect(await correct(p, { ...it, was: "See you Thursday", text: "See you Thursday" })).toEqual({ changed: false, seq: 3 });
+  // Whoever it named stays named, and somebody new has to be listed.
+  p.say(general, "u_asha", "@{user:u_ben} at noon", { via: "Claude", mentions: ["user:u_ben"] });
+  await correct(p, { to: "General", conversation: general.id, seq: 2, was: "@Ben at noon", text: "@Ben and @Vic at one", mention: ["Vic"] });
+  expect(general.messages[1]).toMatchObject({ body: "@{user:u_ben} and @{user:u_vic} at one" });
+});
+
+it("takes a message of the person's back, once, and says so when the Portal cannot", async () => {
+  const { p, ben } = talks();
+  const it = { to: "Ben", conversation: ben.id, seq: 1, was: "Is the **page** ready?" };
+  await expect(takeBack(p, { ...it, was: "Something else" })).rejects.toThrow(/not what the message says now/);
+  await expect(takeBack(p, { ...it, seq: 2, was: "Almost, @Asha. Tomorrow" })).rejects.toThrow(/did not write/);
+  expect(await takeBack(p, it)).toEqual({ changed: true, seq: 1 });
+  expect(p.sent.map((x) => x.method)).toEqual(["DELETE"]);
+  expect(await takeBack(p, it)).toEqual({ changed: false, seq: 1 });
+  await expect(correct(p, { ...it, text: "x" })).rejects.toThrow(/was taken back/);
+  const old = fakePortal({ oldPortal: true }), c = dm(old, "u_ben");
+  old.say(c, "u_asha", "Hi", { via: "Claude" });
+  await expect(takeBack(old, { to: "Ben", conversation: c.id, seq: 1, was: "Hi" })).rejects.toThrow(/This Portal cannot change/);
 });

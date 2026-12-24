@@ -2191,6 +2191,24 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn a_finished_download_of_the_persons_page_can_be_kept_and_no_other() {
+    let f=Fixture::new().await;
+    for (guid,app,kept) in [("g-k1","dev.mini.browser",true),("g-k2","app",false)] {
+        let id=f.cr.create(&f.browser.launch,app,&Context::default(),Store::Personal,"pane-1","about:blank",(400,300),1.0,false,82,false).await.unwrap().0;
+        let mut events=f.host.state.events.subscribe();
+        f.cr.download_event("test-engine",Store::Personal,&will_begin(guid));
+        std::fs::write(f.browser.downloads_dir.join(guid),"data").unwrap();
+        f.cr.download_event("test-engine",Store::Personal,&progress(guid,"completed"));
+        let seen=download_events(&mut events);
+        assert_eq!(seen.iter().map(|e| e["state"].as_str().unwrap()).collect::<Vec<_>>(),["started","completed"]);
+        assert!(seen.iter().all(|e| e.get("store").is_none()),"the store is the engine's word to the host: {seen:?}");
+        assert!(seen[0].get("keepId").is_none(),"not before it finished");
+        assert_eq!(seen[1]["keepId"].as_str().is_some_and(|k| k.starts_with("kd_")),kept,"{app}");
+        f.cr.close(&id,app,None).await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn a_download_that_waits_keeps_its_temporary_name_until_it_is_allowed() {
     let f=Fixture::new().await;
     let id=f.create_holding().await;

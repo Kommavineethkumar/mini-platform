@@ -112,6 +112,8 @@ export interface TurnRequest {
   contextWindow?: number;
   /** The person's notes for this app (Labs) and their team's rules for all of its apps, sent below the change. Absent or empty: nothing is added. */
   appNotes?: Minded;
+  /** What the person started a new app from, when another app handed it over (core/seed.ts `materialOf`): data, sent below the ask. Only for a new app. */
+  material?: string;
   /** What the project a new app is for is about, already marked as background (core/forProject.ts). Read for the first version only. */
   background?: string;
   /**
@@ -162,6 +164,8 @@ export interface TurnRequest {
   sends?: boolean;
   /** Open things in their own app (Labs, `labsOpens`; core/app/shows.ts): the same for `mini.show`. */
   shows?: boolean;
+  /** The ask is the person's own, typed here, and not one that a session sent (`Turn.mine`). */
+  mine?: boolean;
   /**
    * Asked before an app that reads from other apps' actions it did not read from before is kept, a new app included:
    * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
@@ -272,6 +276,8 @@ function polishFindings(ps: readonly RepairProblem[]): RepairProblem[] {
     .filter((p) => !seen.has(p.message) && seen.add(p.message))
     .slice(0, MAX_POLISH_FINDINGS);
 }
+/** Most of what an app is made from that a small-memory model is sent, in characters. */
+const SMALL_MATERIAL = 3000;
 /** The smallest reply limit the context-window clamp leaves. */
 const MIN_REPLY_TOKENS = 1024;
 /** Most times a reply that was cut off is gone on with. */
@@ -393,7 +399,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
           ...(changePlan ? { change: changePlan } : {}),
           ...(newPage && style ? { page: pageText(style) } : {}),
         })
-      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE, others, request.background);
+      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE, others, request.background, materialFor(request));
     // Steps made for each build: the writing reply plans its own steps. Its lines are stripped from every reply of this turn.
     const strip = Boolean(request.steps);
     if (request.steps && !small) sent = withAsk(sent, app ? STEPS_ASK_CHANGE : STEPS_ASK_NEW);
@@ -533,6 +539,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         reply: strip ? stripSteps(reply) : reply,
         ...(plan ? { plan } : {}),
         ...(naming ? { naming } : {}),
+        ...(request.mine ? { mine: true } : {}),
       });
     } catch (e) {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);
@@ -602,6 +609,11 @@ async function withDrawings(request: TurnRequest, candidate: Candidate, asked: r
   return { ...candidate, html: applyArt(candidate.html, [...art, ...kept]), header: icon ? { ...candidate.header, drawn: icon } : candidate.header };
 }
 
+/** What the app is made from, cut to a third for a model with a small memory, which needs the room for the app itself. */
+function materialFor(request: TurnRequest): string | undefined {
+  const m = request.material;
+  return m && isSmallMemory(request.contextWindow) && m.length > SMALL_MATERIAL ? `${m.slice(0, SMALL_MATERIAL)}\n[The rest was too long to send.]` : m;
+}
 /** What a planner or a change is told of the person's other apps: what may be read (for a change, only what its words name), and how to add to them. */
 function otherApps(request: TurnRequest): string {
   const app = request.draft.app;
@@ -620,7 +632,7 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
   // One question at most, ever: an ask that already carries an answer may not be met with another.
   const mayAsk = Boolean(request.clarify) && !request.answered;
   try {
-    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, otherApps(request), request.background);
+    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, otherApps(request), request.background, materialFor(request));
     const reply = await stream(request, messages, "", { limit: BRIEF_MAX_TOKENS, thinking: PLANNING_THINKING });
     const question = mayAsk ? planQuestion(reply) : null;
     if (question) return { question };

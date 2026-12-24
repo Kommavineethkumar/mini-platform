@@ -278,9 +278,10 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await run("pwd", 0);
 
       await sam.press(/^Shared by your team/);
+      await sam.press("New runbook…");
       const list = async () => {
-        await sam.press("Make a runbook from commands…");
-        const box = await until("the list", () => dialog("Make a runbook from commands"));
+        await sam.press("Add commands you ran…");
+        const box = await until("the list", () => dialog("Tick the ones that did the job."));
         return [...box.querySelectorAll("li")].map((li) => `${li.querySelector("input")?.checked ? "x" : "o"} ${li.querySelector("code")?.textContent}`);
       };
       // The page has read the marks of all four.
@@ -308,7 +309,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await vic.press(/^Shared by your team/);
       await vic.press(/Write it down/);
       await until("both steps for Vic", () => vic.root.querySelectorAll(".bookstep").length === 2);
-      expect(vic.button("Make a runbook from commands…")).toBeUndefined();
+      expect(vic.button("New runbook…")).toBeUndefined();
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
 
@@ -336,8 +337,14 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       const [undo] = await Promise.all([s.startOver(key), k.startOver(key)]);
       await all("one run-through on record", (r) => book(r)?.done === 0 && book(r)?.earlier.length === 1 && book(r)?.steps[1]?.last[0]?.text === "Used port 8081");
       for (const r of [s, k, v]) expect(book(r)).toMatchObject({ earlier: [{ run: "", done: 2 }], lastDone: { at: expect.any(Number) } });
-      await undo(); // nothing, or only Sam's of the two
-      await all("the same after Undo", (r) => book(r)?.earlier.length === 1 && book(r)?.run === book(s)?.run);
+      // Both starts are everywhere: an Undo takes back what has reached it.
+      const starts = () => held.entries().filter((e) => e.id.startsWith("o~")).sort((a, b) => b.seq - a.seq);
+      await until("both starts", () => starts().length === 2);
+      await all("the same run-through", (r) => book(r)?.run === (starts()[0]?.value as { run?: string } | undefined)?.run);
+      await undo(); // Sam's, and it takes back both
+      await all("the ticks again after Undo", (r) => book(r)?.done === 2 && book(r)?.run === "" && book(r)?.earlier.length === 0);
+      await s.startOver(key);
+      await all("started over once more", (r) => book(r)?.done === 0 && book(r)?.earlier.length === 1);
 
       // Kim restarts what she began, and takes that back: her run-through and nothing on record of it.
       await k.tick(key, ids[0], true);
@@ -357,6 +364,12 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await until("the Portal to hold no record", () => records().length === 0);
       await again();
       await all("the runbook with its record", (r) => book(r)?.earlier.length === 1);
+      // Taken back for good: what Kim wrote on it does not stay behind.
+      await s.stop(key);
+      await until("what hangs on it", () => held.entries().every((e) => !e.id.startsWith("b~")));
+      expect(held.entries().some((e) => e.by !== minis[0].collab.scope().self?.id)).toBe(true);
+      s.close();
+      await until("the Portal to hold nothing of it", () => held.entries().length === 0);
     } finally { for (const r of rooms) r.close(); await t.end(); }
   }, 120_000);
 
@@ -448,6 +461,74 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await until("Vic to be told", () => vic.root.textContent?.includes("This is no longer shared"));
       await until("the Portal to hold the runbook no more", () => !JSON.stringify(held.entries()).includes("Stop the worker"));
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
+
+  it("Sam plans a runbook with his own Schedule, Kim and Vic see when, and what his Schedule has now reaches them only on his press", async () => {
+    const SCHEDULE = "dev.mini.schedule", HOUR = 3_600_000;
+    const t = await team({ people: PEOPLE, apps: [APP, SCHEDULE] });
+    const rooms: { close(): void }[] = [];
+    try {
+      const [ms, mk, mv, schedule] = await Promise.all([...["Sam", "Kim", "Vic"].map((n) => t.of(n).mini(APP)), t.of("Sam").mini(SCHEDULE)]) as [Mini, Mini, Mini, Mini];
+      const held = await rawRoom(mv), k = await openShareRoom(mk.collab);
+      if (!k) throw new Error("no room");
+      rooms.push(held, k);
+      const { key } = await k.shareRunbook({ title: "Rotate the keys", steps: [{ id: "a", text: "Make a new one", command: "make key" }, { id: "b", text: "Revoke the old one", command: "" }] });
+      // Schedule's window is not here: what it is handed is what Sam's own press in it would keep.
+      const handed = vi.spyOn(ms.intents, "send").mockResolvedValue({ ok: true } as never);
+      const sam = await pageOf(ms), vic = await pageOf(mv);
+      for (const p of [sam, vic]) await p.shell();
+      await sam.press(/^Shared by your team/);
+      await sam.press(/^Rotate the keys/);
+      await sam.press("Plan a time…");
+      const box = await until("Sam's dialog", () => dialog("Plan a time"));
+      expect(box.textContent).toContain("Then Schedule opens with a new event: this runbook’s name, this time and a link back to it.");
+      expect(held.entries().filter((e) => e.id.startsWith("d~"))).toEqual([]);
+      await sam.press("Plan it for Studio");
+      const entry = await until("the plan", () => held.entries().find((e) => e.id.startsWith("d~")));
+      expect(entry).toMatchObject({ by: t.of("Sam").id, value: { v: 1, kind: "plan", by: "Sam" } });
+      const { when } = entry.value as { when: number };
+      const sent = await until("what Schedule is handed", () => handed.mock.lastCall?.[0]) as { data: { title: string; start: number; back: object } };
+      expect(sent).toEqual({ intent: "create.event", beside: true, data: { title: "Rotate the keys", start: when, back: { view: "main", params: { runbook: key, project: "" } } } });
+      expect(JSON.stringify(sent)).not.toMatch(/Make a new one|make key/);
+      await until("Kim to have it", () => k.runbooks()[0]?.plans[0]?.when === when);
+
+      // As Schedule's form keeps it: the event in Sam's own calendar, and where it is from on his device.
+      const events = await schedule.collab.room<{ title: string; start: number; end: number }>("schedule"), event = { title: sent.data.title, kind: "build", start: when, end: when + HOUR, host: schedule.collab.scope().self, attendees: [] };
+      rooms.push(events);
+      await events.update("rotate", event);
+      await schedule.cap("storage.kv", "set", { key: "schedule.origins.v1", value: [["rotate", { app: APP, title: "Rotate the keys", back: sent.data.back }]] });
+      const back = async () => { await rest(1100); await acting(async () => { window.dispatchEvent(new Event("focus")); }); };
+      await back();
+      await until("Sam's own event to be known", () => sam.button("Open it in Schedule"));
+      await vic.press(/^Shared by your team/);
+      await until("the plan in Vic's list", () => /Planned for .*, by Sam/.test(vic.root.textContent ?? ""));
+      await vic.press(/^Rotate the keys/);
+      await until("the plan on Vic's runbook", () => /Planned for .* your time, by Sam/.test(vic.root.textContent ?? ""));
+      for (const words of ["Plan a time…", "Take your plan off", "Add it to your Schedule…"]) expect(vic.button(words)).toBeUndefined();
+
+      // Moved in Schedule. The team has the old time until Sam says so.
+      await events.update("rotate", { ...event, start: when + 2 * HOUR, end: when + 3 * HOUR });
+      await back();
+      await until("the other time", () => sam.root.textContent?.includes("Your Schedule has it for"));
+      expect(k.runbooks()[0]?.plans[0]?.when).toBe(when);
+      await sam.press(/^Tell Studio/);
+      await until("Kim to have the new time", () => k.runbooks()[0]?.plans[0]?.when === when + 2 * HOUR);
+
+      // Deleted there: the plan stands, and Sam can take it off.
+      await events.remove("rotate");
+      await back();
+      await until("the offer to add it", () => sam.button("Add it to your Schedule…"));
+      expect(k.runbooks()[0]?.plans).toHaveLength(1);
+      await sam.press("Take your plan off");
+      await until("no plan for Kim", () => k.runbooks()[0]?.plans.length === 0);
+      await until("no plan for Vic", () => !vic.root.textContent?.includes("Planned for"));
+
+      // Kim plans it too, and it stands until it was run through, by whoever.
+      await k.plan(key, when);
+      await until("Kim's plan for Vic", () => /by Kim/.test(vic.root.querySelector(".bookplans")?.textContent ?? ""));
+      for (const s of k.runbooks()[0]?.steps ?? []) await k.tick(key, s.id, true);
+      await until("it to be done with for Vic", () => !vic.root.textContent?.includes("Planned for"));
+    } finally { for (const p of pages.splice(0)) await p.leave(); for (const r of rooms) r.close(); await t.end(); }
   }, 120_000);
 });
 

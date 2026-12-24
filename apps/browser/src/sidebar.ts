@@ -32,6 +32,7 @@ import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, dup
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { compareOn, openCompare } from "./compareOpen";
+import { isAcrossAction, type AcrossAnswer } from "./core/across";
 import { parsePagesAsk } from "./core/projectTabs";
 import { saveGroupForLater, saveTabForLater } from "./readLater";
 import { isOfferAction, type OfferAnswer } from "./core/cardOffer";
@@ -559,7 +560,7 @@ export function handleSidebarCommand(name: string, args: unknown) {
   return name === "sidebar.close" ? trackSidebarClose(command) : command;
 }
 
-async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[]; card?: CardAnswer | null; offer?: OfferAnswer | null; done?: boolean; players?: unknown; note?: unknown }> {
+async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[]; card?: CardAnswer | null; offer?: OfferAnswer | null; done?: boolean; players?: unknown; note?: unknown } & AcrossAnswer> {
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
   // Live cards (Labs): the sidebar asks what the card of the tab under the pointer says. Reads only, and first, so that resting
   // on a row costs no read of the stored tabs.
@@ -623,6 +624,13 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     await openCompare(ids);
     schedulePublish(0);
     return { ok: true };
+  }
+  // Pages across workspaces (Labs): the shell carries tabs to another of the person's workspaces. This view says what they are, closes
+  // the ones that arrived there, and brings them back on Undo (across.ts).
+  if (name === "sidebar.action" && isAcrossAction(a.action)) {
+    const answer = await (await import("./across")).acrossAsked(a.action, a);
+    schedulePublish(0);
+    return { ok: true, ...answer };
   }
   let plan;
   try { plan = planCommand(tabs.value, name, args, { now: Date.now(), uid }); }

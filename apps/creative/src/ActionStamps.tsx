@@ -397,7 +397,7 @@ export function ActionItemsRecap({ ai: given, rowStyle, heading = "Action items"
   const where = inTasksText(ai.actions);
   return (
     <section class="ai-recap" aria-label={heading}>
-      <h3 class="recap-awards-head ai-recap-head">
+      <h3 class="ai-recap-head">
         <span>{heading}</span>{where && <span class="muted ai-recap-where">{where}</span>}
       </h3>
       <ul class="ai-recap-list">

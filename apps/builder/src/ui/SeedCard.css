@@ -1,0 +1,42 @@
+/* Make an app from this (Labs; SeedCard.tsx): what another app handed over, resting against Start's box. Kit tokens only. It moves with
+   opacity and a small drop, once; with reduced motion, or in a hidden frame, nothing moves. */
+.bd-seed {
+  display: flex; flex-direction: column; min-width: 0; margin-bottom: calc(-1 * var(--sp-4) - var(--sp-2)); padding: var(--sp-2) var(--sp-2) var(--sp-4);
+  border-radius: var(--r-3xl) var(--r-3xl) 0 0; background: var(--raised); box-shadow: var(--card-shadow);
+}
+.bd-start-col > .bd-seed { width: calc(100% - var(--sp-6)); max-width: calc(640px - var(--sp-6)); }
+/* The box lies on the card's lower edge, so the two read as one thing: this, and what to make of it. */
+.bd-seed + .bd-start-box { position: relative; }
+.bd-seed-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding-left: var(--sp-1); }
+.bd-seed-icon { flex: none; display: grid; place-items: center; width: var(--sp-8); height: var(--sp-8); border-radius: var(--r-md); background: var(--fill2); color: var(--ink); }
+.bd-seed-id { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bd-seed-id > b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.bd-seed-look { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); min-width: 0; margin-top: var(--sp-2); padding: 0 var(--sp-2) var(--sp-1); }
+/* What is shown takes the whole width; the presses that show more stand beside each other under it. */
+.bd-seed-look > :is(.bd-seed-scroll, .bd-seed-list, .bd-seed-text, .bd-seed-note) { flex: 1 0 100%; box-sizing: border-box; min-width: 0; }
+.bd-seed-scroll { margin-bottom: var(--sp-1); overflow-x: auto; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
+.bd-seed-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.bd-seed-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.bd-seed-table :is(th, td) { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--sp-1) var(--sp-25); text-align: start; }
+.bd-seed-table th { color: var(--muted); font-weight: var(--fw-medium); background: var(--wash); }
+.bd-seed-table th > .icon, .bd-seed-table th > svg { margin-inline-end: var(--sp-1); vertical-align: -1px; }
+.bd-seed-table td { border-top: 1px solid var(--hair); }
+.bd-seed-table td.num { text-align: end; }
+.bd-seed-look > .bd-seed-list { list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; max-width: 100%; margin: 0; padding: 0; font-size: var(--fs-sm); max-height: 14rem; overflow-y: auto; }
+.bd-seed-list > li { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.bd-seed-list > li.done { color: var(--muted); }
+.bd-seed-tick { flex: none; display: grid; place-items: center; align-self: center; width: var(--sp-35); height: var(--sp-35); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--line-2); }
+.bd-seed-list > li.done .bd-seed-tick { background: var(--fill2); box-shadow: none; }
+.bd-seed-dot { flex: none; align-self: center; width: var(--sp-1); height: var(--sp-1); margin-inline: var(--sp-1); border-radius: var(--r-round); background: var(--muted); }
+.bd-seed-text { max-width: 100%; margin: 0; font-size: var(--fs-sm); white-space: pre-line; overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; }
+.bd-seed-text.all { display: block; max-height: 14rem; overflow-y: auto; }
+.bd-seed .bd-seed-more { min-height: var(--hit-sm); }
+.bd-seed-note { margin: var(--sp-05) 0 0; font-size: var(--fs-meta); }
+.bd-seed-offers { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
+.bd-seed:not([data-still]) { transition: opacity var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease); }
+@starting-style { .bd-seed:not([data-still]) { opacity: 0; transform: translateY(calc(-1 * var(--sp-3))); } }
+@media (prefers-reduced-motion: reduce) { .bd-seed { transition: none; } }
+/* The way back to what an app was made from: above its chat, and in About this app. */
+.bd-origin { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.bd-origin > .bd-origin-words { flex: 1; min-width: 0; }
+.bd-thread .bd-origin { padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); }

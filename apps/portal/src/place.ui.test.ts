@@ -54,6 +54,8 @@ it("reads a conversation or a project, with or without its section, and nothing 
   expect(placeOf({ project: "p1" })).toEqual({ section: "projects", params: { project: "p1" } });
   expect(placeOf({ section: "projects", project: "p1", milestone: "m1" })).toEqual({ section: "projects", params: { project: "p1", milestone: "m1" } });
   expect(placeOf({ project: "p1", milestone: "../m" })).toEqual({ section: "projects", params: { project: "p1" } });
+  expect(placeOf({ project: "p1", review: "drv_1" })).toEqual({ section: "projects", params: { project: "p1", review: "drv_1" } });
+  expect(placeOf({ project: "p1", review: "../x" })).toEqual({ section: "projects", params: { project: "p1" } });
   expect(placeOf({ section: "projects" })).toEqual({ section: "projects", params: {} });
   expect(placeOf({ section: "projects", workspace: "ws_1" })).toEqual({ section: "projects", params: { openWorkspace: "ws_1" } });
   expect(placeOf({ section: "projects", project: "p1", workspace: "ws_1" })).toEqual({ section: "projects", params: { project: "p1" } });

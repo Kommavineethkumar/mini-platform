@@ -18,6 +18,8 @@ export interface AgentNode {
   name: string;
   /** The task as it was given. */
   task: string;
+  /** What it does, in the few words the agent gave it. */
+  title?: string;
   /** The role id it was given ("explore", a file role's id, "bot:<id>"), when the record says. */
   role?: string;
   /** The bot doing it, when it is one. */
@@ -92,6 +94,15 @@ function unnumbered(flat: string): string {
   });
 }
 
+/** A piece by what it does ("Check the prices"), so several at once can be told apart; a bot goes by its own name. */
+export const agentDoes = (node: Pick<AgentNode, "name" | "title" | "botId">): string => (node.botId ? node.name : node.title || node.name);
+
+/** The few words a step's input gives for it. */
+function givenTitle(step: { input?: unknown }): string | undefined {
+  const title = step.input && typeof step.input === "object" ? (step.input as Record<string, unknown>).title : undefined;
+  return typeof title === "string" && title.trim() ? title.trim() : undefined;
+}
+
 /** The task a step handed over, whole, as its input recorded it: a run's title is cut to a line. */
 function givenTask(step: { input?: unknown }): string | undefined {
   const input = step.input;
@@ -139,7 +150,7 @@ export function botOfRole(role: string | undefined, botId?: string): string | un
 export function agentName(convs: FamilyView["convs"], role: string | undefined, botId?: string, botTitle?: string): string {
   const id = botOfRole(role, botId);
   const bot = id ? convs?.find((x) => x.bot && x.id === id) : undefined;
-  return botTitle?.trim() || bot?.title.trim() || roleName(role) || "Sub-agent";
+  return botTitle?.trim() || bot?.title.trim() || roleName(role) || "Helper";
 }
 
 function reportOf(run: Run | undefined): string | undefined {
@@ -197,7 +208,7 @@ function nodesOf(view: FamilyView, run: Run, live: boolean, depth: number, seen:
         const botId = botOfRole(child.role);
         if (child.subRunId) listed.add(child.subRunId);
         out.push({
-          id: fanoutChildId(step.id, child.id), kind: "sub-task", name: botTitle(botId) ?? roleName(child.role) ?? "Sub-agent", task: child.task,
+          id: fanoutChildId(step.id, child.id), kind: "sub-task", name: botTitle(botId) ?? roleName(child.role) ?? "Helper", task: child.task, ...(child.title ? { title: child.title } : {}),
           ...(child.role ? { role: child.role } : {}), ...(botId ? { botId } : {}), ...(child.model ?? own?.model ? { model: child.model ?? own?.model } : {}),
           state, ...(queued ? { queued } : {}), startedAt: child.startedAt, ...(child.endedAt ?? own?.endedAt ? { endedAt: child.endedAt ?? own?.endedAt } : {}), runId: child.subRunId,
           preview: previewOf(state, { live: child.lastAction, report: child.summary, error: child.summary, own }),
@@ -215,7 +226,7 @@ function nodesOf(view: FamilyView, run: Run, live: boolean, depth: number, seen:
       listed.add(step.subRunId);
       out.push({
         id: step.id, kind: job ? "helper" : step.virtual === "handoff" ? "hand-off" : "sub-task",
-        name: step.subBotTitle?.trim() || botTitle(botId) || roleName(step.subRole) || (job ? "Background helper" : "Sub-agent"), task: givenTask(step) ?? (own?.title?.trim() || step.title),
+        name: step.subBotTitle?.trim() || botTitle(botId) || roleName(step.subRole) || (job ? "Background helper" : "Helper"), task: givenTask(step) ?? (own?.title?.trim() || step.title), ...(givenTitle(step) ? { title: givenTitle(step) } : {}),
         ...(step.subRole ? { role: step.subRole } : {}), ...(botId ? { botId } : {}), ...(own?.model ? { model: own.model } : {}),
         state, startedAt: own?.startedAt ?? step.startedAt, ...(ended ? { endedAt: ended } : {}), runId: step.subRunId,
         preview: previewOf(state, { live: step.summary, report: reportText(step), error: step.error, own }),

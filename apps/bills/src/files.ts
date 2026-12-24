@@ -269,7 +269,7 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
 
     // A row Bills wrote, with nothing in it changed since: the bill as it was, earlier prices and marked payments too.
     const kept = readKept(at(cells, extra.kept));
-    const same = kept && readBill(rescaled({ ...kept.rest, ...words, id: newId(), name, cancelDays, ends: ends ?? undefined, rev: 1 }, cash), cash);
+    const same = kept && readBill(rescaled({ ...kept.rest, page: undefined, ...words, id: newId(), name, cancelDays, ends: ends ?? undefined, rev: 1 }, cash), cash);
     if (same) {
       const was = billOut(same, cash, kept.on);
       if (Math.round(was.amount * 10 ** cash.scale) === amount && was.every === rhythm.every && was.unit === rhythm.unit && (was.howOften === "once") === !!rhythm.once && (was.next ?? "") === (due?.next ?? "") && was.changesEachTime === flags.varies

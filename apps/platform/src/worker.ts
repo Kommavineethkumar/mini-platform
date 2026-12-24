@@ -4,6 +4,7 @@ import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherC
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAgain, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, type Again, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems, type TeamQuestion } from "./team";
+import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { nextMoment } from "@mini/types/reminderDays";
 import { remindersWidget } from "./remindersWidget";
 import { teamItem, type TeamItemAnswer } from "./teamItem";
@@ -11,19 +12,23 @@ import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type 
 import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { answerQuestion, askQuestion, closeQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
-import { sendMessage, teamMessages, type TeamMessages } from "./teamMessages";
+import { correctMessage, sendMessage, takeBackMessage, teamMessages, type TeamMessages } from "./teamMessages";
 import { waitForAnswer, type TeamAnswer } from "./teamWait";
 import { askAbout, teamWaiting, type Waiting } from "./teamWaiting";
 import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
 import type { LauncherAnswer } from "@mini/types/launcher";
 import { searchTeam, type TeamFound } from "./teamSearch";
+import { callOffMeeting, moveMeeting, type CalledOff, type Moved } from "./teamMeetingChange";
+import { answerMeeting, teamMeetings, type Answered, type Meetings } from "./teamMeetings";
+import { invite, teamTimes, type Invited, type TimesFound } from "./teamTimes";
+import { noteForAway, type Noted } from "./teamCover";
 import { clearStatus, setStatus, type StatusSet } from "./teamStatus";
 import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, type ItemInput } from "./teamWrite";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
-type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[]; /** With a moment: again each month or year, on this day of the month. */ repeats?: "month" | "year"; day?: number; timeZone?: string };
+type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[]; /** With a moment: again each month or year, on this day of the month. */ repeats?: "month" | "year"; day?: number; timeZone?: string; /** What it is about, to open again. */ about?: ReminderAbout };
 
 type ProgramInput = { command: string; args?: string[]; cwd?: string; timeoutMs?: number };
 type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean };
@@ -62,12 +67,12 @@ export type Actions = {
   "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
   "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
   "platform.launcher.show.v1": { input: LauncherShownList; output: { shown: boolean } };
-  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string }; output: Reminder };
+  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; about?: ReminderAbout }; output: Reminder };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.widget.reminders.v1": { input: Empty; output: ReturnType<typeof remindersWidget> };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
   "platform.widget.clock.v1": { input: Empty; output: ReturnType<typeof worldClock> };
-  "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean }; output: { cities: City[] } };
+  "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean; at?: number }; output: { cities: City[] } };
   "platform.clock.remove.v1": { input: { zone: string; label?: string }; output: { cities: City[] } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
   "platform.team.items.v1": { input: { show?: string; person?: string; limit?: number }; output: TeamItems };
@@ -79,13 +84,15 @@ export type Actions = {
   "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
   "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
   "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[] }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
-  "platform.team.discussion.decide.v1": { input: ItemInput & { text: string; seq?: number }; output: { changed: boolean; seq?: number; note?: string } };
+  "platform.team.discussion.decide.v1": { input: ItemInput & { text: string; seq?: number; was?: string }; output: { changed: boolean; seq?: number; note?: string } };
   "platform.team.discussion.undecide.v1": { input: ItemInput & { text: string; seq: number }; output: { changed: boolean; note?: string } };
   "platform.team.questions.v1": { input: { show?: string; limit?: number }; output: TeamQuestions };
   "platform.team.question.ask.v1": { input: ItemInput & { text: string; answers: string[]; several?: boolean }; output: { asked: true; seq: number; note?: string } };
   "platform.team.question.answer.v1": { input: ItemInput & { seq: number; text: string; pick: string[] }; output: { changed: boolean; question: TeamQuestion; note?: string } };
   "platform.team.messages.v1": { input: { with?: string; conversation?: string; limit?: number; before?: number }; output: TeamMessages };
   "platform.team.message.send.v1": { input: { to: string; conversation?: string; text: string; mention?: string[] }; output: { sent: true; to: string; conversation: string; seq: number } };
+  "platform.team.message.correct.v1": { input: { to: string; conversation: string; seq: number; was: string; text: string; mention?: string[] }; output: { changed: boolean; seq: number } };
+  "platform.team.message.takeback.v1": { input: { to: string; conversation: string; seq: number; was: string }; output: { changed: boolean; seq: number } };
   "platform.team.waiting.v1": { input: { person?: string; people?: string[]; limit?: number }; output: Waiting };
   "platform.team.task.ask.v1": { input: { task: string; title: string; to: string; text: string }; output: { asked: true; to: string; after: number } };
   "platform.team.wait.v1": { input: { conversation?: string; app?: string; key?: string; task?: string; after: number; people?: number; from?: string; seconds?: number }; output: TeamAnswer };
@@ -97,7 +104,14 @@ export type Actions = {
   "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
   "platform.team.words.read.v1": { input: { about?: string; limit?: number }; output: TeamKnows };
   "platform.team.words.explain.v1": { input: { title: string; text: string }; output: Explained };
-  "platform.team.status.set.v1": { input: { text: string; until: string }; output: StatusSet };
+  "platform.team.status.set.v1": { input: { text: string; until: string; cover?: string; note?: string }; output: StatusSet };
+  "platform.team.cover.note.v1": { input: { to: string; text: string }; output: Noted };
+  "platform.team.times.v1": { input: { people: string[]; minutes?: number; from?: string }; output: TimesFound };
+  "platform.team.meeting.invite.v1": { input: { to: string[]; title: string; start: string; minutes: number; note?: string; anyway?: boolean }; output: Invited };
+  "platform.team.meetings.v1": { input: { show?: "all" | "asks"; person?: string; days?: number; limit?: number }; output: Meetings };
+  "platform.team.meeting.answer.v1": { input: { event: string; title: string; start: string; answer: string; note?: string }; output: Answered };
+  "platform.team.meeting.move.v1": { input: { event: string; title: string; to: string[]; was: string; start: string; minutes: number; anyway?: boolean }; output: Moved };
+  "platform.team.meeting.cancel.v1": { input: { event: string; title: string; to: string[]; start: string; onlyThisTime?: boolean }; output: CalledOff };
   "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] } };
 };
 
@@ -108,12 +122,13 @@ const text = (v: unknown, what: string, max: number): string => {
   return v;
 };
 const scheduleId = (id: string) => `reminder-${id}`;
-type Kept = { text?: string; /** A one-time reminder: its moment, unix ms. */ at?: number; /** One that repeats: as it was asked for. */ every?: string; daily?: string; days?: number[]; /** With `at`, its next time. */ again?: Again };
+type Kept = { text?: string; /** A one-time reminder: its moment, unix ms. */ at?: number; /** One that repeats: as it was asked for. */ every?: string; daily?: string; days?: number[]; /** With `at`, its next time. */ again?: Again; about?: ReminderAbout };
 const repeats = (k: { every?: string; daily?: string; days?: number[] } | null | undefined) => ({ ...(k?.every ? { every: k.every } : {}), ...(k?.daily ? { daily: k.daily } : {}), ...(k?.daily && k.days ? { days: k.days } : {}) });
 /** A reminder for a moment, as it is answered: once, or with how it comes again. */
-const forMoment = (id: string, words: string, at: number, again?: Again | null): Reminder => ({
+const forMoment = (id: string, words: string, at: number, again?: Again | null, about?: ReminderAbout): Reminder => ({
   id, text: words, when: again ? `Every ${again.repeats}` : "Once", nextAt: at,
   ...(again ? { repeats: again.repeats, day: again.day, ...(typeof again.zone === "string" ? { timeZone: again.zone } : {}) } : {}),
+  ...(about ? { about } : {}),
 });
 /** Set the timer of a one-time reminder. A moment missed while Mini was closed is shown when it is open again. */
 const waitFor = (ctx: WorkerCtx, id: string, words: string, at: number) =>
@@ -127,7 +142,7 @@ async function remindersOf(ctx: WorkerCtx): Promise<Reminder[]> {
     if (s.action !== REMINDER_ACTION || !id) continue;
     const kept = await ctx.cap<{ value: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
     const at = kept.value?.at;
-    reminders.push(at ? forMoment(id, kept.value?.text ?? "", at, kept.value?.again) : { id, text: kept.value?.text ?? "", when: s.describe ?? "", nextAt: s.nextAt ?? null, ...repeats(kept.value) });
+    reminders.push(at ? forMoment(id, kept.value?.text ?? "", at, kept.value?.again, readAbout(kept.value?.about)) : { id, text: kept.value?.text ?? "", when: s.describe ?? "", nextAt: s.nextAt ?? null, ...repeats(kept.value), ...(readAbout(kept.value?.about) ? { about: readAbout(kept.value?.about) } : {}) });
   }
   return reminders;
 }
@@ -135,7 +150,7 @@ async function remindersOf(ctx: WorkerCtx): Promise<Reminder[]> {
 const citiesOf = async (ctx: WorkerCtx): Promise<City[]> => readCities((await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: CLOCK_KEY })).value);
 
 /** In the window, and as the computer's own notification when Mini is not in front: a reminder nobody sees is no reminder. */
-const tell = (ctx: WorkerCtx, words: string) => ctx.cap("notify", "toast", { text: `Reminder: ${words}`, deliver: true });
+const tell = (ctx: WorkerCtx, words: string, about?: ReminderAbout) => ctx.cap("notify", "toast", { text: `Reminder: ${words}`, deliver: true, ...(about ? { view: { viewId: "reminder", params: { about } } } : {}) });
 
 async function program(ctx: WorkerCtx, op: "runClosed" | "runOnline" | "run", input: ProgramInput): Promise<ProgramOutput> {
   const r = await ctx.cap<Process & { putBack?: string[]; note?: string }>("host.process", op, commandRun(input));
@@ -288,14 +303,16 @@ export default defineWorker<Actions>({
     if (at !== null && (input.every || input.daily)) throw coded("invalid_input", "Say when only once: at, every or daily.");
     const again = reminderAgain(input, at);
     const when = at === null ? reminderWhen(input) : null;
+    const about = readAbout(input.about);
+    if (input.about != null && !about) throw coded("invalid_input", "about is what the reminder opens: the app, and its params or a web address.");
     const id = reminderId(input.id, Date.now());
-    await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, ...(at === null ? repeats(when) : { at, ...(again ? { again } : {}) }) } });
+    await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, ...(about ? { about } : {}), ...(at === null ? repeats(when) : { at, ...(again ? { again } : {}) }) } });
     if (at !== null) {
       await waitFor(ctx, id, words, at);
-      return forMoment(id, words, at, again);
+      return forMoment(id, words, at, again, about);
     }
     const r = await ctx.cap<{ schedule?: Schedule }>("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), ...when });
-    return { id, text: words, when: r.schedule?.describe ?? when?.every ?? when?.daily ?? "", nextAt: r.schedule?.nextAt ?? null, ...repeats(when) };
+    return { id, text: words, when: r.schedule?.describe ?? when?.every ?? when?.daily ?? "", nextAt: r.schedule?.nextAt ?? null, ...repeats(when), ...(about ? { about } : {}) };
   },
   async "platform.reminder.list.v1"(_input, ctx) {
     return { reminders: await remindersOf(ctx) };
@@ -308,7 +325,8 @@ export default defineWorker<Actions>({
   },
   async "platform.clock.add.v1"(input, ctx) {
     const city = cityOf(text(input.city, "The city", 80)), label = typeof input.label === "string" ? input.label.replace(/\s+/g, " ").trim().slice(0, 40) : "";
-    const cities = withCity(await citiesOf(ctx), label ? { ...city, label } : city, input.first === true);
+    const place = input.first === true ? 0 : Number.isSafeInteger(input.at) && Number(input.at) >= 0 ? input.at : undefined;
+    const cities = withCity(await citiesOf(ctx), label ? { ...city, label } : city, place, !!label);
     await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: cities });
     return { cities };
   },
@@ -327,7 +345,7 @@ export default defineWorker<Actions>({
     const id = reminderId(text(input.id, "The reminder id", 40), 0);
     const kept = await ctx.cap<{ value: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
     if (!kept.value?.text) return { shown: false };
-    const { text: words, at, again } = kept.value;
+    const { text: words, at, again } = kept.value, about = readAbout(kept.value.about);
     // Only the timer moves a one-time reminder on: shown by hand, it still comes at its time.
     const timer = ctx.actor.kind === "app";
     if (at && timer && !reminderDue(at, Date.now())) {
@@ -338,14 +356,14 @@ export default defineWorker<Actions>({
     const over = timer || (input.due === true && !!at && at <= Date.now() + 1_000);
     if (input.due === true && !over) return { shown: false };
     if (!at || !over) {
-      await tell(ctx, words);
+      await tell(ctx, words, about);
       return { shown: true };
     }
     // Two windows and the timer can all come for it: the one that takes it off is the one that shows it.
     const gone = await ctx.cap<{ removed?: boolean } | null>("schedule", "remove", { id: scheduleId(id) });
     if (gone?.removed === false) return { shown: false };
     try {
-      await tell(ctx, words);
+      await tell(ctx, words, about);
     } catch (e) {
       await waitFor(ctx, id, words, Date.now());
       throw e;
@@ -353,7 +371,7 @@ export default defineWorker<Actions>({
     if (again) {
       // Months it missed while Mini was closed are one reminder, not one each.
       const next = nextMoment(at, again.repeats, again.zone, Date.now(), again.day, again.minute);
-      await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, at: next, again } });
+      await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, at: next, again, ...(about ? { about } : {}) } });
       await waitFor(ctx, id, words, next);
       return { shown: true };
     }
@@ -379,6 +397,8 @@ export default defineWorker<Actions>({
   "platform.team.question.answer.v1": (input, ctx) => answerQuestion(ctx, input),
   "platform.team.messages.v1": (input, ctx) => teamMessages(ctx, input),
   "platform.team.message.send.v1": (input, ctx) => sendMessage(ctx, input),
+  "platform.team.message.correct.v1": (input, ctx) => correctMessage(ctx, input),
+  "platform.team.message.takeback.v1": (input, ctx) => takeBackMessage(ctx, input),
   "platform.team.waiting.v1": (input, ctx) => teamWaiting(ctx, input),
   "platform.team.task.ask.v1": (input, ctx) => askAbout(ctx, input),
   "platform.team.wait.v1": (input, ctx) => waitForAnswer(ctx, input),
@@ -389,5 +409,12 @@ export default defineWorker<Actions>({
   "platform.team.shelf.keep.v1": (input, ctx) => keepOnShelf(ctx, input),
   "platform.team.shelf.remove.v1": (input, ctx) => takeOffShelf(ctx, input),
   "platform.team.status.set.v1": (input, ctx) => setStatus(ctx, input),
+  "platform.team.cover.note.v1": (input, ctx) => noteForAway(ctx, input),
+  "platform.team.times.v1": (input, ctx) => teamTimes(ctx, input),
+  "platform.team.meeting.invite.v1": (input, ctx) => invite(ctx, input),
+  "platform.team.meetings.v1": (input, ctx) => teamMeetings(ctx, input),
+  "platform.team.meeting.answer.v1": (input, ctx) => answerMeeting(ctx, input),
+  "platform.team.meeting.move.v1": (input, ctx) => moveMeeting(ctx, input),
+  "platform.team.meeting.cancel.v1": (input, ctx) => callOffMeeting(ctx, input),
   "platform.team.status.clear.v1": (_input, ctx) => clearStatus(ctx),
 });

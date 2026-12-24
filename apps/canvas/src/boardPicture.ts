@@ -79,7 +79,7 @@ export function paintBoard(layout: Layout, pal: Palette, frame: PictureFrame, gr
   const g = canvas.getContext("2d");
   if (!g) return null;
   const under = ground === "none" ? "transparent" : pictureGround(g, pal);
-  draw(g, { layout, moved: new Map(), selection: [], peers: [], marquee: null, draft: null, editing: null, handles: false, things }, frame.vp, { w: frame.w, h: frame.h, dpr }, { ...pal, ground: under });
+  draw(g, { layout, moved: new Map(), selection: [], peers: [], marquee: null, draft: null, editing: null, handles: false, things }, frame.vp, { w: frame.w, h: frame.h, dpr }, { ...pal, stage: under, ground: under });
   return { canvas, g, ground: under };
 }
 

@@ -23,8 +23,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     const m = await import("./teamPages");
     m.startTeamPages();
     await until(`${name}'s list`, () => (m.teamPagesStatus.value === "ready" ? true : undefined), 20_000);
-    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), l = await import("./teamLinks"), state = await import("./state");
-    return { ...m, ...g, ...q, ...k, ...n, ...l, state, mini };
+    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), l = await import("./teamLinks"), h = await import("./teamTakes"), state = await import("./state");
+    return { ...m, ...g, ...q, ...k, ...n, ...l, ...h, state, mini };
   }
 
   it("carries a page, its reason and its readers from one to the other", async () => {
@@ -36,6 +36,12 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     const row = await until("the page at Ben's", () => ben.teamPages.value[0], 20_000);
     expect(row).toMatchObject({ url: "https://tides.example/tables?day=5", title: "Tide tables", why: "For the Friday sailing", mine: false, read: false, by: { name: "Asha" } });
     expect(ben.teamNewsCount.value).toBe(1);
+
+    // A day it is needed by is said later, by the one who shared it, and can be taken away again.
+    expect(await asha.changeTeamPage(row.id, "Tide tables", "For the Friday sailing", "2099-01-02")).toBeNull();
+    await until("the day at Ben's", () => (ben.teamPages.value[0]?.needed === "2099-01-02" ? true : undefined), 20_000);
+    expect(await asha.changeTeamPage(row.id, "Tide tables", "For the Friday sailing")).toBeNull();
+    await until("no day at Ben's", () => (ben.teamPages.value[0] && !ben.teamPages.value[0].needed ? true : undefined), 20_000);
 
     expect(await ben.markTeamPage(row.id, true)).toBeNull();
     await until("Ben among the readers", () => (asha.teamPages.value[0]?.readers.some((p) => p.name === "Ben") ? true : undefined), 20_000);
@@ -81,6 +87,26 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     expect(await asha.removeTeamPassage(got.id)).toBeNull();
     await until("one passage gone at Ben's", () => (ben.teamPassages.value[row.id]?.length === 1 ? true : undefined), 20_000);
     for (const stop of stops) stop();
+  }, 120_000);
+
+  it("carries what each took from a page, one for each person, and only in their own name", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    const offer = teamOffer({ url: "https://quay.example/fees", title: "Mooring fees" });
+    if (typeof offer === "string") throw new Error(offer);
+    expect(await asha.addTeamPage(offer, offer.title, "")).toBeNull();
+    const at = (p: typeof asha) => p.teamPages.value.find((r) => r.title === "Mooring fees");
+    const row = await until("the page at Ben's", () => at(ben), 20_000);
+    expect(await ben.saveTake(row, "Book before March,\n it doubles after")).toBeNull();
+    expect((await until("Ben's takeaway at Asha's", () => asha.teamTakes.value[row.id]?.[0], 20_000))).toMatchObject({ take: "Book before March, it doubles after", mine: false, by: { name: "Ben" } });
+    expect(await asha.saveTake(row, "Take the north quay")).toBeNull();
+    expect(await ben.saveTake(row, "Book before April")).toBeNull();
+    await until("both at Vic's, Ben's as he changed it", () => (vic.teamTakes.value[row.id]?.map((t) => t.take).sort().join("; ") === "Book before April; Take the north quay" ? true : undefined), 20_000);
+    expect(await vic.saveTake(row, "Vic was here")).not.toBeNull();
+    // Written in Ben's name by Asha: nobody believes it.
+    await (await asha.mini.collab.room("team-pages")).update(`h:${row.id.slice(2)}:forged`, { v: 1, take: "Never mind", at: Date.now() + 1_000, by: ben.teamTakes.value[row.id]?.find((t) => t.mine)?.by } as never);
+    expect(await ben.removeTake(row)).toBeNull();
+    await until("only Asha's at Vic's", () => (vic.teamTakes.value[row.id]?.map((t) => t.take).join() === "Take the north quay" ? true : undefined), 20_000);
+    expect(await asha.removeTeamPage(row.id)).toBeNull();
   }, 120_000);
 
   it("tells a teammate who opens a site what the team wrote about it, and nobody that they opened it", async () => {

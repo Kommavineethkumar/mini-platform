@@ -8,6 +8,7 @@ description = "Compile-time embedded shell, bundled app packages and licence not
 build = "build.rs"
 
 [dev-dependencies]
+flate2 = "1"
 hex = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

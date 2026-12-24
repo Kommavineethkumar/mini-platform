@@ -632,7 +632,7 @@ it.each(["confirmed", "lost", "incomplete list"])("waits for fresh reaction stat
     expect(react().disabled).toBe(true);
     await vi.waitFor(() => expect(comments).toHaveBeenCalledTimes(2));
     if (outcome !== "confirmed") {
-      if (outcome === "incomplete list") expect(root.textContent).toContain("Team Board received an incomplete comments list.");
+      if (outcome === "incomplete list") expect(root.textContent).toContain("Board received an incomplete comments list.");
       expect(root.textContent).toContain("Showing the last loaded comments.");
       expect(react().disabled).toBe(true);
       await act(() => must(button("Retry comments")).click());
@@ -958,7 +958,7 @@ it.each([
     expect(fx.closed).not.toHaveBeenCalled();
     expect(fx.saved).not.toHaveBeenCalled();
     expect(input.value).toBe(wanted ?? "");
-    expect(root.textContent).toContain("Team Board could not confirm this due date.");
+    expect(root.textContent).toContain("Board could not confirm this due date.");
     expect(must(button("Save")).disabled).toBe(false);
   }
 });
@@ -1058,7 +1058,7 @@ it.each(["stale title", "same title on another task", "exact", "Portal-trimmed"]
       expect(fx.closed).not.toHaveBeenCalled();
       expect(fx.saved).not.toHaveBeenCalled();
       expect(field.value).toBe(raw);
-      expect(root.textContent).toContain("Team Board could not confirm this title change.");
+      expect(root.textContent).toContain("Board could not confirm this title change.");
       expect(must(button("Save")).disabled).toBe(false);
     }
   },
@@ -1220,7 +1220,7 @@ it.each([
     expect(fx.closed).not.toHaveBeenCalled();
     expect(fx.saved).not.toHaveBeenCalled();
     expect(field.value).toBe(wanted);
-    expect(root.textContent).toContain("Team Board could not confirm these notes.");
+    expect(root.textContent).toContain("Board could not confirm these notes.");
     expect(must(button("Save")).disabled).toBe(false);
   }
 });
@@ -1308,7 +1308,7 @@ it.each(["known merge", "only teammate", "unseen teammate", "unexpected merge"] 
       expect(fx.saved).not.toHaveBeenCalled();
       expect(fx.closed).not.toHaveBeenCalled();
       expect(field.value).toBe(myDraft);
-      expect(root.textContent).toContain("Team Board could not confirm these notes.");
+      expect(root.textContent).toContain("Board could not confirm these notes.");
     }
   },
 );
@@ -1339,7 +1339,7 @@ it.each(["old status", "different task", "different board", "exact status"] as c
       expect(fx.saved).not.toHaveBeenCalled();
       expect(fx.closed).not.toHaveBeenCalled();
       expect(status.value).toBe("doing");
-      expect(root.textContent).toContain("Team Board could not confirm this status change.");
+      expect(root.textContent).toContain("Board could not confirm this status change.");
       expect(must(button("Save")).disabled).toBe(false);
     }
   },

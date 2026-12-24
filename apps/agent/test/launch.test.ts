@@ -96,6 +96,14 @@ describe("private launch state", () => {
     expect(ran({ command: "npm test" }, "page")).toBeUndefined();
   });
 
+  it("takes a question typed and asked in the Dashboard's box as asked, and one from any other app as a draft", () => {
+    const ask = (from: string | undefined, data: Record<string, unknown> = {}) => parseLaunch({ intent: "ask.agent", from, data: { prompt: "Plan my week", asked: true, ...data } });
+    expect(ask("dev.mini.dashboard")).toMatchObject({ prefill: "Plan my week", send: true });
+    expect(ask("dev.mini.dashboard", { asked: undefined }).send).toBe(false);
+    expect(ask("dev.mini.dashboard", { from: "x", asked: "yes" }).send).toBe(false);
+    for (const from of ["com.someone.app", undefined]) expect(ask(from, { from: "dev.mini.dashboard" }).send).toBe(false);
+  });
+
   it("takes the chat an answer is for only from ask.agent and only when it is an id, and never sends it by itself", () => {
     const ask = (chat: unknown, intent = "ask.agent") => parseLaunch({ intent, data: { prompt: "It still fails.", text: "x", chat, send: true }, send: true });
     expect(ask("conv_1")).toMatchObject({ chat: "conv_1", send: false, prefill: "It still fails." });

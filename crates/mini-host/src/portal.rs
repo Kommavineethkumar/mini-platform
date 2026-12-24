@@ -60,6 +60,8 @@ pub struct PortalResponse {
     pub body: Vec<u8>,
     /// The `Retry-After` header in milliseconds, when the portal sent one in seconds (an HTTP date is ignored).
     pub retry_after_ms: Option<u64>,
+    /// An app's own server on the Portal answered, not the Portal itself (team_server.rs).
+    pub from_app: bool,
 }
 
 /// How long to leave a rate-limiting portal alone when it names no time, and the bounds of what it may ask for.
@@ -221,6 +223,7 @@ fn blocking_request(
         .get("retry-after")
         .and_then(|v| v.to_str().ok())
         .and_then(parse_retry_after);
+    let from_app = resp.headers().contains_key("x-mini-from-app");
     let mut resp = resp;
     let body = resp
         .body_mut()
@@ -238,6 +241,7 @@ fn blocking_request(
         content_type,
         body,
         retry_after_ms,
+        from_app,
     })
 }
 
@@ -1212,7 +1216,7 @@ pub fn app_blocked_error() -> MiniError {
 }
 
 /// `%41` → `A`. A `%` that is not followed by two hex digits stays as it is.
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -1944,6 +1948,14 @@ pub const POLL_ENV: &str = "MINI_PORTAL_EVENTS_POLL_MS";
 const DEFAULT_POLL_MS: i64 = 5_000;
 /// After a failed poll (offline portal, 5xx, signed out) the wait doubles from the poll spacing up to this.
 const FAILURE_BACKOFF_MAX_MS: i64 = 60_000;
+/// A portal says something on an open event stream at least every 15 s (its keepalive). Quiet for three of those: the
+/// connection is dead, as after sleep or a change of network, and nothing will ever arrive on it, so it is opened again.
+const STREAM_SILENCE: Duration = Duration::from_secs(45);
+/// The wait while the portal cannot be reached at all goes no further than this (jitter aside). A try that finds nothing
+/// there asks nothing of a portal, and every team room on this Mini shows itself offline until one gets through.
+const UNREACHABLE_BACKOFF_MAX_MS: i64 = 10_000;
+/// The shortest wait before the stream is tried again because another call just reached the portal.
+const RETRY_FLOOR: Duration = Duration::from_secs(1);
 /// A portal without the events endpoint (`404`) is asked again this much later (it may be upgraded).
 const UNSUPPORTED_RECHECK_MS: i64 = 10 * 60_000;
 
@@ -2899,6 +2911,45 @@ fn hear_people(state: &S, key: &Key, since: Option<i64>) {
     }
 }
 
+/// Tells the apps that the live feed of an org stopped or came back, so an open team room can look for itself at once: it
+/// says it is offline instead of looking live, and later sends what waits without sitting out its own back-off. It
+/// carries no team data (docs/PORTAL_API.md).
+fn tell_feed(state: &S, key: &Key, open: bool) {
+    emit_live(
+        state,
+        &enabled_apps(state),
+        "portal.feed",
+        json!({ "account": key.0, "orgId": key.1, "open": open }),
+    );
+}
+
+/// Waits before the stream is opened again: `wait`, or less when another call finds that the portal answers after all.
+async fn wait_to_reopen(weak: &std::sync::Weak<crate::state::HostState>, key: &Key, wait: Duration) {
+    let online = || {
+        weak.upgrade()
+            .and_then(|s| s.cached_account(&key.0).ok().flatten())
+            .is_some_and(|a| a.status == "online")
+    };
+    let was_online = online();
+    let floor = tokio::time::Instant::now() + RETRY_FLOOR.min(wait);
+    let end = tokio::time::sleep(wait);
+    tokio::pin!(end);
+    loop {
+        // Registered before the status is read, so a change in between still wakes this loop.
+        let kicked = sync_kick().notified();
+        tokio::pin!(kicked);
+        kicked.as_mut().enable();
+        if !was_online && online() {
+            tokio::time::sleep_until(floor).await;
+            return;
+        }
+        tokio::select! {
+            _ = &mut end => return,
+            _ = &mut kicked => {}
+        }
+    }
+}
+
 async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
     let mut failures = 0u32;
     let mut last_portal_url = String::new();
@@ -2915,9 +2966,13 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
         }
         let cursor = event_cursor(&state, &key.0, &key.1);
         let opened = open_event_stream(&state, &acct, &key.1, cursor).await;
+        let unreachable = opened.is_err() && state.cached_account(&key.0).ok().flatten().is_some_and(|a| a.status == "offline");
         if matches!(opened, Ok(Some(_))) {
             hear_people(&state, &key, Some(now_ms()));
             crate::botwork::on_resync(&state, &key.0, &key.1);
+            if failures > 0 {
+                tell_feed(&state, &key, true);
+            }
         }
         drop(state);
         match opened {
@@ -2926,6 +2981,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                 let mut buffer = Vec::new();
                 let mut ready_epoch = None;
                 let mut seen = None;
+                let mut heard = tokio::time::Instant::now();
                 'stream: loop {
                     // Registered before the mark is read, so an account change in between still wakes this loop.
                     let kicked = sync_kick().notified();
@@ -2943,6 +2999,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                     tokio::select! {
                         chunk = chunks.recv() => match chunk {
                             Some(chunk) => {
+                                heard = tokio::time::Instant::now();
                                 buffer.extend_from_slice(&chunk);
                                 if buffer.len() > 128 * 1024 { buffer.clear(); break 'stream; }
                                 for frame in take_sse_frames(&mut buffer) {
@@ -2957,21 +3014,17 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                             }
                             None => break,
                         },
-                        // An account changed (checked at the top of the loop), or the idle check is due.
+                        // An account changed: checked at the top of the loop.
                         _ = &mut kicked => {}
-                        _ = tokio::time::sleep(SYNC_IDLE_CHECK) => {
-                            #[cfg(test)]
-                            probe::wake();
-                            seen = None;
-                            let Some(state) = weak.upgrade() else { return };
-                            let active = active_account(&state, &key.0, &key.1).is_some();
-                            drop(state);
-                            if !active { return; }
+                        _ = tokio::time::sleep_until(heard + STREAM_SILENCE) => {
+                            tracing::info!(account=%key.0, org=%key.1, "portal SSE went silent; opening it again");
+                            break 'stream;
                         }
                     }
                 }
                 if let Some(state) = weak.upgrade() {
                     hear_people(&state, &key, None);
+                    tell_feed(&state, &key, false);
                 }
                 failures = failures.saturating_add(1);
             }
@@ -3003,7 +3056,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
             }
         }
         let base = (poll_interval_ms() << failures.saturating_sub(1).min(10))
-            .clamp(100, FAILURE_BACKOFF_MAX_MS);
+            .clamp(100, if unreachable { UNREACHABLE_BACKOFF_MAX_MS } else { FAILURE_BACKOFF_MAX_MS });
         // Full jitter on non-loopback portals prevents 100k-Mini thundering herds after a portal restart.
         let wait_ms = if portal_is_loopback(&last_portal_url) {
             base as u64 + (rand::random::<u64>() % (base as u64 / 4 + 1))
@@ -3011,7 +3064,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
             let floor = (base as u64 / 2).max(100);
             floor + (rand::random::<u64>() % (base as u64).max(1))
         };
-        tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+        wait_to_reopen(&weak, &key, Duration::from_millis(wait_ms)).await;
     }
 }
 
@@ -3447,6 +3500,7 @@ mod tests {
             content_type: "application/json".into(),
             body: serde_json::to_vec(&body).unwrap(),
             retry_after_ms: None,
+            from_app: false,
         }
     }
 
@@ -4580,6 +4634,64 @@ mod tests {
             watching(state, "acct_again")
         })
         .await;
+    }
+
+    /// `open` of the next `portal.feed`, for the account under test (this host has no apps, so only the shell's copy goes out).
+    async fn next_feed(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<Event>>, account: &str) -> bool {
+        loop {
+            let e = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("a portal.feed").unwrap();
+            if e.kind == "portal.feed" && e.app_id.is_none() {
+                assert_eq!((e.payload["account"].as_str(), e.payload["orgId"].as_str()), (Some(account), Some("org_1")));
+                return e.payload["open"].as_bool().unwrap();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn apps_hear_that_the_live_feed_stopped_and_that_it_is_back_but_not_that_it_started() {
+        use axum::{body::Body, response::Response, routing::get, Router};
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        static OPENED: AtomicUsize = AtomicUsize::new(0);
+        let router = Router::new().route(
+            "/portal/v1/orgs/org_1/events",
+            get(|| async {
+                let open = futures_util::stream::once(async { Ok::<_, std::convert::Infallible>(axum::body::Bytes::from_static(b": open\n\n")) });
+                // The first stream ends at once, as when the network goes; the next one stays.
+                let body = if OPENED.fetch_add(1, SeqCst) == 0 {
+                    Body::from_stream(open)
+                } else {
+                    Body::from_stream(futures_util::StreamExt::chain(open, futures_util::stream::pending()))
+                };
+                Response::builder().header("content-type", "text/event-stream").body(body).unwrap()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let (_dir, host) = sync_host();
+        org_member(&host.state, "acct_feed", &url);
+        set_event_cursor(&host.state, "acct_feed", "org_1", 1);
+        let mut rx = host.state.events.subscribe();
+        spawn_event_sync(&host.state);
+        assert!(!next_feed(&mut rx, "acct_feed").await, "the first word is that it stopped, not that it started");
+        assert!(next_feed(&mut rx, "acct_feed").await, "then that it is back");
+        assert_eq!(OPENED.load(SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn the_stream_is_tried_again_as_soon_as_another_call_reaches_the_portal() {
+        let (_dir, host) = sync_host();
+        let acct = org_member(&host.state, "acct_retry", "http://127.0.0.1:9");
+        set_status(&host.state, &acct, "offline");
+        let key: Key = ("acct_retry".into(), "org_1".into());
+        let weak = Arc::downgrade(&host.state);
+        let started = std::time::Instant::now();
+        let waiting = tokio::spawn(async move { wait_to_reopen(&weak, &key, Duration::from_secs(60)).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!waiting.is_finished());
+        set_status(&host.state, &acct, "online");
+        tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("it did not wait out the minute").unwrap();
+        assert!(started.elapsed() >= RETRY_FLOOR, "no hammering");
     }
 
     #[tokio::test]

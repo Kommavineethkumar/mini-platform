@@ -1,7 +1,7 @@
 // "Catch up on meetings" (catchUp.ts, Labs): the last two weeks as one list to read, the latest meeting first.
 import { useId, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, Icon, Pill, Segmented, Spinner } from "@mini/kit";
-import { dueSaid } from "./cameOfIt";
+import { stepDone, stepSaid } from "./cameOfIt";
 import { showCaught, type CatchView, type Caught } from "./catchUp";
 import type { Occurrence, Person } from "./model";
 
@@ -34,7 +34,7 @@ export function CatchUpDialog({ list, state, me, onRetry, onOpenEvent, onClose }
                   </div>
                   <ul class="ear-lines">
                     {decided.map((d) => <li key={d.id} class="ear-line"><span class="ear-mark"><Icon name="check" size={12} /></span><span class="ear-words"><span class="sr-only">Decided: </span><bdi>{d.text}</bdi>{d.about && <span class="ear-of">On “<bdi>{d.about}</bdi>”</span>}</span></li>)}
-                    {steps.map((s) => <li key={s.id} class="ear-line"><span class="ear-mark"><Icon name={s.done ? "check" : "right"} size={12} /></span><span class="ear-words"><span class="sr-only">Next step: </span><bdi>{s.text}</bdi><span class="ear-of"><bdi>{s.who.id === me.id ? "You" : s.who.name}</bdi>{s.done ? ", done" : s.due ? `, by ${dueSaid(s.due)}` : ""}</span></span></li>)}
+                    {steps.map((s) => <li key={s.id} class="ear-line"><span class="ear-mark"><Icon name={stepDone(s) ? "check" : "right"} size={12} /></span><span class="ear-words"><span class="sr-only">Next step: </span><bdi>{s.text}</bdi><span class="ear-of"><bdi>{stepSaid(s, me.id)}</bdi></span></span></li>)}
                   </ul>
                 </li>
               ))}

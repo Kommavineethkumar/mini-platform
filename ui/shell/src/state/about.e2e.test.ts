@@ -20,11 +20,13 @@ vi.mock("../api/client", async (orig) => {
 import { starterPaletteCommands } from "../frame/starterCommands";
 import { aboutId, aboutValue } from "./aboutPeople";
 import { aboutOf, abouts, crew, keepAbout, lastSaid, lookAbout, notSaidYet, resetAboutForTests, teamScope, undoAbout } from "./aboutStore";
-import { writeCoreRoom } from "./coreRooms";
+import { teamRoomPath, writeCoreRoom } from "./coreRooms";
+import { dropEvent, putEvent, readTimes } from "./firstDayStore";
+import { helloEvent, helloTimes } from "./firstDayTimes";
 import { connection, contexts, toasts } from "./store";
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("one writes, the other reads", async () => {
-  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben"], apps: [], project: "Launch" });
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben"], apps: ["dev.mini.schedule"], project: "Launch" });
   try {
     const asha = t.of("Asha"), ben = t.of("Ben");
     const be = async (p: typeof asha) => {
@@ -58,7 +60,17 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one writes, the other reads", async () 
     await lookAbout(true);
     expect(aboutOf(ben.id)).toBeUndefined();
 
+    // A time with Asha goes in the workspace's Schedule, is in the way of the next one, and Undo leaves what she moved.
+    const cal = async () => { const r = await readTimes(scope); return { ...r, slots: helloTimes({ ...r, me: { id: ben.id, name: "Ben" }, them: { id: asha.id, name: "Asha", hours }, now: Date.now() }).slots }; };
+    const [free] = (await cal()).slots, slot = { start: free.start, end: free.end }, event = helloEvent({ me: { id: ben.id, name: "Ben" }, them: { id: asha.id, name: "Asha" }, slot, words: "", title: "Invoices", live: false });
+    const put = await putEvent(scope, event);
+    expect((await cal()).slots.some((s) => s.start < slot.end && s.end > slot.start)).toBe(false);
+    expect([await dropEvent(scope, put), (await cal()).events.length]).toEqual([true, 0]);
+    const moved = await putEvent(scope, event);
+
     scope = await be(asha);
+    await as.call?.("POST", teamRoomPath(scope, "dev.mini.schedule", "schedule", "/ops")?.replace(/^\/api\/v1/, "") ?? "", { session: "asha", ops: [{ op: "set", id: moved.id, value: { ...event, end: event.end + 9e5 }, ifSeq: moved.seq }] });
+    expect([await dropEvent(scope, moved), (await cal()).events.length]).toEqual([false, 1]);
     // Somebody wrote under her name since, so her Undo leaves it; she can write hers again.
     await undoAbout(scope, kept);
     expect(toasts.value.at(-1)?.text).toBe("You have changed it since, so it stays as it is");

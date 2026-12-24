@@ -39,7 +39,7 @@ export function useListAgain({ untouched, write }: ListAgain) {
 
 const things = (n: number) => (n === 1 ? "1 to-do" : `${n} to-dos`);
 
-export function TickedMenu({ noteId, text, onChange }: { noteId: string | null; text: string; onChange: ReturnType<typeof useListAgain>["change"] }) {
+export function TickedMenu({ noteId, text, onChange, onGo }: { noteId: string | null; text: string; onChange: ReturnType<typeof useListAgain>["change"]; /** Go through the list one step at a time (labs). Absent: not offered. */ onGo?: (() => void) | undefined }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const count = tickedCount(text);
   if (!count) return null;
@@ -60,6 +60,7 @@ export function TickedMenu({ noteId, text, onChange }: { noteId: string | null; 
             if (gone) pick(next, `Removed ${things(gone)}`);
             else { setAt(null); void mini.ui.toast("Each ticked to-do still has an open one under it, so they were all kept."); }
           }}>Remove ticked</MenuItem>
+          {onGo && <MenuItem icon="play" sub="One step at a time" onClick={() => { setAt(null); setTimeout(onGo, 0); }}>Go through this list…</MenuItem>}
         </Popover>
       )}
     </>

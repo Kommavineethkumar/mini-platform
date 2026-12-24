@@ -9,9 +9,6 @@ const MIN = 60_000;
 let level: "full" | "glance" = "full";
 const data = () => ({ kind: "progress", subtitle: "25 min left", glance: { text: "25 min left" }, progress: { value: 0, max: 25, label: "25 min left" }, endsAt: Date.now() + 12 * MIN - 5000 });
 vi.mock("../state", () => ({ settings: signal({ startWidgets: true }) }));
-vi.mock("./StartClosed", () => ({ StartClosed: () => null }));
-vi.mock("./StartProject", () => ({ StartProject: () => null }));
-vi.mock("./StartSlash", () => ({ StartSlash: () => null }));
 vi.mock("../mini", () => ({
   mini: {
     call: async () => ({ widgets: [{ id: "f", title: "Focus", data: data(), at: Date.now() }] }),

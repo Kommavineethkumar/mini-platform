@@ -19,6 +19,7 @@ mod inspector;
 mod live_card;
 mod overlays;
 mod pages;
+mod piece;
 mod shell;
 mod stores;
 
@@ -564,6 +565,7 @@ impl WinCtx {
     fn full_min(&self) -> (f64, f64) {
         match self.kind {
             WinKind::Main => (MIN_WIDTH, MIN_HEIGHT),
+            WinKind::Pop(ref p) if piece::is_piece(&p.app_id, &p.view_id) => piece::MIN,
             WinKind::Pop(_) => (POP_MIN_WIDTH, POP_MIN_HEIGHT),
         }
     }
@@ -1556,6 +1558,8 @@ impl Native {
             None => place_pop(self.pop_states.get(&key), anchor, open, &monitors),
         };
 
+        let small = piece::is_piece(&req.app_id, &req.view_id);
+        let geometry = if small { piece::place(placed, geometry, req.params.as_ref()) } else { geometry };
         let mut wb = WindowBuilder::new()
             .with_title(req.title.clone())
             .with_inner_size(LogicalSize::new(geometry.width, geometry.height))
@@ -1566,7 +1570,12 @@ impl Native {
         }
         // The same title bar as the main window (titlebar.rs): on macOS transparent over glass with the traffic lights in the
         // shell's slim bar; on Windows and Linux the native one.
-        wb = crate::titlebar::TitleBar::current().apply(wb);
+        wb = if small {
+            let wb = crate::titlebar::piece_builder(&req.title, geometry.width, geometry.height).with_min_inner_size(LogicalSize::new(piece::MIN.0, piece::MIN.1));
+            match (geometry.x, geometry.y) { (Some(x), Some(y)) => wb.with_position(LogicalPosition::new(x, y)), _ => wb }
+        } else {
+            crate::titlebar::TitleBar::current().apply(wb)
+        };
         let window = Rc::new(self.effects.build_pop(wb, target).map_err(|e| format!("Mini could not open a new window: {e}"))?);
         Current::dress(&window);
 
@@ -1603,6 +1612,10 @@ impl Native {
             }
         };
         window_chrome(&window, &main, true);
+        #[cfg(target_os = "macos")]
+        if small {
+            crate::macos::keep_in_view(&window);
+        }
         self.bridges.install(&sender);
         set_view_devtools(&main, self.developer_mode);
         Current::focus_os_window(&window);
@@ -2761,6 +2774,37 @@ mod tests {
         for d in [Display::X11, Display::AppKit, Display::Win32] {
             assert!(!super::auxiliary::drag_tells_no_place(d), "{d:?} reports the move");
         }
+    }
+
+    #[test]
+    fn the_menu_bar_window_leaves_the_way_it_came_and_never_by_force() {
+        use super::auxiliary::{leave, Fade, Leave};
+        use crate::unfold_dock::{Motion, Pref};
+        let now = Instant::now();
+        let lab = Pref { on: true, ..Pref::default() };
+        let (hangs, elsewhere) = (true, false);
+        assert!(matches!(leave(lab, false, false, hangs, now), Some(Leave::Fold(by)) if by > now && by <= now + Duration::from_millis(500)), "back into its icon, soon, whatever its page does");
+        // Without the lab, or kept somewhere else, it fades where the system can do that.
+        let fades = |l: Option<Leave>| if cfg!(windows) { l.is_none() } else { matches!(l, Some(Leave::Fade(_))) };
+        assert!(fades(leave(lab, false, false, elsewhere, now)) && fades(leave(Pref::default(), false, false, hangs, now)));
+        // Less motion, Mini's own setting or the system's, and anything that needs it off the screen: at once, as before.
+        for (pref, calm, at_once) in [
+            (lab, true, false),
+            (Pref { motion: Motion::Reduced, ..lab }, false, false),
+            (Pref { motion: Motion::Off, ..lab }, false, false),
+            (Pref { motion: Motion::Reduced, ..Pref::default() }, false, false),
+            (lab, false, true),
+            (Pref { motion: Motion::Full, ..lab }, true, true),
+        ] {
+            assert_eq!((leave(pref, calm, at_once, hangs, now), leave(pref, calm, at_once, elsewhere, now)), (None, None), "{pref:?} {calm} {at_once}");
+        }
+        assert!(matches!(leave(Pref { motion: Motion::Full, ..lab }, true, false, hangs, now), Some(Leave::Fold(_))), "the person asked Mini for full motion");
+        // A fade only gets fainter, and ends.
+        let f = Fade::new(now);
+        let steps: Vec<_> = (0..20).map(|i| f.at(now + Duration::from_millis(10 * i))).collect();
+        assert_eq!(steps[0], Some(1.0));
+        assert!(steps.windows(2).all(|w| w[1].unwrap_or(0.0) <= w[0].unwrap_or(0.0)));
+        assert_eq!(f.at(now + Duration::from_millis(140)), None);
     }
 
     #[test]

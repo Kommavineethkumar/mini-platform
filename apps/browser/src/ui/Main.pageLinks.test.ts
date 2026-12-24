@@ -66,3 +66,21 @@ it("opens the same list from the band, and it goes away with the page", async ()
   await open(URL_A);
   expect(list()).toBeNull();
 });
+
+it("offers the page a note links to for words from the note's title, in the band's field, but not in a private tab", async () => {
+  const rows = async (text: string) => {
+    const said = (await handlers.get("toolbar.suggest")?.({ text })) as { rows: { title: string }[] } | undefined;
+    return said?.rows.map((r) => r.title);
+  };
+  await open("https://page-links.invalid/front");
+  expect(await rows("note 1")).toContain("page-links.invalid/a");
+  await open("https://page-links.invalid/hidden", { private: true });
+  expect(await rows("note 1")).toEqual(["note 1"]);
+});
+
+it("puts the note the tab was opened from first in the list", async () => {
+  await act(async () => { await dispatch({ type: "open", id: `pl-${++seq}`, url: URL_A, private: false, agent: false, activate: true, now: Date.now(), openedBy: { appId: "dev.mini.notes", id: "n2" } }); });
+  await act(async () => { await handlers.get("toolbar.item")?.({ id: "pageLinks", anchor: { right: 300, bottom: 0 } }); await wait(); });
+  await vi.waitFor(() => expect(list()).not.toBeNull());
+  expect(list()?.querySelector('[role="menuitem"]')?.textContent).toBe("Note 2, You came from here");
+});

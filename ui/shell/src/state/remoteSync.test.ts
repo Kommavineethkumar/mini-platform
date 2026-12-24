@@ -280,6 +280,10 @@ vi.mock("./phoneCheckin", async () => {
   const { signal } = await import("@preact/signals");
   return { phoneCheckinDigest: signal(null), takeCheckinFromPhone: vi.fn(async () => {}) };
 });
+vi.mock("./phoneChanges", async () => {
+  const { signal } = await import("@preact/signals");
+  return { phoneChangesDigest: signal(null), takeChangesFromPhone: vi.fn() };
+});
 vi.mock("./phoneMates", async () => {
   const { signal } = await import("@preact/signals");
   return { phoneMatesDigest: signal(null), takeMatesFromPhone: vi.fn(async () => {}) };
@@ -574,6 +578,26 @@ describe("reactive bridge", () => {
     await vi.advanceTimersByTimeAsync(60);
     expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
     (status.phoneCheckinDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands a thing teammates changed (focus_app core/changes) over only from a paired phone, and publishes the list", async () => {
+    const { store, send } = await setup();
+    const changes = await import("./phoneChanges");
+    const params = { changes: 1, place: "p-1", press: "open", id: "p-2", cmd: "c1" };
+    const cmd = { op: "focus_app" as const, appId: "core", viewId: "changes", params, openIfClosed: false };
+    send(cmd);
+    send({ ...cmd, via: "host" });
+    send({ ...cmd, via: "paired", targetRelaySession: "mrs_1" });
+    expect(changes.takeChangesFromPhone).not.toHaveBeenCalled();
+    send({ ...cmd, via: "paired" });
+    expect(changes.takeChangesFromPhone).toHaveBeenCalledWith(params);
+    const digest = { v: 1, place: "p-1", where: "Design", items: [], more: 0, head: 3, last: null };
+    (changes.phoneChangesDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.changes", changes: digest }] });
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    (changes.phoneChangesDigest as unknown as { value: unknown }).value = null;
   });
   it("hands a message to a teammate (focus_app core/mates) over only from a paired phone, opening nothing, and publishes it", async () => {
     const { store, send } = await setup();

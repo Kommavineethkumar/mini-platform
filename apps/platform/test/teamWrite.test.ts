@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { HANDOVER_SUBJECT } from "@mini/sdk/conversations";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
@@ -99,7 +99,9 @@ describe("platform.team.item.done and platform.team.discussion.resolve", () => {
     expect(p.channels[0].messages.map((m) => m.body)).toEqual(["@{user:u_asha} over to you", "Top row finished"]);
     expect(talkEntry(p, "a")).toMatchObject({ count: 2, lastSeq: 2, last: ASHA });
     expect(talkEntry(p, "a")?.with).toBeUndefined();
+    expect(talkEntry(p, "a")?.done, "whoever handed it over is told who is done").toMatchObject({ by: ASHA, from: BEN, via: "Claude" });
     expect(await run("item.done", item("b"), p)).toEqual({ changed: true });
+    expect(talkEntry(p, "b")?.done, "taken back, not done").toBeUndefined();
     expect(p.channels, "no note, no discussion opened").toHaveLength(1);
     expect(await run("item.done", item("b", { note: "Again" }), p)).toEqual({ changed: false, note: "It is not with anyone." });
     expect(p.channels).toHaveLength(1);
@@ -224,6 +226,30 @@ describe("platform.team.discussion.decide and undecide", () => {
     const before = p.sent.length;
     for (const input of [item("a", { text: "Rule 6" }), item("a", { seq: 1, text: "When do we ship?" })]) expect((await failed(run("discussion.decide", input, p))).message).toMatch(/holds 5 decisions already/);
     expect(p.sent).toHaveLength(before);
+  });
+  it("puts one in the place of another, by the words of the earlier one, and every answer says what it was before", async () => {
+    // The newest decision comes first, so no two of these may fall in the same millisecond.
+    let ms = Date.now(); const clock = vi.spyOn(Date, "now").mockImplementation(() => ++ms); onTestFinished(() => clock.mockRestore());
+    const p = talked();
+    await run("discussion.decide", item("a", { seq: 1, text: "When do we ship?" }), p);
+    for (let i = 0; i < 4; i++) await run("discussion.decide", item("a", { text: `Rule ${i}` }), p);
+    // Five are kept already: one in the place of another still fits, a comment that stands there or a new one.
+    expect(await run("discussion.decide", item("a", { seq: 2, text: "@Asha, let us ship on Friday", was: " When do  we ship? " }), p, claude)).toEqual({ changed: true, seq: 2 });
+    expect(talkEntry(p, "a")?.decided).toHaveLength(5);
+    expect(talkEntry(p, "a")?.decided?.[0]).toMatchObject({ seq: 2, via: "Claude", was: { seq: 1, text: "When do we ship?", by: ASHA } });
+    expect(await run("discussion.decide", item("a", { text: "Ship on Monday", was: "@Asha, let us ship on Friday" }), p)).toMatchObject({ changed: true });
+    const row = (await run("items", { show: "decisions" }, p)).items[0].decided[0];
+    expect(row).toEqual({ text: "Ship on Monday", decidedBy: "You", via: "Mini agent", at: expect.any(String), seq: expect.any(Number), before: { text: "@Asha, let us ship on Friday", decidedBy: "You", via: "Claude", at: expect.any(String), seq: 2 } });
+    expect((await run("search", { query: "friday" }, p)).decisions).toEqual([expect.objectContaining({ text: "Ship on Monday" })]);
+  });
+  it("replaces nothing when no decision has those words, and says what stands", async () => {
+    const p = talked(), sent = () => p.sent.length;
+    expect((await failed(run("discussion.decide", item("a", { text: "Ship on Monday", was: "Ship on Friday" }), p))).message).toBe("Nothing is decided about this item, so there is nothing to replace.");
+    await run("discussion.decide", item("a", { seq: 1, text: "When do we ship?" }), p);
+    const before = sent();
+    expect((await failed(run("discussion.decide", item("a", { text: "Ship on Monday", was: "Ship on Friday" }), p))).message).toBe("No decision about this item says that. What stands: “When do we ship?”.");
+    expect((await failed(run("discussion.decide", item("a", { text: "Ship on Monday", was: " " }), p))).message).toMatch(/is empty/);
+    expect(sent()).toBe(before);
   });
   it("does not read or mark in a discussion the person never opened", async () => {
     const p = fakePortal({ items: [talk("a")] });

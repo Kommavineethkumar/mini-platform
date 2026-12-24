@@ -71,7 +71,7 @@ The Portal or a cloud service runs each app in a container.
 - **You get:** any language, one shared set of data for a team, phones too.
 - **It costs:** hosting money for as long as apps run, someone to keep it safe and running, and company data leaves the computer. It needs the internet.
 
-Way 4 fits later, for apps a whole team must share. An app made in way 1 already has a separate server, so it could move there.
+Way 4 fits later, for apps a whole team must share (a design, a proof and the prices: `advanced-apps-server.md`). An app made in way 1 already has a separate server, so it could move there.
 
 ## What is in Mini
 

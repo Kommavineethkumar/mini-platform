@@ -196,7 +196,7 @@ describe("the sub-task card", () => {
   it("says a piece is working while the run that started it is going", async () => {
     await card({ status: "running", endedAt: undefined, resume: { heartbeatAt: Date.now() } as Run["resume"] });
     expect(one(".sub-card")?.textContent).toContain("Working");
-    expect(text(".sub-card button")).toContain("Cancel sub-agent");
+    expect(text(".sub-card button")).toContain("Stop");
   });
 
   it("distinguishes an unreadable starting run from a lost sub-task and retries only the read", async () => {
@@ -228,7 +228,7 @@ describe("the sub-task card", () => {
     expect(one(".sub-state")?.textContent).toBe("Status unconfirmed");
     expect(one(".sub-lost")).toBeNull();
     expect(text(".sub-card button")).toContain("See steps");
-    expect(text(".sub-card button")).not.toContain("Cancel sub-agent");
+    expect(text(".sub-card button")).not.toContain("Stop");
 
     const retry = all(".sub-card button").find((button) => button.textContent?.trim() === "Retry status");
     if (!retry) throw new Error("Missing Retry status");
@@ -237,7 +237,7 @@ describe("the sub-task card", () => {
     expect(one(".sub-state")?.textContent).toBe("Checking status…");
     await act(() => { finish?.(); });
     await vi.waitFor(() => expect(one(".sub-state")?.textContent).toBe("Working"));
-    expect(text(".sub-card button")).toContain("Cancel sub-agent");
+    expect(text(".sub-card button")).toContain("Stop");
     expect(text(".sub-card button")).not.toContain("Retry status");
     expect(load.mock.calls).toEqual([[starter.id], [starter.id]]);
     expect(invoke).not.toHaveBeenCalled();
@@ -249,7 +249,7 @@ describe("the sub-task card", () => {
     expect(one(".sub-card")?.textContent).not.toContain("Working");
     expect(one(".sub-card")?.textContent).toContain("Lost");
     expect(one(".sub-card .sub-lost")?.textContent).toBe("The run that started it ended before it reported back.");
-    expect(text(".sub-card button")).not.toContain("Cancel sub-agent");
+    expect(text(".sub-card button")).not.toContain("Stop");
     expect(text(".sub-card button")).toContain("See steps");
   });
 });

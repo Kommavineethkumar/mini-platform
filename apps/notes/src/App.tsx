@@ -5,6 +5,7 @@ import { Banner, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, u
 import { ADD_WORK_WORDS, NOT_IN_COPY, addWork, canAddWork, openBoard } from "./addWork";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, scopeName, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
+import { useBesidePort } from "./beside/port";
 import { useBesideNote } from "./besideNote";
 import { usePageDrop } from "./sources/usePageDrop";
 import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
@@ -29,6 +30,7 @@ import { noteLinkAt, titleSpan } from "./noteLink";
 import { useGravity } from "./labs/useGravity";
 import { useKin } from "./labs/useKin";
 import { doneOnce, onceOnly } from "./dealtWith";
+import { startText, startTitle, startedAs } from "./startNamed";
 import { useSourceLinks } from "./sources/useSourceLinks";
 import { useLiveWindowLab, useLiveWindows } from "./liveWindows";
 import { usePlace } from "./labs/usePlace";
@@ -62,6 +64,7 @@ import { useInk } from "./labs/useInk";
 import { useSeamLandings, useSeamSources } from "./labs/useSeams";
 import { useTeamToday } from "./today/useTeamToday";
 import { useToday } from "./today/useToday";
+import { useNotePast } from "./past/useNotePast";
 import { useBringBack } from "./bringback/useBringBack";
 import { usePickNotes } from "./picknotes/usePickNotes";
 import { useOwnNotes } from "./ui/useOwnNotes";
@@ -72,6 +75,7 @@ import { SHOW_NOTE, shownId } from "@mini/sdk/showItem";
 import { focusMore } from "./ui/EditorMenus";
 import { PublishPage, type PublishTarget } from "./ui/PublishPage";
 import { useShelf } from "./shelf/useShelf";
+import { usePutAnswer, type PutAnswer } from "./askset/usePutAnswer";
 import { askBoard, boardAsked } from "./board/ask";
 import { openParamOf } from "./todos/model";
 import { showTodo } from "./todos/showTodo";
@@ -80,6 +84,7 @@ import { useAsk } from "./ask/useAsk";
 import { useConnections } from "./connections/useConnections";
 import { useTags } from "./tags/useTags";
 import { useCards } from "./cards/useCards";
+import { useGoThrough } from "./gothrough/useGoThrough";
 import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";
 import { listIcon } from "./lists/model";
 import { useLists } from "./lists/useLists";
@@ -241,6 +246,7 @@ export function App() {
   const draftRef = useRef(draft); draftRef.current = draft;
   /** "Undo" on the toast after a page was added (sources/usePageDrop.ts); false when there is none to take back. */
   const pageDropRef = useRef<ReturnType<typeof usePageDrop>>({ undo: () => false, forget: () => {} });
+  const putAnswerRef = useRef<PutAnswer>({ put: async () => {}, undo: () => false, forget: () => {} });
   /** The note the "Undo" in the last delete toast brings back. */
   const lastTrashed = useRef<{ id: string; ws: string | undefined } | null>(null);
 
@@ -352,7 +358,8 @@ export function App() {
   const order = <T extends Note>(list: T[]): T[] => arrangeNotes(list, roomRef.current?.view().arrangement.pinned, sortBy());
   /** The version an edit of `id` is made on: the room refuses it if a newer one has landed meanwhile. */
   const ifSeqFor = (id: string): number | undefined => { const e = roomRef.current?.get(id); return !e ? undefined : e.pending ? sync.baseFor(id)?.seq : e.seq; };
-  const use = (r: NotesRoom | null) => { roomRef.current = r; sync.attach(r); store.current = r ? roomStore(r, ifSeqFor) : api; setRoom(r); };
+  const keepsPast = useRef<ReturnType<typeof useNotePast>>();
+  const use = (r: NotesRoom | null) => { roomRef.current = r; sync.attach(r); store.current = r ? keepsPast.current?.keeping(roomStore(r, ifSeqFor), r) ?? roomStore(r, ifSeqFor) : api; setRoom(r); };
   const unsynced = (id: string) => pending.current !== null || saving.current || !!roomRef.current?.get(id)?.pending;
   const showConflict = (c: ConflictView & { mine: string; theirsSeq?: number }) => {
     const current = conflictRef.current;
@@ -720,7 +727,7 @@ export function App() {
     // The "Undo" on the toast shown after a delete comes back the same way, as `command toast.action`.
     const offParams = mini.on("command", ({ name, args }) => {
       if (name === "view.params") { applyParams(args); void onceOnly(args, false); }
-      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !cardsRef.current.undo() && !pageDropRef.current.undo() && !listAgainRef.current.undo()) void acts.current.undoDelete();
+      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !putAnswerRef.current.undo() && !cardsRef.current.undo() && !pageDropRef.current.undo() && !listAgainRef.current.undo() && !keepsPast.current?.undo(roomRef.current)) void acts.current.undoDelete();
     });
     // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
@@ -784,20 +791,21 @@ export function App() {
     return () => { offCtx(); offVis(); offStored(); window.clearTimeout(follow); window.clearTimeout(followOpen); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
-  const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>, board = false) => {
+  const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>, board = false, params?: unknown) => {
     if (teamRoom.current) await reach.current(id);
     if (!await openNote(id)) return;
     if (todo) showTodo(refs, id, todo);
     if (board) askBoard(id);
+    void putAnswerRef.current.put(id, params);
   };
 
-  /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one; `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `board: true, at`, with "Add to-dos to Board" open), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
+  /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one (with `title`, one of that name, beside something else); `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `line` ("<line>:<words>"), at any line; with `board: true, at`, with "Add to-dos to Board" open), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
     // Another app asks for one note (`show.note`): the same as opening it by its id, and nothing else it sent is read.
     const shown = shownId(p, SHOW_NOTE);
     if (shown) p = { noteId: shown };
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; startWith?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; todo?: unknown; ask?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; startWith?: unknown; title?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; line?: unknown; todo?: unknown; ask?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {
       const want = shelfParam(a.source), item = shelfItemParam(a.item);
@@ -817,10 +825,12 @@ export function App() {
     if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startNew();
     // `{ startWith: "note" }` (the shell's list of things to start): the same, once. A new note still empty is the one asked for.
     else if (a.startWith === "note" && typeof a.noteId !== "string") {
-      if (selRef.current.kind === "new" && !pending.current) setTimeout(() => taRef.current?.focus(), 0);
+      const title = startTitle(a);
+      if (title) void acts.current.startNamed(title);
+      else if (selRef.current.kind === "new" && !pending.current && !draftRef.current) setTimeout(() => taRef.current?.focus(), 0);
       else void acts.current.startNew();
     }
-    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo), boardAsked(p, Date.now()))); }
+    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo) ?? openParamOf(a.line), boardAsked(p, Date.now()), p)); }
   }
 
   const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
@@ -947,6 +957,18 @@ export function App() {
     return true;
   };
   const startNew = () => beginNew(true);
+  /** A new note already named (startNamed.ts), beside what the person is doing: the keyboard stays there, and nothing is kept until they type. */
+  const startNamed = async (title: string) => {
+    const text = startText(title);
+    if (readOnlyRef.current || (selRef.current.kind === "new" && draftRef.current === text)) return;
+    const nav = navigation.current, ws = workspace.current;
+    const there = startedAs(title, await store.current.list().catch(() => []));
+    if (nav !== navigation.current || ws !== workspace.current) return;
+    if (there) { if (selRef.current.kind !== "note" || selRef.current.id !== there.id) await openNote(there.id); return; }
+    if (!await beginNew(false)) return;
+    draftRef.current = text; setDraft(text);
+    setTimeout(() => taRef.current?.setSelectionRange(text.length, text.length), 0);
+  };
   const startFrom = async (text: string, caret = text.length) => {
     if (!await startNew()) return false;
     onInput(text);
@@ -980,7 +1002,7 @@ export function App() {
   const back = () => backIf();
   const listAgainRef = useRef<Pick<ReturnType<typeof useListAgain>, "undo" | "forget">>({ undo: () => false, forget: () => {} });
   const cardsRef = useRef<Pick<ReturnType<typeof useCards>, "undo" | "forget">>({ undo: () => false, forget: () => {} });
-  const acts = useRef({ startNew, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
+  const acts = useRef({ startNew, startNamed, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
   /** Ask your notes (labs): puts a question handed over in view params in its box; only the person's press asks it. */
   const askFill = useRef((_question: unknown) => {});
   useEffect(() => {
@@ -998,6 +1020,8 @@ export function App() {
   const refs: NotesRefs = { selRef, shownSel, draftRef, notesRef, taRef, previewRef, workspace, store, readOnlyRef, conflictRef, deletingRef, pending, saving, timer, navigation, listVersion };
   undo.current = useSharedUndo(refs, { rootRef, composing: composingNote, onInput, announce });
   const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
+  const notePast = useNotePast(room, { noteId: sel.kind === "note" ? sel.id : null, asked: confirmDelete && room ? room.get(confirmDelete.id)?.value : null, announce, setError });
+  keepsPast.current = notePast;
   const pinChanges = useRef(new Set<string>());
   const togglePin = async () => {
     if (!current) return;
@@ -1110,8 +1134,8 @@ export function App() {
         setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
       }
       // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
-      listAgainRef.current.forget(); pageDropRef.current.forget(); cardsRef.current.forget();
-      mini.ui.toast(surface.stillOn(surface.unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom ? undefined : UNDO);
+      listAgainRef.current.forget(); pageDropRef.current.forget(); cardsRef.current.forget(); putAnswerRef.current.forget();
+      mini.ui.toast(surface.stillOn(surface.unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom && !keepsPast.current?.canUndo(id) ? undefined : UNDO);
     } catch (e) {
       if (!inScope() || navigation.current !== nav) return;
       setError(explain(e));
@@ -1121,7 +1145,7 @@ export function App() {
   };
 
   const { purging, openTrash, closeTrash, openTrashed, restoreNote, undoDelete, purge } = useTrashActions(refs, { roomRef, connectGen, connecting, trashRequest, lastTrashed, purgeReview, trash, trashError, loadTrash, flush, upsert, setViewScope, setTag, setSel, setDraft, setSave, setSaveErr, setError, setTrash, setTrashError, setConfirmPurge });
-  acts.current = { startNew, back, focusSearch, select, openTrashed, openTrash, undoDelete };
+  acts.current = { startNew, startNamed, back, focusSearch, select, openTrashed, openTrash, undoDelete };
 
   const { cableStateRef } = useCables(refs, { team, personalCopy, viewScope, beginNew, onInput, announce });
 
@@ -1130,7 +1154,10 @@ export function App() {
   const surface = useSurface(refs, { sel, notes, team, surfaceWs: ctx?.workspace ?? "", upsert, announce, openNote, flush, setDraft, setError });
   const { openLink } = surface;
   const { quoteCaret } = useSeamLandings(refs, { viewScope, onInput, announce, sources });
-  pageDropRef.current = usePageDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO, onAdd: () => { listAgainRef.current.forget(); cardsRef.current.forget(); } });
+  const besideTeam = team && !personalCopy && scope ? scopeName(scope) : undefined;
+  useBesidePort(refs, { ready: notes !== null, openId: sel.kind === "note" ? sel.id : null, openNote, onInput, home: { room: !!room || team, readOnly, ...(scope?.kind === "project" && scope.projectId ? { project: scope.projectId } : {}), ...(besideTeam ? { team: besideTeam } : {}) } });
+  pageDropRef.current = usePageDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO, onAdd: () => { listAgainRef.current.forget(); cardsRef.current.forget(); putAnswerRef.current.forget(); } });
+  putAnswerRef.current = usePutAnswer(refs, { onInput, announce, quoteCaret, undoLabel: UNDO, shared: () => !!roomRef.current, onAdd: () => { listAgainRef.current.forget(); pageDropRef.current.forget(); cardsRef.current.forget(); } });
   const baton = useBaton(batonS, refs, { sel, draft, team, readOnly, runSave, flush, onInput, upsert, setDraft, announce });
   useDuplicate(refs, { flush, upsert, removeFromList: (id) => setNotes((c) => (c ?? []).filter((n) => n.id !== id)), loadTrash, unlinkTrashed: surface.unlinkTrashed, stillOn: surface.stillOn });
   /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
@@ -1314,7 +1341,9 @@ export function App() {
   };
   const { peerByNote, editingByNote } = usePeersByNote(rs.peers, team, personalCopy);
   const peerEditing = selId ? editingByNote.get(selId) : undefined;
-  const history = useNoteHistory(refs, { sel, selId, current, draft, save, heldNamed: baton.heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError });
+  const history = useNoteHistory(refs, {
+    shared: notePast.past && notePast.versions && room ? { past: notePast.past, versions: notePast.versions, place: scopeName(room.scope), fixed: readOnly || !!conflict, write: onInput } : undefined,
+    sel, selId, current, draft, save, heldNamed: baton.heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError });
   const { revisions } = history;
 
   const keyActs = useRef({ startNew, flush, setMode });
@@ -1401,7 +1430,7 @@ export function App() {
   const listAgain = useListAgain({
     untouched: (noteId, text) => selRef.current.kind === "note" && selRef.current.id === noteId && draftRef.current === text &&
       workspace.current === mini.context?.workspace && !readOnlyRef.current && !composingNote() && !conflictRef.current && !deletingRef.current,
-    write: (text) => { pageDropRef.current.forget(); draftRef.current = text; onInput(text); void flush(); },
+    write: (text) => { pageDropRef.current.forget(); putAnswerRef.current.forget(); draftRef.current = text; onInput(text); void flush(); },
   });
   listAgainRef.current = listAgain;
   const toggleTask = useCallback((line: number, checked: boolean) => {
@@ -1499,7 +1528,7 @@ export function App() {
   const todos = useTodos(refs, { onOpen: ask.hide, sel, notes, blocked: inTrash || !!keptEntry || ask.shown, compact, readOnly, roomRef, upsert, setDraft, openNote, leaveNote: back });
   /** The note went to Trash (or out of the room) from a page or a line of ours: off the list. */
   const dropped = (id: string) => { listVersion.current++; setNotes((c) => (c ?? []).filter((n) => n.id !== id)); void loadTrash(); };
-  const connections = useConnections(refs, { sel, notes, blocked: inTrash || !!keptEntry, others: todos.shown || ask.shown, closeOthers: () => { todos.close(); ask.hide(); }, compact, readOnly, roomRef, composing: composingNote, upsert, onInput, flush, openNote, leaveNote: back, dropped });
+  const connections = useConnections(refs, { sel, notes, blocked: inTrash || !!keptEntry, others: todos.shown || ask.shown, closeOthers: () => { todos.close(); ask.hide(); }, compact, readOnly, roomRef, composing: composingNote, upsert, onInput, flush, openNote, leaveNote: back, dropped, followLink });
   const tidy = useTags(refs, { sel, notes, blocked: inTrash || !!keptEntry, compact, shared: !!room || (!!scope && scope.kind !== "personal"),
     other: { shown: todos.shown || ask.shown || connections.shown, close: () => { todos.close(); ask.hide(); connections.hide(); } }, upsert, setDraft, openNote, leaveNote: back, showInList: lists.enabled ? lists.show : setTag, renamed: lists.enabled ? lists.retag : undefined });
   const pageShown = todos.shown || ask.shown || connections.shown || tidy.shown;
@@ -1508,8 +1537,11 @@ export function App() {
   const forCards = useMemo(() => (shown === null || notes === null ? null : bringBack.open || !bringBack.above.length ? shown : shown.filter((n) => !bringBack.above.some((b) => b.id === n.id))), [shown, notes === null, bringBack.above, bringBack.open]);
   const cards = useCards(refs, { sel, notes, shown: forCards, trash, query, kind, tag, quick, blocked: inTrash || !!keptEntry, aside: pageShown, own: personal, readOnly, compact,
     closeAside: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); }, loading: notes === null && listError === null, searching: !!query.trim() && shown === null && !(hits?.query === query && hits.error),
-    sort: sortBy(), toggleSort, first: sections[0] && "color" in sections[0] ? sections[0] : undefined, rootRef, scroller: rowsRef, back, composing: composingNote, tick: todos.tick, undoing: () => { listAgain.forget(); pageDropRef.current.forget(); }, announce });
+    sort: sortBy(), toggleSort, first: sections[0] && "color" in sections[0] ? sections[0] : undefined, rootRef, scroller: rowsRef, back, composing: composingNote, tick: todos.tick, undoing: () => { listAgain.forget(); pageDropRef.current.forget(); putAnswerRef.current.forget(); }, announce });
   cardsRef.current = cards;
+  // Go through a checklist (labs): the note stays open, and its list takes the editor's place one step at a time (gothrough/).
+  const goThrough = useGoThrough(refs, { sel, draft, text: deferredDraft, notes, room, personal: !room && (!scope || scope.kind === "personal" || own), readOnly, readers: room && team && !personalCopy && scope ? `Everyone in ${scopeName(scope)} can read it.` : null,
+    blocked: !!conflict || locked || pageShown || !!history.previewing || (team && briefOpen), compact, composing: composingNote, onInput, flush, openAnywhere: (id) => openAtTodo(id, null), upsert, announce, links: { onWikiLink: followLink, onLink: openWebLink, hasNote } });
   const alone = compact || cards.on;
   const showList = !alone || (!editing && !shelfOpen && !pageShown);
   const showEditor = !alone || editing || shelfOpen;
@@ -1555,7 +1587,7 @@ export function App() {
     firstNote: <FirstNote where={whereKept} startNew={startNew} startFrom={startFrom} startKind={startKind} onImport={files.pick} />,
     moreNotes, through: lists.through,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, tagsOn, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
-    error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
+    error, setError, listError, setListError, trashError, load, loadTrash, showDeleted: notePast.showDeleted, room, scope, team, personalCopy, readOnly, compact, workspace,
     sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, railOn, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
     listName: lists.head(shown?.length, !railOn), looks: lists.looks(shown), nothing: lists.nothing, newLabel: lists.newLabel,
   };
@@ -1615,7 +1647,8 @@ export function App() {
       {todos.page}
       {connections.page}
       {tidy.page}
-      {showEditor && !keptEntry && !pageShown && (
+      {goThrough.page}
+      {showEditor && !keptEntry && !pageShown && !goThrough.shown && (
         <NoteEditor refs={refs} sel={sel} compact={alone} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
           trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
@@ -1629,7 +1662,7 @@ export function App() {
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeTicked={(...change) => { cards.forget(); listAgain.change(...change); }} tickTodo={todos.tick} onConnections={connections.show}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
-          dayStrip={<>{today.strip ?? teamToday.strip}{bringBack.strip}</>} onBringBack={bringBack.start}
+          dayStrip={<>{today.strip ?? teamToday.strip}{bringBack.strip}</>} onBringBack={bringBack.start} going={goThrough.way}
           sharedChanges={since.line && !conflict ? <SinceRead key={since.line.id} line={since.line} draft={draft} onClose={closeSince} /> : shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
@@ -1642,11 +1675,13 @@ export function App() {
 
       </main>
       {lists.notice || connections.notice}
+      {connections.peek}
 
       <NoteDialogs deleteShown={!!confirmDelete && isDeleteReviewCurrent(confirmDelete) && !readOnly} current={current} setConfirmDelete={setConfirmDelete} remove={remove}
-        room={room} team={team} personalCopy={personalCopy} scope={scope} openLink={openLink}
+        room={room} team={team} personalCopy={personalCopy} scope={scope} openLink={openLink} keeps={notePast.keeps}
         confirmPurge={confirmPurge} setConfirmPurge={setConfirmPurge} purge={purge} createLink={createLink} cancelLinked={cancelLinked} createLinked={createLinked} />
       {bringBack.sheet}
+      {notePast.dialog}
       {publishing && publishing.org === publishOrg && publishing.workspace === mini.context?.workspace && <PublishPage key={publishing.id} note={publishing} announce={announce} onClose={() => { setPublishing(null); focusMore(); }} />}
       {files.view}
       {pick.layers}

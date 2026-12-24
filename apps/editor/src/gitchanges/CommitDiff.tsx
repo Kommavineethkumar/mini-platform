@@ -1,7 +1,7 @@
 // One file against the last commit (Labs, `labsGitChanges`), in the Diff view's rows: "Last commit" under Diff, and a deleted
 // file in the panel. The file is compared as it is on disk, so edits that are not saved are not in it, and the bar says so.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Empty, Spinner } from "@mini/kit";
+import { Button, Empty, Spinner, Waiting } from "@mini/kit";
 import type { DiffRow } from "../diff";
 import { DiffView } from "../DiffView";
 import { whyNot } from "./model";
@@ -26,8 +26,8 @@ export function CommitDiff({ git, path, from, name, stamp, onRows, onShown }: { 
   useEffect(() => { told.current?.(rows); return () => told.current?.(NONE); }, [rows]);
   useEffect(() => { showing.current?.(now); return () => showing.current?.(undefined); }, [now]);
 
-  if (got?.path !== path) return <div class="center"><Spinner color="var(--muted)" /></div>;
-  if (!now) return <div class="center"><Empty icon="warn" title="Can't compare with the last commit" sub={got.error} action={<Button size="sm" icon="refresh" onClick={() => again((n) => n + 1)}>Try again</Button>} /></div>;
+  if (got?.path !== path) return <Waiting class="center"><Spinner color="var(--muted)" /></Waiting>;
+  if (!now) return <div class="center"><Empty icon="warn" title="Can't compare with your last commit" sub={got.error} action={<Button size="sm" icon="refresh" onClick={() => again((n) => n + 1)}>Try again</Button>} /></div>;
   if (rows.length) return <DiffView rows={rows} note={now.note} label={`Changes to ${name} since your last commit`} />;
   return <div class="center"><Empty icon="check" title={now.title ?? "No changes since your last commit"} sub={now.note} /></div>;
 }

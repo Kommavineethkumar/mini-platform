@@ -1,8 +1,11 @@
 // The note as a file, all notes as files, and notes from other tools: what the editor's More menu calls (EditorMenus.tsx). The
 // rules for one note are portable.ts; bringing in and taking all out are bring/, loaded when they are first asked for. Export
 // saves what is on screen, so it also works for a note that is not saved yet.
+import { useBrought } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { saveZip } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import type { ComponentChildren, ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
@@ -39,7 +42,7 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   shared: readonly NoteView[] | undefined;
   load: () => Promise<void>; workspace: Ref<string | undefined>; announce: Announce;
 }): NoteFiles {
-  const [open, setOpen] = useState<{ Window: ComponentType<ImportNotesProps>; workspace: string | undefined } | null>(null);
+  const [open, setOpen] = useState<{ Window: ComponentType<ImportNotesProps>; workspace: string | undefined; brought?: BroughtFile[] } | null>(null);
   /** Stops waiting for the toast's button. */
   const settled = useRef<(() => void) | undefined>();
   const busy = useRef(false);
@@ -80,7 +83,8 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
     settled.current?.();
     announce("Taking the notes back…");
     try {
-      const { message } = await api.importUndo(id, ws);
+      const [done, { picturesStay }] = await Promise.all([api.importUndo(id, ws), import("../bring/pictureMemory")]);
+      const message = `${done.message}${await picturesStay(id, ws)}`;
       await load();
       mini.ui.toast(message);
       announce(message);
@@ -98,24 +102,28 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   };
   useEffect(() => () => settled.current?.(), []);
 
-  const pick = async () => {
+  const pick = async (brought?: BroughtFile[]) => {
     const ws = workspace.current;
     try {
       const m = await import("../bring/ImportNotes");
-      setOpen({ Window: m.default, workspace: ws });
+      setOpen({ Window: m.default, workspace: ws, ...(brought ? { brought } : {}) });
     } catch { mini.ui.toastError("The import window did not open. Try again."); }
   };
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    if (!canImport) return "Notes can’t import into this shared space. Open your own notes first, then try again.";
+    void pick(files);
+  });
   const onAdded: ImportNotesProps["onAdded"] = (r) => {
-    void import("../bring/desk").then(({ addedWords }) => {
-      const said = r.added ? addedWords(r.added, r.from) : "These notes were already here";
+    void import("../bring/desk").then(({ addedWords, restWords }) => {
+      const said = r.added ? addedWords(r.added, r.from, r.pictures?.there) : "These notes were already here", rest = restWords(r);
       // What it added can be taken back also when it stopped half way.
       if (r.added) listen(r.import, open?.workspace);
-      mini.ui.toast(r.error === undefined ? said : `${said}. The rest were not: ${explain(r.error)}`, r.added ? TAKE_BACK : undefined);
+      mini.ui.toast(r.error === undefined ? (rest ? `${said}. ${rest}` : said) : `${said}. The rest were not: ${explain(r.error)}`, r.added ? TAKE_BACK : undefined);
       announce(said);
       return load();
     });
   };
 
-  const view = open && canImport && <open.Window workspace={open.workspace} onAdded={onAdded} onTakeBack={(l) => void takeBack(l.id, open.workspace)} onClose={() => setOpen(null)} />;
+  const view = open && canImport && <open.Window workspace={open.workspace} brought={open.brought} onAdded={onAdded} onTakeBack={(l) => void takeBack(l.id, open.workspace)} onClose={() => setOpen(null)} />;
   return { exportAs: (format) => void exportAs(format), exportSlides, exportAll: () => void exportAll(), print, pick: canImport ? () => void pick() : undefined, view };
 }

@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Disclosure, EmptyPanel, Icon, IconButton, LinkButton, Spinner } from "@mini/kit";
+import { Button, Checkbox, Disclosure, EmptyPanel, Icon, IconButton, LinkButton, SETTLE_SM, Spinner, arrive, personActed, settle } from "@mini/kit";
 import { libraryTarget } from "../accessTaken";
 import { fileIcon } from "../core";
 import { focusFell } from "../focus";
@@ -44,7 +44,8 @@ function Source({ passage, folder, lead, current, lit, faded, onOpen, onPoint }:
   </li>;
 }
 
-const ACTS: Partial<Record<NonNullable<Problem["act"]>, { label: string; open: () => void }>> = {
+/** What a problem's one button opens. */
+export const ACTS: Partial<Record<NonNullable<Problem["act"]>, { label: string; open: () => void }>> = {
   models: { label: "Open Settings", open: () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } }) },
   library: { label: "Open Library", open: () => mini.ui.openView({ app: "core", view: "library" }) },
   access: { label: "Review access", open: () => mini.ui.openView(libraryTarget()) },
@@ -53,6 +54,9 @@ const ACTS: Partial<Record<NonNullable<Problem["act"]>, { label: string; open: (
 /** What goes to the Agent and the one button that sends it, or what the Agent is doing. */
 function Foot({ turn, first, session }: { turn: Turn; first: boolean; session: Session }) {
   const box = useRef<HTMLDivElement>(null);
+  // One step gives its place to the next, and stays where it is.
+  const step = useRef(turn.phase);
+  useLayoutEffect(() => { if (step.current !== turn.phase && box.current && personActed()) arrive(box.current); step.current = turn.phase; }, [turn.phase]);
   // The pressed button goes away with its step, so focus goes to the one that took its place.
   useLayoutEffect(() => { if (focusFell()) box.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }); }, [turn.phase]);
   if (turn.phase === "asking" || turn.phase === "approval") {
@@ -141,6 +145,8 @@ export function AskPanel({ host }: { host: PanelHost }) {
   const passages = turn?.finding?.passages ?? [];
 
   useEffect(() => { field.current?.focus({ preventScroll: true }); }, [session]);
+  // The panel takes the place of the file list.
+  useLayoutEffect(() => { if (root.current && personActed()) settle(root.current, SETTLE_SM); }, []);
   // The field grows with the question, up to four lines.
   useLayoutEffect(() => { const el = field.current; if (el) { el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 92)}px`; } }, [text]);
   const was = useRef(turn?.phase);
@@ -149,6 +155,9 @@ export function AskPanel({ host }: { host: PanelHost }) {
     was.current = turn?.phase;
     if (from === turn?.phase) return;
     if (turn?.phase === "answered") setText("");
+    // What was found right after the press settles. A long look, and an answer, are about to be read: they only fade in.
+    if (body.current && turn?.phase === "found" && from !== "asking" && from !== "approval") { if (personActed()) settle(body.current, SETTLE_SM); else arrive(body.current); }
+    else if (body.current && turn?.phase === "answered") for (const el of body.current.querySelectorAll<HTMLElement>(":scope > :is(.ask-q, .ask-answered)")) arrive(el);
     if (turn?.phase === "found" || turn?.phase === "answered" || turn?.phase === "looking") { if (body.current) body.current.scrollTop = 0; }
     // Asked with Enter and not typing on: the next Enter answers, and the ring shows that it will.
     const el = field.current;

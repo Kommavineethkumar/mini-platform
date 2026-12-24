@@ -9,7 +9,7 @@ import { forgetFolds } from "./fold";
 import { Home } from "./sections/Home";
 
 const fx = vi.hoisted(() => ({
-  role: "admin",
+  role: "admin", one: false,
   apps: vi.fn(async () => [{ packageId: "notes.app", name: "Notes", required: true }] as unknown[]),
   skills: vi.fn(async () => [{ id: "k1", name: "Plain replies", updatedAt: 1 }] as unknown[]),
   snapshots: vi.fn(async () => [{ id: "s1", kind: "board", title: "Launch board", authorName: "Bo", createdAt: 1 }] as unknown[]),
@@ -28,7 +28,7 @@ vi.mock("./session", () => ({ useSession: () => ({
   org: { id: "acme", name: "Halcyon Works", workspaces: [
     { id: "a", name: "Studio", role: "admin", projects: fx.studio },
     { id: "b", name: "Ops", role: "member", projects: [] },
-  ] },
+  ].slice(0, fx.one ? 1 : 2) },
   nav: { params: {} }, go: fx.go, nameOf: (id: string) => id,
 }) }));
 vi.mock("./portal", () => ({
@@ -98,13 +98,34 @@ it("says who manages the organisation in the facts line, with no role pill per w
   expect(root.querySelector("h1")?.nextElementSibling?.textContent).toContain("Member of Halcyon Works");
 });
 
-it("shows Your work with no stat cards, and no count while nothing is open", async () => {
+it("shows Your work only when something comes after Needs you, with no stat cards", async () => {
   await paint();
-  const work = titled("Your work");
-  expect(work).toBeDefined();
-  expect(work?.textContent).not.toContain("0 open");
+  // Nothing assigned: a heading over nothing would only push the workspaces down.
+  await vi.waitFor(() => expect(titled("Your work")).toBeUndefined());
   expect(root.querySelector(".portal-stats")).toBeNull();
   expect(root.textContent).not.toContain("Assigned to you");
+  await act(() => render(null, root));
+  fx.tasks.mockResolvedValue([{ id: "t1", title: "Write the guide", assignee: "user:me", workspaceId: "a", projectId: null }]);
+  try {
+    await paint();
+    await vi.waitFor(() => expect(titled("Your work")?.textContent ?? "").toContain("Write the guide"));
+  } finally { fx.tasks.mockResolvedValue([]); }
+});
+
+it("names only what is in More on Home, and shows no fold over nothing", async () => {
+  await paint();
+  await vi.waitFor(() => expect(head()?.textContent).toContain("Apps, shared items, team skills and the catalog"));
+  await act(() => render(null, root));
+  fx.apps.mockResolvedValue([]); fx.skills.mockResolvedValue([]); fx.snapshots.mockResolvedValue([]); fx.catalog.mockResolvedValue([]);
+  fx.one = true;
+  try {
+    await paint();
+    await vi.waitFor(() => expect(fold()?.closest("[hidden]")).not.toBeNull());
+  } finally {
+    fx.one = false;
+    fx.apps.mockResolvedValue([{ packageId: "notes.app", name: "Notes", required: true }]); fx.skills.mockResolvedValue([{ id: "k1", name: "Plain replies", updatedAt: 1 }]);
+    fx.snapshots.mockResolvedValue([{ id: "s1", kind: "board", title: "Launch board", authorName: "Bo", createdAt: 1 }]); fx.catalog.mockResolvedValue([{ packageId: "notes.app", name: "Notes", version: "1.0.0", approvedAt: 1 }]);
+  }
 });
 
 it("keeps every moved block inside one closed More on Home fold, still in the DOM", async () => {

@@ -9,6 +9,7 @@ import { faultText, has, needsMe, type AskRow, type Row, rowText, search, stateT
 import { keepers, mayLookAfter, offerText } from "./keeper";
 import { useOpensRest } from "./motion";
 import { Dots, Rows } from "./ThingList";
+import { recallText } from "./recall";
 import type { Equipment } from "./useEquipment";
 
 const SEARCH_FROM = 8;
@@ -76,6 +77,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
   const lineOf = (row: Row, section: Section) => {
     const why = section === "waiting" ? needsMe(row, me, today) : null;
     if (why === "asks") { const [a, ...more] = row.asks.filter((x) => x.id !== me.id); return `${a?.name} asks for it${a?.note ? `: ${a.note}` : ""}${more.length ? ` · ${more.length} more` : ""}`; }
+    if (why === "recall") return recallText(row, me, today);
     if (why === "next") { const b = wants(row.item, today); return b ? `${b.name} has booked it from ${b.from <= today ? "today" : "tomorrow"}` : ""; }
     if (why === "fault") return `Does not work. ${faultText(row.item, me, today)}`;
     if (why === "lost") return lostText(row, me, today);

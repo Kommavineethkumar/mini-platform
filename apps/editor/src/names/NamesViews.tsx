@@ -2,7 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Icon, ToolbarButton, formatShortcut, isApplePlatform } from "@mini/kit";
 import type { Finding } from "../desk/finding";
-import { LateFind, LateUses } from "./lists";
+import { LateFind, LateRename, LateUses } from "./lists";
 import type { Names } from "./useNames";
 import "./names.css";
 
@@ -10,6 +10,7 @@ import "./names.css";
 export function NamesPanel({ names, front, desk, held, onFiles }: { names: Names; front: string | null; desk?: Finding; held?: string; onFiles(q: string): void }) {
   const { panel } = names;
   if (!panel) return null;
+  if (panel.kind === "rename") return <LateRename panel={panel} names={names} onFail={names.close} />;
   return panel.kind === "find" ? <LateFind q={panel.q} names={names} near={front} desk={desk} held={held} onFiles={onFiles} onFail={names.close} /> : <LateUses panel={panel} names={names} front={front} onFail={names.close} />;
 }
 

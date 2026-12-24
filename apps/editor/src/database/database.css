@@ -1,6 +1,6 @@
 /* The database view (DatabasePane.tsx). One ink and two weights; the accent is only on what can be followed, and in a list of
    changes a sign and a word say what a colour says. */
-/* Not `.db`: that is the body of every dialog and sheet (ui/kit tokens.css), and one box laid over the whole pane broke them all. */
+/* Not "db": that is the body of every dialog in the kit (tokens.css), and this sheet is loaded with the app. */
 .db-view { position: absolute; inset: 0; display: flex; min-width: 0; min-height: 0; container-type: inline-size; background: var(--ground); color: var(--ink); font-size: var(--fs-sm); }
 .db-grow { flex: 1; }
 .db-view mark { background: color-mix(in srgb, var(--warn) 28%, transparent); color: inherit; border-radius: var(--r-2xs); }

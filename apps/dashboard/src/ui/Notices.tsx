@@ -3,11 +3,12 @@
 // which nobody does; either way it folds into one quiet line until it ends. Words and days are in core/notices.ts, the room in
 // noticesState.ts, writing one in NoticeDialog.tsx.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, MenuItem, useListMotion } from "@mini/kit";
+import { Button, MenuItem, useListMotion, useMakesRoom } from "@mini/kit";
 import { byWords, foldKey, nameOf, noticesNow, untilWords, type Notice } from "../core/notices";
 import { notices, type Notices } from "../noticesState";
 import type { Store } from "../store";
 import { modal } from "./ctx";
+import { useWanted } from "./goto";
 import { MoreMenu } from "./MoreMenu";
 import { audience, showsAll } from "./Redacted";
 import { SiteLink } from "./SiteLink";
@@ -29,9 +30,11 @@ export function NoticesTop({ store }: { store: Store }) {
   const folded = all.filter((n) => team.folded(n)), late = all.filter((n) => waiting.has(n.id) && !team.folded(n));
   const open = all.filter((n) => !folded.includes(n) && !late.includes(n));
   useListMotion(list, open.map((n) => n.id));
+  useMakesRoom(box, unfolded && folded.length ? "folded" : "", ".nt-fold ~ .nt-card");
   useEffect(() => { if (!folded.length) setUnfolded(false); }, [folded.length]);
   useWaiting(team, late.length > 0);
   const { act, goTo } = useRows(store, box, open.map((n) => n.id));
+  useWanted("notices", (id) => { team.letIn(); if (folded.some((n) => n.id === id)) setUnfolded(true); });
   if (!all.length) return null;
 
   const row = (n: Notice) => <Row key={n.id} store={store} team={team} n={n} now={now} act={act} />;

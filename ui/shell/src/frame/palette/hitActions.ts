@@ -9,6 +9,9 @@ import type { ActionInfo } from "@mini/types";
 import { EDITOR_APP, FILES_APP, hitTarget, type CrossHit, type CrossKind } from "../../state/crossSearch";
 import { fileVerbs, folderVerbs } from "./fileActions";
 import type { MakePick } from "./make";
+import { quickOf, quickRow } from "./quickAdd";
+import { addDays, atMinute, clockSaid, dateOrder, parseQuickAdd, startOfDay, type QuickReminder } from "../../state/quickAdd";
+import { REMINDER_REMOVE, REMINDER_SET } from "../../state/reminderTimersModel";
 
 type Input = Record<string, unknown>;
 /** Words picked from an answer: what is copied, and what is said when it is not all of it. */
@@ -30,7 +33,7 @@ export type HitDo =
   }
   /** Close the tab through the Browser's own rows, which keep it in recently closed tabs. */
   | { do: "close" }
-  | { do: "open"; appId: string; params: Input }
+  | { do: "open"; appId: string; params: Input; /** In a view of its own beside what is open. Only Mini's window can. */ beside?: true }
   /** Make a file or folder, as "New…" does (makeRun.ts). */
   | { do: "make"; pick: MakePick }
   /** One more list to choose from. */
@@ -173,6 +176,17 @@ const folder: Rows = (h, c) => [
   ...folderVerbs(h.ref, c),
 ];
 
+/** One matching line of a file or a note: about the line, not about the file it is in. Its number means nothing in a note. */
+const foundLine: Rows = (h, c) => {
+  const to = hitTarget(h, c.installed);
+  return [
+    { id: "copy", title: "Copy the line", icon: "copy", key: COPY, does: { do: "copy", text: h.hay ?? "", said: "Copied the line." } },
+    ...(h.kind === "file" ? [{ id: "where", title: "Copy path and line number", icon: "link", does: { do: "copy" as const, text: `${h.ref}:${h.line ?? 1}`, said: "Copied the path and line number." } }] : []),
+    ...(to ? [{ id: "beside", title: "Open beside", icon: "columns", does: { do: "open" as const, ...to, beside: true as const } }] : []),
+    ...(h.kind === "file" && to?.appId === EDITOR_APP && c.installed(FILES_APP) ? [{ id: "files", title: "Show in Files", icon: "folder", does: { do: "open" as const, appId: FILES_APP, params: { path: h.ref } } }] : []),
+  ];
+};
+
 const chat: Rows = (h, c) => (c.has(CHAT_READ) ? [{ id: "copy", title: "Copy the last answer", icon: "copy", key: COPY, does: { do: "copyFrom", action: CHAT_READ, input: { id: h.ref, turns: true }, pick: lastAnswer, said: "Copied the last answer.", none: "There is no answer to copy in that chat yet." } }] : []);
 
 const recipe: Rows = (h, c) => (h.facts?.runs && c.has(RECIPE_RUN) ? [{
@@ -201,12 +215,47 @@ const BY_KIND: Partial<Record<CrossKind, Rows>> = {
   history: (h, c) => [...copyAddress(h), ...saveAsNote(h, c), ...bookmark(h, c)],
 };
 
+const REMINDED: ReadonlySet<CrossKind> = new Set(["note", "task", "chat", "file", "recent", "folder", "document", "tab", "bookmark", "teampage", "history"]);
+/** A reminder that opens the thing again. A web page is kept by its address, and one its app keeps to itself is not offered. */
+function remind(h: CrossHit, c: HitContext): HitVerb[] {
+  const set = c.actions.find((a) => a.id === REMINDER_SET) as ActionInfo | undefined, to = hitTarget(h, c.installed);
+  const takes = !!(set?.input as { properties?: Record<string, unknown> } | undefined)?.properties?.about;
+  const about = isWeb(h.url) ? { app: h.appId, url: h.url } : to ? { app: to.appId, params: to.params } : null;
+  if (!takes || !set || !about || !REMINDED.has(h.kind) || h.facts?.private) return [];
+  const title = line(h.title).slice(0, 200) || "Untitled", name = named(h.title);
+  const at = (q: Omit<QuickReminder, "kind" | "title" | "notes" | "needsTime">): HitDo | null => {
+    const made = quickOf(quickRow({ kind: "reminder", title, needsTime: false, notes: [], ...q }, () => set, c.now) ?? undefined);
+    return made && {
+      do: "run", action: REMINDER_SET, input: { ...made.input, about: { ...about, ...(h.workspace ? { workspace: h.workspace } : {}) } }, said: made.made, question: `Set a reminder about ${name}?`,
+      backFrom: (o) => { const id = str(obj(o).id); return id ? { action: REMINDER_REMOVE, input: { id }, said: "Took the reminder off." } : null; },
+    };
+  };
+  const once = (id: string, words: string, when: number): HitVerb[] => { const does = at({ at: when, repeat: null }); return does ? [{ id: `remind:${id}`, title: words, icon: "clock", does }] : []; };
+  const today = startOfDay(c.now), evening = atMinute(today, 18 * 60), monday = addDays(today, ((8 - new Date(today).getDay()) % 7) || 7);
+  return [{
+    id: "remind", title: "Remind me about it…", icon: "bell",
+    does: { do: "pick", title: `Remind me about ${name}`, find: "Find a time", from: [
+      ...once("hour", "In an hour", c.now + 60 * 60_000),
+      ...(evening - c.now > 60 * 60_000 ? once("evening", `This evening at ${clockSaid(evening)}`, evening) : []),
+      ...once("tomorrow", `Tomorrow at ${clockSaid(atMinute(addDays(today, 1), 9 * 60))}`, atMinute(addDays(today, 1), 9 * 60)),
+      ...(monday > addDays(today, 1) ? once("monday", `Monday at ${clockSaid(atMinute(monday, 9 * 60))}`, atMinute(monday, 9 * 60)) : []),
+      { id: "remind:when", title: "Another time…", icon: "cal", does: {
+        do: "form", label: "When, such as Friday at 3pm", submit: "Set it",
+        next: (text) => {
+          const q = parseQuickAdd(`remind me to look ${text}`, { now: c.now, order: dateOrder() });
+          return (q?.kind === "reminder" && !q.needsTime && q.title === "Look" && at({ at: q.at, repeat: q.repeat, ...(q.minutes ? { minutes: q.minutes } : {}) })) || "Say when, like “Friday at 3pm”, “in 2 hours” or “every Monday at 9”.";
+        },
+      } },
+    ] },
+  }];
+}
+
 /** What can be done with `h` now, the most useful first and what takes it away last. */
 export function hitVerbs(h: CrossHit, c: HitContext): HitVerb[] {
   const ids = new Set(c.actions.map((a) => a.id));
   const ref = h.ref ?? "";
   if (!ref && h.kind !== "bookmark" && h.kind !== "teampage" && h.kind !== "history") return [];
-  const rows = BY_KIND[h.kind]?.({ ...h, ref }, { ...c, has: (id) => ids.has(id) }) ?? [];
+  const rows = [...((h.phrase ? foundLine : BY_KIND[h.kind])?.({ ...h, ref }, { ...c, has: (id) => ids.has(id) }) ?? []), ...remind(h, c)];
   return [...rows.filter((r) => !r.danger), ...rows.filter((r) => r.danger)];
 }
 

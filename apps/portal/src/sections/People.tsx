@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Segmented, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
-import { Async, EmptyState, Note, Page, SearchBox, StatusPill, copyText, toast, useDebounced, useResource, useWidth, PageHead } from "../kitx";
+import { useNarrow } from "../fitTable";
+import { Async, EmptyState, Note, Page, SearchBox, StatusPill, copyText, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { fetchNetwork } from "../network";
 import type { NetFilter, NetworkData, Selection } from "../network";
 import { buildChart } from "../orgchart";
@@ -113,8 +114,7 @@ export function People() {
   // What each says of themselves, under their name: an extra that the list never waits for.
   const { said, now } = useStatuses(s, visible.map((m) => m.userId), view === "list" || !hasChart);
   // In a narrow pane the list keeps the person (with their title) and the role, so nothing scrolls sideways.
-  const [boxRef, width] = useWidth<HTMLDivElement>();
-  const narrow = width > 0 && width < 600;
+  const [boxRef, narrow] = useNarrow();
   const compactIdentity = (m: Member) => JSON.stringify([m.name?.trim(), m.title?.trim(), m.role]);
   const compactAddresses = new Map<string, Set<string>>();
   if (narrow && !guest && !res.loading && !res.error) {
@@ -218,12 +218,13 @@ export function People() {
                 const addresses = compactAddresses.get(compactIdentity(m));
                 const sub = addresses?.has(m.email) && addresses.size > 1
                   ? <>{m.title}<span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{m.email}</span></>
-                  : narrow ? m.title || m.email : m.email;
+                  : narrow ? <span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{m.title || m.email}</span> : m.email;
                 const status = said.get(bare(m.userId));
                 return <Who name={m.name || m.email} sub={status ? <>{sub}<span class="ell" title={statusLine(status, now)} style={{ display: "block", maxWidth: "32ch" }}>{statusLine(status, now)}</span></> : sub} />;
               } },
-              ...(hasChart && !narrow ? [{ key: "title", title: "Title", render: (m: Member) => m.title ? <span class="ell">{m.title}</span> : <span class="faint">—</span> },
-                { key: "manager", title: "Reports to", width: 150, render: (m: Member) => m.managerUserId ? <span class="ell">{s.nameOf(m.managerUserId)}</span> : <span class="faint">—</span> }] : []),
+              // A column that nobody has a word in is a row of dashes: it comes with the first title, and the first manager.
+              ...(hasChart && !narrow && people.some((p) => p.title) ? [{ key: "title", title: "Title", render: (m: Member) => m.title ? <span class="ell pt-cell" title={m.title}>{m.title}</span> : <span class="faint">—</span> }] : []),
+              ...(hasChart && !narrow && people.some((p) => p.managerUserId) ? [{ key: "manager", title: "Reports to", width: 150, render: (m: Member) => m.managerUserId ? <span class="ell pt-cell" title={s.nameOf(m.managerUserId)}>{s.nameOf(m.managerUserId)}</span> : <span class="faint">—</span> }] : []),
               { key: "role", title: "Role", width: narrow ? 90 : 120, render: (m) => ROLE_LABEL[m.role as keyof typeof ROLE_LABEL] ?? m.role },
               ...(narrow ? [] : [
                 { key: "status", title: "Status", width: 120, render: (m: Member) => <StatusPill status={m.status} /> },

@@ -1,17 +1,32 @@
-/* Settings › Notifications (Notifications.tsx, TopbarAlerts.tsx). The card gives the side inset. Tokens only. */
+/* Settings › Notifications (Notifications.tsx, NotificationApps.tsx). The card gives the side inset. Tokens only. */
 /* Each switch has its word in front of it. */
 .ntf-ctl { display: flex; flex: none; align-items: center; gap: var(--sp-5); }
 .ntf-sw { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
 .ntf-sw[data-off] > span { opacity: var(--op-disabled); }
+/* The way to more of an app: it turns over while that is open. */
+.ntf-open svg { transition: transform var(--dur-layout) var(--ease); }
 /* What this computer says about notifications: an icon in the tone, the sentence in ink, the computer's own words one press away. */
-.ntf-note { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
+.ntf-note { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--hair-0); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
 .ntf-note > svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
 .ntf-note[data-tone="warn"] > svg { color: var(--warn-ink); }
 .ntf-note[data-tone="ok"] > svg { color: var(--ok-ink); }
 .ntf-note-tx { flex: 1; min-width: 0; }
 .ntf-tech > code { display: block; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); font-family: var(--mono); font-feature-settings: var(--mono-features); font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .ntf-what { margin: 0; padding: 0 0 var(--sp-3) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
-/* Top-bar alerts: an app, then the alerts it may show, stepped in under its name so they read as its own. */
-.ntf-alert-app { border-top: 1px solid var(--hair); }
-.ntf-alert-app > .set-app-row { border-top: 0; }
-.ntf-alert-kinds { padding-left: calc(28px + var(--sp-3)); } /* style-ok: the app icon's drawn width, so the rows start under the app's name */
+/* One app: its row, then what opens under it, stepped in under its name so it reads as its own. */
+.ntf-app { border-top: 1px solid var(--hair-0); }
+.set-long-rows > .ntf-app:first-child { border-top: 0; }
+.set-long + .set-long-rows > .ntf-app:first-child { border-top: 1px solid var(--hair-0); }
+.ntf-app > .set-app-row { border-top: 0; }
+.ntf-app-more { padding: 0 0 var(--sp-2) calc(28px + var(--sp-3)); } /* style-ok: the app icon's drawn width, so the rows start under the app's name */
+/* What a notification looks like: a drawing, not a control, so it is flat and has nothing to press. */
+.ntf-ex { margin: 0; padding: 0 0 var(--sp-35); }
+.ntf-ex > figcaption { margin-bottom: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.ntf-ex-card { display: flex; align-items: center; gap: var(--sp-3); max-width: 340px; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-xl); background: var(--wash); box-shadow: 0 0 0 1px var(--hair); }
+.ntf-ex-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); color: var(--ink2); }
+.ntf-ex-tx > b { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.ntf-ex-at { align-self: flex-start; font-size: var(--fs-meta); color: var(--muted); }
+@media (forced-colors: active) { .ntf-ex-card { border: 1px solid CanvasText; } }
+.ntf-open[data-open] svg { transform: rotate(180deg); }
+:root[data-motion="reduced"] .ntf-open svg { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ntf-open svg { transition: none; } }

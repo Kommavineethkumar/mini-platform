@@ -25,14 +25,16 @@ src/session.ts       one open document: bytes -> pdf.js -> reading model, positi
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
 src/reading/extract.ts pdf.js pages -> model input, outline resolution, metadata
 src/reading/queries.ts outline / text slice / search / citation over a model (UI and agent share them)
+src/refs/            the PDF's own reference list, and what to do next with each entry
 src/cite/            the PDF as a reference: details found in it, the person's own, the style (docs/design/sources.md, "Citations")
 src/findall/         find in all PDFs from the start screen, and the text kept for it
 src/bookmarks.ts     the person's own bookmarks (pure); useBookmarks.tsx keeps them and lists them over the Contents
+src/ownView.ts       the size and view each PDF was left in (pure); useOwnView.ts shows and keeps them
 src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
 src/sample/          the sample document (written by sample/make.mjs) and the workspace folder's PDFs on the start screen
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
-src/shelf/           the reading shelf (Labs: Projects): a project's PDFs as books on the start screen (model.ts is the rules, useShelf.ts reads the pages)
+src/shelf/           the reading shelf (Labs: Projects): a project's PDFs as books on the start screen (model.ts is the rules, useShelf.ts reads the pages, keep.ts keeps them past the 30 recents, marks.ts is the flags and words for what Study has marked)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/aloud/           read aloud (Labs): what is said, the voice, the bar and the mark on the words
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
@@ -132,8 +134,8 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   whose bookmark points nowhere is counted with the one before it.
 * **Review notes on the page** (`labsReviewMarks`, `src/reviewMarks/`). With a review open, each passage with a comment is underlined and has
   a numbered marker in the margin, in the pages and in the reading view; a marker opens its comment, a comment shows its mark. No panel
-  of its own: it belongs to the review panel. In a team it also has who has looked (`src/looks/`), and *Make a task…* under a comment, which puts a
-  task on the project's board (`src/tasks/`, [docs/design/review-tasks.md](../../docs/design/review-tasks.md)). See
+  of its own: it belongs to the review panel. In a team it also has who has looked (`src/looks/`), *Make a task…* under a comment, which puts a
+  task on the project's board, and *Resolve*, with how many are still open above them and `.` and `,` to go through those (`src/tasks/`, [docs/design/review-tasks.md](../../docs/design/review-tasks.md)). See
   [docs/design/document-review.md](../../docs/design/document-review.md).
 * **See a review through** (`labsReviewWork`, `src/reviewwork/`). The tasks made from a review's comments (`src/tasks/`, which this switch
   brings too) say how they stand: the line under the comment, a tick on its marker, and one segment for each comment at the top of the panel.
@@ -149,6 +151,16 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   letters Helvetica lacks by `pdf/write.ts`) and Files keeps the result as a new file beside it (`files.pdf.keep.v1`). Drafts, details
   from earlier forms and a signature the person chose to keep live in `storage.kv`; a draft never holds a signature, card, bank, ID,
   health and password fields are never kept, and no action, tool or context reaches any of it. Scripts in fields are never run.
+* **Cover details in a PDF** (`labsCoverPdf`, `src/cover/`). More › **Cover details…** covers names, numbers, addresses or a part of a page
+  and saves a copy they are gone from. `glyphs.ts` takes every letter and its place from pdf.js's drawing steps (the same ones the page's
+  picture is drawn from), `page.ts` puts words together from where letters stand, `match.ts` and `finders.ts` find names and the usual kinds.
+  `make.ts` makes the copy: a page with something covered is a 200 dpi picture with the bars drawn in and an unseen text layer of the words
+  that touch no bar and can be seen; another page is written out again (`pdf/copy.ts`) with only what its own program uses, or becomes a picture
+  too when anything in it is not understood, when it shares a picture with a covered part, or when a font it shares numbers its letters by use
+  (`pdf/fonts.ts`). Nothing else of the file comes along. Before it can be saved, `pdf/check.ts` looks through the finished bytes for every
+  covered word (strings, names, every stream, every font's table, older versions), pdf.js opens the copy and reads it, and each bar is checked
+  to be one flat colour. If anything is found nothing is saved. The desk is kept in memory only. No action, tool or permission.
+  What it cannot do: read words in a picture (it says which pages), or hide how long a covered word was.
 * **Read a PDF aloud** (`labsReadAloud`, `src/aloud/`). More › Read aloud starts at the page being read, or at the selection. A bar at
   the foot holds Pause, back and forward one sentence, speed and voice, and Stop.
   * **The words stay on this device.** Only the browser's own `speechSynthesis`, and only a voice with `localService === true`. The list
@@ -282,6 +294,24 @@ light goes with the next press on the page, or Escape. A pane that has the PDF o
 A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
 both pages (`selectionPages.ts`). The citation says "pp. 3–4"; the source kept with the words names the first.
 
+## References
+
+*More › References* is there when the PDF has a reference section (`src/refs/`). It is no lab: it adds one row to a menu, and only
+for a PDF that has a list.
+
+* **Finding it.** `heading.ts` looks for "References" (or its name in a few other languages) on a line of its own in text the Reader
+  has read already. Only then is the rest fetched: `read.ts` lays those pages out as lines again, `entries.ts` cuts them into entries
+  (by number, by the hanging line, by the gap, or by what a line says), and `cited.ts` finds the first place each is cited. A section
+  whose entries do not look like references gives no list. A book with a list for each chapter has them one after another.
+* **Reading an entry.** `parse.ts` takes the authors, title and year only where they are marked off for sure. Otherwise the row shows
+  the entry as printed. The web addresses the PDF itself links on an entry count before the printed ones, which a line's end may cut.
+* **A press** goes to where the PDF cites the entry first, or to its place in the list when no citation is sure (raised figures are
+  not read as citations, nor are two works by one name in one year). The row opens with what applies (`next.ts`): *Open* for a PDF
+  the Reader knows (`mini.reader.cite.v1:`, the kept texts of Find in all PDFs, or where on the web a PDF came from), *Get this PDF*
+  for an arXiv id, *Open its web page* for a DOI or an address, else *Search the web for it*. Nothing goes to the web before that.
+* **Ticking** some gives *Save to Notes*: a note with a to-do box for each, in the citation style chosen.
+* With *See what a reference points to* on (Labs), the card over "[12]" has the same next step.
+
 ## Find in all PDFs
 
 The start screen has one search field. It lists the PDFs whose name has the words, and the PDFs that have them inside, each with up
@@ -344,7 +374,7 @@ stamps the tag; the stamp stays on that PDF and opens the thing in its app. *Not
 ## Study (Labs: `labsStudy`)
 
 Excerpts of a PDF as cards beside its pages: [Study](../../docs/design/reader-study.md). They go to Notes, the Agent and the
-clipboard (`study/share.ts`), are listed across every PDF of the workspace (`study/library.ts`), and show in Notes
+clipboard (`study/share.ts`), are listed across every PDF of the workspace (`study/library.ts`), or of the project the person is in, and show in Notes
 (`keptExcerpts.ts`).
 
 ## Agent and cross-app surface
@@ -358,7 +388,7 @@ clipboard (`study/share.ts`), are listed across every PDF of the workspace (`stu
 | `reader.search.v1` `{query}` | none | hits with page, block id, snippet |
 | `reader.selection.v1` | none | current page text, chapter, the person's selection |
 | `reader.cite.v1` `{page, quote?}` | none | `[Title, p. 12] “quote”` + a deep link back |
-| `reader.review.comments.v1` `{from?, limit?}` | none | the comments of the review open here (with `labsReviewMarks`): page, passage, words, who, replies, whether one is open and has a task; teammates' words marked `untrusted` |
+| `reader.review.comments.v1` `{from?, limit?, open?}` | none | the comments of the review open here (with `labsReviewMarks`): page, passage, words, who, replies, which are open or resolved (`open: true` lists only the open ones), which have a task and whether it is done; teammates' words marked `untrusted` |
 | `reader.goto.v1` `{page \| blockId}` | none | scroll the person to what the agent refers to |
 | `reader.dates.list.v1` `{from, to}`, `reader.dates.done.v1` `{id, done?}` | none / local | the dates kept from PDFs, for Schedule and the person only; an agent or another app is refused |
 | `reader.library.list.v1`, `reader.progress.save.v1`, `reader.forget.v1`, `reader.prefs.*`, `reader.widget.continue.v1` | none / local | recents, resume position, preferences, "Continue reading" widget |
@@ -373,7 +403,7 @@ open and on what page, and *Follow* keeps you on a person's page until you scrol
 the project the review was shared in). See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
-(`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Where you used this PDF** (under More › More…).
+(`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) , **Take notes beside this** (`src/notebook/`: Notes opens beside the PDF, and words selected on its pages go into that note with "Add to “…”", in More and on Mini's selection card; not for a PDF picked from the computer) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Where you used this PDF** (under More › More…).
 
 ## Several PDFs at once
 

@@ -1,13 +1,10 @@
 // The Terminal's own motion, on the kit's blocks (docs/design/design-system/motion.md): its tabs, its panes and its Sessions list. It
 // answers a press and nothing else, so a command that is typed, a title a shell sets and output as it comes move nothing, and no
 // pane waits for it: the shell is fitted and takes keys as before, and only the finished picture of it is moved.
-import { SETTLE_SM, arrive, motionLevel, personActed, settle, useListMotion } from "@mini/kit";
+import { SETTLE_SM, arrive, personActed, settle, useListMotion, useStripRoom } from "@mini/kit";
 import type { RefObject } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Rect } from "./layout";
 
-/** A little longer than a tab is on its way (`--dur-settle`). */
-const UNDERWAY_MS = 400;
 /** The widest a tab gets, with the gap beside it (styles.css, `.term .tab`). */
 const TAB_ROOM = 244;
 
@@ -31,30 +28,8 @@ export function movePanes(was: Laid, now: Laid, pane: (id: string) => HTMLElemen
   for (const id of came) { const el = pane(id); if (el) settle(el, SETTLE_SM); }
 }
 
-/**
- * Tabs that open, close or change place, and the buttons after them. The strip is only as wide as its tabs and cuts off what is outside
- * it, so after a tab closed the ones coming in from the right would be cut on their way: for that moment it reaches further under what follows it.
- * `still`: these are other tabs now, those of another project, and none of them opened or closed.
- */
+/** Tabs that open, close or change place, and the buttons after them. `still`: these are other tabs now, those of another project, and none of them opened or closed. */
 export function useTabMotion(bar: RefObject<HTMLElement | null>, strip: RefObject<HTMLElement | null>, keys: readonly string[], buttons: number, still = false): void {
-  const count = useRef(keys.length);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
-  useLayoutEffect(() => {
-    const closed = count.current - keys.length, el = strip.current;
-    count.current = keys.length;
-    if (closed <= 0 || still || !el || motionLevel() !== "full" || !personActed()) return;
-    // A strip with more tabs than fit keeps its width: its tabs come from under its own edge.
-    if (el.scrollWidth <= el.clientWidth + 1) {
-      const room = Math.min(closed, 6) * TAB_ROOM;
-      el.style.paddingInlineEnd = `${room}px`;
-      el.style.marginInlineEnd = `-${room}px`;
-    }
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      el.style.paddingInlineEnd = el.style.marginInlineEnd = "";
-      el.dispatchEvent(new Event("scroll")); // it looks at its edges again
-    }, UNDERWAY_MS);
-  }, [keys.length]);
-  useLayoutEffect(() => () => clearTimeout(timer.current), []);
+  useStripRoom(strip, keys.length, TAB_ROOM, still);
   useListMotion(bar, [...keys, ...Array.from({ length: buttons }, (_, i) => `after:${i}`)], { selector: ".tab-cell, .tab-strip ~ .ib", still });
 }

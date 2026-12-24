@@ -44,6 +44,7 @@ fn widget_options() -> Value {
                 "type": "object", "required": ["value", "label"], "properties": { "value": { "type": "string" }, "label": { "type": "string" }, "hint": { "type": "string" } }
             } },
             "from": { "type": "string", "description": "A choice: one of the app's own actions with side effect none that answers more choices." },
+            "title": { "type": "boolean", "description": "A choice, at most one of the options: what is chosen is the card's title, in place of the widget's own." },
             "default": { "description": "What counts when nothing is chosen. Required for a number." },
             "min": { "type": "number" },
             "max": { "type": "number" }
@@ -105,7 +106,8 @@ pub fn manifest_json_schema() -> Value {
                     "handler": { "enum": ["worker", "ui"] },
                     "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 600000 },
                     "view": string("For handler ui: the view that answers the action."),
-                    "reads": { "const": "sealed" }
+                    "reads": { "const": "sealed" },
+                    "asks": { "const": "every-time", "description": "Mini's Agent asks the person before every run, and nobody else but the person may run it. Needs handler worker and a describeCall handler in the worker." }
                 }
             } },
             "capabilities": { "type": "array", "items": {

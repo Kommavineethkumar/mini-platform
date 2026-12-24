@@ -48,6 +48,8 @@ function office() {
         room.reject = (op) => state.refuse?.(name, op) ?? null;
         if (method === "DELETE") { room.drop(); announce(name, { deleted: true, head: 0, roomGeneration: room.roomGeneration }); return { ok: true, deleted: true }; }
         room.who = id;
+        // The Portal has one clock for all its rooms.
+        room.clock = Math.max(...[...rooms.values()].map((r) => r.clock));
         const res = await room.request(method, path, body);
         if (path.includes("/presence")) for (const p of people) p.host.hostEmit("portal.collab.presence", { orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `dev.test.app/${name}` }, data: { peer: body } });
         if (method === "POST" && path.includes("/ops")) announce(name, { head: room.head, roomGeneration: room.roomGeneration, session: (body as { session?: string }).session });
@@ -56,7 +58,7 @@ function office() {
     });
     const mine = privateStores(o.mine);
     people.push({ host, id });
-    const open = async (tables = ["deals"]) => { const t = await openTeamRecords(host.host, { key: KEY, tables, mine: mine.store }); await t.checked; return t; };
+    const open = async (tables = ["deals"], version?: string) => { const t = await openTeamRecords(host.host, { key: KEY, tables, mine: mine.store, ...(version ? { version } : {}) }); await t.checked; return t; };
     return { host, mine, kv, open, scope };
   }
   const announce = (room: string, data: Record<string, unknown>) => {
@@ -265,6 +267,27 @@ describe("who uses the shared records", () => {
     await kim.join(); await settle(); await sam.stop({}); await settle();
     await sam.share({ copy: false }); await settle();
     expect(sam.people().map((p) => p.name)).toEqual(["Sam"]);
+  });
+  it("says which version of the app each of them has, the newer one for someone with two devices, and nothing that is no version", async () => {
+    const o = office(), sam = o.person("sam"), kim = o.person("kim"), s = await sam.open(["deals"], "1.0.1"), k = await kim.open();
+    await s.share({ copy: false }); await settle(); await k.join(); await settle();
+    // Kim's app is from before this: nobody can tell which version it is.
+    expect(s.people()).toEqual([{ id: "kim", name: "Kim" }, { id: "sam", name: "Sam", version: "1.0.1" }]);
+    k.close();
+    const newer = await kim.open(["deals"], "1.0.10"); await settle();
+    const said = () => s.people().find((p) => p.id === "kim")?.version;
+    expect(said()).toBe("1.0.10");
+    newer.close();
+    const writes = () => kim.host.requests.filter((r) => r.method === "POST" && r.path.includes("/ops")).length, before = writes();
+    const old = await kim.open(["deals"], "1.0.9"); await settle();
+    expect(said()).toBe("1.0.10");
+    expect(writes()).toBe(before);
+    await old.leave(); await settle();
+    expect(s.people().map((p) => p.name)).toEqual(["Sam"]);
+    const room = o.room("sharing");
+    if (room) room.entries["p-kim"] = { ...room.entries["p-sam"], value: { name: "Kim", version: "<b>9" } } as never;
+    const again = await sam.open(["deals"], "1.0.1"); await settle();
+    expect(again.people().find((p) => p.id === "kim")).toEqual({ id: "kim", name: "Kim" });
   });
   it("the app hears of someone new, and opening the app again writes nothing", async () => {
     const o = office(), sam = o.person("sam"), s = await sam.open();
@@ -705,6 +728,105 @@ describe("working together", () => {
     await tick(60);
     expect(kim.state()).toMatchObject({ using: "mine", removed: true });
     expect(await rowsOf(kim)).toEqual([]);
+  });
+});
+
+describe("what people say about a record", () => {
+  const both = async (roleB: CollabRole = "member") => {
+    const o = office(), samP = o.person("sam"), sam = await samP.open(), kimP = o.person("kim", roleB), kim = await kimP.open();
+    await sam.share({ copy: false });
+    await sam.store("deals").set("a", { name: "Acme", createdAt: 1 });
+    await settle(); await kim.join(); await settle();
+    return { o, sam, samP, kim, kimP };
+  };
+  const lines = (t: TeamRecords, id = "a") => t.comments("deals", id).map((c) => `${c.mine ? "me" : c.by}: ${c.text}`);
+
+  it("reaches everyone who uses the records, oldest first, and only its writer can take it back", async () => {
+    const { sam, kim } = await both();
+    expect(kim.state().talk).toBe(true);
+    await sam.comment("deals", "a", "  Who calls them?  "); await settle();
+    await kim.comment("deals", "a", "I do."); await settle();
+    expect(lines(sam)).toEqual(["me: Who calls them?", "Kim: I do."]);
+    expect(lines(kim)).toEqual(["Sam: Who calls them?", "me: I do."]);
+    const [first] = kim.comments();
+    await expect(kim.uncomment(first?.key ?? "")).rejects.toThrow(/person who said it/);
+    await sam.uncomment(first?.key ?? ""); await settle();
+    expect(lines(kim)).toEqual(["me: I do."]);
+    // The record itself is as it was.
+    expect(await rowsOf(kim)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
+  });
+
+  it("keeps the name of whoever wrote it, for when they have left, and believes the Portal over it", async () => {
+    const { o, sam, kim } = await both();
+    await kim.comment("deals", "a", "I do."); await settle();
+    expect(JSON.stringify(o.room("comments")?.entries)).toContain('"by":"Kim"');
+    expect(lines(sam)).toEqual(["Kim: I do."]);
+  });
+
+  it("goes out of sight with its record, and comes back with it", async () => {
+    const { sam, kim } = await both();
+    await kim.comment("deals", "a", "Keep this one"); await settle();
+    await sam.store("deals").remove("a"); await settle();
+    expect([lines(sam), lines(kim)]).toEqual([[], []]);
+    await expect(kim.comment("deals", "a", "Why?")).rejects.toThrow("Someone removed this record.");
+    await kim.store("deals").set("a", { name: "Acme" }); await settle();
+    expect(lines(sam)).toEqual(["Kim: Keep this one"]);
+  });
+
+  it("nothing empty, too long, by a viewer, or while offline", async () => {
+    const { o, sam, kim } = await both("viewer");
+    await sam.comment("deals", "a", "Look"); await settle();
+    expect(lines(kim)).toEqual(["Sam: Look"]);
+    await expect(kim.comment("deals", "a", "Hi")).rejects.toThrow(/look at these records/);
+    await expect(sam.comment("deals", "a", "  ")).rejects.toThrow("Write your comment first.");
+    await expect(sam.comment("deals", "a", "x".repeat(1001))).rejects.toThrow(/1,000 letters, and this one has 1,001/);
+    o.state.up = false;
+    // The connection goes at that very moment: it waits, and says so. From then on it is known.
+    await sam.comment("deals", "a", "Just now"); await settle();
+    expect(sam.comments().at(-1)).toMatchObject({ text: "Just now", mine: true, waiting: true });
+    await expect(sam.comment("deals", "a", "Later")).rejects.toThrow(/offline/i);
+    o.state.up = true;
+    expect(JSON.stringify(o.room("comments")?.entries)).not.toContain("Later");
+  });
+
+  it("what is not a comment is not shown, and a Portal without that room leaves the records alone", async () => {
+    const { o, sam } = await both();
+    for (const [i, v] of [null, { t: "deals", r: "a" }, { t: "deals", r: "a", text: 4 }, { t: "deals", r: "a", text: "   " }, { t: "nowhere", r: "a", text: "Lost" }].entries()) o.room("comments")?.set(`x${i}`, v);
+    await sam.comment("deals", "a", "Fine"); await settle();
+    expect(sam.comments().map((c) => c.text)).toEqual(["Fine"]);
+  });
+
+  it("is deleted with the shared records, and leaves the device when sharing stops", async () => {
+    const { o, sam, kim, kimP } = await both();
+    await sam.comment("deals", "a", "Private to Design"); await settle();
+    expect(JSON.stringify([...kimP.kv.store])).toContain("Private to Design");
+    await sam.stop({}); await settle();
+    expect(kim.state()).toMatchObject({ using: "mine", talk: false });
+    expect(kim.comments()).toEqual([]);
+    expect(JSON.stringify([...kimP.kv.store])).not.toContain("Private to Design");
+    // Kept with the records, until an admin deletes them.
+    const boss = await o.person("bo", "admin").open();
+    await boss.deleteKept();
+    expect(JSON.stringify(o.room("comments")?.entries)).not.toContain("Private to Design");
+  });
+
+  it("is new to the others until they have read it, and never to its writer", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms), o = office(), samP = o.person("sam"), kimP = o.person("kim");
+      const sam = await samP.open(), kim = await kimP.open();
+      await sam.share({ copy: false }); await sam.store("deals").set("a", { name: "Acme", createdAt: 1 }); await pass(10);
+      await kim.join(); await pass(5000);
+      await sam.comment("deals", "a", "Can you call them, @Kim?"); await pass(10);
+      // One clock for every room, as on a real Portal.
+      expect(kim.news()).toMatchObject([{ table: "deals", id: "a", by: "Sam", added: false, value: { name: "Acme" }, said: { text: "Can you call them, @Kim?" } }]);
+      expect([kim.state().news, sam.state().news]).toEqual([1, 0]);
+      kim.close();
+      const again = await kimP.open(); await pass(5000);
+      expect(again.state().news).toBe(1);
+      await again.readNews();
+      expect(again.state().news).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 });
 

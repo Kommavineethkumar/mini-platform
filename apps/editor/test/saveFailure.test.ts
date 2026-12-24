@@ -31,7 +31,7 @@ describe("which failure it is", () => {
 describe("what is safe", () => {
   it("calls the file on disk unchanged only when the failure came before the host opened it", () => {
     const full = host("internal", "file: No space left on device (os error 28)");
-    expect(diskUntouched("full", full, true)).toBe(false); // the write had truncated the file
+    expect(diskUntouched("full", full, true)).toBe(false); // it may have been written in place
     expect(diskUntouched("full", full, false)).toBe(true); // the check before the write failed: nothing was written
     expect(diskUntouched("readonly", host("forbidden", "file: permission denied by the operating system"), true)).toBe(true);
     expect(diskUntouched("readonlyDisk", host("internal", "file: Read-only file system (os error 30)"), true)).toBe(true);
@@ -39,7 +39,15 @@ describe("what is safe", () => {
     expect(diskUntouched("other", new Error("odd"), true)).toBe(false);
   });
 
-  it("a full disk during the write says the file may be incomplete, and claims no safety for it", () => {
+  it("a full disk says the last saved version is still there when the file was read again and is as it was", () => {
+    const c = saveFailureCard({ name: "notes.md", error: host("internal", "file: No space left on device (os error 28)"), wrote: true, kept: true, still: true });
+    expect(c.happened).toBe("This computer's disk is full, so notes.md could not be written.");
+    expect(c.safe).toBe("Your edits are still open in this tab, and Editor keeps a copy of them on this device. The last saved version of notes.md is still on the disk.");
+    expect(c.action).toBe("retry");
+    expect(saveFailureCard({ name: "a", error: host("network_error", "gone"), wrote: true, kept: false, still: true }).safe).not.toContain("still on the disk");
+  });
+
+  it("a full disk after which the file is not as it was says it may be incomplete, and claims no safety for it", () => {
     const c = saveFailureCard({ name: "notes.md", error: host("internal", "file: No space left on device (os error 28)"), wrote: true, kept: true });
     expect(c.title).toBe("Editor could not save notes.md");
     expect(c.happened).toBe("This computer's disk is full, so Mini stopped writing notes.md part way. The file on disk may now be incomplete.");

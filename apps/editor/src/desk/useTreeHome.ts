@@ -46,6 +46,7 @@ export function useTreeHome(parts: HomeParts) {
         again(undefined);
       },
       moved: (from: string, to: string) => { lists.moved(from, to); again(undefined); },
+      deleted: (at: string) => { lists.gone(at); again(undefined); },
       clear: () => { lists.clear(); visit.current++; again(undefined); },
     };
   }, []);

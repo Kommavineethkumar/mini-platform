@@ -1,6 +1,6 @@
 // A text box that can also be spoken into: a message to the team, and an answer to one. What is said is added to what is there, as
 // words the person reads and can fix.
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill, TextArea } from "@mini/kit";
 import { ListenTimer } from "./LiveBits";
 import { useDictation, type Speech } from "./useDictation";
@@ -12,6 +12,8 @@ export function SpeakBox({ label, value, max, onText, speech, onStart, onBusy, d
   const root = useRef<HTMLDivElement>(null), now = useRef(value);
   useLayoutEffect(() => { if (focus) root.current?.querySelector<HTMLElement>(focus === "speak" ? "button" : "textarea")?.focus(); }, []);
   now.current = value;
+  const [sentTo, setSentTo] = useState("");
+  useEffect(() => { let live = true; void speech.sentTo?.().then((to) => { if (live) setSentTo(to); }, () => { /* pressing Speak says what is wrong */ }); return () => { live = false; }; }, []);
   const d = useDictation(speech, (words) => onText(joined(now.current, words)), onLeft);
   const listening = d.phase === "listening", busy = d.phase !== "off";
   useEffect(() => { onBusy(busy); }, [busy]);
@@ -26,6 +28,7 @@ export function SpeakBox({ label, value, max, onText, speech, onStart, onBusy, d
         </Button>
         {listening && <><Pill kind="danger" dot>Listening</Pill><ListenTimer /></>}
       </div>
+      {sentTo && <p class="sub">{sentTo} writes down what you say. The recording is sent there.</p>}
       <div class="sr-only" role="status">{listening ? "Listening" : d.phase === "working" ? "Writing down what you said" : ""}</div>
       {d.problem && <p class="sub ho-note" role="alert">{d.problem} {d.again && <Button size="sm" onClick={d.again}>Try again</Button>}</p>}
     </div>

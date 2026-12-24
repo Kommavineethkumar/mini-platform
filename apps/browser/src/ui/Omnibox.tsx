@@ -8,6 +8,7 @@ import { fieldText, isWebUrl, securityOf } from "../core/url";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import type { Tab } from "../core/types";
 import { bookmarks, history, searchChoice, tabs } from "../state";
+import { pageLinksBeside } from "../pageLinks";
 import { useOcclusion } from "../tabActions";
 import { teamFound } from "../teamFound";
 import { teamLinks } from "../teamPages";
@@ -201,15 +202,17 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
 
   // The initial address is selected and editable, but it is not a search for the current page.
   const hist = useMemo(() => focused ? historyFor(history.value, tab) : [], [focused, history.value, !tab, tab?.private, tab?.agent, tab?.profile]);
+  // Labs, What links to this page: words from a note's title find the page it links to.
+  const linked = focused ? pageLinksBeside(tab) : null;
   const listFor = (q: string): Suggestion[] => {
     if (composingText || !focused || draft === "dismissed") return [];
     if (site) return siteSuggestions(q, site, hist);
-    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, history: hist, bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites, links: teamLinks.value });
+    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, history: hist, bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites, links: teamLinks.value, linked });
   };
   const typed = draft === "edited" && !composingText ? text : "";
   const throttled = useThrottled(typed, SUGGEST_MS);
   const query = typed.trim() ? throttled : typed;
-  const rows = useMemo(() => listFor(query), [composingText, focused, draft, query, url, tabs.value, hist, bookmarks.value, searchChoice.value, teamFound.value, teamLinks.value, sites, site]);
+  const rows = useMemo(() => listFor(query), [composingText, focused, draft, query, url, tabs.value, hist, bookmarks.value, searchChoice.value, teamFound.value, teamLinks.value, sites, site, linked]);
   const shownFor = draft === "initial" ? text : query;
   /** The list for what is in the field now: ⇥ and ↵ never act on a list that has not caught up with the last key. */
   const rowsNow = (value: string) => suggestionsDismissed.current ? [] : value === shownFor ? rows : listFor(value);
@@ -466,7 +469,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
           {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
             <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onAuxClick={(e) => openBehind(e, r)} onMouseMove={() => { if (searchingTabs || moved.current) reviewRow(i); else setSel(i); }} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
               lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" || r.site ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "team" ? <Icon name="users" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : <Icon name="globe" size={14} />}
-              title={<><span style={{ fontWeight: r.top ? "var(--fw-semibold)" : "var(--fw-regular)" }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
+              title={<><span style={{ fontWeight: r.top ? "var(--fw-semibold)" : "var(--fw-regular)" }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
               meta={r.label}
               trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
           ); })}

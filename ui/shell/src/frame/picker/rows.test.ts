@@ -3,7 +3,7 @@ import { NO_LAUNCHER_SETTINGS, type LauncherOwnCommand } from "@mini/types/launc
 import { schemaToFields } from "../../state/schema";
 import { aliasMatch, appCommandRows, argumentFields, doubled, fillInput, leadRow, ownCommandRows, ownHasInput, ownSentence, screenActions, shownRows, withScreenUse } from "./rows";
 import { needsNoHeading } from "./kind";
-import { moveBy } from "./keys";
+import { PAGE_ROWS, moveBy } from "./keys";
 import { commandPlace, ownId } from "./customize";
 
 const app = (extra: Record<string, unknown> = {}) => ({
@@ -121,6 +121,7 @@ describe("a command made for the person says what it does", () => {
 describe("small parts", () => {
   it("moves in a list and in a grid", () => {
     expect([moveBy("ArrowDown", 0, 3), moveBy("ArrowDown", 2, 3), moveBy("ArrowRight", 0, 3), moveBy("ArrowDown", 1, 9, 3), moveBy("ArrowRight", 1, 9, 3), moveBy("ArrowDown", 0, 0)]).toEqual([1, 2, null, 4, 2, null]);
+    expect([moveBy("PageDown", 0, 30), moveBy("PageDown", 27, 30), moveBy("PageUp", 12, 30), moveBy("PageUp", 3, 30)], "a page, and no further than either end").toEqual([PAGE_ROWS, 29, 12 - PAGE_ROWS, 0]);
   });
   it("names a new command from its title", () => {
     expect(ownId("Résumé de la journée !", new Set())).toBe("resume-de-la-journee");

@@ -118,7 +118,7 @@
 .creative-app .stk-sheet {
   position: fixed; left: 50%; bottom: var(--sp-4); z-index: 3; /* style-ok: the sheet sits over the board, below dialogs and menus */
   display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
-  border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow, none);
+  border: 1px solid transparent; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow, none);
   transform: translateX(-50%); animation: stk-sheet-in var(--dur-enter) var(--ease-pop, var(--ease)) both;
 }
 .creative-app .stk-sheet-title { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }

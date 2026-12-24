@@ -73,6 +73,14 @@ describe("reading one a stranger may have written", () => {
   });
 });
 
+it("reads the longest comment at once, whatever it ends in", () => {
+  // Every reader draws it again with each new comment: what follows the address must not be gone through once for every character.
+  const long = `${LINK}${".".repeat(50_000)}x ${LINK})`, t0 = performance.now(), parts = itemLinkParts(long);
+  expect(performance.now() - t0).toBeLessThan(500);
+  expect(parts.at(-1)).toEqual({ text: ")" });
+  expect(parts.map((p) => ("link" in p ? p.raw : p.text)).join("")).toBe(long);
+});
+
 it("is called by the item's name, or only by its app", () => {
   expect(itemLinkWords("Launch plan", "Canvas")).toEqual({ words: "Launch plan · Canvas", label: "Open Launch plan in Canvas" });
   expect(itemLinkWords(undefined, "Canvas")).toEqual({ words: "An item in Canvas", label: "Open an item in Canvas" });

@@ -2,6 +2,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { forgetFolds } from "./fold";
 import { Overview } from "./sections/Overview";
 
 const { catalog, agent, go, overview, devices, fixture } = vi.hoisted(() => {
@@ -165,5 +166,33 @@ it("ticks the first steps as they are done, beside the figures, and drops them w
   } finally {
     await act(() => render(null, root));
     root.remove(); overview.now = start; Object.assign(fixture, { workspaces: [], createdAt: undefined, policies: [] }); catalog.mockReset();
+  }
+});
+
+it("puts the first steps away by hand, keeps them away, and brings them back from More actions", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const start = overview.now;
+  overview.now = { ...start, members: 1 };
+  catalog.mockResolvedValue([]);
+  forgetFolds();
+  const steps = () => root.querySelectorAll('[data-testid="overview-first-steps"] button').length;
+  const press = (label: string) => act(async () => { [...document.body.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find((b) => b.textContent?.trim() === label)?.click(); });
+  try {
+    await act(() => render(h(Overview, {}), root));
+    await vi.waitFor(() => expect(steps()).toBe(3));
+    await press("Hide steps");
+    expect(steps()).toBe(0);
+    // The page is never left empty: the figures and what waits stand in their place.
+    expect(root.textContent).toContain("Nothing waiting");
+    await act(() => render(null, root));
+    await act(() => render(h(Overview, {}), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Nothing waiting"));
+    expect(steps()).toBe(0);
+    await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.click(); });
+    await press("Show first steps");
+    await vi.waitFor(() => expect(steps()).toBe(3));
+  } finally {
+    await act(() => render(null, root));
+    root.remove(); overview.now = start; catalog.mockReset(); forgetFolds();
   }
 });

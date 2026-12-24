@@ -2,6 +2,7 @@
 import { capital, sitsOut, type Booking, type BookingType, type Contents, type PlanItem, type Trip, type TripRow } from "./core";
 import { addDays, dayTitle, isTime } from "./days";
 import { names } from "./people";
+import { dueText, type Due } from "./todo";
 
 export const TYPE_NAMES: Record<BookingType, string> = { flight: "Flight", train: "Train", bus: "Bus", car: "Car", stay: "Stay", ticket: "Ticket", other: "Other" };
 /** What happens at the start of a booking, and at its end. */
@@ -117,14 +118,14 @@ export function whenText(b: Booking): string {
 }
 export const isOver = (b: Booking, today: string): boolean => !!b.from && (b.to ?? b.from) < today;
 
-/** The morning reminder for these trips. It can be seen by others, so it says neither where nor what. */
-export function reminderText(trips: readonly { row: TripRow; contents: Contents; /** How many things the person still has to book. */ toBook?: number }[], today: string): string | null {
+/** The morning reminder for these trips. It can be seen by others, so it says neither where nor what. `due`: what the person has to do before one, due about now. */
+export function reminderText(trips: readonly { row: TripRow; contents: Contents; /** How many things the person still has to book. */ toBook?: number; /** And to do before it. */ toDo?: number }[], today: string, due: readonly Due[] = []): string | null {
   const tomorrow = trips.filter((t) => t.row.from === addDays(today, 1));
   const planned = trips.filter((t) => t.row.status === "now").reduce((n, { row, contents }) => n + (layOut(row, contents, today).days.find((d) => d.today)?.entries.length ?? 0), 0);
   const unpacked = tomorrow.reduce((n, t) => n + t.contents.packing.filter((p) => !p.packed).length, 0);
-  const unbooked = tomorrow.reduce((n, t) => n + (t.toBook ?? 0), 0), are = (n: number, what: string) => (n ? [`${n === 1 ? "1 thing is" : `${n} things are`} not ${what} yet`] : []);
-  const starts = tomorrow.length ? ["Your trip starts tomorrow", names([...are(unpacked, "packed"), ...are(unbooked, "booked")])].filter(Boolean).join(", ") : "";
-  return [planned ? `${planned === 1 ? "1 thing" : `${planned} things`} on your trip's plan today` : "", starts].filter(Boolean).join(". ") || null;
+  const unbooked = tomorrow.reduce((n, t) => n + (t.toBook ?? 0), 0), undone = tomorrow.reduce((n, t) => n + (t.toDo ?? 0), 0), are = (n: number, what: string) => (n ? [`${n === 1 ? "1 thing is" : `${n} things are`} not ${what} yet`] : []);
+  const starts = tomorrow.length ? ["Your trip starts tomorrow", names([...are(unpacked, "packed"), ...are(unbooked, "booked"), ...are(undone, "done")])].filter(Boolean).join(", ") : "";
+  return [planned ? `${planned === 1 ? "1 thing" : `${planned} things`} on your trip's plan today` : "", starts, dueText(due, today)].filter(Boolean).join(". ") || null;
 }
 
 const EVENT_MINUTES = 60;

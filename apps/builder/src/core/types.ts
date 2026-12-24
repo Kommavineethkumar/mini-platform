@@ -95,8 +95,8 @@ export interface Draft {
   widgetDesign?: Record<string, import("./widgetDesign").WidgetDesign>;
 }
 
-/** Where a version went: this person's own Mini, people it was shared with, or a file. */
-export type SentTo = "mini" | "shared" | "file";
+/** Where a version went: this person's own Mini, people it was shared with, or a file. `asked`: an admin has it and has not said yes, so nobody else has it yet. */
+export type SentTo = "mini" | "shared" | "file" | "asked";
 /** One version that left Builder (core/published.ts). What it was made of is kept, so it can be put back whatever the chat did since. */
 export interface SentVersion {
   version: string;
@@ -112,6 +112,8 @@ export interface SentVersion {
   naming?: import("./naming").Naming;
   /** Where it is known to have gone. Absent: it was made ready, and nobody is known to have it. */
   out?: SentTo[];
+  /** What its maker says is new in it, and in the ones before (core/app/news.ts). Absent: not asked yet, as for one only added here. */
+  news?: import("./app/news").Note[];
 }
 
 export type TurnStatus = "done" | "failed" | "stopped";
@@ -144,6 +146,11 @@ export interface Turn {
   plan?: string;
   /** A turn that changed the app's name or icon: both as they were and as they became, so undo and redo carry them (core/naming.ts). */
   naming?: { from: import("./naming").Naming; to: import("./naming").Naming };
+  /** A turn that took in a version of this app from another workspace, as it was or put together with what was here (core/carry.ts). */
+  took?: import("./carried").Took;
+  /** This page and every one before it was made here, on the person's own ask: no teammate's page and no session's turn is among them
+   *  (core/app/realPreview.ts). Absent when that is not known, as on turns kept before there was such a mark. */
+  mine?: true;
 }
 
 /** An html app draft: the current source, its header, and the history undo moves through. */

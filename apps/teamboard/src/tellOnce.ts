@@ -12,7 +12,7 @@ export type Told = { ok: true } | { ok: false; unsure: boolean; error: string };
 const SKEW_MS = 60_000;
 const UNSURE = "The portal did not confirm this, so it may not have arrived. Try again: it is not sent twice.";
 
-export async function tellOnce(api: TellApi, note: { taskId: string; body: string; meId: string; /** When it was first tried. */ since: number; check: boolean }): Promise<Told> {
+export async function tellOnce(api: TellApi, note: { taskId: string; body: string; meId: string; /** When it was first tried. */ since: number; check: boolean; /** The comment it answers. */ parentId?: string }): Promise<Told> {
   const { taskId, body, meId } = note;
   const arrived = async () => (await api.comments(taskId)).some((c) => !c.from && c.author?.id === meId && c.body === body && c.createdAt >= note.since - SKEW_MS);
   if (note.check) {
@@ -20,7 +20,7 @@ export async function tellOnce(api: TellApi, note: { taskId: string; body: strin
     catch { return { ok: false, unsure: true, error: UNSURE }; }
   }
   try {
-    const c = await api.addComment(taskId, body);
+    const c = await api.addComment(taskId, body, undefined, note.parentId);
     if (typeof c?.id === "string" && c.id.trim() && c.taskId === taskId && c.body === body && c.author?.id === meId) return { ok: true };
   } catch (e) {
     if (!mayHaveSaved(e)) return { ok: false, unsure: false, error: explain(e) };

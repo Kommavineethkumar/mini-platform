@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 /// The constraint key.
 pub const KEY: &str = "actions";
 /// Most patterns one declaration may list.
-pub const MAX: usize = 24;
+pub const MAX: usize = 32;
 const PATTERN_MAX: usize = 120;
 
 fn segment_ok(s: &str) -> bool {
@@ -63,7 +63,7 @@ pub fn matches(pattern: &str, action: &str) -> bool {
     }
 }
 
-/// The declared list, checked: `None` when the key is absent; an error for anything but 1 to 24 valid, distinct patterns.
+/// The declared list, checked: `None` when the key is absent; an error for anything but 1 to 32 valid, distinct patterns.
 pub fn parse(constraints: &Map<String, Value>) -> MiniResult<Option<Vec<String>>> {
     let Some(v) = constraints.get(KEY) else { return Ok(None) };
     let bad = || MiniError::invalid(format!(

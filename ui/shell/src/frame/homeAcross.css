@@ -1,0 +1,67 @@
+/* Today across your workspaces (labs.acrossDay, HomeAcross.tsx): a lane a workspace on one line of hours. No grid, only faint ticks;
+   the events are soft shapes in the hue of their workspace's badge, and the line for now is the one strong stroke. Which form is drawn
+   (lanes, or a list in a narrow pane) is HomeAcross.tsx's, by the width it has. */
+.ha { --ha-head: calc(var(--sp-12) * 2.75 * var(--text-scale)); --ha-h: max(var(--hit), calc(var(--fs-sm) * 1.8)); --ha-top: calc(var(--fs-sm) * 1.6 + var(--sp-2)); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.ha ul { list-style: none; margin: 0; padding: 0; }
+.ha-lanes { position: relative; isolation: isolate; padding: var(--ha-top) var(--sp-35) var(--sp-3); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); }
+.ha-list { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ha-lane { --ha-edge: color-mix(in oklab, var(--ha-hue) 34%, transparent); display: grid; grid-template-columns: var(--ha-head) minmax(0, 1fr); column-gap: var(--sp-4); align-items: start; }
+
+/* The hours and the line for now lie over the same width as every lane's events, and under them, so a title is never struck through. */
+.ha-line { position: absolute; inset-block: var(--sp-2) var(--sp-2); inset-inline: calc(var(--sp-35) + var(--ha-head) + var(--sp-4)) var(--sp-35); pointer-events: none; }
+.ha-hour { position: absolute; inset-block: 0; inset-inline-start: var(--x); width: 0; display: flex; justify-content: center; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ha-hour > span { flex: none; white-space: nowrap; }
+.ha-hour::before { content: ""; position: absolute; inset-block: calc(var(--fs-sm) * 1.6) 0; inset-inline-start: 0; border-inline-start: var(--bw) solid var(--hair-0); }
+.ha-now { position: absolute; inset-block: calc(var(--fs-sm) * 1.6) 0; inset-inline-start: var(--x); border-inline-start: var(--bw-strong) solid var(--accent); border-radius: var(--r-pill); }
+
+/* A lane's head */
+.ha-head { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.ha-name { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; min-height: var(--ha-h); box-sizing: border-box; font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.3; color: var(--ink); text-align: start; }
+.ha-name > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.ha-sub { font-weight: var(--fw-regular); font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); text-align: start; }
+.ha-head > button { margin: 0; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; font-family: inherit; }
+.ha-head > button.ha-sub { min-height: var(--hit-sm); }
+.ha-head > button:hover { color: var(--ink); text-decoration: underline; }
+
+/* The events */
+.ha-track { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.ha-blocks { position: relative; height: calc(var(--ha-lines) * (var(--ha-h) + var(--sp-05)) - var(--sp-05)); }
+.ha-at { position: relative; isolation: isolate; min-width: 0; max-width: 100%; }
+.ha-blocks > .ha-at { container: ha-at / inline-size; position: absolute; inset-block-start: calc(var(--line) * (var(--ha-h) + var(--sp-05))); inset-inline-start: var(--x); width: var(--room); height: var(--ha-h); pointer-events: none; }
+.ha-allday { display: flex; flex-wrap: wrap; gap: var(--sp-05); }
+/* The shape is as long as the event; its title may run on past it, up to the next one. */
+.ha-shape { position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--w, 100%); box-sizing: border-box; border-radius: var(--r-md); background: color-mix(in oklab, var(--ha-hue) 16%, var(--raised)); box-shadow: inset 0 0 0 var(--bw) var(--ha-edge); }
+.ha-event { position: relative; pointer-events: auto; display: flex; align-items: center; gap: var(--sp-1); width: fit-content; min-width: var(--w, 0); max-width: 100%; height: var(--ha-h); box-sizing: border-box; margin: 0; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; }
+.ha-at[data-clash] .ha-shape { box-shadow: inset 0 0 0 var(--bw-strong) var(--warn); }
+.ha-at:has(.ha-event:hover) .ha-shape { background: color-mix(in oklab, var(--ha-hue) 26%, var(--raised)); }
+.ha-at:has(.ha-event:active) .ha-shape { background: color-mix(in oklab, var(--ha-hue) 32%, var(--raised)); }
+.ha-event:focus-visible, .ha-head > button:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw); }
+.ha-at[data-allday] :is(.ha-shape, .ha-event) { border-radius: var(--r-pill); }
+.ha-at[data-allday] .ha-event { height: max(var(--hit-sm), calc(var(--fs-sm) * 1.6)); }
+.ha-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ha :is(.ha-event, .ha-clashes, .ha-over) svg { flex: none; color: var(--warn-ink); }
+/* Too narrow for a word: the shape, its sign and its name on hover and in a screen reader. */
+@container ha-at (max-width: 48px) { .ha-title { display: none; } }
+
+.ha-none { margin: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); padding-inline: var(--sp-1); }
+.ha-track > .ha-none { display: flex; align-items: center; width: fit-content; min-height: var(--ha-h); padding: 0; background: var(--raised); position: relative; }
+.ha-clashes { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); line-height: 1.4; color: var(--ink2); }
+.ha-clashes > li { display: flex; align-items: flex-start; gap: var(--sp-15); padding-inline: var(--sp-1); }
+.ha-clashes span { min-width: 0; overflow-wrap: anywhere; }
+
+/* The list of a narrow pane is the page's own rows, and their words wrap. */
+.ha-when { flex: none; min-width: calc(var(--sp-12) * 1.25 * var(--text-scale)); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ha-rows :is(.home-row-title, .home-row-sub) { white-space: normal; overflow-wrap: anywhere; }
+.ha-over { display: flex; align-items: center; gap: var(--sp-1); }
+.ha .btn.ha-more { align-self: flex-start; }
+
+@media (prefers-contrast: more) { .ha-lane { --ha-edge: var(--ink2); } .ha-hour::before { border-color: var(--hair3); } }
+:root[data-contrast="more"] .ha-lane { --ha-edge: var(--ink2); }
+:root[data-contrast="more"] .ha-hour::before { border-color: var(--hair3); }
+@media (forced-colors: active) {
+  .ha-lanes, .ha-shape { border: var(--bw) solid ButtonText; }
+  .ha :is(.ha-event, .ha-clashes, .ha-over) svg { color: CanvasText; }
+  .ha-at[data-clash] .ha-shape { border: var(--bw-strong) solid Highlight; }
+  .ha-hour::before { border-color: GrayText; }
+  .ha-now { border-color: Highlight; }
+}

@@ -90,18 +90,51 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("first run", () => {
-  it("offers one thing to do, and a name and Enter are enough", async () => {
-    await mount();
+  it("has the form open, a name and Enter are enough, and the thing's page opens", async () => {
+    await mount(); await settle(20);
     expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
-    expect(root.querySelector('[type="search"]')).toBeNull();
+    expect(document.activeElement).toBe(field("What is it"));
     await press("Add thing");
+    expect(root.querySelector(".bl-new")?.textContent).toContain("Give it a name.");
     await key(await type("What is it", "Kettle"), "Enter");
-    expect(top()).toBeNull();
+    expect(top()?.textContent).toContain("Kettle"); await press("Close");
     expect(rows()).toEqual(["KKettle"]);
     expect(text()).toContain("Added: Kettle");
     expect(shell.setTitle).toHaveBeenLastCalledWith("Belongings", "1 thing");
     await press("Undo");
     expect(text()).toContain("What do you own, and where is it?");
+  });
+  it("shows the day a warranty ends, from a common name and how long it is", async () => {
+    await mount();
+    await press("Bicycle");
+    expect(field("What is it").value).toBe("Bicycle"); expect(document.activeElement).toBe(field("Where it is kept"));
+    await type("Where it is kept", "Shed");
+    await act(async () => { [...root.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "2 years")?.click(); });
+    expect(text()).toContain("Until 24 December 2028");
+    await press("Add thing");
+    expect(top()?.textContent).toContain("Until 24 December 2028");
+  });
+  it("carries what is filled in over to the whole form", async () => {
+    await mount();
+    await type("What is it", "Lamp"); await type("Where it is kept", "Hall"); await press("More details");
+    expect(field("What is it").value).toBe("Lamp");
+    await type("Serial number", "L-1"); await press("Add thing", top() ?? document);
+    expect(rows()[0]).toContain("Hall");
+  });
+  it("shows an example with one press and removes it with another", async () => {
+    await mount();
+    await press("See an example");
+    expect(top()?.textContent).toContain("Washing machine (example)"); expect(top()?.textContent).toContain("Until 24 October 2028");
+    await press("Close");
+    expect(text()).toContain("The washing machine is an example.");
+    await press("Remove the example");
+    expect(text()).toContain("What do you own, and where is it?");
+  });
+  it("is ready to type in when it is asked to start, and leaves a list with things as it is", async () => {
+    await mount({ startWith: "first" }); await settle(20);
+    expect(document.activeElement).toBe(field("What is it"));
+    await run("belongings.add.v1", { name: "Sofa" }); await act(async () => { render(null, root); }); await mount({ startWith: "first" }); await act(async () => { send("params", { startWith: "first" }); }); await settle(20);
+    expect(root.querySelector(".bl-new")).toBeNull(); expect(document.activeElement).toBe(document.body);
   });
   it("keeps the currency of the person's country once, before any price is written", async () => {
     host.kv.delete("money");
@@ -114,7 +147,7 @@ describe("first run", () => {
 describe("writing a thing down", () => {
   it("says at once when a return and a warranty end, and keeps all of it", async () => {
     await mount();
-    await press("Laptop");
+    await press("Laptop"); await press("More details");
     expect(field("What is it").value).toBe("Laptop");
     await type("Bought on", "2026-12-20");
     await type("Can be returned", "days");
@@ -129,7 +162,7 @@ describe("writing a thing down", () => {
   });
   it("says what is wrong beside what was typed, and loses none of it", async () => {
     await mount();
-    await press("Add thing");
+    await press("More details");
     await press("Add thing", top() ?? document);
     expect(top()?.textContent).toContain("Give it a name");
     await type("What is it", "Sofa"); await type("Price (€)", "a lot");
@@ -143,21 +176,21 @@ describe("writing a thing down", () => {
   });
   it("asks before Escape or a press outside throws away what was typed", async () => {
     await mount();
-    await press("Laptop");
+    await press("Laptop"); await press("More details");
     await key(field("What is it"), "Escape");
     expect(top()).toBeNull();
-    await press("Laptop"); await type("Serial number", "PF-4K");
+    await press("More details"); await type("Serial number", "PF-4K");
     await key(field("What is it"), "Escape");
     expect(top()?.textContent).toContain("What you typed here will be lost.");
     await press("Keep editing");
     expect(field("Serial number").value).toBe("PF-4K");
     await key(field("What is it"), "Escape"); await press("Discard"); await settle(40);
     expect(top()).toBeNull();
-    expect(nameOf(document.activeElement ?? root)).toBe("Laptop");
+    expect(nameOf(document.activeElement ?? root)).toBe("More details");
   });
   it("takes the keyboard to the field that is wrong", async () => {
     await mount();
-    await press("Add thing"); await press("Add thing", top() ?? document);
+    await press("More details"); await press("Add thing", top() ?? document);
     expect(document.activeElement).toBe(field("What is it"));
     await type("What is it", "Sofa"); await type("Price (€)", "a lot"); await press("Add thing", top() ?? document);
     expect(document.activeElement).toBe(field("Price (€)"));
@@ -336,7 +369,7 @@ describe("photos", () => {
   it("says so in the form of a new thing, and what was typed stays", async () => {
     drawing();
     await mount();
-    await press("Add thing"); await type("What is it", "Fridge");
+    await press("More details"); await type("What is it", "Fridge");
     await paste(png("a very long name from a camera or a chat 0042.HEIC", ""), png("good.png"));
     await settle(20);
     expect(top()?.querySelector('[role="alert"]')?.textContent).toBe("“a very long name fr…at 0042.HEIC” cannot be opened here. Try a JPEG or PNG, or paste a screenshot.");
@@ -356,7 +389,7 @@ describe("photos", () => {
   it("can come with a new thing, and are not read again to show the list", async () => {
     drawing();
     await mount();
-    await press("Add thing"); await type("What is it", "Fridge");
+    await press("More details"); await type("What is it", "Fridge");
     await paste(png("good.png"), png("good2.png"));
     await settle(20);
     await press("Leave out photo 2");

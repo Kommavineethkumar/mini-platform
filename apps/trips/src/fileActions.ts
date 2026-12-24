@@ -150,7 +150,7 @@ export function fileActions(which: (ctx: WorkerCtx, ref: unknown) => Promise<Tri
       const [trip, c] = await Promise.all([readTripById(ctx, file.tripId), readOne(ctx, file.tripId)]);
       if (!trip) { await rewrite(ctx, [IMPORTS], rest); throw problem(`The trip “${file.trip}” was deleted, so there is nothing to take back.`, "not_found"); }
       if (trip.team) throw problem(`“${trip.name}” is shared with ${trip.team.place} now, so what came from ${file.name} stays. Delete what is not needed one by one.`, "conflict");
-      if (file.made === markOf(trip) && !c.packing.length && [...c.plan, ...c.bookings].every(same)) {
+      if (file.made === markOf(trip) && !c.packing.length && !c.todo.length && [...c.plan, ...c.bookings].every(same)) {
         await deleteTrip(ctx, trip.id);
         await rewrite(ctx, [IMPORTS], rest);
         return { removed: c.plan.length + c.bookings.length, deletedTrip: trip.id, message: `Took back the trip “${trip.name}”. It waits under Deleted trips for 30 days.` };

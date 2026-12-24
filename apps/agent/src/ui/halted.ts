@@ -67,7 +67,7 @@ export function haltedBatch(run: Run): Batch | undefined {
   }
   const fan = [...run.steps].reverse().find((s) => s.virtualKind === "fanout" && s.children?.length);
   if (fan?.children) {
-    return { noun: ["sub-task", "sub-tasks"], items: fan.children.map((k) => ({ text: k.task, state: k.status === "done" ? "done" : k.status === "error" ? "failed" : "left" })) };
+    return { noun: ["part", "parts"], items: fan.children.map((k) => ({ text: k.task, state: k.status === "done" ? "done" : k.status === "error" ? "failed" : "left" })) };
   }
   return undefined;
 }

@@ -185,6 +185,37 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     undo.click();
     await vic.says("Ben has it since");
     await until("as it was", () => (things()[0]?.value as { holder?: { id: string } } | undefined)?.holder?.id === id("Ben"));
+    // Asha needs it again. Ben has another app in front: he is told, and she is when it is back.
+    await asha.press("Projector");
+    await asha.press("More for Projector");
+    ben.front(false);
+    await asha.anywhere("Ask for it back…");
+    await asha.anywhere("Ask for it back");
+    await vic.says("Asha asked Ben to bring it back by");
+    await until("the notice for Ben", () => ben.told().some((s) => s.startsWith("Asha asks for Projector back by ")));
+    ben.front(true); asha.front(false);
+    await ben.says("Asha asks for it back by");
+    await ben.press("It's back");
+    await until("the notice for Asha", () => asha.told().includes("Projector is back, as you asked"));
+    await until("nobody asks any more", () => !room.entries().some((e) => e.id.startsWith("b:")));
+    await vic.says("Free");
+    // A screen goes with the projector: Asha says so, and Ben takes both in one press and brings both back.
+    await ben.press("Add a shared thing");
+    await ben.fill("What is it", "Screen");
+    await ben.anywhere("Add it");
+    await asha.press("Projector");
+    await asha.press("More for Projector");
+    await asha.anywhere("Choose what goes with it…");
+    (await until("the choice", () => [...document.querySelectorAll<HTMLInputElement>("[role=dialog] input[type=checkbox]")].find((i) => i.labels?.[0]?.textContent === "Screen"))).click();
+    await asha.anywhere("Save");
+    await vic.press("Screen");
+    await vic.says("Goes with");
+    await ben.press("Projector");
+    await ben.press("Take both");
+    await vic.says("2 things, 2 in use");
+    await ben.press("Both are back");
+    await until("both are free", () => !room.entries().some((e) => (e.value as { holder?: object }).holder));
+    await vic.says("2 things");
     other.close(); room.close();
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.unstubAllGlobals(); vi.doUnmock("@mini/sdk"); await t.end(); }

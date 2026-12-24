@@ -3,13 +3,19 @@
 html.isl-root, html.isl-root body, html.isl-root #root { background: transparent !important; margin: 0; height: 100%; overflow: hidden; }
 .isl {
   --isl-top: 0px;
-  width: 100%; height: 100%; box-sizing: border-box;
+  /* At rest it has its own size, not the window's: the window takes the card's size first, and a shape that filled it would
+     be an empty black box until the card is drawn. Opening then grows from the pill or the notch to the card. */
+  width: min(100%, var(--isl-w, 100%)); height: min(100%, 28px); margin-inline: auto; box-sizing: border-box;
   display: flex; flex-direction: column;
   background: #000; color: #fff; /* style-ok: matches the hardware notch, so it stays black in every theme (owner decision) */
   border-radius: 0 0 14px 14px;
   font-size: var(--fs-sm);
   overflow: hidden;
 }
+.isl.notch { height: min(100%, var(--isl-top)); }
+.isl.open { width: 100%; height: 100%; transition: width var(--dur-base) var(--ease), height var(--dur-base) var(--ease), border-radius var(--dur-base) var(--ease); }
+:root[data-motion="reduced"] .isl.open { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .isl.open { transition: none; } }
 .isl.pill { border-radius: 14px; }
 .isl.open { border-radius: 0 0 22px 22px; }
 .isl.pill.open { border-radius: 18px; }

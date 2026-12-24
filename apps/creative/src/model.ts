@@ -7,6 +7,7 @@
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
 import { sourceMarkdown, type CardSource } from "./cardSource";
 import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
+import { lookInPlace, askLookProblem, ASK_LOOK_PREFIX, type AskLook } from "./lookItems";
 import { planId, plannedProblem, PLAN_PREFIX, type PlanItem } from "./planItems";
 import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
@@ -309,7 +310,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -387,6 +388,8 @@ export function itemProblem(x: unknown): string | null {
     if (!isText(x.from, LIMITS.id) || !isText(x.to, LIMITS.id) || x.from === x.to || Object.keys(x).some((k) => !LINK_KEYS.has(k))) return "Choose two different cards to connect.";
     return x.label === undefined || (isText(x.label, LINK_LABEL_MAX) && !/[\n\r]/.test(x.label)) ? null : `Name the link in up to ${LINK_LABEL_MAX} characters on one line.`;
   }
+  // Someone asked to look at a card or the session (askLook.ts).
+  if (x.t === "asklook") return askLookProblem(x);
   // Writing round (Labs; round.ts): when it starts and ends, and who started it.
   if (x.t === "round") return roundProblem(x);
   // Session plan (Labs; hostPlan.ts): the steps, the one on now, and who set it.
@@ -609,6 +612,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // A warm-up lives under its own id, and that id holds nothing else; an answer only under its warm-up's key and its person.
   if (((value as { t?: unknown }).t === "warmup") !== (id === WARMUP_ID)) return id === WARMUP_ID ? "This place holds the warm-up." : "The warm-up has its own place in a session.";
   if ((value as { t?: unknown }).t === "warm" && !answerAt(id, value as WarmAnswer)) return "An answer is kept under the person who gave it.";
+  // An ask to look lives at the one place it has for that card and person, and those places hold nothing else.
+  if (((value as { t?: unknown }).t === "asklook") !== id.startsWith(ASK_LOOK_PREFIX) || (id.startsWith(ASK_LOOK_PREFIX) && !lookInPlace(id, value as AskLook))) return "An ask to look has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -738,9 +743,9 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, its planned event's, its drawings' and stickers', its place in a stack's and its stack's name's. */
+/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, an ask to look at it, its planned event's, its drawings' and stickers', its place in a stack's and its stack's name's. */
 const goesWith = (v: Item): string | undefined =>
-  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "ink" || v.t === "sticker" ? v.card : undefined;
+  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "ink" || v.t === "sticker" || v.t === "asklook" ? v.card : undefined;
 
 /** What goes with each card when it is deleted, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
@@ -998,7 +1003,7 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its answers, the link to its task, its planned event, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
+    // Its votes, its answers, the asks to look at it, the link to its task, its planned event, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
@@ -1016,7 +1021,7 @@ export function oneLine(text: string, max = 60): string {
 /** How many cards the recap names as the ones with the most votes. */
 export const RECAP_TOP = 3;
 
-/** `answers`: what people answered on it, a line each (answers.ts). */
+/** `lane`: the lane to say beside it, empty where a heading says it. `answers`: what people answered on it, a line each (answers.ts). */
 export interface RecapCard { id: string; text: string; lane: string; votes: number; label?: Label; origin?: string; answers?: string[] }
 /** What people answered on a card, a line each ("Ben: Yes, both sizes"): answers.ts `answerLines`. */
 export type AnswersFor = (card: string) => readonly string[];
@@ -1028,40 +1033,23 @@ export const NO_TASKS: TasksFor = () => undefined;
 /** How many cards each lane of the recap names before it says how many more there are. */
 export const RECAP_LANE_CARDS = 5;
 export interface Recap {
-  /** Each lane in order, with how many cards it holds. */
-  lanes: { id: string; title: string; cards: number }[];
-  /** Each lane in order with its cards, most votes first (a tie goes to the card written first), at most
-   *  RECAP_LANE_CARDS of them, and how many more it holds. */
-  groups: { id: string; title: string; cards: RecapCard[]; more: number }[];
   /** The cards with the most votes, most first (a tie goes to the card written first); only cards with a vote. */
   top: RecapCard[];
   cards: number;
   votes: number;
 }
 
-/** What a session came to, at a glance: cards per lane, the cards with the most votes, and the total. */
+/** What a session came to, at a glance: the cards with the most votes, and the total. The recap itself is in recapOrder.ts. */
 const byVotesThenPlace = (a: CardView, b: CardView) => b.votes - a.votes || byPlace(a, b);
-const recapCard = (c: CardView, lane: string, answers = NO_ANSWERS): RecapCard => {
-  const origin = cardOrigin(c.card), said = answers(c.id);
-  return {
-    id: c.id, text: oneLine(c.card.text), lane, votes: c.votes,
-    ...(isLabel(c.card.label) ? { label: c.card.label } : {}), ...(origin ? { origin } : {}), ...(said.length ? { answers: [...said] } : {}),
-  };
-};
 
-export function recapOf(board: Board, max = RECAP_TOP, perLane = RECAP_LANE_CARDS, answers = NO_ANSWERS): Recap {
-  const all: (RecapCard & { at: number })[] = [];
-  const groups: Recap["groups"] = [];
-  const lanes = board.lanes.map(({ lane, cards }) => {
-    for (const c of cards) if (c.votes > 0) all.push({ ...recapCard(c, lane.title), at: c.card.at });
-    const sorted = [...cards].sort(byVotesThenPlace);
-    const shown = sorted.slice(0, Math.max(0, perLane));
-    groups.push({ id: lane.id, title: lane.title, cards: shown.map((c) => recapCard(c, lane.title, answers)), more: sorted.length - shown.length });
-    return { id: lane.id, title: lane.title, cards: cards.length };
+export function recapOf(board: Board, max = RECAP_TOP): Recap {
+  const all = board.lanes.flatMap(({ lane, cards }) => cards.filter((c) => c.votes > 0).map((c) => ({ c, lane: lane.title })));
+  all.sort((a, b) => b.c.votes - a.c.votes || a.c.card.at - b.c.card.at || (a.c.id < b.c.id ? -1 : a.c.id > b.c.id ? 1 : 0));
+  const top = all.slice(0, Math.max(0, max)).map(({ c, lane }): RecapCard => {
+    const origin = cardOrigin(c.card);
+    return { id: c.id, text: oneLine(c.card.text), lane, votes: c.votes, ...(isLabel(c.card.label) ? { label: c.card.label } : {}), ...(origin ? { origin } : {}) };
   });
-  all.sort((a, b) => b.votes - a.votes || a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const top = all.slice(0, Math.max(0, max)).map(({ at: _at, ...c }) => c);
-  return { lanes, groups, top, cards: board.cards, votes: board.votes };
+  return { top, cards: board.cards, votes: board.votes };
 }
 
 /** A lane's share of the recap in plain words: "2 cards", "1 card", "No cards". */
@@ -1086,27 +1074,8 @@ export function recapDay(at: number, locale?: string): string {
   try { return new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }); } catch { return new Date(at).toDateString(); }
 }
 
-/**
- * The recap as a clean Markdown outline, to paste into a note or a message: the title, the kind and the day, then each
- * lane with its cards and their votes. Within a lane the cards go by votes, so what the room chose reads first. `next`: when the
- * session's follow-up is (plans.ts), said once in the head.
- */
-export function recapText(title: string, kind: Kind, board: Board, day: string, answers = NO_ANSWERS, tasks = NO_TASKS, next = ""): string {
-  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", next].filter((s) => s !== "").join(" · ");
-  const out = [`# ${oneLine(title, LIMITS.title)}`, "", head];
-  // A lane with nothing in it is left out: a heading over nothing says little in a note.
-  for (const { lane, cards } of board.lanes) if (cards.length > 0) out.push("", ...laneLines(lane, cards, answers, tasks));
-  return `${out.join("\n")}\n`;
-}
-
 /** A card that says what someone will do: any card in a meeting's Actions, or one labelled Action in a lane that is not done with. */
 export const isTask = (lane: Lane, card: Card): boolean => lane.id === "actions" || (card.label === "action" && lane.id !== "done");
-
-/** One lane of the outline: its heading, then its cards, most votes first, each with its label and votes, and under it what
- *  people answered. An action is written as a task with an empty box, which Notes and most editors tick; one the Board has done, ticked. */
-function laneLines(lane: Lane, cards: readonly CardView[], answers = NO_ANSWERS, tasks = NO_TASKS): string[] {
-  return [`## ${lane.title}`, "", ...mostVotesFirst(cards).flatMap((c) => [cardLine(c, isTask(lane, c.card), tasks(c.id)), ...answers(c.id).map((a) => `  - ${a}`)])];
-}
 
 export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...cards].sort(byVotesThenPlace);
 /** One card of an outline: its label, its words on one line, and its votes when it has any. `task`: with an empty box, which
@@ -1118,13 +1087,6 @@ export function cardLine(c: CardView, task = false, mark?: TaskMark): string {
 /** The box of an action, ticked once its task is done, and who has the task until then: " (Ben, Doing)". */
 export const taskBox = (mark?: TaskMark): string => (mark?.done ? "[x] " : "[ ] ");
 export const heldBy = (mark?: TaskMark): string => (mark?.holder && !mark.done ? ` (${[mark.holder, mark.column].filter(Boolean).map((x) => oneLine(x)).join(", ")})` : "");
-
-/** One lane alone, as it reads in the whole outline: a meeting's actions to paste into a message. Null when the lane is not
- *  on this board or has no cards. */
-export function laneText(board: Board, lane: string, answers = NO_ANSWERS, tasks = NO_TASKS): string | null {
-  const view = board.lanes.find((l) => l.lane.id === lane);
-  return view && view.cards.length > 0 ? `${laneLines(view.lane, view.cards, answers, tasks).join("\n")}\n` : null;
-}
 
 /**
  * How long a running session has left, in plain words for its row on the list: "12 min left", "1 hr 5 min left".

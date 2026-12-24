@@ -51,10 +51,15 @@ export interface Cost {
   weighted: number;
 }
 
-export function costOf(requests: readonly CompleteRequest[]): Cost {
-  const written = new Set<string>();
+/**
+ * `times`: when each request went out and when its first word came back. What a request wrote can be read only from then on
+ * (the provider's rule), so requests that go out together each write their own. Without it each waits for the one before.
+ */
+export function costOf(requests: readonly CompleteRequest[], times?: readonly { sent: number; first: number }[]): Cost {
+  const written = new Map<string, number>();
   const total: Cost = { requests: requests.length, sent: 0, read: 0, written: 0, fresh: 0, weighted: 0 };
-  for (const req of requests) {
+  for (const [n, req] of requests.entries()) {
+    const { sent, first } = times?.[n] ?? { sent: 0, first: 0 };
     const blocks = layout(req);
     let prefix = "";
     let chars = 0;
@@ -69,13 +74,13 @@ export function costOf(requests: readonly CompleteRequest[]): Cost {
     for (const mark of marks) {
       let positions = 0;
       for (let i = mark; i >= 0 && positions < LOOKBACK; i--) {
-        if (written.has(at[i].key)) { hit = Math.max(hit, at[i].chars); break; }
+        if ((written.get(at[i].key) ?? Infinity) <= sent) { hit = Math.max(hit, at[i].chars); break; }
         const run = i > 0 && at[i].kind === at[i - 1].kind && (at[i].kind === "tool_use" || at[i].kind === "tool_result");
         if (!run) positions++;
       }
     }
     const end = marks.length ? at[marks[marks.length - 1]].chars : 0;
-    for (const m of marks) written.add(at[m].key);
+    for (const m of marks) written.set(at[m].key, Math.min(first, written.get(at[m].key) ?? Infinity));
     total.sent += tokens(chars);
     total.read += tokens(hit);
     total.written += tokens(Math.max(0, end - hit));

@@ -103,6 +103,16 @@ export class FileLists {
     }
   }
 
+  /** A file or a folder was deleted. The folder picked in it gives way to the one it was in. */
+  gone(at: string): void {
+    const inside = (path: string) => path === at || isUnder(at, path);
+    for (const l of this.lists.values()) {
+      if ([...l.expanded].some(inside)) l.expanded = new Set([...l.expanded].filter((f) => !inside(f)));
+      if (inside(l.dir)) l.dir = dirname(at);
+      if (l.front && inside(l.front)) l.front = null;
+    }
+  }
+
   /** Another workspace: nothing is open in its list. The folder picked outside projects stays, as it did before there were lists. */
   clear(): void {
     const { dir } = this.of("");

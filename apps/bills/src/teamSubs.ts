@@ -3,7 +3,7 @@
 // Room `subscriptions` of the workspace or project in front. A subscription is one entry, `s:<id>`; for one shared from a person's own
 // bills the id is that bill's own, so the app knows it is shared without writing that down. Who uses it is one entry each,
 // `u:<subscription>~<person>`, which only that person writes. What it cost before is one more, `p:<subscription>`, and
-// how many seats are paid for another, `n:<subscription>`. One the team is only asked
+// how many seats are paid for another, `n:<subscription>`, and that nothing is paid before its first payment a third, `t:<subscription>`. One the team is only asked
 // to pay for is under `s:<id>` too, as a wish (wishes.ts). Whoever looks after one may ask everyone whether they use it: `q:<subscription>`
 // (asking.ts), and whoever can not look after one any more says so in `o:<subscription>` (keeper.ts). The room lets everyone who may write change every entry: that whoever
 // looks after a subscription decides about it is the team's agreement, shown and kept to here, not a lock. Mini pays and cancels nothing.
@@ -23,6 +23,8 @@ const ID_MAX = 100;
 const DECIDE_DAYS = 30;
 /** One that is paid more often than this asks for no decision each time: a month is too short to think it over again. */
 const LONG_DAYS = 60;
+/** A free trial is often as short as two weeks: it is tried first, and asks for a decision this long before. */
+const TRIAL_DAYS = 7;
 /** How many earlier prices are kept, and for how long after a change the list says so. */
 const PAST_MAX = 10;
 const NEW_PRICE_DAYS = 60;
@@ -56,9 +58,11 @@ export interface Past { amount: number; currency: string; until: string }
 export interface Prices { kind: "prices"; past: Past[] }
 /** How many people it is paid for. The amount is for all of them. */
 export interface Seats { kind: "seats"; count: number }
+/** Nothing is paid before that day, the one of its first payment. It counts while the subscription is still paid next on it. */
+export interface Trial { kind: "trial"; until: string }
 /** Everyone is asked whether they use it. */
 export interface Question { kind: "question"; by: Person; on: string }
-export type Value = Sub | Wish | Use | Prices | Seats | Question | Offer;
+export type Value = Sub | Wish | Use | Prices | Seats | Trial | Question | Offer;
 export interface Entry { id: string; value: Value; seq: number; by: string; at: number; pending?: boolean }
 
 export type Where = "decide" | "cancel" | "running" | "over";
@@ -75,6 +79,8 @@ export interface Row {
   past: Past[];
   /** How many people it is paid for, where that is known. */
   seats?: number;
+  /** It is tried for free until this day, when it is paid for the first time. */
+  trial?: string;
   /** Who asked everyone whether they use it, as the entry says it. */
   question?: Question & { seq: number; at: number };
   /** Somebody else is wanted to look after it. */
@@ -85,6 +91,7 @@ export const subKey = (id: string): string => `s:${id}`;
 export const useKey = (key: string, person: string): string => `u:${key.slice(2)}~${person}`;
 export const pricesKey = (key: string): string => `p:${key.slice(2)}`;
 export const seatsKey = (key: string): string => `n:${key.slice(2)}`;
+export const trialKey = (key: string): string => `t:${key.slice(2)}`;
 export const questionKey = (key: string): string => `q:${key.slice(2)}`;
 export const newId = (): string => crypto.randomUUID();
 export const cashOf = (code: string): Cash => ({ code, scale: currencyOf(code).digits });
@@ -110,6 +117,7 @@ export function entryProblem(id: string, value: unknown): string | null {
   if (id.startsWith("p:")) return value.kind === "prices" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "past"]) && Array.isArray(value.past) && value.past.length > 0 && value.past.length <= PAST_MAX
     && value.past.every((p, i, all) => isObj(p) && only(p, ["amount", "currency", "until"]) && priced(p) && isDay(p.until) && (i === 0 || p.until <= all[i - 1].until)) ? null : "Not what it cost before";
   if (id.startsWith("n:")) return value.kind === "seats" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "count"]) && whole(value.count, 1, SEATS_MAX) ? null : "Not a number of seats";
+  if (id.startsWith("t:")) return value.kind === "trial" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "until"]) && isDay(value.until) ? null : "Not a free trial";
   if (id.startsWith("q:")) return value.kind === "question" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "by", "on"]) && person(value.by) && isDay(value.on) ? null : "Not a question to everyone";
   if (id.startsWith("o:")) return value.kind === "offer" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "on", "of"]) && person(value) && isDay(value.on) && typeof value.of === "string" && value.of !== "" && value.of.length <= ID_MAX ? null : "Not one to look after";
   if (!id.startsWith("s:") || id.length < 3 || id.length > ID_MAX || id.includes("~")) return "Not a subscription";
@@ -143,12 +151,13 @@ export function renewalFrom({ every, unit, start, last }: Rhythm, from: string):
 /** Paid so seldom that each renewal is worth a decision. */
 export const isLong = ({ every, unit }: Pick<Sub, "every" | "unit">): boolean => every * { day: 1, week: 7, month: 30, year: 365 }[unit] >= LONG_DAYS;
 
-function stand(sub: Sub, today: string): Pick<Row, "where" | "next" | "renewal" | "by"> {
+function stand(sub: Sub, today: string, until?: string): Pick<Row, "where" | "next" | "renewal" | "by" | "trial"> {
   // Nobody said how early: the day before it renews is still in time.
   const days = sub.cancelDays ?? 1, next = renewalFrom(sub, today), { plan } = sub;
   const renewal = plan?.say === "cancel" ? plan.for : renewalFrom(sub, addDays(today, days)), by = addDays(renewal, -days);
-  const where: Where = sub.over ? "over" : plan?.say === "cancel" ? "cancel" : isLong(sub) && plan?.for !== renewal && daysBetween(today, by) <= DECIDE_DAYS ? "decide" : "running";
-  return { where, next, renewal, by };
+  const trial = !sub.over && next > today && next === until;
+  const where: Where = sub.over ? "over" : plan?.say === "cancel" ? "cancel" : (isLong(sub) || (trial && renewal === until)) && plan?.for !== renewal && daysBetween(today, by) <= (trial ? TRIAL_DAYS : DECIDE_DAYS) ? "decide" : "running";
+  return { where, next, renewal, by, ...(trial ? { trial: next } : {}) };
 }
 
 /** Who said whether they use each one, by name. It counts only from that person. */
@@ -167,14 +176,15 @@ export function rowsOf(entries: readonly Entry[], today: string): Row[] {
   const users = usersOf(entries), before = new Map(entries.flatMap((e) => (e.value.kind === "prices" ? [[subKey(e.id.slice(2)), e.value.past] as const] : [])));
   const questions = new Map(entries.flatMap((e) => (e.value.kind === "question" ? [[subKey(e.id.slice(2)), { ...e.value, seq: e.seq, at: e.at }] as const] : [])));
   const seats = new Map(entries.flatMap((e) => (e.value.kind === "seats" ? [[subKey(e.id.slice(2)), e.value.count] as const] : [])));
+  const trials = new Map(entries.flatMap((e) => (e.value.kind === "trial" ? [[subKey(e.id.slice(2)), e.value.until] as const] : [])));
   const offers = new Map(entries.flatMap((e) => (e.value.kind === "offer" ? [[subKey(e.id.slice(2)), e.value] as const] : [])));
   return entries.flatMap((e): Row[] => (e.value.kind !== "sub" ? [] : [{
-    key: e.id, seq: e.seq, sub: e.value, ...(offerOf(e.value, offers.get(e.id)) ? { offer: offers.get(e.id) } : {}), ...stand(e.value, today), users: users.get(e.id) ?? [], past: before.get(e.id) ?? [], ...(seats.has(e.id) ? { seats: seats.get(e.id) } : {}), ...(questions.has(e.id) ? { question: questions.get(e.id) } : {}),
+    key: e.id, seq: e.seq, sub: e.value, ...(offerOf(e.value, offers.get(e.id)) ? { offer: offers.get(e.id) } : {}), ...stand(e.value, today, trials.get(e.id)), users: users.get(e.id) ?? [], past: before.get(e.id) ?? [], ...(seats.has(e.id) ? { seats: seats.get(e.id) } : {}), ...(questions.has(e.id) ? { question: questions.get(e.id) } : {}),
   }])).sort((a, b) => (a.where === "over" && b.where === "over" ? compareDays(b.sub.over, a.sub.over) : compareDays(a.where === "running" ? a.next : a.by, b.where === "running" ? b.next : b.by)) || a.sub.name.localeCompare(b.sub.name) || a.key.localeCompare(b.key));
 }
 /** What I wrote about subscriptions that are no longer here, or that somebody else looks after now. */
 export const leftOver = (entries: readonly Entry[], me: string): string[] =>
-  entries.filter((e) => ((e.value.kind === "use" && e.id.endsWith(`~${me}`)) || (["prices", "seats", "question"].includes(e.value.kind) && e.by === me)) && !entries.some((s) => s.id === `s:${e.id.slice(2).split("~")[0]}`) || (e.by === me && offerIsOver(e, entries))).map((e) => e.id);
+  entries.filter((e) => ((e.value.kind === "use" && e.id.endsWith(`~${me}`)) || (["prices", "seats", "trial", "question"].includes(e.value.kind) && e.by === me)) && !entries.some((s) => s.id === `s:${e.id.slice(2).split("~")[0]}`) || (e.by === me && offerIsOver(e, entries))).map((e) => e.id);
 
 // ---------------------------------------------------------------- who does what
 
@@ -187,7 +197,7 @@ export const needsMe = (row: Row, me: Me): boolean => row.sub.owner.id === me.id
 export const waiting = (entries: readonly Entry[], me: string, today: string): { id: string; by: string }[] =>
   rowsOf(entries, today).filter((r) => needsMe(r, { id: me, name: "", manages: false })).map((r) => ({ id: r.key.slice(2), by: r.by }));
 
-export interface Told { name: string; amount: number; currency: string; varies: boolean; every: number; unit: Unit; next: string; last: boolean; cancelDays: number | null; about: string; seats?: number; /** The old amount was wrong all along: it is no earlier price. */ mistake?: boolean }
+export interface Told { name: string; amount: number; currency: string; varies: boolean; every: number; unit: Unit; next: string; last: boolean; cancelDays: number | null; about: string; seats?: number; /** Nothing is paid before `next`. */ trial?: boolean; /** The old amount was wrong all along: it is no earlier price. */ mistake?: boolean }
 /** What was typed, as it is kept. A plan stays while it is still about the same renewal. */
 export function tell(was: Pick<Sub, "owner"> & Partial<Sub>, t: Told, today: string): Sub {
   const about = clean(t.about, ABOUT_MAX);
@@ -237,13 +247,15 @@ export function spareText({ seats, users }: Pick<Row, "seats" | "users">): strin
   if (yes > seats) return `${yes} people use it, and ${seatsText(seats)} ${seats === 1 ? "is" : "are"} paid for.`;
   return yes === seats ? (seats === 1 ? "The one seat is used." : `All ${seats} seats are used.`) : `As far as people have said, ${seats - yes} of the ${seats} seats ${seats - yes === 1 ? "is" : "are"} not used.`;
 }
+/** "Free until 7 Jan": the day it is paid for the first time. */
+export const freeText = ({ trial }: Pick<Row, "trial">, today: string): string => (trial ? `Free until ${dateText(trial, today)}` : "");
 /** Where it stands, as a sentence without its full stop. */
 export function stateText(row: Row, today: string): string {
-  const { sub, where, renewal, by, next } = row, late = by < today;
+  const { sub, where, renewal, by, next, trial } = row, late = by < today, free = trial ? freeText(row, today) : "";
   if (where === "over") return `Cancelled ${dateText(sub.over ?? today, today)}`;
-  if (where === "cancel") return late ? `It was to be cancelled by ${dateText(by, today)}, before it renewed ${dateText(renewal, today)}` : `To be cancelled ${byText(by, today)}, before it renews ${dateText(renewal, today)}`;
-  if (where === "decide") return `Renews ${dateText(renewal, today)}. Keep or cancel it ${byText(by, today)}`;
-  return `Renews ${whenText(next, today)}`;
+  if (where === "cancel") return late ? `It was to be cancelled by ${dateText(by, today)}, before it renewed ${dateText(renewal, today)}` : `To be cancelled ${byText(by, today)}, before ${trial === renewal ? "the first payment" : "it renews"} ${dateText(renewal, today)}`;
+  if (where === "decide") return `${free || `Renews ${dateText(renewal, today)}`}. Keep or cancel it ${byText(by, today)}`;
+  return free || `Renews ${whenText(next, today)}`;
 }
 const fold = (s: string): string => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 /** Every word of `query` is in one of `texts`. */
@@ -252,7 +264,7 @@ export function holds(query: string, texts: readonly (string | undefined)[]): bo
   return fold(query).split(/\s+/).every((w) => all.includes(w));
 }
 /** The subscriptions that hold every word of `query`: in the name, in what the team should know, or as somebody who looks after it or says anything about using it. */
-export const search = (rows: readonly Row[], query: string): Row[] => rows.filter(({ sub, users, offer }) => holds(query, [sub.name, sub.about, sub.owner.name, offer && NEEDS, ...users.map((u) => u.name)]));
+export const search = (rows: readonly Row[], query: string): Row[] => rows.filter(({ sub, users, offer, trial }) => holds(query, [sub.name, sub.about, sub.owner.name, offer && NEEDS, trial && "free trial", ...users.map((u) => u.name)]));
 /** "up from ₹999", with the price as `say` writes it. Empty when it never changed, or is another amount each time. */
 export function changeText({ sub, past }: Pick<Row, "sub" | "past">, say: (amount: number, currency: string) => string): string {
   const [last] = past;

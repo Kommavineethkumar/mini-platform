@@ -157,18 +157,33 @@ it("F2 changes the uses of one name as one step to undo, and says when other fil
   expect(text()).toBe(before);
 });
 
-it("a shared name offers every file, with Replace filled in when that lab is on", async () => {
-  await flip({ labsNames: true, labsReplaceFiles: true });
+it("a shared name: other files by name, nothing outside this one ticked, one button and one Undo", async () => {
   await open("cart.ts"); await caret("total(");
   await act(async () => { editor().focus(); });
   await press("F2");
   await until(() => expect(card()?.textContent).toContain("Other files that use this name keep the old one."));
-  const i = card()?.querySelector("input") as HTMLInputElement;
-  i.value = "sumOf"; i.dispatchEvent(new Event("input", { bubbles: true }));
-  await act(async () => { [...(card()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Change in every file")?.click(); });
-  await until(() => expect(root.querySelector<HTMLInputElement>('input[aria-label="Find in files"]')?.value).toBe("total"));
-  await until(() => expect([...root.querySelectorAll<HTMLInputElement>(".fif input")].some((x) => x.value === "sumOf")).toBe(true));
-  expect(text()).toContain("function total"); // nothing was changed yet
+  expect(card()?.textContent).toContain("Found by name.");
+  const before = text(), i = card()?.querySelector("input") as HTMLInputElement, other = () => [...(card()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Look in other files") as HTMLButtonElement;
+  expect(other().disabled).toBe(true); // the old name is no new one
+  await act(async () => { i.value = "sumOf"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { other().click(); });
+  const sheet = () => root.querySelector(".rename"), main = () => sheet()?.querySelector<HTMLButtonElement>(".rep-main");
+  await until(() => expect(main()?.textContent).toBe("Rename 1 in 1 file"));
+  await until(() => expect([...(sheet()?.querySelectorAll(".rep-title") ?? [])].map((t) => t.getAttribute("aria-label"))).toEqual(["In this file, 1 of 1 ticked", expect.stringMatching(/^In \d other files, found by name, 0 of \d+ ticked$/), expect.stringMatching(/^Also written in \d+ comments? (and|or) texts?, 0 of \d+ ticked$/)]));
+  expect(text()).toBe(before); // nothing was changed yet
+  const app = [...(sheet()?.querySelectorAll<HTMLElement>('.fif-file[role="option"]') ?? [])].find((r) => r.getAttribute("aria-label")?.startsWith("app.ts"));
+  await act(async () => { app?.click(); });
+  expect(main()?.textContent).toMatch(/^Rename \d+ in 2 files$/);
+  mocks.write.mockImplementation(async (p: string, t: string) => { files[p.replace(`${WORKSPACE}/`, "")] = { text: t, mtime: 5 }; });
+  const was = files["app.ts"]?.text;
+  await act(async () => { main()?.click(); });
+  await until(() => expect(sheet()?.querySelector(".rep-sum")?.textContent).toMatch(/^Renamed \d+ in 2 files\./));
+  expect(files["app.ts"]?.text).toContain("sumOf(");
+  expect(files["cart.ts"]?.text).toContain("function sumOf");
+  await act(async () => { [...(sheet()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === "Undo")?.click(); });
+  await until(() => expect(sheet()?.querySelector(".rep-sum")?.textContent).toBe("Put back 2 files."));
+  expect(files["app.ts"]?.text).toBe(was);
+  expect(text()).toBe(before);
 });
 
 it("Quick open: @ finds a name, and without it files again", async () => {

@@ -44,6 +44,7 @@ function chords(spelled: string): Chord[] {
   if (key === "Space") return [{ key: " ", code: "Space", ...mods }];
   if (key === "`") return [{ key: "`", code: "Backquote", ...mods }];
   if (/^[A-Z]$/.test(key)) return [{ key: mods.shift ? key : key.toLowerCase(), code: `Key${key}`, ...mods }];
+  if (key === "Left" || key === "Right") return [{ key: `Arrow${key}`, code: `Arrow${key}`, ...mods }];
   return [{ key, code: "", ...mods }];
 }
 
@@ -63,7 +64,7 @@ describe("the rows", () => {
   beforeEach(() => {
     acts = {
       dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), walk: vi.fn(), voteKey: vi.fn(() => false), resize: vi.fn(), place: vi.fn(() => false), openThing: vi.fn(() => false), mindKey: vi.fn(() => false), putToolDown: vi.fn(() => false), stays: vi.fn(), flag: vi.fn(), focusKey: vi.fn(() => false),
+      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), dateStep: vi.fn(() => true), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), walk: vi.fn(), voteKey: vi.fn(() => false), resize: vi.fn(), place: vi.fn(() => false), openThing: vi.fn(() => false), mindKey: vi.fn(() => false), putToolDown: vi.fn(() => false), stays: vi.fn(), flag: vi.fn(), focusKey: vi.fn(() => false),
     };
     const store = new Layout();
     store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })], [N, rect({ kind: "sticky", y: 300 })]]) as Doc);
@@ -82,7 +83,7 @@ describe("the rows", () => {
   afterEach(() => { act(() => { render(null, el); }); el.remove(); canvas.remove(); });
 
   it("lists only keys the board answers", () => {
-    const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: false, comment: true, vote: true });
+    const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: false, comment: true, vote: true, dates: true });
     expect(groups.map((g) => g.title)).toEqual(["Tools", "Edit", "Selection", "View"]);
     let checked = 0;
     for (const row of groups.flatMap((g) => g.rows)) {

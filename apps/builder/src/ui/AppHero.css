@@ -15,7 +15,7 @@
 .bd-pub:has(.bd-hero-band) { --bd-pub-name-top: calc(124px + var(--sp-2) + var(--sp-3)); }
 .bd-pub > .bd-pub-name { top: var(--bd-pub-name-top, calc(var(--sp-2) + var(--sp-3))); right: calc(var(--sp-2) + var(--sp-2)); }
 .bd-pub:has(> .bd-pub-name) .bd-pub-head { padding-right: 76px; /* style-ok: room for the button placed over this corner */ }
-.bd-pub > :is(p, .bd-pub-since, .bd-about-rows, .bd-pub-older) { margin-inline: var(--sp-1); }
+.bd-pub > :is(p, .bd-pub-since, .bd-about-rows, .bd-pub-older, .bd-pub-settle) { margin-inline: var(--sp-1); }
 
 /* About this app. */
 .bd-about-hero { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-4); }

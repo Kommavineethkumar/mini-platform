@@ -7,7 +7,7 @@
 
 .ink-prompt { position: fixed; left: 50%; bottom: var(--sp-6); transform: translateX(-50%); width: min(440px, calc(100vw - 2 * var(--sp-4)));
   z-index: 85; /* style-ok: above toasts (80) so the question is never hidden under one, below the ink trace (90) */
-  box-sizing: border-box; padding: var(--sp-3) var(--sp-4); border: var(--bw) solid var(--hair2); border-radius: var(--c-pop-r, var(--r-xl));
+  box-sizing: border-box; padding: var(--sp-3) var(--sp-4); border: var(--bw) solid transparent; border-radius: var(--c-pop-r, var(--r-xl));
   background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); animation: ink-prompt-in var(--dur-enter) var(--ease) both; }
 .ink-prompt[data-state="ask"], .ink-prompt[data-state="working"] { border-style: dashed; border-color: var(--sys-accent); }
 .ink-prompt:focus-within { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 2px; }
@@ -21,7 +21,7 @@
 .ink-undo { position: fixed; left: 50%; bottom: var(--sp-6); transform: translateX(-50%); max-width: min(440px, calc(100vw - 2 * var(--sp-4)));
   z-index: 85; /* style-ok: where the prompt sits (above toasts, 80), so the kept Undo is never hidden under one */
   box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
-  border: var(--bw) solid var(--hair2); border-radius: var(--r-pill); background: var(--sheet); box-shadow: var(--pop-shadow); color: var(--ink2); }
+  border: var(--bw) solid transparent; border-radius: var(--r-pill); background: var(--sheet); box-shadow: var(--pop-shadow); color: var(--ink2); }
 .ink-undo-what { font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @keyframes ink-prompt-in { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ink-prompt { animation: none; } }

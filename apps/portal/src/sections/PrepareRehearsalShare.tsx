@@ -308,8 +308,8 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
         Check the exact share for version {pending.revision}. Checking does not send it again.</p>
       <Button disabled={shareBusy} onClick={() => checkShare()}>Check exact share</Button>
       {missing && <>
-        <p>Dismissing only clears this device’s check. It does not cancel any request still in flight.</p>
-        <Button disabled={shareBusy} onClick={() => checkShare(true)}>Dismiss local check</Button>
+        <p>This stops the check on this device. It does not cancel a request that is still on its way.</p>
+        <Button disabled={shareBusy} onClick={() => checkShare(true)}>Stop checking this share</Button>
       </>}
     </section>}
     {!validScope ? <p>The service listing changed. Reopen the current listing.</p> : !pending && !published && <>

@@ -39,6 +39,8 @@ describe("as a note", () => {
     const day = (date: string, weekday: string, meals: object[]) => ({ date, weekday, when: "", meals });
     const week = { from: "2026-12-24", to: "2026-12-30", today: "2026-12-24", days: [day("2026-12-24", "Thursday", [{ name: "Dal", servings: 4 }, { name: "Leftovers", servings: null }]), day("2026-12-25", "Friday", []), day("2026-12-26", "Saturday", [{ name: "Toast", servings: 1 }])] };
     expect(weekNote(week as unknown as WeekOut)).toBe("Dinners, 24 to 30 December\n\n- Thursday 24 December: Dal (for 4), Leftovers\n- Saturday 26 December: Toast (for 1)");
+    const shared = { ...week, days: week.days.map((d) => ({ ...d, meals: d.meals.map((m) => ({ ...m, cooks: { text: "You cook", people: [{ id: "u1", name: "Asha" }], mine: true, ready: "19:30" } })) })) };
+    expect(weekNote(shared as unknown as WeekOut)).toMatch(/Dal \(for 4; Asha cooks, ready about 7:30\sPM\), /);
     const list = { groups: [{ id: "veg", name: "Vegetables", items: [{ name: "Onions", amount: "2", ticked: false }, { name: "Leeks", amount: "", ticked: true }] }, { id: "x", name: "Dairy", items: [{ name: "Milk", amount: "", ticked: true }] }] };
     expect(listNote(list as unknown as ListOut, "2026-12-24")).toBe("Shopping list, 24 December\n\nVegetables\n\n- [ ] Onions, 2");
   });

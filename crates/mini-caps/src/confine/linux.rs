@@ -51,7 +51,7 @@ struct PortRule {
     port: u64,
 }
 
-const SYSTEM: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/opt", "/nix/store", "/sys/devices/system/cpu"];
+pub(super) const SYSTEM: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/opt", "/nix/store", "/sys/devices/system/cpu"];
 /// Of `/etc`, what programs need to start, name things and check certificates. Not the rest: when Mini runs as root, `/etc` holds
 /// secrets that root's own programs can read.
 const ETC: &[&str] = &[
@@ -64,7 +64,7 @@ const CHANCE: &[&str] = &["/dev/random", "/dev/urandom"];
 const COMPUTER: &[&str] = &["/proc/cpuinfo", "/proc/filesystems", "/proc/loadavg", "/proc/meminfo", "/proc/stat", "/proc/sys", "/proc/uptime", "/proc/version"];
 
 /// The kernel's Landlock version. 6 (Linux 6.12) is the first that keeps a program from ending the person's other programs.
-fn version() -> i64 {
+pub(super) fn version() -> i64 {
     // SAFETY: a query with no attributes (flag 1) reads and writes no memory of ours.
     unsafe { libc::syscall(CREATE_RULESET, std::ptr::null::<u8>(), 0usize, 1u32) as i64 }
 }

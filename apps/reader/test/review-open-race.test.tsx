@@ -356,7 +356,7 @@ it.each(["older", "current"] as const)("keeps a confirmed Reader comment separat
     throw new Error(`Unexpected Reader fixture call: ${method} ${path}`);
   });
   const revision = () => host.querySelector(".rev-line")?.textContent;
-  const receipt = "Your organisation confirmed this comment. Nothing was sent again.";
+  const receipt = "Comment added.";
 
   try {
     await act(async () => { render(<App />, host); });

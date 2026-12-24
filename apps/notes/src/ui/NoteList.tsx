@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting, formatShortcut } from "@mini/kit";
+import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting, formatShortcut, useMakesRoom } from "@mini/kit";
 import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
@@ -15,7 +15,6 @@ import { nearQueries } from "../find/near";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
 import { NoteRow } from "../NoteRow";
-import { useMakesRoom } from "./motion";
 import { walkRows } from "../shelf/ShelfRail";
 import { MoreNotesLine, type MoreNotes } from "./moreNotes";
 import type { PurgeChoice, Ref, Sel } from "./types";
@@ -39,6 +38,8 @@ export interface NoteListProps {
   quick: QuickFilter | null; setQuick: (quick: QuickFilter | null) => void; quickCount: Record<QuickFilter, number>;
   error: string | null; setError: (e: string | null) => void; listError: string | null; setListError: (e: string | null) => void; trashError: string | null;
   load: () => Promise<void>; loadTrash: () => Promise<void>;
+  /** Show what was deleted here lately (a team's notes). */
+  showDeleted?: () => void;
   room: NotesRoom | null; scope: CollabScope | null; team: boolean; personalCopy: boolean; readOnly: boolean; compact: boolean;
   workspace: Ref<string | undefined>;
   sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>; /** Open the import window; absent where importing does not apply. */ importNotes?: () => void;
@@ -123,7 +124,7 @@ export function NoteListNotices({ moreNotes, todayRow, backChip, inTrash, railOn
     (allTags ? group?.querySelectorAll<HTMLElement>("button[aria-pressed]")[TAG_LIMIT] : group?.querySelector<HTMLElement>('button[aria-expanded="false"]'))?.focus();
   }, [allTags]);
   // The rest of the tags come in under the first ones, and the list slides down for them.
-  useMakesRoom(tagsRef, allTags ? "all" : "", (box) => ([...box.children] as HTMLElement[]).slice(TAG_LIMIT));
+  useMakesRoom(tagsRef, allTags ? "all" : "", `:scope > :nth-child(n + ${TAG_LIMIT + 1})`);
   const foldTags = (all: boolean) => { moved.current = true; setAllTags(all); };
   // Of a part of the library, a count of what is in it would be a wrong number.
   const counted = (n: number) => (n > 0 && moreNotes.total === undefined ? n : undefined);
@@ -263,8 +264,13 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuer
 }
 
 /** Under the rows of a personal workspace: the way into Trash. */
-export function NoteListFoot({ inTrash, room, openTrash, trash }: NoteListProps) {
+export function NoteListFoot({ inTrash, room, openTrash, trash, showDeleted }: NoteListProps) {
   const trashCount = trash?.length ?? 0;
+  if (room && showDeleted) return (
+      <div class="list-foot" data-mini-region="note-list/footer" data-mini-region-label="Notes list footer">
+        <button type="button" class="btn sm ghost trash-open" aria-haspopup="dialog" onClick={showDeleted}><Icon name="trash" size={13} />Recently deleted</button>
+      </div>
+  );
   if (!(!inTrash && !room)) return null;
   return (
       <div class="list-foot" data-mini-region="note-list/footer" data-mini-region-label="Notes list footer">

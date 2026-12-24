@@ -28,6 +28,7 @@ pub mod bundled;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
 pub use bundled::{register_bundled_assets, BundledAssets, ShellFileRef};
 pub mod auth;
+mod autobackup; // backups Mini makes by itself, into a folder the person chose
 pub mod background;
 pub mod biometric; // Touch ID or the system's password prompt as an extra confirmation; the desktop installs the gate
 pub mod bgwork; // AK11: services and background tasks
@@ -99,6 +100,7 @@ pub mod retention;
 pub mod schedule;
 pub mod service;
 pub mod service_data;
+pub mod team_server;
 pub mod shell_env; // PATH and API keys from the login shell, imported once at startup
 pub mod card; // Trust: the approval card the host builds for a request (TRUST-SPEC.md 5.2)
 pub mod sidebar;
@@ -109,10 +111,12 @@ pub mod surfaces; // AK7: the person's surface picker, status data, surface toke
 pub mod guest; // Trust: guests, external agents over MCP (TRUST-HOST.md Part 5)
 pub mod trust; // Trust ledger: read model, revoke and restore (TRUST-HOST.md)
 pub mod stain_origins; // Trust: Labs "Stain", the host's own index of addresses agent runs read on web pages
+pub mod item_names; // Trust: the names behind the ids an agent acts on, for the words of its cards
 pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speeds kept on this device
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
+pub mod ask_every; // `asks: "every-time"`: an action the person allows run by run (CONTRACT § 4.2)
 pub mod desktop_gate; // Labs "Hands on the desk": `host.desktop`, what is decided before the provider is called
 pub mod updates;
 pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
@@ -402,6 +406,7 @@ impl HostBuilder {
             binary_frame_sockets: Default::default(),
             wire: Default::default(),
             frame_source: Default::default(),
+            kept_downloads: Default::default(),
             services: services.clone(),
             decided,
             caps,
@@ -417,6 +422,7 @@ impl HostBuilder {
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
             stain_origins: Mutex::new(Default::default()),
+            item_names: Mutex::new(Default::default()),
             acp_sessions: Default::default(),
             shell_token,
             cli_token,
@@ -607,6 +613,7 @@ impl Host {
         let own_apps = own_apps::OwnApps::detect();
         own_apps::spawn_refresh(state.clone(), own_apps.clone());
         let (stop_tx, mut stop_rx) = watch::channel(false);
+        let auto_backup = autobackup::AutoBackup::new(state.clone());
         let app = app
             .merge(background::router(state.clone(), background.clone()))
             .merge(links::router(state.clone(), background.clone()))
@@ -623,6 +630,7 @@ impl Host {
             .merge(dataapi::router(state.clone()))
             .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))
+            .merge(autobackup::router(auto_backup.clone()))
             .merge(restore::router(state.clone()))
             .merge(widgetrt::router(state.clone()))
             .merge(proactive::router(state.clone()))
@@ -672,6 +680,8 @@ impl Host {
                 }
             });
         }
+        // Automatic backups (autobackup.rs): off until the person turns them on; looks once an hour at most.
+        auto_backup.spawn(stop_rx.clone());
         // Routines: one task, woken at most once a minute (schedule.rs).
         let scheduler = schedule::Scheduler::new(state.clone());
         scheduler.spawn(stop_rx.clone());

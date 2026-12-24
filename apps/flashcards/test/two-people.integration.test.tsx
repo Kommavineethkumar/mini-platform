@@ -78,6 +78,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await ben.says("260 cards left to begin: that takes 33 a day."); await vic.says("261 cards left to begin: that takes 33 a day.");
     await ben.press("Learn 33 a day"); await ben.says("260 cards left to begin, 33 a day."); expect((await act("Ben", "flashcards.deck.get.v1", { deck: "Spanish" })).deck.ready).toBeGreaterThanOrEqual(32);
     expect((await act("Asha", "flashcards.deck.get.v1", { deck: "Spanish" })).deck.team).not.toHaveProperty("by");
+    // Two say one right after the other that they know it: both are named, and Vic, who may only look, has nothing to say it with.
+    for (const p of [asha, ben]) { await p.press("More for this day"); await p.menu("I know it"); }
+    await until("both named on Vic's page", () => /(Asha and Ben|Ben and Asha) know it\./.test(vic.root.textContent ?? "")); await asha.says("You and Ben know it."); expect(vic.button("More for this day")).toBeUndefined();
 
     // Asha leaves a way to remember it: Ben and Vic have it with the answer, and Vic can only read it.
     await asha.press("More for w0, too"); await asha.menu("A way to remember it");

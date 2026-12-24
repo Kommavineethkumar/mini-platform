@@ -2,7 +2,7 @@
 // runs the same function while the person types, so what it shows is what will be kept. Pure.
 import { isCurrency } from "./currencies";
 import { isDay } from "./days";
-import { type Cost, find, type Group, ME, NOTE_MAX, oneLine, type Payment, type Person, type Share, type Split, SPLITS, worthOf, WHAT_MAX } from "./group";
+import { type Cost, find, type Group, ME, NOTE_MAX, oneLine, type Payment, type Person, sameName, type Share, type Split, SPLITS, worthOf, WHAT_MAX } from "./group";
 import { type Item, ITEM_MAX, ITEMS_MAX, sharesOf, sumOf } from "./items";
 import { decimalsToShow, MAX_MINOR, plainMoney, readAmount, readRate, toDecimal } from "./money";
 import { comesOn } from "./monthly";
@@ -220,4 +220,21 @@ export function shareRest(given: readonly { person: string; value: string }[], s
     const n = parts[empty.indexOf(i)];
     return n === undefined ? g : { person: g.person, value: split === "percent" ? String(n / 100) : toDecimal(n, code).toFixed(decimalsToShow(n, code)) };
   });
+}
+
+export interface LastSplit { what: string; date: string; split: "equally" | "parts" | "percent"; /** What each person has in that split, by id: "1" for those in an equal one. */ values: Record<string, string> }
+/**
+ * How the newest cost called `what` was split, so that the next rent goes like the last one. Null when there is none, when it was
+ * split by amounts, which are right for that bill alone, or when somebody in it has left the group.
+ */
+export function lastSplit(entries: readonly { kind: string; what: string; date: string; split?: Split; shares?: { person: string; value: number }[] }[], what: string, people: readonly Person[]): LastSplit | null {
+  const last = what.trim() ? entries.find((e) => e.kind === "cost" && sameName(e.what, what)) : undefined;
+  if (!last?.split || !last.shares || last.split === "amounts") return null;
+  const { split } = last, values: Record<string, string> = {};
+  for (const s of last.shares) {
+    const p = people.find((x) => x.name === s.person);
+    if (!p) return null;
+    values[p.id] = split === "equally" ? "1" : String(s.value);
+  }
+  return { what: last.what, date: last.date, split, values };
 }

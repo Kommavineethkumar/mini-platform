@@ -9,10 +9,10 @@ import { useFolding } from "./motion";
 import { useRowStops } from "./rowStops";
 
 /** Rows marked done a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
-export type Held = ReadonlyMap<string, ChoreRow>;
+export type Held = ReadonlyMap<string, ListedChore>;
 
 /** What a shared chore says beside its dates, and who did it last. */
-export interface ListedChore extends ChoreRow { turn?: string; yours?: boolean; /** How far it is, for one that people do together. */ parts?: string; /** Someone left a note for whoever does it next. */ note?: string; thanked?: string }
+export interface ListedChore extends ChoreRow { turn?: string; yours?: boolean; /** This person has the turn, or is on it: what "Your turns" shows. */ mine?: boolean; /** How far it is, for one that people do together. */ parts?: string; /** Someone left a note for whoever does it next. */ note?: string; thanked?: string }
 
 export interface RowActions { /** For someone who may only look. */ look?: boolean; onOpen: (row: ChoreRow) => void; onDone: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void }
 

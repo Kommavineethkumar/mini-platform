@@ -3,8 +3,9 @@ import { collabScopeKey } from "@mini/types";
 import { askedOf, askProblem, type Need, needsOf } from "./askHelp";
 import { awayId, dayNow, daysProblem, KEY, REMIND_BEFORE, ROOM as DAYS_ROOM, type DaysEntry, type DaysValue } from "./checkinDays";
 import { bare, type Context, type Health, personal, readiness, type Signoff, type Update } from "./core";
-import { dropReminder, readReminder, type RemindInput, setReminder, SHOW } from "./dayReminder";
+import { type Cap, dropReminder, readReminder, type RemindInput, setReminder, SHOW } from "./dayReminder";
 import { reminderWords } from "./dayStatus";
+import { dueNow, OWN_WORDS, readOwn, setOwn } from "./remindMe";
 import { openBlockers, type RoomEntry, type RoomValue, ROOM as WAY_ROOM, wayProblem } from "./openBlockers";
 import { written } from "./round";
 import { board, guardedInvoke, makeDraft, milestones, post, signs, updates, type Client } from "./service";
@@ -64,8 +65,9 @@ async function sharedCopy(ctx: WorkerCtx, c: Context, milestone: string): Promis
  */
 async function remind(ctx: WorkerCtx, input: RemindInput, now: number): Promise<{ shown: boolean }> {
   const c = ctx.context as Context, client = clientFor(ctx), who = input.who ?? "", no = { shown: false };
-  if (personal(c) || !c.project || !who) return no;
   const cap = (name: string, op: string, args: Record<string, unknown>) => ctx.cap<unknown>(name, op, args);
+  if (personal(c)) return ctx.actor.kind === "app" ? remindOwn(c, client, cap, now) : no;
+  if (!c.project || !who) return no;
   if (ctx.actor.kind !== "app" || !await readReminder(cap, c, who)) return no;
   const entries: DaysEntry[] | null = await roomCopy<DaysValue>(ctx, c, DAYS_ROOM, id => id === KEY || id.startsWith("a:") && id.endsWith(`~${who}`), daysProblem);
   const plan = entries?.find(e => e.id === KEY)?.value;
@@ -78,6 +80,15 @@ async function remind(ctx: WorkerCtx, input: RemindInput, now: number): Promise<
   const me = await client.request<{ user?: { id?: string } }>("GET", "me");
   if (bare(me.user?.id) !== who || written(await updates(client, c), day.opens).some(u => u.who === who)) return no;
   await client.invoke(SHOW, { text: reminderWords(input.place || "your project", day, isTimeZone(input.zone) ? input.zone : plan.zone).slice(0, 300) });
+  return { shown: true };
+}
+/** The reminder of somebody on their own (remindMe.ts): one line at the time they chose, unless they have checked in that day. */
+async function remindOwn(c: Context, client: Client, cap: Cap, now: number): Promise<{ shown: boolean }> {
+  const own = await readOwn(cap, c);
+  if (!own) return { shown: false };
+  await setOwn(cap, c, own.plan, now);
+  if (!dueNow(own.plan, await updates(client, c), now)) return { shown: false };
+  await client.invoke(SHOW, { text: OWN_WORDS });
   return { shown: true };
 }
 type ScheduleIn = { weekday: number; time: string; timeZone: string; filters?: Partial<CheckFilters>; title?: string };

@@ -1,15 +1,16 @@
 // The files open in one Tables view and everything the person does to them: opening, looking, typing, saving. One file is in front;
 // the others keep their sheet, order, words and place. A plain observable class, so the view draws from it and the tests drive it
 // without one. It owns no words of the start screen and no DOM.
-import type { Answer, FileSheet, Filter, Question, RowSort, TableFile } from "@mini/tables";
+import type { Answer, FileSheet, Filter, Question, RowSort, TableFile, Work } from "@mini/tables";
 import { another, answerCsv, answerName } from "./answerFile";
 import { chosenAt, groupOf, handAfter, has, packAsk, questionOf, rowsOf, together, unpackAsk, type Asked, type AskPlace } from "./asking";
 import { fingerprint, readAll, replaceFile, same, Stopped, writeNew, type Disk, type Stamp } from "./disk";
 import { Edits, type Mark, type Shape, type Typed } from "./edits";
-import { changesOf, fitsDraft, fitsMade, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
+import { changesOf, fitsDraft, fitsMade, MAX_DRAFT_BYTES, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
 import { EMPTY, fileNameOf, type Made, newKey, type Source } from "./made";
-import { answer, csvBytes, find, fits, holdsAnything, keep, type Making, newTable, openTable, order, pastedTable, read, rowsIn, starters, withChanges, xlsxBytes } from "./parts";
+import { answer, csvBytes, find, fits, holdsAnything, keep, type Making, newTable, openTable, order, pastedTable, read, rowsIn, runsOf, starters, withChanges, xlsxBytes, type Fix, countFilled, Work as Turns, usesOf, workTo } from "./parts";
 import { filtersTo, questionTo } from "./shifted";
+import { keptBy, savedAs } from "./works";
 import { basename, folderOf, joinPath, requireTable, wrongKind } from "./policy";
 import { copyFailure, count, openFailure, saveFailure, type Failure } from "./words";
 
@@ -86,7 +87,7 @@ export interface OpenFile {
   edits: Edits;
   notice: Notice | null;
   /** A table that is no file yet, and where it was read. It has no path, and is kept under its key until it is saved. */
-  made: { key: string; source?: Source } | null;
+  made: { key: string; source?: Source; example?: true } | null;
   refused: Refused | null;
   /** Finding out whether a workbook can lose a row. */
   checking: boolean;
@@ -186,11 +187,11 @@ export class Desk {
   /** An empty table to type into. */
   begin(): Promise<OpenFile> { return this.make({ name: "New table", ...EMPTY }); }
   /** A table made of cells: pasted, handed over by another app, or kept here from last time. */
-  async make(from: Making & { name: string; key?: string; source?: Source }): Promise<OpenFile> {
+  async make(from: Making & { name: string; key?: string; source?: Source; example?: true }): Promise<OpenFile> {
     const key = from.key ?? newKey(), id = `new:${key}`, here = this.files.find((f) => f.id === id);
     if (here) { this.show(here); return here; }
     const f = this.add(id, "", from.name);
-    f.made = { key, ...(from.source ? { source: from.source } : {}) };
+    f.made = { key, ...(from.source ? { source: from.source } : {}), ...(from.example ? { example: true } : {}) };
     this.tell();
     await this.load(f, async () => ({ bytes: new Uint8Array(), stamp: { size: 0, mtime: 0 } }), undefined, () => newTable(from, this.dayFirst()));
     this.typed(f);
@@ -200,8 +201,8 @@ export class Desk {
   private madeOf(f: OpenFile): Made | null {
     const v = f.sheets.get(0);
     if (!f.made || f.status !== "ready" || !v || !holdsAnything(v.shown)) return null;
-    const s = v.shown;
-    return { key: f.made.key, name: f.name, at: this.now(), ...(f.made.source ? { source: f.made.source } : {}), columns: s.columns.map((c) => (c.unnamed ? "" : c.name)), rows: all(s.rows).map((r) => s.columns.map((_, c) => s.text(r, c))) };
+    const s = v.shown, works = s.columns.flatMap((c, i) => (c.work && usesOf(c.work).every((x) => x >= 0) ? [[i, c.work] as const] : []));
+    return { key: f.made.key, ...(works.length ? { works } : {}), name: f.name, at: this.now(), ...(f.made.source ? { source: f.made.source } : {}), ...(f.made.example ? { example: true } : {}), columns: s.columns.map((c) => (c.unnamed ? "" : c.name)), rows: all(s.rows).map((r) => s.columns.map((_, c) => s.text(r, c))) };
   }
   /** Writes the table to a new file of the workspace, and goes on in it. Words for the person when it could not be. */
   async saveMade(name: string, f = this.front): Promise<{ ok: true; path: string } | { ok: false; words: string }> {
@@ -228,7 +229,7 @@ export class Desk {
   private add(id: string, path: string, name: string): OpenFile {
     const f: OpenFile = {
       id, path, name, status: "opening", progress: 0, problem: "", readOnly: null, bytes: new Uint8Array(), stamp: { size: 0, mtime: 0 }, table: null,
-      sheet: 0, sheets: new Map(), edits: new Edits((i) => f.sheets.get(i)?.base), notice: null, made: null, refused: null, checking: false, saving: false, usedAt: this.use(),
+      sheet: 0, sheets: new Map(), edits: new Edits((i) => f.sheets.get(i)?.base, (i) => f.sheets.get(i)?.shown), notice: null, made: null, refused: null, checking: false, saving: false, usedAt: this.use(),
     };
     this.files.push(f);
     this.show(f);
@@ -331,7 +332,7 @@ export class Desk {
       if (shape) {
         // Rows and columns taken out go by their number, which only fits a sheet that is as long and as wide as it was.
         if (v.base.rows !== d.rows[i] || d.wide?.[i] !== v.base.columns.length || f.edits.shape(i)) return false;
-        any = f.edits.reshape(i, shape, { row: 0, col: 0 }, d.cells.filter((c) => c.sheet === i)) || any;
+        any = f.edits.restore(i, shape, d.cells.filter((c) => c.sheet === i), (d.n ?? d.cells.length) < d.cells.length) || any;
         continue;
       }
       const then = d.rows[i] ?? v.base.rows;
@@ -380,13 +381,13 @@ export class Desk {
     this.tell();
   }
   /** Would closing this file lose changes that cannot be kept for later? */
-  wouldLose(f: OpenFile): boolean { if (f.made) { const m = this.madeOf(f); return !!m && !fitsMade(m); } const d = this.draftOf(f); return !!d && !fitsDraft(d); }
+  wouldLose(f: OpenFile): boolean { if (f.made) { const m = this.madeOf(f); return !!m && !fitsMade(m); } if (this.tooMany(f)) return true; const d = this.draftOf(f); return !!d && !fitsDraft(d); }
 
   /** Puts a file away. Unsaved changes are kept on this device and come back when it is opened again. */
-  close(f = this.front, how: { quiet?: boolean } = {}): void {
+  close(f = this.front, how: { quiet?: boolean; /** Nothing of it is kept for later. */ drop?: boolean } = {}): void {
     if (!f) return;
     const n = this.unsaved(f);
-    if (n && f.made && !this.wouldLose(f)) {
+    if (n && f.made && !how.drop && !this.wouldLose(f)) {
       this.store(f);
       if (!how.quiet) this.d.toast(`${f.name} is kept on this device. You find it where you open a table.`);
     } else if (f.made) void this.d.keep.dropMade(f.made.key).catch(() => {});
@@ -398,6 +399,8 @@ export class Desk {
     this.drop(f);
     this.tell();
   }
+  /** A table that is no file goes for good, unlike one that is closed. */
+  discard(f: OpenFile): void { if (!f.made) return; const { key } = f.made; this.drop(f); void this.d.keep.dropMade(key).catch(() => {}); this.tell(); }
   private drop(f: OpenFile): void {
     this.stops.get(f)?.abort();
     clearTimeout(this.waits.get(`draft:${f.id}`));
@@ -468,6 +471,28 @@ export class Desk {
     Object.assign(v, { asked, only, chosen: null, byModel: how.byModel, talk: { words: how.words ?? "", note: how.note, sent: how.sent } });
     this.counted(f, v);
   }
+  /**
+   * Opens a file at an answer the Agent gave from it (agentAnswers.ts), with the rows behind it gathered. The question is counted
+   * again over the table as it is now, so what stands here is always true of it; one that no longer fits is said, not bent.
+   */
+  async openAt(input: unknown, sheet: unknown, kept: unknown): Promise<OpenFile> {
+    const f = await this.open(input);
+    if (f.status !== "ready" || this.front !== f) return f;
+    if (typeof sheet === "string" && sheet) {
+      const i = f.table?.sheets.findIndex((s) => s.name === sheet) ?? -1;
+      if (i < 0) { this.d.toastError(`${f.name} has no sheet called “${sheet.slice(0, 60)}” any more.`); return f; }
+      if (i !== f.sheet) await this.setSheet(i, f);
+    }
+    const v = this.view(f);
+    if (!v || !kept) return f;
+    const { asked, only } = unpackAsk(v.shown, kept);
+    if (!asked) { this.d.toastError("This table changed since that answer, so its question no longer fits. Ask it again here."); return f; }
+    // The answer was over all of the rows, not over the ones the table was narrowed to by hand.
+    Object.assign(v, { hand: [], words: "" });
+    this.ask({ ...asked, only }, {}, f, v);
+    this.choose("all");
+    return f;
+  }
   /** One of the questions to start with, or one from a heading's menu. */
   start(q: Question): void { const v = this.view(), now = v && fits(v.shown, q); if (now) this.ask(now); }
   /** The sentence was changed by pressing its words: it says what is meant now, and the words typed before do not. */
@@ -517,14 +542,19 @@ export class Desk {
   /** Writes the answer to a CSV file of its own beside the table. A name that is taken is never written over. */
   async saveAnswer(f = this.front, v = this.view(f)): Promise<boolean> {
     if (!f || !v?.answer || this.folderTaken) return false;
-    const folder = folderOf(f.path), sheets = f.table?.sheets ?? [], name = answerName(f.name, sheets.length > 1 ? sheets[f.sheet]?.name ?? "" : "", v.shown, v.answer);
-    const bytes = new TextEncoder().encode(answerCsv(v.shown, v.answer));
+    const sheets = f.table?.sheets ?? [], name = answerName(f.name, sheets.length > 1 ? sheets[f.sheet]?.name ?? "" : "", v.shown, v.answer);
+    return this.saveBeside(f, name, answerCsv(v.shown, v.answer), "answers");
+  }
+  /** A CSV file of its own beside a table. */
+  async saveBeside(f: OpenFile, name: string, csv: string, what: string): Promise<boolean> {
+    if (this.folderTaken) return false;
+    const folder = folderOf(f.path), bytes = new TextEncoder().encode(csv);
     for (let n = 1; n <= 50; n++) {
       const as = another(name, n), r = await writeNew(this.d.disk, joinPath(folder, as), bytes);
       if (r.ok) { this.d.toast(`Saved as ${as}`, "Open it", () => { void this.open(joinPath(folder, as)); }); return true; }
       if (r.why !== "exists") { this.d.toastError(copyFailure(as, r)); return false; }
     }
-    this.d.toastError("There are many answers with this name already. Remove some and try again.");
+    this.d.toastError(`There are many ${what} with this name already. Remove some and try again.`);
     return false;
   }
 
@@ -545,7 +575,7 @@ export class Desk {
     const f = this.front, v = this.view();
     if (!f || !v || !this.canType(f)) return;
     const free = cells.filter((c) => v.shown.formula(c.row, c.col) === null);
-    if (!free.length && cells.length) { this.d.toast("A formula works this cell out, so it cannot be typed over."); return; }
+    if (!free.length && cells.length) { this.d.toast(cells.every((c) => v.shown.columns[c.col]?.work) ? "This column is worked out from others, so it cannot be typed over." : "A formula works this cell out, so it cannot be typed over."); return; }
     const { columns } = v.shown, wide = free.reduce((n, c) => Math.max(n, c.col + 1), 0);
     let put = free, names: string[] | undefined;
     if (f.made && free.length > 1 && !holdsAnything(v.shown)) {
@@ -581,20 +611,25 @@ export class Desk {
   private async reshape(next: (e: Edits, sheet: number) => { shape: Shape; at: { row: number; col: number } } | null): Promise<boolean> {
     const f = this.front, v = this.view();
     if (!f?.table || !v || !this.canType(f) || f.checking) return false;
-    const sheet = f.sheet, first = next(f.edits, sheet), change = first && f.edits.change(sheet, { ...f.edits.shape(sheet), ...first.shape }, true);
-    if (!first) return false;
-    if (change && f.table.refuses) {
-      f.checking = true;
-      this.tell();
-      let words: string | null;
-      try { words = await f.table.refuses({ ...change, cells: [] }); } catch (e) { words = e instanceof Error ? e.message : String(e); } finally { f.checking = false; }
-      if (words !== null) { f.refused = { words, copy: f.table.kind === "xlsx" && v.base.whole && !!f.path }; this.tell(); return false; }
-    }
+    const sheet = f.sheet, first = next(f.edits, sheet);
+    if (!first || !(await this.allows(f, v, first.shape))) return false;
     const now = next(f.edits, sheet);
     if (!now || !this.files.includes(f) || !f.edits.reshape(sheet, now.shape, now.at)) { this.tell(); return false; }
     this.redraw(f);
     this.typed(f);
     return true;
+  }
+  /** Whether the file can have these rows and columns. When it cannot, the person is told why. */
+  private async allows(f: OpenFile, v: SheetView, shape: Shape): Promise<boolean> {
+    const change = f.edits.change(f.sheet, { ...f.edits.shape(f.sheet), ...shape }, true);
+    if (!change || !f.table?.refuses) return true;
+    f.checking = true;
+    this.tell();
+    let words: string | null;
+    try { words = await f.table.refuses({ ...change, cells: [] }); } catch (e) { words = e instanceof Error ? e.message : String(e); } finally { f.checking = false; }
+    if (words !== null) f.refused = { words, copy: f.table.kind === "xlsx" && v.base.whole && !!f.path };
+    this.tell();
+    return words === null;
   }
   /** Takes rows out, by their places on screen. */
   async removeRows(places: readonly number[]): Promise<boolean> {
@@ -637,12 +672,71 @@ export class Desk {
     if (!(await this.reshape((e, sheet) => ({ shape: { columns: [...e.columns(sheet), { col: id, name: f.made ? "" : `Column ${n}` }] }, at: { row: 0, col: id } })))) return null;
     return (this.view(f)?.shown.columns.length ?? 0) - 1;
   }
+  /**
+   * A column that works itself out, at the end, or in place of how column `at` does. The work names columns by their places; one step,
+   * taken back whole. Says which column it is.
+   */
+  async workOut(name: string, work: Work, at?: number): Promise<number | null> {
+    const f = this.front, v = this.view();
+    if (!f || !v) return null;
+    if (at === undefined && v.shown.columns.length >= 200) { this.d.toast("Tables opens up to 200 columns, so no more can be added here."); return null; }
+    const ids = f.edits.columns(f.sheet).map((c) => c.col), id = at === undefined ? f.edits.newColumn(f.sheet) : ids[at], one = { col: id, name, work: workTo(work, (c) => ids[c]) };
+    if (!(await this.reshape((e, sheet) => ({ shape: { columns: at === undefined ? [...e.columns(sheet), one] : e.columns(sheet).map((c) => (c.col === id ? one : c)) }, at: { row: 0, col: id } })))) return null;
+    return f.edits.columns(f.sheet).findIndex((c) => c.col === id);
+  }
+  /** Whether this file takes columns at all, asked before the person chooses which: a workbook may not. */
+  async takesColumns(): Promise<boolean> {
+    const f = this.front, v = this.view();
+    if (!f || !v || !this.canType(f) || f.checking) return false;
+    return this.allows(f, v, { columns: [...f.edits.columns(f.sheet), { col: f.edits.newColumn(f.sheet), name: "New" }] });
+  }
+  /**
+   * Columns that come filled, from another table, as one step. `text` goes by the rows as they stand now. Says which is the first of
+   * them. A long table is worked through in small steps, and nothing is changed before the last one.
+   */
+  async bringColumns(names: readonly string[], text: (row: number, i: number) => string, said: { words: string; lost: number } = { words: `Added ${count(names.length, "column")}`, lost: 0 }): Promise<number | null> {
+    const f = this.front, v = this.view();
+    if (!f || !v || !names.length || !this.canType(f) || f.checking) return null;
+    if (v.shown.columns.length + names.length > 200) { this.d.toast("Tables opens up to 200 columns, so these can't be added here."); return null; }
+    const { sheet } = f, at = v.shown.columns.length, own = v.base.rows, rows = rowsIn(f.edits.rows(sheet)), typed: Typed[] = [], work = new Turns();
+    const columns = names.map((name) => ({ col: f.edits.newColumn(sheet), name, cells: new Array<string>(own).fill("") }));
+    if (!(await this.allows(f, v, { columns: [...f.edits.columns(sheet), ...columns] }))) return null;
+    for (const [place, row] of rows.entries()) {
+      if ((place & 255) === 255 && work.due()) await work.rest(0);
+      for (const [i, c] of columns.entries()) { const t = text(place, i); if (row < own) c.cells[row] = t; else if (t) typed.push({ sheet, row, col: c.col, text: t }); }
+    }
+    for (const c of columns) await countFilled(v.base, c.col, c.cells);
+    if (!this.files.includes(f) || !f.edits.bring(sheet, columns, typed)) return null;
+    this.redraw(f);
+    this.typed(f);
+    if (!said.lost) { this.done(f, said.words); return at; }
+    // The rows without a match have nothing in any of the new columns: the one with the fewest other gaps tells them best.
+    const gaps = columns.map((c) => c.cells.reduce((n, t) => (t ? n : n + 1), 0)), { col } = columns[gaps.indexOf(Math.min(...gaps))];
+    this.d.toast(`${said.words}. ${count(said.lost, "row")} found no match.`, said.lost === 1 ? "Show it" : "Show them", () => {
+      const now = this.files.includes(f) ? f.edits.columns(sheet).findIndex((c) => c.col === col) : -1;
+      if (now < 0) return;
+      this.show(f);
+      void this.setSheet(sheet, f).then(() => { const to = this.view(f); if (to) this.setOnly([...to.only.filter((x) => x.column !== now), { column: now, is: "empty" }]); });
+    });
+    return at;
+  }
   async removeColumn(col: number): Promise<boolean> {
     const f = this.front, column = this.view()?.shown.columns[col], id = f?.edits.columns(f.sheet)[col]?.col;
     if (!f || !column || id === undefined || (this.view()?.shown.columns.length ?? 0) < 2) return false;
+    const kept = keptBy(this.view()?.shown.columns ?? [], col);
     if (!(await this.reshape((e, sheet) => ({ shape: { columns: e.columns(sheet).filter((c) => c.col !== id) }, at: { row: 0, col: id } })))) return false;
-    this.done(f, `Removed ${column.unnamed ? "the column" : `the column ${column.name}`}`);
+    this.done(f, `Removed ${column.unnamed ? "the column" : `the column ${column.name}`}${kept}`);
     return true;
+  }
+  /** A fix of "Tidy up" (Tidy.tsx), as one step. Its rows and columns are places on screen. False when nothing changed; the file may have refused, and says why. */
+  async tidy(fix: Fix): Promise<boolean> {
+    const f = this.front;
+    if (!f || !this.canType(f)) return false;
+    const { edits, sheet } = f;
+    if (fix.is === "cells") { if (!edits.typeAt(sheet, fix.cells)) return false; this.redraw(f); this.typed(f); return true; }
+    if (fix.is === "columns") { const gone = new Set(fix.columns.map((c) => edits.columns(sheet)[c]?.col)); return this.reshape((e) => ({ shape: { columns: e.columns(sheet).filter((c) => !gone.has(c.col)) }, at: { row: 0, col: [...gone][0] ?? 0 } })); }
+    const all = rowsIn(edits.rows(sheet)), gone = new Set(fix.rows.map((place) => all[place]));
+    return this.reshape((e) => ({ shape: { rows: runsOf(rowsIn(e.rows(sheet)).filter((r) => !gone.has(r))) }, at: { row: all[fix.rows[0]] ?? 0, col: 0 } }));
   }
   private done(f: OpenFile, words: string): void {
     const at = f.edits.mark();
@@ -674,10 +768,11 @@ export class Desk {
     this.typed(f);
     if (at.sheet !== f.sheet) await this.setSheet(at.sheet, f);
     // The cell is shown even where a condition or a word had left its row out.
-    const v = f.sheets.get(at.sheet);
-    if (v && at.row < v.shown.rows && !v.rows.includes(at.row)) { v.rows = order(v.shown, [...v.rows, at.row].sort((a, b) => a - b), v.sort); this.tell(); }
+    this.bring(at.row, f.sheets.get(at.sheet));
     return at;
   }
+  /** Puts a row on screen that a condition or a word had left out. */
+  bring(row: number, v = this.view()): void { if (v && row < v.shown.rows && !v.rows.includes(row)) { v.rows = order(v.shown, [...v.rows, row].sort((a, b) => a - b), v.sort); this.tell(); } }
   /** Takes back everything that is not saved. It is one step: Undo brings it all again. */
   leaveChanges(): void {
     const f = this.front, n = f ? this.unsaved(f) : 0;
@@ -739,6 +834,8 @@ export class Desk {
     const wide = Object.fromEntries(Object.keys(shapes).map((i) => [i, f.edits.savedWidth(Number(i))]));
     return { path: f.path, at: this.now(), ...f.stamp, print: fingerprint(f.bytes), rows, cells, ...(any ? { shapes, wide } : {}), ...(n !== cells.length ? { n } : {}) };
   }
+  /** More cells than this device keeps (keep.ts, MAX_DRAFT_BYTES), known without writing them all down first. */
+  private tooMany(f: OpenFile): boolean { return f.edits.weight() * 12 > MAX_DRAFT_BYTES; }
   /** Keeps what is not saved on this device, or forgets it once there is nothing */
   private store(f: OpenFile): void {
     clearTimeout(this.waits.get(`draft:${f.id}`));
@@ -749,6 +846,7 @@ export class Desk {
       return;
     }
     this.note(f);
+    if (this.tooMany(f)) return;
     const d = this.draftOf(f);
     void (d ? this.d.keep.keepDraft(d) : this.d.keep.dropDraft(f.path)).catch(() => { /* the next change tries again */ });
   }
@@ -795,7 +893,7 @@ export class Desk {
       const before = f.bytes, was = f.edits.wasSaved(mark);
       Object.assign(f, { bytes: next, stamp: r.stamp, notice: this.aside.has(f) ? f.notice : null });
       this.store(f);
-      this.d.toast(`Saved ${f.name}`, "Undo", () => { void this.unsave(f, next, before, was); });
+      this.d.toast(`Saved ${f.name}${savedAs(f)}`, "Undo", () => { void this.unsave(f, next, before, was); });
       return true;
     } finally { f.saving = false; this.tell(); }
   }
@@ -857,7 +955,7 @@ export class Desk {
   async reload(f = this.front): Promise<void> {
     if (!f?.path) return;
     const d = this.draftOf(f), at = this.recentOf(f), wasFront = this.front === f;
-    const fresh: OpenFile = { ...f, status: "opening", progress: 0, notice: null, refused: null, checking: false, sheets: new Map(), sheet: 0, edits: new Edits((i) => fresh.sheets.get(i)?.base) };
+    const fresh: OpenFile = { ...f, status: "opening", progress: 0, notice: null, refused: null, checking: false, sheets: new Map(), sheet: 0, edits: new Edits((i) => fresh.sheets.get(i)?.base, (i) => fresh.sheets.get(i)?.shown) };
     await this.load(fresh, async (signal, onProgress) => {
       const st = await this.d.disk.stat(f.path), bytes = await readAll(this.d.disk, f.path, { signal, onProgress });
       return { bytes, stamp: { size: bytes.length, mtime: st.mtime } };

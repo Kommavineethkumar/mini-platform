@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 // The picture beside setup (pages/onboarding/Preview.tsx): it shows the name being typed and the apps that are picked, each
 // step shows the part of Mini it is about, and it stays a picture: hidden from screen readers, with nothing to press.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { h, render } from "preact";
+import { Icon, IconStack } from "@mini/kit";
 import { afterEach, describe, expect, it } from "vitest";
 import { greeting, Preview, type PreviewApp, previewView } from "../onboarding/Preview";
 import { appLine, DEFAULT_APPS } from "../onboarding/logic";
@@ -50,6 +53,22 @@ describe("setup's picture", () => {
       expect(el.querySelectorAll("button, a, input, select, textarea, [tabindex], [role]")).toHaveLength(0);
       cleanup();
     }
+  });
+
+  it("shows the app pictures the kit draws, and only leaves a stand-in blank", () => {
+    const css = readFileSync(join(process.cwd(), "src/pages/onboarding/stage.css"), "utf8");
+    const blank = /\.onb-win-art > (:not\([^{]*\)) \{ visibility: hidden; \}/.exec(css)?.[1] ?? "none";
+    const drawn = (art: PreviewApp["art"]) => show("apps", [{ ...app("notes"), art }]).querySelector(".onb-win-apps .onb-win-art > *");
+    const src = "data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%2F%3E";
+    const picture = drawn(h(IconStack, { flat: src, size: 64 }));
+    expect(picture?.querySelector("img.mini-app-icon")).not.toBeNull();
+    expect(picture?.matches(blank)).toBe(false);
+    // The picture inside is drawn at the drawing's size too, not at the size it was asked for.
+    expect(css).toMatch(/\.onb-win-art > \*, \.onb-win-art \.mini-app-icon \{ width: 100% !important; height: 100% !important; \}/);
+    cleanup();
+    expect(drawn(h("img", { class: "mini-app-icon", src }))?.matches(blank)).toBe(false);
+    cleanup();
+    expect(drawn(h(Icon, { name: "box" }))?.matches(blank)).toBe(true);
   });
 
   it("greets by the hour", () => {

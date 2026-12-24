@@ -62,9 +62,9 @@ describe("botProfile", () => {
   });
 
   it("names the apps it may use, or says any app", () => {
-    expect(profile({ botAllowedActions: ["notes.*", "teamboard.*"] }).can[1]).toBe("Works in Notes and Team Board.");
+    expect(profile({ botAllowedActions: ["notes.*", "teamboard.*"] }).can[1]).toBe("Works in Notes and Board.");
     expect(profile({ botAllowedActions: ["notes.*"] }).can[1]).toBe("Works in Notes.");
-    expect(profile({ botAllowedActions: ["notes.*", "teamboard.*", "files.*"] }).can[1]).toBe("Works in Notes, Team Board and Files.");
+    expect(profile({ botAllowedActions: ["notes.*", "teamboard.*", "files.*"] }).can[1]).toBe("Works in Notes, Board and Files.");
     expect(profile().can[1]).toBe("Works in any app.");
   });
 

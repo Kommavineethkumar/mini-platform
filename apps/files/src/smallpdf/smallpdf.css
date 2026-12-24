@@ -1,0 +1,23 @@
+/* Make a PDF smaller (Labs, labsSmallPdf). The sheet is the one of sendready/; here is what a PDF adds: the size at each choice, the page to compare, what it can't do. */
+.smaller-way { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-3); }
+.smaller-way > .ready-limit { grid-column: 1 / -1; }
+.smaller-size { padding-top: 1px; color: var(--ink2); font-weight: var(--fw-medium); white-space: nowrap; }
+.smaller-way:has(input:checked) > .smaller-size { color: var(--ink); }
+
+.smaller-over { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill2); animation: mini-fade var(--dur-enter) var(--ease); }
+.smaller-over > svg { flex: none; align-self: flex-start; margin-top: var(--sp-05); color: var(--muted); }
+.smaller-over > span { flex: 1 1 200px; min-width: 0; line-height: 1.35; }
+.smaller-over > .btn { margin-inline-start: auto; }
+.smaller-over b { font-weight: var(--fw-medium); }
+.smaller-over small { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.smaller-problem { display: flex; gap: var(--sp-2); margin: 0; color: var(--ink2); line-height: 1.4; }
+.smaller-problem > svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink); }
+
+.smaller-compare { flex: none; width: 100%; border: 1px solid var(--hair); border-radius: var(--r-lg); padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-2); }
+.smaller-page { width: 40px; height: 52px; }
+.smaller-page > img { object-fit: cover; object-position: top; }
+.smaller-says { min-height: 1.4em; }
+
+.smaller-notes { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; }
+.smaller-notes > li { display: flex; gap: var(--sp-2); }
+.smaller-notes svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }

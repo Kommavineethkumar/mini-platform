@@ -7,7 +7,7 @@ vi.mock("@mini/sdk", () => ({ mini: { app: { id: "dev.mini.belongings" }, contex
 import { LendDialog } from "../src/dialogs";
 import type { Item, Me, Row } from "../src/equipment";
 import type { ThingRow } from "../src/rows";
-import { AskDialog, BookDialog, BrokenDialog, CareDialog, DayDialog, TellDialog } from "../src/SharedDialogs";
+import { AskDialog, BookDialog, BrokenDialog, CareDialog, DayDialog, GoesDialog, RecallDialog, TellDialog } from "../src/SharedDialogs";
 
 let root: HTMLElement;
 const closed = vi.fn();
@@ -33,6 +33,7 @@ afterEach(async () => { await act(async () => { render(null, root); }); root.rem
 
 const today = "2026-12-24", item: Item = { kind: "item", name: "Projector", place: "Shelf", owner: { id: "u1", name: "Asha" } }, me: Me = { id: "u2", name: "Ben", manages: false };
 const row: Row = { key: "i:1", seq: 1, item, asks: [] }, save = async () => {}, cover = "data:image/jpeg;base64,AAAA";
+const rope: Row = { ...row, key: "i:2", item: { ...item, name: "Rope" } };
 type Form = [name: string, form: () => JSX.Element, /** A field, and what is put into it. `true` presses it. */ label: string, value: string | true];
 const FORMS: Form[] = [
   ["Lend it, who", () => <LendDialog row={{ name: "Drill" } as ThingRow} today={today} onSave={save} onClose={closed} />, "Who has it", "Ana"],
@@ -41,10 +42,14 @@ const FORMS: Form[] = [
   ["Change what the team sees", () => <TellDialog team="Team" item={item} onSave={save} onClose={closed} />, "Good to know", "The cable is in the box"],
   ["Share with the team, its picture", () => <TellDialog team="Team" own cover={cover} start={{ name: "Drill" }} onSave={save} onClose={closed} />, "Show this picture", true],
   ["When is it back", () => <DayDialog item={item} today={today} onSave={save} onClose={closed} />, "Back by", "2026-12-30"],
-  ["Book days", () => <BookDialog row={row} me={me} today={today} onSave={save} onClose={closed} />, "Until", "2026-12-30"],
+  ["Book days", () => <BookDialog row={row} rows={[row]} me={me} today={today} onSave={save} onClose={closed} />, "Until", "2026-12-30"],
+  ["Book days, with what goes with it", () => <BookDialog row={{ ...row, goes: { key: "g:1", of: ["i:1", "i:2"] } }} rows={[row, rope]} me={me} today={today} onSave={save} onClose={closed} />, "Book Rope too", true],
+  ["What goes with it", () => <GoesDialog row={row} rows={[row, rope]} onSave={save} onClose={closed} />, "Rope", true],
   ["It does not work", () => <BrokenDialog row={row} me={me} team="Team" onSave={save} onClose={closed} />, "What is wrong", "The lamp does not come on"],
   ["Regular care", () => <CareDialog item={item} me={me} today={today} onSave={save} onEnd={closed} onClose={closed} />, "What it needs", "Clean the lens"],
   ["Regular care, the day", () => <CareDialog item={item} me={me} today={today} onSave={save} onEnd={closed} onClose={closed} />, "Last done", "2026-12-01"],
+  ["Ask for it back, the day", () => <RecallDialog rows={[row]} today={today} onSave={save} onClose={closed} />, "Back by", "2026-12-26"],
+  ["Ask for things back, another one", () => <RecallDialog rows={[row, rope]} today={today} onSave={save} onClose={closed} />, "Rope", true],
   ["Ask for it", () => <AskDialog row={row} onSave={save} onClose={closed} />, "When or what for", "Friday's demo"],
 ];
 

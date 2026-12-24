@@ -22,7 +22,7 @@ import { expectGlowOpen } from "../state/glowOpen";
 import { activeWorkspaceId, appById, openView, readSetting, relaySessionId, failToast, toast } from "../state/store";
 import { DEFAULTS_KEY, asksForSite, choiceDoing, choiceNoun, defaultKey, fileFacts, fitting, mayAnswer, needsFacts, noAppWords, noteHanded, onlyView, opensDirectly, pinnedView, pressedAction, ranked, rememberedChoice, offered, type Fact, type Offered, withDefault } from "../state/intents";
 import { lastHandler, noteHandler, usedHandlers } from "../state/intentLast";
-import { labsKnown } from "../state/labSignals";
+import { labMakeApp, labsKnown } from "../state/labSignals";
 import { labOn } from "../state/labs";
 import { personalWorkspace } from "../state/miseStore";
 import { recordIntentSeam } from "../state/seamsSession";
@@ -76,7 +76,7 @@ async function ready(handlers: IntentHandler[]): Promise<Offered[]> {
     : api.settings("dev.mini.files").then((s) => (labOn(s.labsShelf) ? "yes" : "no"), () => "no");
   // Nothing heard in time: offered as it is. The app itself says where it stands.
   const [phonePaired, teamFiles] = await Promise.all([inTime(phones), inTime(files)]);
-  return offered(handlers, { phonePaired, teamFiles });
+  return offered(handlers, { phonePaired, teamFiles, makeApp: labMakeApp.peek() ? "yes" : "no" });
 }
 
 const UNDO_MS = 10_000;

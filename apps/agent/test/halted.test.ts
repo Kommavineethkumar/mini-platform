@@ -45,7 +45,7 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
       { id: "k4", subRunId: "x4", task: "Sort video", status: "running", startedAt: 1 },
     ] });
     const h = haltedSummary(run({ steps: [step("List Downloads", { risk: "read" }), fan] }));
-    expect(h.counts).toBe("1 of 4 sub-tasks is done, 1 failed; 2 are left.");
+    expect(h.counts).toBe("1 of 4 parts is done, 1 failed; 2 are left.");
     expect(h.left).toEqual(["Sort music", "Sort video"]);
     expect(h.title).toBe("Stopped");
   });

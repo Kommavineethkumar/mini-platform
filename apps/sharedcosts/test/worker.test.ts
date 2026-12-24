@@ -77,6 +77,14 @@ describe("a group", () => {
   it("changes its currency only while it has no costs", async () => {
     const group = await goa();
     await run("sharedcosts.group.update.v1", { group, currency: "EUR" });
+    await run("sharedcosts.group.update.v1", { group, budget: "1200.50" });
+    expect(await refusal("sharedcosts.group.update.v1", { group, budget: "a lot" })).toBeTruthy();
+    expect(await refusal("sharedcosts.group.update.v1", { group, budget: -5 })).toBeTruthy();
+    // An amount means nothing in another currency, so it goes, and undo brings it back with the old one.
+    const other = await run("sharedcosts.group.update.v1", { group, currency: "JPY" });
+    expect(other.group.budget).toBeUndefined();
+    expect(other.message).toContain("The budget was in the old currency, so it was taken away.");
+    expect((await takeBack(other.undo) as { group: unknown }).group).toMatchObject({ currency: "EUR", budget: { amount: 1200.5, left: 1200.5, text: "The budget is €1,200.50" } });
     await run("sharedcosts.cost.add.v1", { group, what: "Tea", amount: 5 });
     expect(await refusal("sharedcosts.group.update.v1", { group, currency: "USD" })).toContain("The currency stays as it is once a group has costs.");
     expect((await run("sharedcosts.group.update.v1", { group, currency: "EUR", name: "Goa 2" })).group.name).toBe("Goa 2");
@@ -319,6 +327,11 @@ describe("people", () => {
     expect(await refusal("sharedcosts.person.remove.v1", { group, person: "Me" })).toContain("You keep this group");
     expect(await refusal("sharedcosts.person.save.v1", { group, person: "Me", name: "Vin" })).toContain("You stay “Me” here");
     expect(await refusal("sharedcosts.person.save.v1", { group, person: "Dan", name: "ben" })).toContain("Ben is in the group already");
+  });
+  it("stay while a bill names them, also for something so cheap that no cent of it is theirs", async () => {
+    const group = await goa(["Ana", "Ben", "Carla"]);
+    await run("sharedcosts.cost.add.v1", { what: "Shop", amount: 10.01, items: [{ what: "Food", amount: 10, for: ["Me", "Ana"] }, { what: "Bag", amount: 0.01, for: ["Me", "Ben", "Carla"] }] });
+    for (const person of ["Ben", "Carla"]) expect(await refusal("sharedcosts.person.remove.v1", { group, person })).toContain(`${person} is in 1 entry`);
   });
   it("are removed with an undo, but never the last other one", async () => {
     const group = await goa(["Ana", "Ben"]);

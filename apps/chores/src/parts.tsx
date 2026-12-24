@@ -1,6 +1,6 @@
 // What a person's own chores and the shared ones both draw: one chore beside the list or over it, the search above it, and the
 // messages that take a change back.
-import { EmptyPanel, Field, IconButton, markActed, Select, Sheet, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
+import { Chip, EmptyPanel, Field, IconButton, markActed, Select, Sheet, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Beside } from "./Beside";
@@ -12,6 +12,8 @@ import { explain } from "./useChores";
 const TOAST_MS = 8000;
 /** Below this the whole list is in sight, and a search box is one more thing to read. */
 const SEARCH_FROM = 11;
+/** Below this one's own turns are seen at a glance. */
+const TURNS_FROM = 6;
 
 export const focusRow = (id: string) => document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)?.focus();
 
@@ -67,24 +69,30 @@ export function Summary({ due, text, next, children }: { due: number; text: stri
 export function FilteredList({ rows, places, added, above, held, openId, ...on }: RowActions & { added: string; above: string; rows: readonly ListedChore[]; places: readonly string[]; held: Held; openId: string | null }) {
   const [query, setQuery] = useState("");
   const [place, setPlace] = useState("");
+  const [mineOnly, setMineOnly] = useState(false);
   const here = places.includes(place) ? place : "";
+  // One just marked done keeps its place here too, though the turn has gone to the next person.
+  const isMine = (r: ListedChore) => !!(held.get(r.id) ?? r).mine, mine = rows.filter(isMine).length;
+  const turns = mineOnly || (rows.length >= TURNS_FROM && mine > 0 && mine < rows.length);
+  const all = () => { setQuery(""); setPlace(""); setMineOnly(false); };
   const shown = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return rows.filter((r) => (!here || r.place?.toLowerCase() === here.toLowerCase()) && words.every((w) => `${r.name} ${r.place ?? ""} ${r.notes ?? ""}`.toLowerCase().includes(w)));
-  }, [rows, query, here]);
+    return rows.filter((r) => (!mineOnly || isMine(r)) && (!here || r.place?.toLowerCase() === here.toLowerCase()) && words.every((w) => `${r.name} ${r.place ?? ""} ${r.notes ?? ""}`.toLowerCase().includes(w)));
+  }, [rows, query, here, mineOnly, held]);
   const there = rows.some((r) => r.id === added);
-  useEffect(() => { if (there && !shown.some((r) => r.id === added)) { setQuery(""); setPlace(""); } }, [added, there]);
+  useEffect(() => { if (there && !shown.some((r) => r.id === added)) all(); }, [added, there]);
   const search = rows.length >= SEARCH_FROM || !!query;
   return (
     <>
-      {(search || places.length > 1) && <div class="ch-filters">
+      {(search || turns || places.length > 1) && <div class="ch-filters">
         {search && <Field ariaLabel="Search chores" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+        {turns && <Chip pressed={mineOnly} onClick={() => setMineOnly(!mineOnly)}>Your turns</Chip>}
         {places.length > 1 && <Select ariaLabel="Place" width={140} value={here} onChange={setPlace} options={[{ value: "", label: "All places" }, ...places.map((p) => ({ value: p, label: p }))]} />}
       </div>}
-      <p class="sr-only" role="status">{(query.trim() || here) && shown.length ? `${shown.length} ${shown.length === 1 ? "chore fits" : "chores fit"}` : ""}</p>
+      <p class="sr-only" role="status">{(query.trim() || here || mineOnly) && shown.length ? `${shown.length} ${shown.length === 1 ? "chore fits" : "chores fit"}` : ""}</p>
       {shown.length === 0
-        ? <EmptyPanel size="compact" icon="search" announce title="No chores fit" action={{ label: "Show all", onClick: () => { setQuery(""); setPlace(""); } }} />
-        : <ChoreList rows={shown} view={here} above={above} held={held} openId={openId} showPlace={!here} {...on} />}
+        ? <EmptyPanel size="compact" icon="search" announce title={mineOnly && !mine ? "Nothing is your turn just now" : "No chores fit"} action={{ label: "Show all", onClick: all }} />
+        : <ChoreList rows={shown} view={`${here}${mineOnly ? "/turns" : ""}`} above={above} held={held} openId={openId} showPlace={!here} {...on} />}
     </>
   );
 }

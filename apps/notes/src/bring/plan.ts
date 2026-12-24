@@ -3,6 +3,7 @@
 import { MAX_TEXT, titleOf } from "../core";
 import { IMPORT_NOTES, TOO_LONG, TOOLS, count, markOf, notesWord, type NewNote } from "./model";
 import type { Behind, LeftOut, Reading } from "./read";
+import { PICTURE_BYTES, comingIn, type Coming } from "./pictures";
 import { folderTag, withTags } from "./tags";
 
 export interface Ready {
@@ -11,6 +12,8 @@ export interface Ready {
   mark: string;
   /** Its mark with the other answer about the folder's tag: the same note, brought in before with that one. */
   other?: string;
+  /** Its text with a place for each picture, when it has any. */
+  shown?: string;
 }
 export interface Prepared {
   notes: Ready[];
@@ -36,18 +39,26 @@ export function prepare(reading: Reading, folderTags: boolean): Prepared {
     if (text.length > MAX_TEXT) { left.push({ name: title, reason: TOO_LONG }); continue; }
     if (twins.has(mark)) { left.push({ name: title, reason: "The same note is in these files more than once" }); continue; }
     twins.set(mark, title);
-    notes.push({ note: { ...d.note, text }, title, mark, ...(folder ? { other: markOf(tagged(!folderTags)) } : {}) });
+    notes.push({ note: { ...d.note, text }, title, mark, ...(folder ? { other: markOf(tagged(!folderTags)) } : {}),
+      // The tags stand after the words, and after the pictures the same way.
+      ...(d.shown === undefined ? {} : { shown: d.shown + text.slice(d.note.text.trimEnd().length) }) });
   }
   return { notes, left, folders: inFolders ? { example, without: without.size } : null };
 }
 
+/** The mark a note was added with, by the mark its words have in the export: they differ where it came with pictures (keepPictures.ts). */
+export type AddedAs = ReadonlyMap<string, string>;
+const allMarks = (n: Ready, was: AddedAs): string[] => {
+  const own = n.other === undefined ? [n.mark] : [n.mark, n.other];
+  return [...new Set([...own, ...own.flatMap((m) => was.get(m) ?? [])])];
+};
 /** The marks to ask about for these notes. */
-export const marksOf = (notes: readonly Ready[]): string[] => notes.flatMap((n) => (n.other === undefined || n.other === n.mark ? [n.mark] : [n.mark, n.other]));
+export const marksOf = (notes: readonly Ready[], was: AddedAs = new Map()): string[] => notes.flatMap((n) => allMarks(n, was));
 
 export interface Plan { adds: Ready[]; known: number; /** New ones past what one import adds. */ over: number }
 
-export function planImport(notes: readonly Ready[], here: ReadonlySet<string>, copies: boolean): Plan {
-  const known = (n: Ready): boolean => here.has(n.mark) || (n.other !== undefined && here.has(n.other));
+export function planImport(notes: readonly Ready[], here: ReadonlySet<string>, copies: boolean, was: AddedAs = new Map()): Plan {
+  const known = (n: Ready): boolean => allMarks(n, was).some((m) => here.has(m));
   const fresh = copies ? [...notes] : notes.filter((n) => !known(n));
   return { adds: fresh.slice(0, IMPORT_NOTES), known: notes.filter(known).length, over: Math.max(0, fresh.length - IMPORT_NOTES) };
 }
@@ -76,3 +87,29 @@ export function behindWords(b: Behind): string[] {
     ...(b.trashed ? [`${notesWord(b.trashed)} in the trash ${b.trashed === 1 ? "is" : "are"} left there.`] : []),
   ];
 }
+
+// ------------------------------------------------------------------ pictures
+
+const NONE: Coming = { come: 0, bytes: 0, stay: { kind: 0, large: 0, missing: 0, full: 0 } };
+/** The pictures the notes of this plan show. */
+export const picturesOf = (plan: Plan, reading: Reading): Coming => (reading.pictures ? comingIn(reading.pictures.found, plan.adds.map((n) => n.shown)) : NONE);
+
+export const sizeWords = (bytes: number): string => (bytes < 1000 * 1000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`);
+export const comeWords = (c: Coming): string => (c.come === 1 ? `1 picture comes along (${sizeWords(c.bytes)}). It is kept in your Pictures folder.` : `${count(c.come, "picture")} come along (${sizeWords(c.bytes)}). They are kept in your Pictures folder.`);
+
+/** Which pictures do not come along and why, a sentence each. */
+export function stayWords(c: Coming, more: { unused: number; web: number }): string[] {
+  const { kind, large, missing, full } = c.stay, all = kind + large + missing + full, is = (n: number): string => (n === 1 ? "is" : "are");
+  const why = and([
+    ...(kind ? [`${kind} ${is(kind)} of a kind notes can't show`] : []),
+    ...(large ? [`${large} ${is(large)} larger than ${PICTURE_BYTES / 1024 / 1024} MB`] : []),
+    ...(missing ? [`${missing} ${is(missing)} not in these files`] : []),
+    ...(full ? [`${full} ${is(full)} more than one import can hold`] : []),
+  ]);
+  return [
+    ...(all ? [`${count(all, "picture")} ${all === 1 ? "does" : "do"} not come along: ${all === 1 ? why.replace(/^1 /, "it ") : why}. The text says where ${all === 1 ? "it was" : "they were"}.`] : []),
+    ...(more.web ? [`${count(more.web, "picture")} on the web ${more.web === 1 ? "stays a link" : "stay links"}.`] : []),
+    ...(more.unused ? [`${count(more.unused, "picture")} that no note shows ${more.unused === 1 ? "is" : "are"} left out.`] : []),
+  ];
+}
+export const OFFER = "To bring the pictures too, turn on “Pictures in notes” in Settings, under Labs.";

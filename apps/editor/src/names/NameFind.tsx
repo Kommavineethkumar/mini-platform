@@ -4,7 +4,7 @@
 // Find a name in the project: Quick open with "@" before what is typed. Functions, types, classes, components and headings of the
 // whole folder, listed as they are read; without the "@" it is Quick open again.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, Kbd, Spinner, formatShortcut, useFocusScope } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd, Spinner, formatShortcut, useExit, useFocusScope } from "@mini/kit";
 import { LookEverywhere, nothingWords, OfProject, WhereToLook } from "../desk/FindViews";
 import { type Finding, withinOf } from "../desk/finding";
 import { explain } from "../files";
@@ -38,6 +38,7 @@ export function NameFind({ q: first, names, near, desk, held, onFiles }: { q: st
   const input = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null), composing = useRef(false), done = useRef(false), id = useId();
   useFocusScope(root, { trap: true, autofocus: false, restore: false });
   useGiveBack(root);
+  useExit(root);
   useLayoutEffect(() => { const el = input.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }, []);
 
   const look = async () => {

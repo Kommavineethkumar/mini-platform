@@ -293,9 +293,7 @@ describe("StartPage", () => {
       const el = must(q(above), above);
       expect(el.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    // Only the quiet "/ to search" line (StartSlash.tsx) may follow, as the page's foot.
-    expect(row.nextElementSibling?.matches(".start-hint") ?? true).toBe(true);
-    expect(row.nextElementSibling?.nextElementSibling ?? null).toBeNull();
+    expect(row.nextElementSibling).toBeNull();
     await act(() => { render(null, root); });
     startCall.mockClear();
     await mount(true);
@@ -1004,6 +1002,16 @@ describe("StartPage", () => {
       write.mockRestore();
       P.startPick.value = null;
     }
+  });
+
+  it("shows a bookmarks file brought in from Mini on the Bookmarks page, and adds nothing by itself", async () => {
+    P.broughtBookmarks.value = new File([CHROME], "bookmarks.html", { type: "text/html" });
+    await act(async () => { render(<P.BookmarksPage onOpen={() => {}} />, root); });
+    await flush();
+    expect(P.broughtBookmarks.value).toBeNull();
+    expect(S.bookmarks.value.items).toEqual([]);
+    await importNow();
+    expect(S.bookmarks.value.items.length).toBe(4);
   });
 
   it("imports a bookmarks file and announces the count", async () => {

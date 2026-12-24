@@ -4,15 +4,19 @@ import type { CollabEntry } from "@mini/types";
 import { laterKey } from "./readLater";
 import { teamGroupRows } from "./teamGroups";
 import { linkWords, teamLinkRows } from "./teamLinks";
+import { isNeeded } from "./teamNeeded";
 import { isNew, teamPageName, teamRows, type Person, type TeamEntry } from "./teamPages";
 import { siteName, stillOn, teamSiteRows } from "./teamSites";
+import { teamTakeRows } from "./teamTakes";
 
 export type Copied = CollabEntry<unknown>;
 export interface TeamCopy { me: string; place: string; readAt: number; entries: Copied[] }
 export interface TeamPageOut {
   url: string; title: string; sharedBy: string; sharedAt: number;
   why?: string; readingList?: true; /** Somebody else put it on the reading list and the person has not marked it as read. */ unread?: true;
+  /** The day the person is to have read it by, while they have not. */ neededBy?: string;
   groups?: string[]; shortLinks?: string[];
+  /** What people wrote that they took from it. */ takeaways?: { by: string; text: string }[];
 }
 export interface TeamAnswer {
   summary: string; place?: string; readAt?: number; pages: TeamPageOut[]; count: number;
@@ -36,7 +40,8 @@ export function teamAnswer(copy: TeamCopy | "none" | null, now: number): TeamAns
     return out;
   };
   // The reading list first: there somebody said why.
-  for (const r of teamRows(entries as CollabEntry<TeamEntry>[], me)) Object.assign(at(r), { readingList: true, ...(r.why ? { why: r.why } : {}), ...(isNew(r) ? { unread: true } : {}) });
+  const rows = teamRows(entries as CollabEntry<TeamEntry>[], me), takes = teamTakeRows(entries, rows, me);
+  for (const r of rows) Object.assign(at(r), { ...(takes[r.id] ? { takeaways: takes[r.id]?.map((t) => ({ by: who(t.by), text: t.take })) } : {}), readingList: true, ...(r.why ? { why: r.why } : {}), ...(isNew(r) ? { unread: true, ...(isNeeded(r, now) ? { neededBy: r.needed } : {}) } : {}) });
   for (const g of teamGroupRows(entries, me)) for (const p of g.pages) { const out = at(p); out.groups = [...(out.groups ?? []), g.name]; }
   for (const l of teamLinkRows(entries, me)) { const out = at(l); out.shortLinks = [...(out.shortLinks ?? []), linkWords(l.name)]; }
   const list = [...pages.values()], unread = list.filter((p) => p.unread).length;

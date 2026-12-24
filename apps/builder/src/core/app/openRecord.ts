@@ -65,7 +65,7 @@ export function recordWords(tools: ReturnType<typeof recordTools>) {
   return {
     cap,
     an: (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`),
-    label: (f: TableField) => cap(tools.say(f.name)),
+    label: (f: TableField) => cap(tools.say(f)),
     title: tools.title,
     /** One field: "" when it holds nothing. `linked` gives the name of a record of another table. */
     said: (f: TableField, r: Record<string, unknown>, linked: (table: string, id: string) => string): string => {

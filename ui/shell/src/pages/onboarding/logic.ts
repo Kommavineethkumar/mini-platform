@@ -232,7 +232,7 @@ export const autoConnectName = (d: ProviderDiscovery, a: AutoConnect) => d.runti
 /** Is the provider a discovered item would create already connected? */
 export const isConnected = (kind: string, providers: Pick<ModelProvider, "kind">[]) => providers.some((p) => p.kind === kind);
 /** Apps that work right away without a model (the reassuring copy on Skip). */
-export const NO_MODEL_APPS = ["Browser", "Notes", "Files", "Editor", "Terminal", "Recipes", "Vault", "Team Board"];
+export const NO_MODEL_APPS = ["Browser", "Notes", "Files", "Editor", "Terminal", "Recipes", "Vault", "Board"];
 
 // ---------------------------------------------------------------- 1-click team portal
 export const DEFAULT_LISTEN = "127.0.0.1:7420";
