@@ -15,7 +15,7 @@ export function useSharedItem(item: TeamRecipe | undefined): Discuss | undefined
   useEffect(() => mini.onActive(setLooking), []);
   // One still on this device alone can be opened by nobody else. New changes on their way to the team do not hide one that is there.
   const there = useRef("");
-  if (!item || !item.waiting) there.current = item?.key ?? "";
+  if (!item?.waiting) there.current = item?.key ?? "";
   const named = item && looking && there.current === item.key ? item : undefined;
   const key = named?.key, title = named?.opened.recipe.title;
   useEffect(() => { mini.shared?.show(key && title ? { key, title } : null); }, [key, title]);

@@ -674,7 +674,7 @@ it("offline a suggestion waits and says so, and a note being written keeps the s
   await act(() => { note.value = "Half a thought"; note.dispatchEvent(new Event("input", { bubbles: true })); });
   await m.link(SAMS);
   expect(openView).toHaveBeenCalledOnce();
-  expect((dialog()?.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Half a thought");
+  expect(dialog()?.querySelector("textarea")?.value).toBe("Half a thought");
   await press("Send changes", dialog());
   expect(toasts.at(-1)?.[0]).toBe("Your changes go to Sam once you are back online");
   expect(words(sheet())).toContain("Your changes go to Sam once you are back online.");
