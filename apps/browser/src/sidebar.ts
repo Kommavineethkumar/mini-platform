@@ -12,6 +12,7 @@ import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmark
 import { shareableTabs } from "./core/tabLinks";
 import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
 import { tidyList } from "./core/tidy";
+import { spotNow } from "./snoozeSpot";
 import { listenSnoozeToasts, saySnoozed, sayPutAway, sayStoppedRepeat, snoozeAsked, undoSnooze, withSnoozeUndo } from "./snoozeRuns";
 import { pageTitle } from "./core/url";
 import { sendToBoard, tabGroupBoard } from "./boardSend";
@@ -637,7 +638,8 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
   }
   if (plan.actions.length) {
     const snoozing = plan.effects.find((e) => e.kind === "snoozed");
-    const run = () => dispatch(...plan.actions);
+    const spot = snoozing && pages.peek()[snoozing.id]?.wvId ? await spotNow((s) => evalIn(snoozing.id, s)) : null;
+    const run = () => dispatch(...plan.actions.map((x) => (x.type === "snooze" && spot ? { ...x, spot } : x)));
     const saved = await (snoozing ? withSnoozeUndo(snoozing.id, run) : run());
     // The batched write can replay on a newer group than the query we just planned against.
     if (name === "sidebar.action" && a.action === "pin" && a.requireUngrouped === true) {

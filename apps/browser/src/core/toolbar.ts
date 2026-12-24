@@ -2,7 +2,8 @@
 // built from plain inputs, so the same facts that drew the in-pane bar draw the band's, and a test can pin them.
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } from "@mini/types/toolbar";
-import { SNOOZE_PICK, SNOOZE_STOP } from "./sidebar";
+import { SNOOZE_CHANGE, SNOOZE_PICK, SNOOZE_STOP } from "./sidebar";
+import { WHEN_CHANGED } from "./snoozeChange";
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
@@ -117,6 +118,8 @@ export interface ToolbarInput {
   siteSearch?: string;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
+  /** Snooze until the page changes: offered for a page Mini may look at by itself. */
+  canWait?: boolean;
   /** When the tab in front comes back again and again: its rule in words ("every weekday at 9:00 AM"). */
   repeats?: string;
   snoozed: { id: string; title: string; until: string }[];
@@ -206,6 +209,7 @@ const MENU_FOLLOW_SITE: ToolbarMenuEntry = { id: FOLLOW_SITE_ITEM, label: "Follo
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
 const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "db" };
+const MENU_SNOOZE_CHANGE: ToolbarMenuEntry = { id: SNOOZE_CHANGE, label: WHEN_CHANGED, icon: "eye" };
 const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "s3", kind: "sep" },
   { id: "t1", kind: "title", label: "Snooze this tab" },
@@ -354,7 +358,10 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   // Agent storage sits directly below Inspect, on a site agents can keep notes for; a private tab keeps nothing for agents, so it offers nothing.
   if (i.agentStorage) m.push(MENU_AGENT_STORAGE);
   if (i.canSnooze) {
-    for (const entry of MENU_SNOOZE_ENTRIES) m.push(entry);
+    for (const entry of MENU_SNOOZE_ENTRIES) {
+      if (entry.id === SNOOZE_PICK && i.canWait) m.push(MENU_SNOOZE_CHANGE);
+      m.push(entry);
+    }
     if (i.repeats) m.push({ id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats });
   }
   if (i.snoozed.length) {

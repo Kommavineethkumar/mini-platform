@@ -115,4 +115,48 @@ describe("the panel", () => {
     submit();
     expect(onSnooze).toHaveBeenCalledExactlyOnceWith(at(12, 25, 9), undefined);
   });
+
+  describe("until the page changes", () => {
+    const onChange = vi.fn();
+    beforeEach(() => onChange.mockClear());
+    const choose = (text: string) => act(() => must([...root.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent === text), text).click());
+    const box = () => must(root.querySelector<HTMLInputElement>('input[type="checkbox"]'), "checkbox");
+
+    it("is a second way only where the page can wait, and has a latest day to begin with", () => {
+      mount();
+      expect(root.querySelector('[role="radiogroup"]')).toBeNull();
+      mount({ onChange });
+      expect(root.querySelector('[role="radiogroup"]')?.getAttribute("aria-label")).toBe("Come back");
+      choose("When it changes");
+      expect(root.querySelector("select")).toBeNull();
+      expect(labelled<HTMLInputElement>("Date").value).toBe("2027-01-23");
+      expect(root.textContent).toContain(`Back when the page changes, or ${pickWords(at(1, 23, 9, 0, 2027))} at the latest.`);
+      submit();
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(at(1, 23, 9, 0, 2027));
+      expect(onSnooze).not.toHaveBeenCalled();
+    });
+
+    it("can go without a latest day, and refuses one that has passed", () => {
+      mount({ onChange });
+      choose("When it changes");
+      type(labelled("Date"), "2026-12-01");
+      submit();
+      expect(root.querySelector('[role="alert"]')?.textContent).toBe("That time has already passed. Pick a later one.");
+      act(() => box().click());
+      expect(root.querySelector('input[type="date"]')).toBeNull();
+      expect(root.textContent).toContain("Back when the page changes.");
+      submit();
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(null);
+    });
+
+    it("opens on the wait the page has", () => {
+      mount({ onChange, from: { until: at(1, 5, 9, 0, 2027), change: { latest: true } } });
+      expect(labelled<HTMLInputElement>("Date").value).toBe("2027-01-05");
+      act(() => render(null, root));
+      mount({ onChange, from: { until: at(12, 20, 9, 0, 2027), change: { latest: false } } });
+      expect(box().checked).toBe(false);
+      choose("At a time"); // a year on is no time the person picked
+      expect(labelled<HTMLInputElement>("Date").value).toBe("2026-12-25");
+    });
+  });
 });

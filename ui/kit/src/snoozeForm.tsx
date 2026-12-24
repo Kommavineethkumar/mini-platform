@@ -1,11 +1,14 @@
 // The inside of the snooze picker: a date and a time, and whether it repeats. The same panel opens from the sidebar's snooze menu
 // (ui/shell SnoozePicker.tsx) and from the Browser's own (apps/browser ui/SnoozeAsk.tsx), each in its own popover. The fields are the
 // kit's, so the browser's keyboard, calendar and clock come with them. What the person chose is said back before they press Snooze.
+//
+// A page on the web can also stay away until it changes. That is a second face of the same panel, with one field of its own: the latest
+// day, which is on to begin with, so that a page that never changes is not forgotten.
 import { useState } from "preact/hooks";
 import type { SnoozeRepeat } from "@mini/types/snoozeRepeat";
-import { Button, Select } from "./components";
+import { Button, Checkbox, Segmented, Select } from "./components";
 import { DateField, TimeField } from "./controls";
-import { checkDraft, dateValue, draftOf, pickAhead, pickWords, repeatOptions, repeatWords, zoneName, type RepeatKind, type SnoozeDraft } from "./snoozePick";
+import { changeDraftOf, checkChange, checkDraft, dateValue, draftOf, pickAhead, pickWords, repeatOptions, repeatWords, zoneName, type ChangeDraft, type RepeatKind, type SnoozeDraft } from "./snoozePick";
 import "./snoozeForm.css";
 
 export const SNOOZE_FORM_WIDTH = 288;
@@ -13,13 +16,62 @@ export const SNOOZE_FORM_WIDTH = 288;
 /** The week as it is listed everywhere in Mini: Monday first, so a weekend stays together. */
 const WEEK = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]] as const;
 
-export function SnoozeForm({ from, canRepeat, now, onSnooze, onClose, onBack }: {
-  /** The snooze the row has now, which the picker starts from. */ from?: { until?: number | null; repeat?: SnoozeRepeat | null };
+export interface SnoozeFormProps {
+  /** The snooze the row has now, which the picker starts from. */ from?: { until?: number | null; repeat?: SnoozeRepeat | null; change?: { latest: boolean } };
   /** Whether what is snoozed can come back again and again. */ canRepeat?: boolean;
   /** The caller's clock, so "in 5 min" and what has passed stay true while the picker is open. */ now?: number;
   /** `repeat` is the rule, or null for once; undefined when `canRepeat` is off. */
   onSnooze: (until: number, repeat?: SnoozeRepeat | null) => void; onClose: () => void; /** Back to the short list of times. */ onBack?: () => void;
-}) {
+  /** Offers "When it changes": the page stays away until then, and until `latest` at most (null: no latest time). */
+  onChange?: (latest: number | null) => void;
+}
+
+export function SnoozeForm(p: SnoozeFormProps) {
+  const [mode, setMode] = useState<"time" | "change">(p.onChange && p.from?.change ? "change" : "time");
+  if (!p.onChange) return <TimeForm {...p} />;
+  return (
+    <div class="snz-two">
+      <Segmented kind="choice" label="Come back" value={mode} onChange={setMode} items={[{ value: "time", label: "At a time" }, { value: "change", label: "When it changes" }]} />
+      {mode === "time" ? <TimeForm {...p} from={p.from?.change ? undefined : p.from} /> : <ChangeForm {...p} onChange={p.onChange} />}
+    </div>
+  );
+}
+
+function ChangeForm({ from, now, onChange, onClose, onBack }: SnoozeFormProps & { onChange: (latest: number | null) => void }) {
+  const [draft, setDraft] = useState<ChangeDraft>(() => changeDraftOf(Date.now(), from));
+  const [tried, setTried] = useState(false);
+  const t = Math.max(now ?? 0, Date.now());
+  const check = checkChange(draft, t), err = tried && !check.ok ? check : undefined;
+  const change = (d: Partial<ChangeDraft>) => { setDraft((was) => ({ ...was, ...d })); setTried(false); };
+  const submit = () => { const c = checkChange(draft, Date.now()); if (c.ok) onChange(c.until); else setTried(true); };
+  return (
+    <form class="snz" noValidate onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
+      <Checkbox size="sm" checked={draft.dated} onChange={(dated) => change({ dated })} label="Come back by a date, even if nothing changes" />
+      {draft.dated && (
+        <div class="snz-fields">
+          <DateField label="Date" value={draft.date} min={dateValue(t)} onInput={(date) => change({ date })} required invalid={!!err} />
+          <TimeField label="Time" value={draft.time} step={60} onInput={(time) => change({ time })} required invalid={!!err} />
+        </div>
+      )}
+      {err
+        ? <div class="snz-line err" role="alert">{err.line}</div>
+        : check.ok && <div class="snz-line" aria-live="polite">{check.until === null ? "Back when the page changes." : <>Back when the page changes, or {pickWords(check.until)} at the latest.</>}</div>}
+      <div class="snz-note">Mini looks about once an hour, as a visitor who isn’t signed in.</div>
+      <Acts onClose={onClose} onBack={onBack} />
+    </form>
+  );
+}
+
+const Acts = ({ onClose, onBack }: Pick<SnoozeFormProps, "onClose" | "onBack">) => (
+  <div class="snz-acts">
+    {onBack && <Button size="sm" kind="ghost" onClick={onBack}>Back</Button>}
+    <span class="grow" />
+    <Button size="sm" onClick={onClose}>Cancel</Button>
+    <Button size="sm" kind="primary" type="submit">Snooze</Button>
+  </div>
+);
+
+function TimeForm({ from, canRepeat, now, onSnooze, onClose, onBack }: SnoozeFormProps) {
   const [draft, setDraft] = useState<SnoozeDraft>(() => draftOf(Date.now(), canRepeat ? from : { until: from?.until }));
   // What is wrong waits for a Snooze press, so typing a time digit by digit never flashes it.
   const [tried, setTried] = useState(false);
@@ -59,12 +111,7 @@ export function SnoozeForm({ from, canRepeat, now, onSnooze, onClose, onBack }: 
       {repeats
         ? <div class="snz-note">Close the page when you’re done. It comes back next time.</div>
         : zone && <div class="snz-note">Your time zone: {zone}</div>}
-      <div class="snz-acts">
-        {onBack && <Button size="sm" kind="ghost" onClick={onBack}>Back</Button>}
-        <span class="grow" />
-        <Button size="sm" onClick={onClose}>Cancel</Button>
-        <Button size="sm" kind="primary" type="submit">Snooze</Button>
-      </div>
+      <Acts onClose={onClose} onBack={onBack} />
     </form>
   );
 }

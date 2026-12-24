@@ -7,8 +7,9 @@
 //
 // A change counts against the page as it was when it was put away, and only when two looks in a row say the same. A place that says
 // something else at each look (a "related stories" block, a rotating quote) moves by itself: from then on it is left out.
+import { latestAhead } from "@mini/types/snoozeRepeat";
 import { diffParagraphs, looksSignedIn, meaningfulChanges, noiseKey, onNeverList, wordCount } from "./lookAgain";
-import { snoozeLabel, type SnoozeState } from "./snooze";
+import { snoozeLabel } from "./snooze";
 import type { Tab } from "./types";
 
 /** On a tab while it waits for its page to change. */
@@ -33,11 +34,8 @@ export interface SnoozeBack { why: BackWhy; at: number; changes?: BackChange[]; 
 export const DAY_MS = 86_400_000;
 /** How long a page with no latest day may be away. The host keeps a snooze for up to 366 days. */
 export const OPEN_ENDED_MS = 365 * DAY_MS;
-/** The latest day of the one-press choice: thirty days on, at 9:00. */
-export function defaultLatest(now: number): number {
-  const d = new Date(now);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 30, 9).getTime();
-}
+/** The latest day of the one-press choice. */
+export const defaultLatest = latestAhead;
 
 const WHYS: readonly BackWhy[] = ["changed", "date", "gone", "signin", "unreadable", "restless"];
 export const CHANGES_KEPT = 12, CHANGE_CHARS = 280;
@@ -223,10 +221,10 @@ export const mayWait = (t: Pick<Tab, "url" | "private" | "agent" | "peek">): boo
 /** "When it changes": how the choice and a tab that waits are named, everywhere. */
 export const WHEN_CHANGED = "When it changes";
 /** Short, where a time would stand: "When it changes", or the time of a tab that waits for one. */
-export const snoozeSaid = (s: Pick<SnoozeState, "snoozedUntil" | "snoozeChange">, now = Date.now()): string =>
+export const snoozeSaid = (s: Pick<Tab, "snoozedUntil" | "snoozeChange">, now = Date.now()): string =>
   s.snoozeChange ? WHEN_CHANGED : s.snoozedUntil ? snoozeLabel(s.snoozedUntil, now) : "";
 /** After "snoozed until": "it changes, or Jan 23 9:00 AM at the latest". */
-export const untilWords = (s: Pick<SnoozeState, "snoozedUntil" | "snoozeChange">, now = Date.now()): string =>
+export const untilWords = (s: Pick<Tab, "snoozedUntil" | "snoozeChange">, now = Date.now()): string =>
   !s.snoozedUntil ? "" : !s.snoozeChange ? snoozeLabel(s.snoozedUntil, now) : `it changes${s.snoozeChange.latest ? `, or ${snoozeLabel(s.snoozedUntil, now)} at the latest` : ""}`;
 
 const CANNOT: Partial<Record<BackWhy, string>> = {

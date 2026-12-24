@@ -6,7 +6,7 @@ import { useComputed } from "@preact/signals";
 import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform, useListMotion, useScrollEdges } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
-import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, SNOOZE_PICK, tabActions, type SidebarAction } from "../core/sidebar";
+import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, SNOOZE_CHANGE, SNOOZE_PICK, tabActions, type SidebarAction } from "../core/sidebar";
 import { SNOOZE_PRESETS } from "../core/snooze";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { tabMenuKey } from "../core/tabMenuKeys";
@@ -39,8 +39,8 @@ const TAB_MENU_WIDTH = 220;
 const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "readLater", "unsnooze"]);
 /** The Browser's own picker of a time comes right after its short choices, only here: the sidebar's menus open the shell's. */
 function withSnoozePick(list: SidebarAction[]): SidebarAction[] {
-  const last = SNOOZE_PRESETS.at(-1)?.id;
-  return list.flatMap((a) => (a.id === `snooze:${last}` ? [a, { id: SNOOZE_PICK, label: "Pick a time or repeat…" }] : [a]));
+  const last = list.some((a) => a.id === SNOOZE_CHANGE) ? SNOOZE_CHANGE : `snooze:${SNOOZE_PRESETS.at(-1)?.id}`;
+  return list.flatMap((a) => (a.id === last ? [a, { id: SNOOZE_PICK, label: "Pick a time or repeat…" }] : [a]));
 }
 /** Mute or Unmute is a daily row only when the tab is making sound or already muted. */
 const dailyTabRow = (id: string, t: Tab, sounding: boolean) =>

@@ -11,9 +11,13 @@ import { gravityOn } from "../gravity";
 import { pagePlace } from "../pagePlaceRun";
 
 import { repeatSaid } from "@mini/types/snoozeRepeat";
-import { backWords, snoozeLabel } from "../core/snooze";
+import { backWords } from "../core/snooze";
+import { mayWait, snoozeSaid, WHEN_CHANGED } from "../core/snoozeChange";
 import { snoozeAsked } from "../snoozeRuns";
 import { SnoozeAsk } from "./SnoozeAsk";
+import { SnoozeBackBar } from "./SnoozeBack";
+import { leadTimes } from "../core/loadAhead";
+import { loadAhead, loadSoonBack, startLoadAhead } from "../loadAhead";
 import { findTab, isUntouchedBlank, sameSnooze, tabSummary } from "../core/tabs";
 import { liveTabs } from "../liveTabs";
 import { KV, type Bookmark, type Tab } from "../core/types";
@@ -53,7 +57,7 @@ import { FindInTabs, type TabHit } from "./FindInTabs";
 import { tellBookmarked } from "../tellRoutines";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
 import { closedGroupRows, closedToday } from "../core/closed";
-import { groupNameLine, SNOOZE_STOP } from "../core/sidebar";
+import { groupNameLine, SNOOZE_CHANGE, SNOOZE_STOP } from "../core/sidebar";
 import { BookmarksPage, HistoryPage, StartPage, type StartSearchDraft } from "./Pages";
 import { canPlace, type Owners } from "../core/ownership";
 import { IdentityChip } from "./IdentityChip";
@@ -359,7 +363,7 @@ function SnoozedMenuItems({ rows, isCurrent, onChoose }: { rows: readonly Tab[];
     {wakeProblem && rows.some(t => t.id === wakeProblem.id && sameSnooze(t, wakeProblem)) &&
       <p role="alert" class="muted">Couldn’t check this snoozed tab. Try again.</p>}
     {rows.slice(0, limit).map(t => (
-      <MenuItem key={t.id} icon="clock" sub={snoozeLabel(t.snoozedUntil!)} onClick={() => void bringBack(t)}>
+      <MenuItem key={t.id} icon="clock" sub={snoozeSaid(t)} onClick={() => void bringBack(t)}>
         <span data-snoozed-tab={t.id}>{titleOf(t)}</span>
       </MenuItem>
     ))}
@@ -763,8 +767,11 @@ export function Main() {
       // However many come back together (a computer that was asleep, a Monday morning), it is one notice.
       const back = await wakeSnoozed();
       if (back.length) mini.ui.toast(backWords(back.map(titleOf)));
+      loadAhead(back);
+      loadSoonBack();
       void dropWakeScheduleIfIdle();
-    }, () => tabSummary(tabs.value.tabs).snoozed.map((t) => t.snoozedUntil));
+    }, () => { const { snoozed } = tabSummary(tabs.value.tabs); return [...snoozed.map((t) => t.snoozedUntil), ...leadTimes(snoozed, Date.now())]; });
+    stops.push(startLoadAhead());
     const offStorage = mini.on("storage.changed", (event) => {
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && (event.key === KV.tabs || event.key === KV.private)) live.invalidate();
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && event.key === KV.profiles) void refreshProfiles();
@@ -1441,8 +1448,9 @@ export function Main() {
     tables: canTables,
     siteSearch: siteSearchLabel,
     canSnooze: !!tab && !tab.agent && !tab.private,
+    canWait: !!tab && mayWait(tab),
     ...(tab?.snoozeRepeat && !tab.agent && !tab.private ? { repeats: repeatSaid(tab.snoozeRepeat) } : {}),
-    snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
+    snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeSaid(t) })),
     hasPrivateTabs: summary.hasPrivate,
     canCloseUnpinned: canCloseUnpinned(),
     canCloseDuplicates: canCloseDuplicateTabs(),
@@ -1752,7 +1760,7 @@ export function Main() {
         <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         {showIdentityChip && <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />}
         <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} onCopyLink={() => { if (tab) void copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }} sitesNow={() => allSitesFor(tab)} />
-        <LookAgainChip tab={tab} />
+        {!tab?.snoozeBack && <LookAgainChip tab={tab} />}
         <LookAgainLinksChip tab={tab} />
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
         {offer && <LoginOfferChip offer={offer} active={menu?.kind === "login"} onOpen={(el) => open("login", el, 300)} />}
@@ -1813,7 +1821,9 @@ export function Main() {
       {(cardShown.value || cardPartsAsked.value) && <LazyCardPartsBar front={tab?.id} />}
 
       {tab && web && !covered && !stopped && <SlowNote tabId={tab.id} url={tab.url} onRetry={() => void navigate(tab.id, tab.url, { record: false }).catch(toastErr)} onStop={() => void control(tab.id, "stop").catch(toastErr)} />}
-      {tab && web && !covered && !stopped && !askAccess[0] && !perm && !fileAsk && !visibleNote && <PdfNote tab={tab} />}
+      {/* Why a page that was away until it changed is back. It gives way to anything the page itself is waiting on. */}
+      {tab?.snoozeBack && web && !covered && !stopped && !askAccess[0] && !perm && !fileAsk && !visibleNote && !showFind && <SnoozeBackBar key={`${tab.id} ${tab.snoozeBack.at}`} tab={tab} run={(s) => evalIn(tab.id, s)} />}
+      {tab && web && !tab.snoozeBack && !covered && !stopped && !askAccess[0] && !perm && !fileAsk && !visibleNote && <PdfNote tab={tab} />}
 
       {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
       {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
@@ -2078,6 +2088,7 @@ export function Main() {
                 {([["tonight", "Tonight"], ["tomorrow", "Tomorrow"], ["nextweek", "Next week"]] as const).map(([id, label]) => (
                   <MenuItem key={id} icon="clock" onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: `snooze:${id}` }).catch((e) => setNote((e as Error).message)); }}>{label}</MenuItem>
                 ))}
+                {mayWait(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: SNOOZE_CHANGE }).catch((e) => setNote((e as Error).message)); }}>{WHEN_CHANGED}</MenuItem>}
                 <MenuItem icon="cal" onClick={() => { snoozeAsked.value = { tabId: tab.id, x: menu.x, y: menu.y }; setMenu(null); }}>Pick a time or repeat…</MenuItem>
                 {tab.snoozeRepeat && <MenuItem icon="refresh" sub={repeatSaid(tab.snoozeRepeat)} onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: SNOOZE_STOP }).catch((e) => setNote((e as Error).message)); }}>Stop repeating</MenuItem>}
               </>

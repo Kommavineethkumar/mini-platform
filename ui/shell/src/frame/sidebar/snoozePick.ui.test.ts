@@ -12,7 +12,7 @@ import type { SbEntry } from "../../state/sidebarModel";
 import { pickWords } from "../../state/snoozePick";
 import { Sidebar } from "../Sidebar";
 import { sidebarCommand } from "./commands";
-import { SnoozeMenu } from "./rows";
+import { laterMeta, SnoozeMenu } from "./rows";
 import { SnoozePicker } from "./SnoozePicker";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
@@ -212,5 +212,37 @@ describe("Pick a time…", () => {
     const row = must(root.querySelector<HTMLElement>('[aria-label*="Snoozed until"]'), "snoozed row");
     expect(row.getAttribute("aria-label")).toContain("Snoozed until Tomorrow 14:15");
     expect(root.textContent).toContain("Tomorrow 14:15");
+  });
+});
+
+describe("When it changes", () => {
+  const waits = { appId: "dev.mini.browser", actions: [{ id: "snooze:change", label: "Snooze until it changes" }] };
+  const open = (e: SbEntry, many?: SbEntry[]) => act(() => render(h(SnoozeMenu, { e, ...(many ? { many } : {}), x: 0, y: 0, onClose: vi.fn(), onPick: vi.fn() }), root));
+
+  it("is offered for a page that can wait, and gives it a month at most", () => {
+    open(entry("mail"));
+    expect(items().some((b) => b.textContent === "When it changes")).toBe(false);
+    act(() => render(null, root));
+    const e = entry("tickets", waits);
+    open(e);
+    act(() => item("When it changes").click());
+    expect(sidebarCommand).toHaveBeenCalledExactlyOnceWith(e, "snooze", { change: true, until: new Date(2027, 0, 9, 9).getTime() });
+  });
+
+  it("is offered for several tabs only when all of them can wait", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValue({ ok: true } as never);
+    const a = entry("a", waits), b = entry("b", waits);
+    open(a, [a, entry("mail")]);
+    expect(items().some((x) => x.textContent === "When it changes")).toBe(false);
+    act(() => render(null, root));
+    open(a, [a, b]);
+    await act(async () => { item("When it changes").click(); await Promise.resolve(); });
+    expect(vi.mocked(sidebarCommand).mock.calls.map((c) => [c[0].id, c[2]])).toEqual([a, b].map((e) => [e.id, { change: true, until: new Date(2027, 0, 9, 9).getTime(), quiet: true }]));
+  });
+
+  it("says in Later that it waits for the page, not for a day a year on", () => {
+    const e = (latest: boolean) => laterMeta({ entry: entry("t", { snoozedUntil: NOW + 9e9, snoozeChange: { latest } }), label: "Mar 24" });
+    expect(e(false).metaLabel).toBe("Snoozed until it changes");
+    expect(e(true).metaLabel).toBe("Snoozed until it changes, or Mar 24 at the latest");
   });
 });

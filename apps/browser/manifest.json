@@ -2654,7 +2654,7 @@
     {
       "id": "browser.snooze.wake.v1",
       "title": "Bring snoozed tabs back",
-      "description": "Brings back tabs whose snooze time has come. Runs by itself every minute while a tab is snoozed.",
+      "description": "Brings back tabs whose snooze time has come, and tabs whose page changed when they wait for that. Runs by itself every minute while a tab is snoozed.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2669,7 +2669,8 @@
       },
       "preview": { "kind": "text", "template": "Brings back the snoozed tabs whose time has come" },
       "sideEffect": "local",
-      "handler": "worker"
+      "handler": "worker",
+      "timeoutMs": 120000
     },
     {
       "id": "browser.watch.plan.v1",
