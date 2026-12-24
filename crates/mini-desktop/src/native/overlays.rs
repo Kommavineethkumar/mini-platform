@@ -205,7 +205,12 @@ impl Native {
                 let dismiss = self.edge.allow(&owner.window, Edge::PagePress, Instant::now());
                 self.run_in_shell_of(&owner.window, &crate::scripts::native_page_press_script(&owner.view_instance, dismiss));
             }
-            NativeNote::PageShell { window, script } => self.run_in_shell_of(&window, &script),
+            NativeNote::PageShell { window, script, focus } => {
+                if focus {
+                    self.focus_shell_of(&window);
+                }
+                self.run_in_shell_of(&window, &script);
+            }
             NativeNote::ShellGone { win } => {
                 // Nothing in the window can ask for this: the page went with its process. The shell restores its panes
                 // from what it saved, as after any reload.

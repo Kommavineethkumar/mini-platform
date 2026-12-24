@@ -565,9 +565,9 @@ impl Native {
                     }
                 }
                 // A shell shortcut, a recent-tabs step or a run key pressed in the page: the shell of its window acts on it.
-                let key = outcome.shell_key.map(|k| crate::autoshared::ShellCall { window: k.window, script: crate::scripts::shell_key_script(k.combo) });
+                let key = outcome.shell_key.map(|k| crate::autoshared::ShellCall { window: k.window, script: crate::scripts::shell_key_script(k.combo), focus: false });
                 if let Some(call) = key.or(outcome.shell_call) {
-                    notify(NativeNote::PageShell { window: call.window, script: call.script });
+                    notify(NativeNote::PageShell { window: call.window, script: call.script, focus: call.focus });
                 }
             }
         };

@@ -512,6 +512,12 @@ pub fn app_menu_command_script(command_id: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand({})", js_string(command_id))
 }
 
+/// Whether what a Browser command opens is typed in (the address, a find field): the shell's view is given the keyboard first,
+/// so the person types straight into it instead of into the page they pressed the key in.
+pub fn command_takes_keyboard(command_id: &str) -> bool {
+    matches!(command_id, "browser.newTab" | "browser.newPrivateTab" | "browser.focusAddress" | "browser.find" | "browser.findInTabs")
+}
+
 /// Injected at document start into every frame of a window bound to another computer's shell: page script gets
 /// no clipboard. It is the second layer: on macOS the engine's own switches already remove the Async Clipboard
 /// API from every realm of such a window (see `crate::macos::switch_off_script_clipboard`); on Linux and Windows
@@ -1226,6 +1232,8 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(!mb.contains("unfold"));
         assert!(menubar_shown_script(true, false, &json!({}), Some((180.0, true))).contains(r#""unfold":{"below":true,"x":180.0}"#));
         assert!(mb.contains("menubarShown({") && mb.contains("\"shown\":true") && mb.contains("\"kept\":true"));
+        assert!(command_takes_keyboard("browser.findInTabs") && command_takes_keyboard("browser.find"));
+        assert!(!command_takes_keyboard("browser.readLater") && !command_takes_keyboard("browser.reload"));
         let cmd = app_menu_command_script("newTab");
         assert_eq!(cmd, "window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand(\"newTab\")");
     }

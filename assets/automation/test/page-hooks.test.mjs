@@ -158,6 +158,41 @@ test('Peek takes trusted Shift-clicks on web links only and leaves Escape availa
   w.happyDOM.abort();
 });
 
+test("a page names the Browser's own keys, holds none of them back, and leaves typing with AltGr alone", () => {
+  const { w, posts } = page();
+  w.eval(fs.readFileSync(path.join(here, '..', 'page-peek.js'), 'utf8').replace('__MINI_NONCE__', 'n1'));
+  const press = (key, code, mods = {}, altGraph = false) => {
+    const e = new w.KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true, ...mods });
+    Object.defineProperty(e, 'isTrusted', { value: true });
+    e.getModifierState = (k) => k === 'AltGraph' && altGraph;
+    w.document.body.dispatchEvent(e);
+    return e;
+  };
+  const alt = { ctrlKey: true, altKey: true }, shift = { ctrlKey: true, shiftKey: true };
+  assert.equal(press('f', 'KeyF', alt).defaultPrevented, false);
+  assert.equal(press('B', 'KeyB', shift).defaultPrevented, false);
+  press('\u0430', 'KeyF', alt); // a Cyrillic layout: the physical key
+  press('\u0418', 'KeyB', shift);
+  const named = ['browser.findInTabs', 'browser.readLater', 'browser.findInTabs', 'browser.readLater'];
+  assert.deepEqual(posts, named.map((command) => ({ n: 'n1', b: [{ k: 'browserKey', command }] })));
+  // AltGr+F as Windows and Linux report it, and Ctrl+Alt+F where it types another character (Hungarian [, Croatian [).
+  press('[', 'KeyF', alt, true);
+  press('[', 'KeyF', alt);
+  press('\u0111', 'KeyF', alt);
+  press('\u00f0', 'KeyF', {}, true);
+  // Other chords, a held key, a letter that only sits where B does, and a key the page took.
+  press('f', 'KeyF', { ctrlKey: true });
+  press('F', 'KeyF', { ...alt, shiftKey: true });
+  press('f', 'KeyF', { ...alt, metaKey: true });
+  press('f', 'KeyF', { ...alt, repeat: true });
+  press('b', 'KeyB', { ctrlKey: true });
+  press('X', 'KeyB', shift);
+  w.document.body.addEventListener('keydown', (e) => e.preventDefault());
+  press('f', 'KeyF', alt);
+  assert.equal(posts.length, named.length);
+  w.happyDOM.abort();
+});
+
 test('a page names the shell\'s lab keys by the physical key with Ctrl and Shift, and keeps a key it took', () => {
   const { w, posts } = page();
   w.eval(fs.readFileSync(path.join(here, '..', 'page-peek.js'), 'utf8').replace('__MINI_NONCE__', 'n1'));

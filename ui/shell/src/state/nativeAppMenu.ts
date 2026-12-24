@@ -1,5 +1,6 @@
 // Dynamic native macOS `<App>` menu synchronization and command dispatch (Item 12).
 import { computed } from "@preact/signals";
+import { isApplePlatform } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { api, type ShellApp } from "../api/client";
 import type { ViewItem } from "./layout";
@@ -7,6 +8,8 @@ import { appById, closeView, focused, paletteOpen, paletteSeed, tearOff, failToa
 import { launcherOpen } from "./launcher";
 import { syncNativeAppMenu, type NativeAppMenuItem } from "./desktopBridge";
 import { notifyView } from "../frame/appCommand";
+import { focusFrontView } from "../frame/focusReturn";
+import { noteKeyInPage } from "../frame/pressFocus";
 
 const MAX_APP_ACTIONS = 8;
 // crates/mini-desktop/src/ipc.rs parse_app_menu_items rejects the entire menu above this limit, including separators.
@@ -113,7 +116,14 @@ export async function runNativeAppMenuCommand(commandId: string, actions: readon
   // ⇧⌘P is also the palette's Pin key: while the palette or launcher is open it belongs to them, as in the frame's own key handler.
   if (commandId === "browser.pinTab" && (paletteOpen.value || launcherOpen.value)) return;
   if (commandId.startsWith("browser.")) {
-    if (f?.appId === "dev.mini.browser") await notifyView(f.id, commandId);
+    if (f?.appId !== "dev.mini.browser") return;
+    // These open a field of the Browser's own. The desktop has just given the shell the keyboard; it goes on into the view.
+    if (commandId === "browser.find" || commandId === "browser.findInTabs") {
+      // With no native menu the key can only have come from the page itself, which gets the keyboard back when the panel closes.
+      if (commandId === "browser.findInTabs" && !isApplePlatform()) noteKeyInPage(f.id);
+      focusFrontView();
+    }
+    await notifyView(f.id, commandId);
     return;
   }
   if (commandId.startsWith("action:")) {

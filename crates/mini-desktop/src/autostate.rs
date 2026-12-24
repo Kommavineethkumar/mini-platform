@@ -297,6 +297,8 @@ pub enum HookEvent {
     RecentTabs(&'static str),
     /// The person pressed one of the shell's run keys in a Browser page, one of [`PAGE_RUN_KEYS`].
     ShellRun(&'static str),
+    /// The person pressed one of the Browser's own keys in a Browser page, one of [`PAGE_BROWSER_KEYS`].
+    BrowserKey(&'static str),
 }
 
 /// What a native page may say of the Browser's Ctrl+Tab list: `RECENT_ACTS` of `sdk/types/shellKeys.ts`.
@@ -316,6 +318,10 @@ pub const PAGE_RUN_KEYS: [&str; 13] =
 /// `LAB_KEYS` of `sdk/types/shellKeys.ts`. A page names one of these and nothing else, so no other keystroke leaves it.
 pub const PAGE_SHELL_KEYS: [&str; 11] =
     ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+;", "Mod+Shift+;", "Mod+Shift+G", "Mod+Shift+H", "Mod+Shift+D"];
+
+/// The Browser commands a native page may name for a key of the Browser's pressed in it (`browserKeyOf` in `page-peek.js`), as
+/// the macOS menu names them. Each opens a panel or keeps the page for later; nothing that closes, deletes or leaves the page.
+pub const PAGE_BROWSER_KEYS: [&str; 2] = ["browser.findInTabs", "browser.readLater"];
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
 /// anything to the handler, so nothing here is trusted beyond being data.
@@ -387,6 +393,11 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
             Some("shellRun") if batch.len() == 1 => {
                 if let Some(key) = ev["key"].as_str().and_then(|c| PAGE_RUN_KEYS.iter().copied().find(|k| *k == c)) {
                     out.push(HookEvent::ShellRun(key));
+                }
+            }
+            Some("browserKey") if batch.len() == 1 => {
+                if let Some(command) = ev["command"].as_str().and_then(|c| PAGE_BROWSER_KEYS.iter().copied().find(|k| *k == c)) {
+                    out.push(HookEvent::BrowserKey(command));
                 }
             }
             // One per message counts: a batch of them says no more than one.
@@ -864,6 +875,21 @@ mod tests {
         }
         let two = json!({"n": "secret", "b": [{"k": "shellKey", "combo": "Mod+K"}, {"k": "shellKey", "combo": "Mod+,"}]});
         assert!(parse_hook_message(&two.to_string(), "secret").is_empty(), "one press, one message");
+    }
+
+    #[test]
+    fn a_page_names_only_a_known_browser_key_alone_and_with_the_nonce() {
+        let key = |command: &Value| json!({"n": "secret", "b": [{"k": "browserKey", "command": command}]}).to_string();
+        for command in PAGE_BROWSER_KEYS {
+            assert_eq!(parse_hook_message(&key(&json!(command)), "secret"), vec![HookEvent::BrowserKey(command)]);
+            assert!(parse_hook_message(&key(&json!(command)), "guess").is_empty());
+        }
+        // Nothing that closes a tab, moves the page or runs an action can be named.
+        for command in [json!("browser.closeTab"), json!("browser.reload"), json!("action:browser.navigate.v1"), json!("view.close"), json!(""), json!(1), Value::Null] {
+            assert!(parse_hook_message(&key(&command), "secret").is_empty(), "{command}");
+        }
+        let two = json!({"n": "secret", "b": [{"k": "browserKey", "command": "browser.readLater"}, {"k": "p"}]});
+        assert_eq!(parse_hook_message(&two.to_string(), "secret"), vec![HookEvent::Press], "one press, one message");
     }
 
     #[test]

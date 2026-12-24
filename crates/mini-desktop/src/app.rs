@@ -1540,7 +1540,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         }
                     }
                     MenuAction::AppCommand(id) => {
-                        if matches!(id.as_str(), "browser.newTab" | "browser.newPrivateTab" | "browser.focusAddress" | "browser.find") {
+                        if crate::scripts::command_takes_keyboard(&id) {
                             native.focus_shell_of(&win);
                         }
                         native.run_in_shell_of(&win, &scripts::app_menu_command_script(&id));

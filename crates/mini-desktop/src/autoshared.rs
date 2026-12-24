@@ -44,16 +44,18 @@ pub struct HookOutcome {
     pub shell_key: Option<ShellKeyPress>,
     /// The person pressed Ctrl+Tab (or Control coming up, or Escape) with the Browser's recent-tabs list in play, or one of
     /// the shell's run keys, in a visible Browser page: run this script in that window's shell. Unlike `shell_key` it is
-    /// not left to the macOS menu, which has no key for either.
+    /// not left to the macOS menu, which has no key for either. Also one of the Browser's own keys, which is left to it.
     pub shell_call: Option<ShellCall>,
 }
 
-/// A call into the shell of the window a page belongs to: [`crate::scripts::recent_tabs_script`] or
-/// [`crate::scripts::shell_run_script`], already built from one of the fixed names.
+/// A call into the shell of the window a page belongs to: [`crate::scripts::recent_tabs_script`],
+/// [`crate::scripts::shell_run_script`] or [`crate::scripts::app_menu_command_script`], already built from one of the fixed names.
 #[derive(Debug, PartialEq)]
 pub struct ShellCall {
     pub window: String,
     pub script: String,
+    /// What the call opens is typed in: the shell's view gets the keyboard first ([`crate::scripts::command_takes_keyboard`]).
+    pub focus: bool,
 }
 
 /// A shell shortcut a page handed over, and the window whose shell acts on it.
@@ -237,8 +239,13 @@ impl Shared {
                     HookEvent::PeekLink(url) => peek = Some(("peekLink", json!({ "url": url }))),
                     HookEvent::PeekDismiss => peek = Some(("peekDismiss", json!({}))),
                     HookEvent::ShellKey(combo) => shell_key = Some(combo),
-                    HookEvent::RecentTabs(act) => shell_call = Some(crate::scripts::recent_tabs_script(act)),
-                    HookEvent::ShellRun(key) => shell_call = Some(crate::scripts::shell_run_script(key)),
+                    HookEvent::RecentTabs(act) => shell_call = Some((crate::scripts::recent_tabs_script(act), false)),
+                    HookEvent::ShellRun(key) => shell_call = Some((crate::scripts::shell_run_script(key), false)),
+                    // The macOS menu has these keys itself, and there Ctrl+Alt and Ctrl+Shift chords are the page's own.
+                    HookEvent::BrowserKey(_) if !self.forward_shell_keys => {}
+                    HookEvent::BrowserKey(command) => {
+                        shell_call = Some((crate::scripts::app_menu_command_script(command), crate::scripts::command_takes_keyboard(command)));
+                    }
                 }
             }
         });
@@ -253,7 +260,7 @@ impl Shared {
         let shell_key = shell_key
             .filter(|_| self.forward_shell_keys)
             .and_then(|combo| person_page().map(|owner| ShellKeyPress { window: owner.window, combo }));
-        let shell_call = shell_call.and_then(|script| person_page().map(|owner| ShellCall { window: owner.window, script }));
+        let shell_call = shell_call.and_then(|(script, focus)| person_page().map(|owner| ShellCall { window: owner.window, script, focus }));
         if dom {
             // A pending wait checks again at once (the Browser's `browser.wait_for`).
             if let Some(em) = self.emitter(page) {
@@ -484,7 +491,7 @@ mod tests {
         let run = crate::autostate::PAGE_RUN_KEYS[2];
         let steps = r#"{"n":"secret","b":[{"k":"recentTabs","act":"next"}]}"#;
         let jump = format!(r#"{{"n":"secret","b":[{{"k":"shellRun","key":"{run}"}}]}}"#);
-        let call = |script: String| HookOutcome { shell_call: Some(ShellCall { window: "win_2".into(), script }), ..Default::default() };
+        let call = |script: String| HookOutcome { shell_call: Some(ShellCall { window: "win_2".into(), script, focus: false }), ..Default::default() };
         assert_eq!(s.hook_outcome("web", steps, "secret"), call(crate::scripts::recent_tabs_script("next")));
         assert_eq!(s.hook_outcome("web", &jump, "secret"), call(crate::scripts::shell_run_script(run)));
         assert_eq!(s.hook_outcome("web", steps, "wrong"), HookOutcome::default(), "needs the nonce");
@@ -493,6 +500,36 @@ mod tests {
         assert_eq!(s.hook_outcome("agent", &jump, "secret"), HookOutcome::default(), "never the agent's");
         reg.set_visible("web", false);
         assert_eq!(s.hook_outcome("web", steps, "secret"), HookOutcome::default(), "only a page the person sees");
+        assert!(sink.0.lock().unwrap().is_empty(), "the app hears nothing of it");
+    }
+
+    #[test]
+    fn a_browser_key_goes_to_the_shell_of_a_visible_browser_pages_window_except_where_the_macos_menu_has_it() {
+        let (mut s, sink, reg) = shared();
+        Rc::get_mut(&mut s).unwrap().forward_shell_keys = true;
+        let mut web = entry("dev.mini.browser", "v");
+        web.window = "win_2".into();
+        reg.insert("web", web).unwrap();
+        let mut agent = entry("dev.mini.browser", "agent");
+        agent.store = Store::Agent;
+        reg.insert("agent", agent).unwrap();
+        let key = |command: &str| format!(r#"{{"n":"secret","b":[{{"k":"browserKey","command":"{command}"}}]}}"#);
+        let call = |command: &str, focus: bool| HookOutcome {
+            shell_call: Some(ShellCall { window: "win_2".into(), script: crate::scripts::app_menu_command_script(command), focus }),
+            ..Default::default()
+        };
+        let find = key("browser.findInTabs");
+        assert_eq!(s.hook_outcome("web", &find, "secret"), call("browser.findInTabs", true), "its field is typed in");
+        assert_eq!(s.hook_outcome("web", &key("browser.readLater"), "secret"), call("browser.readLater", false), "the page keeps the keyboard");
+        assert_eq!(s.hook_outcome("web", &find, "wrong"), HookOutcome::default(), "needs the nonce");
+        assert_eq!(s.hook_outcome("web", &key("browser.closeTab"), "secret"), HookOutcome::default(), "no other command");
+        assert_eq!(s.hook_outcome("wv_1", &find, "secret"), HookOutcome::default(), "only the Browser's pages");
+        assert_eq!(s.hook_outcome("agent", &find, "secret"), HookOutcome::default(), "never the agent's");
+        reg.set_visible("web", false);
+        assert_eq!(s.hook_outcome("web", &find, "secret"), HookOutcome::default(), "only a page the person sees");
+        reg.set_visible("web", true);
+        Rc::get_mut(&mut s).unwrap().forward_shell_keys = false;
+        assert_eq!(s.hook_outcome("web", &find, "secret"), HookOutcome::default(), "the macOS menu has these keys");
         assert!(sink.0.lock().unwrap().is_empty(), "the app hears nothing of it");
     }
 

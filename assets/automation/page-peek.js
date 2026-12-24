@@ -96,4 +96,24 @@
     if (!key) return;
     try { send({ k: 'shellRun', key }); } catch { /* The page is closing. */ }
   }, { passive: true });
+
+  // The Browser's own keys, for Windows and Linux: on a Mac its menu has them, and the desktop drops what comes from here. A press
+  // names the command (`browserShortcutCommand` in ui/shell/src/frame/browserKeys.ts has the same chords). A page that takes the
+  // key keeps it, and nothing is held back from one that does not.
+  // Ctrl+Alt is AltGr on Windows: with it a key types another character on many keyboards (AltGr+F is [ on a Hungarian one), and
+  // that is typing, never a chord. So besides AltGraph itself, a key that did not come out as an F is left alone, unless the
+  // layout writes no Latin letters at all.
+  const letter = (e, latin, code) => e.key.toLowerCase() === latin || (e.code === code && e.key.length === 1 && e.key > '\u024f' && /\p{L}/u.test(e.key));
+  const browserKeyOf = (e) => {
+    if (!e.ctrlKey || e.metaKey || e.getModifierState?.('AltGraph')) return null;
+    if (e.altKey && !e.shiftKey && e.code === 'KeyF' && letter(e, 'f', 'KeyF')) return 'browser.findInTabs';
+    if (!e.altKey && e.shiftKey && letter(e, 'b', 'KeyB')) return 'browser.readLater';
+    return null;
+  };
+  window.addEventListener('keydown', (e) => {
+    if (!e.isTrusted || e.defaultPrevented || e.repeat || e.isComposing) return;
+    const command = browserKeyOf(e);
+    if (!command) return;
+    try { send({ k: 'browserKey', command }); } catch { /* The page is closing. */ }
+  }, { passive: true });
 })();

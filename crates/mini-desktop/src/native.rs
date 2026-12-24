@@ -83,9 +83,10 @@ pub enum NativeNote {
     ShellGone { win: String },
     /// The person pressed a pointer in a native page. Its owning shell receives no DOM event.
     PagePress { page: String, owner_gen: u64 },
-    /// The person pressed a shell shortcut, a Ctrl+Tab step or a run key in a native page: run `script` (one of the
-    /// guarded calls in `scripts.rs`, built from a fixed name) in the shell of `window`.
-    PageShell { window: String, script: String },
+    /// The person pressed a shell shortcut, a Ctrl+Tab step, a run key or one of the Browser's keys in a native page: run
+    /// `script` (one of the guarded calls in `scripts.rs`, built from a fixed name) in the shell of `window`, which gets the
+    /// keyboard first with `focus`.
+    PageShell { window: String, script: String, focus: bool },
     /// Pop-out `win`'s shell answered warm handoff `seq` (`__MINI_SHELL__.popParams` returned `accepted`). `answer_opener`:
     /// the `opener` window's `window.open` request `nonce` still waits for this answer; false for a *late* answer (the opener
     /// was already told `unconfirmed`), which still counts for what the window holds (`Pop::params`).

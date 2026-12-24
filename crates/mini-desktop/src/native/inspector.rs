@@ -19,13 +19,13 @@ impl Native {
         self.run_in_shell_of(id, &scripts::shell_command_script("browser.inspect"));
     }
 
+    /// Give the keyboard to window `win`'s shell, from the native page that has it.
     pub fn focus_shell_of(&self, win: &str) {
+        let Some(w) = self.windows.get(win) else { return };
         #[cfg(target_os = "macos")]
-        if let Some(w) = self.windows.get(win) {
-            crate::macos::focus_webview(&w.main.webview());
-        }
+        crate::macos::focus_webview(&w.main.webview());
         #[cfg(not(target_os = "macos"))]
-        let _ = win;
+        let _ = w.main.focus();
     }
 
     /// Show the engine's inspector page in its own window (`devtools.window`, from the host only). The address was
