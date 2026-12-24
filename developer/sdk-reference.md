@@ -725,7 +725,7 @@ export default defineMiniApp({ root: import.meta.dirname });
 | `contextMenu` | `id?`, `items`, `x?`, `y?` |
 | `requestRect` | `id?` |
 | `occlude` | `on` |
-| `intent.send` | `id`, `intent`, `data`, `choose?` (**New**) |
+| `intent.send` | `id`, `intent`, `data`, `choose?`, `beside?` (**New**) |
 | `commandResult` | `re`, `output?`, `error?` |
 
 | Shell to app | Fields |

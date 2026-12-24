@@ -7,6 +7,7 @@ import { Button, Dialog, Field, Icon, Segmented } from "@mini/kit";
 import { cardsText, fromLine, shortenedText, type CardsArrival, type NewCard } from "./arrivals";
 import { sourceIcon, sourceWords } from "./cardSource";
 import { whenText } from "./Home";
+import { keysMark } from "./keysMark";
 import { defaultTitle, KIND_ICON, KIND_LABEL, KINDS, LANES, LIMITS, type Kind } from "./model";
 import { CHOICES, firstChoice, type Choice, type Peek } from "./sessionChoices";
 import { APP_ICON, Picks } from "./StartOffer";
@@ -81,6 +82,7 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
   const lane = into.find((l) => l.id === (to === null ? undefined : lanes[to])) ?? into[0];
   // A picture is one card: it shows as it will on the board, and its words can be put better first.
   const [only] = arrival.cards, picture = arrival.cards.length === 1 ? only?.media : undefined;
+  const one = arrival.cards.length === 1;
   const [words, setWords] = useState(only?.text ?? "");
   const cards = picture && only ? [{ ...only, text: words.trim() || "A picture" }] : arrival.cards.filter((_, i) => picked[i]);
   const named = title.trim().slice(0, LIMITS.title) || defaultTitle(kind, now);
@@ -118,14 +120,14 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
           all={arrival.cards.length > 4 && <button type="button" class="link-quiet" onClick={() => setPicked((p) => p.map(() => !p.some(Boolean)))}>{picked.some(Boolean) ? "Leave all out" : "Take all"}</button>} />}
         {cut && <p class="muted offer-count" role="note">{cut}</p>}
         {/* With no session here yet there is nothing to choose between. */}
-        {choices.length > 0 && <div role="radiogroup" aria-labelledby={`${name}-where`} class="add-where">
+        {choices.length > 0 && <div role="radiogroup" aria-labelledby={`${name}-where`} class="add-where" {...keysMark}>
           <span id={`${name}-where`} class="offer-label">Where</span>
           {shown.map((c) => (
             <Where key={c.session} name={name} checked={to === c.session} onChoose={() => setChosen({ to: c.session })} onEnter={go} icon={KIND_ICON[c.kind]} title={c.title}
               tag={c.open ? "Open now" : c.now ? "On now" : undefined} when={`${KIND_LABEL[c.kind]} · ${whenText(c, now)}`} />
           ))}
           {more > 0 && <button type="button" class="add-more" onClick={() => setMany((n) => n + CHOICES.more)}><Icon name="down" size={14} />{`Show ${Math.min(more, CHOICES.more)} more`}</button>}
-          <Where name={name} checked={to === null} onChoose={() => setChosen({ to: null })} onEnter={go} icon="plus" title="New session" when={picture ? "Starts with this card" : "Starts with these cards"} />
+          <Where name={name} checked={to === null} onChoose={() => setChosen({ to: null })} onEnter={go} icon="plus" title="New session" when={one ? "Starts with this card" : "Starts with these cards"} />
         </div>}
         {session ? (
           <div key="lane" class="offer-kind add-into">
@@ -139,7 +141,7 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
             <div class="offer-kind">
               <span class="offer-label" aria-hidden="true">Kind of session</span>
               <Segmented kind="choice" label="Kind of session" items={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} value={kind} onChange={setKind} />
-              <p class="muted offer-count">{`The ${picture ? "card goes" : "cards go"} into ${LANES[kind][0]?.title ?? "the first lane"}.`}</p>
+              <p class="muted offer-count">{`${one ? "The card goes" : "The cards go"} into ${LANES[kind][0]?.title ?? "the first lane"}.`}</p>
             </div>
           </div>
         )}

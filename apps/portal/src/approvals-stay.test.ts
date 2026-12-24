@@ -101,7 +101,7 @@ const guard = () => act(async () => { await new Promise((r) => setTimeout(r, GUA
 /** Something changed at the portal: every list on the page reads again. */
 const reread = async () => { await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); }); await settle(); };
 const shown = () => root.querySelector(".adm-queue-main h2")?.textContent;
-const pick = async (text: string) => { await act(async () => { [...root.querySelectorAll<HTMLElement>('[role="listitem"], ul[aria-label="Listings"] button')].find((b) => b.textContent?.includes(text))?.click(); }); await settle(); };
+const pick = async (text: string) => { await act(async () => { [...root.querySelectorAll<HTMLElement>('[role="listitem"] button, ul[aria-label="Listings"] button')].find((b) => b.textContent?.includes(text))?.click(); }); await settle(); };
 const pressed = async (label: string) => { press(label); await settle(); };
 const disabled = (label: string) => (buttons(label).at(-1) as HTMLButtonElement | undefined)?.disabled;
 

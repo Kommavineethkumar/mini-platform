@@ -266,14 +266,15 @@ export function ActivityPage(props: PageProps) {
           </div>
         </div></div>}
 
-        <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", flexWrap: "wrap" }}>
-          <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search activity" />
-          <Select<ActorFilter> width={170} ariaLabel="Who" value={actor} onChange={setActor} options={whoItems} />
-          <Select width={160} ariaLabel="App" value={app} onChange={setApp} options={appOptions} />
-          <Select width={150} ariaLabel="Time range" value={range} onChange={setRange} options={[{ value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }, { value: "90d", label: "Last 90 days" }]} />
-          <span style={{ flex: 1 }} />
-          {callOn && <Button icon="term" pressed={callsShown} title={`Show each action's command line (${formatShortcut(SHOW_CALLS_KEY)})`} onClick={() => { toggleCalls(); }}>{callsShown ? "Hide commands" : "Show commands"}</Button>}
-          <Button icon="download" disabled={!rows.length} title="Save the events shown as a JSON file" onClick={doExport}>Export list</Button>
+        <div class="act-filters">
+          <Field icon="search" value={q} onInput={setQ} placeholder="Search activity" />
+          <Select<ActorFilter> ariaLabel="Who" value={actor} onChange={setActor} options={whoItems} />
+          <Select ariaLabel="App" value={app} onChange={setApp} options={appOptions} />
+          <Select ariaLabel="Time range" value={range} onChange={setRange} options={[{ value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }, { value: "90d", label: "Last 90 days" }]} />
+          <span class="act-filters-end">
+            {callOn && <Button icon="term" pressed={callsShown} title={`Show each action's command line (${formatShortcut(SHOW_CALLS_KEY)})`} onClick={() => { toggleCalls(); }}>{callsShown ? "Hide commands" : "Show commands"}</Button>}
+            <Button icon="download" disabled={!rows.length} title="Save the events shown as a JSON file" onClick={doExport}>Export list</Button>
+          </span>
         </div>
 
         <SaidWhenSettled text={(q.trim() || actor !== "all" || app) && events.data ? (rows.length ? `${rows.length} ${rows.length === 1 ? "event matches" : "events match"}${moreRows ? " so far" : ""}` : older.looking || older.failed ? "" : "No events match") : ""} />
