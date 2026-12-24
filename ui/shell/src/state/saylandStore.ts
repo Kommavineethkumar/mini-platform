@@ -70,11 +70,11 @@ type Reply = { ok: true; itemId: string } | { ok: false; reason: string };
 async function tell(to: LandTo, name: "cable.in" | "cable.undo", line: string): Promise<Reply> {
   const appId = appIdOf(to);
   const app = appById.peek().get(appId);
-  if (!app?.enabled) return { ok: false, reason: `${appName(to)} is not installed in this workspace on the Mac.` };
+  if (!app?.enabled) return { ok: false, reason: `${appName(to)} is not installed in this workspace on your computer.` };
   const itemId = paneOf(appId);
-  if (!itemId) return { ok: false, reason: `${appName(to)} could not be opened on the Mac.` };
+  if (!itemId) return { ok: false, reason: `${appName(to)} could not be opened on your computer.` };
   const ctx = await frameOf(itemId);
-  if (!ctx) return { ok: false, reason: `${appName(to)} did not start on the Mac.` };
+  if (!ctx) return { ok: false, reason: `${appName(to)} did not start on your computer.` };
   for (let i = 0; i < 2; i++) {
     const r = await callFrame(ctx, name, { text: line, from: FROM }, 5000);
     if (isNoHandler(r.error) && i === 0) { await new Promise((res) => setTimeout(res, 400)); continue; }
@@ -138,7 +138,7 @@ export async function undoCapture(id: string): Promise<boolean> {
   const there = l.room === undefined || l.room === currentRoomId.peek();
   const r = there
     ? await tell(l.to, "cable.undo", l.line)
-    : { ok: false as const, reason: `open ${l.roomName || "the Room it landed in"} on the Mac first.` };
+    : { ok: false as const, reason: `open ${l.roomName || "the Room it landed in"} on your computer first.` };
   const now = sayState.peek();
   if (!r.ok) {
     commit(withResult(now, { ...res, reason: `Could not take it back: ${r.reason}` }));

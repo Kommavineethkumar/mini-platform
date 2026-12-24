@@ -117,7 +117,7 @@ describe("the macOS note on the card", () => {
     expect(store.has(KV.askSystem)).toBe(false);
   });
 
-  it("reads back what was kept on this Mac, only the kinds it knows", async () => {
+  it("reads back what was kept on this computer, only the kinds it knows", async () => {
     store.set(KV.askSystem, ["camera", "https://a.example"]);
     await S.loadSystemAsked();
     expect(S.systemAsked.value).toEqual(["camera"]);

@@ -61,10 +61,10 @@ describe("a remote click on the shell's Trust approval card", () => {
       at(offer(id));
       const out = await handClickAt(document, 10, 10);
       expect(out, id).toMatchObject({ state: "refused" });
-      expect(out.say).toMatch(/needs your hand on the Mac\.$/);
+      expect(out.say).toMatch(/needs your hand on your computer\.$/);
     }
     at(offer("once"));
-    expect((await handClickAt(document, 10, 10)).say).toBe("“Allow once” needs your hand on the Mac.");
+    expect((await handClickAt(document, 10, 10)).say).toBe("“Allow once” needs your hand on your computer.");
     expect(decide).not.toHaveBeenCalled();
     expect(document.querySelector(".ac-sheet")).toBeNull();
     // The person's own hand still works: the refusal belongs to the remote hand alone.
@@ -76,7 +76,7 @@ describe("a remote click on the shell's Trust approval card", () => {
     const guest = { kind: "external" as const, agentId: "ag_1", name: "Claude Code" };
     await open(req({ kind: "agent_connect", actor: guest, action: undefined, task: undefined, summary: "Claude Code wants to connect to Mini", detail: { agentId: "ag_1", name: "Claude Code" } }));
     at(offer("once"));
-    expect(await handClickAt(document, 10, 10)).toEqual({ state: "refused", say: "“Connect” needs your hand on the Mac." });
+    expect(await handClickAt(document, 10, 10)).toEqual({ state: "refused", say: "“Connect” needs your hand on your computer." });
     expect(decide).not.toHaveBeenCalled();
     at(offer("deny"));
     expect(await handClickAt(document, 10, 10)).toEqual({ state: "clicked", say: "" });
@@ -112,7 +112,7 @@ describe("the host client while a remote press is dispatched", () => {
     try {
       document.documentElement.setAttribute(HAND_PRESS_ATTR, "");
       await expect(api.decide("req_a", "allow_once")).rejects.toBeInstanceOf(HandHeldError);
-      await expect(api.decide("req_a", "allow_always", {})).rejects.toThrow("That needs your hand on the Mac.");
+      await expect(api.decide("req_a", "allow_always", {})).rejects.toThrow("That needs your hand on your computer.");
       await expect(api.acceptLeash("line_1", {} as never)).rejects.toBeInstanceOf(HandHeldError);
       await expect(api.createRule({} as never)).rejects.toBeInstanceOf(HandHeldError);
       await expect(api.confirmInstall("rev_1", ["net"])).rejects.toBeInstanceOf(HandHeldError);

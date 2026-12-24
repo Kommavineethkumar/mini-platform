@@ -6,7 +6,7 @@ import { roleWord } from "./accountsLogic";
 import { runningTabsText } from "./engineLogic";
 
 it("says this computer on a computer that is not a Mac, and leaves the text alone when it does not know", () => {
-  const info = { id: "x", title: "Run programs", sentence: "Run programs on this Mac", sensitive: true };
+  const info = { id: "x", title: "Run programs", sentence: "Run programs on this computer", sensitive: true };
   expect(deviceWords(info, "linux").sentence).toBe("Run programs on this computer");
   expect(deviceWords(info, "macos")).toBe(info);
   expect(deviceWords(info, undefined)).toBe(info);

@@ -38,7 +38,7 @@ describe("capabilityInfo", () => {
   });
   it("reads host.service as sensitive, naming the programs when it has them", () => {
     expect(capabilityInfo("host.service")).toMatchObject({ title: "Helper program", sensitive: true });
-    expect(capabilityInfo("host.service", { commands: ["a", "b"] }).sentence).toBe("Keep a helper program running on this Mac while you use it: a, b");
+    expect(capabilityInfo("host.service", { commands: ["a", "b"] }).sentence).toBe("Keep a helper program running on this computer while you use it: a, b");
   });
   it("names the only actions of other apps a narrowed actions.invoke may call, as the host's review does", () => {
     expect(capabilityInfo("actions.invoke").sentence).toBe("Use actions that other apps offer");

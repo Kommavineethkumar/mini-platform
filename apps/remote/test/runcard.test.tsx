@@ -42,7 +42,7 @@ describe("the wire", () => {
     expect(OWN_WORDS).toBe("Open Mini to steer in your own words.");
   });
 
-  it("reads the Mac's cards out of its status items, so the top bar never shows them", () => {
+  it("reads your computer's cards out of its status items, so the top bar never shows them", () => {
     const d = digest({ last: { cmd: "c1", run: "run_14", state: "approval", say: "" } });
     const other = { appId: "dev.mini.notes", text: "2" };
     expect(takeRunCardDigest([other, runCardItem(d)])).toEqual({ digest: d, rest: [other] });
@@ -72,7 +72,7 @@ describe("the wire", () => {
     expect(headline(card({ steps: [], current: -1 }))).toBe("Fix the rail contrast");
     expect(headline(card({ steps: [], current: -1, title: "", private: true }))).toBe("A private run");
     expect(statusLine(card())).toBe("Step 3 of 4");
-    expect(statusLine(card({ state: "waiting" }))).toBe("Step 3 of 4 · Waiting for your approval on the Mac");
+    expect(statusLine(card({ state: "waiting" }))).toBe("Step 3 of 4 · Waiting for your approval on your computer");
     expect(statusLine(card({ total: 0 }))).toBe("Working");
     expect(stopQuestion(card())).toBe("Stop “Fix the rail contrast”?");
     expect(stopQuestion(card({ title: "" }))).toBe("Stop this run?");
@@ -108,7 +108,7 @@ describe("the pinned cards", () => {
     await act(async () => { render(<RunCards digest={d} online={online} send={send} newId={() => `c${++n}`} />, root); });
   }
 
-  it("shows nothing while the lab is off on the Mac, or with no run", async () => {
+  it("shows nothing while the lab is off on your computer, or with no run", async () => {
     await show(null);
     expect(root.innerHTML).toBe("");
     await show(digest({ runs: [] }));
@@ -129,18 +129,18 @@ describe("the pinned cards", () => {
     press("Stop");
     expect(sent).toEqual([]);
     expect(root.querySelector("[role=alertdialog]")?.textContent).toContain("Stop “Fix the rail contrast”?");
-    expect(root.querySelector("[role=alertdialog]")?.textContent).toContain("Edits so far stay on the Mac.");
+    expect(root.querySelector("[role=alertdialog]")?.textContent).toContain("Edits so far stay on your computer.");
     press("Keep running");
     expect(sent).toEqual([]);
     press("Stop");
     await act(async () => { btn("Stop run")?.click(); });
     expect(sent).toEqual([{ runcard: 1, kind: "stop", run: "run_14", cmd: "c1" }]);
     await show(digest({ runs: [card({ state: "stopping" })], last: { cmd: "c1", run: "run_14", state: "stopping", say: "" } }));
-    expect(root.querySelector(".rc-last")?.textContent).toBe("Stopping. Edits so far stay on the Mac.");
+    expect(root.querySelector(".rc-last")?.textContent).toBe("Stopping. Edits so far stay on your computer.");
     expect(btn("Stop")).toBeUndefined();
   });
 
-  it("steers with a chip only, says how to steer in other words, and says when the Mac needs an approval", async () => {
+  it("steers with a chip only, says how to steer in other words, and says when your computer needs an approval", async () => {
     await show(digest());
     press("Steer");
     expect(root.textContent).toContain(OWN_WORDS);
@@ -163,7 +163,7 @@ describe("the pinned cards", () => {
     expect(btn("Stop")?.disabled).toBe(true);
   });
 
-  it("says when the Mac refused the command", async () => {
+  it("says when your computer refused the command", async () => {
     answer = { ok: false, error: { code: "forbidden", message: "This command is outside your paired access scope." } } as RemoteCommandResult;
     await show(digest());
     press("Steer");

@@ -71,8 +71,8 @@ describe("an approval card in the shell", () => {
     takeHandFromPhone(wire("click"));
     await flush();
     expect(decide).not.toHaveBeenCalled();
-    expect(handLast.value).toMatchObject({ pad: "pad1", state: "refused", say: "“Allow once” needs your hand on the Mac." });
-    expect(handTip.value?.text).toBe("“Allow once” needs your hand on the Mac.");
+    expect(handLast.value).toMatchObject({ pad: "pad1", state: "refused", say: "“Allow once” needs your hand on your computer." });
+    expect(handTip.value?.text).toBe("“Allow once” needs your hand on your computer.");
     // The same button pressed by the person's own hand works: the refusal is the remote hand's alone.
     act(() => { verb("once").click(); });
     expect(decide).toHaveBeenCalledWith("once");
@@ -154,7 +154,7 @@ describe("an approval card inside an app frame", () => {
     const ask = must(sent(win).find((m) => m.type === "hand.at"));
     expect(ask).toMatchObject({ x: 40, y: 60 });
     say(win, { type: "hand.target", seq: ask.seq, target: targetOf(CARD, '[data-decision="once"]') });
-    expect(await out).toEqual({ state: "refused", say: "“Allow once” needs your hand on the Mac." });
+    expect(await out).toEqual({ state: "refused", say: "“Allow once” needs your hand on your computer." });
     expect(sent(win).some((m) => m.type === "hand.press")).toBe(false);
   });
 
