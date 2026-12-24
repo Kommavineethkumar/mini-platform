@@ -27,6 +27,7 @@ import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { emptyPaneRecents, recentViewName, type EmptyRecent } from "../state/resumeModel";
 import { appName, entries, now, wireSidebar } from "../state/sidebar";
 import { shelfRows } from "../state/teamShelf";
+import { askSentence } from "../state/askWords";
 import { agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
@@ -34,6 +35,8 @@ import { HomeSection } from "./HomeSection";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
+import { FirstDayCard } from "./FirstDayCard";
+import { FirstStepsCard } from "./FirstStepsCard";
 import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
@@ -132,8 +135,8 @@ function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
   if (row.kind === "request") {
     const r = row.request;
     const from = r.actor.kind === "agent" || r.actor.kind === "app" ? r.actor.appId : null;
-    const who = from ? appName(from) : askerName(r.actor);
-    const seen = glanceRequest({ summary: r.summary, actor: who, kindLabel: "Request" }, glanceAudience.value);
+    const who = r.actor.kind === "agent" ? appName(r.actor.appId) : askerName(r.actor);
+    const seen = glanceRequest({ summary: askSentence(r), actor: who, kindLabel: "Request" }, glanceAudience.value);
     return (
       <li>
         <button type="button" class="home-row" data-state="needs" onClick={() => review(r)}>
@@ -309,6 +312,8 @@ export function Home({ column, note }: { column: number; /** A line about this p
         {note}
         <AskLine column={column} />
         <NewHereCard quiet={quiet === true} />
+        <FirstStepsCard quiet={quiet === true} />
+        <FirstDayCard quiet={quiet === true} />
         <SeasonCard />
         <MiseCard />
         <NextThingCard />

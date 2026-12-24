@@ -42,6 +42,22 @@ export const sameCommand = (run: LastRun, command: string): boolean => {
   return !!said && (said === line || (said.endsWith("…") && said.length === LAST_RUN_LIMITS.command && line.startsWith(said.slice(0, -1))));
 };
 
+/** Run and fix, as far as this needs it (../run/desk.ts): where its own run stands. */
+export interface DeskRun { phase: "idle" | "starting" | "running" | "stopping" | "passed" | "failed" | "stopped" | "untold" | "closed" | "refused"; what: { command: string } | null; startedAt: number; ms: number; result: unknown }
+/**
+ * With Run and fix on too there is one set of errors, the ones of the run that finished last, whichever app started it. "ours":
+ * what Terminal told; "theirs": Run and fix's own; "marks": it is Run and fix's turn in the status bar, but it has not found
+ * anything out yet, so the errors told before stay in the code.
+ */
+export function whoseRun(run: LastRun, desk: DeskRun | null): "ours" | "theirs" | "marks" {
+  if (!desk?.what || desk.phase === "idle") return "ours";
+  const going = desk.phase === "starting" || desk.phase === "running" || desk.phase === "stopping", ended = going ? Number.POSITIVE_INFINITY : desk.startedAt + desk.ms;
+  // Terminal tells of the runs it starts for Run and fix as well. One that began before that one was over is that one, by whichever clock.
+  const same = sameCommand(run, desk.what.command) && run.endedAt >= desk.startedAt && run.endedAt - run.took <= ended;
+  if (!same && run.endedAt > ended) return "ours";
+  return same || desk.result || desk.phase === "passed" || desk.phase === "failed" ? "theirs" : "marks";
+}
+
 /** What the count counts, and so what a press goes to: the errors, or the warnings when there are only those. */
 export const counted = (errors: readonly RunError[], i: number): boolean => { const e = errors[i]; return !!e && (!e.warning || errors.every((x) => x.warning)); };
 

@@ -8,7 +8,7 @@ const TODAY = "2026-12-24", asha = { id: "asha", name: "Asha" };
 const at = (day: string): number => new Date(`${day}T12:00:00`).getTime();
 const entry = (id: string, value: unknown, by = "asha", day = TODAY): TeamEntry => ({ id, value: value as TeamValue, by, at: at(day) });
 const dal = { name: "Dal", serves: 4, ingredients: ["200 g lentils"], steps: ["Cook."] }, shared = (more = {}) => ({ ...dal, who: asha, own: "d_1", ...more });
-const planned = (date: string, from = "a1"): Dinner => ({ id: date, date, at: 1, name: "Dal", from, cooks: [] });
+const planned = (date: string, from = "a1"): Dinner => ({ id: date, date, at: 1, name: "Dal", from, cooks: [], eats: { yes: [], no: [] } });
 const row = (entries: TeamEntry[], dinners: Dinner[] = [], me = "ben") => { const [d] = readTeamDishes(entries); if (!d) throw new Error("No dish."); return teamRow(d, dinners, me, TODAY); };
 
 describe("what is let into the room", () => {

@@ -282,6 +282,9 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.recipes": { name: "Recipes", icon: "wand" },
   "dev.mini.schedule": { name: "Schedule", icon: "cal" },
   "dev.mini.focus": { name: "Focus", icon: "clock" },
+  "dev.mini.reader": { name: "Reader", icon: "reader" },
+  "dev.mini.checkin": { name: "Check-ins", icon: "check" },
+  "dev.mini.sysmon": { name: "System Monitor", icon: "chart" },
   "dev.mini.platform": { name: "Mini", icon: "box" },
   "dev.mini.belongings": { name: "Belongings", icon: "tag" },
   "dev.mini.bills": { name: "Bills", icon: "bell" },
@@ -1135,6 +1138,9 @@ export function formatWhen(ms: number, tz: number, now: number, zone?: string): 
   return `${DAY_SHORT[p.wd]} ${hm}`;
 }
 
+/** `formatWhen` after other words: "Next tomorrow 17:00", not "Next Tomorrow 17:00". A day's or month's name keeps its capital. */
+export const midLine = (when: string): string => when.replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase());
+
 export type TzSource = "given" | "device" | "assumed-utc";
 
 const clampOffset = (v: number) => Math.max(-840, Math.min(840, Math.round(v)));
@@ -1291,7 +1297,7 @@ export type RecipesActions = {
   "recipes.text.lines.v1": { input: TextLinesInput; output: TextLinesOutput };
   "recipes.text.join.v1": { input: TextJoinInput; output: TextJoinOutput };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
-  "recipes.launcher.recipes.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
+  "recipes.launcher.recipes.v1": { input: { app?: string; all?: boolean; query?: string } | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.launcher.routines.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.note.run.v1": { input: NoteRunInput; output: RunOutput };
   "recipes.note.stop.v1": { input: { runKey: string }; output: { stopping: boolean } };

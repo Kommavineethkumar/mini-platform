@@ -1,10 +1,11 @@
 // The Issues tab: every Issue on this device, grouped, with the person's choices, and a Clear that asks once.
-import { Button, EmptyPanel, ago } from "@mini/kit";
+import { Button, EmptyPanel, LinkButton, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { IssueChange } from "../core/run-health-issues";
 import type { IssueGroup, IssueView } from "../core/run-health-view";
 import { BackgroundAi, SpendLine } from "./BackgroundAi";
 import type { Controller, UiState } from "./controller";
+import { DIAGNOSE_TITLE } from "./diagnoseWords";
 import { CHANGE_HINTS, CHANGE_LABELS, CHANGES_FOR, GROUP_LABELS, issueFacts, issueTitle, issueWhere } from "./runHealth";
 
 const GROUP_ORDER: IssueGroup[] = ["open", "snoozed", "resolved", "muted", "ignored"];
@@ -35,11 +36,13 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
     const title = titleOf(v);
     const name = names.get(v.fp) ?? title;
     const where = [issueWhere(v, botName), issueFacts(v).join(" · "), `last seen ${ago(v.lastSeenAt)}`];
+    const latest = v.group === "open" && typeof c.openDiagnose === "function" ? v.runIds.at(-1) : undefined;
     if (v.group === "snoozed" && v.snoozedUntil) where.push(`Snoozed until ${new Date(v.snoozedUntil).toLocaleDateString()}`);
     return (
       <li key={v.fp} style={{ padding: "var(--sp-2) 0" }}>
         <b>{title}</b>
         <div class="muted">{where.join(" · ")}</div>
+        {latest && <div><LinkButton label={`${DIAGNOSE_TITLE} The latest run: ${name}`} onClick={() => void c.openDiagnose(latest)}>{DIAGNOSE_TITLE}</LinkButton></div>}
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
           {CHANGES_FOR[v.group].map((k) => {
             const hintId = `issue-hint-${v.fp}-${k}`;
@@ -152,7 +155,7 @@ function ClearFooter({ c }: { c: Controller }) {
           <Button size="sm" kind="ghost" onClick={cancel}>Cancel</Button>
         </>
       ) : (
-        <Button size="sm" kind="ghost" busy={clearing} onClick={() => {
+        <Button size="sm" busy={clearing} onClick={() => {
           if (clearing || activeReview.current) return;
           const next = Symbol();
           activeReview.current = next;

@@ -26,19 +26,20 @@ export interface BackgroundModelView {
   key: string;
   label: string;
   rates: string;
-  judge: string;
+  /** The most one question ("What went wrong?") costs: the only call Mini makes with it today. */
+  call: string;
   free: boolean;
 }
 
 const rate = (n: number): string => `$${Number(n.toFixed(4))}`;
 
 export function modelView(m: BackgroundModel): BackgroundModelView {
-  const judge = callUsd(m, "judge");
+  const call = callUsd(m, "diagnose");
   return {
     key: m.key,
     label: m.provider ? `${m.provider} · ${m.name ?? m.model}` : (m.name ?? m.model),
     rates: m.free ? "free: runs on this device" : `${rate(m.input)} in / ${rate(m.output)} out per million tokens`,
-    judge: judge <= 0 ? "$0 a call" : `${costPhrase(judge)} a call`,
+    call: call <= 0 ? "$0 a question" : `${costPhrase(call)} a question`,
     free: m.free,
   };
 }
@@ -55,10 +56,10 @@ export const noModelWords: Record<NoModelReason | "not_chosen", string> = {
 };
 
 export const SWITCH_TITLE = "Let Mini read finished runs with a cheaper model";
-export const SWITCH_NOTE = "Coming with judged signals. Turning this on does not make Mini use a model yet: nothing is read or sent today.";
+export const SWITCH_NOTE = "Mini uses it only when you press What went wrong? on a run. Nothing is read or sent on its own.";
 
 export const consentText = (v: BackgroundModelView, capUsd: number): string =>
-  `Mini would use ${v.label} at ${v.judge}, and spend at most ${money(capUsd)} a day. This only turns the switch on: nothing is sent today.`;
+  `Mini would use ${v.label} at ${v.call}, and spend at most ${money(capUsd)} a day. It is used only when you press What went wrong? on a run. Turning it on sends nothing.`;
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
