@@ -54,7 +54,7 @@ export function WeekTab({ week, shared, side, onSide, dishes, away, onWeek, desk
   const start = movable.length > 0 ? [{ label: "Move to the shared week", icon: "users" as const, onSelect: () => setMoving(true) }] : [];
   return (
     <>
-      {shared && <SideSwitch label="Whose week" side={side} onSide={onSide} />}
+      {shared && <SideSwitch label="Whose week" place={shared.place} side={side} onSide={onSide} />}
       {!onShared ? <WeekPage key="yours" plan={ownWeek(week, desk)} more={start} dishes={dishes} away={away} onWeek={onWeek} desk={desk} showList={showList("yours")} />
         : !shared.plan ? (shared.unreachable
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared week shows here once it can. Your own is under Yours." />

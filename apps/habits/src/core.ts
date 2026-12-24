@@ -331,7 +331,7 @@ export function habitView(h: Habit, marks: Marks, today: number): HabitView {
 export function todayWords(h: HabitView): string {
   if (h.status !== "active") return h.note;
   const { state, amount } = h.today;
-  const words: Record<DayState, string> = { done: "Done today", partly: `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today`, open: "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", off: "Not due today" };
+  const words: Record<DayState, string> = { done: "Done today", partly: `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today`, open: h.amount > 1 ? `0 of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today` : "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", off: "Not due today" };
   if (h.every === "week" && state === "off") return `${h.week.done} of ${h.week.of} this week`;
   return h.every === "week" ? `${words[state]} · ${h.week.done} of ${h.week.of} this week` : words[state];
 }

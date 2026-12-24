@@ -3,6 +3,9 @@
 .new-here { display: flex; flex-direction: column; gap: var(--sp-35); width: 100%; box-sizing: border-box; padding: var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); color: var(--ink); animation: new-here-in var(--dur-enter) var(--ease) both; }
 .new-here-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; overflow-wrap: anywhere; }
 .new-here-sub { display: flex; flex-direction: column; margin: calc(var(--sp-25) * -1) 0 0; font-size: var(--fs-body); color: var(--ink2); line-height: 1.4; overflow-wrap: anywhere; }
+.new-here-words { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.new-here-words > li { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; }
+.new-here-words small { display: block; color: var(--muted); font-size: var(--fs-sm); }
 .new-here-people { display: flex; flex-wrap: wrap; gap: var(--sp-25) var(--sp-4); margin: 0; padding: 0; list-style: none; }
 .new-here-people > li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-body); }
 .new-here-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }

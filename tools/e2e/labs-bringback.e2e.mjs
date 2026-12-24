@@ -188,6 +188,7 @@ try {
     await p.keyboard.press("Escape");
     await f.getByRole("button", { name: "Done: Studio rent and keys" }).click();
     await group(f).locator(".back-undo").click();
+    await group(f).locator(".item", { hasText: "Studio rent" }).waitFor();
     await p.close();
   });
 

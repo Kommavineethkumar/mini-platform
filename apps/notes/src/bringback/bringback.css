@@ -24,6 +24,10 @@
 .notes .back-row .back-acts { padding: var(--sp-05) var(--sp-25) var(--sp-2); }
 .notes .back-since { flex: 1; min-width: 0; text-align: end; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes .back-later svg { margin-inline-start: calc(-1 * var(--sp-05)); }
+/* Beside "Pick several notes": the box stands at the end of the title, in the place of the time, which is not said here. */
+.notes .back-row .pick-box { right: 0; }
+.notes [data-picking] .back-row .top, .notes .back-row.pickable:hover .top, .notes .back-row.pickable:has(.item:focus-visible) .top { padding-inline-end: var(--sp-5); }
+@media (hover: none) { .notes .back-row.pickable .top { padding-inline-end: var(--sp-5); } }
 /* What was just done with a row, in its place. */
 .notes .back-did { display: flex; align-items: center; gap: var(--sp-15); min-height: 34px; margin: 0 var(--sp-15) 1px; padding: 0 var(--sp-15) 0 var(--sp-25); font-size: var(--fs-sm); color: var(--muted); animation: mini-fade var(--dur-enter) var(--ease) backwards; }
 .notes .back-did > svg { flex: none; }
@@ -48,7 +52,7 @@
 .back-name { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .back-date { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .back-tile[aria-checked="true"] .back-date { color: var(--ink2); }
-.back-other .inp { padding-inline-end: 40px; }
+.back-other .inp { padding-inline-end: var(--sp-10); }
 .back-read { color: var(--ink2); }
 /* The browser's own calendar opens from here; its field is not shown, as the day is written in words beside it. */
 .back-cal { position: relative; display: inline-flex; }

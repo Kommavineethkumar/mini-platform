@@ -57,6 +57,15 @@ describe("scopeFor", () => {
     expect(s.label.workspace).toBe("gone");
   });
 
+  it("lets go of a place the person was taken out of, once the account is online to say so", () => {
+    const seen = (status: string, active: ContextsTree["active"]) => { const t = tree(active); t.accounts[0].status = status; return scopeFor(t)?.capabilities.canRead; };
+    expect(seen("online", team)).toBe(true);
+    expect(seen("online", { ...team, project: "prj" })).toBe(true);
+    expect(seen("online", { ...team, project: "left" })).toBe(false);
+    expect(seen("online", { ...team, workspace: "left" })).toBe(false);
+    expect(seen("offline", { ...team, workspace: "left" })).toBe(true);
+  });
+
   it("gives the personal copy of a team workspace: owner, personal key, no account", () => {
     const s = scopeFor(tree(team, { org: "viewer" }), "personal")!;
     expect(s).toMatchObject({ kind: "personal", key: "p:ws", role: "owner", label: { workspace: "Design review" } });

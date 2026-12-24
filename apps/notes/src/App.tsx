@@ -6,6 +6,7 @@ import { ADD_WORK_WORDS, NOT_IN_COPY, addWork, canAddWork, openBoard } from "./a
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { useBesideNote } from "./besideNote";
+import { usePageDrop } from "./sources/usePageDrop";
 import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, resolve, type Choice } from "./conflict";
@@ -71,6 +72,7 @@ import { useListAgain } from "./todos/TickedMenu";
 import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
 import { ShelfItems, ShelfListHead } from "./shelf/ShelfList";
 import { ShelfDetail } from "./shelf/ShelfDetail";
+import { captureParams, noteOf } from "./gather/edit";
 type NoteReading = {
   room: NotesRoom; id: string; scope: string; actor: string; epoch: number; navigation: number; seq: number; text: string;
 };
@@ -212,6 +214,8 @@ export function App() {
   const returning = useRef<symbol | null>(null);
   const deletingRef = useRef<{ id: string; ws: string | undefined } | null>(null);
   const draftRef = useRef(draft); draftRef.current = draft;
+  /** "Undo" on the toast after a page was added (sources/usePageDrop.ts); false when there is none to take back. */
+  const pageDropRef = useRef<ReturnType<typeof usePageDrop>>({ undo: () => false, forget: () => {} });
   /** The note the "Undo" in the last delete toast brings back. */
   const lastTrashed = useRef<{ id: string; ws: string | undefined } | null>(null);
 
@@ -653,7 +657,7 @@ export function App() {
     // The "Undo" on the toast shown after a delete comes back the same way, as `command toast.action`.
     const offParams = mini.on("command", ({ name, args }) => {
       if (name === "view.params") applyParams(args);
-      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !listAgainRef.current.undo()) void acts.current.undoDelete();
+      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !pageDropRef.current.undo() && !listAgainRef.current.undo()) void acts.current.undoDelete();
     });
     // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
@@ -1031,7 +1035,7 @@ export function App() {
         setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
       }
       // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
-      listAgainRef.current.forget();
+      listAgainRef.current.forget(); pageDropRef.current.forget();
       mini.ui.toast(surface.stillOn(surface.unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom ? undefined : UNDO);
     } catch (e) {
       if (!inScope() || navigation.current !== nav) return;
@@ -1051,6 +1055,7 @@ export function App() {
   const surface = useSurface(refs, { sel, notes, team, surfaceWs: ctx?.workspace ?? "", upsert, announce, openNote, flush, setDraft, setError });
   const { openLink } = surface;
   const { quoteCaret } = useSeamLandings(refs, { viewScope, onInput, announce, sources });
+  pageDropRef.current = usePageDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO, onAdd: () => listAgainRef.current.forget() });
   const baton = useBaton(batonS, refs, { sel, draft, team, readOnly, runSave, flush, onInput, upsert, setDraft, announce });
   useDuplicate(refs, { flush, upsert, removeFromList: (id) => setNotes((c) => (c ?? []).filter((n) => n.id !== id)), loadTrash, unlinkTrashed: surface.unlinkTrashed, stillOn: surface.stillOn });
   /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
@@ -1291,7 +1296,7 @@ export function App() {
   const listAgain = useListAgain({
     untouched: (noteId, text) => selRef.current.kind === "note" && selRef.current.id === noteId && draftRef.current === text &&
       workspace.current === mini.context?.workspace && !readOnlyRef.current && !composingNote() && !conflictRef.current && !deletingRef.current,
-    write: (text) => { draftRef.current = text; onInput(text); void flush(); },
+    write: (text) => { pageDropRef.current.forget(); draftRef.current = text; onInput(text); void flush(); },
   });
   listAgainRef.current = listAgain;
   const toggleTask = useCallback((line: number, checked: boolean) => {
@@ -1476,7 +1481,7 @@ export function App() {
         </section>
       )}
 
-      {showEditor && keptEntry && <ShelfDetail shelf={shelf} entry={keptEntry} compact={compact} onOpen={openKept} />}
+      {showEditor && keptEntry && <ShelfDetail shelf={shelf} entry={keptEntry} compact={compact} onOpen={openKept} onNewNote={readOnly ? undefined : (g) => void startFrom(noteOf(g, !!room || (team && !personalCopy)))} onInsert={(g) => mini.ui.openView({ view: "capture", slot: "pane", params: captureParams(g) })} />}
       {ask.page}
       {todos.page}
       {connections.page}

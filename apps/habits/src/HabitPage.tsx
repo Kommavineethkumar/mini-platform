@@ -86,6 +86,7 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
       </header>
       <div class="now card">
         <p class="num"><Counted text={todayWords(habit)} /></p>
+        {status === "active" && habit.amount > 1 && <Button haspopup="dialog" onClick={() => onCommand(habit, "amount")}>Enter an amount</Button>}
         {status === "active" && <Tick habit={habit} onTick={onTick} />}
       </div>
       {children}
