@@ -15636,14 +15636,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.9.1",
+    "version": "0.10.0",
     "sha256": "be078988c1e033c6bfd436f84c5153ac562f69fc98cff3d61c7e3041c3153219",
     "size": 789393,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17175,9 +17175,9 @@
         {
           "key": "labsGaps",
           "type": "boolean",
-          "title": "Labs: Even gaps",
-          "description": "While you move a shape among others in a row or a column, it also snaps where the space beside it matches a space already there: halfway between two neighbours, or one more step along an evenly spaced row. The equal spaces are marked with their size while you hold it. Off by default; also in Settings › Labs.",
-          "default": false
+          "title": "Distances while moving",
+          "description": "While you move a shape, see how far it is from the nearest shapes. In a row or a column it also settles where the spaces are equal, and marks them. Also in Settings › Labs, as Even gaps.",
+          "default": true
         },
         {
           "key": "labsTallies",
@@ -22649,14 +22649,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.9.0",
+    "version": "0.10.0",
     "sha256": "34917956301d259b803ab95bb5f6bb3826f890bc921a37f52eff78bae74567ca",
     "size": 378192,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.9.0",
+      "version": "0.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -37349,14 +37349,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "sha256": "c17579b7df9f46c932130c42529728b5cef332afe46d375fb15ea26e3f3b4bc5",
     "size": 1426264,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
