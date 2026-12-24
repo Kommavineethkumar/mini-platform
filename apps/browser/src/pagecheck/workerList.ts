@@ -1,4 +1,5 @@
 // `browser.checks.list.v1`, answered by the headless worker: the names, starting sites, blanks and last result of the page checks.
+import { partOn } from "../core/joinedSwitches";
 import { CHECK_PREFIX, CHECKS_MAX, listedFrom, mayUseChecks, parseRuns, REFUSED, RUNS_PREFIX, TURNED_OFF, type Caller, type ListedCheck } from "./core/store";
 
 interface Ctx extends Caller { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>; settings?: Record<string, unknown> }
@@ -6,7 +7,7 @@ const refuse = (code: string, message: string) => Object.assign(new Error(messag
 
 export async function listPageChecks(ctx: Ctx): Promise<{ checks: ListedCheck[] }> {
   if (!mayUseChecks(ctx)) throw refuse("forbidden", REFUSED);
-  if (ctx.settings?.labsPageChecks !== true) throw refuse("conflict", TURNED_OFF);
+  if (!partOn(ctx.settings, "labsPageChecks")) throw refuse("conflict", TURNED_OFF);
   const get = async (key: string): Promise<unknown> => ((await ctx.cap("storage.kv", "get", { key })) as { value?: unknown } | null)?.value;
   const keys = ((await ctx.cap("storage.kv", "list", { prefix: CHECK_PREFIX })) as { keys?: unknown[] } | null)?.keys ?? [];
   const rows = await Promise.all(keys.filter((k): k is string => typeof k === "string").slice(0, CHECKS_MAX).map(async (k) => {
