@@ -2027,7 +2027,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `trust.changed` | `{line}`, `{line, leash: true}`, `{ended: [line ids]}` or `{task}` | a trust line changed (a grant, a rule, a request allowed for a while, a guest line); `line` is its id, such as `grant:<id>`, `rule:<id>` or `req:<id>` |
 | `dataProtection.changed` | `{state: ready}`, `{state: locked, reason: user_locked}`, `{autoLock: true}` or `{touchId}` | data protection was unlocked or locked, or one of its settings changed |
 | `dataProtection.progress` | the migration's own progress object; at the end `{done: true, report}` | while stored data moves to the protected form |
-| `data.restored` | `{report}` | a backup was restored |
+| `data.restored` | `{report}`, `{report, undone: true}` | a backup was restored · the last restore was undone |
 | `app.update.available` · `app.update.stage` · `app.update.failed` | `{version, url, prerelease}` · `{version, state, error}` · `{appId, version, message}` | an update of Mini was found · its download or staging moved on · an app's update failed |
 | `models.usage` | `{provider}` | a provider's usage figures changed |
 | `relay.sessions.changed` | `{}` | the list of relay sessions or paired devices changed |
@@ -2038,6 +2038,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `view.closed` · `memoryPressure` | `{viewInstance}` · `{level}` | desktop only, sent by the desktop shell: a view instance closed · the system is short of memory |
 | `status` | `{appId, item}` | from `notify/status` (§ 5, status items); app-scoped; the shell redraws the top band |
 | `vault.status` | `{locked}` | the shell keeps `vaultLocked` and bumps `vaultTick` |
+| `inbox.read` | `{account}` | a conversation was read, and with it its inbox rows |
 | `catalog.changed` | `{workspace, installed, suggested}` | |
 | `portal.status` | `{account, portalUrl?, status: online\|offline\|signed_out\|removed}` | |
 | `request.created` · `request.decided` · `request.updated` | `{request}` | `request.updated`: a pending request changed in place (a vouch count on a stained call). |
