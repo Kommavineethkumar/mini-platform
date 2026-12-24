@@ -14,7 +14,7 @@
 // 5. Process-group cleanup: kills the entire child process group on timeout/signal so no zombie
 //    Vitest workers can ever linger and consume RAM.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,6 +37,20 @@ function killGroup(child, sig = "SIGTERM") {
     else child.kill(sig);
   } catch {}
 }
+
+/** How many test files a package has, to size its time limit. */
+export function countTestFiles(dir) {
+  let n = 0;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === "node_modules" || e.name === "dist") continue;
+    if (e.isDirectory()) n += countTestFiles(join(dir, e.name));
+    else if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(e.name)) n++;
+  }
+  return n;
+}
+
+/** Five minutes, or a second a file for a large package: the shell alone has over 1,400 files, more than five minutes on a slow machine. */
+export const packageTimeoutMs = (files) => Math.max(300_000, files * 1000);
 
 function runVitest(vitestBin, pkgDir, extraArgs, { timeoutMs = 300_000 } = {}) {
   return new Promise((resolvePromise) => {
@@ -88,10 +102,10 @@ function runVitest(vitestBin, pkgDir, extraArgs, { timeoutMs = 300_000 } = {}) {
   });
 }
 
-async function runPackageTests(vitestBin, pkg, { maxWorkers, forceIsolate = false }) {
+export async function runPackageTests(vitestBin, pkg, { maxWorkers, forceIsolate = false }) {
   const baseArgs = ["--pool=threads", `--maxWorkers=${maxWorkers}`];
   if (forceIsolate) {
-    return runVitest(vitestBin, pkg.dir, baseArgs);
+    return runVitest(vitestBin, pkg.dir, baseArgs, { timeoutMs: packageTimeoutMs(countTestFiles(pkg.dir)) });
   }
 
   const reportFile = join(tmpdir(), `mini-vitest-${pkg.slug}-${process.pid}-${Date.now()}.json`);
@@ -102,7 +116,7 @@ async function runPackageTests(vitestBin, pkg, { maxWorkers, forceIsolate = fals
       "--reporter=basic",
       "--reporter=json",
       `--outputFile.json=${reportFile}`,
-    ]);
+    ], { timeoutMs: packageTimeoutMs(countTestFiles(pkg.dir)) });
     if (fast.ok) return { ...fast, retriedIsolated: 0 };
 
     // Identify ONLY the specific test files that failed under --no-isolate and re-run them isolated.
@@ -116,24 +130,23 @@ async function runPackageTests(vitestBin, pkg, { maxWorkers, forceIsolate = fals
       }
     } catch {}
 
-    if (failedFiles.length === 0 || failedFiles.length > 25) {
-      return { ...fast, retriedIsolated: 0 };
-    }
+    // Files share one global scope under --no-isolate, so one that leaves it dirty can fail hundreds after it. However many
+    // failed, only their isolated run says which are real. With no report (a timeout), the whole package runs isolated.
 
     const retry = await runVitest(vitestBin, pkg.dir, [
       "--isolate",
       "--pool=threads",
-      `--maxWorkers=${Math.min(maxWorkers, failedFiles.length)}`,
+      `--maxWorkers=${failedFiles.length ? Math.min(maxWorkers, failedFiles.length) : maxWorkers}`,
       "--reporter=basic",
       ...failedFiles,
-    ]);
+    ], { timeoutMs: packageTimeoutMs(failedFiles.length || countTestFiles(pkg.dir)) });
     return {
       ok: retry.ok,
       code: retry.code,
       timedOut: retry.timedOut,
       ms: fast.ms + retry.ms,
       output: retry.ok ? fast.output : retry.output,
-      retriedIsolated: failedFiles.length,
+      retriedIsolated: failedFiles.length || countTestFiles(pkg.dir),
     };
   } finally {
     try { rmSync(reportFile, { force: true }); } catch {}
