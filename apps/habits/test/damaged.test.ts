@@ -1,0 +1,41 @@
+// What is stored but cannot be read goes along untouched: made-up damage in storage, and the real actions on top of it.
+import { createTestHost } from "@mini/sdk/testing";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import manifest from "../manifest.json";
+import worker, { type Actions } from "../src/worker";
+
+let host: ReturnType<typeof createTestHost>, restore: () => void;
+beforeEach(() => { host = createTestHost({ manifest, now: new Date(2026, 11, 24, 9) }); restore = host.clock.install(); });
+afterEach(() => restore());
+const run = <K extends keyof Actions & string>(action: K, input: Actions[K]["input"]) => host.run<Actions[K]["output"]>(worker, action, input);
+const read = async () => (await run("habits.add.v1", { name: "Read", from: "2026-12-01" })).habit.id;
+const damaged = (key: string, over: object) => { const v = { ...(host.kv.get(key) as object), ...over }; host.kv.set(key, v); return v; };
+
+it("days that cannot be read stay in their year when another one is ticked, skipped or brought in", async () => {
+  const id = await read(), key = `ticks:${id}:2026`, day = { n: 2, at: "08:00" };
+  await run("habits.tick.v1", { id });
+  damaged(key, { days: { "1224": 1, "1201": day, "12-02": 1 }, skipped: ["1203", { day: "1204", why: "Ill" }], notes: { "1201": "Two chapters" } });
+  await run("habits.tick.v1", { id, date: "2026-12-10" });
+  await run("habits.skip.v1", { id, date: "2026-12-11" } as never);
+  await run("habits.import.v1", { text: "Date,Read\n2026-12-15,1\n2026-12-16,1\n", name: "habits.csv" } as never);
+  expect(host.kv.get(key)).toMatchObject({ days: { "1224": 1, "1201": day, "12-02": 1, "1210": 1 }, notes: { "1201": "Two chapters" } });
+  expect((host.kv.get(key) as { skipped: unknown[] }).skipped).toEqual(expect.arrayContaining(["1203", "1211", { day: "1204", why: "Ill" }]));
+});
+
+it("a habit keeps the plans, breaks and fields that cannot be read", async () => {
+  const id = await read(), key = `habit:${id}`, plan = "2026-12-10 twice a week", pause = { start: "2026-12-20" }, { plans } = host.kv.get(key) as { plans: object[] };
+  damaged(key, { plans: [...plans, plan], pauses: [pause], ticksWith: { app: "a newer one" }, color: "green" });
+  await run("habits.update.v1", { id, name: "Read a book", amount: 20, unit: "pages" });
+  const now = host.kv.get(key) as { plans: unknown[] };
+  expect(now).toMatchObject({ name: "Read a book", pauses: [pause], ticksWith: { app: "a newer one" }, color: "green" });
+  expect(now.plans).toContainEqual(plan);
+});
+
+it("a deleted habit that cannot be read is not thrown away early, and nor are its ticks", async () => {
+  const id = await read();
+  await run("habits.tick.v1", { id });
+  await run("habits.delete.v1", { id });
+  host.kv.set(`gone:${id}`, "{\"v\":1,");
+  await run("habits.delete.v1", { id: await read() });
+  expect(host.kv.get(`gone:${id}`)).toBe("{\"v\":1,"); expect(host.kv.has(`ticks:${id}:2026`)).toBe(true);
+});
