@@ -987,7 +987,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   useEffect(() => { if (brief && highlight) b.go(highlight); }, [brief, highlight]);
 
   // One's own message, corrected or taken back; what others do to theirs comes in the same way.
-  const [changing, setChanging] = useState<string | null>(null);
+  const [changing, setChanging] = useState<{ id: string; /** The message box, when it was opened from there. */ from?: HTMLElement } | null>(null);
   const changed = (now: Message[]) => {
     setItems((l) => now.reduce((all, m) => (l.some((x) => !x.pending && x.id === m.id) ? upsert(all, m) : all), l));
     if (now.some((m) => m.removed && m.id === replying?.id)) setReplying(null);
@@ -1001,12 +1001,14 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       return true;
     } catch (e) { toast(explain(e), "error"); return false; }
   };
-  // The keyboard goes on from the message, whose button stands again once the box is gone.
-  const closeChange = (m: Message) => {
+  // The keyboard goes back to where the box was opened: the message, whose button stands again, or the message box. Not when
+  // the person went on elsewhere while it was saved.
+  const closeChange = (m: Message, back: boolean) => {
+    const from = changing?.from;
     setChanging(null);
     requestAnimationFrame(() => {
       const row = [...(log.current?.querySelectorAll<HTMLElement>(".msg-item[data-id]") ?? [])].find((el) => el.dataset.id === m.id), doc = row?.ownerDocument;
-      if (doc && (!doc.activeElement || doc.activeElement === doc.body)) (row?.querySelector<HTMLElement>('[data-add="change"]') ?? row)?.focus({ preventScroll: true });
+      if (doc && (back || !doc.activeElement || doc.activeElement === doc.body)) (from?.isConnected ? from : row?.querySelector<HTMLElement>('[data-add="change"]') ?? row)?.focus({ preventScroll: true });
     });
   };
   const takeBack = (m: Message) => change(api.takeBackMessage(s.account, bare(s.org.id), id, m.id));
@@ -1014,13 +1016,13 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     if (!canChange || !member || !isOwn(m, me)) return undefined;
     const correct = canCorrect(m);
     return { correct,
-      onPress: () => { if (correct) setChanging(m.id); else void askTakeBack().then((yes) => { if (yes) void takeBack(m); }); },
-      ...(correct && changing === m.id ? { editor: <MessageEditor m={m} names={names} people={people} onSave={(body) => change(api.correctMessage(s.account, bare(s.org.id), id, m.id, body))}
-        onTakeBack={() => takeBack(m)} onClose={() => closeChange(m)} /> } : {}) };
+      onPress: () => { if (correct) setChanging({ id: m.id }); else void askTakeBack().then((yes) => { if (yes) void takeBack(m); }); },
+      ...(correct && changing?.id === m.id ? { editor: <MessageEditor m={m} names={names} people={people} onSave={(body) => change(api.correctMessage(s.account, bare(s.org.id), id, m.id, body))}
+        onTakeBack={() => takeBack(m)} onClose={(back) => closeChange(m, back)} /> } : {}) };
   };
-  const correctLast = () => {
+  const correctLast = (from: HTMLElement) => {
     const m = canChange && member ? lastToCorrect(items, me) : undefined;
-    if (m) setChanging(m.id);
+    if (m) setChanging({ id: m.id, from });
     return !!m;
   };
 
@@ -1249,7 +1251,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
   brief: boolean; returned: Written | null; unsentKey: string;
   /** The message the next one answers, its line over the box, and Escape taking it off. */
   replying: Message | null; answering: ComponentChildren; onStopReply: () => void;
-  /** The Up arrow in an empty box: the person's last message, to correct. Answers whether there was one. */ onCorrectLast: () => boolean;
+  /** The Up arrow in an empty box: the person's last message, to correct. Answers whether there was one. */ onCorrectLast: (from: HTMLElement) => boolean;
   kind: ConversationKind; subject?: string; people: Person[]; /** Tasks and projects can be added: not where someone reads on another portal, whose own has neither. */ canAdd: boolean; onSend: (body: string, subject?: string, written?: Written) => Promise<ComposeSendOutcome>; receiptScope: string;
 }) {
   // A return to an identically named/accounted conversation is still a new presentation lifetime.
@@ -1364,7 +1366,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
     if (e.key === "Escape" && replying) { e.preventDefault(); e.stopPropagation(); onStopReply(); return; }
-    if (e.key === "ArrowUp" && !replying && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !currentDraft.current.draft && !currentDraft.current.items.length && onCorrectLast()) { e.preventDefault(); return; }
+    if (e.key === "ArrowUp" && !replying && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !currentDraft.current.draft && !currentDraft.current.items.length && input.current && onCorrectLast(input.current)) { e.preventDefault(); return; }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
   };
   return (

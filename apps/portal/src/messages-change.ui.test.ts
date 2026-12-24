@@ -55,6 +55,7 @@ async function mount() {
   await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {}), h(ToastHost, {}), h(ConfirmHost, {})), root); });
   await settle();
 }
+const frame = () => act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); });
 const row = (id: string) => root.querySelector<HTMLElement>(`.msg-item[data-id="${id}"]`);
 const button = (id: string) => row(id)?.querySelector<HTMLButtonElement>('[data-add="change"]');
 const box = () => root.querySelector<HTMLTextAreaElement>(".msg-edit textarea");
@@ -88,6 +89,8 @@ it("keeps the words on Escape or when nothing changed, and keeps the box when th
   await write("Never mind");
   await key(box()!, "Escape");
   expect([box(), said("m2"), world.asked]).toEqual([null, "Friday, @Bea Lund", []]);
+  await frame();
+  expect(document.activeElement).toBe(button("m2"));
   await press(button("m2"));
   await key(box()!, "Enter");
   expect([box(), world.asked]).toEqual([null, []]);
@@ -110,6 +113,8 @@ it("takes a message back after asking once, and leaves only a line", async () =>
   expect(world.asked).toEqual([["take back", "m2"]]);
   expect(said("m2")).toBe(GONE);
   expect(row("m2")?.querySelectorAll("button")).toHaveLength(0);
+  await frame();
+  expect(document.activeElement).toBe(row("m2"));
   expect(row("m4")?.querySelector(".msg-quote")?.textContent).toContain(GONE);
 });
 
@@ -126,6 +131,8 @@ it("opens the last one from an empty message box with the Up arrow, and leaves a
   await key(composer(), "ArrowUp");
   expect(box()?.value).toBe("Friday, @Bea Lund");
   await key(box()!, "Escape");
+  await frame();
+  expect(document.activeElement).toBe(composer());
   await act(async () => { composer().value = "Hi"; composer().dispatchEvent(new Event("input", { bubbles: true })); });
   await key(composer(), "ArrowUp");
   expect(box()).toBeNull();
