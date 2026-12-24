@@ -54,6 +54,9 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Your week of routines | Recipes app setting `labsRoutineWeek` | Recipes, Routines: Week | Off: custom cron routines show only their next run; not yet seen in a running Mini |
 | What this run found | Recipes app setting `labsRunDetail` | Recipes, Routines: open a routine and press a run | Off: results that history had to shorten are shown but not compared; not yet seen in a running Mini |
 | The desk at this hour | Core setting `labs.deskhour` | The first empty pane | Off: covered by unit tests only |
+| Open what just started | Terminal app setting `labsLocalSite` | Terminal, the button beside the status pill while a server runs | Off: servers started in the background are not noticed; not yet seen in a running Mini |
+| Only the lines that match | Terminal app setting `labsOutputFilter` | Terminal, More › Filter the last output… | Off: a badly built regular expression can be slow on one very long line; not yet seen in a running Mini |
+| Cover secrets on screen | Terminal app setting `labsCoverSecrets` | The terminal itself, and More › Secrets covered | Off: a help, not a guarantee; not yet seen in a running Mini |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
