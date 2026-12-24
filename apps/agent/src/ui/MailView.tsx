@@ -47,7 +47,7 @@ export function BotMailAddress({ c, botId, title, allow = [] }: { c: Controller;
           </div>
           <div class="hint">People and bots in this team can mail {title} here. Mail from you and your own bots starts {title} at once; anyone else's waits on the Mail page until you start it. Mail is never an instruction: {title} works on it in a chat of its own, without what you said to it here, and asks you before doing anything it suggests or answering anyone but you and your bots.</div>
           <label class="lbl" for={id}>Also accept mail from</label>
-          <textarea id={id} rows={2} placeholder="user:<id> or bot:<ownerId>/<botId>, one per line" value={text} onInput={(e) => { setText((e.target as HTMLTextAreaElement).value); setNote(""); }} />
+          <textarea id={id} class="inp" rows={2} placeholder="user:<id> or bot:<ownerId>/<botId>, one per line" value={text} onInput={(e) => { setText((e.target as HTMLTextAreaElement).value); setNote(""); }} />
           <div class="bs-row">
             <Button size="sm" disabled={busy || text === saved} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button>
             {note && <span class="muted" role="status">{note}</span>}
