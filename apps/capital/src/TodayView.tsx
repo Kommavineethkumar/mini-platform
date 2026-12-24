@@ -1,5 +1,5 @@
 import { useState, useEffect } from "preact/hooks";
-import { Button, Checkbox, DateField, Segmented, TimeField, formatShortcut } from "@mini/kit";
+import { Button, Checkbox, DateField, Segmented, TimeField, } from "@mini/kit";
 import { type Act, type ActAll, categories, type Row } from "./core";
 import type { DryMark } from "./BarDryRun";
 import { CloseOut } from "./CloseOut";
