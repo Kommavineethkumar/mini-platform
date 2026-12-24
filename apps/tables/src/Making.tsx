@@ -1,9 +1,11 @@
 // The dialogs around a table that is not a file yet, and the one that says why a file's rows or columns cannot be changed.
 import { Button, Dialog, Field, Segmented } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import type { Place } from "./api";
 import type { OpenFile } from "./desk";
 import { fileNameOf, type Source } from "./made";
 import { copyName } from "./policy";
+import { useSaveFolder } from "./SaveFolder";
 import { count } from "./words";
 
 /** Where a table from a page was read, and when. The address is text: it is not a link. */
@@ -14,7 +16,7 @@ export function madeLine(s: Source, rows: number): string {
 
 type Kind = "csv" | "xlsx";
 /** Asks for a name in the workspace. The kind of file is a choice with a good answer already made. */
-export function MadeDialog({ file, save, onClose }: { file: OpenFile; save: (name: string) => Promise<{ ok: true; path: string } | { ok: false; words: string }>; onClose: () => void }) {
+export function MadeDialog({ file, disk, save, onClose }: { file: OpenFile; disk: Place["disk"]; save: (name: string) => Promise<{ ok: true; path: string } | { ok: false; words: string }>; onClose: () => void }) {
   const [name, setName] = useState(() => fileNameOf(file.name)), [kind, setKind] = useState<Kind>("csv"), [busy, setBusy] = useState(false), [error, setError] = useState("");
   // The name it has is only a start: the first key replaces it.
   const box = useRef<HTMLDivElement>(null);
@@ -30,8 +32,9 @@ export function MadeDialog({ file, save, onClose }: { file: OpenFile; save: (nam
     setBusy(false);
     if (r.ok) onClose(); else setError(r.words);
   };
+  const setUp = useSaveFolder(error, disk, () => void go());
   return (
-    <Dialog title="Save table" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void go()}>Save table</Button></>}>
+    <Dialog title="Save table" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button>{setUp ?? <Button kind="primary" disabled={busy} onClick={() => void go()}>Save table</Button>}</>}>
       <div ref={box}><Field label="Name" value={name} onInput={(v) => { setName(v); setError(""); }} onEnter={() => void go()} error={error || undefined} autoFocus /></div>
       <div class="kind"><Segmented label="Kind of file" value={kind} onChange={(v) => setKind(v as Kind)} items={[{ value: "csv", label: "CSV" }, { value: "xlsx", label: "Excel" }]} /></div>
       <p class="hint">It goes in your workspace folder. {kind === "csv" ? "A CSV file opens in every spreadsheet app." : "An Excel file keeps figures and dates as such."}</p>

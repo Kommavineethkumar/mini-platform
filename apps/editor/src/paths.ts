@@ -3,7 +3,9 @@
 /** The host expands this to the active workspace folder (manifest constraint `roots: ["${workspace}"]`). */
 export const WORKSPACE = "${workspace}";
 
-export const IGNORE_DIRS = new Set([".git", "node_modules", "target", "dist", "build", ".next", ".cache", "__pycache__", ".venv", ".DS_Store"]);
+/** Where the Files app keeps what was moved to Trash, and its copies of whole folders. */
+export const FILES_KEEPS: readonly string[] = [".mini-trash", ".mini-checkpoints"];
+export const IGNORE_DIRS = new Set([".git", ...FILES_KEEPS, "node_modules", "target", "dist", "build", ".next", ".cache", "__pycache__", ".venv", ".DS_Store"]);
 
 /** Normalise a person-/agent-supplied path to a clean relative path ("" = workspace root). Throws on anything that could escape. */
 export function relPath(input: unknown): string {

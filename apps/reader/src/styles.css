@@ -203,6 +203,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .findbar > .lg-body { flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); }
 /* Page view's options, and how far a search has got, on a row of their own that wraps rather than overflowing. */
 .findbar .opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-35); flex-basis: 100%; min-width: 0; padding: 0 0 var(--sp-1) var(--sp-5); font-size: var(--fs-sm); }
+.findbar .scan { margin: 0; }
 .findbar .opt { display: inline-flex; align-items: center; gap: var(--sp-15); cursor: pointer; }
 .findbar .searching { margin-left: auto; font-size: var(--fs-sm); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .findbar input { flex: 1; min-width: 0; height: 26px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-field-r, var(--r-sm)); /* room for the focus ring, which ran through the first letter */ background: transparent; color: inherit; font: inherit; outline: none; }
@@ -233,9 +234,12 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .bookmarks li:hover .bm-x, .bookmarks li:focus-within .bm-x { opacity: 1; }
 @media (hover: none) { .bookmarks .bm-x { opacity: 1; } }
 .outline .n { color: var(--muted); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
-.results button { flex-direction: column; gap: var(--sp-05); align-items: flex-start; }
+.results button { position: relative; flex-direction: column; gap: var(--sp-05); align-items: flex-start; }
 .results .pg { font-size: var(--fs-meta); color: var(--progress-ink); font-weight: var(--fw-semibold); }
-.results .sn { color: var(--muted); font-size: var(--fs-sm); }
+.results .sn { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); overflow-wrap: anywhere; }
+.results button.cur { background: var(--c-row-sel-c, var(--sel)); }
+.results mark { border-radius: var(--r-2xs); background: var(--mark); color: var(--ink); }
+@media (forced-colors: active) { .results mark { background: Mark; color: MarkText; } }
 .results .more { color: var(--muted); padding: var(--sp-2); font-size: var(--fs-sm); }
 /* The Pages list scrolls itself (its observer's root), so the body around it neither pads nor scrolls. */
 .side-body:has(> .thumbs) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }

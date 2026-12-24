@@ -304,6 +304,15 @@ async fn listing_what_a_widget_can_show_is_not_something_the_person_did() {
         assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
     }
     assert!(t.rows("lists.widget.choices.v1").await.is_empty(), "choosing what a widget shows must not fill the log");
+    // The same action used for anything else is: with more than the widget's settings, or from the command line.
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.widget.choices.v1", "input": {"list": "a"}}))).await;
+    assert!(t.rows("lists.widget.choices.v1").await.is_empty());
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.widget.choices.v1", "input": {"export": "all"}}))).await;
+    assert_eq!(t.rows("lists.widget.choices.v1").await.len(), 1, "an app must not hide an action by calling it a list of choices");
+    let cli = t.host.cli_token.clone();
+    let (st, r) = t.go("POST", "/api/v1/actions/invoke", &cli, Some(json!({"action": "lists.widget.choices.v1", "input": {}}))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    assert_eq!(t.rows("lists.widget.choices.v1").await.len(), 2, "what a script on the command line reads is recorded");
     // The app's other reads by the person are recorded as before.
     t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.all.v1", "input": {}}))).await;
     assert_eq!(t.rows("lists.all.v1").await.len(), 1);

@@ -58,3 +58,30 @@ it("starts one blank note for startWith, ready to type in, and saves nothing by 
   expect(area()?.value).toBe("");
   expect(create).not.toHaveBeenCalled();
 });
+
+const named = { startWith: "note", title: "Notes from my reading" };
+it("starts a note already named beside something else: no focus taken, nothing kept until the person types", async () => {
+  sdk.params = named;
+  await mount();
+  expect(area()?.value).toBe("Notes from my reading\n\n");
+  expect(document.activeElement).not.toBe(area());
+  await arrive(named);
+  expect(area()?.value).toBe("Notes from my reading\n\n");
+  window.dispatchEvent(new Event("pagehide"));
+  await settle(800);
+  expect(create).not.toHaveBeenCalled();
+  const ta = area();
+  if (!ta) throw new Error("no editor");
+  ta.value += "Page 2 says why.";
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+  await settle(800);
+  expect(create.mock.calls.map((c) => c[0])).toEqual(["Notes from my reading\n\nPage 2 says why."]);
+});
+
+it("asked for the same named note again, opens the one there is", async () => {
+  sdk.library = [{ id: "n_2", text: "Notes from my reading\n\nPage 2 says why.", title: "Notes from my reading", pinned: false, createdAt: 1, updatedAt: 1 }];
+  sdk.params = named;
+  await mount();
+  expect(area()?.value).toContain("Page 2 says why.");
+  expect(create).not.toHaveBeenCalled();
+});
