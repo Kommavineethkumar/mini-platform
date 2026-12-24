@@ -15,7 +15,7 @@ import { FOLLOW_UPS } from "../src/core/examples";
 import { type KvLike, Store } from "../src/core/persist";
 import type { Draft, Turn } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
-import { BuildSteps, stepOf } from "../src/ui/BuildProgress";
+import { BuildStage, BuildSteps, stepOf } from "../src/ui/BuildProgress";
 import { StartScreen, editedAgo } from "../src/ui/StartScreen";
 import { Thread } from "../src/ui/Thread";
 import { shortcutOf } from "../src/ui/useShortcuts";
@@ -143,11 +143,49 @@ describe("Start › Your apps", () => {
     expect((await store.project("p1")).name).toBe("Tally");
   });
 
+  it("in the App: the open app can be renamed and deleted from its card, and a delete is not undone by a late save", async () => {
+    const store = new Store(memoryKv());
+    const kept = { ...(await appDraft()), projectId: "p1", name: "Tally" };
+    await store.save(kept);
+    await act(async () => { render(h(App, { initial: kept, host: host({ store, settings: () => ({ labsNoCode: true }) }) }), root); });
+    await until(() => root.querySelector(".bd-app-now") !== null, "the open app's card");
+    await press("More for Tally");
+    await press("Rename");
+    const field = root.querySelector<HTMLInputElement>('input[aria-label="App name"]');
+    await act(async () => {
+      if (!field) return;
+      field.value = "Head count";
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await until(() => root.querySelector(".bd-app-name")?.textContent === "Head count", "the new name");
+    await press("More for Head count");
+    await press("Delete…");
+    await press("Delete app");
+    await until(() => root.querySelector(".bd-app") === null, "the app to leave the list");
+    expect(root.querySelector(".bd-start-continue")).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect((await store.projects()).some((p) => p.id === "p1")).toBe(false);
+    await press("Undo");
+    await until(() => root.querySelector(".bd-app-name")?.textContent === "Head count", "the app to come back");
+  });
+
   it("Start from a template opens the template picker (moved from the More menu)", async () => {
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host() }), root); });
     await press("Start from a template");
     await until(() => root.querySelector(".bd-start") === null && document.querySelector('[role="dialog"]') !== null, "the template picker");
     expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Compose");
+  });
+});
+
+describe("the stage while the first version is made", () => {
+  it("says what the app will do once the plan is known, from the plan's own lines", async () => {
+    const plan = "APP: Team leave\nFEATURES:\n- Book time off\n- See who is away\nDATA:\n- app:leave holds the rows";
+    await act(async () => { render(h(BuildStage, { step: "writing", plan }), root); });
+    expect([...root.querySelectorAll(".bd-build-plan li")].map((l) => l.textContent)).toEqual(["Book time off", "See who is away"]);
+    expect(root.textContent).not.toContain("app:leave");
+    await act(async () => { render(h(BuildStage, { step: "reading" }), root); });
+    expect(root.querySelector(".bd-build-plan")).toBeNull();
+    expect(root.querySelector(".bd-build-ghost")).toBeTruthy();
   });
 });
 
@@ -281,7 +319,8 @@ describe("keyboard shortcuts and the stage", () => {
     await act(async () => { render(h(App, { initial: await appDraft(), host: host() }), root); });
     await until(() => root.querySelector(".bd-stage-view") !== null, "the stage");
     const tab = (n: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === n);
-    expect(root.querySelector(".bd-stage-size")?.textContent).toBe("Full width");
+    // Wide is the whole pane, which the switch says already; a phone or a tablet says its width.
+    expect(root.querySelector(".bd-stage-size")?.textContent).toBe("");
     // The label and the switch it names are one unit, so a narrow bar never puts them on different rows.
     const device = root.querySelector(".bd-stage-device");
     expect(device?.querySelector(".bd-stage-size")).toBeTruthy();

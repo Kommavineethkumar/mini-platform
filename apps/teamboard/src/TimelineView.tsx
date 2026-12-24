@@ -19,6 +19,14 @@ export function weeksClearOfToday<W extends { offset: number }>(weeks: W[], toda
   return weeks.filter((w) => !(todayOffset >= w.offset - 1 && todayOffset < w.offset + 3));
 }
 
+/** How far to scroll the grid when it opens so today and the week after it are in view: not at all when they already are,
+ * else today sits a quarter of the way in, with the last few days still beside it. */
+export function scrollToToday(o: { todayOffset: number; dayPx: number; room: number }): number {
+  const x = o.todayOffset * o.dayPx;
+  if (o.todayOffset < 0 || o.room <= 0 || x + 7 * o.dayPx <= o.room) return 0;
+  return Math.max(0, Math.round(x - o.room / 4));
+}
+
 const noAlso = (_taskId: string): string => "";
 
 function useNarrow(force: boolean | undefined): boolean {
@@ -189,6 +197,12 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
     const held = liveDrag.current;
     if (held && !scrollRef.current?.contains(held.owner)) updateDrag(null);
   }, [tl]);
+  // A schedule that starts weeks back opens on today, not on its oldest day.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const head = el?.querySelector<HTMLElement>(".tl-head");
+    if (el && head) el.scrollLeft = scrollToToday({ todayOffset: tl.todayOffset, dayPx: head.offsetWidth / Math.max(1, tl.days), room: el.clientWidth - head.offsetLeft });
+  }, []);
   const cue = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -236,7 +250,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                   {r.milestone && isDay(r.milestone.dueDate) && <span class="muted num">{shortDay(r.milestone.dueDate)}</span>}
                 </span>
               </div>
-              <div class="tl-track" style={{ height: `calc(${Math.max(1, r.lanes)} * var(--lane))` }}>
+              <div class="tl-track" style={{ minHeight: `calc(${Math.max(1, r.lanes)} * var(--lane))` }}>
                 {r.marker && <Marker milestone={r.marker.milestone} offset={r.marker.offset} onOpen={onOpenMilestone} bare />}
                 {r.items.map((it) => {
                   const due = dueInfo(it.task.due, today);
@@ -246,7 +260,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                   const said = `${it.task.title}${due ? `, ${due.label}` : ""}${also ? `. ${also}` : ""}`;
                   return (
                     <button key={it.task.id} type="button" data-task={it.task.id}
-                      class={`tl-pill${it.done ? " done" : ""}${it.overdue ? " overdue" : ""}${selected === it.task.id ? " sel" : ""}${blockedByServer(it.task) ? " blocked" : ""}${dragged?.moved ? " dragging" : ""}`}
+                      class={`tl-pill${it.done ? " done" : ""}${it.overdue ? " overdue" : ""}${selected === it.task.id ? " sel" : ""}${blockedByServer(it.task) ? " blocked" : ""}${onReschedule ? " can-move" : ""}${dragged?.moved ? " dragging" : ""}`}
                       style={{ left: `calc(${it.offset + (dragged?.days ?? 0)} * var(--day))`, top: `calc(${it.lane} * var(--lane))` }}
                       title={dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : `${it.task.title}${due ? `. ${due.label}` : ""}${also ? `. ${also}` : ""}`}
                       aria-label={said} aria-keyshortcuts={onReschedule ? "Alt+ArrowLeft Alt+ArrowRight" : undefined} onKeyDown={(e) => onKey(e, it.task)}
@@ -256,7 +270,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                         const gesture = liveDrag.current ?? releasedDrag.current;
                         if (gesture?.id !== it.task.id || !gesture.moved) onOpen(it.task);
                       }}>
-                      {also && <Icon name="link" size={11} />}<span class="ell">{it.task.title}</span>
+                      {also && <Icon name="link" size={11} />}<span class="ell">{dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : it.task.title}</span>
                     </button>
                   );
                 })}

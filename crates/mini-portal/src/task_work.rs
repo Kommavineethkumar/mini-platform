@@ -31,7 +31,7 @@ use WorkState::*;
 
 /// Drop reports that waited longer than [`HELD_REPORT_TTL_MS`]: the text goes, and a task still waiting on that very report
 /// fails as `report_expired` (its owner can queue it again). One indexed read of the rows it drops; nothing when none are due.
-pub fn expire_held_reports(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
+pub fn expire_held_reports(tx: &mut Tx<'_>, now: i64) -> MiniResult<usize> {
     let due = tx.held_reports_before(now - HELD_REPORT_TTL_MS, EXPIRE_BATCH)?;
     for (task_id, run, hash) in &due {
         let held = HeldReport { run: run.clone(), hash: hash.clone() };
@@ -102,7 +102,7 @@ pub fn json(w: &TaskWork) -> Value {
 }
 
 /// `as` on a request: one of the caller's own registered bots (a lead bot acting for its owner).
-pub fn acting_bot(tx: &mut dyn Tx, user: &User, org_id: &str, a: &Address) -> MiniResult<Address> {
+pub fn acting_bot(tx: &mut Tx<'_>, user: &User, org_id: &str, a: &Address) -> MiniResult<Address> {
     a.require_local()?;
     if !a.is_bot() || a.owner() != user.id {
         return Err(MiniError::forbidden("You can act only as one of your own bots."));
@@ -112,7 +112,7 @@ pub fn acting_bot(tx: &mut dyn Tx, user: &User, org_id: &str, a: &Address) -> Mi
 }
 
 /// How many parents a task has (0 for a task nobody split), counted up to one past the cap.
-fn depth(tx: &mut dyn Tx, mut t: TaskRow) -> MiniResult<usize> {
+fn depth(tx: &mut Tx<'_>, mut t: TaskRow) -> MiniResult<usize> {
     let mut n = 0;
     while let Some(p) = t.parent_id.clone() {
         n += 1;
@@ -128,7 +128,7 @@ fn depth(tx: &mut dyn Tx, mut t: TaskRow) -> MiniResult<usize> {
 }
 
 /// The parent of a new subtask: in the org and readable, not too deep, and for a lead bot one it was given itself.
-pub fn subtask_parent(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str, lead: Option<&Address>) -> MiniResult<TaskRow> {
+pub fn subtask_parent(tx: &mut Tx<'_>, user: &User, org_id: &str, id: &str, lead: Option<&Address>) -> MiniResult<TaskRow> {
     let parent = find_task(tx, id).ok().filter(|p| p.org_id == org_id).ok_or_else(|| MiniError::invalid("The parent task is not in this organization."))?;
     require(tx, user, Perm::ReadTasks, &Scope::of_task(&parent))?;
     if lead.is_some_and(|l| parent.assignee.as_ref() != Some(l)) {
@@ -156,7 +156,7 @@ pub fn inherited(parent: &TaskRow) -> impl Iterator<Item = Writer> + '_ {
 /// trusted of whoever assigned it and everyone who wrote its title and notes. The owner and the owner's own bots are `owner`;
 /// a person the bot's `accepts_from` covers is `trusted` (`team`: they and the owner are both members of the task's
 /// workspace); anyone else, anyone remote, and an agent or app writing for someone (`via`) is `other`.
-pub fn trust(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniResult<Trust> {
+pub fn trust(tx: &mut Tx<'_>, t: &TaskRow, member: Option<&BotMember>) -> MiniResult<Trust> {
     let Some(bot) = t.assignee.as_ref().filter(|a| a.is_bot() && a.is_local()) else { return Ok(Trust::Other) };
     let Some(by) = &t.assigned_by else { return Ok(Trust::Other) };
     // an assignment an agent or app made for someone is not their choice, as its words would not be theirs
@@ -178,7 +178,7 @@ pub fn trust(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniRe
 }
 
 /// One person (or one of their bots) who assigned or wrote a task of `bot`'s.
-fn party(tx: &mut dyn Tx, t: &TaskRow, bot: &Address, member: Option<&BotMember>, a: &Address) -> MiniResult<Trust> {
+fn party(tx: &mut Tx<'_>, t: &TaskRow, bot: &Address, member: Option<&BotMember>, a: &Address) -> MiniResult<Trust> {
     if !a.is_local() {
         return Ok(Trust::Other);
     }
@@ -187,12 +187,12 @@ fn party(tx: &mut dyn Tx, t: &TaskRow, bot: &Address, member: Option<&BotMember>
     }
     let Some(m) = member else { return Ok(Trust::Other) };
     let who = a.owner();
-    let active = |tx: &mut dyn Tx, id: &str| -> MiniResult<bool> { Ok(tx.org_member(&t.org_id, id)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest)) };
+    let active = |tx: &mut Tx<'_>, id: &str| -> MiniResult<bool> { Ok(tx.org_member(&t.org_id, id)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest)) };
     let covered = match m.accepts_from {
         AcceptsFrom::Owner => false,
         AcceptsFrom::Org => active(tx, &who)?,
         AcceptsFrom::Team => {
-            let in_ws = |tx: &mut dyn Tx, id: &str| -> MiniResult<bool> { Ok(tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, id)?.is_some()) };
+            let in_ws = |tx: &mut Tx<'_>, id: &str| -> MiniResult<bool> { Ok(tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, id)?.is_some()) };
             active(tx, &who)? && in_ws(tx, &who)? && in_ws(tx, &bot.owner())?
         }
     };
@@ -219,11 +219,11 @@ impl Party {
 /// is, which only it knows: whether a person is the owner, a colleague the bot's `accepts_from` covers while the org shares
 /// bots, or anyone else on the board; and which app wrote for someone. The assigner, then every writer of the title and notes
 /// (a subtask's include its parent's, [`inherited`]); a writer who is the assigner counts once, as the assigner.
-pub fn parties(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniResult<Vec<Party>> {
+pub fn parties(tx: &mut Tx<'_>, t: &TaskRow, member: Option<&BotMember>) -> MiniResult<Vec<Party>> {
     let Some(bot) = t.assignee.as_ref().filter(|a| a.is_bot() && a.is_local()) else { return Ok(vec![Party::of(PartySource::Unknown)]) };
     let Some(by) = &t.assigned_by else { return Ok(vec![Party::of(PartySource::Unknown)]) };
     let sharing = crate::service::bots::shared_in(tx, &t.org_id)?;
-    let active = |tx: &mut dyn Tx, id: &str| -> MiniResult<bool> { Ok(tx.org_member(&t.org_id, id)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest)) };
+    let active = |tx: &mut Tx<'_>, id: &str| -> MiniResult<bool> { Ok(tx.org_member(&t.org_id, id)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest)) };
     let mut out = BTreeSet::new();
     let owner = bot.owner().into_owned();
     // the assigner: the owner, a colleague (only while bots are shared, and only one the bot's accepts_from covers), anyone else
@@ -270,7 +270,7 @@ pub fn parties(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> Mini
 }
 
 /// The caller's own bot task, or `not_found` (the work of someone else's bot is not theirs to see or move).
-fn own_bot_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<TaskRow> {
+fn own_bot_task(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<TaskRow> {
     let t = find_task(tx, id)?;
     require(tx, user, Perm::ReadTasks, &Scope::of_task(&t))?;
     match &t.assignee {
@@ -280,7 +280,7 @@ fn own_bot_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<TaskRow> {
 }
 
 /// What the owner's Agent needs to run one task: the task, the bot's registration and whether its work starts on its own.
-fn work_view(tx: &mut dyn Tx, user: &User, t: &TaskRow, names: &mut Names) -> MiniResult<Value> {
+fn work_view(tx: &mut Tx<'_>, user: &User, t: &TaskRow, names: &mut Names) -> MiniResult<Value> {
     let sc = Scope::of_task(t);
     let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
     let count = tx.task_comments(&t.id)?.len() as i64;
@@ -318,7 +318,7 @@ fn work_view(tx: &mut dyn Tx, user: &User, t: &TaskRow, names: &mut Names) -> Mi
 }
 
 /// `GET /tasks/{id}/work`: one of the caller's bot tasks, as their Agent runs it.
-pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let t = own_bot_task(tx, user, id)?;
     let mut names = Names::default();
     Ok(json!({"task": work_view(tx, user, &t, &mut names)?}))
@@ -331,7 +331,7 @@ pub struct WorkQuery {
 }
 
 /// `GET /orgs/{org}/work?owner=me`: the caller's bots' tasks whose work is not done, oldest first.
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: &WorkQuery) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, q: &WorkQuery) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     if q.owner.as_deref().is_some_and(|o| o != "me" && o != user.id) {
@@ -418,7 +418,7 @@ pub struct DeclineReportIn {
 }
 
 /// New clients use a separate route: an older Portal must not treat an exact decline as an unguarded one.
-pub fn decline_report(tx: &mut dyn Tx, user: &User, id: &str, input: DeclineReportIn) -> MiniResult<Value> {
+pub fn decline_report(tx: &mut Tx<'_>, user: &User, id: &str, input: DeclineReportIn) -> MiniResult<Value> {
     transition(tx, user, id, WorkIn {
         from: WaitingOwner,
         to: Failed,
@@ -444,7 +444,7 @@ fn valid_host(host: &str) -> MiniResult<&str> {
 /// `POST /tasks/{id}/work/renew {host}`: the claiming host says its run goes on, so the claim is not taken back as stale. Not
 /// a move: no event, no audit row, the task is not changed. `409 work_changed` when `host` no longer holds the work, which
 /// tells it to stop.
-pub fn renew(tx: &mut dyn Tx, user: &User, id: &str, input: RenewIn) -> MiniResult<Value> {
+pub fn renew(tx: &mut Tx<'_>, user: &User, id: &str, input: RenewIn) -> MiniResult<Value> {
     let t = own_bot_task(tx, user, id)?;
     let host = valid_host(&input.host)?;
     let now = now_ms();
@@ -464,7 +464,7 @@ pub fn renew(tx: &mut dyn Tx, user: &User, id: &str, input: RenewIn) -> MiniResu
 /// up the chain one level at a time, only along it (a subtask someone else split from the task tells its assigner nothing),
 /// never to the one who made the move or the subtask's own assigner (told already), and only to someone who can read the
 /// subtask.
-fn handed_down_by(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<Option<String>> {
+fn handed_down_by(tx: &mut Tx<'_>, user: &User, t: &TaskRow) -> MiniResult<Option<String>> {
     let Some(parent) = t.parent_id.as_deref().map(|p| tx.task_by_id(p)).transpose()?.flatten() else { return Ok(None) };
     let (Some(up), Some(given_to), Some(handed_by)) = (parent.assigned_by.as_ref(), parent.assignee.as_ref(), t.assigned_by.as_ref()) else {
         return Ok(None);
@@ -489,7 +489,7 @@ fn conflict(t: &TaskRow, why: &str) -> MiniError {
 /// `POST /tasks/{id}/work {from, to, host, wait?, error?}`: one compare-and-set along [`TRANSITIONS`], by the bot's owner.
 /// `from` must be the state the task is in now. Leaving `claimed`/`running` needs the claiming `host`, unless the claim is
 /// stale and the move takes it back (`→ claimed`). The assigner is told when the work is done, failed or waits.
-pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> MiniResult<Value> {
+pub fn transition(tx: &mut Tx<'_>, user: &User, id: &str, input: WorkIn) -> MiniResult<Value> {
     let t = own_bot_task(tx, user, id)?;
     let host = valid_host(&input.host)?;
     let holds = input.to == WaitingOwner && input.wait == Some(WorkWait::Result);

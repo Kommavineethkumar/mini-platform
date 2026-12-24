@@ -1,0 +1,130 @@
+/* The home page (frame/Home.tsx): the first empty pane, and the apps an empty pane beside others offers. One column, the
+   same inset for every row, tokens only. The page measures its own pane, not the window, so a third of a split reads as well
+   as a full screen. */
+.slot-empty.home-slot { display: block; padding: 0; overflow: hidden; text-align: start; position: relative; isolation: isolate; }
+/* Alone on the stage it is a page, not a slot waiting to be filled, so it draws no ring. */
+.panes[data-cols="1"] > .slot-empty.home-slot { box-shadow: none; }
+.home { --home-edge: var(--card-shadow); --sb-label2: var(--ink2); /* the sidebar's row icons (rows.tsx) draw their globe with it */ container: home / inline-size; position: relative; box-sizing: border-box; height: 100%; display: flex; flex-direction: column; align-items: center; overflow: auto; overscroll-behavior: contain; border-radius: inherit; }
+/* The space around the page is shared two to three, so it sits a little above the middle, where the eye rests, and gives way
+   first when the page is long: then it scrolls from the top. */
+.home::before, .home::after { content: ""; flex: 2 0 0; }
+.home::after { flex-grow: 3; }
+/* With lists on it the page starts at one height, so a row that comes or goes never moves the greeting and the question. */
+.home:has(.home-main .home-sec)::before { flex: 0 1 10%; }
+.home-col { position: relative; box-sizing: border-box; flex: none; width: min(100%, 720px); padding: var(--sp-8) var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-6); color: var(--ink); }
+
+.home-main, .home-side { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
+.home-main:not(:has(.home-sec)), .home-side:empty { display: none; }
+
+/* Greeting */
+.home-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); }
+.home-hello { min-width: 0; }
+.home-hi { margin: 0; font-size: calc(var(--fs-head) * 1.3); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.home-date { margin: var(--sp-1) 0 0; font-size: var(--fs-title); color: var(--muted); }
+
+/* The question */
+.home-ask { display: flex; align-items: flex-end; gap: var(--sp-25); min-height: var(--sp-12); box-sizing: border-box; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-35); border-radius: var(--r-2xl); background: var(--field); box-shadow: var(--home-edge); transition: box-shadow var(--dur-fast) var(--ease); }
+.home-ask:hover { box-shadow: var(--hover-shadow); }
+.home-ask:focus-within { box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); }
+.home-ask-icon { align-self: flex-start; display: inline-flex; align-items: center; flex: none; height: calc(var(--sp-12) - 2 * var(--sp-15)); }
+.home-ask-input { flex: 1; min-width: 0; box-sizing: border-box; max-height: calc(var(--sp-12) * 3); margin: 0; padding: calc((var(--sp-12) - 2 * var(--sp-15) - 1lh) / 2) 0; resize: none; overflow: auto; font-family: inherit; line-height: 1.4; border: 0; outline: none; background: transparent; color: var(--ink); font-size: max(var(--fs-lead), var(--field-fs)); }
+.home-ask-input::placeholder { color: var(--muted); opacity: 1; }
+.home-ask .btn.home-ask-go { flex: none; min-height: var(--hit); margin-block: max(0px, calc((var(--sp-12) - 2 * var(--sp-15) - var(--hit)) / 2)); padding-inline: var(--sp-35); border-radius: var(--r-md); }
+
+/* Sections and rows */
+.home-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.home-sec-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--hit-sm); padding-inline: var(--sp-1); }
+.home-sec-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--muted); }
+.home-list { list-style: none; margin: 0; padding: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); overflow: hidden; }
+.home-list > li { min-width: 0; }
+.home-list:not(.home-pairs) > li + li { border-top: var(--bw) solid var(--hair-0); }
+.home-row { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: calc(var(--hit) + var(--sp-3)); box-sizing: border-box; padding: var(--sp-2) var(--sp-35); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.home-row:hover { background: var(--hover); }
+.home-row:active { background: var(--press); }
+.home-row:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: calc(var(--bw-strong) * -1); border-radius: var(--r-xl); }
+.home-row-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--sp-5); color: var(--ink2); }
+.home-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.home-row-title, .home-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-row-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.4; }
+.home-row-sub { font-size: var(--fs-sm); color: var(--muted); line-height: 1.4; font-variant-numeric: tabular-nums; }
+/* What a row is doing, in words beside a dot, so it never rests on colour alone. */
+.home-state { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.home-state::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--agent); }
+.home-row:is([data-state="needs"], [data-state="stopped"]) .home-state { color: var(--warn-ink); }
+.home-row:is([data-state="needs"], [data-state="stopped"]) .home-state::before { background: var(--warn); }
+.home-row[data-state="done"] .home-state { color: var(--ok-ink); }
+.home-row[data-state="done"] .home-state::before { background: var(--ok); }
+.home-row[data-state="working"] .home-state::before { animation: home-breathe var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
+@keyframes home-breathe { from { opacity: 1; } to { opacity: 0.35; } }
+
+/* Where to pick up: pairs of tiles. */
+.home-pairs { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); background: none; box-shadow: none; overflow: visible; border-radius: 0; }
+.home-pairs .home-row { border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.home-pairs .home-row:hover { box-shadow: var(--hover-shadow); }
+.home-pairs .home-row:active { background: color-mix(in srgb, var(--raised), var(--ink) 5%); }
+
+/* The apps */
+.home-apps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--sp-12) * 1.5 * var(--text-scale)), 1fr)); gap: var(--sp-2) 0; }
+.home-app { display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); width: 100%; padding: var(--sp-15) var(--sp-05); border: 0; border-radius: var(--r-xl); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: center; }
+.home-app-icon { display: inline-flex; align-items: center; justify-content: center; width: calc(var(--sp-12) + var(--sp-1)); height: calc(var(--sp-12) + var(--sp-1)); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--home-edge); color: var(--ink2); transition: box-shadow var(--dur-fast) var(--ease), transform var(--t-release) var(--e-press); }
+.home-app-plain { background: var(--fill); box-shadow: var(--home-plain-edge, none); }
+.home-app-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-app:hover { color: var(--ink); }
+.home-app:hover .home-app-icon { box-shadow: var(--hover-shadow); }
+.home-app:hover .home-app-plain { background: var(--fill2); box-shadow: none; }
+.home-app:active .home-app-icon { transform: scale(var(--press-scale)); transition-duration: var(--t-press); }
+.home-app:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: calc(var(--bw-strong) * -1); }
+
+/* The proposals of other labs keep their own look and take the page's width. */
+.home :is(.season-card, .mise, .next-thing) { box-sizing: border-box; width: 100%; }
+.home .season-line { margin: 0; }
+
+/* An empty pane beside others: the apps, centred, a little closer. */
+.home[data-home-size="small"] .home-col { width: min(100%, 400px); gap: var(--sp-4); padding: var(--sp-5); }
+.home-open { margin: 0; text-align: center; font-size: var(--fs-title); color: var(--muted); }
+
+@container home (min-width: 560px) {
+  .home-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* A wide pane: the page takes more of it once there is a list, and two lists stand side by side, so a busy day is in sight at
+   once. The width does not change when work comes or goes. */
+@container home (min-width: 880px) {
+  .home-col:has(.home-main .home-sec) { width: min(100%, 1040px); }
+  .home-main:has(> .home-side > .home-sec):has(> .home-sec) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  /* The second list takes the first one's form: one card, a hairline between rows. */
+  .home-main:has(> .home-side > .home-sec) .home-pairs { display: block; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); overflow: hidden; }
+  .home-main:has(> .home-side > .home-sec) .home-pairs > li + li { border-top: var(--bw) solid var(--hair-0); }
+  .home-main:has(> .home-side > .home-sec) .home-pairs .home-row { background: transparent; box-shadow: none; }
+  .home-main:has(> .home-side > .home-sec) .home-pairs .home-row:hover { background: var(--hover); }
+  .home-main:has(> .home-side > .home-sec) .home-pairs .home-row:active { background: var(--press); }
+  .home-main:has(.home-sec) ~ .home-sec .home-apps { grid-template-columns: repeat(auto-fit, minmax(calc(var(--sp-12) * 1.5 * var(--text-scale)), 1fr)); }
+}
+/* Compact density, for a mouse: the same page, closer. */
+:root[data-density="compact"][data-pointer="fine"] .home-row { padding-block: var(--sp-1); }
+:root[data-density="compact"][data-pointer="fine"] :is(.home-col, .home-main, .home-side) { gap: var(--sp-5); }
+@container home (max-width: 460px) {
+  .home-col { padding: var(--sp-5) var(--sp-4); }
+  .home-col, .home-main, .home-side { gap: var(--sp-5); }
+  .home-head { flex-direction: column; align-items: flex-start; gap: var(--sp-05); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .home-row[data-state="working"] .home-state::before { animation: none; }
+  :root:not([data-motion="full"]) .home-app-icon { transition: none; }
+}
+:root[data-motion="reduced"] .home-row[data-state="working"] .home-state::before { animation: none; }
+:root[data-motion="reduced"] .home-app-icon { transition: none; }
+/* More contrast: every surface gets a full-ink edge. */
+@media (prefers-contrast: more) { .home { --home-edge: 0 0 0 var(--bw) var(--ink2); --home-plain-edge: var(--home-edge); } }
+:root[data-contrast="more"] .home { --home-edge: 0 0 0 var(--bw) var(--ink2); --home-plain-edge: var(--home-edge); }
+@media (forced-colors: active) {
+  .home-ask, .home-list:not(.home-pairs), .home-pairs .home-row, .home-app-icon { border: var(--bw) solid ButtonText; }
+  .home-ask:focus-within { outline: var(--bw-strong) solid Highlight; }
+  .home-row[data-state] .home-state::before { background: ButtonText; }
+}
+@media (forced-colors: active) {
+  @container home (min-width: 880px) {
+    .home-main:has(> .home-side > .home-sec) .home-pairs { border: var(--bw) solid ButtonText; }
+    .home-main:has(> .home-side > .home-sec) .home-pairs .home-row { border: 0; }
+  }
+}

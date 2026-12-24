@@ -1,16 +1,22 @@
-// Native Menu Bar Extra popover UI (?menubar=1). It draws the glance model the main shell publishes (state/glanceModel.ts)
-// and falls back to the background snapshot's counts until one arrives. Strict lock redaction when locked (Item 11).
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, Kbd, platformKind } from "@mini/kit";
-import {
-  closeMenubarPopover,
-  menubarSession,
-  requestMenubarReady,
-  sendMenubarAction,
-} from "../../state/desktopBridge";
+// Mini's menu bar window (?menubar=1; the tray on Windows): ask, see, start. One box takes a message, an app to build or a note; under
+// it is what waits for the person, what is at work and what to go back to. A message turns the window into its conversation, and one
+// button turns it into the control panel (ControlPanel.tsx). It draws the
+// glance model the main shell publishes (state/glanceModel.ts), falls back to the background snapshot's counts until one arrives, and
+// keeps nothing itself. The window is as tall as what it shows. Locked, it shows counts only (Item 11).
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { Button, Icon, IconButton, Kbd, MenuItem, MenuSep, platformKind, Popover } from "@mini/kit";
+import { closeMenubarPopover, menubarSession, requestMenubarReady, sendMenubarAction, sizeMenubarPopover } from "../../state/desktopBridge";
+import type { GlanceAskTo, GlanceBot } from "../../state/glanceChat";
+import { type GlanceModel, menubarActivities } from "../../state/glanceModel";
 import { glance, sendGlanceAct } from "../../state/glancePresenter";
 import { formatChord, osOf } from "../../state/shortcutsModel";
-import { glanceIsQuiet, NeedsYou, NowList, QuickActions, StatusRow } from "./GlanceSections";
+import { AskBox } from "./AskBox";
+import { ControlPanel } from "./ControlPanel";
+import { Conversation, lastAsked } from "./Conversation";
+import { glanceIsQuiet, NeedsYou, PickUp, QuickActions, rowIcon, StatusRow, WorkingNow } from "./GlanceSections";
+import type { MiniMood } from "./MiniFace";
+import { Face, WhoName } from "./Who";
 import "./menubar.css";
 
 /** How long Pause pauses background work: crates/mini-desktop/src/background.rs `PAUSE_MINUTES`, which the op runs. */
@@ -26,57 +32,193 @@ export const RESUME_LABEL = "Resume background work";
  */
 export const GLOBAL_PALETTE_CHORD = "Mod+Shift+K";
 const os = osOf(platformKind());
+/** A conversation that moved this recently is what the window opens on; an older one waits as a row. */
+export const CHAT_FRESH_MS = 10 * 60_000;
+/** What a person with nothing here yet can press: each only fills the box. */
+export const STARTERS: readonly { to: GlanceAskTo; text: string }[] = [
+  { to: "agent", text: "What can you do for me?" },
+  { to: "agent", text: "Summarise my notes from this week" },
+  { to: "builder", text: "A habit tracker with a weekly chart" },
+];
 
-const FOCUSABLE = "button:not(:disabled), a[href], [tabindex='0']";
+const FOCUSABLE = "button:not(:disabled):not([tabindex='-1']), textarea, a[href], [tabindex='0']";
+
+const QUIET_LINE = "All quiet";
+
+/** How long a pause still lasts, or empty when nothing is paused. */
+const pauseLeft = (until: number | null, now: number): string => (until && until > now ? `${Math.max(1, Math.ceil((until - now) / 60_000))} min left` : "");
 
 /** The head's one line under the name: what Mini is doing right now, in a few plain words. */
 export function headLine(o: { locked: boolean; pausedUntil: number | null; now: number; waiting: number; running: number }): string {
   if (o.locked) return "Locked";
-  if (o.pausedUntil && o.pausedUntil > o.now) {
-    const mins = Math.max(1, Math.ceil((o.pausedUntil - o.now) / 60_000));
-    return `Paused · ${mins} min left`;
-  }
+  const left = pauseLeft(o.pausedUntil, o.now);
+  if (left) return `Paused · ${left}`;
   const parts = [o.waiting > 0 && `${o.waiting} waiting for you`, o.running > 0 && `${o.running} running`].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "Up to date";
+  return parts.length ? parts.join(" · ") : QUIET_LINE;
 }
 
-/** How much of the pause is left, 0 to 1, for the thin line under the head. */
-const pauseLeft = (pausedUntil: number, now: number) => Math.min(1, Math.max(0, (pausedUntil - now) / (PAUSE_MINUTES * 60_000)));
+/** How many things are at work: activities, runs, and the answer being written here when no row stands for it yet. */
+export const runningOf = (m: GlanceModel): number => menubarActivities(m).going + Math.max(m.work?.length ?? 0, m.chat?.busy ? 1 : 0);
 
-/** The three places a person jumps to from here. One press each; the palette shows its system-wide key. */
-function Launcher({ compact }: { compact?: boolean }) {
+/** Tells the desktop how tall the window should be: everything but the scrolling part, and the whole of what scrolls. */
+function useFit(root: { current: HTMLDivElement | null }, on: boolean) {
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || !on || typeof ResizeObserver === "undefined") return;
+    let last = 0;
+    const measure = () => {
+      const body = el.querySelector<HTMLElement>(".mb-body"), flow = el.querySelector<HTMLElement>(".mb-flow");
+      if (!body || !flow) return;
+      const h = Math.ceil(el.offsetHeight - body.clientHeight + flow.offsetHeight);
+      if (Math.abs(h - last) < 2) return;
+      last = h;
+      sizeMenubarPopover(h);
+    };
+    const ro = new ResizeObserver(measure);
+    const watch = () => { for (const x of el.querySelectorAll(".mb-flow, .mb-ask, .mb-head")) ro.observe(x); };
+    const mo = new MutationObserver(() => { watch(); measure(); });
+    watch(); measure();
+    mo.observe(el, { childList: true, subtree: true });
+    return () => { ro.disconnect(); mo.disconnect(); };
+  }, [on]);
+}
+
+function More({ paused, model }: { paused: boolean; model: GlanceModel | null }) {
+  const btn = useRef<HTMLSpanElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const go = (fn: () => void) => () => { setAt(null); fn(); };
   return (
-    <div class={`mb-list${compact ? " compact" : ""}`} role="group" aria-label="Shortcuts">
-      <button type="button" class="mb-tile" onClick={() => sendMenubarAction("palette")}>
-        <span class="mb-tile-ico"><Icon name="zap" size={16} /></span>
-        <span class="mb-tile-t">Command palette</span>
-        <Kbd>{formatChord(GLOBAL_PALETTE_CHORD, os)}</Kbd>
-      </button>
-      <button type="button" class="mb-tile" onClick={() => sendMenubarAction("voice")}>
-        <span class="mb-tile-ico"><Icon name="mic" size={16} /></span>
-        <span class="mb-tile-t">Start voice</span>
-      </button>
-      <button type="button" class="mb-tile" onClick={() => sendMenubarAction("running")}>
-        <span class="mb-tile-ico"><Icon name="server" size={16} /></span>
-        <span class="mb-tile-t">Background tasks</span>
-      </button>
+    <span ref={btn}>
+      <IconButton icon="more" label="More" haspopup="menu" expanded={!!at} onClick={() => { const r = btn.current?.getBoundingClientRect(); setAt(at || !r ? null : { x: r.right - 260, y: r.bottom + 4 }); }} />
+      {at && (
+        <Popover x={at.x} y={at.y} width={260} label="More" onClose={() => setAt(null)}>
+          <MenuItem icon={paused ? "play" : "pause"} onClick={go(() => sendMenubarAction(paused ? "resume" : "pause"))}>{paused ? RESUME_LABEL : PAUSE_LABEL}</MenuItem>
+          <MenuItem icon="server" onClick={go(() => sendMenubarAction("running"))}>Background tasks</MenuItem>
+          <MenuSep />
+          {model && <MenuItem icon="sliders" onClick={go(() => { void sendGlanceAct({ kind: "open", target: "customize" }); })}>Customize this window…</MenuItem>}
+          <MenuItem icon="gear" onClick={go(() => sendMenubarAction("settings"))}>Settings</MenuItem>
+          <MenuSep />
+          <MenuItem icon="logout" onClick={go(() => sendMenubarAction("quit"))}>Quit Mini</MenuItem>
+        </Popover>
+      )}
+    </span>
+  );
+}
+
+/** What the box just made: a note, or an app draft in the Builder. */
+function Made({ made }: { made: NonNullable<GlanceModel["made"]> }) {
+  return (
+    <div class="mb-made" role="status" data-error={made.error ? "" : undefined} aria-busy={made.busy ? "true" : undefined}>
+      <span class={`mb-act-ico${made.busy ? " is-live" : ""}`}><Icon name={made.error ? "warn" : rowIcon(made.to === "builder" ? "dev.mini.builder" : "dev.mini.notes")} size={15} /></span>
+      <span class="mb-act-text"><span class="ttl">{made.title}</span><span class="sub">{made.line}</span></span>
+      {made.canOpen && <Button size="sm" onClick={() => { void sendGlanceAct({ kind: "open", target: "made" }); }}>Open</Button>}
+      {!made.busy && <IconButton icon="x" label="Dismiss" onClick={() => { void sendGlanceAct({ kind: "made", op: "clear" }); }} />}
     </div>
   );
 }
 
+function Snapshot() {
+  const snap = menubarSession.value.snapshot;
+  const tiles = [
+    { n: snap.pendingApprovals, name: "Approvals", say: "Pending approvals", op: "open", attn: true },
+    { n: snap.services, name: "Services", say: "Running services", op: "running" },
+    { n: snap.routines, name: "Routines", say: "Scheduled routines", op: "running" },
+  ].filter((t) => t.n > 0);
+  // A count shows only when it is above 0 (a tile that says 0 needs nothing); with all three at 0 the row is left out.
+  if (!tiles.length) return null;
+  return (
+    <div class="mb-metrics">
+      {tiles.map((t) => (
+        <button type="button" key={t.name} class={`mb-stat${t.attn ? " attn" : ""}`} aria-label={`${t.say}: ${t.n}`} onClick={() => sendMenubarAction(t.op)}>
+          <span class="v">{t.n}</span><span class="k">{t.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The scrolling middle. `mb-flow` is as tall as its content, which is what the window is fitted to. */
+const Body = ({ children, chat }: { children: ComponentChildren; chat?: boolean }) => <div class={`mb-body${chat ? " is-chat" : ""}`}><div class="mb-flow">{children}</div></div>;
+
 export function MenuBarPopover() {
   const root = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [view, setView] = useState<"home" | "chat" | "panel">("home");
+  // The window opens on whichever of its two resting views was used last.
+  const rest = useRef<"home" | "panel">("home");
+  const show = (v: "home" | "panel") => { rest.current = v; setView(v); };
+  const [mode, setMode] = useState<GlanceAskTo>("agent");
+  // What is typed and not sent stays while the window is hidden: a click outside closes it, and must not lose the words.
+  const [text, setText] = useState("");
+  // The desktop lets the hidden window go after a while, so what it is left with is handed to the main shell, and a new window starts
+  // from that. It is taken up once, before the person has done anything in this one.
+  const fresh0 = useRef(true);
+  const { shown, snapshot: snap } = menubarSession.value;
+  // The desktop learns of a lock before the main shell republishes: a model made for an unlocked session is not drawn then.
+  const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
+  const locked = snap.locked || model?.audience === "locked";
+  const chat = !locked ? model?.chat : undefined;
+  const modes = (!locked && model?.ask) || [];
+  // Who the conversation is with: Mini, or a bot. The one held may be with someone else than the one picked just now.
+  const [who, setWho] = useState<GlanceBot | null>(null);
+  const talk = chat && (chat.with?.id ?? "") === (who?.id ?? "") ? chat : undefined;
+  const inChat = view === "chat" && !locked && !!model && (!!talk || !!who);
+  const bots = (modes.includes("agent") && model?.bots) || [];
+  const pick = (b: GlanceBot | null) => {
+    setWho(b);
+    if (b || (chat && !chat.with)) setView("chat"); else show("home");
+    requestAnimationFrame(() => input.current?.focus());
+  };
+  const inPanel = view === "panel" && !!model && !locked;
+  const now = modes.includes(mode) ? mode : modes[0] ?? "agent";
+  useFit(root, shown);
+
+  const kept = model?.keep;
+  useEffect(() => {
+    if (!model || locked || !fresh0.current) return;
+    fresh0.current = false;
+    if (!kept) return;
+    if (kept.text) setText((t) => t || (kept.text ?? ""));
+    if (kept.to) setMode(kept.to);
+    if (kept.view === "panel") { rest.current = "panel"; setView((v) => (v === "home" ? "panel" : v)); }
+  }, [model, locked]);
+  const left = useRef({ text, mode, sent: "{}" });
+  left.current.text = text; left.current.mode = mode;
+  useEffect(() => {
+    if (shown || fresh0.current || locked) return;
+    const { text: words, mode: to } = left.current;
+    const keep = { ...(words.trim() ? { text: words, to } : {}), ...(rest.current === "panel" ? { view: "panel" as const } : {}) };
+    const json = JSON.stringify(keep);
+    if (json === left.current.sent) return;
+    left.current.sent = json;
+    void sendGlanceAct({ kind: "keep", keep });
+  }, [shown]);
+
+  const write = (to: GlanceAskTo) => { show("home"); setMode(to); requestAnimationFrame(() => input.current?.focus()); };
+  const back = () => { setWho(null); write("agent"); };
+  const live = useRef({ deep: false, back, type: (_: string) => {} });
+  live.current = { deep: inChat || inPanel, back, type: (k) => { if (inPanel && modes.length) { setText((t) => t + k); write("agent"); } } };
   useEffect(() => {
     requestMenubarReady();
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      // Escape goes one step back: a menu closes itself first, then the conversation or the panel, then the window.
       if (e.key === "Escape") {
         e.preventDefault();
-        closeMenubarPopover();
+        if (live.current.deep) live.current.back(); else closeMenubarPopover();
         return;
       }
-      // Up and Down walk every control in order, Home and End jump to the ends: the whole popover works from the keyboard.
-      if (e.altKey || e.metaKey || e.ctrlKey) return;
+      if (e.altKey || e.metaKey || e.ctrlKey || document.querySelector("[role='menu']")) return;
+      const typing = document.activeElement === input.current;
+      // Typing anywhere writes in the box, whatever has the focus.
+      if (!typing && e.key.length === 1 && e.key !== " ") {
+        if (input.current) input.current.focus(); else { e.preventDefault(); live.current.type(e.key); }
+        return;
+      }
+      // Up and Down walk every control in order, Home and End jump to the ends: the whole window works from the keyboard. In the
+      // box they move in its words, and leave it from an empty one.
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
+      if (typing && input.current?.value) return;
       const all = [...(root.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
       if (!all.length) return;
       e.preventDefault();
@@ -89,27 +231,28 @@ export function MenuBarPopover() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const { shown, snapshot: snap } = menubarSession.value;
-  // The pause countdown moves while the popover is up, and only then.
-  const [now, setNow] = useState(() => Date.now());
-  const pausing = shown && !snap.locked && snap.pausedUntil !== null;
+  // The pause countdown moves while the window is up, and only then.
+  const [clock, setClock] = useState(() => Date.now());
+  const pausing = shown && !locked && snap.pausedUntil !== null;
   useEffect(() => {
     if (!pausing) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 15_000);
+    setClock(Date.now());
+    const t = setInterval(() => setClock(Date.now()), 15_000);
     return () => clearInterval(t);
   }, [pausing, snap.pausedUntil]);
-  const paused = !snap.locked && snap.pausedUntil !== null && snap.pausedUntil > Math.max(now, Date.now());
-  // The desktop learns of a lock before the main shell republishes: a model made for an unlocked session is not drawn then.
-  const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
-  const locked = snap.locked || model?.audience === "locked";
+  const paused = !locked && snap.pausedUntil !== null && snap.pausedUntil > Math.max(clock, Date.now());
 
-  // Opening puts the keyboard on the first thing that needs the person.
+  // Opening shows a conversation that is still going or just ended, and puts the keyboard on the first thing that needs the person,
+  // else in the box.
   useEffect(() => {
-    if (shown) root.current?.querySelector<HTMLElement>("[data-needs]")?.focus();
+    if (!shown) return;
+    const c = glance.peek()?.chat;
+    if (c && (c.busy || Date.now() - c.at < CHAT_FRESH_MS)) { setWho(c.with ?? null); setView("chat"); } else { setWho(null); setView(rest.current); }
+    const t = requestAnimationFrame(() => (root.current?.querySelector<HTMLElement>("[data-needs]") ?? input.current ?? root.current?.querySelector<HTMLElement>(".mb-tile"))?.focus());
+    return () => cancelAnimationFrame(t);
   }, [shown]);
 
-  // One polite announcement when a request arrives while the popover is up.
+  // One polite announcement when a request arrives, and when an answer does, while the window is up.
   const [said, setSaid] = useState("");
   const seen = useRef<number | null>(null);
   const pending = model?.counts.requests ?? null;
@@ -120,118 +263,130 @@ export function MenuBarPopover() {
     }
     seen.current = pending;
   }, [pending]);
+  const wasBusy = useRef(false);
+  useEffect(() => { if (wasBusy.current && chat && !chat.busy) setSaid(`${chat.with?.title ?? "Mini"} answered`); wasBusy.current = !!chat?.busy; }, [chat?.busy]);
+
+  const [offline, setOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
+  useEffect(() => {
+    const on = () => setOffline(navigator.onLine === false);
+    window.addEventListener("online", on); window.addEventListener("offline", on);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", on); };
+  }, []);
 
   const waiting = model ? model.counts.requests : snap.pendingApprovals;
-  const running = model ? model.counts.activities : 0;
-  const line = headLine({ locked, pausedUntil: snap.pausedUntil, now: Date.now(), waiting, running });
-  const mood = locked ? "locked" : paused ? "paused" : waiting > 0 ? "attn" : running > 0 ? "busy" : "calm";
+  const running = model ? runningOf(model) : 0;
+  const state = headLine({ locked, pausedUntil: snap.pausedUntil, now: Date.now(), waiting, running });
+  // In the conversation, what this run is doing and what it waits for is said once, under the words that started it. The head only
+  // adds what is not on this screen: a pause, and other work.
+  const others = running - (chat?.busy ? 1 : 0);
+  const line = !inChat || pauseLeft(snap.pausedUntil, Date.now()) ? state : others > 0 ? `${others} more running` : who?.line ?? "Your conversation";
+  const face: MiniMood = locked || paused ? "paused" : waiting > 0 ? "needs-you" : chat?.busy ? "thinking" : running > 0 ? "working" : "idle";
+  const box = { modes, text, onText: setText, inputRef: input, voice: !!model?.voice, onVoice: () => sendMenubarAction("voice") };
+  const fresh = !!model && glanceIsQuiet(model) && !model.recent?.length && !model.made && !chat && !model.widgets.length && !model.status.length;
 
   return (
-    // `is-open` is on only while the window is up, so the open motion plays again each time the popover appears.
-    <div class={`mb-pop${shown ? " is-open" : ""}`} data-mood={mood} role="dialog" aria-label="Mini menu bar status" ref={root}>
+    // `is-open` is on only while the window is up, so the open motion plays again each time it appears.
+    <div class={`mb-pop${shown ? " is-open" : ""}`} data-view={inChat ? "chat" : inPanel ? "panel" : "home"} role="dialog" aria-label="Mini" ref={root}>
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said}</div>
-      <div class="mb-head">
-        <span class={`mb-dot${locked ? " locked" : paused ? " paused" : ""}`} aria-hidden="true" />
-        <div class="mb-title">
-          <span class="mb-name">Mini</span>
-          <span class="mb-line" key={line}>{line}</span>
+      {inChat ? (
+        // The conversation has Mini on top, looking at the person: what it does while it works is said by its face and the line under it.
+        <div class="mb-head is-chat">
+          <span class="mb-side"><IconButton icon="left" label="Back" onClick={back} /></span>
+          <div class="mb-title">
+            <Face who={who} mood={face} size={52} />
+            <WhoName who={who} bots={bots} onPick={pick} />
+            <span class="mb-line" key={line}>{line}</span>
+          </div>
+          <span class="mb-side is-end">
+            {talk && !talk.busy && !who && <IconButton icon="plus" label="New chat" onClick={() => { void sendGlanceAct({ kind: "chat", op: "clear" }); back(); }} />}
+            <IconButton icon="popout" label="Open Mini" onClick={() => { if (talk?.canOpen) void sendGlanceAct({ kind: "open", target: "chat" }); else sendMenubarAction("open"); }} />
+          </span>
         </div>
-        {!locked && (
-          <Button
-            size="sm"
-            icon={paused ? "play" : "pause"}
-            label={paused ? RESUME_LABEL : PAUSE_LABEL}
-            title={paused ? RESUME_LABEL : PAUSE_LABEL}
-            onClick={() => sendMenubarAction(paused ? "resume" : "pause")}
-          >
-            {paused ? "Resume" : "Pause"}
-          </Button>
-        )}
-        {!locked && <IconButton icon="gear" label="Settings" onClick={() => sendMenubarAction("settings")} />}
-      </div>
-      {paused && snap.pausedUntil !== null && (
-        <div class="mb-pause" aria-hidden="true"><span style={{ transform: `scaleX(${pauseLeft(snap.pausedUntil, Date.now())})` }} /></div>
+      ) : (
+        <div class="mb-head">
+          {inPanel ? <IconButton icon="left" label="Back" onClick={back} /> : <Face who={null} mood={face} />}
+          <div class="mb-title">
+            {inPanel ? <span class="mb-name">Control panel</span> : <WhoName who={null} bots={bots} onPick={pick} />}
+            <span class="mb-line" key={line}>{line}</span>
+          </div>
+          {!locked && <Button size="sm" kind="ghost" icon="popout" onClick={() => sendMenubarAction("open")}>Open Mini</Button>}
+          {!locked && model && !inPanel && <IconButton icon="grid" label="Control panel" onClick={() => show("panel")} />}
+          {!locked && <More paused={paused} model={model} />}
+        </div>
       )}
 
       {locked ? (
-        <div class="mb-locked-card" role="status">
-          <span class="mb-locked-ico"><Icon name="lock" size={20} color="var(--muted)" /></span>
-          <div class="ttl">Mini is locked</div>
-          <div class="sub">Background activity, approvals, and clipboard history are hidden until you unlock Mini.</div>
-          {model && (model.counts.requests > 0 || model.counts.activities > 0) && (
-            <div class="mb-locked-counts">
-              {[model.counts.requests > 0 && `${model.counts.requests} waiting for you`, model.counts.activities > 0 && `${model.counts.activities} running`].filter(Boolean).join(" · ")}
-            </div>
-          )}
-        </div>
-      ) : model ? (
-        <div class="mb-body">
-          {glanceIsQuiet(model) ? (
-            <div class="mb-calm">
-              <span class="mb-calm-orb" aria-hidden="true"><Icon name="check" size={18} /></span>
-              <div class="mb-quiet">All quiet</div>
-              <div class="mb-calm-sub">Nothing needs you right now.</div>
-            </div>
-          ) : (
-            <>
-              <NeedsYou model={model} />
-              <NowList model={model} />
-              <StatusRow model={model} />
-              <QuickActions model={model} />
-            </>
-          )}
-        </div>
+        <Body>
+          <div class="mb-locked-card" role="status">
+            <span class="mb-locked-ico"><Icon name="lock" size={20} color="var(--muted)" /></span>
+            <div class="ttl">Mini is locked</div>
+            <div class="sub">What Mini is doing, and anything you asked here, is hidden until you unlock it.</div>
+            {model && (model.counts.requests > 0 || model.counts.activities > 0) && (
+              <div class="mb-locked-counts">
+                {[model.counts.requests > 0 && `${model.counts.requests} waiting for you`, model.counts.activities > 0 && `${model.counts.activities} running`].filter(Boolean).join(" · ")}
+              </div>
+            )}
+            <Button kind="primary" onClick={() => sendMenubarAction("open")}>Unlock Mini</Button>
+          </div>
+        </Body>
+      ) : inChat && model ? (
+        <>
+          <Body chat>
+            {talk ? <Conversation chat={talk} /> : <div class="mb-hello">Nothing here yet. What you write goes to this bot’s own chat in the Agent.</div>}
+            <NeedsYou model={model} />
+          </Body>
+          <AskBox {...box} modes={["agent"]} mode="agent" bot={who?.id} busy={!!chat?.busy} hint={chat?.busy ? "Write your next message" : who ? `Message ${who.title}` : "Send a message"} recall={talk && lastAsked(talk)}
+            hold={chat?.busy ? "going" : chat?.turns[chat.turns.length - 1]?.state === "done" ? "done" : "stopped"} />
+        </>
+      ) : inPanel ? (
+        <Body>
+          <ControlPanel model={model} paused={paused ? pauseLeft(snap.pausedUntil, Date.now()) : ""} modes={modes} onWrite={write} />
+          <NeedsYou model={model} />
+          <WorkingNow model={model} />
+        </Body>
       ) : (
-        <div class="mb-body">
-          {/* A count shows only when it is above 0 (a tile that says 0 needs nothing); with all three at 0 the row is left out.
-              Open Mini below and Background tasks still reach the same places. Settings is the gear in the head. */}
-          {(snap.pendingApprovals > 0 || snap.services > 0 || snap.routines > 0) && <div class="mb-metrics">
-            {snap.pendingApprovals > 0 && <button
-              type="button"
-              class="mb-stat attn"
-              aria-label={`Pending approvals: ${snap.pendingApprovals}`}
-              onClick={() => sendMenubarAction("open")}
-            >
-              <span class="v">{snap.pendingApprovals}</span>
-              <span class="k">Approvals</span>
-            </button>}
-            {snap.services > 0 && <button
-              type="button"
-              class="mb-stat"
-              aria-label={`Running services: ${snap.services}`}
-              onClick={() => sendMenubarAction("running")}
-            >
-              <span class="v">{snap.services}</span>
-              <span class="k">Services</span>
-            </button>}
-            {snap.routines > 0 && <button
-              type="button"
-              class="mb-stat"
-              aria-label={`Scheduled routines: ${snap.routines}`}
-              onClick={() => sendMenubarAction("running")}
-            >
-              <span class="v">{snap.routines}</span>
-              <span class="k">Routines</span>
-            </button>}
-          </div>}
-        </div>
+        <>
+          {modes.length > 0 && <AskBox {...box} mode={now} onMode={setMode} busy={now === "agent" ? !!chat?.busy : !!model?.made?.busy} onSent={(to) => { if (to === "agent") { setWho(null); setView("chat"); } }} />}
+          <Body>
+            {paused && (
+              <div class="mb-notice"><Icon name="pause" size={14} /><span class="t">Background work is paused.</span><Button size="sm" label={RESUME_LABEL} onClick={() => sendMenubarAction("resume")}>Resume</Button></div>
+            )}
+            {!paused && offline && <div class="mb-notice"><Icon name="cloudoff" size={14} /><span class="t">You are offline. Notes still save; answers may have to wait.</span></div>}
+            {model?.made && <Made made={model.made} />}
+            {model ? (
+              <>
+                <NeedsYou model={model} />
+                <WorkingNow model={model} />
+                {chat && (
+                  <button type="button" class="mb-row is-held" onClick={() => pick(chat.with ?? null)}>
+                    <Icon name="agent" size={15} />
+                    <span class="t">{chat.busy ? `${chat.with?.title ?? "Mini"} is answering you` : chat.with ? `Back to ${chat.with.title}` : "Back to your conversation"}</span>
+                    <Icon name="right" size={14} />
+                  </button>
+                )}
+                <PickUp model={model} onHere={() => { setWho(null); setView("chat"); requestAnimationFrame(() => input.current?.focus()); }} onBot={pick} />
+                {fresh && modes.length > 0 && (
+                  <section class="mb-sec" aria-label="Try one of these">
+                    <h2 class="mb-h">Try one of these</h2>
+                    <div class="mb-rows">
+                      {STARTERS.filter((s) => modes.includes(s.to)).map((s) => (
+                        <button type="button" class="mb-row" key={s.text} onClick={() => { setMode(s.to); setText(s.text); input.current?.focus(); }}>
+                          <Icon name={s.to === "builder" ? "puzzle" : "agent"} size={15} /><span class="t">{s.text}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                <StatusRow model={model} />
+                <QuickActions model={model} />
+              </>
+            ) : <Snapshot />}
+          </Body>
+          <button type="button" class="mb-row mb-find" onClick={() => sendMenubarAction("palette")}>
+            <Icon name="search" size={15} /><span class="t">Find anything in Mini</span><Kbd>{formatChord(GLOBAL_PALETTE_CHORD, os)}</Kbd>
+          </button>
+        </>
       )}
-      {/* The launcher sits outside the scrolling body, so it is always in reach; it is smaller when the body has things to show. */}
-      {!locked && <Launcher compact={!!model && !glanceIsQuiet(model)} />}
-
-      <div class="mb-foot">
-        <Button kind="primary" size="sm" style={{ flex: 1 }} onClick={() => sendMenubarAction("open")}>
-          {locked ? "Open & Unlock Mini" : "Open Mini"}
-        </Button>
-        {model && !locked && (
-          <Button kind="ghost" size="sm" onClick={() => { void sendGlanceAct({ kind: "open", target: "customize" }); }}>
-            Customize…
-          </Button>
-        )}
-        <Button kind="ghost" size="sm" onClick={() => sendMenubarAction("quit")}>
-          Quit Mini
-        </Button>
-      </div>
     </div>
   );
 }

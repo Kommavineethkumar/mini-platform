@@ -1,8 +1,10 @@
 // The live sections of the menu bar popover, drawn from the glance model (state/glanceModel.ts). Each section draws
 // nothing when it has nothing. A press is sent to the main shell and the row waits for its answer.
 import { useEffect, useState } from "preact/hooks";
-import { Chip, Icon, ListRow } from "@mini/kit";
+import { ago, Chip, Icon, ListRow } from "@mini/kit";
 import type { GlanceAct, GlanceLine, GlanceModel, GlanceRequest } from "../../state/glanceModel";
+import type { GlanceBot } from "../../state/glanceChat";
+import { menubarActivities } from "../../state/glanceModel";
 import { sendGlanceAct } from "../../state/glancePresenter";
 import { CLICK_GUARD_MS, UNDO_GLYPH } from "../../state/trustModel";
 import { StainHint } from "../common/StainHint";
@@ -59,7 +61,7 @@ export function LineText({ line, cls }: { line: GlanceLine; cls: string }) {
 const FAILED = "That did not work";
 
 /** Presses in flight and the last failure, per row key. A row ignores a second press while its first is unanswered. */
-function useActs() {
+export function useActs() {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
   const run = async (key: string, act: GlanceAct) => {
@@ -135,13 +137,12 @@ export function NeedsYou({ model }: { model: GlanceModel }) {
   );
 }
 
-export function NowList({ model }: { model: GlanceModel }) {
+/** What is running besides the Agent's runs (a copy, a timer), as rows of Working now. */
+function Activities({ model }: { model: GlanceModel }) {
   const { busy, failed, run } = useActs();
-  if (!model.activities.length) return null;
   return (
-    <section class="mb-sec" aria-label="Now">
-      <h2 class="mb-h">Now</h2>
-      {model.activities.map((a) => (
+    <>
+      {menubarActivities(model).shown.map((a) => (
         <div class={`mb-act${a.ended ? " ended" : ""}`} key={a.key}>
           <button type="button" class="mb-act-main" aria-label={`${a.appName}: ${a.title}`} onClick={() => open({ appId: a.appId })}>
             <span class="mb-act-ico" style={a.tint ? { color: `var(--${a.tint})` } : undefined}><Icon name={a.icon ?? "zap"} size={15} /></span>
@@ -159,9 +160,75 @@ export function NowList({ model }: { model: GlanceModel }) {
             </div>
           )}
           <GlanceProgress value={a.progress} label={`Progress: ${a.title}`} cls="mb-bar" />
-          {a.actions.map((x) => failed[`${a.key}/${x.id}`]).filter(Boolean).slice(0, 1).map((m) => <div class="mb-err" role="alert">{m}</div>)}
+          {a.actions.map((x) => failed[`${a.key}/${x.id}`]).filter(Boolean).slice(0, 1).map((m) => <div class="mb-err" role="alert" key={m}>{m}</div>)}
         </div>
       ))}
+    </>
+  );
+}
+
+/** What a row's app is drawn as here: the apps this list comes from have their own kit icon. */
+const ROW_ICON: Record<string, string> = { "dev.mini.agent": "agent", "dev.mini.terminal": "term", "dev.mini.builder": "puzzle", "dev.mini.notes": "note" };
+export const rowIcon = (appId: string): string => ROW_ICON[appId] ?? "zap";
+
+/** Runs at work and running activities, together: one list of what Mini is doing now. */
+export function WorkingNow({ model }: { model: GlanceModel }) {
+  const { busy, failed, run } = useActs();
+  const work = model.work ?? [];
+  if (!work.length && !menubarActivities(model).shown.length) return null;
+  return (
+    <section class="mb-sec" aria-label="Working now">
+      <h2 class="mb-h">Working now</h2>
+      {work.map((w) => (
+        <div class="mb-act" key={w.key} data-waiting={w.waiting ? "" : undefined}>
+          <button type="button" class="mb-act-main" aria-label={`${w.title}, ${w.line}. Open in ${w.appName}`} onClick={() => open({ work: w.key })}>
+            <span class={`mb-act-ico${w.waiting ? "" : " is-live"}`} data-agent=""><Icon name={rowIcon(w.appId)} size={15} /></span>
+            <span class="mb-act-text">
+              <span class="ttl">{w.title}</span>
+              <span class="sub">{w.line}</span>
+            </span>
+          </button>
+          {w.canStop && (
+            <button type="button" class="btn sm" aria-label={`Stop: ${w.title}`} disabled={busy.has(w.key)} onClick={() => { void run(w.key, { kind: "stop", key: w.key }); }}>Stop</button>
+          )}
+          {failed[w.key] && <div class="mb-err" role="alert">{failed[w.key]}</div>}
+        </div>
+      ))}
+      <Activities model={model} />
+    </section>
+  );
+}
+
+/**
+ * Chats and sessions to go back to. One of the Agent's chats goes on right here (`onHere`); one that has to stay in the Agent (a bot's,
+ * a private one) opens there instead, as does everything else.
+ */
+export function PickUp({ model, onHere, onBot }: { model: GlanceModel; onHere: () => void; onBot: (b: GlanceBot) => void }) {
+  const [going, setGoing] = useState("");
+  const press = async (key: string, here?: true) => {
+    if (going) return;
+    const bot = here && model.bots?.find((b) => key.endsWith(`\u001f${b.id}`));
+    if (bot) { onBot(bot); return; }
+    if (!here) { open({ recent: key }); return; }
+    setGoing(key);
+    const r = await sendGlanceAct({ kind: "resume", key });
+    setGoing("");
+    if (r.ok) onHere(); else open({ recent: key });
+  };
+  const recent = model.recent ?? [];
+  if (!recent.length) return null;
+  return (
+    <section class="mb-sec" aria-label="Pick up where you left off">
+      <h2 class="mb-h">Pick up where you left off</h2>
+      <div class="mb-rows">
+        {recent.map((r) => (
+          <button type="button" class="mb-row" key={r.key} aria-label={`${r.title}, ${r.appName}${r.at ? `, ${ago(r.at)}` : ""}`} aria-busy={going === r.key ? "true" : undefined} onClick={() => { void press(r.key, r.here); }}>
+            <Icon name={rowIcon(r.appId)} size={15} />
+            <span class="t">{r.title}</span>
+            {r.at !== undefined && <span class="when num">{ago(r.at)}</span>}
+          </button>
+        ))}
+      </div>
     </section>
   );
 }
@@ -204,6 +271,5 @@ export function QuickActions({ model }: { model: GlanceModel }) {
   );
 }
 
-/** Whether any live section would draw. */
-export const glanceIsQuiet = (m: GlanceModel): boolean =>
-  !m.counts.requests && !m.activities.length && !m.status.length && !m.widgets.length && !m.actions.length;
+/** Nothing waits for the person and nothing is at work. What they pinned or placed here says nothing about that. */
+export const glanceIsQuiet = (m: GlanceModel): boolean => !m.counts.requests && !menubarActivities(m).shown.length && !m.work?.length;

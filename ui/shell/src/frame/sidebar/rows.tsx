@@ -12,7 +12,7 @@ import { otherMarks, primaryMark, rowFacts, rowLabel, rowView, type RowShow, typ
 import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
 import { runRowAction } from "./placeUndo";
-import { closeRow } from "./closeUndo";
+import { canCloseRow, closeRow } from "./closeUndo";
 import { Spark } from "./Spark";
 import { askAgentAbout, askSource, askWords, canOpenBeside, openRowBeside } from "./tabActions";
 import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, restoreRowFocus, sbDrag, sbDrop, sbKeyLift, startDrag } from "./dnd";
@@ -130,7 +130,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   const menuAt = (x: number, y: number): MenuAt => (run ? { e, x, y, run: run.entry } : { e, x, y });
   // Every way to open this row's menu (right-click, Menu key, "More") lets go of picks the row is not part of.
   const openMenu = (x: number, y: number) => { dropPicksOutside(e); onMenu(menuAt(x, y)); };
-  const closable = e.kind === "tab" || e.kind === "session";
+  const closable = canCloseRow(e);
   // The row is a view over its facts and the person's Row details (state/rowFacts.ts); reading the signal here subscribes the row.
   const f = rowFacts(e, { asking: askingOf(e), children: kids.length });
   const show = rowShow.value;
@@ -179,7 +179,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
           aria-keyshortcuts={kinKey ? "Alt+ArrowUp Alt+ArrowDown Space K" : "Alt+ArrowUp Alt+ArrowDown Space"}
           onKeyDown={(ev) => { if (keyLift(e, ev) || keyMove(e, ev)) return; if (ev.key === "Escape" && pickedRows.peek().size) { ev.preventDefault(); ev.stopPropagation(); clearPicked(); return; } if (ev.key === "F2" && canRenameTab(e) && wantsRenameGesture(ev, labPair.value)) { ev.preventDefault(); ev.stopPropagation(); askToRename(e); return; } if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom); } }}
           onAuxClick={(ev) => {
-            if (ev.button !== 1 || e.kind !== "tab") return;
+            if (ev.button !== 1 || !(e.kind === "tab" || (e.kind === "item" && closable))) return;
             ev.preventDefault();
             void closeRow(e);
           }}
@@ -378,7 +378,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   // (kinFoundChat.ts), named for the person right after Open, with the chat's name beside it.
   const fromChat = labKin.value ? foundChatOf(e) : null;
   const canSnooze = !!snooze || e.kind === "tab";
-  const canClose = e.kind === "tab" || e.kind === "session";
+  const canClose = canCloseRow(e);
   // Rename (state/renameTab.ts): a Browser tab's reset is only in the dialog, and its rename and its group's rename show only when
   // they may be done, since both open the dialog rather than run.
   const browserTab = e.kind === "tab" && e.appId === BROWSER_APP;
@@ -388,6 +388,8 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
     : null;
   const dialogOnly = (id: string) => browserTab && (id === TAB_RENAME_ACTION || id === TAB_RENAME_RESET_ACTION || id === GROUP_RENAME_ACTION);
   const shownActs = acts.filter((a) => !(offered && a.id === KIN_OPEN_FILE) && !(madeNote && a.id === KIN_OPEN_NOTE)
+    // "Make a group…" above names the group and picks its tabs, so the app's own row for a new group is not listed beside it.
+    && !(stackLabel && browserTab && a.id === "group:new")
     && !(dialogOnly(a.id) && !renameAsk(a.id)) && !GROUP_MENU_HEADER_ONLY.includes(a.id)
     && !repeatsShellRow(a, canSnooze, canClose, beside));
   const appActs = shownActs.filter((a) => !a.destructive);

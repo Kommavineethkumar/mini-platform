@@ -16,7 +16,7 @@ const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Erro
 const request = vi.hoisted(() => vi.fn());
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, kv: { get: async () => undefined, set: async () => {} }, ui: { toast: vi.fn(), toastError: vi.fn(), openView: vi.fn() },
-  on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request },
+  on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request }, request: async () => ({ comments: [] }),
 } }));
 vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
 vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));

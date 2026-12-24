@@ -21,6 +21,7 @@
    row's buttons and out of the card. `anywhere`, since the title's text is a flex item and must be allowed to shrink. */
 .set-row .ti { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); overflow-wrap: break-word; }
+.set-row .wh { font-size: var(--fs-sm); color: var(--ink2); margin-top: var(--sp-05); overflow-wrap: break-word; }
 .set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; }
 /* Drawn 18px; the press area reaches 24px. */
 .set-help-btn { position: relative; }
@@ -33,13 +34,33 @@
 @media (forced-colors: active) { .set-tip { border: 1px solid ButtonText; } }
 /* Labs: a switch the installed app is too old for says so, with the update beside the words. */
 .lab-update { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); color: var(--ink2); }
+/* Labs (Labs.tsx): the find field with its one filter beside it, then the groups. A group is one row of its card; open, its name
+   stays at the top of the page while its switches scroll, so closing it or seeing which app they belong to never takes a scroll. */
+.lab-find { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.lab-find-f { flex: 1 1 200px; min-width: 0; max-width: 420px; }
+.lab-back { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); color: var(--ink2); font-size: var(--fs-sm); }
+.lab-group { border-top: 1px solid var(--hair); }
+.set-group-head + .lab-group { border-top: 0; }
+.set-layout .lab-group > summary { gap: var(--sp-2); min-height: max(40px, var(--row)); color: var(--ink); font-size: var(--fs-body); }
+.lab-group[open] > summary { position: sticky; top: 0; z-index: 2; /* style-ok: over its own rows as they scroll under it, below a row's open tip */ }
+/* The name takes the card's own colour, whatever the look made it, so the rows under it do not show through. Liquid glass
+   cards are see-through, and a colour laid on twice would show as a band: there only the open name is filled, solid. */
+:root:not([data-material="liquid"]) :is(.set-disc:has(> .lab-group), .lab-group, .lab-group[open] > summary) { background: inherit; }
+:root[data-material="liquid"] .lab-group[open] > summary { background: var(--pop); }
+.lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
+.lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.lab-rows { padding-inline-start: var(--sp-4); border-top: 1px solid var(--hair); }
+/* A row reached by the keyboard scrolls clear of the group's name above it. */
+.lab-rows button { scroll-margin-top: 56px; }
+.lab-found { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .set-help { margin: -4px 0 var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); }
 /* A setting found by search: the row lights up with the accent for a moment, then settles. Only the lit row is rounded: a
    radius on every row would bend its top hairline up at both ends. */
 .set-row.set-flash { border-radius: var(--r-sm); }
-.set-row.set-flash, .set-group.set-flash { animation: set-flash 1.8s var(--ease) 1; }
+.set-row.set-flash, .set-group.set-flash, .lab-group.set-flash > summary { animation: set-flash 1.8s var(--ease) 1; }
 @keyframes set-flash { 0%, 55% { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-accent) 40%, transparent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
-:root[data-motion="reduced"] .set-row.set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
+:root[data-motion="reduced"] :is(.set-row.set-flash, .lab-group.set-flash > summary) { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
 @media (forced-colors: active) { .set-row.set-flash { outline: 2px solid Highlight; } }
 /* A setting your organisation sets (Setting's `lock`, flow SET-35): the lock line under the words, and the control kept in view
    but dimmed and out of reach (a disabled fieldset), so the value it holds still reads. */

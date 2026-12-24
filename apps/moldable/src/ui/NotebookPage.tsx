@@ -13,6 +13,9 @@ interface Props {
   pages: Page[];
   services: Services;
   inspect: SurfaceProps["inspect"];
+  /** Text typed in Import markdown, kept by the notebook so that opening another page does not drop it. */
+  markdown: string;
+  onMarkdown(text: string): void;
   onChange(page: Page): void;
   onOpenTitle(title: string): void;
   onOpenPage(id: string): void;
@@ -22,12 +25,11 @@ interface Props {
 
 const ADD: [SnippetKind, string][] = [["text", "Text"], ["script", "Script"], ["example", "Example"]];
 
-export function NotebookPage({ page, pages, services, inspect, onChange, onOpenTitle, onOpenPage, onImport, onDelete }: Props) {
+export function NotebookPage({ page, pages, services, inspect, markdown, onMarkdown, onChange, onOpenTitle, onOpenPage, onImport, onDelete }: Props) {
   const { session, copy } = services;
   const examples = useExamples(session);
   const { runs, run, runPage } = useSnippetRuns(session);
   const [dialog, setDialog] = useState<"delete" | "import">();
-  const [markdown, setMarkdown] = useState("");
   const [note, setNote] = useState("");
   const list = useRef<HTMLDivElement>(null);
   // A snippet is added at the foot of the page, and the keyboard goes to it: its menu button is up in the toolbar.
@@ -100,8 +102,8 @@ export function NotebookPage({ page, pages, services, inspect, onChange, onOpenT
       {dialog === "delete" && <ConfirmDialog title="Delete this page?" message={`"${page.title || "Untitled"}" and its snippets will be removed.`} confirm="Delete page" onConfirm={onDelete} onCancel={() => setDialog(undefined)} />}
       {dialog === "import" && (
         <Dialog title="Import markdown" onClose={() => setDialog(undefined)}
-          footer={<><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button kind="primary" disabled={!markdown.trim()} onClick={() => { onImport(fromMarkdown(markdown)); setDialog(undefined); setMarkdown(""); }}>Import as new page</Button></>}>
-          <TextArea label="Markdown" rows={10} mono value={markdown} onInput={setMarkdown} />
+          footer={<><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button kind="primary" disabled={!markdown.trim()} onClick={() => { onImport(fromMarkdown(markdown)); setDialog(undefined); onMarkdown(""); }}>Import as new page</Button></>}>
+          <TextArea label="Markdown" rows={10} mono value={markdown} onInput={onMarkdown} />
         </Dialog>
       )}
     </article>

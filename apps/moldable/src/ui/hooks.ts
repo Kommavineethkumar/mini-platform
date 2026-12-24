@@ -19,8 +19,12 @@ export function useSignals(): () => Signal {
   return () => { const s = { aborted: false }; all.current.push(s); return s; };
 }
 
-/** Nothing the person can see has the keyboard: it is on the page, or on something that was just hidden. */
+/**
+ * Nothing the person can see has the keyboard: it is on the page, or on something that was just hidden. Not while another
+ * window has it: a page opened from Mini's sidebar must not take the keyboard out of the sidebar.
+ */
 export function focusLost(): boolean {
+  if (!document.hasFocus()) return false;
   const at = document.activeElement;
   return !at || at === document.body || !!at.closest("[hidden]");
 }

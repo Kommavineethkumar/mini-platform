@@ -13,6 +13,8 @@ import { Tools } from "../src/ui/Tools";
 import { makeProps } from "./surface-fixtures";
 import { click, fakeServices, key, menuItem, mount, must, settle } from "./ui-helpers";
 
+// happy-dom answers false in a page nobody clicked.
+document.hasFocus = () => true;
 let current: ReturnType<typeof mount> | undefined;
 afterEach(() => { current?.unmount(); current = undefined; vi.unstubAllGlobals(); });
 const at = () => document.activeElement as HTMLElement;
@@ -52,6 +54,21 @@ describe("a narrow pane, where the inspector covers the section", () => {
 });
 
 describe("leaving a section from inside it", () => {
+  it("does not take the keyboard from another window, as when a page's row is pressed in Mini's sidebar", async () => {
+    const f = fakeServices();
+    const page = { id: "p1", title: "Notes", snippets: [], updated: 1 };
+    await savePage(f.store, page as never);
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    current = mount(<App services={f.services} />);
+    await settle();
+    (document.activeElement as HTMLElement | null)?.blur();
+    current.unmount();
+    current = mount(<App services={f.services} open={{ page: "p1", seq: 1 }} />);
+    await settle();
+    await vi.waitFor(() => expect(current?.q('[aria-label="Notebook"]')).toBeTruthy());
+    expect(at()).toBe(document.body);
+    away.mockRestore();
+  });
   it("Load sample notebook, on the strip that goes, puts the keyboard in the notebook", async () => {
     const { ui } = await openApp(1200, "1", true);
     await press(ui.byText(".mo-coach button", "Load sample notebook"));

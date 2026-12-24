@@ -48,7 +48,7 @@ export const ICON_ALIASES: Readonly<Record<string, string>> = {
 const PERMISSIONS: readonly AppPermission[] = ["storage.kv", "notify", "net.fetch", "model"];
 const NAME_MAX = 40;
 const DESCRIPTION_MAX = 120;
-const SAY_MAX = 160;
+const SAY_MAX = 280;
 const DEFAULT_NAME = "My app";
 const DEFAULT_ICON = "box";
 
@@ -63,7 +63,7 @@ export function parseReply(reply: string): ParsedReply {
   let say: string | undefined;
   const sayLine = /^[ \t]*@@SAY\b[ \t]*(.*)$/m.exec(text);
   if (sayLine) {
-    say = cap(sayLine[1].trim(), SAY_MAX) || undefined;
+    say = capWords(sayLine[1].trim(), SAY_MAX) || undefined;
     text = text.slice(0, sayLine.index) + text.slice(sayLine.index + sayLine[0].length + 1);
   }
 
@@ -240,6 +240,12 @@ function text(value: unknown): string {
 function cap(value: string, max: number): string {
   const chars = Array.from(value);
   return chars.length <= max ? value : chars.slice(0, max).join("").trimEnd();
+}
+
+/** `cap`, ended at a word, with an ellipsis when something was left out: a sentence the person reads. */
+function capWords(value: string, max: number): string {
+  const kept = cap(value, max);
+  return kept === value ? value : `${kept.replace(/\s+\S*$/, "").replace(/[\s,;:.]+$/, "")}…`;
 }
 
 function decodeEntities(value: string): string {

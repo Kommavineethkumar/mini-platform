@@ -26,7 +26,7 @@ export function useKeepPlace(root: RefObject<HTMLElement>): void {
       if (!(t instanceof Element) || !box?.contains(t)) return;
       last.current = {
         el: t, column: t.closest(".col"),
-        zone: t.closest(".quick") ? "add" : t.closest(".tb-filters") ? "filters" : t.closest(".tb-nomatch") ? "no-match" : null,
+        zone: t.closest(".quick") ? "add" : t.closest(".tb-filters, .tb-clear") ? "filters" : t.closest(".tb-nomatch") ? "no-match" : null,
       };
       const id = t.closest<HTMLElement>("[data-task], .task-wrap")?.querySelector<HTMLElement>("[data-task]")?.dataset.task
         ?? (t as HTMLElement).dataset.task ?? t.closest<HTMLElement>("[data-undo]")?.dataset.undo;
@@ -46,6 +46,8 @@ export function useKeepPlace(root: RefObject<HTMLElement>): void {
     const recover = (tries: number) => {
       const box = root.current, lost = last.current, doc = box?.ownerDocument;
       if (!box || !doc || !lost || usable(lost.el as HTMLElement)) return;
+      // A Labs view covers the board and keeps the keyboard itself: not to a card behind it.
+      if (box.querySelector(".tb-lab")) return;
       const at = doc.activeElement;
       if (at && at !== doc.body && at !== doc.documentElement && at !== lost.el) return;
       if (!doc.hasFocus()) return;
