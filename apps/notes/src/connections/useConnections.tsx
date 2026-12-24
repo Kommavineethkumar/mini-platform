@@ -40,6 +40,8 @@ interface Done { words: string; texts: { id: string; title: string; before: stri
 
 export interface Connections {
   shown: boolean;
+  /** Close the page: another one takes its place. */
+  hide: () => void;
   row: ComponentChildren; page: ComponentChildren;
   /** One line at the foot of the app: links left on an old title, or what was just changed, with Undo. */
   notice: ComponentChildren;
@@ -226,8 +228,9 @@ export function useConnections(
     return start ? [{ id: start }] : here;
   }, [open?.trail, lib]);
 
-  if (!on) return { shown: false, row: null, page: null, notice: null };
+  if (!on) return { shown: false, row: null, page: null, notice: null, hide: () => {} };
   return {
+    hide: () => setOpen(null),
     shown,
     show: (id) => void show("around", id),
     row: notes && (

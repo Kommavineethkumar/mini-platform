@@ -851,6 +851,7 @@ export class Controller {
       // Round one hundred and fifty-eight: and the Agent's other views of this origin hear it too (`stainKept`).
       ...(cfg.labsStain ? { onStainKept: (workspace: string) => this.stainKept(workspace) } : {}),
       labsGenUi: cfg.labsGenUi,
+      labsCompare: cfg.labsCompare,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
       ...(liveBoard ? { liveBoard: { ...liveBoard, model: modelFor(this.state.models, pm.provider, pm.model)?.id } } : {}),
@@ -8817,6 +8818,13 @@ export class Controller {
     const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS);
     if (cutFrom) this.cutAttachments.set(chip, cutFrom);
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
+  }
+
+  /** A message a teammate suggested for this person's own chat, put in its message box after what is there. Never sent. */
+  async useSuggestion(chatId: string, text: string): Promise<void> {
+    if (this.openId() !== chatId) await this.open(chatId);
+    if (this.disposed || this.openId() !== chatId) return;
+    this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
   }
 
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */

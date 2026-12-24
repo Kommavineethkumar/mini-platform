@@ -87,7 +87,7 @@ it("refuses a recipe that would keep starting itself", async () => {
   const t = await sheet(undefined, { ...recipe, inputs: [], actions: ["schedule.event.create.v1"] }, new Set(["dev.mini.schedule"]));
   await press("When something happens");
   await press("An event is about to start");
-  expect(root.textContent).toContain("Works while meeting reminders are on");
+  expect(root.textContent).toContain("Runs 5 minutes before, while “Remind me before my events” is on");
   await press("Save");
   expect(root.querySelector('[role="alert"]')?.textContent).toContain("keep starting itself again");
   expect(t.save).not.toHaveBeenCalled();

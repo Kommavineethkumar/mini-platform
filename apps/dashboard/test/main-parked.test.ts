@@ -32,6 +32,7 @@ vi.mock("../src/dashWriter", () => ({ DashWriter: class { visible() {} fromShell
 vi.mock("../src/store", () => ({ Store: class {
   calls = { load: 0, declsForced: 0, declsResume: 0, inbox: 0, owe: 0 };
   library = { value: [] as unknown[] };
+  pins = { pane: "", receive: async () => {} };
   minute = { value: 0 };
   scheduler = { pause: () => {} };
   toShell?: unknown;

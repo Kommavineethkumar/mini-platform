@@ -77,14 +77,18 @@ describe("items in a message", () => {
 
   it("sends them as links under what is written, and reads them back", () => {
     const body = withItems("Can you look?\n", [task, project]);
-    expect(body).toBe("Can you look?\nmini://open?app=dev.mini.teamboard&view=main&task=t_1\nmini://open?app=dev.mini.portal&view=main&project=p-2");
+    expect(body).toBe("Can you look?\nmini://open?app=dev.mini.teamboard&item=task%3At_1\nmini://open?app=dev.mini.portal&item=project%3Ap-2");
     expect(splitItems(body)).toEqual({ text: "Can you look?", items: [task, project] });
     expect(splitItems(withItems("", [task]))).toEqual({ text: "", items: [task] });
+    // the link says where the item is, as one copied from its view does, and one of those counts the same
+    const placed = { ...task, workspace: "ws_1", project: "p1" };
+    expect(withItems("", [placed])).toBe("mini://open?app=dev.mini.teamboard&item=task%3At_1&ws=ws_1&prj=p1");
+    expect(splitItems("mini://open?app=dev.mini.teamboard&view=main&item=task:t_1&ws=ws_1&prj=p1").items).toEqual([placed]);
   });
 
   it("leaves text alone: a link in a sentence, above other words, for another app, or with more in it", () => {
-    for (const body of ["see mini://open?app=dev.mini.teamboard&view=main&task=t_1", `${withItems("", [task])}\nwhat about this`, "mini://open?app=dev.mini.portal&view=main&task=t_1",
-      "mini://open?app=dev.mini.teamboard&view=main&task=t_1&workspace=w", "mini://open?app=dev.mini.teamboard&view=main&task=../x", "just words\n"]) expect(splitItems(body)).toEqual({ text: body, items: [] });
+    for (const body of ["see mini://open?app=dev.mini.teamboard&item=task%3At_1", `${withItems("", [task])}\nwhat about this`, "mini://open?app=dev.mini.portal&item=task%3At_1", "mini://open?app=dev.mini.canvas&item=board%3A1",
+      "mini://open?app=dev.mini.teamboard&item=task%3At_1&title=Launch", "mini://open?app=dev.mini.teamboard&item=task%3A..%2Fx", "just words\n"]) expect(splitItems(body)).toEqual({ text: body, items: [] });
     expect(withItems("hi", [{ kind: "task", id: "a b&c=d" }])).toBe("hi");
   });
 
@@ -100,6 +104,7 @@ describe("items in a message", () => {
     expect(lastLine(msg(1, { body: withItems("", [task, project]) }), names, me)).toBe("Bea Lund: Shared 2 items");
     // a mail's preview arrives cut to a length
     expect(previewText("Can you look?\nmini://open?app=dev.mini.teamb", names)).toBe("Can you look?");
+    expect(previewText("Can you look?\nmini://open?app=dev.mini.teamboard&item=task%3At_1&w", names)).toBe("Can you look?");
     expect(previewText("It is at\nmini://settings", names)).toBe("It is at mini://settings");
   });
 });
