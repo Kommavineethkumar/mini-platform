@@ -321,6 +321,8 @@ pub enum WindowOp {
     Float(bool),
     /// Put this window into full screen (`true`) or back (`false`). A window already there is left alone.
     FullScreen(bool),
+    /// Give the keyboard to the native page this view of the shell shows (its id), where it shows one.
+    PageKeyboard(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1084,6 +1086,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
                 Ok(ShellIpc::Window(WindowOp::Float(on)))
             }
+            Some("pageKeyboard") => match v.get("instance").and_then(|i| i.as_str()).filter(|i| !i.is_empty() && i.len() <= 128) {
+                Some(i) => Ok(ShellIpc::Window(WindowOp::PageKeyboard(i.to_string()))),
+                None => Err(MiniError::invalid("window pageKeyboard needs the view's instance")),
+            },
             Some("fullscreen") => {
                 let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
                 Ok(ShellIpc::Window(WindowOp::FullScreen(on)))
@@ -1362,6 +1368,9 @@ mod tests {
 
     #[test]
     fn window_fullscreen_parses_a_boolean_only() {
+        assert_eq!(parse(r#"{"type":"window","op":"pageKeyboard","instance":"v_1"}"#).unwrap(), ShellIpc::Window(WindowOp::PageKeyboard("v_1".into())));
+        assert!(parse(r#"{"type":"window","op":"pageKeyboard"}"#).is_err());
+        assert!(parse(r#"{"type":"window","op":"pageKeyboard","instance":""}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"fullscreen","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::FullScreen(true)));
         assert_eq!(parse(r#"{"type":"window","op":"fullscreen","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::FullScreen(false)));
         for bad in [

@@ -473,6 +473,13 @@ describe("the kit both sides share", () => {
     expect(over.changes()).toEqual([["c", "3"], ["a", null]]);
     expect(base.get("a")).toBe("1");
   });
+  it("knows when Mini does not run the job by itself, also after it was turned off or paused", () => {
+    const run = (t: number, asked?: boolean) => ({ at: t, ok: true, text: "", ...(asked ? { asked } : {}) });
+    expect(kit.asleep({ runs: [] })).toBe(true);
+    expect(kit.asleep({ woken: at(8, 30), runs: [run(at(8, 30))] })).toBe(false);
+    expect(kit.asleep({ woken: at(8, 30), runs: [run(at(10), true), run(at(8, 30))] })).toBe(false);
+    expect(kit.asleep({ woken: at(8, 30, 20), runs: [run(at(8, 32)), run(at(8, 30, 20))] })).toBe(true);
+  });
   it("cuts what a run says, and reads a damaged note as nothing", () => {
     expect(kit.clean("one\ntwo three four")).toBe("one two th");
     expect(kit.readState("x")).toEqual({ runs: [] });

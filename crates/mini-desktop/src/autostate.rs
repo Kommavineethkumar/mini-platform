@@ -389,11 +389,11 @@ pub const PAGE_RECENT_ACTS: [&str; 4] = ["next", "back", "release", "cancel"];
 /// jumps are Ctrl+1..9 and Ctrl+Cmd+N; elsewhere Alt+1..9, Ctrl+Shift+S and F11 (`RUN_KEYS` of `sdk/types/shellKeys.ts`). The
 /// page names what it sees by modifiers alone and the other platform's names are dropped here.
 #[cfg(target_os = "macos")]
-pub const PAGE_RUN_KEYS: [&str; 11] =
-    ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+Mod+N", "Ctrl+`"];
-#[cfg(not(target_os = "macos"))]
 pub const PAGE_RUN_KEYS: [&str; 12] =
-    ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9", "Mod+Shift+S", "F11", "Ctrl+`"];
+    ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+Mod+N", "Ctrl+`", "Ctrl+Shift+`"];
+#[cfg(not(target_os = "macos"))]
+pub const PAGE_RUN_KEYS: [&str; 13] =
+    ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9", "Mod+Shift+S", "F11", "Ctrl+`", "Ctrl+Shift+`"];
 
 /// The shell shortcuts a native page may hand to the shell, in the shell's shortcut-table spelling: `SHELL_KEYS` and
 /// `LAB_KEYS` of `sdk/types/shellKeys.ts`. A page names one of these and nothing else, so no other keystroke leaves it.
