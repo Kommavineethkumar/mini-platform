@@ -510,7 +510,7 @@ describe("browser.tabs.group.v1", () => {
   it("rejects bad input before touching storage", async () => {
     const c = ctx({ [KV.tabs]: many });
     for (const bad of [{ groups: [{ name: "", tabIds: ["a"] }] }, { groups: [{ name: "x", tabIds: [] }] }, { groups: [{ name: "x", tabIds: [1] }] }, { groups: [{ name: "n".repeat(41), tabIds: ["a"] }] }, { ungroup: "a" }, { groups: Array.from({ length: 21 }, () => ({ name: "x", tabIds: ["a"] })) }]) {
-      await expect(worker["browser.tabs.group.v1"](bad as any, c)).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(worker["browser.tabs.group.v1"](bad as never, c)).rejects.toMatchObject({ code: "invalid_input" });
     }
     expect(c.kv.get(KV.tabs)).toBe(many);
   });

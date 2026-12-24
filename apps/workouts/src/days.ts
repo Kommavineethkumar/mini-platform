@@ -46,6 +46,8 @@ export const mondayOf = (day: string): string => addDays(day, -((weekdayOf(day) 
 const sameYear = (a: string, b: string): boolean => a.slice(0, 4) === b.slice(0, 4);
 const yearIf = (day: string, today: string): string => (sameYear(day, today) ? "" : ` ${day.slice(0, 4)}`);
 const monthName = (day: string): string => MONTHS[Number(day.slice(5, 7)) - 1] ?? "";
+/** "December 2026" */
+export const monthTitle = (month: string): string => `${monthName(month)} ${month.slice(0, 4)}`;
 
 /** "3 December", with its year only when that is not this year. */
 export const shortDate = (day: string, today: string): string => `${dayNumber(day)} ${monthName(day)}${yearIf(day, today)}`;

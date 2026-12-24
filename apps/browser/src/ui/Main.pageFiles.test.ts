@@ -16,7 +16,7 @@ import { boot, dispatch, settings, uid } from "../state";
 import { openMenuGroup } from "../test-support/moreMenu";
 
 // biome-ignore lint/suspicious/noExplicitAny: a band command's input and answer are whatever that command takes
-const handlers = new Map<string, (input: any) => any>();
+const handlers = new Map<string, (input: unknown) => unknown>();
 let root: HTMLElement;
 let spy: { mockRestore(): void };
 const settle = () => new Promise((r) => setTimeout(r, 40));

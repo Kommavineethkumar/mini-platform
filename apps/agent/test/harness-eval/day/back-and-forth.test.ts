@@ -80,7 +80,7 @@ const ROWS: Record<string, Row> = {
   Spending: {
     did: [["spending.currency.set.v1", { currency: "INR" }]],
     steps: [
-      ["spending.add.v1", { amount: 10, what: "Tea" }], ([tea]) => ["spending.update.v1", { id: tea?.entry.id, amount: 12 }], ([tea]) => ["spending.update.v1", { id: tea?.entry.id, category: "Food" }], ([tea]) => ["spending.delete.v1", { id: tea?.entry.id }], ["spending.limit.set.v1", { limit: 5000 }],
+      ["spending.add.v1", { amount: 10, what: "Tea" }], ([tea]) => ["spending.update.v1", { id: tea?.entry.id, amount: 12 }], ([tea]) => ["spending.update.v1", { id: tea?.entry.id, category: "Health" }], ([tea]) => ["spending.delete.v1", { id: tea?.entry.id }], ["spending.limit.set.v1", { limit: 5000 }],
     ],
     see: [["spending.month.v1", {}]],
   },

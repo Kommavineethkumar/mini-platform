@@ -82,7 +82,7 @@ export const LISTED = 200;
 export const LISTED_MOST = 2000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint; /** Where it went, when a team’s place is open. */ message?: string } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; /** This chat had made it already, so nothing was added. */ already?: true; undo?: UndoHint | null; /** Where it went, when a team’s place is open. */ message?: string } };
   "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number; total?: boolean } | undefined; output: { notes: NoteView[]; total?: number } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };

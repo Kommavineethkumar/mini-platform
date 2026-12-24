@@ -12,7 +12,7 @@ const { WatchLog } = await import("./WatchLog");
 
 const watch = { id: "w_1", url: "https://fx.example/usd", title: "Dollar to rupee", rule: { kind: "change" }, once: false } as Watch;
 const AT = Date.UTC(2026, 11, 24, 11, 28);
-let root: HTMLElement, kv: Map<string, unknown>, sent: { action: string; input: any }[], answers: Record<string, (input: any) => unknown>;
+let root: HTMLElement, kv: Map<string, unknown>, sent: { action: string; input: unknown }[], answers: Record<string, (input: any) => unknown>;
 const ctx: LogCtx = {
   async cap(capability, op, a: any = {}) {
     if (capability !== "storage.kv") return {};

@@ -71,7 +71,8 @@ export class PtyLink {
   messages = 0;
 
   constructor(url: string, open: (url: string) => LinkSocket = (u) => new WebSocket(u) as unknown as LinkSocket) {
-    const ws = (this.ws = open(url));
+    const ws = open(url);
+    this.ws = ws;
     ws.binaryType = "arraybuffer";
     let opened!: () => void, failed!: (e: Error) => void;
     this.ready = new Promise<void>((res, rej) => { opened = res; failed = rej; });

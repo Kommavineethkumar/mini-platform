@@ -1008,6 +1008,9 @@ img.mini-app-icon[src$="#jelly"] {
   filter:
     drop-shadow(0 calc(var(--jelly-s) * 0.012) calc(var(--jelly-s) * 0.012) var(--icon-edge))
     drop-shadow(calc(var(--jelly-s) * 0.02) calc(var(--jelly-s) * 0.045) calc(var(--jelly-s) * 0.05) var(--icon-fall));
+  /* Drawn once and kept: without it every repaint of the sidebar works the two shadows of all its icons out again, which
+     was half the wait when the person switches apps. The filter makes a stacking context already, so nothing moves. */
+  will-change: transform;
 }
 
 /* Mini's mark on the About page (settings/MiniMark.tsx): the flower, with its eyes as a second image laid over it, so

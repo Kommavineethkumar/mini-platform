@@ -94,7 +94,7 @@ export class Day extends WholeMini {
 
   private pending = new Map<string, Asked>();
 
-  private async asAgent(args: Obj): Promise<InvokeResponse> {
+  private async heldInvoke(args: Obj): Promise<InvokeResponse> {
     const extra = Object.fromEntries(["idempotencyKey", "mustAsk", "private", "attended"].flatMap((k) => (args[k] === undefined ? [] : [[k, args[k]]]))) as InvokeExtra;
     const r = await this.invoke(args.action as string, args.input ?? {}, args.task as string, args.mode as Mode, args.context as RunContext, extra);
     return r as InvokeResponse;
@@ -141,7 +141,7 @@ export class Day extends WholeMini {
       case "actions.invoke":
         switch (op) {
           case "list": return { actions: this.actions };
-          case "invoke": return this.asAgent(a);
+          case "invoke": return this.heldInvoke(a);
           case "together": return this.changeTogether!(a.task as string, a as never, a.context as RunContext);
           case "ask": { const request = `ask_${++this.made}`; this.pending.set(request, { request, question: a.prompt as string }); this.questionsOf.set(request, a); return { request }; }
           default: return {};
@@ -185,11 +185,11 @@ export class Day extends WholeMini {
       capStream: (_c: string, _op: string, req: CompleteRequest) => (live() ? this.reply(req) : never()),
       actions: { list: async () => this.actions },
       ui: new Proxy({}, { get: () => () => undefined }),
-      invoke: (action: string, input: unknown, o?: Obj) => (live() ? this.asAgent({ action, input, ...o }) : new Promise(() => {})),
+      invoke: (action: string, input: unknown, o?: Obj) => (live() ? this.heldInvoke({ action, input, ...o }) : new Promise(() => {})),
       hostFetch: async (path: string, init: RequestInit = {}) => {
         if (!live()) return new Promise(() => {});
         const id = /\/requests\/([^/]+)\/wait/.exec(path)?.[1];
-        const body = id ? await this.wait(decodeURIComponent(id)) : path.endsWith("/actions/invoke") ? await this.asAgent(JSON.parse(String(init.body)) as Obj).catch((e: Error & { code?: string }) => ({ error: { code: e.code, message: e.message } })) : refuse("not_found", path);
+        const body = id ? await this.wait(decodeURIComponent(id)) : path.endsWith("/actions/invoke") ? await this.heldInvoke(JSON.parse(String(init.body)) as Obj).catch((e: Error & { code?: string }) => ({ error: { code: e.code, message: e.message } })) : refuse("not_found", path);
         return new Response(JSON.stringify(body));
       },
     };

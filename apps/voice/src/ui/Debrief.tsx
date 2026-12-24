@@ -288,7 +288,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
             </div>
             {fromBefore}
             {speech && said ? <SpeakBox label="Debrief text" value={pasted} onText={setPasted} speech={speech} long={{ placeholder: EXAMPLE, speak: "Record a debrief" }} onStart={() => said.listen.pause()} onBusy={setSpeaking} onLeft={() => (words) => setPasted((was) => joined(was, words))}
-              first={(busy) => <Button kind={pasted.trim() && !busy ? "primary" : ""} disabled={busy || !pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>} /> : <>
+              first={(busy, deaf) => <Button kind={(pasted.trim() || deaf) && !busy ? "primary" : ""} disabled={busy || !pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>} /> : <>
             <TextArea ariaLabel="Debrief text" rows={6} resizable value={pasted} onInput={setPasted} placeholder={EXAMPLE} />
             <div class="btns">
               <Button kind={textFirst || pasted.trim() ? "primary" : ""} disabled={!pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>

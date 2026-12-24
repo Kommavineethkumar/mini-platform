@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { markReady, registerFrame } from "../frame/bridge";
 import { columns, type ViewItem } from "./layout";
 import {
-  CURRENT_KEY, SAVE_DELAY, __resetRoomsForTests, currentRoom, currentRoomId, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, flushRooms, leaveRoom, renameRoomTo,
+  CURRENT_KEY, SAVE_DELAY, __resetRoomsForTests, currentRoom, currentRoomId, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, flushRooms, leaveRoom, renameRoomTo, roomsIn,
   resizeRoomPanes, rooms, roomsKey, roomsState, saveAsRoom, suggestion,
 } from "./roomsStore";
 import { parseRooms, serializeRooms, type RoomsState } from "./rooms";
@@ -171,6 +171,16 @@ describe("the rooms store", () => {
     flushRooms();
     deleteRoomWithUndo(a.id);
     elsewhere((s) => ({ ...s, rooms: s.rooms.filter((r) => r.id !== b.id) }));
+    vi.advanceTimersByTime(SAVE_DELAY);
+    expect(names()).toEqual([]);
+  });
+
+  it("a delete made here stands after the rooms of another workspace were looked at (Kept copies in Settings does)", () => {
+    layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
+    const a = must(saveAsRoom({ name: "A" }));
+    flushRooms();
+    deleteRoomWithUndo(a.id);
+    expect(roomsIn("ws_other")).toEqual([]);
     vi.advanceTimersByTime(SAVE_DELAY);
     expect(names()).toEqual([]);
   });

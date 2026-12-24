@@ -804,6 +804,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mi-group-rows { position: relative; padding-inline-start: 14px; margin-block-end: var(--sp-1); }
 .mi-group-rows::before { content: ""; position: absolute; inset-block: 2px; inset-inline-start: 14px; width: 1px; background: var(--hair2); }
 .mi-sep { height: 1px; flex: none; margin: 4px 10px; background: var(--hair2); }
+/* Rows come and go with what the person may do: a line with no row on one of its sides is not drawn. */
+.mi-sep + .mi-sep, .mini-menu-rows > .mi-sep:first-child, .mini-menu-rows > .mi-sep:last-child { display: none; }
 /* A listbox: a field that opens a list whose rows can carry a face and a second line. */
 .mini-listbox { display: flex; align-items: center; gap: 7px; text-align: start; cursor: default; }
 .mini-listbox:disabled { opacity: var(--op-disabled); }

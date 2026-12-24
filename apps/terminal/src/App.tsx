@@ -1599,7 +1599,7 @@ export function App() {
       ready = true;
       await update(initialList);
     })();
-    mini.actions.list().then((l) => {
+    mini.actions.list({ apps: [AGENT_APP] }).then((l) => {
       if (dead) return;
       const listed = l.some((a) => a.appId === AGENT_APP);
       // This is the current action list, not an app installation or permission check.

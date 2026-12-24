@@ -180,8 +180,8 @@ describe("Notebook", () => {
   it("duplicates a snippet below itself, and puts a deleted one back where it was", async () => {
     const t = await open();
     await click(t.ui.byText('[role="option"]', "Welcome"));
-    const sources = () => t.ui.qa("section.sf-snip").map((s) => s.getAttribute("aria-label") + "|" + (s.querySelector("textarea")?.value ?? s.textContent));
-    const pick = async (i: number, item: string) => { await click(t.ui.qa("section.sf-snip")[i].querySelector<HTMLElement>('button[aria-label="More"]')); await click(menuItem(item)); await settle(); };
+    const sources = () => t.ui.qa("section.sf-snip").map((s) => `${s.getAttribute("aria-label")}|${s.querySelector("textarea")?.value ?? s.textContent}`);
+    const pick = async (i: number, item: string) => { await click(t.ui.qa("section.sf-snip")[i]!.querySelector<HTMLElement>('button[aria-label="More"]')); await click(menuItem(item)); await settle(); };
     const before = sources();
     await pick(0, "Duplicate");
     expect(sources()).toHaveLength(before.length + 1);

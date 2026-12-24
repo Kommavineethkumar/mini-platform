@@ -12,8 +12,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 
 export function readWas(v: unknown): Omit<Was, "v" | "on"> {
   if (!isObj(v)) return { top: 0, steps: [] };
-  // Written before this kept more than the last change.
-  if (typeof v.after === "number") return { top: v.after, steps: [{ after: v.after, bill: v.bill ?? null }] };
+  // Written before a taken back change was kept: the last change, and with it perhaps those before it.
+  if (typeof v.after === "number") return { top: v.after, steps: [{ after: v.after, bill: v.bill ?? null }, ...(Array.isArray(v.earlier) ? v.earlier : []).flatMap((e) => (isObj(e) && typeof e.change === "number" ? [{ after: e.change, bill: e.bill ?? null }] : []))] };
   const steps = (Array.isArray(v.steps) ? v.steps : []).filter((s): s is Step & Record<string, unknown> => isObj(s) && typeof s.after === "number");
   return { top: Math.max(typeof v.top === "number" ? v.top : 0, ...steps.map((s) => s.after)), steps };
 }
@@ -21,7 +21,8 @@ export function readWas(v: unknown): Omit<Was, "v" | "on"> {
 export const withStep = (was: Omit<Was, "v" | "on">, step: Step, on: string): Was => ({ v: 1, on, top: Math.max(was.top, step.after), steps: [step, ...was.steps.filter((s) => !s.undone)].slice(0, STEPS_MAX) });
 /** The change to take back, or with `again` the one taken back to make again. A word for why not. */
 export function stepFor(was: Omit<Was, "v" | "on">, change: number | undefined, again: boolean, now: { rev: number } | null): Step | "none" | "changed" {
-  const s = change === undefined ? was.steps.find((x) => !!x.undone === again) : was.steps.find((x) => x.after === change);
+  // Without its number, only a change just made is meant, never the one before a change that was taken back.
+  const s = change !== undefined ? was.steps.find((x) => x.after === change) : again ? was.steps.find((x) => x.undone) : was.steps[0];
   if (!s) return change !== undefined && was.steps.length ? "changed" : "none";
   if (!!s.undone !== again) return "none";
   const before = isObj(s.bill) && typeof s.bill.rev === "number" ? s.bill.rev : null;
