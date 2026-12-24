@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -747,6 +747,20 @@
       "type": "boolean",
       "title": "Labs: Replace in every file",
       "description": "Find in files gains Replace: type the new words, see each line as it is and as it will be, untick what should stay, and change them all with one button. A file that changed in the meantime is left alone and named, and Undo puts everything back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsJsonView",
+      "type": "boolean",
+      "title": "Labs: Read JSON as an outline",
+      "description": "JSON files gain Outline next to Edit: rows that fold and say what is inside, with search, dates in plain words, and a button to copy the path or the value of a row. A list of similar items can be read as a table. Outline only shows the file, and Go to line leads back to the text. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLogView",
+      "type": "boolean",
+      "title": "Labs: Read a log file",
+      "description": "Log files (.log, .out, .err and the numbered ones) open at their newest lines, however large they are. A strip shows when errors and warnings came, Problems gathers like errors into one row each, and new lines come in as they are written. It only reads the file. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
