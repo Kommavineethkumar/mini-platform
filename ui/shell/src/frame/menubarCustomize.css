@@ -10,9 +10,11 @@
 /* The app an item comes from, on the item's own line. */
 .mbc-from { margin-left: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 /* Under the item's name, past the box in front of it. */
-.mbc-note { margin: 0 0 var(--sp-1); padding-left: calc(16px + var(--sp-2)); font-size: var(--fs-sm); color: var(--muted); text-wrap: pretty; } /* style-ok: the checkbox is 16px */
+.mbc-note { margin: 0 0 var(--sp-1); padding-left: calc(16px + var(--sp-2)); font-size: var(--fs-sm); color: var(--muted); text-wrap: wrap; } /* style-ok: the checkbox is 16px */
 .mbc-app { gap: var(--sp-4); }
-.mbc-ico-gap { width: 15px; flex: none; } /* style-ok: matches the 15px action icon beside it */
+.mbc-ico { width: 15px; flex: none; display: inline-flex; } /* style-ok: as wide as the 15px action icon in the list below */
+/* With a line under the name, the picture stays beside the name. */
+.tb-cust-row:has(.mbc-note) > .mbc-ico { align-self: flex-start; margin-top: calc((1lh - 15px) / 2); } /* style-ok: as above */
 /* In Settings the card already holds the side inset; rows keep their own small inset so the hover fill has room. */
 .mbc-page { padding: var(--sp-3) 0; }
 .mbc-key { display: inline-flex; align-items: center; gap: var(--sp-3); }
