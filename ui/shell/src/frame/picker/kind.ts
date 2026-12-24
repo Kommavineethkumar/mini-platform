@@ -14,6 +14,7 @@ const BY_ID: readonly (readonly [string, string])[] = [["snippet:", "Snippet"], 
 /** The word for `it`, or null where it would say nothing new: a row that is not one of a kind (an answer, an undo), one whose
  *  second line is the word already, and, with nothing typed, one under a heading that names the kind. */
 export function kindWord(it: PaletteItem, heading?: string, typed = true): string | null {
+  if (it.id.startsWith("quick:new-")) return null; // Under "New" (palette/make.ts), where the others have no word either.
   const word = it.kind === "view" ? BY_ID.find(([start]) => it.id.startsWith(start))?.[1] : WORD[it.kind];
   if (!word || it.sub === word) return null;
   return !typed && heading !== undefined && (heading === KIND_TITLE[it.kind] || heading === `${word}s`) ? null : word;

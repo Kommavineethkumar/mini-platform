@@ -672,6 +672,8 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     void import("./palette/hitRun").then((m) => m.runHitPayload(payload), failToast);
     return;
   }
+  // Something new to make (palette/make.ts), picked in the floating launcher.
+  if (kind === "make") { void import("./palette/makeRun").then((m) => m.runMakePayload(payload), failToast); return; }
   if (kind === "action" && typeof payload.actionId === "string") {
     const input = payload.input && typeof payload.input === "object" && !Array.isArray(payload.input) ? (payload.input as Record<string, unknown>) : {};
     const title = typeof payload.title === "string" ? payload.title : payload.actionId;

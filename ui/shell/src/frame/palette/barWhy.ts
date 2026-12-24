@@ -13,6 +13,8 @@ import { PASTED_GROUP_KEY } from "./pasteCall";
 import { GLANCE_GROUP_KEY } from "./glance";
 import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
+import { MAKE_GROUP_KEY } from "./make";
+import { OPEN_NOW_GROUP_KEY } from "./openNow";
 import { QUICK_GROUP_KEY } from "./quickAdd";
 
 /** At most this many reasons are given, most telling first. */
@@ -135,6 +137,12 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       if (app) add(query ? `${app} offers it and you are in ${app}, so it gets a small lift.` : `${app} offers it, and ${app} is the pane you are in.`);
       if (query) add(...queryReasons(query, item));
       else if (used) add("You used it lately on this device, so it comes early among them.");
+      return out;
+    case OPEN_NOW_GROUP_KEY:
+      add("It is open already, so going to it comes before opening it again.");
+      return out;
+    case MAKE_GROUP_KEY:
+      add("What you typed asks for something new.", "Nothing is made until you press it.");
       return out;
     case QUICK_GROUP_KEY:
       add("What you typed says what to make or when it is, so making it comes first.", "Nothing is made until you press it.");
