@@ -258,7 +258,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dl-file { width: 30px; height: 30px; flex: none; border-radius: var(--c-tile-r, 7px); background: var(--fill2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .dl-main { flex: 1; min-width: 0; }
 .dl-name { font-size: var(--fs-body); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.dl-sub { font-size: var(--fs-sm); color: var(--muted); }
+.dl-sub { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 /* One line for the site, however long its name: the rest of it is in the title. */
 .dl-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A row's own button starts where the row's words start; its padding hangs outside. */
@@ -607,10 +607,12 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 /* Pane chrome stays usable at the shell's 280px minimum. */
 .br-bar { min-width: 0; box-sizing: border-box; }
 .br-bar > .ib, .eng-chip { flex-shrink: 0; }
-.engine-progress { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); min-width: 0; font-size: var(--fs-sm); }
+.engine-progress { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); min-width: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .engine-progress.banner { background: var(--fill); border-bottom: 1px solid var(--hair); }
 .engine-progress-detail { flex: 1; min-width: 0; overflow-wrap: anywhere; display: grid; gap: var(--sp-1); }
 .engine-progress progress { width: 100%; height: 4px; accent-color: var(--progress); }
+/* Beside its words in the engine menu, the bar takes the room they leave, not theirs. */
+.engine-progress > progress { flex: 1 1 var(--sp-10); width: auto; min-width: var(--sp-6); }
 /* Drawn with the app's own track: the engine's default one is black on black in dark. */
 .engine-progress progress[value] { appearance: none; -webkit-appearance: none; border: 0; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .engine-progress progress[value]::-webkit-progress-bar { background: var(--fill2); }
@@ -873,6 +875,9 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .rw-restored-p { margin: var(--sp-1) 0; font-size: var(--fs-body); }
 .rw-tag { font-weight: var(--fw-semibold); font-size: var(--fs-meta); }
 .rw-empty { opacity: .75; font-family: var(--sans); font-size: var(--fs-sm); line-height: 1.5; }
+/* Under the bar the line stands in the note's column, not against the pane's edge; in the form the note starts where the fields do. */
+.rw-status > .rw-empty { max-width: 680px; margin: var(--sp-3) auto 0; padding: 0 var(--sp-6); }
+.rw-ask > .rw-note { max-width: none; margin: 0; padding: 0; }
 .rw-unchecked { margin-top: var(--sp-6); font-family: var(--sans); font-size: var(--fs-sm); line-height: 1.5; }
 .rw-unchecked-sum { cursor: pointer; font-weight: var(--fw-medium); }
 .rw-unchecked-list { padding-left: var(--sp-5); }
@@ -958,7 +963,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .login-offer-note { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
 .login-offer-error { color: var(--danger-ink); }
 .login-offer-retry { padding: var(--sp-1) var(--sp-2) var(--sp-2); }
-.login-offer-acts { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); font-size: var(--fs-micro); }
+.login-offer-acts { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); font-size: var(--fs-meta); }
 .login-offer-acts .muted { flex: 1; }
 /* Offer to save a login (ui/LoginSave.tsx): the question, its three answers, and the way back in Site information. */
 .login-save-q { padding: var(--sp-2) var(--sp-2) var(--sp-1); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
@@ -1045,3 +1050,10 @@ p.err { color: var(--danger-ink); }
 .bm-suggest-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* A saved page: the star is filled in. Last in the file, after the plainer svg rules. */
 .br-bar .ib[aria-label="Edit bookmark"] svg { fill: currentColor; }
+/* Every fold opens with Mini's small chevron, not the engine's black triangle. It points at what it opens. */
+.dp-more > summary { width: fit-content; color: var(--muted); font-size: var(--fs-sm); }
+.dp-more > summary:hover { color: var(--ink); }
+:is(.dp-more, .sc-more, .rw-unchecked) > summary { display: flex; align-items: center; gap: var(--sp-15); list-style: none; }
+:is(.dp-more, .sc-more, .rw-unchecked) > summary::-webkit-details-marker { display: none; }
+:is(.dp-more, .sc-more, .rw-unchecked) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+:is(.dp-more, .sc-more, .rw-unchecked)[open] > summary::before { transform: rotate(45deg); }

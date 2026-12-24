@@ -111,7 +111,7 @@
 .bd-apps-search-key { margin-right: var(--sp-1); }
 .bd-apps-empty { font-size: var(--fs-body); overflow-wrap: anywhere; }
 /* Make “…” carries the whole search, so it wraps in place of running off a narrow pane. */
-.bd-apps-empty > .btn { max-width: 100%; white-space: normal; text-align: start; }
+.bd-apps-empty > .btn { max-width: 100%; padding-block: var(--sp-05); white-space: normal; text-align: start; }
 .bd-apps-part { grid-column: 1 / -1; }
 .bd-apps-part h3 { display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .bd-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: var(--sp-2); }
@@ -409,8 +409,8 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-keys-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); }
 .bd-keys-row:last-child { border-bottom: 0; }
 .bd-keys-key { margin: 0; }
-.bd-changes-ask { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
-.bd-changes-say { margin: 0 0 var(--sp-2); }
+p.bd-changes-ask { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
+p.bd-changes-say { margin: 0 0 var(--sp-2); }
 ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); list-style: disc; }
 .bd-stage[data-pointing] .bd-stage-view, .bd-stage[data-editing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
 .bd-point-hint { flex: none; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
@@ -437,7 +437,8 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .bd-compare-line:focus-visible::before { width: var(--sp-1); margin-left: calc(var(--sp-05) * -1); }
 .bd-compare-tags { position: absolute; left: var(--sp-2); right: var(--sp-2); bottom: var(--sp-2); display: flex; justify-content: space-between; gap: var(--sp-2); pointer-events: none; }
 .bd-compare-tag { pointer-events: auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
-.bd-compare-tag:hover { background: var(--fill); }
+/* A tint over its own ground: the app under the label never shows through its words. */
+.bd-compare-tag:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
 /* Under 720 px one thing at a time, full height: the app or the chat (the switch under the header), with the box always there. The
    side that is not shown stays loaded, so the app keeps what was typed into it. */
 .bd-work-side { flex: none; display: flex; justify-content: center; padding: var(--sp-15) var(--sp-2); border-bottom: 1px solid var(--hair); }
@@ -639,7 +640,7 @@ select.inp { padding-right: var(--sp-2); }
 .rd.warn { background: var(--warn-wash); } .rd.fail { background: var(--danger-wash); }
 .rd-i { display: inline-flex; margin-top: var(--sp-05); }
 .rd.pass .rd-i { color: var(--ok-ink); } .rd.warn .rd-i { color: var(--warn-ink); } .rd.fail .rd-i { color: var(--danger-ink); }
-.rd-items { display: grid; gap: var(--sp-05); padding-top: var(--sp-05); }
+ul.rd-items { display: grid; gap: var(--sp-05); padding-top: var(--sp-05); }
 
 /* ---- draft with agent */
 .draftbar { background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); display: grid; gap: var(--sp-15); }
@@ -653,6 +654,8 @@ select.inp { padding-right: var(--sp-2); }
 
 /* ---- bot simulator: sample events and the dry-run actions (BLD-08) */
 .bs-events { display: grid; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+/* Columns held to the pane: a sample event's one-line detail shortens, in place of pushing its Send button out of the box. */
+:is(.bs, .bs-events, .bs-events > .rows) { grid-template-columns: minmax(0, 1fr); }
 .bs-event { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; }
 .bs-event .ell { flex: 1; min-width: 0; }
 .bs-actions { display: grid; gap: var(--sp-05); margin: var(--sp-1) 0; }
@@ -681,7 +684,7 @@ select.inp { padding-right: var(--sp-2); }
 .st-talk .ph .cap-t { padding: 0 0 0 var(--sp-05); }
 .st-chat, .st-card { display: grid; gap: var(--sp-2); align-content: start; min-width: 0; }
 .st-card { padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-in)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
-.st-log { display: grid; gap: var(--sp-15); max-height: 360px; overflow-y: auto; padding: var(--sp-05); align-content: start; }
+ol.st-log { display: grid; gap: var(--sp-15); max-height: 360px; overflow-y: auto; padding: var(--sp-05); align-content: start; }
 .st-l { font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .st-l.you { justify-self: end; max-width: 80%; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-in); background: var(--fill2); }
 .st-offers { display: flex; flex-wrap: wrap; gap: var(--sp-1); border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -927,7 +930,7 @@ ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
 .bd-about-id { display: flex; align-items: center; gap: var(--sp-3); }
 .bd-look-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
 /* Try another way (Labs): the question before a copy. */
-.bd-another-from { margin: 0 0 var(--sp-3); }
+p.bd-another-from { margin: 0 0 var(--sp-3); }
 .bd-another-ways { margin: 0 0 var(--sp-3); }
 /* App notes (Labs): the dialog's list of notes. */
 .bd-notes-list { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
