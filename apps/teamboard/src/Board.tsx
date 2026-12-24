@@ -39,6 +39,8 @@ import type { ListItem, UnsureItem } from "./TasksFromList";
 import { isTyping, keyIntent, nearestIndex, stepIndex } from "./keys";
 import { useKeepPlace } from "./keepPlace";
 import { BlockedMoveDialog } from "./Blocked";
+import { FinishedBar, useFinishedOffer } from "./FinishedOffer";
+import { holderSays } from "./TaskWaits";
 import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
 import { ShareDialog, ShortcutsDialog } from "./Overlays";
@@ -1042,6 +1044,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     onFound: (t, saved) => since.own(t, saved),
     onEnd: (changed, failed) => { if (changed) void sync(true); if (failed) void load(true); else flush(); },
   });
+  const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, say, onTold: () => void load(true) });
   // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
   // Linked work (linkedWork.ts): what was added to these tasks from Notes, Canvas and Creative
   const linked = useBoardWork({ enabled: !!data, personal, ctx, tasks, canWrite: can.write,
@@ -1319,7 +1322,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
         const action = newer ? { ...plan, title: newer.title } : plan;
         setUndo(action);
         const note = action.fromColumn === action.toColumn ? "" : overNote(action.toName, action.toCount, room.of(action.toColumn));
-        say(`${moveAnnouncement(action)}${note && `. ${note}`}`);
+        const tell = finished.moved(cur.column, { ...cur, ...done });
+        say([moveAnnouncement(action), note, tell].filter(Boolean).join(". "));
       }
       if (liveBoardApi.current === api && done.id === id && done.column === column) onConfirmed?.();
     } catch (e) {
@@ -1868,7 +1872,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)}
           linkedWork={<LinkedWork key={open.id} links={linked.links.get(open.id) ?? []} canWrite={canLink} fresh={freshWork} onRemove={linked.remove} onPutBack={linked.putBack}
             onOpen={(l) => openWork(l, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} />} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onReviewCompletion={(column) => {
+          onClose={() => setOpenId(null)} onSaved={afterSave} onMoved={(from, t) => { const words = finished.moved(from, t); if (words) say(words); }} onReviewCompletion={(column) => {
             if (reviewWorkflow?.doneColumn !== column || open.column === column) {
               mini.ui.toast("The task or its review workflow changed. Open the current task again.");
               void load();
@@ -2046,7 +2050,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         </Dialog>
       )}
       {held && (
-        <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? "another column"} blockers={held.blockers}
+        <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? "another column"} blockers={held.blockers} {...(data ? { holder: holderSays(data, meId) } : {})}
           onCancel={() => setHeld(null)}
           onConfirm={canForce(can) && !held.refused ? () => {
             setHeld(null);
@@ -2079,6 +2083,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <span class="tb-undo-bar" aria-hidden="true" style={{ animationDuration: `${undoFor(undo)}ms` }} />
         </div>
       )}
+      <FinishedBar finished={finished} />
       {surface.picker}
       <div class="tb-sr" aria-live="polite" aria-atomic="true">{announce}</div>
     </div>

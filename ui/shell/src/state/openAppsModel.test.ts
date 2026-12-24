@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_OPEN, lastApp, parseOpen, splitOpen, stepApp, touched, withOpen, withoutOpen, type OpenApp } from "./openAppsModel";
+import { MAX_OPEN, lastApp, parseOpen, splitOpen, stepApp, touched, withOpen, withoutOpen, type OpenApp, rowsAbove } from "./openAppsModel";
 
 const list = (...ids: string[]): OpenApp[] => ids.map((appId, i) => ({ appId, at: i + 1 }));
 const ids = (l: readonly { appId: string }[]) => l.map((o) => o.appId);
@@ -67,5 +67,11 @@ describe("what shows before More", () => {
   });
   it("shows every held row, however many there are", () => {
     expect(splitOpen(rows, () => true, 2).shown).toHaveLength(5);
+  });
+});
+
+describe("how many keep a row above a list", () => {
+  it("goes by the window's height, never fewer than two or more than five", () => {
+    expect([0, 600, 820, 1130, 2000].map(rowsAbove)).toEqual([2, 3, 4, 5, 5]);
   });
 });

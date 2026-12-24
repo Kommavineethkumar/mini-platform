@@ -88,3 +88,11 @@ export function splitOpen<T extends { appId: string; at: number }>(rows: readonl
   }
   return { shown: rows.filter((r) => keep.has(r)), more: rows.filter((r) => !keep.has(r)) };
 }
+
+/** A row of the sidebar and the gap under it, and the part of the window's height the rows above a list may take. */
+const ROW_PX = 38, ROWS_SHARE = 0.2;
+/**
+ * How many open apps keep a row of their own above a list, by the window's height. With more open they stand side by side as icons
+ * (OpenApps.tsx), so a dozen open apps take two lines and the list under them keeps its room.
+ */
+export const rowsAbove = (windowHeight: number): number => Math.max(2, Math.min(5, Math.floor((Math.max(0, windowHeight) * ROWS_SHARE) / ROW_PX)));

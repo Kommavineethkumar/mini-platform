@@ -79,7 +79,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.5.0",
+    "version": "1.6.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -98,7 +98,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -143,7 +143,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.6.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -167,7 +167,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.7.0",
+    "version": "1.8.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -177,7 +177,7 @@
         ]
       },
       "host.git": {
-        "mode": "r",
+        "mode": "rw",
         "roots": [
           "${workspace}"
         ]
@@ -332,7 +332,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.7.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -416,7 +416,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.9.0",
+    "version": "1.10.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -430,9 +430,10 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.13.0",
+    "version": "1.14.0",
     "permissions": {
       "host.pty": {},
+      "model": {},
       "shell.sidebar": {
         "create": "New session",
         "privacy": "private"

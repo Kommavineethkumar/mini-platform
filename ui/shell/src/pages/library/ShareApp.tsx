@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Avatar, Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, Radio, Select } from "@mini/kit";
 import { explain } from "../../api/client";
+import { tellBuilderSent } from "../../state/builderHook";
 import { appById, openView } from "../../state/store";
 import { Loading } from "../common/ui";
 import { audience, canChoosePeople, fileName, fingerprint, keepsRecords, names, peopleIn, readShare, shareApp, sharePlaces, stopSharing, takeBack, type Member, type SharedPackage, type SharePlace, type ShareState } from "./shareModel";
@@ -57,6 +58,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
       const [state, { people, alone }, choose] = await Promise.all([readShare(pkg.appId, place), peopleIn(place), canChoosePeople(place)]);
       if (!live.current) return;
       setRead({ state, people, choose, alone });
+      if (state.live) tellBuilderSent(pkg.appId, state.live.version, "shared");
       // The form starts from what is so now: the people it is shared with, or was last asked for.
       const now = (state.waiting ?? state.live ?? state.sentBack)?.people;
       if (now) { setSome(true); setPicked(new Set(now.map((p) => p.id))); }
@@ -119,6 +121,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   const share = () => run(async () => {
     const sha256 = pkg.sha256 ?? await fingerprint(pkg.base64);
     const came = await shareApp({ ...pkg, sha256 }, place, wanted, state);
+    if (came === "shared") tellBuilderSent(pkg.appId, pkg.version, "shared");
     const who = wanted ? chosen : null;
     const line = came === "asked"
       ? `An admin of ${place.workspaceName} says yes or no first. You both see it in the inbox.`
@@ -189,7 +192,7 @@ function AsFile({ pkg, place, onBack, onClose }: { pkg: SharedPackage; place?: S
   return (
     <Dialog title={`Give ${pkg.name} to someone outside`} width={500} onClose={onClose} footer={<>
       {onBack ? <Button onClick={onBack}>Back</Button> : <Button onClick={onClose}>{saved ? "Close" : "Cancel"}</Button>}
-      <Button kind={saved ? undefined : "primary"} icon="download" onClick={() => { save(name, pkg.base64); setSaved(true); }}>{saved ? "Save again" : "Save the file"}</Button>
+      <Button kind={saved ? undefined : "primary"} icon="download" onClick={() => { save(name, pkg.base64); setSaved(true); tellBuilderSent(pkg.appId, pkg.version, "file"); }}>{saved ? "Save again" : "Save the file"}</Button>
       {saved && onBack && <Button kind="primary" onClick={onClose}>Done</Button>}
     </>}>
       {!place && <p class="sha-line muted">You are not in a team workspace, so there is nobody here to share with yet. Anyone with Mini can add the app from a file.</p>}
