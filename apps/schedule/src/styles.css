@@ -1090,7 +1090,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ad-row + .ad-row { border-top: 1px solid var(--hair); }
 .ad-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--fill2); color: var(--ink2); }
 .ad-words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.ad-name { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.ad-name { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
 .ad-said { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .ad-by { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 
