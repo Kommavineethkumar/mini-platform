@@ -74,7 +74,7 @@ describe("the canvas layout", () => {
     const r = put({ entries: { "aa:1": { value: drawn, seq: 4 } }, arrangement });
     expect(r.plan.marker).toBeUndefined();
     inside(r);
-    for (const s of r.doc) if (s.parent.id === "root" && s.id !== "aa:1") { expect(s.x).toBeGreaterThan(800); expect((s.parent as { pos?: string }).pos! > "k").toBe(true); }
+    for (const s of r.doc) if (s.parent.id === "root" && s.id !== "aa:1") { expect(s.x).toBeGreaterThan(800); expect(String((s.parent as { pos?: string }).pos) > "k").toBe(true); }
   });
 
   it("ignores what was deleted and what it cannot read", () => {
