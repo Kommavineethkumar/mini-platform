@@ -343,6 +343,10 @@ describe("the menu bar's ask, see, start parts", () => {
     expect(glanceAllows(m, { kind: "open", target: { recent: "k2" } })).toBe(true);
     expect(glanceAllows(m, { kind: "open", target: { work: "k2" } })).toBe(false);
     expect(glanceAllows(m, { kind: "open", target: "made" })).toBe(true);
+    expect(glanceAllows(m, { kind: "resume", key: "k2" })).toBe(false);
+    const here = { ...m, recent: [{ ...recent[0], here: true as const }] };
+    expect(glanceAllows(here, { kind: "resume", key: "k2" })).toBe(true);
+    expect(glanceAllows({ ...here, chat: { ...chat, busy: true } }, { kind: "resume", key: "k2" })).toBe(false);
     expect(glanceAllows(buildGlance(input()), { kind: "switch", name: "dnd", on: true })).toBe(false);
   });
 
