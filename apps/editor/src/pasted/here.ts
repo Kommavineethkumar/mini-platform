@@ -8,8 +8,10 @@ export interface HerePlace { /** From the workspace folder. */ file: string; lin
 export interface PlacesHere {
   /** File by file, in the order the text first names each. */
   list: HerePlace[];
-  /** Files that more than one file here could be: how many others there are. The same path in other packages is in the list too. */
+  /** Files that more than one file here could be: how many others there are. */
   others: ReadonlyMap<string, number>;
+  /** Some name a path that several projects here have, and it is listed for each. */
+  several?: boolean;
   /** Some were named by a path that is not this folder's, and matched by its end. */
   elsewhere: boolean;
   /** Places whose file is not here. */
@@ -86,17 +88,19 @@ export function placesHere(found: TextPlaces, files: readonly string[], where: W
   // "/ci/shop/index.ts" is index.ts here only when nothing else in the text shows that the project was somewhere else there.
   const fronts = new Set(hits.flatMap(({ m }) => (m?.guess && !m.weak && m.front !== undefined ? [m.front] : [])));
   const groups = new Map<string, HerePlace[]>(), others = new Map<string, number>();
-  let missing = 0, elsewhere = false;
+  let missing = 0, elsewhere = false, several = false;
   for (const { p, m } of hits) {
     if (!m || (m.weak && fronts.size && !fronts.has(m.front ?? ""))) { missing++; continue; }
     if (m.guess) elsewhere = true;
+    if (m.also) several = true;
+    const left = m.others - (m.also?.length ?? 0);
     for (const file of [m.file, ...(m.also ?? [])]) {
-      if (m.others) others.set(file, m.others);
+      if (left) others.set(file, left);
       const place = { file, line: p.line, ...(p.column ? { column: p.column } : {}), words: p.words, warning: p.warning };
       groups.set(file, [...(groups.get(file) ?? []), place]);
     }
   }
-  return { list: [...groups.values()].flat(), others, elsewhere, missing, packages: found.packages, more: found.more };
+  return { list: [...groups.values()].flat(), others, elsewhere, ...(several ? { several } : {}), missing, packages: found.packages, more: found.more };
 }
 
 // ------------------------------------------------------------------ words
@@ -105,6 +109,7 @@ const n = (count: number, one: string, many: string) => `${count} ${count === 1 
 /** Under the list: what it leaves out, and what is a guess in it. */
 export function notes(h: PlacesHere): string[] {
   return [
+    h.several && "More than one project here has a file with this path, so each is listed.",
     h.packages > 0 && `${h.packages} more in packages.`,
     h.missing > 0 && `${n(h.missing, "place names a file that is", "places name files that are")} not in this folder.`,
     h.elsewhere && "The text names files by another folder, so they were matched by the end of their path.",

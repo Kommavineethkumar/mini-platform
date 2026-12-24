@@ -41,7 +41,7 @@ describe("which files a pasted text names", () => {
     expect(rows("cart.ts:4", { folder: "web" }, files)).toEqual(["web/src/cart.ts:4"]);
     const h = here("src/cart.ts:4", undefined, files);
     expect(h.list.map((p) => p.file)).toEqual(["api/src/cart.ts", "web/src/cart.ts"]);
-    expect([...h.others]).toEqual([["api/src/cart.ts", 1], ["web/src/cart.ts", 1]]);
+    expect([h.others.size, notes(h)]).toEqual([0, ["More than one project here has a file with this path, so each is listed."]]);
     // One project with the same name twice: the nearest to the top, as ever.
     expect(rows("cart.ts:4", undefined, ["package.json", "src/cart.ts", "lib/x/cart.ts"])).toEqual(["src/cart.ts:4"]);
   });

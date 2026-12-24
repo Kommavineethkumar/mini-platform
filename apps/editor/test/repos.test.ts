@@ -17,7 +17,7 @@ const hostOf = (o: { repo?: string }): Host => {
 const call = <O extends { repo?: string }, R>(op: string, run: (h: Host, o: O) => R) => async (o: O = {} as O): Promise<R> => { asked.push({ op, o }); return run(hostOf(o), o); };
 vi.mock("@mini/sdk", () => ({ mini: {
   git: {
-    status: call("status", (h) => h.git.status()), diff: call("diff", (h, o) => h.git.diff(o)), log: call("log", (h, o) => h.git.log(o)),
+    status: call("status", (h) => h.git.status()), diff: call("diff", (h, o) => h.git.diff(o)), log: call("log", (h, o: { repo?: string; paths?: string[] }) => h.git.log(o)),
     stage: call("stage", (h, o: { repo?: string; paths?: string[] }) => h.run("add", "--", ...(o.paths ?? []))),
     commit: call("commit", (h, o: { repo?: string; paths?: string[]; message?: string }) => { h.run("commit", "-qm", o.message ?? "", "--", ...(o.paths ?? [])); return { short: "x" }; }),
   },
