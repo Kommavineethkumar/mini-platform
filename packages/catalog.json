@@ -19032,14 +19032,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.74.1",
-    "sha256": "8a1edda94f9f22812a261980d8406a809e658e67870e5ddc8ee3689853f039ad",
-    "size": 1782262,
+    "version": "1.75.0",
+    "sha256": "ec605a2160f046d04d87def3ded7f8ee85c4e43013d8ed56bcad98b3a4c746af",
+    "size": 1600210,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.74.1",
+      "version": "1.75.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22148,7 +22148,7 @@
         {
           "id": "browser.snooze.wake.v1",
           "title": "Bring snoozed tabs back",
-          "description": "Brings back tabs whose snooze time has come. Runs by itself every minute while a tab is snoozed.",
+          "description": "Brings back tabs whose snooze time has come, and tabs whose page changed when they wait for that. Runs by itself every minute while a tab is snoozed.",
           "input": {
             "type": "object",
             "properties": {}
@@ -22166,7 +22166,8 @@
             "template": "Brings back the snoozed tabs whose time has come"
           },
           "sideEffect": "local",
-          "handler": "worker"
+          "handler": "worker",
+          "timeoutMs": 120000
         },
         {
           "id": "browser.watch.plan.v1",
@@ -26347,14 +26348,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.29.0",
+    "version": "0.29.1",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.29.0",
+      "version": "0.29.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39692,14 +39693,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.25.0",
+    "version": "1.25.1",
     "sha256": "868a87569d5a1121dddaa56811db81219276ab433be869e92d49ba1963ff659f",
     "size": 1555589,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.25.0",
+      "version": "1.25.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -72086,14 +72087,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.22.0",
+    "version": "1.22.1",
     "sha256": "98d2c33239009ca2cd5d3df670d7b016cf1abd8cf6f4bcc4d400aa103bca1ac1",
     "size": 1226585,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.22.0",
+      "version": "1.22.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -73563,14 +73564,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.31.0",
+    "version": "1.31.1",
     "sha256": "73102d6be1fd05ff9758842f0ab810adddc0c4ea57748e54f15178f9aa3f5c8f",
     "size": 645598,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.31.0",
+      "version": "1.31.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -90362,14 +90363,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.12.0",
+    "version": "0.12.1",
     "sha256": "10af928526adf04026577759b9a5e6f686a473a4a3369329904f0d8c0badf59f",
     "size": 587260,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.12.0",
+      "version": "0.12.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -91262,14 +91263,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.41.1",
+    "version": "1.42.0",
     "sha256": "7d421f2637b4929e3a35fd44b2ef03d4c9a9829996560bdc1bc3f07c1c6185e3",
     "size": 707307,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.41.1",
+      "version": "1.42.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

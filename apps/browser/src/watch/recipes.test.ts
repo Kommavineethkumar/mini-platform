@@ -36,7 +36,7 @@ it("tells nothing for a look that an agent or a recipe asked for", async () => {
 });
 
 it("lists the pages to choose from for Recipes' own screen, and for nobody else", async () => {
-  const all = [watch({ lastMatch: { at: 9, quote: MARK } }), watch({ id: "w_2", title: "Gala", ask: "when it says “Book now”", rule: { kind: "says", words: "Book now" }, once: true, createdAt: 2 }), watch({ id: "w_3", status: "done" }), watch({ id: "w_4", status: "ended" })];
+  const all = [watch({ lastMatch: { at: 9, quote: MARK } }), watch({ id: "w_2", title: "Gala", ask: "when it says “Book now”", rule: { kind: "says", words: "Book now" }, once: true, createdAt: 2 }), watch({ id: "w_3", status: "done" }), watch({ id: "w_4", status: "ended" }), watch({ id: "w_5", tell: "off" })];
   const list = (actor: object, task?: string) => watchChoices["browser.watch.choices.v1"]({}, host({ actor, ...(task ? { task } : {}) }, all));
   const { watches } = await list({ kind: "app", appId: "dev.mini.recipes" });
   expect(watches).toEqual([
