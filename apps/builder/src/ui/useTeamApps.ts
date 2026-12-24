@@ -12,7 +12,7 @@ export interface TeamHost {
   /** When the person last read what was said about each of their apps, by its key, kept on this device. */
   teamSeen?: { get(): Promise<unknown>; set(v: Record<string, number>): Promise<void> };
   /** `mini.shared`. Absent outside Mini. */
-  shared?: Pick<MiniShared, "show" | "onOpen">;
+  shared?: Pick<MiniShared, "show" | "onOpen"> & Partial<Pick<MiniShared, "handOver" | "onInfo">>;
 }
 
 const readSeen = (v: unknown): Record<string, number> =>
@@ -57,6 +57,8 @@ export interface TeamAppsUi {
   /** The person has not opened this version of a teammate's app on this device. */
   unopened: (app: TeamApp) => boolean;
   read: (key: string) => void;
+  /** Opens Mini's own way to hand the open app to a teammate, who then hears of it. Absent where Mini has none for it. */
+  tell?: () => void;
 }
 
 /**
@@ -94,6 +96,8 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
   const item = viewing ? team?.list().find((a) => a.key === viewing) : card;
   const itemKey = item?.key, title = item?.name;
   useEffect(() => { host.shared?.show(itemKey && title ? { key: itemKey, title } : null); }, [host, itemKey, title]);
+  const [canTell, setCanTell] = useState(false);
+  useEffect(() => host.shared?.onInfo?.((i) => setCanTell(i.available)), [host]);
   // A key is a teammate's word: the view looks it up in the list, and says so when the app is not there.
   useEffect(() => host.shared?.onOpen((k) => { if (TEAM_KEY.test(k)) view(k); }), [host]);
   // One's own app is opened to be worked on, not to be looked at, wherever it was pressed.
@@ -118,5 +122,5 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
     setSeen(next);
     void host.teamSeen?.set(next).catch(() => { /* shown as new once more the next time */ });
   }, [host, team, seen]);
-  return { team, ...(card ? { card } : {}), comments, answers, suggested, ...(news ? { news } : {}), fresh, since, unopened: (a) => a.at > (seen[a.key] ?? 0), read };
+  return { team, ...(card ? { card } : {}), comments, answers, suggested, ...(news ? { news } : {}), fresh, since, unopened: (a) => a.at > (seen[a.key] ?? 0), read, ...(canTell && card && host.shared?.handOver ? { tell: () => host.shared?.handOver?.() } : {}) };
 }
