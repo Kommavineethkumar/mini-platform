@@ -88,6 +88,7 @@ export type NotesActions = {
   "notes.todos.dated.v1": { input: { from: string; to: string; today?: string }; output: { todos: DatedTodo[]; more: boolean } };
   "notes.meeting.find.v1": { input: import("./meeting/model").MeetingFindInput; output: import("./meeting/model").MeetingFindOutput };
   "notes.meeting.start.v1": { input: import("./meeting/model").MeetingStartInput; output: import("./meeting/model").MeetingStartOutput };
+  "notes.meeting.team.v1": { input: import("./meeting/model").TeamMeetingInput; output: import("./meeting/model").TeamMeetingOutput };
   "notes.meeting.add.v1": { input: import("./meeting/bring").MeetingAddInput; output: import("./meeting/bring").MeetingAddOutput };
   "notes.meeting.undo.v1": { input: import("./meeting/bring").MeetingUndoInput; output: import("./meeting/bring").MeetingUndoOutput };
   "notes.board.source.v1": { input: import("./board/origin").OriginInput; output: import("./board/origin").OriginOutput };

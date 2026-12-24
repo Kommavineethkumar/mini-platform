@@ -446,7 +446,7 @@
       "key": "labsWhatHolds",
       "type": "boolean",
       "title": "Labs: What is holding the release",
-      "description": "In Release gates, under the readiness counts, lists the tasks and sign-offs that stand in the way of the chosen milestone: blocked tasks and what they wait on when the board says so, overdue tasks with how late they are, high-risk tasks without approval, and sign-offs still open (in a shared project, from the checklist everyone in it shares). Each shows once, with every reason it has and who has the task. Unfinished tasks with nothing else against them are folded to a count. Press a task to open it on the Board, or copy the list as text. It uses the same tasks, sign-offs and rules as the counts, and shows no list until both are read. Off by default; also in Settings › Labs.",
+      "description": "In Milestones, under the readiness counts, lists the tasks and sign-offs that stand in the way of the chosen milestone: blocked tasks and what they wait on when the board says so, overdue tasks with how late they are, high-risk tasks without approval, and sign-offs still open (in a shared project, from the checklist everyone in it shares). Each shows once, with every reason it has and who has the task. Unfinished tasks with nothing else against them are folded to a count. Press a task to open it on the Board, or copy the list as text. It uses the same tasks, sign-offs and rules as the counts, and shows no list until both are read. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
