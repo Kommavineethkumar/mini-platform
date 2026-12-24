@@ -39,6 +39,7 @@ export function sourceLine(s: SourceRef): string {
   switch (s.kind) {
     case "page": return by([`[${label(s.title ?? "") || siteOf(s.url)}](${s.url.replace(/\(/g, "%28").replace(/\)/g, "%29")})`, "via Browser"]);
     case "document": return by([s.title && s.title !== s.path ? label(s.title) : "", s.page ? `${s.path}, page ${s.page}` : s.path, "via Reader"]);
+    case "file": return by([s.title && s.title !== file(s.path) ? label(s.title) : "", s.path, "via Files"]);
     case "note": return by([label(s.title ?? "") || "A note", "via Notes"]);
     case "chat": return by([label(s.title ?? "") || "A chat", "via Agent"]);
   }
@@ -58,7 +59,7 @@ export function ownWords(text: string, source: SourceRef | null): string {
     if (words.startsWith(`${card}\n\n`)) return words.slice(card.length + 2);
   }
   const rows = words.split("\n"), last = rows.at(-1)?.trim() ?? "";
-  const named = [sourceLabel(source), source.title, source.kind === "document" ? file(source.path) : ""].some((n) => !!n && line(n) === line(last));
+  const named = [sourceLabel(source), source.title, source.kind === "document" || source.kind === "file" ? file(source.path) : ""].some((n) => !!n && line(n) === line(last));
   return rows.length > 1 && named ? rows.slice(0, -1).join("\n").trim() : words;
 }
 
@@ -164,7 +165,7 @@ export interface AgentAttachment { kind: "text" | "page" | "file"; title: string
  */
 export function agentParams(w: BoardWords): { source: "canvas"; attachments: AgentAttachment[] } {
   const places = w.sources.slice(0, AGENT_SOURCES).map(({ source: s, words }): AgentAttachment => ({
-    kind: s.kind === "page" ? "page" : s.kind === "document" ? "file" : "text",
+    kind: s.kind === "page" ? "page" : s.kind === "document" || s.kind === "file" ? "file" : "text",
     title: sourceLabel(s), text: cut(words, 4000) || sourceLabel(s), ...(s.kind === "page" ? { url: s.url } : {}), from: s,
   }));
   return { source: "canvas", attachments: [{ kind: "text", title: `Canvas · ${w.title}`, text: w.markdown || w.title }, ...places] };

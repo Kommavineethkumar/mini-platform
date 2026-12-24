@@ -127,7 +127,7 @@ describe("Replay: rewind files to a step, on disk", () => {
     h.data.set("src/a.ts", "v3 edited after");
     const late = await undoRewindToStep(h, conv(), scope, ["src/a.ts"]);
     expect(late.changed).toEqual([]);
-    expect(late.skipped).toEqual([{ path: "src/a.ts", reason: "It was changed after the rewind, so it is left alone." }]);
+    expect(late.skipped).toEqual([{ path: "src/a.ts", reason: "It was changed since, so it is left as it is." }]);
     expect(h.data.get("src/a.ts")).toBe("v3 edited after");
   });
 });

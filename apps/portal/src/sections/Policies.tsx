@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Dialog, Field, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import type { PageHeadMoreItem } from "../kitx";
@@ -13,7 +13,7 @@ import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
 import { fmtBytes } from "../collab";
 import { Panel, Rows } from "../moves";
-import { ruleErrors, ruleWords } from "../ruleWords";
+import { COMMON_ACTIONS, actionWords, ruleChange, ruleErrors, ruleWords } from "../ruleWords";
 
 export function Policies() {
   const s = useSession();
@@ -241,7 +241,11 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
 const changeWords = (c: PolicyDelta) => <>{c.next}{c.was && <span class="muted">, was {c.was}</span>}</>;
 
 function ChangeList({ changes }: { changes: PolicyDelta[] }) {
-  return <ul class="portal-list portal-policy-delta">{changes.map((c) => <li key={`${c.key} ${c.title}`}><span class="portal-policy-delta-what">{c.title}</span><span class="portal-policy-delta-how">{changeWords(c)}</span></li>)}</ul>;
+  return <ul class="portal-list portal-policy-delta">{changes.map((c) => {
+    const rule = c.rule && ruleChange(c.rule.was, c.rule.now);
+    return <li key={`${c.key} ${c.title}`}><span class="portal-policy-delta-what">{rule ? rule.what : c.title}</span>
+      <span class="portal-policy-delta-how">{rule ? <>{rule.next}{rule.was && <span class="muted portal-policy-delta-was">Now: {rule.was}</span>}</> : changeWords(c)}</span></li>;
+  })}</ul>;
 }
 
 function enforceNote(area: PolicyArea, key: string) {
@@ -316,7 +320,7 @@ function TagsEditor({ note, f, tags, onChange, error, disabled, first }: { note?
       {f.sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{f.sub}</div>}
       {note}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", marginTop: "var(--sp-2)", alignItems: "center" }}>
-        {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))} style={{ all: "unset", cursor: "pointer", color: "var(--muted)", marginLeft: "var(--sp-05)" }}>×</button>}</span>)}
+        {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" class="portal-chip-x" aria-label={`Remove ${t}`} title={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))}><Icon name="x" size={12} /></button>}</span>)}
         {!disabled && <input class="inp mono" aria-label={`Add to ${f.title}`} placeholder={f.placeholder ?? "Add"} value={draft} style={{ width: 190, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} />}
         {tags.length === 0 && disabled && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>None</span>}
       </div>
@@ -358,6 +362,9 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
 function RuleDialog({ rule, others, onClose, onSave }: { rule?: RiskRule; others: string[]; onClose: () => void; onSave: (r: RiskRule) => void }) {
   const [r, setR] = useState<RiskRule>(() => ({ ...(rule ?? DEFAULT_RULE) }));
   const [tried, setTried] = useState(false);
+  // The common actions are picked by what they do; the exact name is typed only for another one.
+  const offered = COMMON_ACTIONS.filter((x) => x === rule?.action || !others.includes(x));
+  const [own, setOwn] = useState(!!rule && !offered.includes(rule.action));
   const upd = (patch: Partial<RiskRule>) => setR((was) => ({ ...was, ...patch }));
   const errors = ruleErrors(r, others);
   const save = () => {
@@ -367,8 +374,11 @@ function RuleDialog({ rule, others, onClose, onSave }: { rule?: RiskRule; others
   return (
     <Dialog title={rule ? "Edit rule" : "Add a rule"} sub="It joins the draft. Nothing changes for people until you publish." width={460} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={save}>{rule ? "Keep changes" : "Add rule"}</Button></>}>
-      <Field label="Action" mono autoFocus value={r.action} placeholder="terminal.run git push" onInput={(action) => upd({ action })} onEnter={save} error={tried ? errors.action : undefined}
-        hint="The action’s name. Words after it must also be in what the agent does. End with .* for everything in an app." />
+      <Select label="What the agent does" value={own ? "own" : r.action} invalid={tried && !own && !!errors.action} hint={tried && !own && errors.action ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.action}</span> : undefined}
+        options={[...(r.action || own ? [] : [{ value: "", label: "Choose an action" }]), ...offered.map((x) => ({ value: x, label: actionWords(x) })), { value: "own", label: "Something else…" }]}
+        onChange={(v) => { setOwn(v === "own"); setTried(false); upd({ action: v === "own" ? "" : v }); }} />
+      {own && <Field label="Action" mono autoFocus value={r.action} placeholder="terminal.run git push" onInput={(action) => upd({ action })} onEnter={save} error={tried ? errors.action : undefined}
+        hint="The action’s name. Words after it must also be in what the agent does. End with .* for everything in an app." />}
       <Field label="Applies to" value={r.appliesTo} placeholder="Everyone" onInput={(appliesTo) => upd({ appliesTo })} onEnter={save} hint="Everyone, or a role such as Guests or Members." />
       <Select label="Decision" value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd({ decision: v as RiskRule["decision"] })} />
       {r.decision === "admin" && <div class="portal-rule-pair">
