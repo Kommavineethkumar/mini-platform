@@ -13,6 +13,7 @@
 // Kept on this device under `mini.savedLayouts.v1`, validated on every read.
 //
 // The functions above the "signals" line are pure (layouts in, layouts out) and unit tested in savedLayouts.test.ts.
+import * as MINI from "@mini/types/appIds";
 import { computed, signal } from "@preact/signals";
 import { cleanBase, cleanDashboardPart, cleanShellPart, type DashboardPart, type LayoutBase, type ShellPart } from "@mini/types/layoutBundle";
 import {
@@ -292,7 +293,7 @@ export function matchesSaved(l: ShellLayout, s: SavedLayout, maxCols: Mode): boo
 
 // ------------------------------------------------------------------ recipes
 /** The app a recipe's web address opens in. */
-export const BROWSER_APP = "dev.mini.browser";
+export const BROWSER_APP = MINI.browser;
 const MAX_COMMAND = 500;
 
 /** What the person gives when launching a recipe. Only these become a URL to open or a command to offer. */

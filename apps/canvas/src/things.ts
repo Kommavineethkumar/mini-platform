@@ -14,7 +14,7 @@ import { appWords } from "@mini/types/itemDiscussion";
 import { isAppId } from "@mini/types/pageDrop";
 import type { CopiedShapes } from "./boardClipboard";
 import { between } from "./fractional";
-import { isBox, type BoxShape, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
+import { isBox, isOutlined, type BoxShape, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
 import type { TaskMoves } from "./taskMove";
 
 /** The workspace and project a thing was in when it was put on the board: the same id in another one is another thing, or none. */
@@ -174,7 +174,7 @@ export function thingOfRow({ appId, id, kind, title, url }: RowLike): Thing | nu
 const seen = new WeakMap<object, Thing | null>();
 /** The thing a shape is a card of, or null. On a board other people can open (`shared`) only a kind that may be there counts. */
 export function thingOf(s: Shape | undefined, shared: boolean): Thing | null {
-  if (!isBox(s) || s.kind !== "rect" || !isObj(s.thing)) return null;
+  if (!isOutlined(s) || !isObj(s.thing)) return null;
   let t = seen.get(s.thing);
   if (t === undefined) { t = readThing(s.thing); seen.set(s.thing, t); }
   return t && (!shared || rowOf(t).shared) ? t : null;

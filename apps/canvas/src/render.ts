@@ -1,6 +1,6 @@
 // Canvas 2D drawing of one frame: the dot grid when the live board asks for it, then only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
-import { CAPTION_H, CAPTION_SIZE, drawPicture, pictureOf } from "./pictures";
+import { CAPTION_H, CAPTION_SIZE, drawPicture, PICTURE_KIND, pictureOf } from "./pictures";
 import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards";
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { ARROW, arrowhead, type ConnectorPath } from "./connector";
@@ -593,7 +593,9 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   }
   const line = crispWidth(hairline(1, zoom, dpr)), exact: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
   const box = plain ? crispRect(exact, s.stroke === "none" ? 0 : line) : exact;
-  path(g, s.kind, box);
+  // A picture keeps its box, whatever shape a build that does not know pictures made of it.
+  const picture = pictureOf(s);
+  path(g, picture ? PICTURE_KIND : s.kind, box);
   if (up >= 0 && s.fill !== "none" && pal.shadow) {
     // The board's depth (the live board): the shadow is cast by a patch of ground under the fill, not by the fill
     // itself, as a see-through wash would otherwise show its own shadow through it. A shape in hand casts it longer.
@@ -653,12 +655,11 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
       g.fillText(said, at, foot);
     }
   }
-  if (s.kind === "cylinder" && s.stroke !== "none") {
+  if (s.kind === "cylinder" && s.stroke !== "none" && !picture) {
     // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
     const cap = capOf(box);
     g.beginPath(); g.ellipse(box.x + box.w / 2, box.y + cap, box.w / 2, cap, 0, 0, Math.PI); g.stroke();
   }
-  const picture = pictureOf(s);
   if (picture) {
     g.save();
     g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();

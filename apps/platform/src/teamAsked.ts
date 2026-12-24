@@ -31,9 +31,16 @@ async function write(ctx: WorkerCtx, at: Place, ops: readonly CoreOp[]): Promise
   } catch (e) { throw (e as { status?: number }).status === 413 ? coded("conflict", "This place cannot hold more. Some older polls or look backs have to go first.") : mayNot(at, e); }
 }
 
+export interface LookStep { title: string; /** Finished on the board. Absent when the board could not say. */ done?: boolean; link?: string }
+/** How a task made of a poll or a look back stands is the board's word. Without it the tasks are still there to read. */
+async function steps(ctx: WorkerCtx, at: Place, any: boolean): Promise<(x: { task: string; title: string }) => LookStep> {
+  const work = any ? await portal(ctx, "GET", `${at.kind}s/${encodeURIComponent(at.id)}/board`).then((b) => workOf(b, null), () => null) : null;
+  return (x) => { const t = work?.tasks.get(x.task); return { title: t?.title ?? x.title, ...(t ? { done: t.done, ...linkTo(at, { app: BOARD, key: `task:${x.task}` }) } : {}) }; };
+}
+
 // ---------------------------------------------------------------- polls
 
-export interface AskedPoll extends TeamQuestion { poll: string; from: string; via?: string; at: string; /** The person has picked an answer. */ answered?: true; /** When it closed. */ closed?: string }
+export interface AskedPoll extends TeamQuestion { poll: string; from: string; via?: string; at: string; /** The person has picked an answer. */ answered?: true; /** When it closed. */ closed?: string; /** Tasks made of what came out. */ tasks?: LookStep[] }
 export interface TeamPolls { place: { kind: Place["kind"]; name: string }; open: AskedPoll[]; closed: AskedPoll[]; more?: number; untrusted: Untrusted }
 
 function shown(c: Counted, nameOf: NameOf, me: string): AskedPoll {
@@ -47,8 +54,11 @@ function shown(c: Counted, nameOf: NameOf, me: string): AskedPoll {
 
 export async function teamPolls(ctx: WorkerCtx, input: { limit?: unknown }): Promise<TeamPolls> {
   const limit = bounded(input.limit, 5, 1, 20), at = await placeOf(ctx), [entries, nameOf] = await Promise.all([entriesOf(ctx, at), namesHere(ctx, at)]), { open, over } = pollsOf(entries, Date.now());
-  const rows = (list: Counted[]) => list.map((c) => shown(c, nameOf, at.me.id));
-  return { place: { kind: at.kind, name: at.name }, open: rows(open), closed: rows(over.slice(0, limit)), ...(over.length > limit ? { more: over.length - limit } : {}), untrusted: TEAM_WORDS };
+  const last = over.slice(0, limit), step = await steps(ctx, at, last.some((c) => c.made));
+  return {
+    place: { kind: at.kind, name: at.name }, open: open.map((c) => shown(c, nameOf, at.me.id)), closed: last.map((c) => ({ ...shown(c, nameOf, at.me.id), ...(c.made ? { tasks: c.made.map(step) } : {}) })),
+    ...(over.length > limit ? { more: over.length - limit } : {}), untrusted: TEAM_WORDS,
+  };
 }
 
 export async function askPoll(ctx: WorkerCtx, input: { text?: unknown; answers?: unknown; several?: unknown; closes?: unknown }): Promise<{ asked: true; poll: string }> {
@@ -96,15 +106,13 @@ export async function answerPoll(ctx: WorkerCtx, input: { poll?: unknown; text?:
 
 const PART_WORDS: Record<Part, "went_well" | "did_not" | "change"> = { well: "went_well", hard: "did_not", change: "change" };
 export interface LookNote { from: string; via?: string; text: string; /** Who else says so. */ too?: string[] }
-export interface LookStep { title: string; /** Finished on the board. Absent when the board could not say. */ done?: boolean; link?: string }
 export interface OneLook { look: string; about: string; from: string; via?: string; at: string; open: boolean; closed?: string; went_well: LookNote[]; did_not: LookNote[]; change: LookNote[]; next: LookStep[]; people: number }
 export interface TeamLooks { place: { kind: Place["kind"]; name: string }; looks: OneLook[]; more?: number; untrusted: Untrusted }
 
 export async function teamLooks(ctx: WorkerCtx, input: { limit?: unknown }): Promise<TeamLooks> {
   const limit = bounded(input.limit, 3, 1, 10), at = await placeOf(ctx), [entries, nameOf] = await Promise.all([entriesOf(ctx, at), namesHere(ctx, at)]);
   const { open, over } = looksOf(entries, Date.now()), all = [...open, ...over], some = all.slice(0, limit);
-  // How a next step stands is the board's word. Without it the steps are still there to read.
-  const work = some.some((l) => l.next.length) ? await portal(ctx, "GET", `${at.kind}s/${encodeURIComponent(at.id)}/board`).then((b) => workOf(b, null), () => null) : null;
+  const step = await steps(ctx, at, some.some((l) => l.next.length));
   const note = (n: Looked["notes"][number]): LookNote => ({ from: nameOf(n.by, n.byName), ...(n.via ? { via: n.via } : {}), text: n.text, ...(n.too.length ? { too: n.too.map((id) => nameOf(id)) } : {}) });
   const part = (l: Looked, p: Part) => l.notes.filter((n) => n.part === p).map(note);
   return {
@@ -112,7 +120,7 @@ export async function teamLooks(ctx: WorkerCtx, input: { limit?: unknown }): Pro
     looks: some.map((l) => ({
       look: l.look.id, about: l.look.about, from: nameOf(l.look.by, l.look.byName), ...(l.look.via ? { via: l.look.via } : {}), at: iso(l.look.asked), open: l.open, ...(l.ended ? { closed: iso(l.ended) } : {}),
       went_well: part(l, "well"), did_not: part(l, "hard"), change: part(l, "change"), people: l.people.length,
-      next: l.next.map((x) => { const t = work?.tasks.get(x.task); return { title: t?.title ?? x.title, ...(t ? { done: t.done, ...linkTo(at, { app: BOARD, key: `task:${x.task}` }) } : {}) }; }),
+      next: l.next.map(step),
     })),
     ...(all.length > limit ? { more: all.length - limit } : {}), untrusted: TEAM_WORDS,
   };

@@ -1,5 +1,6 @@
 // Making something from inside a project (labs.projects; docs/design/projects.md, "Adding"): what the plus beside an app does there, and the
 // row of what can be made, shown in the panel that adds things and in a project with nothing in it. What is made goes in the project.
+import * as MINI from "@mini/types/appIds";
 import { useState } from "preact/hooks";
 import { AppIcon } from "@mini/kit";
 import { sidebarCreateLabel } from "@mini/types";
@@ -14,11 +15,11 @@ import { sidebarCreate } from "./commands";
 import { canAskAboutProject, startChat } from "./projectAsk";
 import { canStartTerminal, startTerminal } from "./projectSetup";
 
-const BROWSER = "dev.mini.browser", TERMINAL = "dev.mini.terminal";
+const BROWSER = MINI.browser, TERMINAL = MINI.terminal;
 /** The Browser and the Agent have no words for a plus of their own (their manifest's `create`): the palette makes these, and so does this. */
 const BY_PALETTE: Readonly<Record<string, { label: string; make: "tab" | "chat" }>> = { [BROWSER]: { label: "New tab", make: "tab" }, [AGENT_APP]: { label: "New chat", make: "chat" } };
 /** The order after the apps the project has already. */
-const USUAL = ["dev.mini.notes", BUILDER_APP, AGENT_APP, "dev.mini.canvas", BROWSER, TERMINAL];
+const USUAL = [MINI.notes, BUILDER_APP, AGENT_APP, MINI.canvas, BROWSER, TERMINAL];
 const SHOWN = 6;
 const SHOWN_EMPTY = 4;
 

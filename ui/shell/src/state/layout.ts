@@ -4,6 +4,7 @@
 // right, in array order; at most one item sits in the "dock" slot (under the first column) and at most one in the
 // "sidebar-panel" slot. `mode` is how many columns are shown (1, 2 or 3). Items keep their id when they move between
 // slots, so a pane's iframe is never remounted by a move.
+import * as MINI from "@mini/types/appIds";
 import type { Layout, Slot } from "@mini/types";
 import type { ViewTransfer } from "./runtime";
 import { restingParams } from "./agentHandoff";
@@ -33,7 +34,7 @@ export const MIN_PANE = 280;
 export const MIN_DOCK = 120;
 export const DEFAULT_DOCK = 220;
 /** Views that are one row of controls in the dock, like Remote's bar: a dock that opens for one is only as tall as it needs. */
-const DOCK_BARS: ReadonlySet<string> = new Set(["dev.mini.remote"]);
+const DOCK_BARS: ReadonlySet<string> = new Set([MINI.remote]);
 /** The height a dock opens at for this app, and goes back to when its grip is double-clicked. */
 export const dockFor = (appId: string): number => (DOCK_BARS.has(appId) ? MIN_DOCK : DEFAULT_DOCK);
 /** The dock's height for `appId` when it takes the place of `prev`: the height the person dragged it to, else the app's own. */

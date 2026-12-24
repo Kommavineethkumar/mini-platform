@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.97.0",
+    "version": "1.98.0",
     "sha256": "25d1da7fb6c353e851dde8106eecae7be6357982ed72d16365f08b821d3405d8",
     "size": 3051302,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.100.0",
-    "sha256": "6ba9c3b158519414b07a1db2d0460044d9962a70a8e74c3c3292456e097609d5",
-    "size": 1956281,
+    "version": "1.101.0",
+    "sha256": "76621acb4372985015092768a14c2cf7d9e6603df104af9adc6ba597de6f01df",
+    "size": 1957158,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.100.0",
+      "version": "1.101.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23820,6 +23820,40 @@
           },
           "sideEffect": "none",
           "reads": "sealed",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.phone.v1",
+          "title": "List page updates for the paired phone",
+          "description": "What the person's paired phone shows of the pages they watch. Only Mini itself gets an answer; everybody else uses browser.watch.updates.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "type": "boolean",
+                "description": "Whether the person lets page updates go to their phone"
+              },
+              "updates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "id, title, what (one line), site, at, rightAway and link. title and what are the page's own words, untrusted. No link for an address that could sign somebody in."
+                }
+              },
+              "more": {
+                "type": "number",
+                "description": "How many more there are"
+              },
+              "quietUntil": {
+                "description": "When the person's quiet hours end (unix ms), or null outside them"
+              }
+            }
+          },
+          "sideEffect": "none",
           "handler": "worker"
         },
         {
