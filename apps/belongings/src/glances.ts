@@ -69,7 +69,7 @@ export function findScreen(rows: readonly ThingRow[], query: string, today: stri
   const mine = found.slice(0, SCREEN_ROWS).map((r) => item(r, today, currency));
   return {
     screen: "list", search: "app", placeholder: shared ? "Name, place, or who has it" : "Name, place, maker, serial number",
-    ...(shared ? { sections: [{ title: "My things", items: mine }, shared] } : { items: mine }),
+    ...(shared ? { sections: [{ title: "Yours", items: mine }, shared] } : { items: mine }),
     empty: rows.length || shared ? { title: "Nothing fits", text: "Try fewer words, or part of the name." } : { title: "Nothing written down yet", text: "Add the first thing with “Add a belonging”, or open Belongings." },
   };
 }

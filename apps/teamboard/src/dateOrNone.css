@@ -1,0 +1,4 @@
+/* An empty date says so (DateOrNone.tsx): the browser's grey date is unseen until someone types in it. */
+.date-none { position: relative; min-width: 0; }
+.date-none[data-none] .inp::-webkit-datetime-edit { opacity: 0; }
+.date-none-words { position: absolute; inset-block: 0; inset-inline-start: var(--sp-25); display: flex; align-items: center; color: var(--muted); pointer-events: none; }

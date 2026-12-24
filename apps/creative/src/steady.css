@@ -50,7 +50,7 @@
 .creative-app .steady-clash {
   position: absolute; inset-inline: 0; bottom: var(--sp-3); z-index: 3; /* style-ok: local stacking, the sheet sits over the foot of the board */
   width: min(560px, calc(100% - var(--sp-3) * 2)); margin-inline: auto; box-sizing: border-box;
-  display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md));
+  display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid transparent; border-radius: var(--c-card-r, var(--r-md));
   background: var(--raised); box-shadow: var(--hover-shadow, var(--pill-shadow));
   animation: steady-sheet var(--dur-enter) var(--ease) both;
 }

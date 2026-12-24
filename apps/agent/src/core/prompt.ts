@@ -210,13 +210,13 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
   const platform = extras.later ? platformTitles(actions, opts.mode) : platformCapabilitiesBlock(actions, opts.mode);
   if (platform.length) lines.push("", ...platform);
   if (extras.sub) {
-    lines.push("", "You are a sub-agent. You start with a clean context: the task below is all you know. Do it with the tools you have, then end with a short report of what you found or did (facts, ids, links), not a transcript.");
+    lines.push("", "You are a sub-agent. You start with a clean context: the task below is all you know. Do it with the tools you have, then end with a short report of what you found or did (facts, ids, links), not a transcript: the main point first, under 400 words unless the task asks for more. Others may be changing other files here at the same time: leave what is not part of your task as it is.");
   }
   if (extras.tools) {
     lines.push("", "Your own tools:", "- todo: keep a checklist when a task has several steps; the person sees it.");
     if (extras.tools.ask) lines.push("- ask_user: ask the person a question and wait. For a sign-in, a code or a captcha use waitFor so they do it themselves in the tab; never ask them to type a password or code to you.");
     if (extras.tools.surface) lines.push(SURFACE_PROMPT_LINE);
-    if (extras.tools.delegate) lines.push("- delegate: give a self-contained sub-task to a sub-agent with a clean context; it returns a short report. A role (explore, planner, worker, reviewer, researcher) sets how it works. Do a task that takes a few tool calls yourself: delegate only long reading or searching, and never a change you could make directly.");
+    if (extras.tools.delegate) lines.push("- delegate: give a self-contained sub-task to a sub-agent with a clean context; it returns a short report. A role (explore, planner, worker, reviewer, researcher) sets how it works. Use it for long reading or searching, and for separate parts that each take several calls: start those together, at most 4. Not for a few calls, a change you could make directly, or a part that needs another's result.");
     if (extras.tools.handoff) lines.push("- handoff_to_bot: hand a task to one of the person's bots, which answers with its own instructions and limits.");
     if (extras.tools.handoff && extras.tools.requestedBotId) {
       lines.push(`The person named a bot in this workspace. Call handoff_to_bot with botId "${extras.tools.requestedBotId}" once for that request. Use only the details the person allowed. Return the bot’s answer. If blocked or missing essential details, ask for clarification.`);
