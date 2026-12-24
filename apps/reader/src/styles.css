@@ -228,18 +228,19 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* The Pages list scrolls itself (its observer's root), so the body around it neither pads nor scrolls. */
 .side-body:has(> .thumbs) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .thumbs { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; list-style: none; margin: 0; padding: var(--sp-2) var(--sp-15); display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); }
-.thumb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: var(--sp-2) var(--sp-25) var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; outline: none; }
-.thumb:hover { background: var(--c-row-hov-c, var(--hover)); }
-.thumb.cur { background: var(--c-row-sel-c, var(--sel)); }
-.thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Under its list: `.thumb` alone is also the kit's name for the moving part of a segmented control and a switch. */
+.thumbs > .thumb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: var(--sp-2) var(--sp-25) var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; outline: none; }
+.thumbs > .thumb:hover { background: var(--c-row-hov-c, var(--hover)); }
+.thumbs > .thumb.cur { background: var(--c-row-sel-c, var(--sel)); }
+.thumbs > .thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .thumb-box { width: 120px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: var(--r-2xs); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); }
-.thumb.cur .thumb-box { box-shadow: 0 0 0 2px var(--accent); }
-.thumb canvas { display: block; box-shadow: 0 0 0 1px var(--hair); }
+.thumbs > .thumb.cur .thumb-box { box-shadow: 0 0 0 2px var(--accent); }
+.thumbs > .thumb canvas { display: block; box-shadow: 0 0 0 1px var(--hair); }
 .thumb-label { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); font-variant-numeric: tabular-nums; }
-.thumb.cur .thumb-label { color: var(--ink); font-weight: var(--fw-medium); }
+.thumbs > .thumb.cur .thumb-label { color: var(--ink); font-weight: var(--fw-medium); }
 @media (forced-colors: active) {
   .thumb-box { box-shadow: none; border: 1px solid CanvasText; }
-  .thumb.cur, .thumb.cur:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .thumbs > .thumb.cur, .thumbs > .thumb.cur:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
   .tool.on, .side-head [role="tab"].on, .outline button.cur { outline: 2px solid Highlight; outline-offset: -2px; }
   .mode .swatch { forced-color-adjust: none; }
 }
@@ -523,6 +524,7 @@ button.reader-at:hover { background: var(--hover); }
 .reader-where { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .readers .note-status { margin: 0; }
 /* One row for both, so that nothing below it moves when "Show 2 new" comes and goes. */
+.whole-doc { margin: 0; }
 .news-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); margin: 0; padding: var(--sp-1) 0; }
 .news-bar[data-new] { position: sticky; z-index: 1; top: calc(-1 * var(--sp-2)); background: var(--side); /* style-ok: stays over the notes that scroll under it */ }
 .note-new { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
@@ -662,7 +664,8 @@ button.reader-at:hover { background: var(--hover); }
 .study-found:empty { display: none; }
 .study-pdf { display: flex; flex-direction: column; gap: var(--sp-1); }
 .study-pdf-name { margin: var(--sp-1) 0 0; overflow: hidden; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
-.study-gone { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.study-gone { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); margin-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.study-gone > p { margin: 0; }
 .study-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .study-row { display: flex; align-items: flex-start; gap: var(--sp-05); }
 .study-row > .mini-check { flex: none; padding: var(--sp-2) 0 var(--sp-2) var(--sp-1); }
@@ -735,3 +738,61 @@ button.reader-at:hover { background: var(--hover); }
   .studyDot[data-strength="fading"] { background: linear-gradient(to top, Highlight 50%, Canvas 50%); box-shadow: inset 0 0 0 2px Highlight; /* style-ok: system colour ring in forced colours */ }
   .recall-progress > span { forced-color-adjust: none; background: Highlight; }
 }
+
+/* ------------------------------------------------------------------- Team highlights (Labs: labsTeamMarks; src/team/) */
+/* A teammate's passage: their colour, a dashed line under it, and their shape at the right end of its first line. One's own
+   have no line and a dot on the left, so neither is told by colour alone. */
+.studyMarks[data-peer-hue], .team-card { --study-ink: var(--peer); --study-wash: color-mix(in srgb, var(--peer) 16%, transparent); }
+.studyMarks[data-peer-hue] .studyMark { border-bottom: 1.5px dashed var(--study-ink); }
+/* On a turned page the line under the words is at the side that was their foot. */
+.studyMarks[data-turned] .studyMark { border: 0 dashed var(--study-ink); }
+.studyMarks[data-turned="90"] .studyMark { border-left-width: 1.5px; }
+.studyMarks[data-turned="180"] .studyMark { border-top-width: 1.5px; }
+.studyMarks[data-turned="270"] .studyMark { border-right-width: 1.5px; }
+.studyMarks[data-peer-hue] .studyDot { display: grid; place-items: center; width: 16px; height: 16px; margin: -8px 0 0 -8px; opacity: 1; color: var(--on-peer); font-size: var(--fs-micro); line-height: 1; /* style-ok: half its own size, to stand on its point */ }
+.studyMarks[data-peer-hue] .studyDot::after { inset: -4px -1px; }
+.studyMarks[data-peer-hue][data-focused] .studyDot { box-shadow: 0 0 0 2px var(--page-bg), 0 0 0 3.5px var(--study-ink); /* style-ok: a ring around the mark whose card is open, not a shadow */ }
+/* The same in the reading view, where the mark stands before the paragraph (.note-side, labs.css). */
+.reflow .team-words { background: color-mix(in srgb, var(--peer) 16%, transparent); box-decoration-break: clone; -webkit-box-decoration-break: clone; text-decoration: underline dashed var(--peer) 1.5px; text-underline-offset: .2em; }
+.reflow .team-words[data-focused] { text-decoration: underline solid var(--peer) 2.5px; }
+.reflow [data-teamed]:not(:has(.team-words)) { border-inline-start: 3px dashed var(--peer); padding-inline-start: var(--sp-2); }
+.team-spot { position: relative; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-round); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); line-height: 1; cursor: pointer; }
+.team-spot::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; }
+.team-spot:hover, .team-spot[data-focused] { box-shadow: 0 0 0 2px var(--page-bg), 0 0 0 3.5px var(--peer); /* style-ok: a ring around the mark whose card is open, not a shadow */ }
+.team-spot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Room for that ring: the text clips at its edge. */
+.reflow .note-side:has(.team-spot) { margin-inline-end: var(--sp-1); }
+.team-who .note-new { margin-left: auto; }
+.team-bar { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.team-bar:empty { display: none; }
+.team-line, .team-who, .team-note, .team-text { margin: 0; overflow-wrap: anywhere; }
+.team-who { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 24px; font-size: var(--fs-sm); }
+.team-who .peer-chip { flex: none; min-width: 18px; height: 18px; padding: 0; box-shadow: none; /* style-ok: the ring is for chips that overlap, these do not */ }
+.team-who .tool { flex: none; width: 24px; height: 24px; margin-left: auto; }
+.team-name { min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-medium); color: var(--ink); }
+.team-note, .team-text { color: var(--ink); font-size: var(--fs-sm); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.team-note { padding-left: var(--sp-15); border-left: 2px solid var(--hair2); }
+.study-from, .team-only, .team-kept, .team-hint { margin: 0; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.team-only { padding: var(--sp-05) var(--sp-25) 0; }
+.team-under { padding: var(--sp-1) var(--sp-2) 0 var(--sp-25); }
+.team-replies, .team-write { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.team-reply-list { width: 100%; margin: 0; padding: 0 0 0 var(--sp-2); border-left: 1px solid var(--hair); box-sizing: border-box; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.team-write { align-self: stretch; }
+.team-write textarea { overflow: auto; }
+.team-send { display: flex; justify-content: flex-end; gap: var(--sp-1); align-self: flex-end; }
+.team-error { margin: 0; color: var(--danger); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.team-ask { display: flex; flex-direction: column; gap: var(--sp-2); line-height: 1.5; }
+.team-sees { margin: 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
+.team-which { display: flex; flex-direction: column; gap: var(--sp-15); }
+.team-docs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.team-doc { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+.team-doc-title { min-width: 0; overflow-wrap: anywhere; }
+.team-doc-stop { flex: none; }
+@media (forced-colors: active) {
+  .studyMarks[data-peer-hue] .studyMark { border-bottom-color: Highlight; box-shadow: none; }
+  .studyMarks[data-peer-hue] .studyDot { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .studyMarks[data-turned] .studyMark { border-color: Highlight; }
+  .reflow .team-words { background: transparent; text-decoration-color: Highlight; }
+  .team-spot { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+}
+@media print { .reflow .team-words { background: transparent; text-decoration: none; } .reflow [data-teamed] { border: 0; padding: 0; } }

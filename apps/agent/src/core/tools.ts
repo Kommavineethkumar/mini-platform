@@ -1,6 +1,7 @@
 // Turning Mini actions into model tools: sanitized names (with a map back), schemas passed through,
 // read-mode filtering, and the agent's own actions excluded.
 import { PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
+import { RECIPES_APP, RECIPE_LOOKUPS } from "./recipeOffer";
 import { AGENT_APP_ID, type ActionInfo, type Mode, type ModelMessage, type ToolSpec } from "./types";
 
 const MAX_NAME = 64;
@@ -56,7 +57,7 @@ export const PROGRESSIVE_TOOL_THRESHOLD = 48;
 /** The reserved tool name the host gives to the connect action (`mini_connect` in `mcp_client.rs`). */
 export const CONNECT_TOOL = "mini_connect";
 /** Always loaded under progressive discovery, like the agent's own tools: the model can ask what Mini can do before it activates anything. */
-const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id)) || isPlatformGuide(a);
+const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id)) || isPlatformGuide(a) || (a.appId === RECIPES_APP && RECIPE_LOOKUPS.has(a.id));
 const isPlatformGuide = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION;
 /** A Platform tools action an allowlist must name even when it only reads. The guide is documentation and stays open. */
 const platformGated = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && !isPlatformGuide(a);

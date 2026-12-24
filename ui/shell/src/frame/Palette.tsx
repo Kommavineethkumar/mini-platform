@@ -81,6 +81,7 @@ import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type 
 import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
 import { calmRows, exactFirst, insteadWords } from "../state/calmRows";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
+import { titleOfLink } from "../state/itemLinks";
 import { openLink, openUrl } from "../state/openUrl";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
 import { readSetting, paletteScoped, peerWindows } from "../state/store";
@@ -137,7 +138,7 @@ import { glanceOf, glanceVerb, placeGlance } from "./palette/glance";
 import { runGlance } from "./palette/glanceRun";
 import { bothFailed, useGlance } from "./palette/useGlance";
 import { SEND_TO_KEY, sendToAction } from "./palette/sendTo";
-import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickOf, quickRow, quickVerb } from "./palette/quickAdd";
+import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickInput, quickOf, quickRow, quickVerb } from "./palette/quickAdd";
 import { QuickAddDetail } from "./palette/QuickAddDetail";
 import { nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNew";
 import { foundOf } from "./palette/openNow";
@@ -191,7 +192,7 @@ export function settingsSectionItems(flags: NavFlags): PaletteItem[] {
 }
 const CROSS_ICON: Record<CrossKind, string> = { ...MORE_ICON, tab: "globe", bookmark: "bookmark", history: "history", recent: "code", chat: "agent", note: "note", file: "file", task: "kanban", recipe: "wand", bot: "cpu" };
 /** Kinds whose app did the searching (body text, file contents): its answer for the current query is shown as it is. */
-const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task", "notebook", "record"]);
+const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task", "notebook", "recipe", "record"]);
 /** Rows that are a web page. */
 const WEB_KINDS: ReadonlySet<string> = new Set(["tab", "bookmark", "history"]);
 /** The leading row for a typed web address. */
@@ -723,7 +724,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // A Mini deep link in the field (`mini://open?app=…`, state/openLink.ts): one leading row that opens what it names,
   // or says why Mini cannot use it. Not a lab: a link a teammate sent has to open.
   const installedApps = appById.value;
-  const linkItem = useMemo<PaletteItem | null>(() => (locked ? null : linkRow(q, installedApps)), [locked, q, installedApps]);
+  const linkItem = useMemo<PaletteItem | null>(() => (locked ? null : linkRow(q, installedApps, titleOfLink)), [locked, q, installedApps]);
   // In-window ⇧⌘K (lab on): the bar for the whole window, not a pane: window-centred, no app leads, the window dims as
   // today. Tab with nothing typed brings it down onto the focused pane.
   const wholeWindow = barOn && barWholeWindow.value;
@@ -1873,11 +1874,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           setAsk({ itemId: item.id, sentence: riskSentence(d.action), label: made?.label ?? `Run ${d.action.title}`, danger: d.action.sideEffect === "destructive", go: () => run(item, { ...opts, asked: true }) });
           return;
         }
-        const pick = { kind: "action", actionId: d.action.id, title: d.action.title, input: d.input, ...(opts.asked ? { asked: true } : {}), ...(quickSaid ? { quick: quickSaid } : {}) };
+        const input = made ? quickInput(made, Date.now()) : d.input;
+        const pick = { kind: "action", actionId: d.action.id, title: d.action.title, input, ...(opts.asked ? { asked: true } : {}), ...(quickSaid ? { quick: quickSaid } : {}) };
         if (tooLong(pick)) return;
         close();
         if (standalone) dispatchPalettePayload(pick);
-        else void runAction(d.action, d.input, { ...(opts.asked ? { asked: true } : {}), viaBar: true, ...(quickSaid ? { made: quickSaid } : {}) });
+        else void runAction(d.action, input, { ...(opts.asked ? { asked: true } : {}), viaBar: true, ...(quickSaid ? { made: quickSaid } : {}) });
         return;
       }
     }

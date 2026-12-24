@@ -6,6 +6,7 @@ import { type CostFields, costFrom, type Place, shareRest } from "./costs";
 import { CURRENCIES, currencyOf } from "./currencies";
 import { type Cost, effectsOf, NOTE_MAX, type Split, worthOf } from "./group";
 import { decimalsToShow, digitsOf, example } from "./money";
+import { Reveal } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
 import { costSentence } from "./words";
 
@@ -82,7 +83,7 @@ export function CostForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
         <div data-at="what"><Field label="What for" value={what} placeholder="Dinner" onInput={(v) => change(() => setWhat(v))} {...marks("what")} /></div>
         <div class="pair">
           <div data-at="amount"><Field label={`Amount (${symbol})`} value={amount} placeholder={example(currency)} onInput={(v) => change(() => setAmount(v))} {...marks("amount")}
-            hint={cost && currency !== home ? `That is ${desk.say(worthOf(cost, home), home)}` : undefined} /></div>
+            hint={cost && currency !== home ? `That is ${desk.say(worthOf(cost, home), home)}` : whole && /[.,'\s]/.test(amount.trim()) ? desk.say(whole, currency) : undefined} /></div>
           <div data-at="date"><DateField label="Day" value={date} onInput={(v) => change(() => setDate(v))} {...marks("date")} /></div>
         </div>
         <fieldset class="part-field" data-at="paid">
@@ -91,17 +92,17 @@ export function CostForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
             {group.people.map((p) => <Chip key={p.id} pressed={payer === p.id} onClick={() => change(() => setPayer(p.id))}>{p.name}</Chip>)}
             <Chip pressed={payer === SEVERAL} onClick={() => change(() => setPayer(SEVERAL))}>Several people</Chip>
           </ChipGroup>
-          {payer === SEVERAL && (
+          <Reveal shows={payer === SEVERAL ? "several" : ""}>{payer === SEVERAL && (
             <div class="shares">
               {group.people.map((p) => <Row key={p.id} name={p.name} label={`${p.name} paid (${symbol})`} value={paid[p.id] ?? ""} onInput={(v) => change(() => setPaid({ ...paid, [p.id]: v }))} />)}
               {rest(paid, "amounts", setPaid)}
             </div>
-          )}
+          )}</Reveal>
         </fieldset>
         <fieldset class="part-field" data-at="for">
           <legend class="lbl">Split between</legend>
           <Segmented kind="choice" label="How to split" value={split} items={SPLIT_NAMES} onChange={(v) => change(() => setSplit(v))} />
-          {split === "equally" ? (
+          <Reveal shows={split}>{split === "equally" ? (
             <ChipGroup label="Split between">
               {group.people.map((p) => (
                 <Chip key={p.id} pressed={among.has(p.id)} onClick={() => change(() => setAmong(new Set(group.people.map((x) => x.id).filter((id) => (id === p.id ? !among.has(id) : among.has(id))))))}>{p.name}</Chip>
@@ -117,7 +118,7 @@ export function CostForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
               })}
               {split !== "parts" && rest(shares[split], split, (t) => setShares({ ...shares, [split]: t }))}
             </div>
-          )}
+          )}</Reveal>
         </fieldset>
         <Disclosure title="More details" defaultOpen={!!entry?.note || currency !== home}>
           <div class="fields">

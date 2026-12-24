@@ -244,6 +244,13 @@ describe("with the keyboard", () => {
     await press("Cancel");
     expect(document.querySelector("[role=dialog]")).toBeNull();
   });
+  it("says which app wrote an entry, and what a change does", async () => {
+    await host.run(worker, "spending.add.v1", { key: "b1:2026-12-20", amount: 499, what: "Internet", category: "Bills" }, { actor: { kind: "app", appId: "dev.mini.bills" } });
+    await open();
+    expect(rows()).toContain("Internet Bills · from Bills₹499");
+    await press(/^Internet/);
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Written here by Bills. Once you change the amount, the day or the words, it is yours: Bills leaves it alone.");
+  });
   it("adds the same again and deletes from an entry's menu", async () => {
     await open();
     await press("More for bus");
@@ -252,6 +259,35 @@ describe("with the keyboard", () => {
     await press("More for tea");
     await press("Delete", "[role=menuitem]");
     expect(rows()).not.toContain("tea Food₹60");
+  });
+  it("adds the same again although its category was hidden since", async () => {
+    await run("spending.category.save.v1", { category: "Transport", hidden: true });
+    await open();
+    await press("More for bus");
+    await press("Add the same today", "[role=menuitem]");
+    expect(told()).toContain("Added ₹40 for bus again, today.");
+    expect(rows().filter((r) => r.startsWith("bus"))).toHaveLength(2);
+  });
+  it("shows money that came back as such while it is typed, and lets the person say it is none", async () => {
+    await open();
+    await type(LINE, "500 refund shoes");
+    expect(document.querySelector(".entry-panel")?.textContent).toContain("₹500 back");
+    await add("500 refund shoes");
+    expect(told()).toContain("Added ₹500 back for refund shoes to Shopping.");
+    await type(LINE, "40 refund fee");
+    await press("Money back");
+    expect(document.querySelector(".entry-panel")?.textContent).not.toContain("₹40 back");
+    const line = control(LINE) as HTMLInputElement;
+    await act(async () => { line.form?.requestSubmit(); });
+    await settle();
+    expect(told()).toContain("Added ₹40 for refund fee");
+  });
+  it("lets go of the word about an empty line once the person goes elsewhere", async () => {
+    await open();
+    await add("");
+    expect(page()).toContain("Type an amount and what it was for, like 200 coffee.");
+    await press("Search all months");
+    expect(page()).not.toContain("Type an amount and what it was for, like 200 coffee.");
   });
   it("searches all months and gives the keyboard back to the button", async () => {
     await run("spending.add.v1", { text: "75 tea 2025-03-02" });
@@ -348,5 +384,27 @@ describe("behind More", () => {
     await press("Take them back");
     expect(told()).toContain("Took back 2 entries from bank.csv.");
     expect(host.kv.has("month:2026-11")).toBe(false);
+  });
+});
+
+describe("motion", () => {
+  it("lets only the bars on screen take part in a narrow window", async () => {
+    for (const t of ["50 rent", "40 bus", "30 milk", "20 cinema", "10 flight", "5 shoes"]) await run("spending.add.v1", { text: t });
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width: 639"), media: q, addEventListener() {}, removeEventListener() {} }));
+    await open();
+    expect(all(".bars > li").length).toBeGreaterThan(4);
+    expect(all(".bars > [data-flip-key]")).toHaveLength(4);
+    await press(/^All /);
+    expect(all(".bars > [data-flip-key]")).toHaveLength(all(".bars > li").length);
+    vi.unstubAllGlobals();
+  });
+  it("a total that a press changed is right at once, and one plain text again after its roll", async () => {
+    await run("spending.add.v1", { text: "50 rent" });
+    await open();
+    await add("7 tea");
+    expect(document.querySelector(".total")?.textContent).toBe("₹57 spent");
+    await settle(800);
+    expect(all(".total b span span")).toHaveLength(0);
+    expect(document.querySelector(".total")?.textContent).toBe("₹57 spent");
   });
 });

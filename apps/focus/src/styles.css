@@ -65,6 +65,12 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The name is a button that turns into a field in the same place (BlockTitle.tsx). */
+.intent-name { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.intent-name:hover { background: var(--hover); color: var(--ink); }
+.intent-name svg { flex: none; color: var(--faint); }
+.intent-t { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+.intent-field { width: 100%; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); color: var(--ink); font: inherit; text-align: center; outline: none; }
 
 /* Architectural 204px SVG ring */
 .dial {
@@ -327,7 +333,7 @@ body {
   align-items: center;
   gap: var(--sp-2);
 }
-.done { margin: 0; color: var(--ok-ink); font-size: calc(12.5px * var(--text-scale)); }
+.done { margin: 0; text-align: center; text-wrap: balance; overflow-wrap: anywhere; color: var(--ok-ink); font-size: calc(12.5px * var(--text-scale)); }
 
 /* Quiet inline stats */
 .stats {
@@ -379,14 +385,8 @@ body {
 
 /* In focus now: who else is in a block, and the choice to be on the list (InFocusView.tsx). As wide as the setup fields. */
 .focus > .in-focus { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); max-width: 320px; font-size: var(--fs-sm); color: var(--muted); }
-.in-focus h2 {
-  margin: 0;
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
+.in-focus h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.in-focus .mini-chip { gap: var(--sp-1); }
 .in-focus ul { margin: 0; padding: 0; list-style: none; }
 .in-focus-now { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
 .in-focus li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp-2); min-height: var(--hit-sm); padding-block: var(--sp-05); }
@@ -466,12 +466,13 @@ body {
   padding: 0;
   list-style: none;
   display: grid;
-  gap: var(--sp-1);
 }
-/* A long task name with no spaces wraps instead of pushing the column wider. */
-.recent li { overflow-wrap: anywhere; }
+/* What it was, then how long and when under it; "Again" keeps its own column. A long name with no spaces wraps instead of pushing the column wider. */
+.recent li { display: flex; align-items: center; gap: var(--sp-3); padding-block: var(--sp-15); overflow-wrap: anywhere; }
+.recent-b { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
+.recent-m { font-variant-numeric: tabular-nums; }
 .recent li strong { font-weight: var(--fw-medium); color: var(--ink2); }
-.recent li .again { margin-inline-start: var(--sp-2); vertical-align: middle; }
+.recent li .again { flex: none; }
 
 .error {
   margin: 0;
@@ -542,23 +543,12 @@ body {
 
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 
-.recent-count {
-  margin-inline-start: var(--sp-2);
-  padding: 0 var(--sp-15);
-  border-radius: var(--r-pill);
-  background: var(--hover);
-  color: var(--muted);
-  font-size: 80%;
-  font-weight: var(--fw-medium);
-  font-variant-numeric: tabular-nums;
-  vertical-align: middle;
-}
-
 /* Labs (labs.ts), each only drawn while its switch is on. */
 .lab-line { margin: 0; max-width: 320px; font-size: var(--fs-sm); color: var(--muted); text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
 
 /* Start from your tasks: a quiet list under the Start button (FocusTasksView.tsx). */
-.lab-tasks { display: grid; gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: start; }
+/* One column that may shrink, so a long title is cut inside it and never runs past the pane. */
+.lab-tasks { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: start; }
 .lab-tasks h3 { margin: 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .lab-tasks ul { width: 100%; margin: 0; padding: 0; list-style: none; }
 .lab-tasks > .mini-linkbtn { margin-inline-start: var(--sp-2); }
@@ -653,6 +643,41 @@ body {
 .stage-card .face-choice { margin-top: calc(-1 * var(--sp-2)); }
 @media (forced-colors: active) { .dial.last .arc { stroke: Highlight; } }
 
+/* Start what you planned: the same card as a next step, with what comes later folded in it (PlannedCard.tsx). */
+.planned-when { color: var(--muted); }
+.planned-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.planned-list { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
+.planned-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); }
+.planned-b { display: grid; min-width: 0; line-height: var(--lh-tight); }
+.planned-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
+.planned-m { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.planned-row .mini-linkbtn { flex: none; }
+
+/* The fold's own edges stand out, so its arrow and its rows line up with the card's words. */
+.planned-later { margin-inline: calc(-1 * var(--sp-2)); }
+/* What can be done with a finished block's task stands on one line where the pane has room. */
+.task-after { max-width: 100%; }
+.task-after .actions { column-gap: var(--sp-05); }
+.task-after .sec-btn { padding-inline: var(--sp-25); }
+/* The next event inside that card reads on from it. */
+.next-card .event-line { justify-items: start; max-width: none; }
+.next-card .event-line p { max-width: none; text-align: start; text-wrap: pretty; }
+
+/* Where your time went: a line for each task with its minutes and a plain bar (TimeByTask.tsx). */
+/* The fold's own edges stand out, so its arrow and words line up with the list above. */
+.spent-fold { margin-inline: calc(-1 * var(--sp-2)); }
+.spent-body { display: grid; gap: var(--sp-2); justify-items: start; padding-top: var(--sp-1); }
+.spent-body p { margin: 0; text-wrap: pretty; }
+.spent-say { font-size: var(--fs-body); color: var(--ink2); }
+.recent .spent { width: 100%; gap: var(--sp-2); }
+.spent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-05) var(--sp-3); }
+.spent-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
+.spent-m { font-variant-numeric: tabular-nums; }
+.spent-bar { grid-column: 1 / -1; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
+.spent-fill { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--ink2); }
+.spent-fill[data-quiet] { background: var(--faint); }
+@media (forced-colors: active) { .spent-fill { background: CanvasText; forced-color-adjust: none; } }
+
 /* A block cancelled a moment ago, and the way back to it (CancelledBlock.tsx). */
 .cancelled-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-1) var(--sp-2); width: 100%; max-width: 320px; }
 .cancelled-say { min-width: 0; max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
@@ -666,3 +691,32 @@ body {
 .preset-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
 .preset-m { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .preset-undo { margin: var(--sp-2) 0 0; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Sites that wait while you focus: one line under Start, its editor, and the pages that were kept (SitesWait.tsx). */
+/* The sentence and its two links read as one line where the window has room, and stack in the middle where it has not. */
+.sites-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: var(--sp-3); row-gap: var(--sp-05); width: max-content; max-width: min(540px, calc(100vw - 2 * var(--sp-4))); /* style-ok: wider than the timer card, so one line holds both */ }
+.sites-row .lab-line { max-width: 100%; }
+.sites-row [role="alert"] { flex-basis: 100%; }
+.btn.sites-choose { font-weight: var(--fw-regular); }
+.sites-acts { display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--sp-3); }
+.sites-acts .btn { font-weight: var(--fw-medium); }
+.sites-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); width: 100%; max-width: 340px; padding: var(--sp-4); justify-items: center; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair2)); }
+.sites-edit h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); text-align: center; }
+.sites-how { margin: calc(-1 * var(--sp-15)) 0 0; font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--muted); text-align: center; text-wrap: balance; }
+.sites-chips { justify-content: center; }
+.sites-edit .sites-chips .chip { max-width: 100%; }
+.sites-edit .intention { max-width: none; background: var(--ground); }
+.sites-error { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); text-align: center; text-wrap: balance; }
+.kept-pages { width: 100%; max-width: 340px; }
+.kept-gone { justify-items: center; }
+.kept-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+.kept-head h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.kept-pages ul { margin: 0; padding: 0; list-style: none; }
+.kept-pages li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); padding-block: var(--sp-15); }
+.kept-pages li + li { border-top: 1px solid var(--hair); }
+.kept-pages li .mini-linkbtn { flex: none; }
+.kept-t { display: grid; min-width: 0; line-height: var(--lh-tight); }
+.kept-name, .kept-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kept-name { font-size: var(--fs-body); color: var(--ink2); }
+.kept-where { font-size: var(--fs-sm); color: var(--muted); }
+@media (forced-colors: active) { .sites-edit { border: 1px solid CanvasText; } }

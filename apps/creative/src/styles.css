@@ -85,8 +85,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The search and the Schedule's tickets start where the form and the rows do, instead of at the window's edge. */
 .creative-app.home .session-search { margin-inline-start: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
 .creative-app.home .live-ahead { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
-/* So do the line that stands where the form would for someone who can only join, and "Opening…". */
-.creative-app.home > .hint { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
+/* So do a notice and a line in place of the form ("Opening…", or that a role cannot start one). */
+.creative-app.home > .hint, .creative-app.home .creative-notice, .creative-app.home > .creative-notice-exit > * { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
 .creative-app .new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-25); margin: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .new > :first-child { flex: 1 1 220px; min-width: 0; }
 /* The kind of a new session: one row of four choices under the title, a sliding indicator behind the chosen one, its one-line hint below. */
@@ -171,9 +171,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .kind-guide:nth-child(3) { animation-delay: calc(var(--dur-enter) / 2); }
 .creative-app .kind-guide:nth-child(4) { animation-delay: calc(var(--dur-enter) * .75); }
 .creative-app .kind-hint { color: var(--muted); font-size: var(--fs-sm); }
-/* A row at rest: its Rename and Remove buttons show when the row is pointed at or holds focus. */
+/* A row at rest: its menu button shows when the row is pointed at or holds focus. */
 .creative-app .row-tools { display: inline-flex; opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
-.creative-app .session-row:hover .row-tools, .creative-app .session-row:focus-within .row-tools { opacity: 1; }
+.creative-app .session-row:hover .row-tools, .creative-app .session-row:focus-within .row-tools, .creative-app .session-row.menu-open .row-tools { opacity: 1; }
 @media (hover: none) { .creative-app .row-tools { opacity: 1; } }
 .creative-app .sessions .more-rows { margin-top: var(--sp-15); }
 /* A long list's search: one quiet field above the sections, and a plain state when nothing matches. */
@@ -490,7 +490,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-top li { display: flex; flex-direction: column; gap: 1px; padding-inline-start: var(--sp-2); border-inline-start: 2px solid var(--k); }
 .creative-app .recap-text { overflow-wrap: anywhere; }
 .creative-app .recap-top .muted, .creative-app .recap-lanes .muted, .creative-app .recap-foot .muted, .creative-app .recap-cols p { font-size: var(--fs-sm); }
-.creative-app .recap-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* The buttons stay in sight at the foot of a long recap, which scrolls under them. */
+.creative-app .recap-foot { position: sticky; bottom: 0; z-index: 1; /* style-ok: local stacking, the buttons over the recap that scrolls past */ display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 calc(-1 * var(--sp-25)) calc(-1 * var(--sp-25)); padding: var(--sp-2) var(--sp-25); border-top: 1px solid var(--hair); border-bottom-left-radius: var(--c-card-r, var(--r-md)); border-bottom-right-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); }
 .creative-app .recap-said { font-size: var(--fs-sm); color: var(--ok-ink); }
 .creative-app .recap-said.bad { color: var(--danger-ink); }
 .creative-app .recap-said:not(:empty) { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
@@ -810,6 +811,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Where a session started from another app came from, beside its kind; the way back is a quiet button. */
 .creative-app .heading .origin { color: var(--muted); }
 .creative-app .heading .origin-back { margin-left: var(--sp-1); }
+/* The Board tasks it is on (OnTasks.tsx): as quiet as the words beside it and no taller, cut when the line is short. */
+.creative-app .on-tasks { max-width: 100%; }
+.creative-app :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-weight: var(--fw-regular); }
+.creative-app .btn.on-tasks { min-width: 0; justify-content: flex-start; }
+.creative-app .on-tasks-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .heading :is(.btn.on-tasks, .on-tasks .btn) { margin: calc(-1 * var(--sp-1)) 0 calc(-1 * var(--sp-1)) var(--sp-1); }
+.creative-app .recap-foot .btn.on-tasks { flex: 0 1 auto; }
 /* Trail (Labs, trail.ts): the path the work came by, one quiet line under the session's title, and the same on the start sheet. */
 .creative-app .heading .session-trail { min-width: 0; max-width: 100%; }
 .creative-offer .offer-trail { display: block; min-width: 0; }

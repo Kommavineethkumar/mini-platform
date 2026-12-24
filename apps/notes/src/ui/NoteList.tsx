@@ -17,6 +17,7 @@ import { NoteRow } from "../NoteRow";
 import { useMakesRoom } from "./motion";
 import { walkRows } from "../shelf/ShelfRail";
 import type { PurgeChoice, Ref, Sel } from "./types";
+import type { Picking } from "../picknotes/usePickNotes";
 
 type Hits = { query: string; kind: NoteKind | null; list: SearchHit[]; error?: string };
 type Shown = NoteView & { snippet?: string };
@@ -48,15 +49,20 @@ export interface NoteListProps {
   railOn?: boolean;
   /** A note for today (labs): the way into it. */
   todayRow?: ComponentChildren;
+  /** Ask your notes (labs): what the search box says while it is empty, and its Mod+Enter. */
+  ask?: { placeholder: string; onKeyDown: (e: KeyboardEvent) => void };
+  /** Pick several notes (labs): each row's box and whether it is picked. */
+  pick?: Picking;
 }
 
 /** Inside the header of the notes: search, the sort (my own in a room) and New note. */
-export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew }: NoteListProps) {
+export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew, ask }: NoteListProps) {
   return (
     <>
-    <div class="grow">
+    {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Mod+Enter; the row under it is the button */}
+    <div class="grow" onKeyDown={ask?.onKeyDown}>
       {/* "/" anywhere outside a text box jumps here (App.tsx); the keycap says so while the box is empty. */}
-      <Field value={query} onInput={setQuery} placeholder="Search notes" icon="search" trailing={query ? undefined : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
+      <Field value={query} onInput={setQuery} placeholder={ask?.placeholder ?? "Search notes"} icon="search" trailing={query ? undefined : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
     {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
     <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />
@@ -149,7 +155,7 @@ export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKin
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy, pick }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
   // One Tab stop for the whole list: the row last on, else the row that took its place, else the open note's.
@@ -176,7 +182,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
       ) : shown.length === 0 && query.trim() && !error && !listError ? (
         <Empty icon="search" title="No matches" sub={kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""} has “${query.trim()}”.` : tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
       ) : shown.length === 0 && quick && !error && !listError ? (
-        <Empty icon={quick === "pinned" ? "pin" : "check"} title={quick === "pinned" ? "No pinned notes here" : "No open tasks here"} sub={quick === "pinned" ? "Pin a note to keep it at the top." : "Write “- [ ] ” at the start of a line to add a task."} action={<Button size="sm" onClick={() => { setQuick(null); setKind(null); setTag(null); }}>Show all notes</Button>} />
+        <Empty icon={quick === "pinned" ? "pin" : "check"} title={quick === "pinned" ? "No pinned notes here" : "No open to-dos here"} sub={quick === "pinned" ? "Pin a note to keep it at the top." : "Write “- [ ] ” at the start of a line to add a to-do."} action={<Button size="sm" onClick={() => { setQuick(null); setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && kind && !error && !listError ? (
         <Empty icon="filter" title={`No ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""}`} sub="Nothing in this library matches the filters." action={<Button size="sm" onClick={() => { setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && tag && !error && !listError ? (
@@ -189,7 +195,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
             {(s.label || byTitle) && <h2 class="sec" data-flip-key={`sec:${s.label || "Notes"}`}>{s.color && <i class="mini-project-dot" style={{ background: s.color }} aria-hidden="true" />}<span class={s.color ? "sec-project" : undefined}>{s.label || "Notes"}</span>{byTitle && i === 0 && <span class="sec-order">Sorted by title</span>}</h2>}
             <ul class="rows" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
               {s.items.map((n) => (
-                <li key={n.id}><NoteRow note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} onPick={pickRow} /></li>
+                <li key={n.id} class={pick ? "pickable" : undefined} data-picked={pick?.has(n.id) ? "" : undefined}><NoteRow note={n} picked={pick?.has(n.id)} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} onPick={pickRow} />{pick?.box(n)}</li>
               ))}
             </ul>
           </div>

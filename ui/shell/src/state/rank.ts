@@ -210,6 +210,8 @@ interface NormItem {
   titleMask: number;
   sub: string;
   subMask: number;
+  /** The second line is a sentence about the row (an app's description), and not a place or a short name. */
+  subTells: boolean;
   /** Its own keywords, then the ordinary words people use for it (state/otherWords.ts). */
   keywords: readonly string[] | undefined;
   kwMasks: readonly number[] | undefined;
@@ -242,7 +244,7 @@ function normalizedOf(item: PaletteItem): NormItem {
     const keywords = [...(item.keywords ?? []), ...otherWordsOf(item)].map(norm);
     const kwMasks = keywords.map(asciiMask);
     cached = {
-      title, titleClean, titleMask, sub, subMask,
+      title, titleClean, titleMask, sub, subMask, subTells: sortOf(sub) === SENTENCE,
       ...(keywords.length ? { keywords, kwMasks, kwSorts: keywords.map(sortOf) } : { keywords: undefined, kwMasks: undefined, kwSorts: undefined }),
       allMask: kwMasks.reduce((a, m) => a | m, titleMask | subMask),
       parts: partsOf(title), kwParts: [],
@@ -304,7 +306,7 @@ function fieldScore(n: NormItem, tk: PreparedToken): number {
   if (best >= 60) return best;
   // One or two letters inside a word say nothing outside a title.
   const outside = (s: number) => (s === INSIDE_SHORT ? 0 : s);
-  if (n.sub && (n.subMask & mask) === mask) best = Math.max(best, Math.round(outside(nameScore(tk.text, n.sub, tk.hasSep)) * 0.5));
+  if (n.sub && (n.subMask & mask) === mask) best = Math.max(best, n.subTells ? proseScore(tk.text, n.sub) : Math.round(outside(nameScore(tk.text, n.sub, tk.hasSep)) * 0.5));
   if (n.keywords && n.kwMasks && n.kwSorts) {
     for (let ki = 0; ki < n.keywords.length; ki++) {
       if ((n.kwMasks[ki] & mask) !== mask) continue;
@@ -384,6 +386,9 @@ export const rankedAs = (ranked: readonly PaletteItem[]): string | null => meant
 const FLOOR = 0.4;
 /** When nothing is called what was typed, at most this many rows that only mention it. */
 const LOOSE_MAX = 6;
+/** Past this many rows for one word nobody reads on, so the weakest actions are left out: a second word brings each of them up.
+ *  Apps, pages and commands always stay. */
+const LIST_MAX = 40;
 
 /** How a listed row came by its place: it is called or known by the words, it only mentions them, or they are not in it at all (it stands for a slip). */
 export function heldBy(item: PaletteItem, tokens: PreparedToken[]): "named" | "mentioned" | "not" {
@@ -395,7 +400,8 @@ export function heldBy(item: PaletteItem, tokens: PreparedToken[]): "named" | "m
  * Rank items for a query inside a scope. With an empty query the items keep their given order, grouped by kind
  * (and capped per kind so the list stays short); otherwise the best scores come first, grouped by kind order only
  * through ties. `usage` adds the bounded frecency boost, so what a person uses often rises among similar matches.
- * Rows far below the best are left out, and rows that only mention the words are when any row is called by them. When
+ * Rows far below the best are left out, and rows that only mention the words are when any row is called by them. One word
+ * that names more than `LIST_MAX` rows leaves out the weakest actions. When
  * nothing matches, one slip a word is forgiven (`rankedAs` says what was looked for instead).
  */
 export function rankItems(items: PaletteItem[], query: string, scope: Scope = "all", perKindCap = 6, usage?: UsageCounts): PaletteItem[] {
@@ -449,7 +455,9 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
   // The stable sort preserves source order for equal scores within a kind.
   matches.sort((a, b) => b.s.total - a.s.total || a.k - b.k);
   let mentions = 0;
-  return matches.filter(({ s }) => !s.loose || ++mentions <= LOOSE_MAX).map((m) => m.item);
+  const listed = matches.filter(({ s }) => !s.loose || ++mentions <= LOOSE_MAX).map((m) => m.item);
+  let actions = LIST_MAX - listed.filter((i) => i.kind !== "action").length;
+  return tokens.length > 1 || listed.length <= LIST_MAX ? listed : listed.filter((i) => i.kind !== "action" || --actions >= 0);
 }
 
 /**

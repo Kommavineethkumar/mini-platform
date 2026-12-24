@@ -1,15 +1,18 @@
 // The small marks of past days, and the menu one opens to correct a day. Each state has its own shape, and its words in the name.
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { type DayView, dayWords, type HabitView } from "./core";
 import { longDate, localDay, parseDate } from "./days";
+import { usePop } from "./motion";
 
-/** Sets a day right: done, skipped or not done, or one more or fewer of an amount. */
-export type OnDay = (h: HabitView, day: DayView, to: "done" | "skipped" | "notdone" | "more" | "less") => void;
+/** Sets a day right: done, skipped or not done, one more or fewer of an amount, or `enter` to type it. */
+export type OnDay = (h: HabitView, day: DayView, to: "done" | "skipped" | "notdone" | "more" | "less" | "enter") => void;
 
 function Mark({ day }: { day: Pick<DayView, "state"> }) {
-  return <span class="mark" data-state={day.state} aria-hidden="true">{day.state === "done" && <Icon name="check" size={12} stroke={2.4} />}{(day.state === "skipped" || day.state === "paused") && <span class="dash" />}</span>;
+  const mark = useRef<HTMLSpanElement>(null);
+  usePop(mark, day.state);
+  return <span ref={mark} class="mark" data-state={day.state} aria-hidden="true">{day.state === "done" && <Icon name="check" size={12} stroke={2.4} />}{(day.state === "skipped" || day.state === "paused") && <span class="dash" />}</span>;
 }
 
 /** The menu of a pressed day. `find` gives the day as it is now, so the menu follows what it changes. */
@@ -32,6 +35,7 @@ export function useDayMenu(habit: HabitView, find: (date: string) => DayView | u
           <MenuSep />
           <MenuItem icon="plus" sub={`${day.amount} of ${habit.amount}`} onClick={() => onDay(habit, day, "more")}>Add one</MenuItem>
           {day.amount > 0 && <MenuItem icon="minus" onClick={() => onDay(habit, day, "less")}>Take one away</MenuItem>}
+          <MenuItem icon="edit" onClick={() => { close(); onDay(habit, day, "enter"); }}>Enter an amount…</MenuItem>
         </>}
       </Popover>
     );

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => ({
   listeners: new Map<string, Set<(e: unknown) => void>>(), title: [] as unknown[], tick: () => {}, fail: "" as string,
+  settings: {} as Record<string, unknown>, cap: async (_c: string, _op: string, _args: unknown): Promise<unknown> => ({}),
   call: async (_action: string, _input: unknown): Promise<unknown> => ({}),
 }));
 vi.mock("@mini/sdk", async (orig) => {
@@ -15,6 +16,8 @@ vi.mock("@mini/sdk", async (orig) => {
     mini: {
       app: { id: "dev.mini.habits" }, context: { workspace: "w1" }, on, onResync: () => () => {}, onActive: (fn: (a: boolean) => void) => { fn(true); return () => {}; },
       activeInterval: (fn: () => void) => { fake.tick = fn; return () => {}; }, ui: { setTitle: (...a: unknown[]) => { fake.title = a; } },
+      get settings() { return fake.settings; }, cap: (c: string, op: string, args: unknown) => fake.cap(c, op, args),
+      updateSettings: async (patch: object) => { fake.settings = { ...fake.settings, ...patch }; return fake.settings; },
       typed: () => ({ call: (action: string, input: unknown) => fake.call(action, input) }),
     },
   };
@@ -24,14 +27,17 @@ import manifest from "../manifest.json";
 import { App } from "../src/App";
 import { dateText, localDay } from "../src/days";
 import worker, { type Actions } from "../src/worker";
+import { fakeSchedule } from "./schedule";
 
-let host: ReturnType<typeof createTestHost>, root: HTMLElement, restore: () => void;
+let host: ReturnType<typeof createTestHost>, plan: ReturnType<typeof fakeSchedule>, root: HTMLElement, restore: () => void;
 const table = worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<unknown>>;
 const run = <K extends keyof Actions & string>(action: K, input: Actions[K]["input"]) => (table[action] as (i: unknown, c: unknown) => Promise<unknown>)(input, host.ctx) as Promise<Actions[K]["output"]>;
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 
 beforeEach(() => {
-  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 9, 0) });
+  plan = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 9, 0), caps: plan.caps });
+  fake.settings = {}; fake.cap = (c, op, args) => host.ctx.cap(c, op, args);
   restore = host.clock.install();
   fake.listeners.clear(); fake.fail = "";
   fake.call = async (action, input) => { if (fake.fail === action) throw new Error("Storage is not available."); return structuredClone(await (table[action] as (i: unknown, c: unknown) => Promise<unknown>)(structuredClone(input), host.ctx)); };
@@ -176,6 +182,36 @@ describe("today", () => {
     expect(rows()).toEqual(["Read", "Walk"]);
     expect(heading()).toBe("1 of 2 done");
   });
+  it("brings a deleted habit back long after its message has gone, also when it was the only one", async () => {
+    await run("habits.add.v1", { name: "Read" }); await run("habits.tick.v1", { name: "Read" });
+    await open();
+    await press("More"); expect(names()).not.toContain("Deleted habits"); await key("Escape");
+    await press("More for Read"); await press("Delete"); await press("Dismiss");
+    expect(heading()).toBe("No habits yet");
+    await press("More"); await press("Deleted habits");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Deleted today");
+    await press("Bring back Read");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Nothing left to bring back.");
+    await press("Close");
+    expect(heading()).toBe("1 of 1 done");
+  });
+  it("takes an amount in one go, for today and for a day before", async () => {
+    const { habit } = await run("habits.add.v1", { name: "Piano", amount: 30, unit: "minutes", from: back(3) });
+    await run("habits.add.v1", { name: "Read" });
+    await open();
+    await press("More for Read"); expect(names()).not.toContain("Enter an amount…"); await key("Escape");
+    const select = vi.spyOn(HTMLInputElement.prototype, "select");
+    await press("More for Piano"); await press("Enter an amount…");
+    expect(select).toHaveBeenCalled(); // so that typing 20 is not 3020
+    select.mockRestore();
+    expect((control("How much you did") as HTMLInputElement).value).toBe("30");
+    await type("How much you did", "20"); await act(async () => { control("How much you did").focus(); }); await key("Enter");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(text()).toContain("20 of 30 minutes");
+    await press("Tuesday 22 December: not done"); await press("Enter an amount…"); await press("Save");
+    expect(control("Tuesday 22 December: done")).toBeTruthy();
+    expect((await run("habits.history.v1", { id: habit.id, weeks: 1 })).days.at(1)).toMatchObject({ date: "2026-12-22", amount: 30 });
+  });
   it("shows a refusal and puts the row back as it is stored", async () => {
     await run("habits.add.v1", { name: "Read" });
     await open();
@@ -239,6 +275,13 @@ describe("a habit's own page", () => {
     await press("Back");
     expect(focused()).toContain("Read");
   });
+  it("says how much of an amount is done, and takes it there too", async () => {
+    await run("habits.add.v1", { name: "Drink water", amount: 8, unit: "glasses" });
+    await open(); await press("Drink water");
+    expect(text()).toContain("0 of 8 glasses today");
+    await press("Enter an amount"); await type("How much you did", "3"); await press("Save");
+    expect(text()).toContain("3 of 8 glasses today");
+  });
   it("edits, stops, and starts again with the history kept", async () => {
     await run("habits.add.v1", { name: "Read", from: back(3) }); await run("habits.add.v1", { name: "Walk" });
     await run("habits.tick.v1", { name: "Read", date: back(1) });
@@ -261,5 +304,23 @@ describe("a habit's own page", () => {
     expect(heading()).toBe("Read");
     await act(async () => { for (const fn of fake.listeners.get("params") ?? []) fn({ habit: "h_gone" }); }); await settle();
     expect(heading()).toBe("0 of 1 done");
+  });
+});
+
+describe("the evening reminder", () => {
+  it("is off until it is turned on, and turned off again", async () => {
+    await run("habits.add.v1", { name: "Read" });
+    await open();
+    expect(plan.entries.size).toBe(0);
+    await press("More"); await press("Remind me in the evening");
+    await press("Evening reminder"); await type("Time", "21:30"); await press("Save");
+    expect(plan.entries.get("evening")?.spec.at).toBe("21:30");
+    expect(fake.settings).toEqual({ remind: true, remindAt: "21:30" });
+    expect(document.body.textContent).toContain("Reminder on, at");
+    await press("More");
+    expect(control("Remind me in the evening").getAttribute("aria-current")).toBe("true");
+    await press("Remind me in the evening"); await press("Evening reminder"); await press("Save");
+    expect(plan.entries.size).toBe(0);
+    expect(fake.settings).toMatchObject({ remind: false });
   });
 });

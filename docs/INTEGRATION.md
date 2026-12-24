@@ -82,6 +82,7 @@ Limits and rates are in `LINK_LIMITS` (`sdk/js/src/link.ts`); the broker also ca
 * **The top-bar takeover** (the whole bar, or the full stage) is a capability of the **Island** app, not Voice. Voice is the provider of the *voice activity*; Island decides how to show it. The shell honours `island.mode` from `dev.mini.island` (and, until the migration is done, `dev.mini.voice-island`).
 * **Audio level** flows Voice → shell → Island as a `signal` of one number. See "Level signal" below.
 * **Input** flows the other way as `link.call`: `start`, `press`, `release`, `orb`, `done`, `mute`, `retry`, `end`, `stopSpeaking`, `say`, `keep` (the closing countdown's Keep listening). `start` with `{call: {id, title, kind}}` calls a bot or a chat, and `{call: {}}` the main Agent (feature `calls`; an older Voice starts an ordinary session). Voice stays the only party that touches the microphone and the model.
+* **A text read aloud** in Voice's own view shares the one voice with the session. That view says so with `reading` (`{id, on, at, of}`) and the state carries the id in `reading` ("" when nothing is read; an older Voice never sets it). When a talk begins, `voice.stop.v1` is called or another view reads, the id goes and the view stops; Mini's own words wait up to 300 ms for that. While it reads there is an ordinary activity, `voice.reading` ("Reading aloud", with Stop), which never says what is read. `reading` is one of the calls Voice answers to its own view only (`apps/voice/src/core/ownCalls.ts`).
 
 ### Level signal
 
@@ -279,6 +280,24 @@ things in different records, so each has its feature ("Live across apps", "Live 
 [design/trail.md](design/trail.md)). Only the sketch's key (and, from Builder, a session id Creative gave it) travels out; only the
 count comes back.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
+
+## `coding.lastrun`: a frame link for the errors of the last run
+
+Status: v1.0, 2026-12, part of "Errors from your last run, in the code" (Labs). The shapes and parsers are `@mini/sdk/last-run`
+(`sdk/js/src/lastRun.ts`). Terminal provides it, the Editor consumes it, `optional`, only while its switch `labsRunErrors` is on;
+Terminal refuses any other consumer (`refused`). It follows its sessions for it only while the link is open: with nobody there it
+reads nothing and loads nothing, and the state it leaves behind is `{ v: 1, run: null }`.
+The state is one run: the last command, of all sessions of that view, that failed and named places in files, and what came of it
+when the same command ran again (running, fewer errors left, passed). A finished check of `tsc -w` counts as a run when the errors
+read are as many as tsc says it found. At most 40 places with 160 characters each, fewer where 8 KB would not hold them; the counts
+are always the whole ones. A command Terminal did not keep is `null`, and what looks like a secret is covered in the command and in
+every message, whatever the person's own setting for the screen is.
+One call, `again` with `{ id }`, the id of the run in the state. It **never runs anything**: `terminal.last.run.v1` takes only the
+person's own press, and a link call is an app's word. The provider brings that session forward and puts the run's own command at its
+prompt, only when the shell is connected, idle, at an empty prompt and in the folder the command ran in; the person presses Enter.
+The answer is `{ ok: true }` or `{ ok: false, say }` with the reason in plain words. No provider, `down` or a timeout: the marks of
+the run that is known stay, and the list does not offer it.
+`ui/shell/src/state/lastRunMixed.test.ts` runs the real broker with both sides of the shapes.
 
 ## `work.cards`: a frame link for the cards a session has now
 

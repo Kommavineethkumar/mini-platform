@@ -1,6 +1,6 @@
 // The plan of a trip, day by day: its own items and, on their days, the bookings. Pure.
 import { capital, type Booking, type BookingType, type Contents, type Trip, type TripRow } from "./core";
-import { addDays, dayTitle } from "./days";
+import { addDays, dayTitle, isTime } from "./days";
 
 export const TYPE_NAMES: Record<BookingType, string> = { flight: "Flight", train: "Train", bus: "Bus", car: "Car", stay: "Stay", ticket: "Ticket", other: "Other" };
 /** What happens at the start of a booking, and at its end. */
@@ -18,6 +18,8 @@ export interface Entry {
   /** What happens with a booking then: "Check in", "Leaves, arrives 12:40". */
   what?: string;
   code?: string; place?: string;
+  /** On a shared trip, the teammate who put it on the plan. */
+  addedBy?: string;
 }
 export interface Day { day: string; title: string; number: number; today: boolean; past: boolean; entries: Entry[] }
 export interface Layout { days: Day[]; /** With a day that is not one of the trip's. */ outside: Entry[]; ideas: Entry[] }
@@ -37,7 +39,7 @@ const byTime = (a: Entry, b: Entry): number => { const x = a.time ?? "99", y = b
 const byDay = (a: Entry, b: Entry): number => { const x = a.day ?? "", y = b.day ?? ""; return x < y ? -1 : x > y ? 1 : byTime(a, b); };
 
 export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan" | "bookings">, today: string): Layout {
-  const all: Entry[] = [...c.bookings.flatMap(bookingEntries), ...c.plan.map((p): Entry => ({ kind: "item", ...p }))];
+  const all: Entry[] = [...c.bookings.flatMap(bookingEntries), ...c.plan.map(({ by, ...p }): Entry => ({ kind: "item", ...p, ...(by ? { addedBy: by.name } : {}) }))];
   const on = new Map<string, Entry[]>();
   const outside: Entry[] = [], ideas: Entry[] = [];
   const { from, to } = trip;
@@ -72,6 +74,28 @@ export function whenText(b: Booking): string {
   return `${at(b.from, b.fromTime)}${b.toTime ? `${b.fromTime ? "" : ","} to ${b.toTime}` : ""}`;
 }
 export const isOver = (b: Booking, today: string): boolean => !!b.from && (b.to ?? b.from) < today;
+
+/** The morning reminder for these trips. It can be seen by others, so it says neither where nor what. */
+export function reminderText(trips: readonly { row: TripRow; contents: Contents }[], today: string): string | null {
+  const tomorrow = trips.filter((t) => t.row.from === addDays(today, 1));
+  const planned = trips.filter((t) => t.row.status === "now").reduce((n, { row, contents }) => n + (layOut(row, contents, today).days.find((d) => d.today)?.entries.length ?? 0), 0);
+  const unpacked = tomorrow.reduce((n, t) => n + t.contents.packing.filter((p) => !p.packed).length, 0);
+  const starts = tomorrow.length ? `Your trip starts tomorrow${unpacked ? `, ${unpacked === 1 ? "1 thing is" : `${unpacked} things are`} not packed yet` : ""}` : "";
+  return [planned ? `${planned === 1 ? "1 thing" : `${planned} things`} on your trip's plan today` : "", starts].filter(Boolean).join(". ") || null;
+}
+
+const EVENT_MINUTES = 60;
+const minutesOf = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+/** Something with a day and a time, as an event for Schedule: until its own end when that is later the same day, else an hour. Never a code. */
+export interface TripEvent { title: string; date: string; time: string; minutes: number }
+function eventOf(title: string, day?: string, time?: string, end?: string): TripEvent | null {
+  if (!day || !time) return null;
+  const long = isTime(end) ? minutesOf(end) - minutesOf(time) : 0;
+  return { title: title.slice(0, 120), date: day, time, minutes: long >= 5 ? long : EVENT_MINUTES };
+}
+export const itemEvent = (e: Pick<Entry, "text" | "day" | "time">): TripEvent | null => { const until = /, until ([\d:]{5})$/.exec(e.text); return eventOf(until ? e.text.slice(0, until.index) : e.text, e.day, e.time, until?.[1]); };
+/** Where a booking has two ends, its event is about the first one: "Hotel Giotto: check in". */
+export const bookingEvent = (b: Booking): TripEvent | null => eventOf(b.type === "stay" || b.type === "car" ? `${b.title}: ${MOMENTS[b.type][0]}` : b.title, b.from, b.fromTime, b.to || b.type === "car" ? undefined : b.toTime);
 
 /** The plan as plain text to send to someone. A booking says what, when and where; its code only when asked, its phone and note never. */
 export function planText(row: Pick<TripRow, "name" | "dates" | "when" | "status" | "places">, l: Layout, codes: boolean): string {

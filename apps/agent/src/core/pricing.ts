@@ -43,6 +43,8 @@ export function familyPriceOf(model: string | undefined): readonly [number, numb
   const row = FAMILY_PRICES.find(([needle]) => matchesFamily(m, needle));
   return row ? [row[1], row[2]] : undefined;
 }
+/** Mini knows what this model costs: from a price you configured, or from its family. */
+export const priceKnown = (model: string | undefined, table: PriceTable = DEFAULT_PRICES): boolean => !!model && (Object.hasOwn(table, model) || familyPriceOf(model) !== undefined);
 function priceOf(model: string | undefined, table: PriceTable): { price: ModelPrice; estimated: boolean } {
   return model && Object.hasOwn(table, model) ? { price: table[model], estimated: false } : { price: estimatedPrice(model), estimated: true };
 }
@@ -75,7 +77,8 @@ export function validateCostOptions(opts: RunOptions): void {
 }
 export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?: Goal): AgentPlatform {
   if (opts.costBudgetUsd !== undefined && (!Number.isFinite(opts.costBudgetUsd) || opts.costBudgetUsd < 0)) throw new Error("Cost budget must be a non-negative finite number");
-  const table = prices(opts.modelPrices);
+  // On a board the person sees and limits what a task costs, so a run on the host's own choice of model is priced by its name.
+  const table = prices(opts.modelPrices), named = (model: string | undefined) => model ?? opts.liveBoard?.model;
   const goalLeft = goal?.status === "active" && goal.limits.maxCostUsd !== undefined ? Math.max(0, goal.limits.maxCostUsd - (goal.usage.usd ?? 0)) : Infinity;
   const runLimit = opts.costBudgetUsd ?? Infinity;
   // A resumed run keeps what it already spent: its own budget shrinks by that (the goal's usage already includes it).
@@ -127,14 +130,14 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
   }
   async function* meter(request: CompleteRequest, signal: AbortSignal | undefined, link: UpstreamLink): AsyncGenerator<ModelChunk> {
     const req: CompleteRequest = { ...request };
-    const { price } = priceOf(req.model, table);
+    const model = named(req.model), { price } = priceOf(model, table);
     // An upper bound, not an estimate: byte-level tokenizers never produce more tokens than UTF-8 bytes, plus a fixed
     // allowance for provider-added prompt overhead. Reserved at the more expensive input rate; actual usage settles it.
     const input = utf8Bytes(JSON.stringify({ system: req.system, messages: req.messages, tail: req.tail, tools: req.tools })) + PROMPT_OVERHEAD_TOKENS;
     const left = ledger.limit - ledger.spent - ledger.reserved;
     if (left <= 0) throw new CostLimit(ledger.reason);
     // Reserved as if every input token were a cache write on Claude (the most it can cost).
-    const inputUsd = input * Math.max(price.input, price.cachedInput) * ((req.model ?? "").toLowerCase().includes("claude") ? 1.25 : 1) / 1e6;
+    const inputUsd = input * Math.max(price.input, price.cachedInput) * ((model ?? "").toLowerCase().includes("claude") ? 1.25 : 1) / 1e6;
     if (inputUsd > left) throw new CostLimit(ledger.reason);
     const max = price.output ? Math.floor((left - inputUsd) * 1e6 / price.output) : Infinity;
     req.maxTokens = Math.min(req.maxTokens ?? 4096, max);
@@ -153,7 +156,7 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
       settled = true;
       const reported = asm.usage.inputTokens + asm.usage.outputTokens > 0;
       const deliberate = link.reason === "stopped" || (link.reason === undefined && signal?.aborted === true);
-      const cost = reported || finished || deliberate ? usageCost(req.model, asm.usage, table) : { usd: reserved, unpriced: priceOf(req.model, table).estimated };
+      const cost = reported || finished || deliberate ? usageCost(model, asm.usage, table) : { usd: reserved, unpriced: priceOf(model, table).estimated };
       ledger.reserved -= reserved;
       ledger.spent += cost.usd;
       run.cost = addCost(run.cost, cost);

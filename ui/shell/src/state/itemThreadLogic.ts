@@ -1,15 +1,17 @@
 // The messages of an item's discussion, as pure functions: runs, times, web addresses, mentions and the hand-over's words. Only the
 // open sheet needs them (frame/ItemDiscussion.tsx), so they are apart from the rules the pane header uses (itemDiscussionsLogic.ts).
-import { encodeMentions, mentionToken, type Person } from "@mini/sdk/conversations";
+import { encodeMentions, type Person } from "@mini/sdk/conversations";
 import type { Address, ChatMessage } from "@mini/types";
 
-/** The subject of the message that hands an item over. */
-export const HANDOVER_SUBJECT = "handover";
+export { HANDOVER_SUBJECT, handoverBody, viaWords } from "@mini/sdk/conversations";
 
-/** Messages by one person within five minutes read as one block: the name and time once. */
+/** The agent that wrote it for the person. One on its way out was typed here, so by nobody else. */
+const viaOf = (m: ChatMessage): string | undefined => ("via" in m ? m.via : undefined);
+/** Messages by one person within five minutes read as one block: the name and time once. What an agent wrote for them does not
+ *  run on from their own words: its name has to show. */
 export const RUN_MS = 5 * 60_000;
 export const continuesRun = (before: ChatMessage | undefined, m: ChatMessage): boolean =>
-  !!before && before.from === m.from && !before.subject && !m.subject && m.at - before.at < RUN_MS && new Date(before.at).toDateString() === new Date(m.at).toDateString();
+  !!before && before.from === m.from && viaOf(before) === viaOf(m) && !before.subject && !m.subject && m.at - before.at < RUN_MS && new Date(before.at).toDateString() === new Date(m.at).toDateString();
 
 /** The time of a message: the time alone today, with the day before that. */
 export function saidAt(at: number, now: number): string {
@@ -44,6 +46,3 @@ export function wireBody(text: string, picked: readonly Person[]): string {
   for (const p of picked) by.set(p.name, (by.get(p.name) ?? new Set()).add(p.address));
   return encodeMentions(text.trim(), picked.filter((p, i) => p.name && by.get(p.name)?.size === 1 && picked.findIndex((x) => x.address === p.address) === i));
 }
-
-/** The message that hands an item over. */
-export const handoverBody = (to: string, note: string): string => `${mentionToken(`user:${to}`)} over to you${note.trim() ? `: ${note.trim()}` : "."}`;
