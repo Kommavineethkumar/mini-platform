@@ -266,7 +266,7 @@ export interface WidgetItem {
 export interface WidgetData {
   kind: "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
   title?: string; subtitle?: string; updatedAt?: number;
-  /** metric */
+  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. */
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   /** list, timeline */
   items?: WidgetItem[];

@@ -199,7 +199,7 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `title?` | `string` | Card title. Defaults to the widget's title. |
 | `subtitle?` | `string` | A short line under the title. |
 | `updatedAt?` | `number` | When the data was computed, in milliseconds since the epoch. |
-| `value?` | `string \| number` | metric |
+| `value?` | `string \| number` | metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. |
 | `unit?` | `string` | Unit shown next to a metric value, such as `ml`. |
 | `delta?` | `{ value: number; good?: boolean; }` | Change against a previous value; `good` says whether up is good news. |
 | `caption?` | `string` | A line under a metric. |

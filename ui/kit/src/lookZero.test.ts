@@ -18,6 +18,10 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A split widget card: a longer title, and the words beside a ring, take a second line before they are cut (widgets.css).
+  ".wg[data-split] .wg-chip{height: auto;min-height: 24px;border-radius: var(--r-lg);}",
+  ".wg[data-split] .wg-chip-t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: 1.25;padding-block: var(--sp-05);overflow-wrap: anywhere;}",
+  ".wv-pdetail .wv-sub{white-space: normal;display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;}",
   // The switch thumb stretches toward the side it would go to while pressed (affectUI-inspired press feel).
   ".mini-switch:not(:disabled):active .thumb{width: 18px;}",
   '.mini-switch[aria-checked="true"]:not(:disabled):active .thumb{transform: translateX(8px);}',
