@@ -324,6 +324,8 @@ export const KV = {
   siteCards: "browser.siteCards",
   /** Labs, Live cards for websites (cardOffer.ts): when Mini last suggested a card, how that went, and marks of the pages it was turned down for. No address. */
   cardOffers: "browser.cardOffers",
+  /** Offers to watch a page (core/watchOffer.ts): when Mini last asked, how many in a row nobody took, whether it is off, and marks of pages not to ask about. No address. */
+  watchOffers: "browser.watchOffers",
   /** Labs, Compare pages (comparePages.ts): the comparisons the person made, with the pages' addresses and the values read last. Never from private or agent tabs. */
   comparePages: "browser.comparePages",
   /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */

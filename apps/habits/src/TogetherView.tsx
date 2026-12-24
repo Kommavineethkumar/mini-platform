@@ -3,6 +3,7 @@
 import { Button, BusyButton, Checkbox, DateField, Dialog, ErrorNote, Field, NumberField, ProgressLine, useBump, useFlip } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { type Change, changedWords } from "./changed";
 import type { HabitView } from "./core";
 import { dateText, longDate, parseDate, shortWeekday, weekdayName, weekdayOf } from "./days";
 import { Counted } from "./motion";
@@ -102,9 +103,17 @@ function Ending({ group, today, onEnd, onOn }: { group: Group; today: number; /*
   );
 }
 
+/** Who shared it does it another way now. Whether the person's own follows is theirs to say. */
+const Changed = ({ change, onAnswer }: { change: Change; /** The two buttons go with the answer. */ onAnswer: (take: boolean) => void }) => (
+  <div class="with-end">
+    <p class="with-who">{changedWords(change).theirs} <span class="muted">{changedWords(change).yours}</span></p>
+    <span class="with-acts"><Button size="sm" onClick={() => onAnswer(true)}>Change mine too</Button><Button size="sm" onClick={() => onAnswer(false)}>Keep mine</Button></span>
+  </div>
+);
+
 /** On the page of a habit kept together. */
-export function TogetherPart({ together, group, today, now, onCheer, onMeet, onJoin, onEnd, onOn, onSay, onBack }: { together: Together; group: Group; today: number; now: number; onCheer: (g: Group, p: Person) => void; /** To suggest a time, or change the person's own. */ onMeet: (g: Group) => void; onJoin: (g: Group, m: Meet, on: boolean) => void; onEnd: (g: Group) => void; /** On with no last day. */ onOn: (g: Group) => void; onSay: (g: Group) => void; /** The person is not away any more. */ onBack: () => void }) {
-  const id = useId(), list = useRef<HTMLUListElement>(null);
+export function TogetherPart({ together, group, changed, today, now, onChanged, onCheer, onMeet, onJoin, onEnd, onOn, onSay, onBack }: { together: Together; group: Group; changed?: Change; today: number; now: number; /** `take`: the person's own becomes as the others have it. */ onChanged: (g: Group, change: Change, take: boolean) => void; onCheer: (g: Group, p: Person) => void; /** To suggest a time, or change the person's own. */ onMeet: (g: Group) => void; onJoin: (g: Group, m: Meet, on: boolean) => void; onEnd: (g: Group) => void; /** On with no last day. */ onOn: (g: Group) => void; onSay: (g: Group) => void; /** The person is not away any more. */ onBack: () => void }) {
+  const id = useId(), list = useRef<HTMLUListElement>(null), title = useRef<HTMLHeadingElement>(null);
   const me = group.people.find((p) => p.me), rest = others(group), news = group.people.filter((p) => !p.me && newsOf(p, today));
   const cheered = me ? cheersFor(group, me, today) : [], mine = me && newsOf(me, today), said = me ? wordsOf(group, me, today) : "";
   const meets = meetsNow(group, now), times = useRef<HTMLUListElement>(null);
@@ -114,11 +123,12 @@ export function TogetherPart({ together, group, today, now, onCheer, onMeet, onJ
     <section class="with card" aria-labelledby={id}>
       <div class="with-head">
         <div>
-          <h2 id={id} class="t-title">Kept together</h2>
+          <h2 ref={title} id={id} class="t-title" tabIndex={-1}>Kept together</h2>
           <p class="muted">{rest.length ? `With ${names(rest)}, in ${together.place}` : `Nobody else keeps it yet. People in ${together.place} find it in Habits, under Together.`}</p>
         </div>
         {together.mayKeep && rest.length > 0 && !meets.some((m) => m.mine) && <Button size="sm" onClick={() => onMeet(group)}>Suggest a time</Button>}
       </div>
+      {changed && <Changed change={changed} onAnswer={(take) => { title.current?.focus({ preventScroll: true }); onChanged(group, changed, take); }} />}
       {meets.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
         <ul ref={times} role="list" class="with-news with-times" aria-label="Times to do it together">{meets.map((m) => <MeetRow key={m.from} meet={m} now={now} mayKeep={together.mayKeep} onChange={() => onMeet(group)} onJoin={(on) => onJoin(group, m, on)} />)}</ul>
