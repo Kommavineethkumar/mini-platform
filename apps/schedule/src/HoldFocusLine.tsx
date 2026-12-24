@@ -7,6 +7,7 @@ import type { CollabRoom } from "@mini/sdk";
 import { Button, Icon, MenuItem, Popover } from "@mini/kit";
 import { FOCUS_LISTED, FOCUS_TITLE, bestStretch, focusBlock, focusStretches, holdLabel, stretchesSaid } from "./holdFocus";
 import { addDays, eventProblem, expandEvents, rangeLabel, startOfDay, weekDays, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart } from "./model";
+import { useHours } from "./WorkHoursView";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 interface Held { id: string; seq: number; when: string; room: Room }
@@ -57,7 +58,8 @@ export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, oth
   const week = useMemo(() => weekDays(day, weekStart), [day, weekStart]);
   const weekEnd = addDays(week[week.length - 1] ?? day, 1);
   const occurrences = useMemo(() => expandEvents(stored, { start: week[0] ?? day, end: weekEnd }), [stored, week]);
-  const all = focusStretches(occurrences, week, allMine ? null : me, now);
+  const hours = useHours();
+  const all = focusStretches(occurrences, week, allMine ? null : me, now, hours);
   const best = bestStretch(all, oneDay ? day : null);
   const today = startOfDay(now);
   // Words about the last press belong to the week it was made in.

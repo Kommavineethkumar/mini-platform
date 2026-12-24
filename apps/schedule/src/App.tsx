@@ -11,7 +11,7 @@ import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTim
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
-import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
+import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft } from "./lengths";
 import { River, useFrameWidth } from "./RiverView";
 import { BusyThen, FindTime } from "./FindTimeView";
 import { BusyChoice, useBusy } from "./BusyView";
@@ -23,6 +23,8 @@ import { TypeEventLine } from "./TypeEventLine";
 import { NO_LABS, labsOf } from "./labs";
 import { spanIn } from "./secondClock";
 import { useSecondClock } from "./SecondClockView";
+import { dayPart } from "./workHours";
+import { HoursProvider, useWorkHours } from "./WorkHoursView";
 import { DayTogether } from "./DayTogether";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import type { Written } from "./fitWrites";
@@ -56,7 +58,7 @@ import { APPS_PATH, joinInMini } from "./live";
 import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
-  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
+  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, atMinute, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
   monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOnDay, startOfMonth, statusOf, upNext, validEvent, weekDays, withoutAbout,
   type EventAbout, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
@@ -322,6 +324,7 @@ export function App() {
   noteTodosRef.current = labs.noteTodos;
   const asked = (s: (typeof OVERLAY_SOURCES)[number]) => shownRef.current[s] && (s !== "notes" || noteTodosRef.current);
   const { clock: secondClock, dialog: clockDialog } = useSecondClock(labs.secondClock, now, hour12);
+  const working = useWorkHours(weekStart, hour12), { hours } = working;
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
   const riverLayoutChosen = useRef(false);
@@ -464,6 +467,7 @@ export function App() {
         riverRef.current = riverLab(s);
         setRiver(riverRef.current);
         setLabs(labsOf(s));
+        working.follow(s);
         setRemind(remindersOn(s));
       });
     } catch { return undefined; }
@@ -740,7 +744,7 @@ export function App() {
   const fitWhere = room ? planTarget({ hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: room.scope.kind, roomReadOnly: rs.readOnly }) : null;
   const fitWritten = useRef<(written: Written[], said: string) => void>(() => {});
   const fit = useFitTasks({
-    on: labs.fitTasks, place: room && ownsOverlayRoom() ? room.scope.key : null, stored, allMine: room?.scope.kind === "personal", now, hour12,
+    on: labs.fitTasks, place: room && ownsOverlayRoom() ? room.scope.key : null, stored, allMine: room?.scope.kind === "personal", now, hour12, hours,
     me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" },
     ready: rs.status !== "loading" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading"), canWrite: fitWhere !== null,
     othersSeeBusy: fitWhere === "private" && busy.on && !busy.readOnly,
@@ -1379,7 +1383,7 @@ export function App() {
     .sort((a, b) => a.value.start - b.value.start)[0]?.id;
   // Free time left today in working hours (lengths.ts), counted from every event, whatever the search shows.
   const todayFree = view === "agenda" && days.includes(todayStart)
-    ? freeLeft(occurrences.map((o) => o.value), todayStart, now) : 0;
+    ? freeLeft(occurrences.map((o) => o.value), todayStart, now, hours) : 0;
   const agenda = days
     .map((d) => {
       const on = overlaysOnDay(overlays, d);
@@ -1463,7 +1467,6 @@ export function App() {
       setInfo(!sharesBusy ? WHAT_OTHERS_SEE : away ? "You are offline. Others stop seeing when you are busy once you are back online." : "Others here no longer see when you are busy.");
     }, (e) => { if (ownsOverlayRoom()) setNotice(explain(e)); });
   };
-  const hasMore = offersBusy || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || (labs.everyonesDay && view === "day") || fitShown;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -1513,8 +1516,8 @@ export function App() {
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
-    const all = dayLoads(occurrences, days, mine, now);
-    return { days: all, said: holdShown || fitSays ? null : weekSaid(all, occurrences, mine, now) };
+    const all = dayLoads(occurrences, days, mine, now, hours);
+    return { days: all, said: holdShown || fitSays ? null : weekSaid(all, occurrences, mine, now, hours) };
   };
 
   /** "Take notes" on the event that is open: its own occurrence, from the event as it is stored. */
@@ -1567,7 +1570,7 @@ export function App() {
   const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming");
 
   return (
-    <main ref={page} class="schedule-app">
+    <HoursProvider value={hours}><main ref={page} class="schedule-app">
       <p class="sr-only" role="status">{spoken}</p>
       <SearchSaid query={query.trim()} count={shown.length} elsewhere={elsewhereFound.length} />
       <header class="bar">
@@ -1588,7 +1591,7 @@ export function App() {
         <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={chooseView} />
         <PresenceStack peers={rs.peers} />
         <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact />
-        {hasMore && <span class="more-wrap" ref={moreWrap}>
+        <span class="more-wrap" ref={moreWrap}>
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreAt}
             title={unavailableShown.length ? `More: ${unavailableShown.map((s) => OVERLAY_LABEL[s]).join(" and ")} ${unavailableShown.length === 1 ? "is" : "are"} not available here` : undefined}
             onClick={(e) => {
@@ -1596,13 +1599,13 @@ export function App() {
               setMoreAt(moreAt ? null : { x: r.right - MORE_WIDTH, y: r.bottom + 4 });
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
-        </span>}
+        </span>
         <Button kind={fitShown && fit.open ? undefined : "primary"} size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
         <p class="muted" role="status">Schedule isn’t allowed to read dates from other apps.</p>}
-      {hasMore && moreAt && (
+      {moreAt && (
         <Popover x={moreAt.x} y={moreAt.y} width={MORE_WIDTH} label="More" onClose={() => setMoreAt(null)}>
           {/* Only the apps that are here are offered, and nothing until that is known: a row that appears and goes is noise. */}
           {offered.map((s) => {
@@ -1622,14 +1625,13 @@ export function App() {
             {canExport && <MenuItem icon="download" onClick={() => moreRow(exportEvents)}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => filePicker.current?.click())}>Import a calendar file</MenuItem>}
           </>}
-          {(offersBusy || labs.shareFree || (labs.everyonesDay && view === "day") || fitShown) && <>
-            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
-            {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
-            {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
-            {offersBusy && <MenuItem icon="clock" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
-              sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
-            {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
-          </>}
+          {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
+          {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
+          {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
+          {offersBusy && <MenuItem icon="clock" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
+            sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
+          {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
+          <MenuItem icon="sun" onClick={() => moreRow(working.choose)}>Working hours</MenuItem>
         </Popover>
       )}
 
@@ -1705,7 +1707,7 @@ export function App() {
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day" data-day={dayKey(g.day)}>
               <h2 data-flip-key={`day/${g.day}`}>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
-              {g.day === todayStart && todayFree > 0 && <p class="agenda-free" data-flip-key="free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
+              {g.day === todayStart && todayFree > 0 && <p class="agenda-free" data-flip-key="free">{shortLength(todayFree)} free until {clock(atMinute(todayStart, dayPart(hours, todayStart).to), hour12)}</p>}
               {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
               <ul role="list">
                 {g.allDay.map((it) => (
@@ -1825,13 +1827,14 @@ export function App() {
           />}
           {fitShown && fit.open && (
             <FitPanel fit={fit} now={now} hour12={hour12} narrow={fitNarrow} onClose={closeFit}
-              othersSeeBusy={busyShown && fitWhere === "private"} week={fitWeek} goesBy={`${goesBy({ onlyMe: privateRoom !== null, offline: rs.status === "offline", unknown: [] })} Weekdays, 8 AM to 6 PM.`} />
+              othersSeeBusy={busyShown && fitWhere === "private"} week={fitWeek} goesBy={`${goesBy({ onlyMe: privateRoom !== null, offline: rs.status === "offline", unknown: [], hours, hour12 })}`} />
           )}
           </div>
         </>
       )}
 
       {clockDialog}
+      {working.dialog}
       {sharing && labs.shareFree && (
         <ShareFreeDialog stored={stored} me={me} ready={rs.status !== "loading"} onlyMe={onlyMeRead} offline={rs.status === "offline"}
           now={now} hour12={hour12} otherZone={otherZone?.zone} onClose={() => setSharing(false)} />
@@ -1907,7 +1910,7 @@ export function App() {
           onClose={() => setOpen(null)}
         />
       )}
-    </main>
+    </main></HoursProvider>
   );
 }
 

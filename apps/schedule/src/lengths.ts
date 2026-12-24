@@ -1,3 +1,5 @@
+import { workSpans, type WorkHours } from "./workHours";
+
 // Short, plain words for how long an event lasts and how long until it starts, for the Agenda's quiet lines and chips.
 const MINUTE = 60_000;
 
@@ -22,16 +24,12 @@ export function timeLeft(ms: number): string {
   return `${shortLength(Math.max(MINUTE, Math.ceil(ms / MINUTE) * MINUTE))} left`;
 }
 
-/** The working day the Agenda counts free time in: 8 AM to 6 PM on the clock (so it holds on a daylight-saving day), like the River. */
-export function workDay(dayStart: number): { from: number; to: number } {
-  const at = (h: number) => new Date(dayStart).setHours(h, 0, 0, 0);
-  return { from: at(8), to: at(18) };
-}
+/** Free time left in today's working day, from now on: the person's working hours (workHours.ts) not covered by any of the spans. */
+export const freeLeft = (spans: { start: number; end: number }[], dayStart: number, now: number, hours: WorkHours): number =>
+  workSpans(hours, dayStart).reduce((n, part) => n + freeIn(part, spans, now), 0);
 
-/** Free time left in today's working day, from now on: the working hours not covered by any of the spans. */
-export function freeLeft(spans: { start: number; end: number }[], dayStart: number, now: number): number {
-  const day = workDay(dayStart);
-  const from = Math.max(day.from, now), to = day.to;
+function freeIn(part: { start: number; end: number }, spans: { start: number; end: number }[], now: number): number {
+  const from = Math.max(part.start, now), to = part.end;
   if (to <= from) return 0;
   const busy = spans
     .map((s) => ({ start: Math.max(s.start, from), end: Math.min(s.end, to) }))

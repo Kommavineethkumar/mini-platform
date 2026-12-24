@@ -1168,7 +1168,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "plandayhours",
     name: "Plan the day in one go",
-    sentence: "Tick what today is for, from your Board tasks, your open backlog, yesterday or the same weekday last week, and Capital lays it into your free hours between 8 AM and 6 PM, one hour each. Shift the hours, then plan them all with one press; one Undo takes them back.",
+    sentence: "Tick what today is for, from your Board tasks, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours of your working day, one hour each. Shift the hours, then plan them all with one press; one Undo takes them back.",
     where: "Capital, Today: Plan the day",
     switch: { kind: "app", app: CAPITAL_APP, key: "labsPlanDayHours" },
   },
@@ -1402,7 +1402,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "findtime",
     name: "Find a time",
-    sentence: "When an event has people on it, the form offers the next working hours when nobody on it is busy on this schedule, and says who is busy at the time you chose.",
+    sentence: "When an event has people on it, the form offers the next times in your working hours when nobody on it is busy on this schedule, and says who is busy at the time you chose.",
     where: "Schedule, in the event form, once you add people",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsFindTime" },
   },
@@ -1430,7 +1430,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "dayload",
     name: "How full each day is",
-    sentence: "In the Week view, each weekday shows a slim bar and a few words for how much of its working hours your events cover.",
+    sentence: "In the Week view, each day you work shows a slim bar and a few words for how much of its working hours your events cover.",
     where: "Schedule, Week view, under each day's name",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsDayLoad" },
   },
@@ -1444,7 +1444,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "sharefree",
     name: "Share when you are free",
-    sentence: "Copy my free times lists your open times in working hours over the next 3, 5 or 10 working days. Leave some out, then copy a short text with days and times only.",
+    sentence: "Copy my free times lists your open times in your working hours over the next 3, 5 or 10 working days. Leave some out, then copy a short text with days and times only.",
     where: "Schedule, More menu: Copy my free times",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsShareFree" },
   },
@@ -1465,7 +1465,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "fittasks",
     name: "Fit my tasks into the week",
-    sentence: "Tick your open Board tasks and get a time for each, in working hours, around your events and before it is due. Move a time or leave one out, then add them all as Only me blocks, with one Undo.",
+    sentence: "Tick your open Board tasks and get a time for each, in your working hours, around your events and before it is due. Move a time or leave one out, then add them all as Only me blocks, with one Undo.",
     where: "Schedule, Week and Day, More menu: Fit my tasks",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsFitTasks" },
   },

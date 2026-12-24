@@ -518,7 +518,7 @@
     {
       "id": "schedule.time.open.v1",
       "title": "Find open times on my schedule",
-      "description": "The next open times of a length in the person's working hours (weekdays, 8 AM to 6 PM, local time), soonest first, at most one before noon and one after it each day. Goes by the events they are on and their Only me events. Answers with start and end times only: no titles, no people and no reason a time is left out.",
+      "description": "The next open times of a length in the person's working hours (weekdays, 8 AM to 6 PM local time, until they set their own in Schedule), without the break they keep free, soonest first, at most one before noon and one after it each day. Goes by the events they are on and their Only me events. Answers with start and end times only: no titles, no people and no reason a time is left out.",
       "input": {
         "type": "object",
         "properties": {
@@ -573,6 +573,58 @@
         "required": [
           "times",
           "now"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.hours.read.v1",
+      "title": "Read my working hours",
+      "description": "The person's working hours on each of the days asked for, as local times, for the Board, Capital and Focus to plan by. hours are the parts of the day in order, with the break they keep free left out. off is true for a day they do not work: hours then says what would count if that day is planned all the same. own is false while the usual hours stand (weekdays, 8 AM to 6 PM). No event is read or named. Other apps and agents are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+          },
+          "to": {
+            "type": "string",
+            "description": "Optional. Last day, YYYY-MM-DD, local, included. Default the same day as from. At most 31 days in all."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {"type": "string", "description": "YYYY-MM-DD"},
+                "off": {"type": "boolean"},
+                "hours": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                      "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm; midnight is the next day at 00:00"}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "own": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "days",
+          "own"
         ]
       },
       "sideEffect": "none",
@@ -780,6 +832,13 @@
   ],
   "settings": [
     {
+      "key": "workingHours",
+      "type": "json",
+      "title": "Working hours",
+      "description": "The days and hours you work, and a break to keep free. Open times and free time go by them, here and in the Board and Capital. Change them in Schedule: More, then Working hours. Empty means weekdays, 8 AM to 6 PM. Kept on this device for you in every workspace, and never shared.",
+      "default": {}
+    },
+    {
       "key": "labsRiver",
       "type": "boolean",
       "title": "Labs: The day as a river",
@@ -790,14 +849,14 @@
       "key": "labsFindTime",
       "type": "boolean",
       "title": "Labs: Find a time",
-      "description": "While you make or edit an event with people on it, the form offers the next few times of that length on weekdays between 8 AM and 6 PM when nobody on it is busy, and says when someone is busy at the time you chose. A press fills in the start and the end. It goes by the events on this schedule, your own Only me events, whose titles are never shown there, and the busy times other people share; other calendars are not visible to it. Nothing is saved until you save, and nobody is told. Off by default; also in Settings › Labs.",
+      "description": "While you make or edit an event with people on it, the form offers the next few times of that length in your own working hours when nobody on it is busy, and says when someone is busy at the time you chose. A press fills in the start and the end. It goes by the events on this schedule, your own Only me events, whose titles are never shown there, and the busy times other people share; other calendars are not visible to it. Nothing is saved until you save, and nobody is told. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsHoldFocus",
       "type": "boolean",
       "title": "Labs: Hold focus time",
-      "description": "In the Week and Day views, one line says how many open stretches of 90 minutes or more are left in the week's working hours (weekdays, 8 AM to 6 PM), around the events you are on. A press holds up to two hours of one as an Only me event called Focus time, with an undo. It stays on this device, nobody is told (if you share when you are busy, others see only that you are), and no other event is changed. Off by default; also in Settings › Labs.",
+      "description": "In the Week and Day views, one line says how many open stretches of 90 minutes or more are left in the week's working hours, around the events you are on. A press holds up to two hours of one as an Only me event called Focus time, with an undo. It stays on this device, nobody is told (if you share when you are busy, others see only that you are), and no other event is changed. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -818,7 +877,7 @@
       "key": "labsDayLoad",
       "type": "boolean",
       "title": "Labs: How full each day is",
-      "description": "In the Week view, each weekday shows a slim bar and a few words, such as “5 hr booked” or “Mostly free”, for the part of its working hours (8 AM to 6 PM) covered by events you host or are on; events at the same time count once. When one day stands out, a line names it and an open part of the week, unless Hold focus time already has its line there. It goes by this schedule and your own Only me events; other calendars are not visible to it. Off by default; also in Settings › Labs.",
+      "description": "In the Week view, each day you work shows a slim bar and a few words, such as “5 hr booked” or “Mostly free”, for the part of its working hours covered by events you host or are on; events at the same time count once. When one day stands out, a line names it and an open part of the week, unless Hold focus time already has its line there. It goes by this schedule and your own Only me events; other calendars are not visible to it. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -832,14 +891,14 @@
       "key": "labsShareFree",
       "type": "boolean",
       "title": "Labs: Share when you are free",
-      "description": "Adds “Copy my free times” to the More menu. It lists your open times in working hours (weekdays, 8 AM to 6 PM) over the next 3, 5 or 10 working days, lets you leave some out, shows the text they make and copies it for you to paste. With the Second clock experiment on and set, each time is also given in that place's time. The text has no event titles or people, and nothing is sent. It goes by the events you are on in this schedule and your Only me events; other calendars are not visible to it. Off by default; also in Settings › Labs.",
+      "description": "Adds “Copy my free times” to the More menu. It lists your open times in your working hours over the next 3, 5 or 10 working days, lets you leave some out, shows the text they make and copies it for you to paste. With the Second clock experiment on and set, each time is also given in that place's time. The text has no event titles or people, and nothing is sent. It goes by the events you are on in this schedule and your Only me events; other calendars are not visible to it. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsEveryonesDay",
       "type": "boolean",
       "title": "Labs: Everyone's day",
-      "description": "Adds “Everyone's day” to the More menu in the Day view: one narrow column for each person, yours first, then the people named on this schedule, those with events that day before the others (8 at first, then more on a press). A soft band marks when nobody shown is busy in working hours (weekdays, 8 AM to 6 PM), and pressing it starts a new event at that time with the people shown, in the usual form. Only events on this schedule and the busy times people share count; other calendars are not visible to it. A busy time someone shares appears as “Busy” in their column, with nothing to open. Your Only me events appear as “Busy”, in your own column. Off by default; also in Settings › Labs.",
+      "description": "Adds “Everyone's day” to the More menu in the Day view: one narrow column for each person, yours first, then the people named on this schedule, those with events that day before the others (8 at first, then more on a press). A soft band marks when nobody shown is busy in your working hours, and pressing it starts a new event at that time with the people shown, in the usual form. Only events on this schedule and the busy times people share count; other calendars are not visible to it. A busy time someone shares appears as “Busy” in their column, with nothing to open. Your Only me events appear as “Busy”, in your own column. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -853,7 +912,7 @@
       "key": "labsFitTasks",
       "type": "boolean",
       "title": "Labs: Fit my tasks into the week",
-      "description": "Adds “Fit my tasks” to the More menu in the Week and Day views, and one line above them when tasks of yours due that week have no time set aside. It proposes a time for each Board task you tick: on weekdays between 8 AM and 6 PM, around the events you are on, before the task is due, at most four hours a day. You can move a proposed time, choose another or leave it out; nothing is added until you press Add, and one press undoes it. The blocks are Only me events on this device: nobody is told, and the Board is only read. A block that passed while its task is still open can be moved on or dropped, and time kept for a finished task can be freed. Off by default; also in Settings › Labs.",
+      "description": "Adds “Fit my tasks” to the More menu in the Week and Day views, and one line above them when tasks of yours due that week have no time set aside. It proposes a time for each Board task you tick: in your working hours, around the events you are on, before the task is due, at most four hours a day. You can move a proposed time, choose another or leave it out; nothing is added until you press Add, and one press undoes it. The blocks are Only me events on this device: nobody is told, and the Board is only read. A block that passed while its task is still open can be moved on or dropped, and time kept for a finished task can be freed. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

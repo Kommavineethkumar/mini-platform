@@ -6,9 +6,9 @@
 // column, and is called "Busy" there. Someone no event here names has no column.
 import { busyCaveats, busyOf, sharersSaid, type SharedBusy } from "./busy";
 import { openStretches, overlaps, quarterFrom, samePerson, takesTimeOf } from "./freeTime";
-import { workDay } from "./lengths";
-import { MINUTE, addDays, clock, isWeekend, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
+import { MINUTE, addDays, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import type { OnlyMeRead } from "./shareFree";
+import { dayWords, worksOn, type WorkHours } from "./workHours";
 
 /** Columns at first, this person's own among them, and how many more one press shows. */
 export const COLUMNS = 8;
@@ -50,10 +50,10 @@ export function columnsOf(day: Occurrence[], me: Person, others: Person[], allMi
   return [of(me, true), ...others.map((p) => of(p, false))];
 }
 
-/** When nobody in these columns is busy: in a weekday's working hours, from now on, `OPEN_MIN` minutes or longer. */
-export function openTogether(columns: Column[], day: number, now: number): Span[] {
+/** When nobody in these columns is busy: in this person's own working hours, from now on, `OPEN_MIN` minutes or longer. */
+export function openTogether(columns: Column[], day: number, now: number, hours: WorkHours): Span[] {
   const busy = columns.flatMap((c) => [...c.events.map((o): Span => o.value), ...c.busy]);
-  return openStretches(busy, day, Math.max(day, now))
+  return openStretches(busy, day, Math.max(day, now), hours)
     .map((s) => ({ start: quarterFrom(s.start), end: s.end }))
     .filter((s) => s.end - s.start >= OPEN_MIN * MINUTE);
 }
@@ -70,12 +70,11 @@ export const named = (names: string[]): string =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
 /** What the marks mean on this day, or why there are none. */
-export function openSaid(o: { open: number; day: number; now: number; hour12: boolean }): string {
-  if (o.open > 0) return "“Open” marks when nobody shown is busy.";
+export function openSaid(o: { open: number; day: number; now: number; hour12: boolean; hours: WorkHours }): string {
+  if (o.open > 0) return "“Open” marks when nobody shown is busy, in your working hours.";
   if (addDays(o.day, 1) <= o.now) return "This day has passed, so no open time is marked.";
-  if (isWeekend(o.day)) return "Open time is marked on weekdays only.";
-  const hours = workDay(o.day);
-  return `No time of ${OPEN_MIN} min or more is open for everyone shown in the working hours${o.day === startOfDay(o.now) ? " left today" : ` (${clock(hours.from, o.hour12)} to ${clock(hours.to, o.hour12)})`}.`;
+  if (!worksOn(o.hours, o.day)) return "Open time is marked on your working days only.";
+  return `No time of ${OPEN_MIN} min or more is open for everyone shown in your working hours${o.day === startOfDay(o.now) ? " left today" : ` (${dayWords(o.hours, o.day, o.hour12)})`}.`;
 }
 
 /** What the columns go by, so that an empty one is never read as more than it is. `day`: the one shown. */

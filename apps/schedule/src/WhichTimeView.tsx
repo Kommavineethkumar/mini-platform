@@ -6,6 +6,7 @@ import { CollabConflictError, isCollabPermissionError, mini, type CollabRoom, ty
 import { Button, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, Pill, useCollabRoom } from "@mini/kit";
 import type { SharedBusy } from "./busy";
 import { LOOK_DAYS, clashSaid, slotLabel, timesThatSuit, type Clash } from "./findTime";
+import { useHours } from "./WorkHoursView";
 import { dateInput, dayOfInput, minuteOfInput, parsePeople, timeInput, type Draft } from "./form";
 import { shortLength } from "./lengths";
 import { LIMITS, addDays, atMinute, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
@@ -422,13 +423,14 @@ export interface AskTimesProps {
 
 export function AskTimesDialog({ draft, chosen, me, known, audience, stored, shared, now, hour12, busyThen, onAsk, onBack }: AskTimesProps) {
   const length = chosen.end - chosen.start;
+  const hours = useHours();
   const [title, setTitle] = useState(draft.title);
   const [names, setNames] = useState(draft.people);
   const invited = parsePeople(names, known).filter((p) => p.id !== me.id);
   /** The next times nobody asked is known to be busy, from a day on. */
   const openFrom = (day: number) => {
     const from = Math.max(startOfDay(now), day);
-    return timesThatSuit({ occurrences: expandEvents(stored, { start: from, end: addDays(from, LOOK_DAYS) }), shared, people: [me, ...invited], me, length, fromDay: from, now });
+    return timesThatSuit({ occurrences: expandEvents(stored, { start: from, end: addDays(from, LOOK_DAYS) }), shared, people: [me, ...invited], me, length, fromDay: from, now, hours });
   };
   const nextKey = useRef(0);
   const rowOf = (start: number): Row => ({ key: nextKey.current++, date: dateInput(start), start: timeInput(start) });

@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { busyOn, columnsOf, named, newIn, openSaid, openTogether, peopleHere, togetherGoesBy } from "../src/everyonesDay";
 import { MINUTE, addDays, expandEvents, startOfDay, type Person, type ScheduleEvent } from "../src/model";
+import { USUAL } from "../src/workHours";
 
 const me = { id: "u1", name: "Rico" }, asha = { id: "u2", name: "Asha" }, ben = { id: "u3", name: "Ben" }, zed = { id: "u4", name: "Zed" };
 // Wednesday 7 February 2024.
@@ -45,17 +46,17 @@ it("marks only when nobody shown is busy: working hours, from now on, half an ho
     ev("b", { start: on(7, 12, 15), end: on(7, 14), host: ben }),
     ev("n", { start: on(6, 22), end: on(7, 8, 20), host: zed }),
   ];
-  const open = (people: Person[], now = on(6, 9)) => spans(openTogether(columnsOf(dayOf(list), me, people, false), on(7, 0), now));
+  const open = (people: Person[], now = on(6, 9)) => spans(openTogether(columnsOf(dayOf(list), me, people, false), on(7, 0), now, USUAL));
   expect(open([asha, ben, zed])).toEqual([[on(7, 8, 30), on(7, 9)], [on(7, 14), on(7, 18)]]);
   expect(open([ben])).toEqual([[on(7, 8), on(7, 12, 15)], [on(7, 14), on(7, 18)]]);
   expect(open([asha], on(7, 15, 5))).toEqual([[on(7, 15, 15), on(7, 18)]]);
   expect(open([], on(8, 0))).toEqual([]);
-  expect(openTogether(columnsOf([], me, [], false), on(10, 0), on(6, 9))).toEqual([]);
+  expect(openTogether(columnsOf([], me, [], false), on(10, 0), on(6, 9), USUAL)).toEqual([]);
 });
 
 it("keeps 8 to 6 on the clock on every weekday of a year, clock changes included", () => {
   for (let d = startOfDay(on(1, 0)), i = 0; i < 366; i++, d = addDays(d, 1)) {
-    const open = openTogether(columnsOf([], me, [], false), d, 0).map((s) => [new Date(s.start).getHours(), new Date(s.end).getHours()]);
+    const open = openTogether(columnsOf([], me, [], false), d, 0, USUAL).map((s) => [new Date(s.start).getHours(), new Date(s.end).getHours()]);
     expect(open).toEqual([0, 6].includes(new Date(d).getDay()) ? [] : [[8, 18]]);
   }
 });
@@ -69,10 +70,10 @@ it("starts a new event at the quarter hour pressed, inside the open time", () =>
 });
 
 it("says why there is no mark, and what an empty column means", () => {
-  const said = (day: number, now: number, open = 0) => openSaid({ open, day, now, hour12: true });
+  const said = (day: number, now: number, open = 0) => openSaid({ open, day, now, hour12: true, hours: USUAL });
   expect(said(on(7, 0), on(7, 9), 2)).toContain("nobody shown is busy");
   expect(said(on(6, 0), on(7, 9))).toContain("has passed");
-  expect(said(on(10, 0), on(7, 9))).toContain("weekdays only");
+  expect(said(on(10, 0), on(7, 9))).toContain("working days only");
   expect(said(on(7, 0), on(7, 9))).toContain("left today");
   expect(said(on(8, 0), on(7, 9))).toContain("8 AM to 6 PM");
   expect(togetherGoesBy({ onlyMe: "counted", offline: false })).toBe("Only events on this schedule count. Other calendars are not visible here.");
@@ -89,7 +90,7 @@ it("counts the busy times people share, in their own column and in the times tha
   expect(names(peopleHere(list, [], me, shared))).toEqual(["Ben", "Asha"]);
   const columns = columnsOf([], me, [ben, asha], false, shared);
   expect(columns.map((c) => spans(c.busy))).toEqual([[], [[on(7, 9), on(7, 12)]], []]);
-  expect(spans(openTogether(columns, on(7, 0), on(6, 9)))).toEqual([[on(7, 8), on(7, 9)], [on(7, 12), on(7, 18)]]);
+  expect(spans(openTogether(columns, on(7, 0), on(6, 9), USUAL))).toEqual([[on(7, 8), on(7, 9)], [on(7, 12), on(7, 18)]]);
   expect(togetherGoesBy({ onlyMe: "counted", offline: false, busy: { shared, missing: false, people: [ben, asha], me, now: on(7, 9), day: on(7, 0) } }))
     .toBe("Only events on this schedule and the busy times Ben shares count. Other calendars are not visible here.");
 });

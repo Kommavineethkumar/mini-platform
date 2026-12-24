@@ -3,7 +3,8 @@ import { mini } from "@mini/sdk";
 import { Checkbox, IconButton, LinkButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type ActAll, categories, type Row } from "./core";
-import { clockAt, minutesOf, WORK_END } from "./dayTime";
+import { clockAt, minutesOf, workEnd } from "./dayTime";
+import type { Workday } from "./workday";
 import { actionIds, ALL_TASKS, backlogIdeas, dueTasks, hoursToPlan, type Idea, inOrder, lastCategory, layOut, notYetToday, openStarts, pickedTasks, type Placed, sameAs, shift, shiftChoices, TODAY_TASKS } from "./planDay";
 import "./planDay.css";
 
@@ -29,7 +30,7 @@ async function readBoard(today: string): Promise<BoardRead> {
   } catch { return { kind: "failed" }; }
 }
 
-export function PlanDayPanel({ hours, backlog, today, now, actAll, quiet, onClose }: { hours: Row[]; backlog: Row[]; today: string; now: Date; actAll: ActAll; quiet: boolean; onClose: () => void }) {
+export function PlanDayPanel({ hours, backlog, today, now, workday, actAll, quiet, onClose }: { hours: Row[]; backlog: Row[]; today: string; now: Date; workday: Workday; actAll: ActAll; quiet: boolean; onClose: () => void }) {
   const [board, setBoard] = useState<BoardRead>({ kind: "none" });
   const [chosen, setChosen] = useState<Placed[]>([]);
   const heading = useRef<HTMLHeadingElement>(null), busy = useRef(false), turn = useRef(0);
@@ -40,12 +41,13 @@ export function PlanDayPanel({ hours, backlog, today, now, actAll, quiet, onClos
   }, []);
   useEffect(load, [today]);
 
+  const { work } = workday;
   const at = minutesOf(now), last = lastCategory(hours);
   // Laid out again as time passes and hours are planned; what has its place keeps it.
-  const day = inOrder(layOut(chosen, hours, today, at));
+  const day = inOrder(layOut(chosen, hours, today, at, work));
   const placed = day.filter(p => p.start !== null).length;
   const has = (i: Idea) => day.some(p => p.idea.key === i.key);
-  const add = (ideas: Idea[]) => setChosen(layOut([...day, ...ideas.filter(i => !has(i)).map(idea => ({ idea, category: idea.category ?? last, start: null }))], hours, today, at));
+  const add = (ideas: Idea[]) => setChosen(layOut([...day, ...ideas.filter(i => !has(i)).map(idea => ({ idea, category: idea.category ?? last, start: null }))], hours, today, at, work));
   const drop = (keys: string[]) => setChosen(day.filter(p => !keys.includes(p.idea.key)));
   const plan = async () => {
     if (busy.current || placed === 0) return;
@@ -62,11 +64,11 @@ export function PlanDayPanel({ hours, backlog, today, now, actAll, quiet, onClos
   const open = notYetToday(backlogIdeas(backlog), hours, today);
   const source = (ideas: Idea[]) => ({ ideas, has, onTick: (i: Idea, on: boolean) => (on ? add([i]) : drop([i.key])) });
   const nothing = earlier.length === 0 && tasks.length === 0 && open.length === 0;
-  const full = openStarts(hours, today, at).length === 0;
+  const full = openStarts(hours, today, at, work).length === 0;
 
   return <section class="plan-day" aria-labelledby="plan-day-h">
     <div class="card-head"><h2 id="plan-day-h" ref={heading} tabIndex={-1}>Plan the day</h2><LinkButton tone="muted" onClick={onClose}>Close</LinkButton></div>
-    {full ? <p class="quiet">No free hour is left today before {clockAt(WORK_END)}. Close this to plan a single hour, this evening or another day.</p> : <div class="pd-cols">
+    {full ? <p class="quiet">No free hour is left today before {clockAt(workEnd(work))}. Close this to plan a single hour, this evening or another day.</p> : <div class="pd-cols">
       <div class="pd-from">
         {earlier.length > 0 && <div class="pd-same">{earlier.map(s => {
           const on = s.ideas.every(has);
@@ -79,10 +81,11 @@ export function PlanDayPanel({ hours, backlog, today, now, actAll, quiet, onClos
       </div>
       <div class="pd-day">
         <h3>Your day</h3>
+        {workday.dayOff && <p class="quiet">Today is a day off in your working hours.</p>}
         {day.length === 0 ? <p class="quiet">Tick what today is for. Each one takes a free hour.</p> : <ol>
           {day.map(p => <li key={p.idea.key}>
             {p.start === null ? <span class="pd-none">No free hour</span> : <select class="pd-time" aria-label={`Start time of ${p.idea.title}`} value={String(p.start)} onChange={e => setChosen(shift(day, p.idea.key, Number(e.currentTarget.value)))}>
-              {shiftChoices(day, p.idea.key, hours, today, at).map(m => <option key={m} value={String(m)}>{clockAt(m)}</option>)}
+              {shiftChoices(day, p.idea.key, hours, today, at, work).map(m => <option key={m} value={String(m)}>{clockAt(m)}</option>)}
             </select>}
             <strong title={p.idea.title}>{p.idea.title}</strong>
             <select class="pd-cat" aria-label={`Category of ${p.idea.title}`} value={p.category} onChange={e => { const category = e.currentTarget.value; setChosen(day.map(x => (x === p ? { ...x, category } : x))); }}>{categories.map(c => <option key={c}>{c}</option>)}</select>

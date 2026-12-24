@@ -17,6 +17,7 @@ import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { mayAskAbout, plannedFor, type PlannedEvents } from "./about";
+import { hoursOf, mayReadHours, readHours, type HoursAnswer } from "./workHours";
 import { collabScopeKey, type LauncherAnswer } from "@mini/types";
 
 export type ScheduleActions = {
@@ -28,6 +29,7 @@ export type ScheduleActions = {
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
+  "schedule.hours.read.v1": { input: { from?: string; to?: string } | undefined; output: HoursAnswer };
   "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
 };
 
@@ -193,7 +195,13 @@ export default defineWorker<ScheduleActions>({
   // The next open times of a length (openTime.ts), for Board's "Plan time". Times only: no title, no person, no reason.
   async "schedule.time.open.v1"(input, ctx) {
     const [{ events, capped }, me] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), personHere(ctx)]);
-    return openTimesFor(events, input, Date.now(), me, capped);
+    return openTimesFor(events, input, Date.now(), me, capped, hoursOf(ctx.settings));
+  },
+
+  // The person's working hours (workHours.ts), for the bundled apps that plan their day. No event is read.
+  async "schedule.hours.read.v1"(input, ctx) {
+    mayReadHours(ctx.actor, ctx.task);
+    return readHours(hoursOf(ctx.settings), input, Date.now());
   },
 
   // The coming events set aside for an app's own tasks (about.ts). The one read that says an Only me event is there for

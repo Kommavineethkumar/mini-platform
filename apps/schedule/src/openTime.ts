@@ -2,11 +2,12 @@
 // aside (Board's "Plan time"). Pure: the worker reads the events and passes them in.
 //
 // A time is open by the rule Find a time, Hold focus time and Share when you are free already use (freeTime.ts): in working
-// hours on a weekday, and no event this person hosts or is on, and none of their Only me events, takes any of it. The answer
+// hours (workHours.ts), and no event this person hosts or is on, and none of their Only me events, takes any of it. The answer
 // is times and nothing else: no title, no person and no word on why another time is left out.
 import { localStamp } from "./agentEvents";
 import { spacedTimes, takesTimeOf } from "./freeTime";
 import { MINUTE, addDays, dayFromKey, daysBetween, expandEvents, startOfDay, type Person, type Stored } from "./model";
+import { USUAL, type WorkHours } from "./workHours";
 
 export const OPEN_TIME_ACTION = "schedule.time.open.v1";
 
@@ -15,7 +16,7 @@ export const DAYS = 28;
 export const MAX_DAYS = 62;
 export const LIMIT = 4;
 export const MAX_LIMIT = 20;
-/** The shortest and the longest time asked for, in minutes. The working day is ten hours long. */
+/** The shortest and the longest time asked for, in minutes. The usual working day is ten hours long. */
 export const SHORTEST = 5;
 export const LONGEST = 600;
 
@@ -43,7 +44,7 @@ const dayOf = (x: unknown): number | null | undefined => x === undefined || x ==
  * The open times an ask gets. `me` is null when it is not known who this person is on a shared schedule: then every event there
  * counts as taking their time, so that a busy time is never offered as open.
  */
-export function openTimesFor(events: Stored[], input: unknown, now: number, me: Person | null, incomplete = false): OpenTimes {
+export function openTimesFor(events: Stored[], input: unknown, now: number, me: Person | null, incomplete = false, hours: WorkHours = USUAL): OpenTimes {
   const o = typeof input === "object" && input !== null && !Array.isArray(input) ? input as Record<string, unknown> : {};
   const refuse = (problem: string): OpenTimes => ({ times: [], now: localStamp(now), problem });
   const { minutes } = o;
@@ -56,7 +57,7 @@ export function openTimesFor(events: Stored[], input: unknown, now: number, me: 
   const busy = days < 1 ? [] : expandEvents(events, { start: first, end: addDays(first, days) })
     .filter((x) => x.private || me === null || takesTimeOf(x, me, me)).map((x) => x.value);
   return {
-    times: spacedTimes({ busy, length: minutes * MINUTE, from: first, now, days, most: whole(o.limit, LIMIT, MAX_LIMIT) })
+    times: spacedTimes({ busy, length: minutes * MINUTE, from: first, now, days, most: whole(o.limit, LIMIT, MAX_LIMIT), hours })
       .map((s) => ({ start: localStamp(s.start), end: localStamp(s.end) })),
     now: localStamp(now),
     ...(incomplete ? { incomplete: true } : {}),

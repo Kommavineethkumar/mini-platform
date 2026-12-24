@@ -11,10 +11,12 @@ import { Button, Icon, Segmented } from "@mini/kit";
 import { OVERLAY_APP } from "./overlays";
 import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
 import {
-  NARROW_PX, aheadOf, buoyLabel, buoysOf, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan,
+  NARROW_PX, aheadOf, aroundRest, buoyLabel, buoysOf, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan,
   reachesOf, riverWindow, stonesOf,
   type Reach, type RiverLayout, type RiverTask, type Stretch,
 } from "./river";
+import { dayPart, worksOn } from "./workHours";
+import { useHours } from "./WorkHoursView";
 
 /** Pixels per minute down the pane: an hour is 72px, so a quarter-hour block still has room for a line of text. */
 export const RIVER_PX = 1.2;
@@ -102,6 +104,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   const across = layoutFor(layout, width) === "horizontal";
   const px = across ? RIVER_PX_ACROSS : RIVER_PX;
   const nowMinute = nowOnDay(day, now);
+  const hours = useHours();
   const isToday = day === startOfDay(now);
 
   // Check-ins are buoys: they float on the water, so they neither break open water nor narrow the river.
@@ -112,10 +115,10 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   const byId = useMemo(() => new Map(entries.map((o) => [o.id, o])), [entries]);
   const stones = useMemo(() => stonesOf(islands, day), [islands, day]);
   const win = useMemo(
-    () => riverWindow([...stones, ...buoys.map((b) => ({ from: b.at, to: b.at + b.minutes })), ...flags.flatMap((f) => flagReach(f) ?? [])], nowMinute),
-    [stones, buoys, flags, nowMinute],
+    () => riverWindow([...stones, ...buoys.map((b) => ({ from: b.at, to: b.at + b.minutes })), ...flags.flatMap((f) => flagReach(f) ?? [])], nowMinute, dayPart(hours, day)),
+    [stones, buoys, flags, nowMinute, hours, day],
   );
-  const { open, narrows } = useMemo(() => reachesOf(stones, win), [stones, win]);
+  const { open, narrows } = useMemo(() => { const r = reachesOf(stones, win); return { ...r, open: aroundRest(r.open, worksOn(hours, day) ? hours.rest : null) }; }, [stones, win, hours, day]);
   // Lanes side by side where events overlap, as in the day view; the occurrence rides along to be opened.
   const blocks = useMemo(() => layoutDay(islands.map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } })), day, 15), [islands, day]);
   const y = (minute: number) => (minute - win.from) * px;
@@ -126,7 +129,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   };
   const point = (minute: number) => (across ? { left: `${y(minute)}px` } : { top: `${y(minute)}px` });
   const height = (win.to - win.from) * px;
-  const hours = useMemo(() => {
+  const hourLines = useMemo(() => {
     const out: number[] = [];
     for (let m = win.from; m <= win.to; m += 60) out.push(m);
     return out;
@@ -275,7 +278,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
         <div class="river-scroll" ref={scroller}>
           <div class="river-body" style={across ? { width: `${height}px` } : { height: `${height}px` }}>
             <div class="river-gutter" aria-hidden="true">
-              {hours.map((m) => <span key={m} class="hour" style={point(m)}>{clock(atMinute(day, m), hour12)}</span>)}
+              {hourLines.map((m) => <span key={m} class="hour" style={point(m)}>{clock(atMinute(day, m), hour12)}</span>)}
             </div>
             <div class={`river-channel${dragging ? " dragging" : ""}`}>
               <div class="river-water" aria-hidden="true" />

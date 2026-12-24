@@ -1049,7 +1049,7 @@
       "key": "labsPlanToday",
       "type": "boolean",
       "title": "Labs: Plan today",
-      "description": "Adds Plan today to the board's More menu, and the T key. Your open tasks stand on one side, the ones past their date first, and the few you pick for today on the other, in your order, each with how long it takes. A sentence adds them up and, with Schedule installed, says how much free time you have left before 6 PM. A task that slipped is added to today or given a new date in one press, one at a time or all at once, with an undo, and one that a teammate changed meanwhile is left as it is and named. Put it in my schedule gives each of them the next open time in your Schedule that is long enough, as an event only you see, with one undo for all of them, and Start focus starts a block for one. While something is picked, one line above the board says how many are done and what is next. What you pick is yours: it is kept on this device for each board, for a week, and nobody else sees it. On a team board it lists the tasks assigned to you. Off by default; also in Settings › Labs.",
+      "description": "Adds Plan today to the board's More menu, and the T key. Your open tasks stand on one side, the ones past their date first, and the few you pick for today on the other, in your order, each with how long it takes. A sentence adds them up and, with Schedule installed, says how much free time you have left in your working hours (weekdays, 8 AM to 6 PM, unless you set your own in Schedule). A task that slipped is added to today or given a new date in one press, one at a time or all at once, with an undo, and one that a teammate changed meanwhile is left as it is and named. Put it in my schedule gives each of them the next open time in your Schedule that is long enough, as an event only you see, with one undo for all of them, and Start focus starts a block for one. While something is picked, one line above the board says how many are done and what is next. What you pick is yours: it is kept on this device for each board, for a week, and nobody else sees it. On a team board it lists the tasks assigned to you. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -1155,7 +1155,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, and, with its Labs switch on, read when your Schedule is busy to say what fits today"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, and, with its Labs switch on, read when your Schedule is busy, and your working hours there, to say what fits today"
     },
     {
       "id": "portal.api",

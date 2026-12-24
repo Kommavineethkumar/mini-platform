@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { expandEvents, type ScheduleEvent } from "../src/model";
 import { dayWords, freeGoesBy, freeText, noneOpen, openTimes, workingDays, zoneWords } from "../src/shareFree";
+import { USUAL } from "../src/workHours";
 
 const me = { id: "u1", name: "Rico" }, asha = { id: "u2", name: "Asha" };
 // Wednesday 7 February 2024.
@@ -11,10 +12,10 @@ const occ = (list: ReturnType<typeof ev>[], from = on(1, 0), to = on(29, 0)) => 
 const spans = (s: { start: number; end: number }[]) => s.map((x) => [x.start, x.end]);
 
 it("looks at weekdays only, with today among them while its hours last", () => {
-  expect(workingDays(on(7, 9), 3)).toEqual([on(7, 0), on(8, 0), on(9, 0)]);
-  expect(workingDays(on(9, 18), 3)).toEqual([on(12, 0), on(13, 0), on(14, 0)]);
-  expect(workingDays(on(10, 9), 1)).toEqual([on(12, 0)]);
-  expect(workingDays(on(7, 9), 10)).toHaveLength(10);
+  expect(workingDays(on(7, 9), 3, USUAL)).toEqual([on(7, 0), on(8, 0), on(9, 0)]);
+  expect(workingDays(on(9, 18), 3, USUAL)).toEqual([on(12, 0), on(13, 0), on(14, 0)]);
+  expect(workingDays(on(10, 9), 1, USUAL)).toEqual([on(12, 0)]);
+  expect(workingDays(on(7, 9), 10, USUAL)).toHaveLength(10);
 });
 
 it("keeps to working hours from now on, around what the person is on", () => {
@@ -23,19 +24,19 @@ it("keeps to working hours from now on, around what the person is on", () => {
     ev("b", { start: on(7, 14), end: on(7, 15), attendees: [] }), // Asha alone: not in the way
     ev("c", { start: on(8, 8), end: on(8, 17, 30), host: { id: "u9", name: "Zed" }, attendees: [] }, true), // Only me, whoever it names
   ];
-  const at = (shortest: number) => spans(openTimes({ occurrences: occ(list), days: [on(7, 0), on(8, 0)], me, shortest, now: on(7, 9, 5) }));
+  const at = (shortest: number) => spans(openTimes({ occurrences: occ(list), days: [on(7, 0), on(8, 0)], me, shortest, now: on(7, 9, 5), hours: USUAL }));
   expect(at(60)).toEqual([[on(7, 9, 15), on(7, 12)], [on(7, 13), on(7, 18)]]);
   expect(at(30)).toEqual([[on(7, 9, 15), on(7, 12)], [on(7, 13), on(7, 18)], [on(8, 17, 30), on(8, 18)]]);
   expect(at(240)).toEqual([[on(7, 13), on(7, 18)]]);
   // A local schedule: every event is this person's.
-  expect(spans(openTimes({ occurrences: occ(list), days: [on(7, 0)], me: null, shortest: 60, now: on(7, 9) }))).toEqual([[on(7, 9), on(7, 12)], [on(7, 13), on(7, 14)], [on(7, 15), on(7, 18)]]);
+  expect(spans(openTimes({ occurrences: occ(list), days: [on(7, 0)], me: null, shortest: 60, now: on(7, 9), hours: USUAL }))).toEqual([[on(7, 9), on(7, 12)], [on(7, 13), on(7, 14)], [on(7, 15), on(7, 18)]]);
 });
 
 it("counts a repeating event on every day, and stays at 8 to 6 on a day the clocks change", () => {
   const daily = ev("d", { start: on(1, 12), end: on(1, 13), repeat: "weekdays" });
-  const days = workingDays(new Date(2024, 2, 8, 7).getTime(), 10);
+  const days = workingDays(new Date(2024, 2, 8, 7).getTime(), 10, USUAL);
   const range = occ([daily], days[0], new Date(2024, 3, 1).getTime());
-  const open = openTimes({ occurrences: range, days, me, shortest: 60, now: new Date(2024, 2, 8, 7).getTime() });
+  const open = openTimes({ occurrences: range, days, me, shortest: 60, now: new Date(2024, 2, 8, 7).getTime(), hours: USUAL });
   expect(open).toHaveLength(20);
   for (const s of open) expect([8, 13]).toContain(new Date(s.start).getHours());
 });
@@ -69,7 +70,7 @@ it("gives another zone's time by its city, with the day there when it is another
 
 it("says what the times go by", () => {
   const now = on(7, 9);
-  expect(freeGoesBy({ onlyMe: "counted", offline: false, now, hour12: true })).toBe("Goes by the events you are on in this schedule and your Only me events, on weekdays from 8 AM to 6 PM. Other calendars are not visible here.");
-  expect(freeGoesBy({ onlyMe: "missing", offline: true, now, hour12: true })).toMatch(/not counted\. You are offline/);
-  expect(noneOpen(3, 120, now, true)).toBe("No open time of 2 hr or more in the next 3 working days, 8 AM to 6 PM.");
+  expect(freeGoesBy({ onlyMe: "counted", offline: false, hours: USUAL, hour12: true })).toBe("Goes by the events you are on in this schedule and your Only me events, in your working hours (weekdays, 8 AM to 6 PM). Other calendars are not visible here.");
+  expect(freeGoesBy({ onlyMe: "missing", offline: true, hours: USUAL, hour12: true })).toMatch(/not counted\. You are offline/);
+  expect(noneOpen(3, 120, USUAL, true)).toBe("No open time of 2 hr or more in the next 3 working days (weekdays, 8 AM to 6 PM).");
 });

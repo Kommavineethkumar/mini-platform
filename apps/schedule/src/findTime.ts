@@ -6,8 +6,8 @@
 // its title is never handed out from here.
 import { busyCaveats, busyOf, sharersSaid, type SharedBusy } from "./busy";
 import { dayLabel, overlaps, samePerson, spacedTimes, takesTimeOf } from "./freeTime";
-import { workDay } from "./lengths";
 import { addDays, dayKey, rangeLabel, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
+import { hoursWords, longestSpan, type WorkHours } from "./workHours";
 
 /** How many times are offered at once, and how many days ahead they are looked for. */
 export const SLOTS = 4;
@@ -16,22 +16,19 @@ export const LOOK_DAYS = 28;
 /** Everyone whose time an event takes. */
 export const peopleOn = (e: Pick<ScheduleEvent, "host" | "attendees">): Person[] => [e.host, ...e.attendees];
 
-/** Whether an event of this length can fit in the working day at all. */
-export function fitsWorkDay(length: number, dayStart: number): boolean {
-  const day = workDay(dayStart);
-  return length <= day.to - day.from;
-}
+/** Whether an event of this length can fit in a working day at all, without a break in it. */
+export const fitsWorkDay = (length: number, hours: WorkHours): boolean => length <= longestSpan(hours);
 
 /**
- * The next times of `length` in working hours when nobody in `people` is busy, from the day starting at `fromDay` and never
+ * The next times of `length` in this person's own working hours when nobody in `people` is busy, from the day starting at `fromDay` and never
  * before `now`. A day gives at most two, one before noon and one from noon on, so that four choices are not four neighbours.
  */
-export function timesThatSuit(o: { occurrences: Occurrence[]; shared?: readonly SharedBusy[]; people: Person[]; me: Person; length: number; fromDay: number; now: number }): Span[] {
+export function timesThatSuit(o: { occurrences: Occurrence[]; shared?: readonly SharedBusy[]; people: Person[]; me: Person; length: number; fromDay: number; now: number; hours: WorkHours }): Span[] {
   const busy: Span[] = [
     ...o.occurrences.filter((x) => o.people.some((p) => takesTimeOf(x, p, o.me))).map((x) => x.value),
     ...busyOf(o.shared ?? [], o.people).flatMap((b) => b.spans),
   ];
-  return spacedTimes({ busy, length: o.length, from: startOfDay(o.fromDay), now: o.now, days: LOOK_DAYS, most: SLOTS });
+  return spacedTimes({ busy, length: o.length, from: startOfDay(o.fromDay), now: o.now, days: LOOK_DAYS, most: SLOTS, hours: o.hours });
 }
 
 /**
@@ -76,11 +73,12 @@ export function unknownHere(stored: Stored[], people: Person[], me: Person, shar
 export interface SharedHere { shared: readonly SharedBusy[]; people: Person[]; me: Person; now: number; until: number; /** They could not be loaded. */ missing: boolean }
 
 /** What the times go by, in words, so that an open time is never read as more than it is. */
-export function goesBy(o: { onlyMe: boolean; offline: boolean; unknown: Person[]; busy?: SharedHere }): string {
+export function goesBy(o: { onlyMe: boolean; offline: boolean; unknown: Person[]; busy?: SharedHere; hours: WorkHours; hour12: boolean }): string {
   const { busy } = o;
   const things = ["the events on this schedule", o.onlyMe ? "your own Only me events" : "", busy ? sharersSaid(busy.shared, busy.people, busy.me) : ""].filter(Boolean);
   return [
     `Goes by ${things.length < 3 ? things.join(" and ") : `${things[0]}, ${things[1]} and ${things[2]}`}. Other calendars are not visible here.`,
+    `Times are in your working hours (${hoursWords(o.hours, o.hour12)})${busy && busy.people.some((p) => !samePerson(p, busy.me)) ? "; the hours other people work are not known" : ""}.`,
     busy ? busyCaveats(busy.shared, busy.people, busy.me, busy.now, busy.until) : "",
     busy?.missing ? "The busy times people share could not be loaded." : "",
     o.unknown.length ? `No event here names ${someNames(o.unknown.map((p) => p.name), "or")}, so nothing is known about their time.` : "",

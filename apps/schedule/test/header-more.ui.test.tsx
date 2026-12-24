@@ -96,12 +96,12 @@ const start = async () => {
   await vi.waitFor(() => expect(button("Week")).toBeTruthy());
 };
 
-it("keeps only calendar files in More when no other app is installed in a personal workspace", async () => {
+it("keeps only calendar files and the working hours in More when no other app is installed in a personal workspace", async () => {
   mock.kind = "personal";
   await start();
   await act(async () => {});
   await openMore();
-  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file"]);
+  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file", "Working hours"]);
   expect(root.querySelector(".more-dot")).toBeNull();
   expect(root.querySelector(".show-row")).toBeNull();
 });

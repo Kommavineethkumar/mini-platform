@@ -106,6 +106,8 @@ export const lab = {
   privateError: undefined as Error | undefined,
   kv: new Map<string, unknown>(),
   kvFails: false,
+  /** Schedule saves its own settings: kept, and told of as the host does. */
+  save: vi.fn(async (patch: Record<string, unknown>): Promise<Record<string, unknown>> => { lab.settings = { ...lab.settings, ...patch }; return lab.settings; }),
   cap: vi.fn(async (_cap: string, op: string, input: { key: string; value?: unknown }): Promise<unknown> => {
     if (lab.kvFails) throw new Error("storage is off");
     if (op === "list") return { actions: lab.actions };
@@ -172,6 +174,7 @@ export const sdkMock = (real: object) => ({
     get ui() { return { setTitle: () => {}, openView: lab.openView, ...(lab.toast ? { toast: lab.toast } : {}) }; },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: lab.cap,
+    updateSettings: (patch: Record<string, unknown>) => lab.save(patch),
     call: (action: string, input: unknown) => lab.call(action, input),
     request: async () => lab.apps,
   },
@@ -223,6 +226,7 @@ export function setUp(now: number, width = 1200) {
   lab.kv.clear();
   lab.kvFails = false;
   lab.cap.mockClear();
+  lab.save.mockClear();
   lab.call.mockReset().mockResolvedValue({});
   lab.apps = [];
   lab.actions = [];

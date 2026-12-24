@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CREATE_ACTION } from "../src/askedEvent";
 import { chatReadsPrivate } from "../src/agentEvents";
+import { HOURS_KEY, USUAL, hoursOf } from "../src/workHours";
 
 type Action = { id: string; title: string; description: string; handler: string; sideEffect: string; input: { properties: Record<string, unknown>; required?: string[] }; output: { required?: string[] } };
 const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as {
@@ -38,6 +39,13 @@ describe("the manifest's actions for Chat", () => {
     expect(find("schedule.time.open.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["minutes"] } });
     expect(find("schedule.about.list.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["app", "tasks"] } });
     expect(find("schedule.event.undo.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["id", "version"] } });
+  });
+
+  it("the working hours are one setting, off no switch, which starts as nothing set", () => {
+    expect(find("schedule.hours.read.v1")).toMatchObject({ handler: "worker", sideEffect: "none", output: { required: ["days", "own"] } });
+    const s = manifest.settings.find((x) => x.key === HOURS_KEY);
+    expect(s).toMatchObject({ type: "json", default: {}, title: "Working hours" });
+    expect(hoursOf({ [HOURS_KEY]: s?.default })).toBe(USUAL);
   });
 
   it("chatReadsPrivate defaults to false", () => {

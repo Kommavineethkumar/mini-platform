@@ -27,7 +27,7 @@ export interface Stretch extends Reach { before?: string; after?: string }
 export interface Narrow extends Reach { titles: string[] }
 
 const HOUR = 60;
-/** The part of the day drawn when nothing asks for more. */
+/** The part of the day drawn when nothing asks for more: RiverView.tsx gives the person's own working hours. */
 export const DEFAULT_WINDOW: Reach = { from: 8 * HOUR, to: 18 * HOUR };
 
 /** The stones of a day: each event's part of that day, in minutes. */
@@ -50,7 +50,7 @@ export function nowOnDay(dayStart: number, now: number): number | null {
 }
 
 /**
- * The part of the day the river shows: 8 AM to 6 PM, widened to whole hours so that every stone and "now" fit in it.
+ * The part of the day the river shows: the working hours, widened to whole hours so that every stone and "now" fit in it.
  * `nowMinute` is only counted when it falls inside the day (null or the whole day is ignored).
  */
 export function riverWindow(stones: Reach[], nowMinute: number | null, base: Reach = DEFAULT_WINDOW): Reach {
@@ -58,6 +58,16 @@ export function riverWindow(stones: Reach[], nowMinute: number | null, base: Rea
   for (const s of stones) { from = Math.min(from, s.from); to = Math.max(to, s.to); }
   if (nowMinute !== null && nowMinute < DAY_MINUTES) { from = Math.min(from, nowMinute); to = Math.max(to, nowMinute + 1); }
   return { from: Math.max(0, Math.floor(from / HOUR) * HOUR), to: Math.min(DAY_MINUTES, Math.ceil(to / HOUR) * HOUR) };
+}
+
+/** The open water without the break the person keeps free: it is not theirs to fill, so it is no part of what is called free. */
+export function aroundRest(open: Stretch[], rest: Reach | null): Stretch[] {
+  if (!rest) return open;
+  return open.flatMap((s) => {
+    if (rest.to <= s.from || rest.from >= s.to) return [s];
+    const { before, after } = s;
+    return [{ from: s.from, to: rest.from, ...(before === undefined ? {} : { before }) }, { from: rest.to, to: s.to, ...(after === undefined ? {} : { after }) }].filter((p) => p.to > p.from);
+  });
 }
 
 const byTitle = (a: Stone, b: Stone) => (a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

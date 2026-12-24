@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { bestStretch, focusBlock, focusStretches, holdLabel, stretchesSaid } from "../src/holdFocus";
 import { labsOf } from "../src/labs";
 import { eventProblem, expandEvents, addDays, weekDays, type Person, type ScheduleEvent, type Stored } from "../src/model";
+import { USUAL } from "../src/workHours";
 
 const me: Person = { id: "u1", name: "Rico" };
 const asha: Person = { id: "u2", name: "Asha" };
@@ -12,7 +13,7 @@ const stored = (id: string, o: Partial<ScheduleEvent>, mine = false): Stored =>
   ({ id, private: mine, readOnly: false, value: { title: id, kind: "meeting", start: on(7, 9), end: on(7, 10), host: me, attendees: [], ...o } });
 const week = weekDays(on(7, 12), 1);
 const stretches = (events: Stored[], now: number, who: Person | null = me) =>
-  focusStretches(expandEvents(events, { start: week[0] ?? 0, end: addDays(week[6] ?? 0, 1) }), week, who, now);
+  focusStretches(expandEvents(events, { start: week[0] ?? 0, end: addDays(week[6] ?? 0, 1) }), week, who, now, USUAL);
 const inZone = <T,>(zone: string, run: () => T): T => {
   const prior = process.env.TZ;
   process.env.TZ = zone;
@@ -64,7 +65,7 @@ describe("open stretches for focus", () => {
   it.each(["America/New_York", "Asia/Kolkata", "Australia/Sydney"])("keeps 8 to 6 on the clock in the week the clocks change in %s", (zone) => inZone(zone, () => {
     for (const day of [new Date(2024, 2, 11), new Date(2024, 3, 8), new Date(2024, 10, 4)]) {
       const days = weekDays(day.getTime(), 0);
-      const all = focusStretches([], days, me, day.getTime());
+      const all = focusStretches([], days, me, day.getTime(), USUAL);
       expect(all).toHaveLength(5);
       expect(all.every((s) => new Date(s.open.start).getHours() === 8 && new Date(s.open.end).getHours() === 18)).toBe(true);
     }

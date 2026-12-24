@@ -7,6 +7,7 @@ import {
 } from "../src/fitTasks";
 import { overlaps } from "../src/freeTime";
 import { MINUTE, addDays, atMinute, dayFromKey, dayKey, isWeekend, minuteOfDay, startOfDay, type Span } from "../src/model";
+import { USUAL } from "../src/workHours";
 
 const inZone = <T,>(zone: string, run: () => T): T => {
   const prior = process.env.TZ;
@@ -17,7 +18,7 @@ const inZone = <T,>(zone: string, run: () => T): T => {
 const at = (d: number, h: number, m = 0) => new Date(2024, 1, d, h, m).getTime();
 const span = (d: number, h1: number, h2: number): Span => ({ start: at(d, 0, h1 * 60), end: at(d, 0, h2 * 60) });
 const task = (id: string, o: Partial<FitTask> = {}): FitTask => ({ id, minutes: 60, ...o });
-const plan = (o: Partial<FitAsk>): Fitted => fitTasks({ tasks: [], busy: [], blocks: [], now: at(5, 7), ...o });
+const plan = (o: Partial<FitAsk>): Fitted => fitTasks({ tasks: [], busy: [], blocks: [], now: at(5, 7), hours: USUAL, ...o });
 const said = (f: Fitted) => f.placed.map((p) => `${p.taskId}${p.parts > 1 ? `/${p.part}` : ""} ${new Date(p.start).getDate()} ${minuteOfDay(p.start) / 60}-${minuteOfDay(p.end) / 60}`);
 const near = (f: Fitted) => f.short.map((s) => [s.taskId, ...s.near.map((p) => `${new Date(p.start).getDate()} ${minuteOfDay(p.start) / 60}`)]);
 const full = (d: number) => span(d, 8, 18);
@@ -178,7 +179,7 @@ describe("large and odd weeks", () => {
   });
 
   it("places forty tasks quickly, four hours a day", () => {
-    const o: FitAsk = { tasks: Array.from({ length: 40 }, (_, i) => task(`t${i}`)), busy: [], blocks: [], now: at(5, 7) };
+    const o: FitAsk = { tasks: Array.from({ length: 40 }, (_, i) => task(`t${i}`)), busy: [], blocks: [], now: at(5, 7), hours: USUAL };
     const began = performance.now();
     const f = fitTasks(o);
     expect(performance.now() - began).toBeLessThan(1000);
@@ -203,7 +204,7 @@ describe("large and odd weeks", () => {
             minutes: [15, 30, 45, 60, 90, 120][roll(6)],
             ...(roll(4) ? { due: dayKey(addDays(first, roll(10) - 2)) } : {}), ...(roll(5) === 0 ? { dueMinute: 540 + roll(500) } : {}),
           } as Partial<FitTask>));
-          const o: FitAsk = { tasks, busy: [...busy, ...blocks], blocks, now, ...(roll(4) === 0 ? { only: addDays(first, roll(6)) } : roll(3) === 0 ? { from: addDays(first, 7) } : {}) };
+          const o: FitAsk = { tasks, busy: [...busy, ...blocks], blocks, now, hours: USUAL, ...(roll(4) === 0 ? { only: addDays(first, roll(6)) } : roll(3) === 0 ? { from: addDays(first, 7) } : {}) };
           holds(o, fitTasks(o));
         }
       }
@@ -213,11 +214,11 @@ describe("large and odd weeks", () => {
   it("keeps the working day on the clock when clocks change", () => {
     inZone("America/New_York", () => {
       // Clocks go forward on Sunday 10 March 2024.
-      const f = fitTasks({ tasks: [task("a"), task("b", { minutes: 120 })], busy: [], blocks: [], now: new Date(2024, 2, 8, 17, 30).getTime() });
+      const f = fitTasks({ tasks: [task("a"), task("b", { minutes: 120 })], busy: [], blocks: [], now: new Date(2024, 2, 8, 17, 30).getTime(), hours: USUAL });
       expect(f.placed.map((p) => [dayKey(p.start), minuteOfDay(p.start)])).toEqual([["2024-03-11", 480], ["2024-03-11", 555]]);
     });
     inZone("Asia/Kathmandu", () => {
-      const f = fitTasks({ tasks: [task("a")], busy: [], blocks: [], now: new Date(2024, 1, 5, 9, 1).getTime() });
+      const f = fitTasks({ tasks: [task("a")], busy: [], blocks: [], now: new Date(2024, 1, 5, 9, 1).getTime(), hours: USUAL });
       expect(new Date(f.placed[0]?.start ?? 0).getMinutes()).toBe(15);
     });
   });
@@ -226,7 +227,7 @@ describe("large and odd weeks", () => {
 describe("blocks that slipped", () => {
   it("each takes the next open time of its own length, whole", () => {
     const there = span(5, 9, 10);
-    expect(nextOpen({ lengths: [60, 50, 300].map((m) => m * MINUTE), busy: [there, span(5, 11, 12)], blocks: [there], now: at(5, 8, 20) })
+    expect(nextOpen({ lengths: [60, 50, 300].map((m) => m * MINUTE), busy: [there, span(5, 11, 12)], blocks: [there], now: at(5, 8, 20), hours: USUAL })
       .map((s) => s && [new Date(s.start).getDate(), minuteOfDay(s.start), (s.end - s.start) / MINUTE])).toEqual([[5, 720, 60], [5, 795, 50], null]);
   });
 });

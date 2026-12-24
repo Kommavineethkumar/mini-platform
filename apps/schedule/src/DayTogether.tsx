@@ -12,6 +12,8 @@ import type { OnlyMeRead } from "./shareFree";
 import { samePerson } from "./freeTime";
 import { askSaid, askWords, type Turnout } from "./replies";
 import { HOUR_PX } from "./WeekGrid";
+import { opensAt } from "./workHours";
+import { OffHours, useHours } from "./WorkHoursView";
 
 /** What a column holds: an event, or time its person shares as busy. */
 type EventSlot = Occurrence["value"] & { occ: Occurrence };
@@ -64,10 +66,11 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
     refocus.current = null;
   });
 
+  const hours = useHours();
   const today = day === startOfDay(now);
   // Opens on the part of the day that matters, like the Day view, and only when the day changes.
   useLayoutEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = px(today ? Math.max(0, minuteOfDay(now) - 90) : 8 * 60);
+    if (scroller.current) scroller.current.scrollTop = px(today ? Math.max(0, minuteOfDay(now) - 90) : opensAt(hours, [day]));
   }, [day]);
 
   const busy = useMemo(() => busyOn(shared, day), [shared, day]);
@@ -77,7 +80,7 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
   const more = everyone.length - inSight.length;
   const leftOut = inSight.length - others.length;
   const columns = columnsOf(entries, me, others, allMine, busy);
-  const open = read ? openTogether(columns, day, now) : [];
+  const open = read ? openTogether(columns, day, now, hours) : [];
   const zone = secondClock?.choice ?? null;
   const zoneHours = useMemo(() => (zone ? planColumn([day], zone.zone, hour12).gutter : null), [day, zone, hour12]);
   const names = others.map((p) => p.name);
@@ -129,7 +132,7 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
     <section ref={box} class={`grid together${zone ? " two-clocks" : ""}`} aria-label="Everyone’s day" tabIndex={-1}>
       <div class="together-line">
         <p>
-          <span role="status">{read ? openSaid({ open: open.length, day, now, hour12 }) : "Reading the events…"}</span>{" "}
+          <span role="status">{read ? openSaid({ open: open.length, day, now, hour12, hours }) : "Reading the events…"}</span>{" "}
           {everyone.length === 0 && read && "No event here names anyone else yet. "}{togetherGoesBy({ onlyMe, offline, busy: { shared, missing: sharedMissing, people: others, me, now, day } })}
         </p>
         {leftOut > 0 && <Button size="sm" onClick={() => { refocus.current = 0; setLeft(new Set()); }}>Bring back {leftOut} left out</Button>}
@@ -151,6 +154,7 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
             {zoneHours && <ZoneHours labels={zoneHours} hourPx={HOUR_PX} />}
           </div>
           <div class="together-cols">
+            <OffHours day={day} px={px} />
             {open.length > 0 && (
               <ul class="together-open" aria-label="When nobody shown is busy">
                 {open.map((s) => {

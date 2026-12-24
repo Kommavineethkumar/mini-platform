@@ -4,6 +4,7 @@ import { clashSaid, clashesAt, goesBy, slotLabel, timesThatSuit, unknownHere } f
 import { openStretches, quarterFrom, samePerson } from "../src/freeTime";
 import { labsOf } from "../src/labs";
 import { addDays, expandEvents, startOfDay, type Person, type ScheduleEvent, type Stored } from "../src/model";
+import { USUAL } from "../src/workHours";
 
 const me: Person = { id: "u1", name: "Rico" };
 const asha: Person = { id: "u2", name: "Asha" };
@@ -16,7 +17,7 @@ const stored = (id: string, o: Partial<ScheduleEvent>, mine = false): Stored =>
 const suit = (events: Stored[], o: Partial<{ people: Person[]; length: number; fromDay: number; now: number }> = {}) => {
   const now = o.now ?? on(5, 7);
   const fromDay = o.fromDay ?? startOfDay(now);
-  return timesThatSuit({ occurrences: expandEvents(events, { start: fromDay, end: addDays(fromDay, 28) }), people: [me, asha], me, length: HOUR, ...o, fromDay, now });
+  return timesThatSuit({ occurrences: expandEvents(events, { start: fromDay, end: addDays(fromDay, 28) }), people: [me, asha], me, length: HOUR, ...o, fromDay, now, hours: USUAL });
 };
 const inZone = <T,>(zone: string, run: () => T): T => {
   const prior = process.env.TZ;
@@ -72,7 +73,7 @@ describe("times that suit everyone", () => {
     // The weeks either side of the March and April changes.
     for (const [m, d] of [[2, 8], [2, 28], [3, 4]] as const) {
       const from = new Date(2024, m, d).getTime();
-      const slots = timesThatSuit({ occurrences: [], people: [me], me, length: HOUR, fromDay: from, now: from });
+      const slots = timesThatSuit({ occurrences: [], people: [me], me, length: HOUR, fromDay: from, now: from, hours: USUAL });
       expect(slots.map((s) => new Date(s.start).getHours())).toEqual([8, 12, 8, 12]);
       expect(slots.map((s) => new Date(s.end).getHours())).toEqual([9, 13, 9, 13]);
     }
@@ -81,7 +82,7 @@ describe("times that suit everyone", () => {
   it("counts a weekly event at its own clock time after the clocks change", () => inZone("America/New_York", () => {
     const weekly = stored("w", { start: new Date(2024, 2, 4, 8).getTime(), end: new Date(2024, 2, 4, 12).getTime(), repeat: "weekly" });
     const monday = new Date(2024, 2, 11).getTime(); // the day after clocks went forward
-    const [first] = timesThatSuit({ occurrences: expandEvents([weekly], { start: monday, end: addDays(monday, 28) }), people: [me], me, length: HOUR, fromDay: monday, now: monday });
+    const [first] = timesThatSuit({ occurrences: expandEvents([weekly], { start: monday, end: addDays(monday, 28) }), people: [me], me, length: HOUR, fromDay: monday, now: monday, hours: USUAL });
     expect(new Date(first?.start ?? 0).getHours()).toBe(12);
   }));
 });
@@ -89,9 +90,9 @@ describe("times that suit everyone", () => {
 describe("open stretches and people", () => {
   it("joins what overlaps, clips to the working day, and has none at the weekend", () => {
     const busy = [{ start: on(5, 6), end: on(5, 9) }, { start: on(5, 11), end: on(5, 13) }, { start: on(5, 12), end: on(5, 12, 30) }, { start: on(5, 17), end: on(5, 20) }];
-    expect(openStretches(busy, on(5, 0), 0)).toEqual([{ start: on(5, 9), end: on(5, 11) }, { start: on(5, 13), end: on(5, 17) }]);
-    expect(openStretches([], on(10, 0), 0)).toEqual([]);
-    expect(openStretches([], on(5, 0), on(5, 18))).toEqual([]);
+    expect(openStretches(busy, on(5, 0), 0, USUAL)).toEqual([{ start: on(5, 9), end: on(5, 11) }, { start: on(5, 13), end: on(5, 17) }]);
+    expect(openStretches([], on(10, 0), 0, USUAL)).toEqual([]);
+    expect(openStretches([], on(5, 0), on(5, 18), USUAL)).toEqual([]);
   });
   it("rounds up to a quarter hour and leaves one alone", () => {
     expect(quarterFrom(on(5, 9, 15))).toBe(on(5, 9, 15));
@@ -126,8 +127,8 @@ describe("who is in the way", () => {
   it("says what it goes by, and whose time it knows nothing about", () => {
     const people = [me, asha, ben, { id: "name:zed", name: "Zed" }];
     expect(unknownHere([events[0] as Stored], people, me).map((p) => p.name)).toEqual(["Zed"]);
-    expect(goesBy({ onlyMe: true, offline: false, unknown: [] })).toBe("Goes by the events on this schedule and your own Only me events. Other calendars are not visible here.");
-    expect(goesBy({ onlyMe: false, offline: true, unknown: [ben, asha] })).toBe("Goes by the events on this schedule. Other calendars are not visible here. No event here names Ben or Asha, so nothing is known about their time. You are offline, so the latest changes may be missing.");
+    expect(goesBy({ onlyMe: true, offline: false, unknown: [], hours: USUAL, hour12: true })).toBe("Goes by the events on this schedule and your own Only me events. Other calendars are not visible here. Times are in your working hours (weekdays, 8 AM to 6 PM).");
+    expect(goesBy({ onlyMe: false, offline: true, unknown: [ben, asha], hours: USUAL, hour12: true })).toBe("Goes by the events on this schedule. Other calendars are not visible here. Times are in your working hours (weekdays, 8 AM to 6 PM). No event here names Ben or Asha, so nothing is known about their time. You are offline, so the latest changes may be missing.");
   });
   it("labels a slot by its day", () => {
     expect(slotLabel({ start: on(5, 10), end: on(5, 11) }, on(5, 7), false)).toBe("Today, 10:00 – 11:00");
@@ -138,7 +139,7 @@ describe("who is in the way", () => {
 describe("busy times people share", () => {
   const share = (person: Person, ...spans: [number, number][]) => ({ person, spans: spans.map(([start, end]) => ({ start, end })), to: on(33, 0), at: on(5, 7) });
   const shared = [share(asha, [on(5, 8), on(5, 11)], [on(6, 8), on(6, 18)]), share(ben, [on(5, 12), on(5, 18)])];
-  const o = { occurrences: [], me, length: HOUR, fromDay: on(5, 0), now: on(5, 7), shared };
+  const o = { occurrences: [], me, length: HOUR, fromDay: on(5, 0), now: on(5, 7), shared, hours: USUAL };
   it("nobody is proposed while they are busy, and only the people on the event count", () => {
     expect(timesThatSuit({ ...o, people: [me, asha] }).map((s) => s.start)).toEqual([on(5, 11), on(5, 12), on(7, 8), on(7, 12)]);
     expect(timesThatSuit({ ...o, people: [me, ben] })[0]?.start).toBe(on(5, 8));
@@ -156,8 +157,8 @@ describe("busy times people share", () => {
   it("knows about the time of someone who shares it, and says whose it goes by", () => {
     expect(unknownHere([], [me, asha, { id: "u9", name: "Zed" }], me, shared).map((p) => p.name)).toEqual(["Zed"]);
     const busy = { shared, people: [me, asha], me, now: on(5, 7), until: on(6, 0), missing: false };
-    expect(goesBy({ onlyMe: true, offline: false, unknown: [], busy })).toBe("Goes by the events on this schedule, your own Only me events and the busy times Asha shares. Other calendars are not visible here.");
-    expect(goesBy({ onlyMe: false, offline: false, unknown: [], busy: { ...busy, shared: [], missing: true } })).toBe("Goes by the events on this schedule. Other calendars are not visible here. The busy times people share could not be loaded.");
+    expect(goesBy({ onlyMe: true, offline: false, unknown: [], busy, hours: USUAL, hour12: true })).toBe("Goes by the events on this schedule, your own Only me events and the busy times Asha shares. Other calendars are not visible here. Times are in your working hours (weekdays, 8 AM to 6 PM); the hours other people work are not known.");
+    expect(goesBy({ onlyMe: false, offline: false, unknown: [], busy: { ...busy, shared: [], missing: true }, hours: USUAL, hour12: true })).toBe("Goes by the events on this schedule. Other calendars are not visible here. Times are in your working hours (weekdays, 8 AM to 6 PM); the hours other people work are not known. The busy times people share could not be loaded.");
   });
 });
 

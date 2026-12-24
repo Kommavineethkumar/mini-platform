@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { freeLeft, shortLength, startsIn, timeLeft, isoWeek } from "../src/lengths";
+import { USUAL } from "../src/workHours";
 
 const min = 60_000;
 
@@ -25,10 +26,10 @@ it("says how much of a live event is left, rounding up", () => {
 it("counts the free working time left today, from now until 6 PM", () => {
   const day = new Date(2024, 1, 5).getTime();
   const at = (h: number, m = 0) => day + (h * 60 + m) * min;
-  expect(freeLeft([], day, at(9, 30))).toBe((8 * 60 + 30) * min);
-  expect(freeLeft([{ start: at(10), end: at(11) }, { start: at(10, 30), end: at(12) }], day, at(9, 30))).toBe((6 * 60 + 30) * min);
-  expect(freeLeft([{ start: at(7), end: at(19) }], day, at(9))).toBe(0);
-  expect(freeLeft([], day, at(19))).toBe(0);
+  expect(freeLeft([], day, at(9, 30), USUAL)).toBe((8 * 60 + 30) * min);
+  expect(freeLeft([{ start: at(10), end: at(11) }, { start: at(10, 30), end: at(12) }], day, at(9, 30), USUAL)).toBe((6 * 60 + 30) * min);
+  expect(freeLeft([{ start: at(7), end: at(19) }], day, at(9), USUAL)).toBe(0);
+  expect(freeLeft([], day, at(19), USUAL)).toBe(0);
 });
 
 describe("isoWeek", () => {

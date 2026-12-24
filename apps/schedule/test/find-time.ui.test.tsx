@@ -104,10 +104,10 @@ it("says so when no time is long enough, and when nobody's days line up", async 
   await newWith("Asha");
   await type("Starts", "07:00");
   await type("Ends", "19:00");
-  expect(suit()?.textContent).toContain("longer than a working day");
+  expect(suit()?.textContent).toContain("longer than your working hours have room for");
   await type("Starts", "09:00");
   await type("Ends", "18:00");
-  expect(suit()?.textContent).toContain("No weekday in the next 4 weeks has room for everyone");
+  expect(suit()?.textContent).toContain("No day in the next 4 weeks has room for everyone in your working hours");
   expect(slots()).toHaveLength(0);
 });
 

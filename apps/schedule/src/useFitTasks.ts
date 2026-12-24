@@ -11,6 +11,7 @@ import { write, type BlockRoom, type Change, type Written } from "./fitWrites";
 import { spacedTimes, takesTimeOf } from "./freeTime";
 import { MINUTE, dayKey, daysBetween, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import { blocksOf, fitBlock, freeable, setAside, slippedBlocks, sortTasks, whenSaid, withoutTime, type BoardTask, type TaskBlock } from "./taskBlocks";
+import type { WorkHours } from "./workHours";
 import { useBoardTasks, type BoardState } from "./useBoardTasks";
 
 /** A proposed block. `byHand`: the person chose this time, so finding others leaves it where it is. */
@@ -41,6 +42,7 @@ export interface FitArgs {
   me: Person;
   now: number;
   hour12: boolean;
+  hours: WorkHours;
   /** The week shown, whether as Week or as one day of it, and the days that are drawn. */
   week: Span;
   drawn: Span;
@@ -178,7 +180,7 @@ export function useFitTasks(a: FitArgs): Fit {
     const at = Date.now();
     const asks = list.map((t): FitTask => ({ id: t.id, minutes: minutes(t.id), due: t.due, dueMinute: t.dueMinute }));
     const there = [...blocks.map((b): Span => b.value), ...kept];
-    const f = fitTasks({ tasks: asks, busy: taken().map((o) => o.value), blocks: there, now: at, from: a.week.start, ...(only !== null && only >= startOfDay(at) ? { only } : {}) });
+    const f = fitTasks({ tasks: asks, busy: taken().map((o) => o.value), blocks: there, now: at, hours: a.hours, from: a.week.start, ...(only !== null && only >= startOfDay(at) ? { only } : {}) });
     return { proposals: [...kept, ...propose(f.placed, titles)].sort((x, y) => x.start - y.start), shorts: new Map(f.short.map((s) => [s.taskId, s])) };
   };
   const found = proposals.length > 0 || shorts.size > 0;
@@ -251,7 +253,7 @@ export function useFitTasks(a: FitArgs): Fit {
     const round = (s: Span): Span => ({ start: s.start - GAP * MINUTE, end: s.end + GAP * MINUTE });
     // Its own time now counts as taken, so what is offered is another one.
     const busy = [...taken().map((o) => o.value), ...blocks.map((b) => round(b.value)), ...proposals.map((x) => (x.key === key ? x : round(x)))];
-    return spacedTimes({ busy, length: p.end - p.start, from: Math.max(startOfDay(at), only ?? 0), now: at, days: OTHER_DAYS, most: OTHER_TIMES });
+    return spacedTimes({ busy, length: p.end - p.start, from: Math.max(startOfDay(at), only ?? 0), now: at, days: OTHER_DAYS, most: OTHER_TIMES, hours: a.hours });
   };
   const clashes = useMemo(() => {
     if (proposals.length === 0) return new Map<string, string>();
@@ -306,7 +308,7 @@ export function useFitTasks(a: FitArgs): Fit {
   const moveOn = (list: TaskBlock[]) => {
     const at = Date.now();
     const kept = proposals.map((p): Span => p);
-    const to = nextOpen({ lengths: list.map((b) => b.value.end - b.value.start), busy: taken().map((o) => o.value), blocks: [...blocks.filter((b) => !list.includes(b)).map((b) => b.value), ...kept], now: at });
+    const to = nextOpen({ lengths: list.map((b) => b.value.end - b.value.start), busy: taken().map((o) => o.value), blocks: [...blocks.filter((b) => !list.includes(b)).map((b) => b.value), ...kept], now: at, hours: a.hours });
     const changes = list.flatMap((b, i): Change[] => { const s = to[i]; return s ? changeOf(b, { ...b.value, start: s.start, end: s.end }) : []; });
     if (changes.length === 0) { setNote("No open time was found in the coming weeks."); return; }
     void run(changes, (n) => {

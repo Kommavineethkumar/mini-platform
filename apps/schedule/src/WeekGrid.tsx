@@ -18,6 +18,8 @@ import { listWords } from "./river";
 import type { DayLoad } from "./dayLoad";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
+import { opensAt } from "./workHours";
+import { OffHours, useHours } from "./WorkHoursView";
 import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
 
 export const HOUR_PX = 56;
@@ -112,6 +114,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
   const live = useRef<Gesture | null>(null);
   const latestEntries = useRef(entries);
   latestEntries.current = entries;
+  const hours = useHours();
   const today = startOfDay(now);
   const clearGesture = () => { live.current = null; boxRef.current = null; setGesture(null); };
 
@@ -119,14 +122,14 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
     if (live.current?.kind === "draw") clearGesture();
   }, [readOnly, draftAudience]);
 
-  // Open on the working day: an hour above now when today is showing, otherwise the morning.
+  // Open on the working day: an hour above now when today is showing, otherwise the first of these days' working hours.
   const firstDay = days[0];
   useLayoutEffect(() => {
     // A pointer started on the old columns must not use their date or geometry after navigation.
     if (live.current) clearGesture();
     const el = scroller.current;
     if (!el) return;
-    const minute = days.includes(today) ? Math.max(0, minuteOfDay(now) - 90) : 8 * 60;
+    const minute = days.includes(today) ? Math.max(0, minuteOfDay(now) - 90) : opensAt(hours, days);
     el.scrollTop = px(minute);
     // Only when the days shown change: scrolling back while someone reads would be rude.
   }, [firstDay, days.length]);
@@ -519,6 +522,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
                   begin({ kind: "draw", pointerId: e.pointerId, day: d, anchor, x: e.clientX, y: e.clientY, live: false, from: anchor, to: anchor }, box);
                 }}
               >
+                <OffHours day={d} px={px} />
                 {plan && <ZoneHours own labels={plan.own.find((o) => o.day === d)?.labels ?? []} hourPx={HOUR_PX} />}
                 {(layouts[i] ?? []).map((b) => block(b, d))}
                 {gesture?.kind === "draw" && gesture.live && gesture.day === d && (

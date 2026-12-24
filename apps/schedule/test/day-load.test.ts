@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { dayLoads, weekSaid } from "../src/dayLoad";
 import { labsOf } from "../src/labs";
 import { addDays, expandEvents, weekDays, type Person, type ScheduleEvent, type Stored } from "../src/model";
+import { USUAL } from "../src/workHours";
 
 const me: Person = { id: "u1", name: "Rico" };
 const asha: Person = { id: "u2", name: "Asha" };
@@ -12,8 +13,8 @@ const stored = (id: string, o: Partial<ScheduleEvent>, mine = false): Stored =>
   ({ id, private: mine, readOnly: false, value: { title: id, kind: "meeting", start: on(7, 9), end: on(7, 10), host: me, attendees: [], ...o } });
 const at = (events: Stored[], now: number, who: Person | null = me, week = weekDays(now, 1)) => {
   const occurrences = expandEvents(events, { start: week[0] ?? 0, end: addDays(week[6] ?? 0, 1) });
-  const loads = dayLoads(occurrences, week, who, now);
-  return { loads, words: loads.map((l) => l.words), said: weekSaid(loads, occurrences, who, now) };
+  const loads = dayLoads(occurrences, week, who, now, USUAL);
+  return { loads, words: loads.map((l) => l.words), said: weekSaid(loads, occurrences, who, now, USUAL) };
 };
 const inZone = <T,>(zone: string, run: () => T): T => {
   const prior = process.env.TZ;
