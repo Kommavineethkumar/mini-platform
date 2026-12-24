@@ -80,9 +80,23 @@ function notesOf(text: string): Notes {
 const plainWords = (s: string) => s.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`]/g, "");
 const noteNumber = (label: string) => notesNow.get(label);
 
+/**
+ * How an answer's own words are drawn, when whoever shows it marks some of them (a helper's figures, agents/HelperStory.tsx):
+ * given a piece of plain text, or what stood in code marks, it gives back what to draw, or undefined for the usual. Set by
+ * `Block` for the length of its parse, like `notesNow`; never inside a link, which holds no other control.
+ */
+export type MarkWords = (text: string, kind: "text" | "code") => ComponentChildren | undefined;
+let wordsNow: MarkWords | undefined;
+const said = (text: string): ComponentChildren => wordsNow?.(text, "text") ?? text;
+function unmarked<T>(read: () => T): T {
+  const was = wordsNow;
+  wordsNow = undefined;
+  try { return read(); } finally { wordsNow = was; }
+}
+
 function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
   if (!text) return [];
-  if (!INLINE_HINT.test(text)) return [text];
+  if (!INLINE_HINT.test(text)) return [said(text)];
   const out: ComponentChildren[] = [];
   const re = INLINE_RE_POOL[depth] ?? new RegExp(INLINE_PATTERN, "gi");
   re.lastIndex = 0;
@@ -101,8 +115,8 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
     const maths = m[8] ? mathOf(t) : undefined;
     const note = m[10] ? noteNumber(t.slice(2, -1)) : undefined;
     if ((m[8] && !maths) || (m[10] && note === undefined)) { re.lastIndex = m.index + 1; continue; }
-    if (m.index > last) out.push(text.slice(last, m.index));
-    if (m[1]) out.push(<code key={k++} class="md-code">{t.slice(1, -1)}</code>);
+    if (m.index > last) out.push(said(text.slice(last, m.index)));
+    if (m[1]) out.push(<code key={k++} class="md-code">{wordsNow?.(t.slice(1, -1), "code") ?? t.slice(1, -1)}</code>);
     else if (m[2]) out.push(<strong key={k++}><em>{nest(t.slice(3, -3))}</em></strong>);
     else if (m[3]) out.push(<strong key={k++}>{nest(t.slice(2, -2))}</strong>);
     else if (m[4]) {
@@ -110,7 +124,7 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
       // A picture is named and linked, never loaded: loading it would tell its site that the answer was read.
       const label = words || (t[0] === "!" ? "Picture" : href);
       // Bold or code inside the words is shown as such; an address in them stays plain, so no link sits in a link.
-      const shown = /[`*~\\]/.test(label) && !/https?:|\]\(/i.test(label) ? nest(label) : label;
+      const shown = /[`*~\\]/.test(label) && !/https?:|\]\(/i.test(label) ? unmarked(() => nest(label)) : label;
       const plain = typeof shown === "string" ? label : label.replace(/[`*~\\]/g, "");
       out.push(!SAFE_URL.test(href) ? <Fragment key={k++}>{shown}</Fragment> : WEB_URL.test(href)
         ? <AnswerLink key={k++} href={href} title={plain}>{shown}</AnswerLink>
@@ -127,7 +141,7 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
     else if (m[12]) out.push(<br key={k++} />);
     last = m.index + t.length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(said(text.slice(last)));
   return out;
 }
 
@@ -633,21 +647,23 @@ export function splitBlocks(text: string): string[] {
 }
 
 /** One top-level block. Memoised on its source, so while a reply streams only the block still growing is parsed again. */
-const Block = memo(function Block({ source, notes }: { source: string; notes: Notes }) {
+const Block = memo(function Block({ source, notes, mark }: { source: string; notes: Notes; mark?: MarkWords | undefined }) {
   notesNow = notes;
+  wordsNow = mark;
   try {
     return <>{blocksOf(source.split("\n"))}</>;
   } finally {
     notesNow = NO_NOTES;
+    wordsNow = undefined;
   }
 });
 
-export const Markdown = memo(function Markdown({ text, caret }: { text: string; caret?: boolean }) {
+export const Markdown = memo(function Markdown({ text, caret, mark }: { text: string; caret?: boolean; mark?: MarkWords | undefined }) {
   const parts = splitBlocks(text);
   const notes = useMemo(() => notesOf(text), [text]);
   return (
     <div class="md">
-      {parts.map((source, i) => <Block key={i} source={source} notes={source.includes("[^") ? notes : NO_NOTES} />)}
+      {parts.map((source, i) => <Block key={i} source={source} notes={source.includes("[^") ? notes : NO_NOTES} mark={mark} />)}
       {caret && (parts.length ? <span class="caret-wrap"><span class="caret" aria-hidden="true" /></span> : <p class="md-p"><span class="caret" aria-hidden="true" /></p>)}
     </div>
   );
