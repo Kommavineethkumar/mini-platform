@@ -23,7 +23,7 @@ function SiteGroup({ host, list, onMenu }: { host: string; list: SbEntry[]; onMe
       onKeyDown={(ev) => {
         if ((ev.key === "ArrowLeft" && !collapsed) || (ev.key === "ArrowRight" && collapsed)) { ev.preventDefault(); toggleFold(key); }
       }}>
-      <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: collapsed ? undefined : "rotate(90deg)" }} /></span>{host} <span>{tabs(list.length)}</span>
+      <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: collapsed ? undefined : "rotate(90deg)" }} /></span><span class="sb-site-host">{host}</span> <span>{tabs(list.length)}</span>
     </button>
     {!collapsed && <div id={id} class="sb-site-rows">
       {list.map((e) => <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} />)}
