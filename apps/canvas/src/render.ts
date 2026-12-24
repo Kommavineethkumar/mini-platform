@@ -13,7 +13,7 @@ import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
 import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
-import { GROUP_PAD, groupOutline, isCorner } from "./groupResize";
+import { GROUP_PAD, groupOutline } from "./groupResize";
 import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { dirOfRoot, mindForest, subtreeOf } from "./mindTree";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
@@ -59,7 +59,7 @@ export interface Scene {
   /** The text shape under the text field: the field draws its text. */
   editing: ShapeId | null;
   handles: boolean;
-  /** Several shapes selected that can be resized together: the box round them has a handle on each corner (groupResize.ts). */
+  /** Several shapes selected that can be resized together: the box round them has a handle on each corner and side (groupResize.ts). */
   groupHandles?: boolean;
   /** The shape under the pointer, which a press would select: outlined faintly unless it is selected already. */
   under?: ShapeId | null;
@@ -840,11 +840,10 @@ function traceMark(g: CanvasRenderingContext2D, line: ConnectorPath, color: stri
  * The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same
  * squares), those there is room for. One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
  */
-function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"], dpr = 1, turned = false, only?: (h: Handle) => boolean) {
+function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"], dpr = 1, turned = false) {
   const width = turned ? hairline(1, zoom, dpr) : crispWidth(hairline(1, zoom, dpr));
   const active = look?.active ?? null, base = g.globalAlpha;
   for (const [h, x, y] of handlePoints(r)) {
-    if (only && !only(h)) continue;
     // The one in hand stays, however small the shape is made.
     if (h !== active && !handleShown(r, h, zoom)) continue;
     const half = (4 / zoom) * (h === active ? HANDLE_HOVER_SCALE : look?.grow?.[h] ?? 1), faded = active !== null && h !== active;
@@ -1340,7 +1339,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   // Several shapes selected: one dashed box around them all, so they read as one selection.
   const group = scene.selection.length > 1 ? scene.groupBox ?? selectionBounds(layout, moved, scene.selection) : null;
   if (group) outline(g, group, pal.accent, zoom, true, dpr);
-  if (group && scene.handles && scene.groupHandles) handles(g, groupOutline(group, zoom), pal, zoom, scene.handleLook, dpr, false, isCorner);
+  if (group && scene.handles && scene.groupHandles) handles(g, groupOutline(group, zoom), pal, zoom, scene.handleLook, dpr);
   if (scene.guides?.length) {
     g.save();
     if (scene.guideAlpha !== undefined) g.globalAlpha = scene.guideAlpha;

@@ -5,7 +5,7 @@ import { measure, measureWords } from "./measure";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
 import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
 import { frameNameAt, frameNameOf } from "./frameLabel";
-import { groupCornerAt, groupNow, type GroupStart } from "./groupResize";
+import { groupHandleAt, groupNow, type GroupStart } from "./groupResize";
 import { isLocked } from "./layerFlags";
 import { aimPort } from "./ports";
 import { setFinger, setHover, setShapeUnder } from "./handleHover";
@@ -603,10 +603,10 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const layout = store.current, sel = selRef.current;
     const id = sel.length === 1 ? sel[0] : undefined;
     if (!roomRef.current || roomRef.current.readOnly) return null;
-    // Several shapes: the corners of the dashed box round them all.
+    // Several shapes: the corners and sides of the dashed box round them all.
     if (sel.length > 1) {
-      const group = groupNow(layout, sel), z = vpRef.current.zoom, corner = group ? groupCornerAt(group.box, at, slop / z, z) : null;
-      return corner ? { handle: corner, rot: 0 } : null;
+      const group = groupNow(layout, sel), z = vpRef.current.zoom, handle = group ? groupHandleAt(group.box, at, slop / z, z) : null;
+      return handle ? { handle, rot: 0 } : null;
     }
     if (id === undefined) return null;
     const s = layout.doc.get(id), m = layout.transform(id);
