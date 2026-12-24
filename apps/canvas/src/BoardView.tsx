@@ -310,7 +310,7 @@ export interface BoardViewProps {
   /** Add to a task… (addWork.ts): the selection, or the whole board, as linked work on a task of Board. */
   addToTask?: (what: "selection" | "board") => void;
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
-  pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void; textSize(size: SizeChoice): void };
+  pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void; textSize(size: SizeChoice): void; centreLabel(): void };
   setToast: Dispatch<StateUpdater<string | null>>;
   setTool: (t: Tool) => void;
   setWorkshopOpen: (on: boolean) => void;
@@ -880,7 +880,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const menuActs: ContextActs | null = menuUp && p.pressMenu ? {
     edit: (id) => (menuUp.inList && p.renameShape ? startRename(id) : p.dispatch({ type: "edit", id })),
     cut: p.pressMenu.clipboard.cut, copy: p.pressMenu.clipboard.copy, paste: () => p.pressMenu?.clipboard.paste(menuUp.inList ? undefined : menuUp.at),
-    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, textSize: p.pressMenu.textSize, order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
+    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, textSize: p.pressMenu.textSize, centreLabel: p.pressMenu.centreLabel, order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
     ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),

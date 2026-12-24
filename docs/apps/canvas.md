@@ -197,7 +197,7 @@ An attached end sits on the middle of one side of the shape (top, right, bottom 
 
 Select a connector to see a handle at each end. Drag a handle to a shape to attach it there, or to empty ground to free it. An end can be moved onto the shape at the other end only if that does not put both ends on one shape.
 
-Double-click a connector to type a label for it. The label is drawn where you double-clicked the line, or at the middle when that is near. Drag the label to slide it along its line; near the middle it settles there. A double-click on the label edits it. It has the same 4000-character limit as other text.
+Double-click a connector to type a label for it. The label is drawn where you double-clicked the line, or at the middle when that is near. Drag the label to slide it along its line; near the middle it settles there. With a line between two shapes selected the arrow keys slide its label too, by 1 canvas unit or by 10 with `Shift`, and `Put label in the middle` in the right-click menu (behind `More…`) puts it back. A double-click on the label edits it. It has the same 4000-character limit as other text.
 
 The route, the arrowheads and the colour are set in Inspect (the `Inspect` toolbar button, on with the Labs setting `Labs: Review round`). With connectors selected it has a `Line` section. `Route`, `Start` and `End` are shown when exactly one connector is selected; `Line style` is shown for one connector or several:
 

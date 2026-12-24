@@ -109,7 +109,7 @@ const chooseMore = async (row: string) => { await choose("Selected shapes", "Mor
 const label = () => stage().getAttribute("aria-label");
 
 describe("the rows", () => {
-  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "tidyUp", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "textSize", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu", "flag"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
+  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "tidyUp", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "textSize", "centreLabel", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu", "flag"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
   const A = "a:1" as ShapeId, F = "a:2" as ShapeId, L = "a:3" as ShapeId;
   const doc: Doc = new Map([[A, rect()], [F, rect({ kind: "frame", fill: "ok", stroke: "ok" })], [L, connector()]] as [ShapeId, Shape][]);
   const names = (m: ContextMenu) => m.groups.flat().map((r) => r.label);
@@ -362,6 +362,25 @@ describe("a right-click on the board", () => {
     expect(labels("Selected shapes")).toEqual(first);
     expect(rowLabel(document.activeElement as Element)).toBe("More…");
     expect((await shapes()).get("me1:2")).toMatchObject({ kind: "rect" });
+  });
+
+  it("slides a line's label with the arrow keys, and More… puts it back in the middle", async () => {
+    const r = await room("canvas");
+    await r.batch([{ op: "set", id: "me1:2", value: rect({ x: 400, text: "Second" }) }, { op: "set", id: "me1:3", value: connector({ parent: { id: "root", pos: "Z" }, from: { shape: "me1:1", side: "right" }, to: { shape: "me1:2", side: "left" }, text: "yes" } as never) as unknown as Shape }]);
+    r.close();
+    await mount();
+    const at = async () => ((await shapes()).get("me1:3") as { labelAt?: number } | undefined)?.labelAt;
+    await rightClick(250, 50);
+    await choose("Selected shapes", "More…");
+    expect(labels("Selected shapes")).not.toContain("Put label in the middle");
+    await closeMenus();
+    stage().focus();
+    await key("ArrowRight", { shiftKey: true });
+    await vi.waitFor(async () => expect(await at()).toBeCloseTo(160 / 300, 4));
+    await rightClick(260, 50);
+    await chooseMore("Put label in the middle");
+    await vi.waitFor(async () => expect((await shapes()).get("me1:3")).not.toHaveProperty("labelAt"));
+    expect((await shapes()).get("me1:3")).toMatchObject({ text: "yes" });
   });
 
   it("locks with Shift+L and lets go with it, and hides with Shift+H", async () => {

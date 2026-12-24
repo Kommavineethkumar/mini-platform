@@ -28,7 +28,7 @@ import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
-  DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isKnown, moveOps, newClientId, removeOps, toLocal,
+  DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, KIND_NAME, TOOL_ENTRIES, } from "./kinds";
@@ -38,6 +38,7 @@ import { commands, needsEditable, type CommandContext } from "./commands";
 import { fitViewport } from "./fit";
 import { setShapeUnder } from "./handleHover";
 import { lastCopyOf, nextCopyOps, sameShapes, type LastCopy } from "./copyStep";
+import { labelNudged, nudgesLabel } from "./connector";
 import { connectorBetween, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { readPalette } from "./palette";
 import { selectionBounds, type Palette } from "./render";
@@ -77,7 +78,7 @@ import { lanternLab } from "./lantern";
 import { loopsLab } from "./loops";
 import { talliesLab } from "./tallies";
 import { gapsLab } from "./gaps";
-import { FLAG_KEYS, flagNext, flagOps, flagWords, freeOf, isHidden, isLocked, selectable, stayedWords, type LayerFlag } from "./layerFlags";
+import { FLAG_KEYS, flagNext, flagOps, flagWords, freeOf, isHidden, isLocked, labelOff, selectable, stayedWords, type LayerFlag } from "./layerFlags";
 import { groupOps, type GroupStart } from "./groupResize";
 import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
@@ -1177,6 +1178,18 @@ export function App() {
     if (ids.length) freeNow();
     if (commit(reshapeOps(doc, ids, kind))) sayEdit(`${names.length === 1 ? names[0] : `${names.length} shapes`} changed to ${KIND_NAME[kind].toLowerCase()}.`);
   };
+  /** Put the one selected line's label back in the middle of it. */
+  const centreLabel = () => {
+    const [id] = selRef.current;
+    if (readOnly || mode.current.kind !== "idle" || !id || !labelOff(store.current.doc, selRef.current)) return;
+    if (commit([{ op: "update", id, patch: { labelAt: undefined } as Partial<Shape> }])) sayEdit("Label in the middle of the line.");
+  };
+  const centreAct = useRef(centreLabel);
+  centreAct.current = centreLabel;
+  useEffect(() => commands.register({
+    id: "line.labelMiddle", label: "Put label in the middle", keywords: ["connector", "line", "centre", "center", "reset"],
+    enabled: (ctx) => !ctx.presenting && needsEditable(ctx) && labelOff(ctx.doc, ctx.selection), run: () => centreAct.current(),
+  }), []);
   const reshapeAct = useRef(reshape);
   reshapeAct.current = reshape;
   useEffect(() => {
@@ -1284,6 +1297,15 @@ export function App() {
     if (!selRef.current.length) return;
     const free = freeNow();
     if (!free.length) return;
+    // A line held at both ends stays where its shapes are: the arrows slide its label along it.
+    const [only] = free, line = free.length === 1 && only ? store.current.doc.get(only) : undefined, along = only && isConnector(line) && nudgesLabel(line) ? store.current.path(only) : undefined;
+    if (only && along && isConnector(line)) {
+      const at = labelNudged(along.points, line.labelAt, { x: dx, y: dy });
+      if (at === null || !commit([{ op: "update", id: only, patch: { labelAt: at } as Partial<Shape> }])) return;
+      clearTimeout(nudgeRest.current);
+      nudgeRest.current = setTimeout(() => sayEdit(at === undefined ? "Label in the middle of the line." : "Label moved along the line."), NUDGE_REST_MS);
+      return;
+    }
     if (commit(moveOps(store.current, free, dx, dy, false))) {
       clearTimeout(nudgeRest.current);
       nudgeRest.current = setTimeout(() => {
@@ -3146,7 +3168,7 @@ export function App() {
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()} askAgent={() => void sendWords("agent")} saveToNotes={(scope) => void sendWords("notes", scope)}
       addToTask={(what) => void addToTask(what)}
-      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape, textSize: setTextSize }}
+      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape, textSize: setTextSize, centreLabel }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
