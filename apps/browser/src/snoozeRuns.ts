@@ -100,27 +100,23 @@ export function sayStoppedRepeat(id: string): void {
   mini.ui.toast(until ? `${nameOf(id)} comes back once more, ${snoozeLabel(until)}` : `${nameOf(id)} no longer comes back by itself`);
 }
 
-/** Answers the two buttons. `close` closes a tab for good, into recently closed tabs. Returns what stops listening. */
-export function listenSnoozeToasts(close: (id: string) => Promise<unknown>): () => void {
-  return mini.on("command", (cmd: { name: string; args?: unknown }) => {
-    if (cmd?.name !== "toast.action") return;
-    const action = (cmd.args as { action?: unknown } | undefined)?.action;
-    // Each is taken before any await: a second press finds nothing to do.
-    if (action === UNDO_SNOOZE && lastSnoozed) {
-      const id = lastSnoozed;
-      lastSnoozed = null;
-      void undoSnooze(id).then((done) => { if (!done) mini.ui.toast("That tab changed since, so its snooze stays as it is."); }, () => mini.ui.toastError("Couldn’t undo that just now."));
-    }
-    if (action === STOP_REPEAT && lastPutAway) {
-      const id = lastPutAway;
-      lastPutAway = null;
-      // It was closed a moment ago and is not wanted again: it closes for good. One that came back meanwhile stays, without its rule.
-      void (async () => {
-        const name = nameOf(id), away = !!find(id)?.snoozedUntil;
-        await dispatch({ type: "stopRepeat", id });
-        if (away) await close(id);
-        mini.ui.toast(`${name} no longer comes back by itself`);
-      })().catch(() => mini.ui.toastError("Couldn’t stop that just now."));
-    }
-  });
+/** A press on one of the two buttons (the sidebar's one listener passes it on). `close` closes a tab for good, into recently closed tabs. */
+export function answerSnoozeToast(action: unknown, close: (id: string) => Promise<unknown>): void {
+  // Each is taken before any await: a second press finds nothing to do.
+  if (action === UNDO_SNOOZE && lastSnoozed) {
+    const id = lastSnoozed;
+    lastSnoozed = null;
+    void undoSnooze(id).then((done) => { if (!done) mini.ui.toast("That tab changed since, so its snooze stays as it is."); }, () => mini.ui.toastError("Couldn’t undo that just now."));
+  }
+  if (action === STOP_REPEAT && lastPutAway) {
+    const id = lastPutAway;
+    lastPutAway = null;
+    // It was closed a moment ago and is not wanted again: it closes for good. One that came back meanwhile stays, without its rule.
+    void (async () => {
+      const name = nameOf(id), away = !!find(id)?.snoozedUntil;
+      await dispatch({ type: "stopRepeat", id });
+      if (away) await close(id);
+      mini.ui.toast(`${name} no longer comes back by itself`);
+    })().catch(() => mini.ui.toastError("Couldn’t stop that just now."));
+  }
 }

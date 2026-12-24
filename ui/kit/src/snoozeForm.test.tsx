@@ -49,17 +49,19 @@ describe("the picker's logic", () => {
 
 describe("the panel", () => {
   let root: HTMLElement;
-  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); root = document.createElement("div"); document.body.appendChild(root); });
-  afterEach(() => { act(() => render(null, root)); root.remove(); vi.useRealTimers(); });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); root = document.createElement("div"); document.body.appendChild(root); onSnooze.mockClear(); onClose.mockClear(); });
+  afterEach(() => { act(() => render(null, root)); root.remove(); document.getElementById("mini-overlay-root")?.remove(); vi.useRealTimers(); });
   const onSnooze = vi.fn(), onClose = vi.fn();
-  beforeEach(() => { onSnooze.mockClear(); onClose.mockClear(); });
   const mount = (p: Partial<Parameters<typeof SnoozeForm>[0]> = {}) => act(() => render(<SnoozeForm canRepeat onSnooze={onSnooze} onClose={onClose} {...p} />, root));
   const labelled = <T extends HTMLElement>(label: string) => {
     const l = must([...root.querySelectorAll("label")].find((x) => x.textContent === label), `${label} label`);
     return must(root.querySelector<T>(`#${CSS.escape(l.htmlFor)}`), `${label} field`);
   };
   const type = (el: HTMLInputElement, v: string) => act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
-  const repeat = (v: string) => act(() => { const s = labelled<HTMLSelectElement>("Repeat"); s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); });
+  const repeat = (row: RegExp) => {
+    act(() => labelled("Repeat").click());
+    act(() => must([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => row.test(o.textContent ?? "")), `${row} row`).click());
+  };
   const submit = () => act(() => { must(root.querySelector("form"), "form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 
   it("snoozes once until the picked time, said back in the person's own clock", () => {
@@ -74,7 +76,7 @@ describe("the panel", () => {
   it("offers a repeat, says it with its first time, and what closing the page does", () => {
     mount();
     type(labelled("Date"), "2026-12-26"); // a Saturday
-    repeat("weekday");
+    repeat(/^Every weekday/);
     expect(labelled<HTMLInputElement>("Starts").value).toBe("2026-12-26");
     expect(root.querySelector("strong")?.textContent).toMatch(/^Every weekday at 9:00/);
     expect(root.textContent).toContain(`First: ${pickWords(at(12, 28, 9))}`);
@@ -86,7 +88,7 @@ describe("the panel", () => {
   it("shows seven days only for days the person picks, and asks for at least one", () => {
     mount();
     expect(root.querySelector('[role="group"][aria-label="Days"]')).toBeNull();
-    repeat("days");
+    repeat(/^On days/);
     const days = () => [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Days"] button')];
     expect(days().map((b) => b.getAttribute("aria-label"))).toEqual(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
     expect(days().map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "true", "true", "true", "true", "false", "false"]);
@@ -103,15 +105,15 @@ describe("the panel", () => {
 
   it("opens on the repeat the page has, and Never ends it", () => {
     mount({ from: { until: at(12, 28, 9), repeat: { at: "09:00", days: [1, 2, 3, 4, 5] } } });
-    expect(labelled<HTMLSelectElement>("Repeat").value).toBe("weekday");
-    repeat("once");
+    expect(labelled("Repeat").textContent).toMatch(/^Every weekday/);
+    repeat(/^Never/);
     submit();
     expect(onSnooze).toHaveBeenCalledExactlyOnceWith(at(12, 28, 9), null);
   });
 
   it("offers no repeat where there is none, and then says nothing of one", () => {
     mount({ canRepeat: false, from: { repeat: { at: "09:00" } } });
-    expect(root.querySelector("select")).toBeNull();
+    expect(root.querySelector(".mini-listbox")).toBeNull();
     submit();
     expect(onSnooze).toHaveBeenCalledExactlyOnceWith(at(12, 25, 9), undefined);
   });

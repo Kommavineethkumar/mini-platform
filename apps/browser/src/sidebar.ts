@@ -13,7 +13,7 @@ import { shareableTabs } from "./core/tabLinks";
 import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
 import { tidyList } from "./core/tidy";
 import { spotNow } from "./snoozeSpot";
-import { listenSnoozeToasts, saySnoozed, sayPutAway, sayStoppedRepeat, snoozeAsked, undoSnooze, withSnoozeUndo } from "./snoozeRuns";
+import { answerSnoozeToast, saySnoozed, sayPutAway, sayStoppedRepeat, snoozeAsked, undoSnooze, withSnoozeUndo } from "./snoozeRuns";
 import { pageTitle } from "./core/url";
 import { sendToBoard, tabGroupBoard } from "./boardSend";
 import { markdownLink } from "./core/tabsMarkdown";
@@ -690,25 +690,22 @@ async function bringBackTidied(ids: string[]): Promise<void> {
   mini.ui.toast(back.length ? `Brought back ${back.length} ${back.length === 1 ? "tab" : "tabs"}.` : "Those tabs can't be brought back.");
 }
 
-let stopSnoozeToasts: (() => void) | undefined;
 /** Listens for the tidy toast's "Bring back" (`command toast.action`); one listener at a time, whatever the number of registrations. */
 let stopTidyUndo: (() => void) | undefined;
 function stopSidebarCommands() {
   stopTidyUndo?.();
   stopTidyUndo = undefined;
-  stopSnoozeToasts?.();
-  stopSnoozeToasts = undefined;
 }
 
 export function registerSidebarCommands() {
   for (const name of SIDEBAR_COMMANDS) mini.handle(name, (args: unknown) => handleSidebarCommand(name, args));
   stopSidebarCommands();
-  stopSnoozeToasts = listenSnoozeToasts(closeTab);
-  // One listener for both toast buttons ("Bring back" after a tidy or a close, "Remove folder" after a bookmark press).
+  // One listener for both toast buttons ("Bring back" after a tidy or a close, "Remove folder" after a bookmark press) and for the two of a snooze.
   stopTidyUndo = mini.on("command", (cmd: { name: string; args?: unknown }) => {
     if (cmd?.name !== "toast.action") return;
     const action = (cmd.args as { action?: unknown } | undefined)?.action;
     if (action === BOOKMARK_UNDO) { void removeSavedFolder(); return; }
+    answerSnoozeToast(action, closeTab);
     if (action !== TIDY_UNDO) return;
     // Taken before any await: a second press finds nothing to bring back.
     const ids = lastTidy;
