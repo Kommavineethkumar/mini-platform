@@ -62,6 +62,13 @@ describe("the time there", () => {
     expect(odd("2026-12-28T04:00:00Z")).toBe(false);
     expect(odd("2026-12-27T04:00:00Z")).toBe(true);
   });
+  it("goes by the hours they wrote about themselves", () => {
+    const odd = (iso: string, from: number, to: number) => thereNow(KOLKATA, at(iso), BERLIN, { from: from * 60, to: to * 60, zone: KOLKATA })?.odd;
+    expect(odd("2026-12-23T18:10:00Z", 14, 24 - 0.25)).toBe(false); // 23:40, and they are here until 23:45
+    expect(odd("2026-12-23T06:30:00Z", 14, 23)).toBe(true); // noon, before they begin
+    expect(odd("2026-12-23T18:10:00Z", 22, 6)).toBe(false);
+    expect(odd("2026-12-26T09:30:00Z", 14, 23)).toBe(true); // 15:00 on a Saturday
+  });
 });
 
 describe("beside a choice", () => {

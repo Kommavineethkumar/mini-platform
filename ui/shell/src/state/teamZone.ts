@@ -8,6 +8,7 @@ import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope } from "@mini/types";
 import { knownZone, zoneEntryId, zoneValue } from "@mini/types/teamZone";
 import { HostError } from "../api/client";
+import { aboutOf } from "./aboutStore";
 import { scopeFor } from "./collabScope";
 import { writeCoreRoom } from "./coreRooms";
 import { PREVIEW } from "./packPreview";
@@ -24,7 +25,7 @@ import { oddSays, thereNow, type There } from "./teamZoneLogic";
 /** By person, only where the time differs from here. Worked out once for each tick of the status clock, which stands still while the window is hidden. */
 const times = computed<ReadonlyMap<string, There>>(() => {
   const now = statusClock.value, me = statusScope.value?.self?.id;
-  return new Map([...statusZones.value.values()].flatMap((z) => { const there = z.who === me ? null : thereNow(z.zone, now); return there ? [[z.who, there] as const] : []; }));
+  return new Map([...statusZones.value.values()].flatMap((z) => { const there = z.who === me ? null : thereNow(z.zone, now, undefined, aboutOf(z.who)?.hours); return there ? [[z.who, there] as const] : []; }));
 });
 /** What time it is for a teammate of the workspace in front; undefined when it is about the same as here, or not known. */
 export const theirTime = (userId: string): There | undefined => times.value.get(userId);

@@ -149,6 +149,19 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     for (const p of [asha, vic]) await p.says("3 seats, 1 uses it");
     await until("answered", () => !words(ben.root).includes("Do you use this?"));
 
+    // Ben can not look after it any more: Asha sees that and takes it over, and he is told. Vic is offered nothing.
+    await ben.press("Miro, ");
+    await ben.press("More");
+    await ben.anywhere("Find someone to look after it");
+    await asha.says("Needs someone to look after it");
+    await vic.says("needs someone to look after it");
+    expect(vic.find("I'll look after Miro")).toBeUndefined();
+    ben.front(false);
+    await asha.press("I'll look after Miro");
+    await until("the notice for Ben", () => ben.told().includes("Asha looks after Miro now"));
+    await ben.says("Asha looks after it");
+    expect(room.entries().filter((e) => e.id.startsWith("o:"))).toEqual([]);
+
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");
     for (const p of [ben, vic]) await p.says("Cancelled (1)");
