@@ -1,7 +1,7 @@
 import { createContext, type ComponentChildren, type JSX, type Ref } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion, textPx } from "@mini/kit";
+import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion } from "@mini/kit";
 import "./settingsUi.css";
 
 /**
@@ -19,7 +19,7 @@ export function SectionHead({ title, sub, right }: { title: string; sub?: string
     <div class={titled ? "set-lead" : undefined} style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         {!titled && <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>}
-        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: titled ? 0 : "var(--sp-05)" }}>{sub}</div>}
+        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: titled ? 0 : "var(--sp-05)" }}>{sub}</div>}
       </div>
       {right}
     </div>

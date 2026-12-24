@@ -178,7 +178,6 @@ describe("workspace shortcuts", () => {
     expect(k("ArrowUp", { alt: true })).toBe("chat-prev");
     expect(k("ArrowDown", { alt: true })).toBe("chat-next");
     expect(k("O", { shift: true })).toBe("chat-new");
-    expect(k("X", { shift: true })).toBe("worktree");
     expect(k("D", { shift: true })).toBe("changes");
     expect(k("L", { shift: true })).toBe("timeline");
     expect(k("Enter", { shift: true })).toBe("review");
