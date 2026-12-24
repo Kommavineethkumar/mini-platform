@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.people",
   "name": "People",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -134,6 +134,90 @@
       },
       "handler": "worker",
       "timeoutMs": 120000
+    },
+    {
+      "id": "people.photos.v1",
+      "title": "Read photos",
+      "description": "The photos of your contacts, a few at a time. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.photos.keep.v1",
+      "title": "Keep photos for an import",
+      "description": "Keeps the photos of a contacts file on this device, a few at a time, ahead of the import that puts them on cards. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "photos"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Keeps the photos of a contacts file on this device"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "people.photo.set.v1",
+      "title": "Change a photo",
+      "description": "Puts a photo on a contact, or takes it off. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "photo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "photo"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Changes the photo on this device; Undo puts back what was there"
+      },
+      "handler": "worker"
     },
     {
       "id": "people.import.v1",
