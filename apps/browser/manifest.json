@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.39.0",
+  "version": "1.42.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2860,6 +2860,26 @@
         }
       },
       "preview": { "kind": "text", "template": "Saves this page to Read later" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.readAloud.v1",
+      "title": "Read this page aloud",
+      "description": "Has Voice read the article on the page in the front tab aloud, beside the page and without its menus. It gives nothing back. Private tabs and pages with no article are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Reads this page aloud in Voice" },
       "sideEffect": "local",
       "handler": "ui"
     },

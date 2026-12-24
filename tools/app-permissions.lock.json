@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.45.0",
+    "version": "1.49.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -85,7 +85,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.39.0",
+    "version": "1.42.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -450,7 +450,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.12.0",
+    "version": "1.14.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -644,7 +644,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.13.0",
+    "version": "2.14.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
