@@ -236,7 +236,7 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   const label = hb ? "Recipes heartbeat" : `Asked by ${caller}`;
   if (decision.start === "never") {
     if (!dryRun) await recordDeclinedRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, ...(app ? { app } : {}) }, now).catch(() => undefined);
-    throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot Studio, Work rules)."), { code: "conflict", detail: { reason: "not_accepted", conversation: conv.id } });
+    throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot settings, Work rules)."), { code: "conflict", detail: { reason: "not_accepted", conversation: conv.id } });
   }
   // a dry run that would wait for the owner runs nothing: running it would answer what only the owner's Start may run
   if (decision.start === "owner" && dryRun) {
@@ -673,7 +673,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   }
   const bot = botConversation;
   if (bot && triggerSource && !dryRun && !o.manual && bot.botHealth?.circuitOpen) {
-    throw Object.assign(new Error("This bot stopped running by itself after repeated failures. Reset its circuit in Bot Studio first."), { code: "conflict", detail: { reason: "circuit_open", conversation: bot.id } });
+    throw Object.assign(new Error("This bot stopped running by itself after repeated failures. Reset its circuit in the bot's settings first."), { code: "conflict", detail: { reason: "circuit_open", conversation: bot.id } });
   }
   const model = typeof input.model === "string" && input.model ? input.model : bot?.botTriageModel ?? bot?.botModel ?? cfg.model ?? undefined;
   const { provider, model: modelId } = parseModelKey(model);
@@ -800,7 +800,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
         }
       }
       if (!recordSaved) {
-        healthWarning = "Bot health could not be confirmed saved; the bot stays held until it is checked in Bot Studio, where releasing it counts the run.";
+        healthWarning = "Bot health could not be confirmed saved; the bot stays held until it is checked in the bot's settings, where releasing it counts the run.";
         ctx.log("bot health update failed after run", bot.id, r.run.id, errMessage(lastError));
       }
       if (recordSaved) await boundedLook(ctx, THRESHOLDS.alertBudgetMs, () => observeBots(alertDeps(ctx, platform.store), [{ bot: saved ?? bot, run: r.run }]));
@@ -809,7 +809,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       handoffs.push(...handed.outcomes);
       if (handed.failure) {
         progress.handoffFailure = handed.failure;
-        healthWarning = "A handoff's dead letter could not be saved; the bot stays held until it is checked in Bot Studio, where releasing it saves the dead letter.";
+        healthWarning = "A handoff's dead letter could not be saved; the bot stays held until it is checked in the bot's settings, where releasing it saves the dead letter.";
       }
       const direct = handoffs.filter((h) => h.from === bot.id);
       if (ledger && direct.length) {
@@ -822,7 +822,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     }
   }
   if (r.botOutcomeUnknown) {
-    healthWarning = "An action's outcome is unknown and it may still be running elsewhere; the bot stays held until someone checks it in Bot Studio.";
+    healthWarning = "An action's outcome is unknown and it may still be running elsewhere; the bot stays held until someone checks it in the bot's settings.";
   }
   return { turn: r, timedOut: control.timedOut, handoffs, ...(ledger ? { ledger } : {}), ...(healthWarning ? { healthWarning } : {}), ...(recordSaved ? { recordSaved } : {}) };
 }
@@ -1317,7 +1317,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       const heldOut = withAliases({ ...limited, deadLetterId: heldEntry.id });
       const unconfirmed = (e: unknown, step: "hold" | "settle") =>
         Object.assign(new Error(step === "hold"
-          ? `This firing was rate limited and could not be confirmed kept as dead letter ${heldEntry.id}: ${errMessage(e)} Its idempotency key stays pending; recover it in Bot Studio.`
+          ? `This firing was rate limited and could not be confirmed kept as dead letter ${heldEntry.id}: ${errMessage(e)} Its idempotency key stays pending; recover it in the bot's settings.`
           : `This firing was held as dead letter ${heldEntry.id}, but its idempotency key could not be settled: ${errMessage(e)} Recovering the key settles it to that dead letter.`), {
           code: step === "hold" ? "hold_unconfirmed" : "hold_unsettled",
           detail: { reason: step === "hold" ? "hold_unconfirmed" : "hold_unsettled", conversation: conversationId, deadLetterId: heldEntry.id, ...(key ? { idempotencyKey: key } : {}) },
@@ -1366,7 +1366,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
             let releaseError: unknown;
             const released = await releaseTriggerIdempotency(kv, conversationId, key, now, fireId, { heldAs: heldEntry.id }).catch((err) => { releaseError = err; return false; });
             if (!released) {
-              throw Object.assign(new Error(`This firing was rate limited and the dead letters are full, so nothing was held or run (dead letter ${heldEntry.id} is fenced and can never land), but its idempotency key could not be given back${releaseError ? `: ${errMessage(releaseError)}` : " (a recovery or another firing holds it now)"}. Do not retry until the key is recovered in Bot Studio (recover_key).`), {
+              throw Object.assign(new Error(`This firing was rate limited and the dead letters are full, so nothing was held or run (dead letter ${heldEntry.id} is fenced and can never land), but its idempotency key could not be given back${releaseError ? `: ${errMessage(releaseError)}` : " (a recovery or another firing holds it now)"}. Do not retry until the key is recovered in the bot's settings (recover_key).`), {
                 code: "hold_release_unconfirmed",
                 detail: { reason: "hold_release_unconfirmed", conversation: conversationId, deadLetterId: heldEntry.id, idempotencyKey: key, fenced: true, retryable: false, recoveryRequired: true },
               });
@@ -1419,8 +1419,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     let dead: DeadLetterEntry | undefined;
     if (!dryRun && (failure || status === "error")) {
       let error = failure ? errMessage(failure) : run?.error ?? "The bot run failed.";
-      if (held?.sealed) error = `${error} Its last run left the bot held for a check in Bot Studio before it runs again.`;
-      else if (isBotLockExpired(held, Date.now())) error = `${error} An earlier run has held this bot for a long time without recording that it finished; check it in Bot Studio.`;
+      if (held?.sealed) error = `${error} Its last run left the bot held for a check in the bot's settings before it runs again.`;
+      else if (isBotLockExpired(held, Date.now())) error = `${error} An earlier run has held this bot for a long time without recording that it finished; check it in the bot's settings.`;
       dead = {
         id: scheduled?.deadLetterId ?? newId("dlq"), status: "pending", conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt.slice(0, 100_000),
         error: error.slice(0, 2000), errorClass: errorClassOf(failure, run), failedAt: Date.now(), attempts: 1, ...(run ? { lastRunId: run.id } : {}),
@@ -1961,7 +1961,7 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
   const gate = workGate({ kind: "personal", writers: Array.isArray(t?.writers) ? t.writers : [], assignedVia: t?.assignedVia }, address, resolveRules(bot));
   const ownerWrote = gate.from === "owner";
   if (gate.start === "never") {
-    throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot Studio, Work rules)."), { code: "conflict", detail: { reason: "not_accepted" } });
+    throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot settings, Work rules)."), { code: "conflict", detail: { reason: "not_accepted" } });
   }
   if (!startsNow(gate, input?.started === true)) {
     throw Object.assign(new Error("Someone other than you wrote or assigned this task (an app or an agent): it waits for you to start it."), { code: "conflict", detail: { reason: "waits_for_owner" } });
@@ -2411,7 +2411,7 @@ export default {
       if (r.status === "changed") throw Object.assign(new Error("The reviewed retry changed. Nothing was changed."), {
         code: "conflict", detail: { reason: "retry_review_changed", deadLetterId: id },
       });
-      if (r.status === "held") throw Object.assign(new Error("That retry may still be starting, or its run still holds the bot. Wait, or recover the bot in Bot Studio first."), { code: "conflict", detail: { reason: "retry_held", deadLetterId: id } });
+      if (r.status === "held") throw Object.assign(new Error("That retry may still be starting, or its run still holds the bot. Wait, or recover the bot in the bot's settings first."), { code: "conflict", detail: { reason: "retry_held", deadLetterId: id } });
       if (!("entry" in r)) throw r.status === "not_found" ? notFound(`There is no dead letter ${id}.`) : invalid("That dead letter is not being retried; there is nothing to reconcile.");
       return {
         entries: [r.entry],
@@ -2645,7 +2645,7 @@ export default {
     const by = notOwner(ctx);
     const updates = result.plan.filter((p) => p.action !== "create");
     if (by && updates.length) {
-      throw Object.assign(new Error("Only you can change a bot that is already here: import this pack in Bot Studio, or import it as new bots."), { code: "forbidden", detail: { reason: "owner_only", bots: updates.map((p) => p.botId) } });
+      throw Object.assign(new Error("Only you can change a bot that is already here: import this pack on the Agent's Bots page, or import it as new bots."), { code: "forbidden", detail: { reason: "owner_only", bots: updates.map((p) => p.botId) } });
     }
     if (by) for (const conv of result.conversations) if (conv.botTriggers?.length) conv.botTriggers = markTriggerMaker(conv.botTriggers, by);
     // every bot of the pack or none (`BotImportError`, a conflict, names the bot that stopped it)

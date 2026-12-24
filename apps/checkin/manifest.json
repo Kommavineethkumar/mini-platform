@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.checkin",
   "name": "Check-ins",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Share project check-ins, reply to them, turn a blocker into a task, go round them together, and sign off a release.",
+  "description": "Share project check-ins, reply to them, see what is in the way and who is helping, turn a blocker into a task, go round them together, and sign off a release.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -378,7 +378,7 @@
       "key": "labsBlockersStay",
       "type": "boolean",
       "title": "Labs: Blockers that stay",
-      "description": "Above Recent check-ins, a small section gathers the blockers in each person's latest check-in, with who wrote it, since when, and in how many of their check-ins in a row it has been there, oldest first. The same blocker is matched by its words, so a reworded one counts as new, and only the check-ins the app loads are counted. Press one to go to its check-in, or copy the list as text. Nothing shows when there are none. Off by default; also in Settings › Labs.",
+      "description": "Above Recent check-ins, a small section gathers the blockers in each person's latest check-in, with who wrote it, since when, and in how many of their check-ins in a row it has been there, oldest first. The same blocker is matched by its words, so a reworded one counts as new, and only the check-ins the app loads are counted. One that its writer marked cleared in What is in the way is left out. Press one to go to its check-in, or copy the list as text. Nothing shows when there are none. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

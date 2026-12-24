@@ -259,7 +259,7 @@ export class InitialAdmissionError extends Error {
   readonly detail: { reason: "initial_admission_unconfirmed"; runId: string };
 
   constructor(runId: string, cause: unknown) {
-    super("This firing's start could not be confirmed. Check the chat and recover the bot in Bot Studio.", { cause });
+    super("This firing's start could not be confirmed. Check the chat and recover the bot in the bot's settings.", { cause });
     this.detail = { reason: "initial_admission_unconfirmed", runId };
   }
 }
@@ -845,7 +845,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // The circuit is checked again under the claim: a failed run that opened it after the caller's own check (made
     // before the claim) must stop this automatic run before it reaches the model. An operator's retry passes `circuitBypass`.
     if (o.origin === "worker" && o.triggerSource && o.dryRun !== true && !o.circuitBypass && claimed.botHealth?.circuitOpen) {
-      throw Object.assign(new Error("This bot stopped running by itself after repeated failures. Reset its circuit in Bot Studio first."), { code: "conflict", detail: { reason: "circuit_open", conversation: input.conversationId } });
+      throw Object.assign(new Error("This bot stopped running by itself after repeated failures. Reset its circuit in the bot's settings first."), { code: "conflict", detail: { reason: "circuit_open", conversation: input.conversationId } });
     }
     // ponytail: the claim serializes discard and dispatch; a discarded entry must never run.
     const journal = await p.store.get<unknown>(K.outbox(input.conversationId!));
