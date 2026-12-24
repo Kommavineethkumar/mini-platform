@@ -4,7 +4,8 @@ import * as api from "../portal";
 import { isForbidden, toPortalError } from "../host";
 import { Async, EmptyState, Page, Who, useResource } from "../kitx";
 import { useSession } from "../session";
-import { ROLE_LABEL, canOpenSection } from "../perms";
+import { ROLE_LABEL, can, canOpenSection } from "../perms";
+import { jointToDecide, pendingDevices } from "../approvalsQueue";
 import { bare, firstName, greeting, plural } from "../util";
 import { PackageIcon } from "../PackageIcon";
 import { ago } from "@mini/kit";
@@ -156,9 +157,14 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const canApprove = canOpenSection("approvals", s.role, s.isOperator);
   const waiting = useResource(async () => {
     if (!canApprove) return undefined;
-    const [agent, listings] = await Promise.all([api.agentRequests(org, "pending"), api.pendingListings(org)]);
-    return agent.length + listings.length;
-  }, [org, canApprove], false, ["catalog"]);
+    // The same kinds the Approvals page lists. A kind that cannot be read is left out, as it is there.
+    const some = async <T,>(read: Promise<T[]>): Promise<T[]> => { try { return await read; } catch { return []; } };
+    const [agent, listings, devices, joint, project] = await Promise.all([
+      api.agentRequests(org, "pending"), api.pendingListings(org),
+      can(s.role, "members.manage") ? some(api.devices(org)) : [], some(api.jointRuns(s.account, org)), some(api.projectAccessToDecide(org, s.account)),
+    ]);
+    return agent.length + listings.length + pendingDevices(devices, true).length + jointToDecide(joint).length + project.length;
+  }, [org, canApprove, s.account, s.role], false, ["catalog", "members"]);
   // Policy you can read (Labs): the same published policy, as sentences.
   const readable = usePolicyReadSwitch();
   const appsScope = JSON.stringify([s.account, s.me.user.id, org, wsId, workspaceUnavailable]);
@@ -221,12 +227,12 @@ function HomeContent({ needs }: InboxLayoutProps) {
         today, approvals: canApprove ? waiting.data : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined,
       })}
 
-      <Section title="Your work" sub={visibleWork.data ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
+      <Section title="Your work" sub={visibleWork.data && work.open > 0 ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={visibleWork} rows={3}>
           {() => (
             <div aria-live="polite">
-              {work.open === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is assigned to you. Tasks people give you on a board show up here.</div>
-                : later.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Everything assigned to you is due this week or overdue. It is listed under Needs you.</div> : (
+              {work.open === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is assigned to you.</div>
+                : later.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>All of it is under Needs you.</div> : (
                 <ul class="portal-list" aria-label="Your next tasks">
                   {later.map((t) => (
                     <li key={t.id} class="portal-row">
