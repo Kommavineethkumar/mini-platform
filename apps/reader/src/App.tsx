@@ -927,7 +927,7 @@ export function App() {
       if (!current()) return;
       const revision = view?.review?.id === id ? view.review.latestRevision : 0;
       if (!Number.isSafeInteger(revision) || revision < 1) { missing(); return; }
-      const note = noted(view), ref = note && reviewTarget({ ...note.reference, commentId });
+      const note = noted(view), ref = note && reviewTarget({ review: { ...note.reference, commentId } });
       if (ref?.reviewId === id) {
         setLinkedRow({ review: id, id: ref.commentId ?? "" });
         void openReview(ref);
