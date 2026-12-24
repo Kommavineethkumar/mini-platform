@@ -73,6 +73,17 @@ body {
 .intent-t { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
 .intent-field { width: 100%; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); color: var(--ink); font: inherit; text-align: center; outline: none; }
 
+/* The block's name and, under it, what it came from. */
+.intent-row { display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); max-width: 100%; min-width: 0; }
+/* "From Notes: Launch plan" (FromLine.tsx): one quiet line, a press when it can be opened again. */
+.from-line { display: flex; align-items: center; justify-content: center; max-width: min(100%, 340px); min-width: 0; }
+.intention + .from-line { margin-top: calc(-1 * var(--sp-2)); }
+.from-line .from-open { min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.from-line .still { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
+.from-line .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.from-line svg { flex: none; }
+.from-line .from-off { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-15); }
+
 /* Architectural 204px SVG ring */
 .dial {
   position: relative;

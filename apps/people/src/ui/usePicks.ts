@@ -17,9 +17,11 @@ export interface RowPicks {
   key: (e: KeyboardEvent, id: string) => boolean;
   /** An arrow moved focus from one row to the next: with Shift, everything between is selected. */
   moved: (from: string, to: string, shift: boolean) => void;
+  /** Takes all of these in, on top of who is selected; or out again when all of them were in. */
+  group: (ids: readonly string[]) => void;
 }
 export interface Picks extends RowPicks {
-  /** The selected people, in the order of the list. */
+  /** The selected people, by name. */
   picked: Contact[];
   /** How many of them the search or the tag leaves out of the list. */
   hidden: number;
@@ -78,8 +80,15 @@ export function usePicks(people: Contact[], shown: readonly string[], openId: st
   };
   const all = () => { set({ ...now.current, ids: new Set([...now.current.ids, ...shown]) }); if (anchor.current) start(anchor.current.id); };
 
+  const group = (ids: readonly string[]) => {
+    const next = new Set(now.current.ids), out = ids.every((id) => next.has(id));
+    for (const id of ids) if (out) next.delete(id); else next.add(id);
+    set({ ...now.current, ids: next });
+    if (ids[0]) start(ids[0]);
+  };
+
   return {
-    on, picked, hidden, toggle, all,
+    on, picked, group, hidden, toggle, all,
     said: on ? (picked.length ? `${peopleSaid(picked.length)} selected` : "Press people to select them") : used.current ? "Nothing selected" : "",
     has: (id) => state.ids.has(id),
     begin: () => { anchor.current = null; set({ ids: NONE, picking: true }); },

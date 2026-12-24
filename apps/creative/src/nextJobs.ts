@@ -63,6 +63,14 @@ export function tasksShare(s: SessionRef, cards: readonly NextCard[]): Share | n
   return { intent: "share.text", data: { text: `${cards.map((c) => `- [ ] ${c.text}`).join("\n")}\n`, title: `Tasks from ${name(s)}`, back: back(s) } };
 }
 
+/** Send to… on one card: its words, with its label, under the session's name and the lane it is in. Never who wrote or voted for it. The way back is to that card. */
+export function cardShare(s: SessionRef, lane: string, c: CardView): Share | null {
+  const text = c.card.text.trim();
+  if (!text) return null;
+  const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
+  return { intent: "share.text", data: { text: `${label}${text}\n`, title: `${name(s)} · ${lane}`, back: { view: "main", params: { session: s.session, card: c.id } } } };
+}
+
 /** The same weekday and time as `at`, in the first week after `now`, to the half hour, as local time without a zone. */
 export function weekOn(at: number, now: number): string {
   const d = new Date(at);

@@ -92,7 +92,7 @@ export const isOver = (s: End, now: number): boolean => s.until !== undefined &&
 
 // ------------------------------------------------------------------ words
 
-const clock = dateWords({ hour: "2-digit", minute: "2-digit" }, true);
+const clock = dateWords({ hour: "numeric", minute: "2-digit" }, true);
 const weekday = dateWords({ weekday: "long" });
 const date = dateWords({ day: "numeric", month: "long" });
 const dateAndYear = dateWords({ day: "numeric", month: "long", year: "numeric" });

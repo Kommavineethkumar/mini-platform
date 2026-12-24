@@ -152,6 +152,8 @@ People open an app to do one thing. Show that thing clearly and keep the rest cl
 * **Show it when it applies.** Actions that need a selection appear with a selection; a filter or tab with nothing in it is hidden; optional form fields sit under "More details", opened when one already has a value.
 * **Plain words in front.** No internal names, ids, JSON, setting keys or command syntax in labels. Put exact terms in a `title` or under "Technical details". Give icons words unless they are universal.
 * **Empty views offer plain starters,** like "Summarise my notes", never commands.
+* **One name, one place.** The same action reads the same in a button, a menu and a message, and is drawn once per screen.
+* **Ask once.** No screen that only announces the next one, and no question with a single sensible answer. What sends, pays or deletes always stays in sight.
 * **Moved, not removed.** Anything in a "More" menu keeps its shortcut and its command-bar entry, and a disclosure opens itself when what it hides needs attention.
 
 ## Words

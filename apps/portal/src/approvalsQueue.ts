@@ -21,9 +21,11 @@ export function totalWaiting(c: QueueCounts): number {
   return QUEUE_KINDS.reduce((n, k) => n + c[k], 0);
 }
 
-export function waitingLine(c: QueueCounts): string {
-  const n = totalWaiting(c);
-  return n === 0 ? "Nothing waiting." : `${n} waiting.`;
+/** The line under the title. Requests to rejoin a project are read separately, so until they are known it never says "nothing". */
+export function waitingLine(c: QueueCounts, project: "known" | "checking" | "failed" = "known"): string {
+  const n = totalWaiting(c), words = n > 0 ? `${n} waiting.` : "";
+  if (project === "failed") return `${words} Requests to rejoin a project could not be checked.`.trim();
+  return words || (project === "checking" ? "Checking what is waiting…" : "Nothing waiting.");
 }
 
 /** The chip to open first: a deep link to an agent request wins, then the first kind with something waiting. */
