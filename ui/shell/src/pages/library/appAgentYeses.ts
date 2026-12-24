@@ -108,7 +108,7 @@ export function appAgentSummary(yeses: readonly AppAgentYes[], appName: string, 
   const names = [...new Set(yeses.map((y) => y.hold.name))];
   const who = names.length === 1 ? names[0] : andList(names);
   const covered = new Set(yeses.flatMap((y) => y.actions.map((a) => bare(a.id))));
-  const from = `from ${yeses.length === 1 ? "a yes" : `${yeses.length} yeses`} you gave`;
+  const from = `from ${yeses.length === 1 ? "a permission" : `${yeses.length} permissions`} you gave`;
   if (!actionCount) return `${who} may use ${appName} without asking you first, ${from}.`;
   const what = covered.size < actionCount ? `${covered.size} of ${possessive(appName)} ${actionCount} actions` : `all of ${possessive(appName)} actions`;
   return `${who} may run ${what} without asking you first, ${from}.`;
@@ -130,6 +130,6 @@ export function appRestoredText(y: AppAgentYes, appName: string): string {
 
 /** The Revoke button's full name for screen readers, which says when it reaches past this app. */
 export function revokeLabel(y: AppAgentYes, appName: string): string {
-  if (y.everyApp) return `Revoke ${y.hold.name}'s yes for every app's actions, not only ${possessive(appName)}`;
-  return `Revoke ${y.hold.name}'s yes for ${y.whole ? appName : andList(y.actions.map(titleOf))}`;
+  if (y.everyApp) return `Revoke ${y.hold.name}'s permission for every app's actions, not only ${possessive(appName)}`;
+  return `Revoke ${y.hold.name}'s permission for ${y.whole ? appName : andList(y.actions.map(titleOf))}`;
 }

@@ -10,6 +10,7 @@ import { Engine, EngineRow, SwitchDialog } from "../settings/engine";
 import { EngineChoice } from "../onboarding/EngineStep";
 import { BrowserEngine } from "../onboarding";
 import { onboardingCards } from "../settings/engineLogic";
+import { focusSettingSoon } from "../settings/SettingsUi";
 import { must } from "../../testSupport";
 
 const MB = 1024 * 1024;
@@ -46,7 +47,7 @@ describe("Settings › Browser engine", () => {
   const page = (toast = vi.fn()) => ({ toast, navigate: vi.fn(), openApp: vi.fn(), params: {} });
 
   it("shows the engine in use, each engine's size, version and features, and the ask option", async () => {
-    mockApi([system(), chromium()]);
+    mockApi([system(), chromium(), { ...chromium(), id: "dev.mini.engine.webkit", family: "webkit", label: "WebKit", downloaded: true }]);
     await act(() => { render(h(Engine, page()), root); });
     await settle();
     expect(must(root.querySelector('[data-testid="engine-current"]')).textContent).toContain("Built-in · WebKit (Safari's engine)");
@@ -317,8 +318,21 @@ describe("Settings › Browser engine", () => {
     expect(row.textContent).not.toContain("Switch to");
   });
 
+  it("leaves the ask option out while Built-in is the only engine here, unless a search asks for it or it was turned off", async () => {
+    const ask = () => root.querySelector('[data-setting="engine-ask"]');
+    mockApi([system(), chromium()]);
+    await act(() => { render(h(Engine, page()), root); });
+    await settle();
+    expect(ask()).toBeNull();
+    let stop = () => {};
+    await act(() => { stop = focusSettingSoon("engine-ask", root, { every: 5 }); });
+    await settle();
+    stop();
+    expect(ask()).not.toBeNull();
+  });
+
   it("saves the ask option into the Browser's settings", async () => {
-    mockApi([system()], { browser: { searchEngine: "google" } });
+    mockApi([system(), { ...chromium(), id: "dev.mini.engine.webkit", family: "webkit", label: "WebKit", downloaded: true }], { browser: { searchEngine: "google" } });
     // The option is the Browser's own setting: it can only be changed while the Browser is installed.
     const before = apps.value;
     apps.value = [...before, { id: "dev.mini.browser", name: "Browser", enabled: true } as unknown as (typeof before)[number]];

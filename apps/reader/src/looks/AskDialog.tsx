@@ -1,6 +1,7 @@
 // Asking teammates to look: who, by which day, and, before anything is sent, who will see it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, LinkButton } from "@mini/kit";
+import { didReview } from "../live/useSharedReview";
 import type { ReviewClient, ReviewView } from "../review";
 import { askOp, type Choice, choicesOf, factsOf, LIMITS, type Members, type Round } from "./model";
 import { loadMembers, type LooksRoom, why } from "./useLooks";
@@ -54,7 +55,9 @@ export function AskDialog(p: { room: LooksRoom; client: ReviewClient; view: Revi
     setError("");
     try {
       await room.send(() => askOp(room.me, review.id, all.filter((c) => picked.has(c.id)), day || undefined));
-      if (live.current) p.onClose();
+      if (!live.current) return;
+      didReview(changing ? "changed who is asked to look" : "asked teammates to look");
+      p.onClose();
     } catch (e) { if (live.current) { setError(why(e)); setBusy(false); } }
   };
   return (

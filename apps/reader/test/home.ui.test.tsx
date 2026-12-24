@@ -125,7 +125,8 @@ const quotesAt = (path: string) => readStudy(fx.kv.get(key(path))).excerpts.map(
 const keptHome = () => readHome(fx.kv.get(homeKey("ws-a")));
 const settled = async (test: () => void) => { await vi.waitFor(async () => { await flush(); test(); }, { timeout: 3000 }); };
 const rename = (from: string, to: string) => { fx.disk.set(to, must(fx.disk.get(from))); fx.disk.delete(from); };
-const undo = async () => { await act(async () => { must(fx.listeners.get("command"))({ name: "toast.action", args: { action: "Undo" } } as never); }); await flush(); };
+/** The Undo of the last message that has one, by its own label. */
+const undo = async () => { await act(async () => { must(fx.listeners.get("command"))({ name: "toast.action", args: { action: fx.offers.filter(Boolean).at(-1) ?? "Undo" } } as never); }); await flush(); };
 const study = async () => { fx.settings = { labsStudy: true }; await act(async () => { for (const cb of fx.onSettings) cb(fx.settings); }); };
 
 describe("where the PDF came from", () => {

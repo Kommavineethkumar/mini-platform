@@ -24,6 +24,7 @@
 .cm-btn:hover { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
 .cm-btn.primary { background: var(--accent-fill); color: var(--on-accent); }
 .cm-btn.primary:hover { filter: brightness(1.07); }
+.cm :is(.cm-btn, .cm-seg-btn):active { background-image: linear-gradient(var(--press), var(--press)); }
 .cm-who { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; font-size: var(--fs-meta); color: var(--ink2); }
 .cm-who-word { color: var(--muted); }
 .cm-chip {

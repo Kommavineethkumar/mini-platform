@@ -4,6 +4,7 @@
 export type Unit = "day" | "week" | "month" | "year";
 
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 const SHORT = MONTHS.map((m) => m.slice(0, 3));
 const DAY_MS = 86_400_000;
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
@@ -55,6 +56,14 @@ export function weekdayDate(day: string): string { const [y, m, d] = parts(day);
 export const spokenDates = (text: string): string => text.replace(/\b(\d{1,2} )([A-Z][a-z]{2})\b/g, (all, day: string, short: string) => { const m = MONTHS[SHORT.indexOf(short)]; return m ? day + m : all; });
 /** "2 November 2026". */
 export function fullDate(day: string): string { const [y, m, d] = parts(day); return `${d} ${MONTHS[m - 1]} ${y}`; }
+
+/** "Monday" */
+export const weekday = (day: string): string => WEEKDAYS[(((serial(day) + 4) % 7) + 7) % 7] ?? "";
+/** "31 December to 6 January" */
+export function spanText(from: string, to: string): string {
+  const [, m1, d1] = parts(from), [, m2, d2] = parts(to);
+  return `${d1}${m1 === m2 ? "" : ` ${MONTHS[m1 - 1]}`} to ${d2} ${MONTHS[m2 - 1]}`;
+}
 
 /** "today", "3 days ago", "5 weeks ago", "4 months ago", "2 years ago". */
 export function agoText(day: string, today: string): string {

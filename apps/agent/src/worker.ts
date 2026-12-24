@@ -42,7 +42,7 @@ import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedg
 import { writeBotImport } from "./core/bot-import";
 import { LOOK_SOURCE, LOOK_TOKENS, runLook } from "./core/bot-look-run";
 import { lookTeller } from "./core/bot-look-tell";
-import { desiredLookSchedules, LOOK_APP_IDS, LOOK_TRIGGER_ID, looksOf, type LookApp, type LookLevel } from "./core/bot-looks";
+import { desiredLookSchedules, LOOK_RUN_ACTIONS, LOOK_TRIGGER_ID, looksOf, type LookApp, type LookLevel } from "./core/bot-looks";
 import { crewPlatform } from "./core/nightcrew";
 import { exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, clearBotMemoryFor, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, replaceBotMemoryFor, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
@@ -64,7 +64,7 @@ import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
 import { companionEntryRoom } from "./core/customs-companions";
 import { memoryEnabled } from "./core/memory/switch";
 import { MemoryEngine, files as memoryFiles, forget, heardInChat, heardRunIds, sitesOf, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
-import { OWN_TOOLS } from "./core/tools";
+import { matchesAllowedAction, OWN_TOOLS } from "./core/tools";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
 import { localDay } from "./core/prompt";
 import { resolveRole, roleFromBot } from "./core/roles";
@@ -755,7 +755,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       thinking: bot?.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: look ? look.tokens : typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
+      costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...(look ? {} : easyOptions(cfg)),
       memory: cfg.memory,
       rememberTasks: cfg.rememberTasks && !look,
       autoCompact: cfg.autoCompact,
@@ -1627,10 +1627,10 @@ async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fi
   return { fired: false, conversationId: "", stamped: out.stamped, ...(out.more ? { more: true as const } : {}) };
 }
 
-/** What a looking bot may reach: the read-only actions of the apps its person chose, and nothing that asks, runs, mails or hands on. */
+/** What a looking bot may reach: a few read-only actions of the apps its person chose, and nothing that asks, runs, mails or hands on. */
 async function lookPlatform(base: AgentPlatform, apps: readonly LookApp[]): Promise<AgentPlatform> {
-  const ids = new Set(apps.map((a) => LOOK_APP_IDS[a]));
-  const allowed = (await base.listTools()).filter((a) => ids.has(a.appId) && a.sideEffect === "none").map((a) => a.id);
+  const may = new Set(apps.flatMap((a) => LOOK_RUN_ACTIONS[a]));
+  const allowed = (await base.listTools()).filter((a) => may.has(a.id) && a.sideEffect === "none").map((a) => a.id);
   return crewPlatform(base, allowed, undefined, "this look");
 }
 
@@ -1678,6 +1678,11 @@ async function botLook(input: BotTriggerInput, ctx: WorkerCtx): ReturnType<typeo
       });
       const run = last.turn.run;
       return { runId: run.id, ok: run.status === "done", ...(run.cost && !run.cost.unpriced ? { usd: run.cost.usd } : {}) };
+    },
+    laterYouCan: async () => {
+      const own = bot.botAllowedActions;
+      const acts = (await platform.listTools()).filter((a) => a.sideEffect !== "none" && a.appId !== AGENT_APP_ID && (!own?.length || matchesAllowedAction(a, own)));
+      return [...new Set(acts.map((a) => `${a.appName}: ${a.title}`))].slice(0, 60);
     },
     ...lookTeller((cap, op, args) => ctx.cap(cap, op, args), bot),
     newId,
