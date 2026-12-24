@@ -19,7 +19,7 @@ it.each(["Reopen closed tab", "Undo"] as const)("retains the chosen mute when us
   const url = "https://quiet.fixture.invalid/";
   const root = document.body.appendChild(document.createElement("div"));
   const button = (id: string, name: string) => root.querySelector<HTMLButtonElement>(
-    `[data-tab-id="${id}"] button[aria-label="${name}"]`,
+    `.br-chip:has([data-tab-id="${id}"]) button[aria-label="${name}"]`,
   );
   const get = (id: string) => tabs.peek().tabs.find(t => t.id === id);
   try {

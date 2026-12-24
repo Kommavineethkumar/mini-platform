@@ -12,7 +12,7 @@ vi.mock("../live", () => ({ quietToast: vi.fn() }));
 const newTab = vi.fn(async () => {});
 const newTabInSplit = vi.fn();
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
-vi.mock("../pages", () => ({ audible: signal(new Set()), tabMuteStatus: signal({}), owners: signal({}), setTabMuted: vi.fn(), retryTabMute: vi.fn(), engineOfTab: () => undefined }));
+vi.mock("../pages", () => ({ pages: signal({}), audible: signal(new Set()), tabMuteStatus: signal({}), owners: signal({}), setTabMuted: vi.fn(), retryTabMute: vi.fn(), engineOfTab: () => undefined }));
 vi.mock("../sidebar", () => ({ handleSidebarCommand: vi.fn() }));
 vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));

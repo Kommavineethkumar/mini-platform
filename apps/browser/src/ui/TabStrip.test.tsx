@@ -22,7 +22,7 @@ const activate = vi.fn(async () => {});
 const closeTabWithUndo = vi.fn(async () => true);
 const askingLines = signal<Record<string, string>>({});
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
-vi.mock("../pages", () => ({ audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
+vi.mock("../pages", () => ({ pages: signal({}), audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
 vi.mock("../sidebar", () => ({ handleSidebarCommand }));
 vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
@@ -34,8 +34,10 @@ const { TabStrip } = await import("./TabStrip");
 let root: HTMLDivElement;
 const tab = (id: string, extra: Record<string, unknown> = {}) => ({ id, url: `https://${id}.example/`, title: id.toUpperCase(), lastActive: 1, ...extra });
 const chip = (id: string) => must([...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((el) => el.textContent?.includes(id.toUpperCase())), `tab ${id}`);
+/** The whole chip: the tab and, beside it, its buttons. */
+const boxOf = (id: string) => must(chip(id).parentElement, `chip ${id}`);
 /** The chip's sound control: any button other than Close. */
-const soundOf = (id: string) => [...chip(id).querySelectorAll<HTMLButtonElement>("button")].find((b) => !b.getAttribute("aria-label")?.startsWith("Close"));
+const soundOf = (id: string) => [...boxOf(id).querySelectorAll<HTMLButtonElement>("button")].find((b) => !b.getAttribute("aria-label")?.startsWith("Close"));
 const show = async () => { await act(async () => render(h(TabStrip, {}), root)); };
 
 beforeEach(() => {
@@ -180,7 +182,7 @@ describe("TabStrip sequential focus", () => {
     const otherPane = document.body.appendChild(document.createElement("section"));
     const control = otherPane.appendChild(document.createElement("button"));
     try {
-      const close = must(chip("b").querySelector<HTMLButtonElement>('button[aria-label="Close B"]'), "close button");
+      const close = must(boxOf("b").querySelector<HTMLButtonElement>('button[aria-label="Close B"]'), "close button");
       await act(() => close.focus());
       expect(stops()).toEqual(["b", "Close B"]);
       await act(() => control.focus());
@@ -320,8 +322,8 @@ describe("TabStrip options", () => {
       await act(() => { el.dispatchEvent(event); });
       return event;
     };
-    const close = target.querySelector<HTMLButtonElement>('[aria-label="Close B"]');
-    if (!close) throw new Error("Missing nested Close tab button");
+    const close = target.parentElement?.querySelector<HTMLButtonElement>('[aria-label="Close B"]');
+    if (!close) throw new Error("Missing the chip's Close tab button");
     close.focus();
     expect((await send(close)).defaultPrevented).toBe(false);
     expect(menu()).toBeNull();
@@ -690,16 +692,16 @@ describe("TabStrip sleeping tabs (BRW-29)", () => {
     const mark = chip("b").querySelector<HTMLElement>("[data-asleep]");
     expect(mark?.getAttribute("aria-label")).toBe("Asleep");
     expect(mark?.title).toContain("Click to wake it");
-    expect(chip("b").title).toContain("asleep");
+    expect(boxOf("b").title).toContain("asleep");
     expect(chip("a").querySelector("[data-asleep]")).toBeNull();
   });
   it("says the whole title, which the strip cuts, over the address in the tooltip", async () => {
     tabs.value = { tabs: [tab("a", { url: "https://example.com/a", title: "A very long page title that the strip cuts" })], groups: [] };
     await show();
-    expect(chip("a").title).toBe("A very long page title that the strip cuts\nhttps://example.com/a");
+    expect(boxOf("a").title).toBe("A very long page title that the strip cuts\nhttps://example.com/a");
     tabs.value = { tabs: [tab("n", { url: "mini://newtab", title: "" })], groups: [] };
     await show();
-    expect(chip("n").title).not.toContain("mini://");
+    expect(boxOf("n").title).not.toContain("mini://");
   });
 });
 
@@ -715,7 +717,7 @@ it("keeps private page names and hosts out of the tab strip's close controls", a
   expect(root.innerHTML).not.toContain("fixture-secret.example");
   expect(root.innerHTML).not.toContain("fixture-untitled.example");
   expect(root.querySelector('button[aria-label="Close Regular fixture"]')).not.toBeNull();
-  const privateClose = root.querySelector<HTMLButtonElement>('[data-tab-id="secret"] button[aria-label="Close private tab"]');
+  const privateClose = root.querySelector<HTMLButtonElement>('.br-chip:has([data-tab-id="secret"]) button[aria-label="Close private tab"]');
   if (!privateClose) throw new Error("Expected an accessibly named private close button");
   await act(() => { privateClose.click(); });
   expect(closeTabWithUndo).toHaveBeenCalledExactlyOnceWith("secret");
@@ -748,7 +750,7 @@ it.each(["close button", "middle click"])("cannot close a moved background tab v
   const close = (el: HTMLElement) => {
     if (how === "middle click") el.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true }));
     else {
-      const button = el.querySelector<HTMLButtonElement>('button[aria-label="Close B"]');
+      const button = el.parentElement?.querySelector<HTMLButtonElement>('button[aria-label="Close B"]');
       if (!button) throw new Error("Missing close button");
       button.click();
     }
@@ -770,7 +772,7 @@ it.each([
   tabs.value = { tabs: [tab("a"), tab("b", extra)], groups: [] };
   activeTab.value = tabs.value.tabs[0];
   await show();
-  const close = root.querySelector<HTMLButtonElement>('[data-tab-id="b"] button[aria-label^="Close"]');
+  const close = root.querySelector<HTMLButtonElement>('.br-chip:has([data-tab-id="b"]) button[aria-label^="Close"]');
   if (!close) throw new Error("Missing focused tab close button");
   closeTabWithUndo.mockImplementationOnce(async () => {
     tabs.value = { tabs: [tab("a")], groups: [] };
@@ -789,7 +791,7 @@ it("does not reclaim focus when a different pane owns it by the time Close finis
   tabs.value = { tabs: [a, b], groups: [] };
   activeTab.value = a;
   await show();
-  const close = must(chip("b").querySelector<HTMLButtonElement>('button[aria-label="Close B"]'), "close B");
+  const close = must(boxOf("b").querySelector<HTMLButtonElement>('button[aria-label="Close B"]'), "close B");
   const otherFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const restore = vi.spyOn(chip("a"), "focus");
   let settle: ((value: boolean) => void) | undefined;
