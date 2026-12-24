@@ -346,6 +346,8 @@ export interface SidebarProps<H extends ResultHit> {
   onClose: () => void;
   /** Opens the find bar: the Results tab's empty line offers it as a button. */
   onFind?: () => void;
+  /** The person's own bookmarks, over the Contents. */
+  bookmarks?: ComponentChildren;
   /** The Pages tab's panel. The tab is offered only when this is given; without it "pages" shows Contents. */
   pagesPanel?: ComponentChildren;
 }
@@ -398,6 +400,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
         <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body" ref={body} role="tabpanel" data-mini-region="sidebar/body" data-mini-region-label="Sidebar content">
+        {tab === "outline" && p.bookmarks}
         {tab === "pages" ? p.pagesPanel : tab === "outline" ? (
           p.outline.length ? (
             <ul class="outline" {...outlineRows.props}>

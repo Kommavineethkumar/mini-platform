@@ -25,6 +25,8 @@ import { usePlaces } from "./usePlaces";
 import { pagesWords, selectedPages, selectionOn } from "./selectionPages";
 import { arrivalQuote, useArrival } from "./useArrival";
 import { useOpenPdfs } from "./useOpenPdfs";
+import { bookmarkWords } from "./bookmarks";
+import { BookmarkList, useBookmarks } from "./useBookmarks";
 import { openRowId } from "./openPdfs";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
@@ -153,6 +155,7 @@ export function App() {
   const recent = currentRecent() ? recentRead?.documents ?? [] : [];
   /** Taking a PDF off Continue reading, and its Undo (set below, every render). */
   const recentNow = useRef<ReturnType<typeof useRemoveRecent> | null>(null);
+  const marksNow = useRef<ReturnType<typeof useBookmarks> | null>(null);
   const loadRecent = useCallback((context: ReturnType<typeof activeContext>) => {
     const request = { context };
     recentRequest.current = request;
@@ -495,7 +498,7 @@ export function App() {
       openParams({ intent: d.intent, data: d.data, from: d.from });
     });
     const offCmd = mini.on("command", ({ name, args }) => {
-      if (live && name === "toast.action") { recentNow.current?.pressed((args as { action?: unknown } | undefined)?.action); return; }
+      if (live && name === "toast.action") { const { action } = (args ?? {}) as { action?: unknown }; recentNow.current?.pressed(action); marksNow.current?.pressed(action); return; }
       if (!live || name !== "view.params") return;
       // A modern command's nested params are delivered separately. Only the legacy raw arguments belong here.
       const nested = args && typeof args === "object" && "params" in args ? args.params : undefined;
@@ -1202,6 +1205,9 @@ export function App() {
     take: (path) => setRecent((r) => (r?.documents ? { ...r, documents: r.documents.filter((d) => d.path !== path) } : r)),
   });
   recentNow.current = removal;
+  const bookmarks = useBookmarks({ session, label: (page) => pageLabels?.[page - 1] || String(page), say, problem: setNotice });
+  marksNow.current = bookmarks;
+  const bookmarked = bookmarks.pages.includes(s.page);
   const openRecent = (path: string) => { if (currentRecent()) void openByPath(path); };
   const pathVisitCurrent = (path: TypedPdfPath) => path.visit === commentsContextVisit.current && sameWorkspace(path.context, activeContext());
   const retryOpening = (generation: number) => {
@@ -1360,6 +1366,7 @@ export function App() {
     toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
     find: () => ui.current.focusFind(),
     present: () => present("key"),
+    bookmark: () => void bookmarks.toggle(),
     print: openPrint,
     properties: openProperties,
     saveCopy: saveACopy,
@@ -1485,6 +1492,8 @@ export function App() {
     tab, onTab: setTab, outline: s.outline, outlineRead: s.outlineRead, textFailed: s.textFailed,
     chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
     onPage: onSidePage, onClose: () => setSidebar(false), onFind: () => ui.current.focusFind(), pagesPanel,
+    bookmarks: <BookmarkList current={s.page} onPage={onSidePage} onRemove={(n) => void bookmarks.remove(n)}
+      rows={bookmarks.pages.map((page) => ({ page, label: pageLabels?.[page - 1] || String(page), words: bookmarkWords(page, s.outline, model) }))} />,
   };
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
@@ -1605,6 +1614,7 @@ export function App() {
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
+          {bookmarks.can && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("bookmark")} onClick={() => { setPopover(""); void bookmarks.toggle(); }}><Icon name="bookmark" size={14} />{bookmarked ? "Remove bookmark" : "Bookmark this page"}</button>}
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           {study.on && <button type="button" role="menuitem" onClick={() => {
             setPopover("");
@@ -1753,8 +1763,10 @@ export function App() {
       {ready && !presenting && jump.page !== null && !labs.back && !recall.round && (
         <JumpBackButton api={jump} label={pageLabels?.[jump.page - 1] || String(jump.page)} after={() => scroller.current?.focus({ preventScroll: true })} />
       )}
-      {ready && !presenting && s.pages > 1 && readLine && (
-        <p class="readleft" data-mini-region="reading-progress" data-mini-region-label="Reading progress">{readLine}</p>
+      {ready && !presenting && (bookmarked || (s.pages > 1 && readLine)) && (
+        <p class="readleft" data-mini-region="reading-progress" data-mini-region-label="Reading progress">
+          {bookmarked && <span class="kept"><Icon name="bookmark" size={12} />Bookmarked</span>}{s.pages > 1 && readLine}
+        </p>
       )}
       {/* After the stage, so it paints over the pages without a layer of its own. */}
       {ready && !presenting && s.pages > 1 && (

@@ -25,6 +25,7 @@ src/session.ts       one open document: bytes -> pdf.js -> reading model, positi
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
 src/reading/extract.ts pdf.js pages -> model input, outline resolution, metadata
 src/reading/queries.ts outline / text slice / search / citation over a model (UI and agent share them)
+src/bookmarks.ts     the person's own bookmarks (pure); useBookmarks.tsx keeps them and lists them over the Contents
 src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
@@ -99,6 +100,13 @@ light goes with the next press on the page, or Escape. A pane that has the PDF o
 A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
 both pages (`selectionPages.ts`). The citation reads "pages 3 to 4"; the source kept with the words names the first.
 
+## Bookmarks
+
+`B` or More › *Bookmark this page* keeps a page of the PDF, and does the same again to let it go. The bookmarks are at the top of
+Contents, each with the heading or first words of its page, and the corner says *Bookmarked* on a page that has one. They are kept
+on this device for the signed-in person and workspace as page numbers under a fingerprint (`src/bookmarks.ts`): no name, title or
+words, and no action or widget lists them. A review has none. They are not the PDF's own outline, which stays under them.
+
 ## Study (Labs: `labsStudy`)
 
 Excerpts of a PDF as cards beside its pages: [Study](../../docs/design/reader-study.md). They go to Notes, the Agent and the
@@ -147,7 +155,7 @@ no place in the workspace to open again. Rows belong to the workspace they were 
 ## Keyboard
 
 `N`/`→`/`]` next page · `P`/`←`/`[` previous · `Home`/`End` · `G` go to page · `R` reading view · `T` next colour mode · `H` Extra contrast ·
-`+`/`-` zoom (pages) or text size (reading view) · `L` line spacing · `S` sidebar · `Ctrl/⌘ F` find (`Enter`/`Shift+Enter` next/previous) · `Esc` closes the innermost layer, or stops following a teammate.
+`B` bookmark this page · `+`/`-` zoom (pages) or text size (reading view) · `L` line spacing · `S` sidebar · `Ctrl/⌘ F` find (`Enter`/`Shift+Enter` next/previous) · `Esc` closes the innermost layer, or stops following a teammate.
 
 ## Where things moved
 
