@@ -905,13 +905,13 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, boardDoneColumn(data.board));
   // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
   const run = gate === "open"
-    ? (onRunWithAgent && !decisionBlocked ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>{!data.board.personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent"}</Button> : null)
+    ? (onRunWithAgent && !decisionBlocked ? <Button icon="agent" class="ts-run" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>{!data.board.personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent"}</Button> : null)
     : canApprove
       ? null // both answers stand with what they are about, at the top of the sheet
       : gate === "pending"
         ? <Pill kind="warn" icon="clock">Approval pending</Pill>
         : canEdit
-          ? <Button icon="shield" onClick={() => void decide("request")} disabled={decisionBlocked}>Request approval</Button>
+          ? <Button icon="shield" class="ts-run" onClick={() => void decide("request")} disabled={decisionBlocked}>Request approval</Button>
           : null;
 
   // The less used task actions sit in one More menu at the end of the footer; it is only there when it has a row.

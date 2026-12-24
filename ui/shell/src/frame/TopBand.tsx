@@ -5,6 +5,8 @@ import { batch, effect, signal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
 import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, itemTitle, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
+import { alone } from "../state/teamSize";
+import { openWhoSees } from "../state/whoCanSeeStore";
 import { sidebarGlidingIn, sidebarGlidingOut } from "./sidebarSlide";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
@@ -517,6 +519,7 @@ export function TopBand() {
         <span class="tb-collab nodrag">
           <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} waiting={collab.waiting} compact={winW.value < 1100} personalCopy={collab.personalCopy}
             readOnly={collab.report.readOnly} workspaceLabel={workspaceNamed ? "icon" : "name"}
+            onWho={alone.value ? undefined : () => openWhoSees(collab.scope)}
             onPersonalCopy={inTeamContext.value ? (on) => { setAppCollabMode(collab.appId, on ? "personal" : "team"); } : undefined} />
         </span>
       )}

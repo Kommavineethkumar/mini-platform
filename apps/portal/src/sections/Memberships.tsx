@@ -1,12 +1,13 @@
-// Workspace and project staffing (PA4 right side, Workspaces page, project sheet): add one person with a role, change a
-// role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets the old
-// replace-all `PUT` with the list as it stands.
+// Workspace and project staffing (PA4 right side, Workspaces page, project sheet): add one person with a role, or several in one go
+// (AddPeople.tsx), change a role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets
+// the old replace-all `PUT` with the list as it stands.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, IconButton, Pill, Select, Table } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource, useWidth } from "../kitx";
 import { PROJECT_ROLES, WS_ROLES } from "../perms";
 import { useSession } from "../session";
+import { AddPeople } from "./AddPeople";
 import { ROLE_OPTIONS } from "./common";
 import type { ScopeMember } from "../types";
 import "./admin.css";
@@ -22,6 +23,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
   const roles = kind === "workspace" ? WS_ROLES : PROJECT_ROLES;
   const [addUser, setAddUser] = useState("");
   const [addRole, setAddRole] = useState<string>("member");
+  const [several, setSeveral] = useState(false);
   const [busy, wrap] = useBusy();
   const [box, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < 420;
@@ -98,8 +100,10 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
                 <Select label="Add a person" value={addUser} options={[{ value: "", label: "Choose a person" }, ...available.map((p) => ({ value: p.userId, label: p.title ? `${p.name || p.email}, ${p.title}` : p.name || p.email }))]} onChange={chooseUser} disabled={busy} />
                 <Select label="Role" width={130} value={addRole} options={ROLE_OPTIONS(roles)} onChange={chooseRole} disabled={busy} />
                 <Button kind="primary" disabled={!addUser || busy} title={addUser ? undefined : "Choose a person first"} onClick={() => void add()}>Add</Button>
+                {available.length > 1 && <Button disabled={busy} onClick={() => setSeveral(true)}>Add several…</Button>}
               </div>
             )}
+            {several && editable && <AddPeople kind={kind} id={id} free={available} onClose={() => setSeveral(false)} onChanged={async () => { await res.reload(); await onChanged?.(); }} />}
           </Rows>
         );
       }}
