@@ -6,9 +6,10 @@ import { HostError, api, explain } from "../api/client";
 import { membersOf } from "./firstDayStore";
 import { bare } from "./inboxLogic";
 import { activeTeamScope } from "./itemDiscussions";
-import { placePath } from "./starters";
+import { placeName, placePath } from "./starters";
 import { randomWord } from "./starterValues";
-import type { Lists } from "./whoCanSee";
+import { deedDone, namesOf, type Deed, type Lists, type Step } from "./whoCanSee";
+import { toast } from "./store";
 
 /** What was in front when it was asked: the item is only named, since it is seen by whoever sees the place it is shared in. */
 export interface SeeSheet { scope: CollabScope; item?: string; /** Go straight to asking for more access. */ ask?: boolean }
@@ -45,4 +46,29 @@ export async function askFor(scope: CollabScope, to: string, text: string): Prom
     failed = null;
     return null;
   } catch (e) { failed = { to, text, clientId }; return explain(e); }
+}
+
+/** Goes up when somebody's access was changed here, so an open list is read again. */
+export const accessTurn = signal(0);
+/** Put one person's role on one list, or take them off it, with this person's own rights. */
+async function put(scope: CollabScope, id: string, at: Step["at"], role: string | null): Promise<void> {
+  const account = scope.account ?? "", user = enc(id);
+  if (at === "org") return void await api.portal(account, "PATCH", `orgs/${enc(bare(scope.orgId ?? ""))}/members/${user}`, { role });
+  const path = at === "project" ? placePath(scope) : `workspaces/${enc(bare(scope.workspaceId))}`;
+  if (role) await api.portal(account, "POST", `${path}/members`, { userId: id, role });
+  else await api.portal(account, "DELETE", `${path}/members/${user}`);
+}
+/** Change what somebody can do here, say so, and offer to take it back. The list is read again either way: it shows what the Portal holds. */
+export async function doDeed(scope: CollabScope, d: Deed): Promise<void> {
+  const back = async () => { for (const s of d.steps) await put(scope, d.user, s.at, s.was); };
+  try {
+    for (const s of d.steps) await put(scope, d.user, s.at, s.role);
+    toast(deedDone(d, namesOf(scope), placeName(scope)), { action: "Undo", undo: true, onAction: () => {
+      void back().then(() => { toast(`${d.name} has the access they had before`); }, (e) => { toast(explain(e), { icon: "warn" }); }).finally(() => { accessTurn.value++; });
+    } });
+  } catch (e) {
+    // Half of it would let nobody do anything more, but it would leave a role nobody chose.
+    if (d.steps.length > 1) await back().catch(() => null);
+    toast(explain(e), { icon: "warn" });
+  } finally { accessTurn.value++; }
 }

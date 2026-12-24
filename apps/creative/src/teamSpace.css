@@ -10,7 +10,8 @@
 @keyframes team-in { from { opacity: 0; transform: translateX(var(--sp-6)); } to { opacity: 1; transform: none; } }
 .creative-app.team-space .team-bar { position: sticky; top: 0; z-index: 1; /* style-ok: the bar stays above the page as it scrolls */ background: var(--ground); }
 .creative-app .team-kicker { font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; }
-.creative-app.team-space > section, .creative-app.team-space > .team-nudge, .creative-app.team-space > .team-grid, .creative-app.team-space > .mini-empty { box-sizing: border-box; max-width: var(--team-measure); }
+.creative-app.team-space > section, .creative-app.team-space > .team-nudge, .creative-app.team-space > .team-grid, .creative-app.team-space > .mini-empty { box-sizing: border-box; width: 100%; max-width: var(--team-measure); align-self: center; }
+.creative-app.team-space > .team-hero, .creative-app.team-space > .team-nudge { width: calc(100% - 2 * var(--sp-3)); max-width: calc(var(--team-measure) - 2 * var(--sp-3)); }
 
 /* ---------------------------------------------------------------- banner */
 .creative-app .team-hero {

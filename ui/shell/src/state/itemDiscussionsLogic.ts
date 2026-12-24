@@ -2,9 +2,10 @@
 // is kept up to date, read marks, and the words shown. `itemDiscussions.ts` feeds these; no signals and no fetch here. What an
 // entry may say, how it changes and how rows are ordered is `sdk/types/discussionIndex.ts`, shared with Platform tools.
 import type { CollabScope } from "@mini/types";
-import { parseEntry, type DiscussionEntry } from "@mini/types/discussionIndex";
+import { parseEntry, type Decision, type DiscussionEntry } from "@mini/types/discussionIndex";
 import type { SharedInfo, SharedItem } from "@mini/types/sharedItem";
 import type { CoreDoc, CoreEntry } from "./coreRooms";
+import { hasWords } from "./words";
 
 export { DECISIONS_MAX, ID, actor, applyChange, decidedRows, decisionsFull, entryValue, doneWords, listRows, parseEntry, time, withWords, type Actor, type Decision, type DiscussionChange, type DiscussionEntry, type ListFilter, resolvedWords } from "@mini/types/discussionIndex";
 
@@ -14,6 +15,18 @@ export interface DiscussedItem extends SharedItem { appId: string; viewId?: stri
 const COUNT_MAX = 1_000_000_000;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const count = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= COUNT_MAX ? v : null);
+
+export type DecidedRow = DiscussionEntry & { decided: Decision[] };
+/** The decisions that have every word of `q`: in what was decided, what it was before, who marked it, or the item it is about. All of them without words. */
+export const findDecided = (rows: readonly DecidedRow[], q: string, appName: (id: string) => string): DecidedRow[] =>
+  q.trim() ? rows.flatMap((e) => { const decided = e.decided.filter((d) => hasWords(q, [d.text, d.was?.text, d.by.name, e.title, appName(e.app)])); return decided.length ? [{ ...e, decided }] : []; }) : [...rows];
+
+/** The decisions as plain text to paste somewhere else: by item, everyone by name and every day with its year, because "you" and "today" mean nothing there. */
+export function decidedText(rows: readonly DecidedRow[], place: string, appName: (id: string) => string): string {
+  const day = (at: number) => new Date(at).toLocaleDateString(undefined, { dateStyle: "medium" });
+  const who = (d: Omit<Decision, "was">) => `${d.by.name}${d.via ? ` via ${d.via}` : ""}, ${day(d.at)}`;
+  return [`Decisions in ${place}`, ...rows.map((e) => [`${e.title} (${appName(e.app)})`, ...e.decided.map((d) => `- ${d.text} (${who(d)})${d.was ? `\n  Before: ${d.was.text} (${who(d.was)})` : ""}`)].join("\n"))].join("\n\n");
+}
 
 /** What I have not read: messages past my mark; my own last message means I had seen everything before it. */
 export const unreadIn = (e: Pick<DiscussionEntry, "count" | "lastSeq" | "last">, readSeq: number, me: string | undefined): number =>

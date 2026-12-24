@@ -10,12 +10,14 @@ const noFolder = (e: unknown): boolean => {
   return d?.reason === "no_workspace_folder" || d?.detail?.reason === "no_workspace_folder" || /workspace has no folder/i.test(String((e as { message?: unknown } | null)?.message ?? ""));
 };
 export const isNoFolder = noFolder;
+/** A save with nowhere to go: the dialog offers to set up a folder, and saves once there is one. */
+export const NO_FOLDER = "This workspace has no folder to save in yet.";
 
 /** Why a file did not open. */
 export function openFailure(name: string, e: unknown): string {
   if (e instanceof TableError) return e.message;
   if (e instanceof TooBig) return `${name} is ${bytes(e.size)}. Tables opens files up to ${bytes(MAX_BYTES)}.`;
-  if (noFolder(e)) return "This workspace has no folder yet. Set one in Settings › Workspaces, or open a file from this computer.";
+  if (noFolder(e)) return "This workspace has no folder yet. Set one up in Files, or open a file from this computer.";
   switch (refusalOf(e)) {
     case "gone": return `${name} is not in the workspace any more. It may have been moved, renamed or deleted.`;
     case "taken": return "Tables may not read this workspace's folder. You can allow it on Tables' page in the Library.";
@@ -53,6 +55,8 @@ export function saveFailure(name: string, r: Extract<Written, { ok: false }>, ch
 
 /** Why a copy could not be written, under its name box. */
 export function copyFailure(name: string, r: Extract<Written, { ok: false }>, what = "copy"): string {
+  // The host says "forbidden" for this too, which would read as a folder this computer keeps closed.
+  if (noFolder(r.error)) return NO_FOLDER;
   switch (r.why) {
     case "exists": return `There is already a file called ${name} there. Choose another name.`;
     case "notAllowed": case "taken": return "Tables may not add files to this workspace. You can allow it on Tables' page in the Library.";
@@ -60,7 +64,7 @@ export function copyFailure(name: string, r: Extract<Written, { ok: false }>, wh
     case "readOnly": return "This computer did not let Mini write in that folder.";
     case "full": return "The disk is full. Make some room, then try again.";
     case "host": return "Tables could not reach Mini. Try again in a moment.";
-    default: return isNoFolder(r.error) ? "This workspace has no folder yet. Set one in Settings › Workspaces." : `The ${what} could not be saved. ${r.error instanceof Error ? r.error.message : ""}`.trim();
+    default: return `The ${what} could not be saved. ${r.error instanceof Error ? r.error.message : ""}`.trim();
   }
 }
 
