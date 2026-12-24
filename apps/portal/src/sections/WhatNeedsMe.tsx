@@ -57,7 +57,7 @@ export function TaskRow({ item, onOpen }: { item: Extract<NeedItem, { type: "tas
   );
 }
 
-/** The one calm empty state: nothing waits, and what will show up here when something does. */
+/** The one calm empty state: nothing waits. */
 export function NeedsEmpty() {
-  return <p class="muted pt-need-empty">You are all caught up. Mentions, tasks that are due and requests for you show up here.</p>;
+  return <p class="muted pt-need-empty">You are all caught up.</p>;
 }

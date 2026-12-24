@@ -232,6 +232,34 @@ describe("a teammate", () => {
     expect(((await host.run(worker, "sharedcosts.groups.list.v1", {})) as { groups: unknown[] }).groups).toHaveLength(1);
   });
 
+  it("is asked whether a payment to them came, says yes with one press, and can take it back", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    shell.opener?.(flat);
+    await press("Ben");
+    expect(text()).not.toContain("Did this payment reach you?");
+    for (const amount of [40, 50]) await act(async () => { await (worker["sharedcosts.payment.add.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ group: flat, from: "Me", to: "Ben", amount }, asha.groups.ctx()); });
+    await says("Did these payments reach you?");
+    expect(names(".who button")).toEqual(["Open: Asha paid you ₹50", "Confirm: Asha paid you ₹50", "Open: Asha paid you ₹40", "Confirm: Asha paid you ₹40"]);
+    await press("Confirm: Asha paid you ₹50");
+    await says("Confirmed: Asha paid you, ₹50.");
+    await says("Payment, confirmed by you");
+    await says("Did this payment reach you?");
+    await press("Undo");
+    await says("Did these payments reach you?");
+    await press("Confirm: Asha paid you ₹40");
+    await until("one left", () => names(".who button").length === 2);
+    button("Confirm: Asha paid you ₹50")?.focus();
+    await press("Confirm: Asha paid you ₹50");
+    await until("no question", () => !document.querySelector(".who"));
+    // The keyboard is not lost with the button that went.
+    expect(document.activeElement?.tagName).toBe("H1");
+    // It can be said the other way later, from the payment's own menu.
+    await act(async () => { button("More for Asha paid you")?.click(); });
+    await press("Take confirmation back");
+    await says("Not confirmed any more: Asha paid you");
+    await says("Did this payment reach you?");
+  });
   it("who may only look reads everything and is offered nothing that would fail", async () => {
     await ashaShares();
     await open(team.person("u4", "Vic", "viewer"));

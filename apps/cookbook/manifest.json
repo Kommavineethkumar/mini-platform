@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2469,6 +2469,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "cookbook.launcher.dishes.v1"
+    },
     "commands": [
       {
         "id": "dish",
@@ -2505,7 +2508,8 @@
             "title": "2 onions",
             "required": true
           }
-        ]
+        ],
+        "fallback": true
       }
     ]
   },
