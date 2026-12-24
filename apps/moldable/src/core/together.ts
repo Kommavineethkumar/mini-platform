@@ -49,6 +49,12 @@ export const PRESS_MOST = 20;
 export const MINE_MOST = 100;
 export const ROWS_MOST = 300;
 export const WORDS_MOST = 120;
+/** Steps of the script for one drawing or one press: a tenth of a second or so, since it is drawn again at a teammate's every change. */
+export const RUN_STEPS = 1_000_000;
+/** The same for a script that asks much of a few steps. */
+export const RUN_MS = 1000;
+/** What is drawn of one list, across, and of one text. */
+const WIDE_MOST = 24, TEXT_MOST = 10_000, WORD_MOST = 300;
 
 const VIEW_ONLY = "Your access is view only: you can see this, but not change it.";
 
@@ -90,20 +96,35 @@ const ID = /^(?:k\/(.+)|m\/([^/\s]{1,80}))$/u;
 const isKey = (k: string): boolean => !!k && !BLOCKED.has(k) && cleanLine(k, KEY_MOST).trim() === k;
 const mineId = (person: string): string => `m/${person}`;
 
+const idProblem = (id: string): boolean => { const at = ID.exec(id); return !at || (at[1] !== undefined && !isKey(at[1])); };
+
 /** Why the room must not take this entry, or null. */
 export function valueProblem(id: string, value: unknown): string | null {
-  const at = ID.exec(id), e = value as Partial<ValueEntry> | null;
-  if (!at || (at[1] !== undefined && !isKey(at[1]))) return "not part of a view";
+  const e = value as Partial<ValueEntry> | null;
+  if (idProblem(id)) return "not part of a view";
   if (!e || typeof e !== "object" || e.v !== 1 || typeof e.by !== "string" || e.by.length > 400 || !Number.isFinite(e.made)) return "not part of a view";
   try { plain(e.value); return null; } catch { return "not plain data"; }
+}
+
+/** What was read of an entry, kept as long as its value: a room tells of all that is in it at each change, and reading 2,000 takes a while. */
+const readings = new WeakMap<object, Omit<ValueEntry, "v"> | null>();
+/** The entry with this id, or null when it is none that may be there. Its value is shared: a script gets a copy. */
+export function readEntry(id: string, value: unknown): Omit<ValueEntry, "v"> | null {
+  if (value === null || typeof value !== "object" || idProblem(id)) return null;
+  let read = readings.get(value);
+  if (read === undefined) {
+    const e = value as ValueEntry;
+    read = valueProblem(id, value) ? null : { value: plain(e.value), by: calledBy(e.by), made: e.made };
+    readings.set(value, read);
+  }
+  return read;
 }
 
 /** What is there, first put first. What one person says for themselves counts only when that person wrote it, by the room's word. */
 export function rowsOf(entries: readonly { id: string; value: unknown; by: string; pending?: boolean }[], me: string): ValueRow[] {
   const all = entries.flatMap(({ id, value, by, pending }) => {
-    if (valueProblem(id, value)) return [];
-    const [, key, person] = ID.exec(id) ?? [], e = value as ValueEntry;
-    return person !== undefined && person !== by ? [] : [{ id, key, value: plain(e.value), from: by, by: by === me ? "You" : calledBy(e.by), mine: by === me, made: e.made, waiting: !!pending }];
+    const [, key, person] = ID.exec(id) ?? [], e = readEntry(id, value);
+    return !e || (person !== undefined && person !== by) ? [] : [{ id, key, value: e.value, from: by, by: by === me ? "You" : e.by, mine: by === me, made: e.made, waiting: !!pending }];
   }).sort((a, b) => a.made - b.made || (a.id < b.id ? -1 : 1));
   const count = new Map<string, number>(), out: ValueRow[] = [];
   for (const { from, ...row } of all) {
@@ -173,26 +194,54 @@ function given<T>(place: Pick<Place, "me" | "rows" | "canWrite">, changes: Chang
 type Press = (team: unknown, words?: string) => unknown;
 /** One thing to press: a choice, or something on a list. Without `press` it is only shown. */
 export interface Choice { label: string; detail: string; on: boolean; press?: Press; remove?: Press }
-export interface Drawing { say: string; picks: Choice[]; ask?: { label: string; button: string; press: Press }; view?: ViewSpec }
+/** `cut`: a list in it was longer than what is drawn. */
+export interface Drawing { say: string; picks: Choice[]; ask?: { label: string; button: string; press: Press }; view?: ViewSpec; cut: boolean }
 /** A script's own drawing of the value. */
 export type Together = (team: unknown) => unknown;
+/** A script at work for one place. `within`: one budget of steps for all that it does meanwhile. `end`: nothing of it goes on. */
+export interface Running { together: Together; within<T>(f: () => T): T; end(): void }
 
 /** The view has a part to be used together. Read from its text, because a script that is off does not run to be asked. */
 export const canTogether = (source: string): boolean => /\btogether\s*[:(]/.test(source);
 
 const said = (x: unknown, most = 300): string => (x === undefined || x === null ? "" : cleanText(typeof x === "string" ? x.slice(0, most) : preview(x, most)));
-const pressOf = (x: unknown): Press | undefined => (typeof x === "function" ? (team, ...words) => Reflect.apply(x, undefined, [team, ...words]) : undefined);
+
+/**
+ * A script's view cut to what a window can draw, before it is copied: a million rows, or one word of a million letters, would stop it.
+ * `value` stays as it is, since it is opened and not drawn.
+ */
+function cutView(x: unknown, run: Pick<Running, "within">, tell: () => void, name = "", deep = 0): unknown {
+  if (typeof x === "string") { const most = name === "text" || name === "source" || !name ? TEXT_MOST : WORD_MOST; return x.length > most ? `${x.slice(0, most - 1)}…` : x; }
+  if (x === null || typeof x !== "object" || deep > 4) return x;
+  if (Array.isArray(x)) {
+    const out: unknown[] = [], most = name === "columns" || name === "cells" || name === "series" ? WIDE_MOST : ROWS_MOST;
+    if (x.length > most) tell();
+    for (let i = 0; i < x.length && i < most; i++) out.push(name || typeof x[i] === "string" ? cutView(x[i], run, tell, "word", deep + 1) : x[i]);
+    return out;
+  }
+  const kind = Object.getPrototypeOf(x);
+  if (kind !== Object.prototype && kind !== null) return x;
+  return Object.fromEntries(Object.keys(x).slice(0, WIDE_MOST).map((k) => {
+    const part = (x as Record<string, unknown>)[k];
+    if (k === "children" && typeof part === "function") return [k, () => run.within(() => cutView(Reflect.apply(part, undefined, []), run, tell, "rows", 1))];
+    return [k, k === "value" ? part : cutView(part, run, tell, k, deep + 1)];
+  }));
+}
 
 /** A copy, like `asSpec`: every word in it is a string, and nothing of it can change later. */
-function asDrawing(x: unknown): Drawing {
-  if (x === null || typeof x !== "object" || Array.isArray(x) || isSpec(x)) return { say: "", picks: [], view: asSpec(x) };
+function asDrawing(x: unknown, run: Running): Drawing {
+  let cut = false;
+  const viewOf = (v: unknown) => asSpec(cutView(v, run, () => { cut = true; }));
+  const pressOf = (f: unknown): Press | undefined => (typeof f === "function" ? (team, ...words) => run.within(() => Reflect.apply(f, undefined, [team, ...words])) : undefined);
+  if (x === null || typeof x !== "object" || Array.isArray(x) || isSpec(x)) { const view = viewOf(x); return { say: "", picks: [], view, cut }; }
   const d = x as Record<string, unknown>, rows = Array.isArray(d.picks) ? d.picks : [], picks: Choice[] = [];
   for (let i = 0; i < rows.length && picks.length < ROWS_MOST; i++) {
     const p = Object(rows[i]) as Record<string, unknown>;
     picks.push({ label: said(p.label) || "Untitled", detail: said(p.detail), on: p.on === true, press: pressOf(p.press), remove: pressOf(p.remove) });
   }
-  const a = d.ask ? (Object(d.ask) as Record<string, unknown>) : undefined, ask = pressOf(a?.press), view = d.view;
-  return { say: said(d.say), picks, ...(ask ? { ask: { label: said(a?.label, 80) || "Add something", button: said(a?.button, 40) || "Add", press: ask } } : {}), ...(view === undefined || view === null ? {} : { view: asSpec(view) }) };
+  if (rows.length > ROWS_MOST) cut = true;
+  const a = d.ask ? (Object(d.ask) as Record<string, unknown>) : undefined, ask = pressOf(a?.press), view = d.view === undefined || d.view === null ? undefined : viewOf(d.view);
+  return { say: said(d.say), picks, ...(ask ? { ask: { label: said(a?.label, 80) || "Add something", button: said(a?.button, 40) || "Add", press: ask } } : {}), ...(view && { view }), cut };
 }
 
 /**
@@ -202,14 +251,18 @@ function asDrawing(x: unknown): Drawing {
 export function lookedAt(value: unknown): unknown { try { return plain(value); } catch { return preview(value, 500); } }
 
 /** Draws what is there. Throws what the script throws. */
-export const draw = (together: Together, place: Pick<Place, "me" | "rows" | "canWrite">): Drawing => asDrawing(given(place, undefined, (team) => together(team)));
+export const draw = (run: Running, place: Pick<Place, "me" | "rows" | "canWrite">): Drawing => run.within(() => asDrawing(given(place, undefined, (team) => run.together(team)), run));
+
+const SECRET = "That looks like a secret, so it was not shared.";
 
 /** What a press changes, for the app to send. Nothing at all when the script fails half way, or when something looks like a secret. */
 export function pressed(press: Press, place: Pick<Place, "me" | "rows" | "canWrite">, words?: string): Changes {
+  // Before the script has them: it could keep them, or take them apart, and pass them on where nobody would know them again.
+  if (words !== undefined && secretLine(words)) throw new Error(SECRET);
   const changes: Changes = new Map();
   given(place, changes, (team) => press(team, ...(words === undefined ? [] : [words])));
   for (const [id, value] of changes) {
-    if (secretLine([...(id.startsWith("k/") ? [id.slice(2)] : []), ...textsIn(value)].join("\n"))) throw new Error("That looks like a secret, so it was not shared.");
+    if (secretLine([...(id.startsWith("k/") ? [id.slice(2)] : []), ...textsIn(value)].join("\n"))) throw new Error(SECRET);
   }
   return changes;
 }

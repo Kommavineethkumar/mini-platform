@@ -35,6 +35,10 @@ export const FOLLOW_SITE_ITEM = "menu:followSite";
 export const READ_ALOUD_ITEM = "menu:readAloud";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
+/** Collections (collectCard.ts): the page in front onto one of them, and the page that shows them all. */
+export const COLLECT_ITEM = "menu:addToCollection";
+export const COLLECTIONS_ITEM = "menu:collections";
+export const COLLECT_LABEL = "Add to collection…";
 export const TABLES_LABEL = "Get a table from this page…";
 /** Add dates from this page (pageDates.ts), to look at in Schedule: the same row in both menus. */
 export const DATES_ITEM = "menu:dates";
@@ -127,6 +131,8 @@ export interface ToolbarInput {
   tables?: boolean;
   /** The tab's page can be read for its dates and Schedule is here (pageDates.ts `canTakeDates`): the menu offers Add dates from this page. */
   dates?: boolean;
+  /** The page may go on a collection (collectCard.ts `canAddCard`): never a private tab's or an agent's. */
+  addCard?: boolean;
   /** Its files can be listed and saved together (pageFiles.ts `canTakeFiles`). */
   files?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
@@ -199,6 +205,8 @@ const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a
 const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
 const MENU_DATES: ToolbarMenuEntry = { id: DATES_ITEM, label: DATES_LABEL, icon: "cal" };
+const MENU_ADD_CARD: ToolbarMenuEntry = { id: COLLECT_ITEM, label: COLLECT_LABEL, icon: "layers" };
+const MENU_COLLECTIONS: ToolbarMenuEntry = { id: COLLECTIONS_ITEM, label: "Collections", icon: "layers" };
 const MENU_FILES: ToolbarMenuEntry = { id: FILES_ITEM, label: FILES_LABEL, icon: "download" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
@@ -321,7 +329,8 @@ function fitMenu(m: ToolbarMenuEntry[]): ToolbarMenuEntry[] {
   if (m.length <= TOOLBAR_LIMITS.menu) return m;
   const plain = m.filter((e) => !HEADINGS.has(e));
   for (let k = plain.length - 1; k >= 0 && plain.length > TOOLBAR_LIMITS.menu; k--) if (plain[k]?.id.startsWith("unsnooze:")) plain.splice(k, 1);
-  return plain;
+  // With none of them left, their title has nothing under it.
+  return plain.some((e) => e.id.startsWith("unsnooze:")) ? plain : plain.filter((e) => e.id !== "t2" && e.id !== "s4");
 }
 
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
@@ -344,8 +353,10 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(MENU_SEP_7);
   m.push(MENU_FIND_TABS);
+  m.push(MENU_COLLECTIONS);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (i.web) m.push(...MENU_THIS_PAGE);
+  if (i.web && i.addCard) m.push(MENU_ADD_CARD);
   if (!i.standalone) {
     if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE, MENU_TEAM_LINK, MENU_SITE_NOTE);
     if (i.pick) m.push({ id: "menu:pickPage", label: i.pick, icon: "star" });
