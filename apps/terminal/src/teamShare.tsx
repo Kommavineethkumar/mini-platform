@@ -6,10 +6,11 @@ import type { JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CmdEntry } from "./cmdLog";
 import { draftOfCommand, draftOfSnippet, draftOfText, plainName, shareKey, shareTitle, type Draft, type SnippetDraft } from "./commandShare";
-import { draftOfCommands, looksLikeBook, newStep, type BookDraft } from "./runbook";
+import { bookId, draftOfCommands, looksLikeBook, newStep, type BookDraft } from "./runbook";
 import { putAtPrompt } from "./commandLabs";
 import { copyToClipboard, type LiveSession } from "./live";
 import { newsAt, openShareRoom, type ShareRoom, type TeamShare, type TeamSnippet } from "./shareRoom";
+import type { NoteDraft } from "./RunThroughs";
 import { maskedText } from "./secretCover";
 import type { SuggestDraft } from "./suggest";
 
@@ -103,6 +104,8 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const unsent = useRef(new Map<string, BookDraft>());
   /** Suggestions being written, by the command they are for. */
   const tips = useRef(new Map<string, SuggestDraft>());
+  /** Notes on steps being written, by runbook: one in each. */
+  const noting = useRef(new Map<string, NoteDraft>());
   /** The row the list goes back to. */
   const cameFrom = useRef<string | null>(null);
   /** One for each "Undo" that may still be on the screen (Mini shows four notices at most), the newest last. */
@@ -129,7 +132,12 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
       // The workspace can change while a room opens.
       if (!r || !live || r.scope !== key) { r?.close(); return null; }
       mine = r;
-      offs = [r.onChange(() => setTurn((n) => n + 1)), r.onRefused((why) => mini.ui.toastError(why))];
+      offs = [r.onChange(() => setTurn((n) => n + 1)), r.onRefused((why, notes) => {
+        // A note comes back to its field, unless another is being written there.
+        for (const n of notes) { const at = r.runbooks().find((b) => bookId(b.key) === n.book)?.key; if (at && !noting.current.has(at)) noting.current.set(at, { step: n.step, text: n.text }); }
+        setTurn((n) => n + 1);
+        mini.ui.toastError(why);
+      })];
       setRoom(r);
       return r;
     });
@@ -282,6 +290,12 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     if (b) did("started it over", { key: k, title: b.title });
     return back;
   }, "Started over");
+  const note = async (k: string, step: string, text: string) => {
+    const old = room?.runbooks().find((b) => b.key === k)?.steps.find((s) => s.id === step)?.notes.some((n) => n.mine);
+    const waits = await (await reach()).note(k, step, text), b = old || waits ? undefined : arrived(k);
+    if (b) did("added a note to a step", { key: k, title: b.title });
+    mini.ui.toast(sent(waits, old ? `Changed for ${name}` : undefined));
+  };
   const state = failed ? "failed" : room?.status ?? "loading";
   const unseen = listed ? 0 : news.filter((t) => t > last).length;
   const put = async (command: string, before = () => setReading(null)) => {
@@ -310,6 +324,13 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     panel: !open || !key || !V || !looked ? null : bookAt ? <V.RunbookPanel key={bookAt} book={book} state={state} canShare={canShare} over={d.over} focus={takeFocus.current} discuss={talk}
       onTick={(s, on) => void tick(bookAt, s.id, on)}
       onStartOver={() => void startOver(bookAt)}
+      notes={canShare ? {
+        team: name, offline: room?.status === "offline", kept: () => noting.current.get(bookAt),
+        onWrite: (d) => { if (d) noting.current.set(bookAt, d); else { noting.current.delete(bookAt); setTurn((n) => n + 1); } },
+        onShare: (step, text) => note(bookAt, step, text),
+        onTake: (step) => void undoable(() => room?.takeNote(bookAt, step), "Took back your note"),
+      } : undefined}
+      onForget={(run) => void undoable(() => room?.forget(bookAt, run), "Removed")}
       onPut={d.activeId ? (command) => void put(command, () => {}) : undefined}
       onChange={(b) => setWritingBook({ key: b.key, title: b.title, steps: b.steps.map(({ id, text, command }) => ({ id, text, command })) })}
       onStop={stop} onRetry={retry} onBack={() => openBook(null)} onClose={close} />
