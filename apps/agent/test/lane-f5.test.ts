@@ -41,14 +41,17 @@ describe("files a run made (DC3)", () => {
     expect(splitFiles([replaced, fresh]).removable).toEqual([]); // no delete action exists for paths
   });
 
-  it("a run's ledger lists the notes it created and the files it wrote, with a check before each write", async () => {
+  it("a run's ledger lists the notes it created and the files it wrote, with a check before and after each write", async () => {
     const write = action("editor.write.v1", "local", "editor");
     const read = action("editor.read.v1", "none", "editor");
+    let wrote: string | undefined;
     const p = new FakePlatform({
       actions: [notesCreate, notesDelete, write, read],
       invoke: (a, input) => {
+        if (a === "editor.read.v1" && wrote !== undefined) return { status: "ok", output: { content: wrote } };
         if (a === "editor.read.v1") throw Object.assign(new Error("No such file"), { code: "not_found" });
         if (a === "notes.create.v1") return { status: "ok", output: { id: "n_9", note: { id: "n_9" } } };
+        wrote = (input as { content: string }).content;
         return { status: "ok", output: { path: (input as { path: string }).path, bytes: 3 } };
       },
       script: [
@@ -58,7 +61,7 @@ describe("files a run made (DC3)", () => {
     });
     const r = await runTurn(p, { text: "make things", options: opts() });
     expect(r.run.files).toMatchObject([{ action: "notes.create.v1", id: "n_9", existed: false, deleteAction: "notes.delete.v1" }, { action: "editor.write.v1", path: "/tmp/out.md", existed: false }]);
-    expect(p.invocations.map((i) => i.action)).toEqual(["notes.create.v1", "editor.read.v1", "editor.write.v1"]);
+    expect(p.invocations.map((i) => i.action)).toEqual(["notes.create.v1", "editor.read.v1", "editor.write.v1", "editor.read.v1"]);
     const store = new AgentStore(p.store);
     expect((await store.chatFiles(r.conversation.id)).files).toHaveLength(2);
   });

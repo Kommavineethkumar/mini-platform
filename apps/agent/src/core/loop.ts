@@ -102,9 +102,10 @@ import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
+import { checkChange, checkedWords, checkFile, checkNote, settleChecks } from "./change-held";
 import { closeChecked, closeUnchecked, doubtNote, doubts, checkWords, parsePlanCheck, planOpenNote } from "./plan-check";
 import { PLAN_OWED, PLAN_SENT_BACK, PLAN_WAITS, PlanGate, changeKey, mayStart, planFromList, planHeldNote, waitingPlanNote } from "./plan-first";
-import { carryOnNote, changesMade, doneItems, lastWordsNote, nextLimit, openItemsNote, openWorkNote, outcomeUnknown, promiseNote, stepsLeftNote, stillRunningNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { carryOnNote, changesMade, doneItems, lastWordsNote, nextLimit, openItemsNote, openWorkNote, outcomeUnknown, promiseNote, claimsChange, claimNote, ownsUp, overclaimNote, withNotice, stepsLeftNote, stillRunningNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
 import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
@@ -2131,7 +2132,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const web = webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : [])));
         // Labs (Stain): the episode keeps the agent's last words; a page's value in them goes into memory with its mark.
         if (carry && !parent) carry.noteEpisode(text);
-        await memory.recordTask({ prompt: input.text, outcome: text, runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web, earlierWeb: webHostsSeen(pagesIn(conv!.history)), private: runWasPrivate(run) }, memCtx).catch(() => undefined);
+        await memory.recordTask({ prompt: input.text, outcome: withNotice(run, text), runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web, earlierWeb: webHostsSeen(pagesIn(conv!.history)), private: runWasPrivate(run) }, memCtx).catch(() => undefined);
       }
       // What the model was shown and the run finished with is reinforced; what nobody used fades (MEM4).
       if (status === "done") await memory.noteUsed(memoryShown.usedIds, memCtx).catch(() => undefined);
@@ -3426,6 +3427,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let verifyNudged = false;
   /** Reminders of open checklist items so far, and how many were finished at the last one. */
   let todoNudges = 0, doneAtNudge = -1;
+  /** Asked once to make its answer match the record. */
+  let claimNudged = false;
+  /** Nothing the model can see of this chat changed anything: no change, no helper, no command, in this run or before it. */
+  const madeNothing = () => !run.bgTasks?.length && !conv!.compactions && !run.steps.some((s) => s.kind === "agent" || (s.kind === "tool" && (s.virtual ? s.virtualKind !== "upkeep" : s.risk !== "read" || s.status !== "ok"))) &&
+    !conv!.history.some((m) => m.role === "assistant" && typeof m.content !== "string" && m.content.some((b) => b.type === "tool_use" && resolveTool(allTools, b.name)?.sideEffect !== "none"));
   /** Replies carried on after they were cut off, and the text the next one goes on with. */
   let carriedOn = 0;
   let goesOn: { type: "text"; text: string } | undefined;
@@ -4046,6 +4052,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           unknownCalls.add(callKey);
         }
       }
+      // Did it hold? The app's answer says so for nothing; only a file is read back, by Mini, and no text of it goes to the model.
+      if (!simulated && !blocked && !step.unsettled) {
+        const answer = withoutEnvelope(res.output);
+        if (action.sideEffect !== "none") {
+          const sent = before?.kind === "path" && afterText !== undefined ? afterText : undefined;
+          const { check, shown } = sent !== undefined ? checkFile(sent, (await readBefore(action.id, input)) ?? {}) : checkChange(action.id, scoped, answer);
+          if (check) {
+            step.check = check;
+            step.summary = checkedWords(check).replace(/^./, (c) => c.toUpperCase());
+          } else if (shown) step.shown = true;
+        }
+        settleChecks(run.steps, step, scoped, answer, action.sideEffect === "none");
+      }
       // Page content is data (H7): wrap it, and let a page that talks to the agent drop the run to Ask.
       const web = inspectResult(action.id, res.output);
       // Anything else it read may hold somebody's orders too: a file, a note, a task, a command's output.
@@ -4113,6 +4132,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const earlier = earlierSameResult(walled(conv!.history), content);
         if (earlier) content = sameResultNote(earlier.name, earlier.input, content.length);
       }
+      if (step.check) content += `\n${checkNote(step.check, !!web.web || !!planted)}`;
       await afterResult(action.id, input, res, step);
       await saveRun();
       const resultContent: string | ToolResultContentBlock[] = extracted.images.length
@@ -5215,6 +5235,24 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           if (execution) await execution.boundary();
           else await saveRun();
           continue;
+        }
+        // The answer has to say what the record says. A reply that tells of a change no call made, or that says nothing of one
+        // that came out other than asked, is written once more; what it still leaves out, the notice at the end says.
+        if (!claimNudged && specs.length > 0 && !lastWords && !activeProvider?.startsWith("acp_") && (turn.stopReason ?? "end_turn") === "end_turn") {
+          const off = openChangeSteps().filter((s) => s.check && s.check.state !== "silent");
+          const note = off.length && !ownsUp(turn.text) ? overclaimNote(unresolvedLabels(off))
+            : madeNothing() && claimsChange(turn.text, offered.map((a) => a.appName ?? "")) ? claimNote() : "";
+          if (note) {
+            claimNudged = true;
+            appendUser(conv.history, note);
+            run.segments.push({ type: "notice", kind: "info", text: "Asked the agent to put its answer right: it did not match what Mini recorded." });
+            textSeg = undefined;
+            thinkSeg = undefined;
+            await saveConv();
+            if (execution) await execution.boundary();
+            else await saveRun();
+            continue;
+          }
         }
         // The plan the person started is still open: the result is checked against it before the last word. Asked once. A
         // reply that ends on a question waits for the person, and one to another message never touched the plan.

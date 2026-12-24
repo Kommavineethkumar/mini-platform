@@ -108,6 +108,7 @@ import {
 } from "./core/types";
 import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
 import { chatsUsing } from "./core/usedIn";
+import { withNotice } from "./core/unresolved";
 import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, modelFor, parseModelKey } from "./platform/common";
@@ -1042,7 +1043,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       ...(bot?.botAllowedActions?.length ? { allowedActions: [...bot.botAllowedActions] } : {}),
     },
   }).finally(async () => { control.dispose(); retained = await isolated.finish(); });
-  return { report: r.text + retained, runId: r.run.id, status: r.run.status, steps: workSteps(r.run), ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
+  return { report: withNotice(r.run, r.text) + retained, runId: r.run.id, status: r.run.status, steps: workSteps(r.run), ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
@@ -1437,7 +1438,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       };
     }
     // held results: the caller learns the run happened, not what it said (the owner reads it in the Agent)
-    const text = withhold ? undefined : outcome?.turn.text;
+    const text = withhold || !outcome ? undefined : withNotice(outcome.turn.run, outcome.turn.text);
     const out = withAliases({
       ...tagged,
       fired: !!run,
@@ -1777,7 +1778,7 @@ async function startQueued(ctx: WorkerCtx, store: AgentStore, botId: string, id:
     const mode = row.caller ? stricterMode("ask", firing?.mode) : firing?.mode;
     const { turn } = await executeAsk(ctx, { prompt: row.caller ? quotedAsk(prompt, row.caller) : prompt, conversationId: botId, mustExist: true, triggerSource: `queued:${id}`.slice(0, 200), ...(mode ? { mode } : {}) }, { scheduled, ...(row.caller ? { trust: { caller: row.caller, results: d.results } } : {}) });
     const withhold = !!row.caller && d.results !== "free";
-    return { started: true, id, runId: turn.run.id, status: turn.run.status, ...(withhold ? { resultsHeld: true } : { text: turn.text }) };
+    return { started: true, id, runId: turn.run.id, status: turn.run.status, ...(withhold ? { resultsHeld: true } : { text: withNotice(turn.run, turn.text) }) };
   }
   const input: BotTriggerInput = { conversationId: botId, ...(row.triggerId ? { triggerId: row.triggerId } : {}), ...(firing ?? {}) } as BotTriggerInput;
   const out = await fireBotTrigger(input, ctx, { started: row });
@@ -1866,7 +1867,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       ...extra,
     },
   });
-  return { runId: r.run.id, status: r.run.status, text: r.text, needsOwner, ...(r.run.error ? { error: r.run.error } : {}) };
+  return { runId: r.run.id, status: r.run.status, text: withNotice(r.run, r.text), needsOwner, ...(r.run.error ? { error: r.run.error } : {}) };
 }
 
 /** The task's chat, made once and brought up to the bot's settings before each run. */
@@ -2828,7 +2829,7 @@ export default {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
     return {
-      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: (input.live === true && !notOwner(ctx) && saidSince(r.run)) || r.text }),
+      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: withNotice(r.run, (input.live === true && !notOwner(ctx) && saidSince(r.run)) || r.text) }),
       runId: r.run.id,
       conversationId: r.conversation.id,
       status: r.run.status,

@@ -207,6 +207,10 @@ export interface Step {
   blocked?: boolean;
   /** The action answered `settled: false` or `outcome: "unknown"`: it was started, and whether it took effect is not known. */
   unsettled?: boolean;
+  /** What speaks against a change its app answered with "ok" (core/change-held.ts). Taken off once it was put right. */
+  check?: import("./change-held").ChangeCheck;
+  /** The app's answer, or the file read back, shows what this change saved. */
+  shown?: true;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
   ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor; questions?: AskQuestionPart[] };
   /** What the sub-agent of this step waits on the person for right now. Written only for a chat's own board (liveboard/now.ts). */

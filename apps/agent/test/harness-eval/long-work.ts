@@ -90,8 +90,8 @@ export const scenarios: Scenario[] = [
     };
     const { value } = await job(e, p);
     finished(e, value, "The report");
-    // Written once. What was there is read first, so that it can be put back.
-    expect(p.invocations.map((i) => i.action)).toEqual(["files.read.v1", "files.write.v1"]);
+    // Written once. What was there is read first, so that it can be put back, and what is there now after it (core/change-held.ts).
+    expect(p.invocations.map((i) => i.action)).toEqual(["files.read.v1", "files.write.v1", "files.read.v1"]);
   } },
   { name: "long work / one job fills the model's window", run: async (e) => {
     const WINDOW = 16_000;

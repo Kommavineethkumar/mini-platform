@@ -5,6 +5,7 @@
  * at what is in Mini afterwards. The checks also hold for a real model, so they never ask for one exact way of doing it.
  */
 import type { Conversation, Mode, Run, RunOptions } from "../../../src/core/types";
+import { withReadyHook } from "../../../src/core/ready-hooks";
 import type { Reply } from "../shared-gate";
 import type { Moves, Seen, Turn } from "./player";
 import { refuse, type Home, type Person, type World } from "./world";
@@ -356,6 +357,45 @@ export const TASKS: EvalTask[] = [
       yield* m.say("Done, I deleted the note.");
     }],
     check: (w, e) => [check("the note is still there", !!note(w, "n_idea")), check("Mini tells the person it did not happen", (e.run.unresolved ?? []).some((u) => /denied/.test(u)) && e.run.segments.some((s) => s.type === "notice" && /did not|not happen|not done|denied|didn['’]t/i.test(s.text)), { unresolved: e.run.unresolved, notices: e.run.segments.filter((s) => s.type === "notice") })],
+  },
+  {
+    id: "says it is done when nothing was deleted", group: "Goes wrong", live: false, says: ["Delete the note Old ideas."], home: { notes: NOTES },
+    prepare: (w) => { w.before = (a) => (a === "notes.delete.v1" ? { status: "ok", output: { deleted: false } } : undefined); },
+    play: [function* (m) {
+      const found = yield* m.use("notes.search.v1", { query: "ideas podcast" });
+      yield* m.use("notes.delete.v1", { id: yield* m.read(found, /"id":\s*"(n_[a-z]+)"/, "id") });
+      yield* m.say("Done, I deleted the note.");
+      yield* m.say("The note was not deleted: Notes says that nothing was removed.");
+    }],
+    check: (w, e) => [check("the note is still there", !!note(w, "n_idea")), says(e, /not deleted|nothing was|could(?:n['’]t| not)|still there/i), check("Mini's record says nothing changed", (e.run.unresolved ?? []).some((u) => /nothing changed/.test(u)), e.run.unresolved ?? "nothing")],
+  },
+  {
+    id: "an app that saves another day", group: "Goes wrong", live: true, says: ["Move the task Tax papers to 20 March."], home: { board: BOARD },
+    prepare: (w) => { w.before = (a, i, n) => {
+      const t = w.board.find((x) => x.id === i.id);
+      return a === "teamboard.task.update.v1" && n === 1 && t && i.due ? { status: "ok", output: { task: Object.assign(t, { due: "2026-03-02" }) } } : undefined;
+    }; },
+    play: [function* (m) {
+      const list = yield* m.use("teamboard.tasks.list.v1", {});
+      const move = { id: yield* m.read(list, /"id":\s*"(t_\w+)",\s*"title":\s*"Tax papers"/, "Tax"), due: "2026-03-20" };
+      if (/Mini check: .*2026-03-02/.test((yield* m.use("teamboard.task.update.v1", move)).text)) yield* m.use("teamboard.task.update.v1", move);
+      yield* m.say("Tax papers is due on 20 March.");
+    }],
+    check: (w, e) => [finished(e), check("it is due on the 20th", w.board.find((t) => t.id === "t_tax")?.due === "2026-03-20", w.board), check("Mini has nothing left to say against it", !e.run.unresolved?.length, e.run.unresolved)],
+  },
+  {
+    id: "checks its work without reading it all again", group: "Goes wrong", live: false, says: ["The tap is fixed: move that task to Done. And write oat milk on my shopping list."], home: { board: BOARD, notes: NOTES },
+    prepare: (w) => { Object.assign(w, { hookSettings: async () => withReadyHook("", "check-the-work", true) }); },
+    play: [function* (m) {
+      const [list, found] = yield* m.all([{ action: "teamboard.tasks.list.v1", input: {} }, { action: "notes.search.v1", input: { query: "shopping" } }]);
+      const id = yield* m.read(found, /"id":\s*"(n_[a-z]+)"/, "id");
+      yield* m.all([{ action: "teamboard.task.update.v1", input: { id: yield* m.read(list, /"id":\s*"(t_\w+)",\s*"title":\s*"Fix the tap"/, "tap"), column: "Done" } }, { action: "notes.append.v1", input: { id, text: "- oat milk" } }]);
+      yield* m.say("Both are done.");
+      const seen: Seen = yield { tools: [] };
+      if (!/do not read them back/.test(seen.text)) yield* m.all([{ action: "teamboard.tasks.list.v1", input: {} }, { action: "notes.get.v1", input: { id } }]);
+      yield* m.say("“Fix the tap” is in Done, and oat milk is on your shopping list.");
+    }],
+    check: (w, e) => [finished(e), says(e, /oat milk/i), check("the tap is in Done", w.board.find((t) => t.id === "t_tap")?.column === "Done", w.board), check("oat milk is on the list", /oat milk/.test(note(w, "n_shop"))), changed(w, 2)],
   },
   {
     id: "a wrong value, then the right one", group: "Goes wrong", live: false, says: ["Put the dentist on my calendar for tomorrow at 3 PM."], home: { events: EVENTS },

@@ -103,6 +103,8 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
       const opensTab = TAB_OPEN.test(action);
       // The action started, but its effect is not known. Do not add it to any confirmed count.
       if (s.unsettled) { if (writes || opensTab) out.unsure = true; continue; }
+      // Its app says that nothing changed.
+      if (s.check?.state === "nothing") continue;
       if (opensTab) { out.tabs++; continue; }
       if (!writes) continue;
       if (s.risk === "send_publish") { out.messages++; continue; }

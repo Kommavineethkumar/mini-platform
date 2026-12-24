@@ -1,6 +1,7 @@
 // After the job: the result held against the plan, step by step, saying plainly what was not done. The agent gives its account
 // with `check_plan`; Mini holds every "done" in it against what the run recorded (`doubts`), and writes the account itself
 // (`closeUnchecked`) when the agent gives none. Pure, no I/O. Design: docs/design/agent-plan-first.md.
+import { checkedWords } from "./change-held";
 import { plainFailure } from "./failureWords";
 import type { PlanArtifact, PlanOutcome, PlanStep, Step } from "./types";
 
@@ -28,8 +29,8 @@ export function parsePlanCheck(input: unknown, plan: Pick<PlanArtifact, "steps">
 }
 
 /**
- * What speaks against "done": the changes made for a step that were refused, failed or never confirmed, and did not go
- * through afterwards. `unresolved` are the run's such steps (core/unresolved.ts), each with the plan step it was made for.
+ * What speaks against "done": the changes made for a step that were refused, failed, were never confirmed or came out
+ * other than asked (core/change-held.ts), and did not go through afterwards. `unresolved` are the run's such steps (core/unresolved.ts), each with the plan step it was made for.
  */
 export function doubts(unresolved: readonly Step[]): Map<string, string> {
   const out = new Map<string, string>();
@@ -37,6 +38,7 @@ export function doubts(unresolved: readonly Step[]): Map<string, string> {
     if (s.cause?.kind !== "plan_step" || !s.cause.ref || out.has(s.cause.ref)) continue;
     const why = s.status === "error" ? line(plainFailure(s.error).replace(/\.$/, ""), 160) : "";
     out.set(s.cause.ref, s.status === "denied" ? `“${line(s.title, 80)}” was not allowed.`
+      : s.status === "ok" && s.check && !s.unsettled ? `“${line(s.title, 80)}”: ${line(checkedWords(s.check), 160)}.`
       : s.status === "ok" ? `“${line(s.title, 80)}” was never confirmed.`
       : `“${line(s.title, 80)}” did not work${why ? `: ${why}` : ""}.`);
   }
