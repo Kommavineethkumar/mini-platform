@@ -27,7 +27,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMe
     ["Really done", row.usually ? `Usually ${row.usually}` : ""],
     ["Place", row.place ?? ""],
   ].filter(([, v]) => v);
-  const iAsk = asks?.by.id === me.id, iHelp = !!helps && mine;
+  const iAsk = asks?.by.id === me.id, iHelp = !!helps && mine, word = asks?.note ?? helps?.note;
   const whose = asks || helps ? turnText(c, me.id) : !turn || line.length < 2 ? "" : mine ? (passedBy ? `Your turn, passed on by ${passedBy.name}` : "Your turn") : `${turn.name}'s turn${passedBy ? `, passed on by ${passedBy.id === me.id ? "you" : passedBy.name}` : ""}`;
   const state = useRef<HTMLParagraphElement>(null), takers = useRef<HTMLOListElement>(null), times = useRef<HTMLElement>(null);
   const shown = all ? c.history : c.history.slice(0, SHOWN), keyOf = (h: SharedDone) => `${h.day}:${h.by?.id ?? ""}`;
@@ -44,8 +44,8 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMe
         <span class="ch-grow" />
         <IconButton icon="more" label={`More for ${name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>}
-      {(asks?.note || (mayWrite && (asks || iHelp))) && <div class="ch-hand">
-        {asks?.note && <p>{asks.note}</p>}
+      {(word || (mayWrite && (asks || iHelp))) && <div class="ch-hand">
+        {word && <p>{word}</p>}
         {mayWrite && (iAsk ? <Button size="sm" onClick={() => onTell(`You no longer ask for a hand: ${name}`, () => shared.askForHand(c, null))}>Never mind</Button>
           : asks ? <Button size="sm" label={`I’ll do it, for ${asks.by.name}`} onClick={() => onTell(helping(c), () => shared.help(c, true))}>I’ll do it</Button>
           : iHelp && <Button size="sm" onClick={() => onTell(`You do not do it after all: ${name}`, () => shared.help(c, false))}>I can’t after all</Button>)}

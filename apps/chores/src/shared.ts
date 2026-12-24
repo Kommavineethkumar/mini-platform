@@ -111,8 +111,8 @@ export interface SharedChore {
   passedBy?: Person;
   /** Whoever has the turn asks for a hand, and nobody has offered yet. */
   asks?: { by: Person; note?: string };
-  /** Whom `turn` does it for this time, after they asked. */
-  helps?: Person;
+  /** Whom `turn` does it for this time, after they asked, and what they said with it. */
+  helps?: Person & { note?: string };
   /** The last day it was done, or "". */
   round: string;
 }
@@ -182,7 +182,7 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
     const helper = asked && own.filter((x) => x.key.kind === "y" && x.key.who !== holder?.id && (x.e.value as HandValue).for === holder?.id && (x.e.value as HandValue).round === round).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
     const turn = helper ? person(helper) : holder;
     return [{ chore, facts: f, row: rowOf(chore, today), history, line: [...here.filter((p) => p.id === turn?.id), ...here.filter((p) => p.id !== turn?.id), ...line.filter((p) => back.has(p.id))], back, ...(turn ? { turn } : {}), ...(passed && !helper && passed.from.id !== turn?.id ? { passedBy: passed.from } : {}),
-      ...(helper && holder ? { helps: holder } : asked && holder ? { asks: { by: holder, ...(asked.note ? { note: asked.note } : {}) } } : {}), round }];
+      ...(helper && holder ? { helps: { ...holder, ...(asked?.note ? { note: asked.note } : {}) } } : asked && holder ? { asks: { by: holder, ...(asked.note ? { note: asked.note } : {}) } } : {}), round }];
   }).sort((a, b) => compareRows(a.row, b.row));
 }
 

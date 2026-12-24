@@ -92,7 +92,7 @@ describe("asking for a hand", () => {
   });
   it("gives this turn to the first who offers, from outside the line too, and the next one to whoever asked", () => {
     const c = one([ben, asha, offers("Cara", "Ben", "", 5), offers("Asha", "Ben", "", 9)]);
-    expect([c.turn?.id, c.helps?.id, c.asks, c.line.map((p) => p.id)]).toEqual(["Cara", "Ben", undefined, ["Ben", "Asha"]]);
+    expect([c.turn?.id, c.helps?.note, c.asks, c.line.map((p) => p.id)]).toEqual(["Cara", "Late on Thursday", undefined, ["Ben", "Asha"]]);
     expect([turnText(c, "Cara"), turnText(c, "Ben"), turnText(c, "Asha")]).toEqual(["You do it for Ben", "Cara does it for you", "Cara does it for Ben"]);
     const after = one([ben, asha, offers("Asha", "Ben"), did("Asha", "2026-12-20")]);
     expect([after.turn?.id, after.asks, after.helps]).toEqual(["Ben", undefined, undefined]);
