@@ -2,7 +2,7 @@
 import { addDays, addMonths, compareDays, lastDayOf, monthOf } from "./days";
 import type { MonthBill, MonthOut } from "./outlook";
 import { cashOf, renewalFrom, type Row } from "./teamSubs";
-import { toDecimal } from "./money";
+import { toDecimal } from "@mini/sdk/money";
 
 const MONTHS = 12;
 

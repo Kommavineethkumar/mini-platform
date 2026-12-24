@@ -6,7 +6,7 @@ import { ANSWER_MOST, type Answer } from "../core/teamHandoff";
 import { MESSAGE_MOST, MESSAGES_KEEP, shortOf, TO_MOST, type TeamMessage } from "../core/teamSay";
 import { Answers, count, FEW, LATER, problem, Removed, StatusLine, TakeAway, WAITING, Written } from "./Handoffs";
 import { Group } from "./DebriefParts";
-import { useKeepFocus } from "./keepFocus";
+import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import { ListenButton, ListenNotes, notesWithNews } from "./Listening";
 import { SpeakBox } from "./SpeakBox";
 import { tell } from "./tell";

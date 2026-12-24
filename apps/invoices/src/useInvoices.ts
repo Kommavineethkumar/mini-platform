@@ -2,7 +2,7 @@
 // again whenever they may have changed: another window or the Agent wrote, the pane came back into sight, or the day turned.
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { guessCurrency } from "./currencies";
+import { guessCurrency } from "@mini/types/currencies";
 import { dayOf } from "./days";
 import { api, messageOf } from "./shared";
 import type { ListOut, SetupOut } from "./worker";

@@ -37,6 +37,9 @@ export function teamSection(c: TeamCopy, query: string, today: string, max: numb
   return { title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: search(rows, query).slice(0, max).map((r) => item(r, rows, me, today)) };
 }
 
+/** Whether the team shares any thing here. */
+export const teamHas = (c: TeamCopy, today: string): boolean => rowsOf(c.entries, c.me, today).length > 0;
+
 /** What this person has to do something about within a week: bring back what they have, take what they booked, or look after what is theirs to. The first day first. */
 export function teamComing(c: TeamCopy, today: string): WidgetItem[] {
   const me = meOf(c), last = addDays(today, NEAR_DAYS);

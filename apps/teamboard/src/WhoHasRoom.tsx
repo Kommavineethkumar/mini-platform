@@ -1,4 +1,5 @@
-// Who has room (Labs): the board's open tasks by person, over the board. It follows the board's live tasks. The one thing it
+// Who has room (Labs): the board's open tasks by person, over the board, beside the next two weeks as people share them in
+// Schedule: days away and time taken (roomAhead.ts). It follows the board's live tasks. The one thing it
 // changes is who has a task, from the unassigned list, through the board's own save (Board.tsx `handTask`), with an undo.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, IconButton, Listbox, useFieldId, useFocusScope } from "@mini/kit";
@@ -6,8 +7,12 @@ import { userAddress, type Address } from "@mini/types";
 import type { Column, Person, Task } from "./core";
 import { AssigneeMark } from "./parts";
 import { LabCard } from "./LabCard";
+import { RoomDayOpen, RoomHead, RoomStrip, moveDays } from "./RoomDays";
 import { SLICES, loadWords, roomOf, sliceWords } from "./room";
 import type { RoomRow, Slice } from "./room";
+import { awayLine, daysShown } from "./roomAhead";
+import type { Ahead, RoomDay } from "./roomAhead";
+import { useRoomAhead } from "./useRoomAhead";
 
 /** Unassigned tasks shown before "Show n more". */
 const LIST_CAP = 6;
@@ -29,7 +34,12 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   const room = useMemo(() => roomOf({ tasks: p.tasks, columns: p.columns, doneColumn: p.doneColumn, people: p.people, meId: p.meId, today: p.today }),
     [p.tasks, p.columns, p.doneColumn, p.people, p.meId, p.today]);
   const columnNames = useMemo(() => new Map(p.columns.map((c) => [c.id, c.name])), [p.columns]);
-  const [shown, setShown] = useState<{ key: string; slice: Slice } | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const { ahead, asking } = useRoomAhead(p.people, p.meId, p.today);
+  const days = useMemo(() => daysShown(p.today, room.people.flatMap((r) => r.open), ahead), [p.today, room, ahead]);
+  /** The day Tab comes to: the one last used, else the first of the first person. */
+  const [stop, setStop] = useState<{ key: string; day: string } | null>(null);
+  const at = stop && days.some((d) => d.day === stop.day) && room.people.some((r) => r.key === stop.key) ? stop : { key: room.people[0]?.key ?? "", day: p.today };
   const [all, setAll] = useState(false);
 
   // ---- handing a task over
@@ -66,7 +76,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
     return to ? [{ value: to as string, label: r.name, sub: loadWords(r) }] : [];
   }), [room, p.people]);
   const list = all || room.unassigned.length <= LIST_CAP + 1 ? room.unassigned : room.unassigned.slice(0, LIST_CAP);
-  const rowProps = { most: room.most, columnNames, today: p.today, onOpen: p.onOpen, onShow: (key: string, slice: Slice) => setShown((cur) => (cur?.key === key && cur.slice === slice ? null : { key, slice })) };
+  const rowProps = { columnNames, today: p.today, onOpen: p.onOpen, onShow: (next: Shown) => setShown((cur) => (cur && sameShown(cur, next) ? null : next)) };
 
   return (
     <section ref={root} class="tb-lab whr" role="dialog" aria-modal="true" aria-label="Who has room" tabIndex={-1}>
@@ -77,7 +87,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
       </header>
       <div class="wb-body">
         <div class="whr-in">
-          <p class="whr-note muted">This counts tasks on this board only. It does not know how big they are, or what anyone is doing elsewhere.
+          <p class="whr-note muted">This counts tasks on this board only{ahead ? ", beside what people share in Schedule" : ""}. It does not know how big they are, or what anyone is doing elsewhere.
             {p.filtering && " It shows every task: the board's filters do not apply here."}
             {p.stale && " The board could not refresh, so this is the last confirmed board."}</p>
 
@@ -105,14 +115,20 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
             <h3>People</h3>
             {room.people.length === 0 ? <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nobody is listed on this board." />
               : <>
-                <p class="wb-sec-hint muted">By name. A bar shows open tasks, and its darker part is what is in progress. Press a number to see the tasks.</p>
-                <ul class="whr-rows">{room.people.map((r) => <Row key={r.key} row={r} shown={shown?.key === r.key ? shown.slice : null} {...rowProps} />)}</ul>
+                <p class="wb-sec-hint muted">{ahead ? "By name. Days show time away, hours busy and tasks due. A blank day has nothing shared, so ask first."
+                  : asking ? "By name. Days show the tasks due." : "By name. Days show the tasks due. Schedule could not say who is away or busy."}</p>
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys of the days inside it */}
+                <div class="whr-people" onKeyDown={(e) => moveDays(e, days.length)}>
+                  <RoomHead days={days} />
+                  <ul class="whr-rows">{room.people.map((r) => <Row key={r.key} row={r} shown={shown?.key === r.key ? shown : null} {...rowProps}
+                    plan={{ days, ahead, stop: at.key === r.key ? at.day : null, onStop: (day) => { if (at.key !== r.key || at.day !== day) setStop({ key: r.key, day }); } }} />)}</ul>
+                </div>
               </>}
           </section>
 
           {room.bots.length > 0 && <section class="wb-sec" aria-label="Bots and agents">
             <h3>Bots and agents</h3>
-            <ul class="whr-rows">{room.bots.map((r) => <Row key={r.key} row={r} shown={shown?.key === r.key ? shown.slice : null} {...rowProps} />)}</ul>
+            <ul class="whr-rows">{room.bots.map((r) => <Row key={r.key} row={r} shown={shown?.key === r.key ? shown : null} {...rowProps} />)}</ul>
           </section>}
         </div>
       </div>
@@ -120,28 +136,36 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   );
 }
 
-function Row({ row, most, shown, columnNames, today, onShow, onOpen }: {
-  row: RoomRow; most: number; shown: Slice | null; columnNames: Map<string, string>; today: string; onShow: (key: string, slice: Slice) => void; onOpen: (t: Task) => void;
+/** What is open under a row: the tasks behind a number, or one day. */
+type Shown = { key: string; slice: Slice } | { key: string; day: string };
+const sameShown = (a: Shown, b: Shown): boolean => a.key === b.key && ("day" in a ? "day" in b && a.day === b.day : "slice" in b && a.slice === b.slice);
+interface RowPlan { days: readonly RoomDay[]; ahead: Ahead | null; stop: string | null; onStop: (day: string) => void }
+
+function Row({ row, shown, plan, columnNames, today, onShow, onOpen }: {
+  row: RoomRow; shown: Shown | null; /** Left out for a bot, which has no days. */ plan?: RowPlan; columnNames: Map<string, string>; today: string; onShow: (next: Shown) => void; onOpen: (t: Task) => void;
 }) {
   const id = useFieldId("whr");
   const slices = SLICES.filter((s) => row[s].length > 0);
-  const list = shown ? row[shown] : [];
+  const slice = shown && "slice" in shown ? shown.slice : null, day = shown && "day" in shown ? shown.day : null;
+  const list = slice ? row[slice] : [];
+  const person = row.here ? row.key.replace(/^user:/, "") : null;
+  const away = plan && person ? awayLine(person, plan.ahead, today) : "";
   return (
-    <li class="whr-row">
+    <li class="whr-row" data-days={plan ? "" : undefined}>
       <AssigneeMark task={row.mark} size={28} />
       <div class="whr-main">
         <div class="whr-name">{row.name}</div>
+        {away && <div class="whr-away">{away}</div>}
         {slices.length === 0 ? <div class="whr-none muted">Nothing open on this board</div>
           : <div class="whr-nums">{slices.map((s) => (
-              <button key={s} type="button" class="whr-num" aria-label={`${row.name}: ${sliceWords(s, row[s].length)}`} aria-expanded={shown === s} aria-controls={shown === s ? id : undefined} onClick={() => onShow(row.key, s)}>{sliceWords(s, row[s].length)}</button>
+              <button key={s} type="button" class="whr-num" aria-label={`${row.name}: ${sliceWords(s, row[s].length)}`} aria-expanded={slice === s} aria-controls={slice === s ? id : undefined} onClick={() => onShow({ key: row.key, slice: s })}>{sliceWords(s, row[s].length)}</button>
             ))}</div>}
       </div>
-      <div class="whr-bar" aria-hidden="true">
-        {row.open.length > 0 && <span class="whr-fill" style={{ width: `${(row.open.length / Math.max(1, most)) * 100}%` }}><i class="whr-busy" style={{ width: `${(row.progress.length / row.open.length) * 100}%` }} /></span>}
-      </div>
-      {list.length > 0 && shown && <ul id={id} class="whr-tasks" aria-label={`${row.name}: ${sliceWords(shown, list.length)}`}>
+      {plan && <RoomStrip name={row.name} id={person} open={row.open} days={plan.days} ahead={plan.ahead} shown={day} stop={plan.stop} panel={id} onStop={plan.onStop} onDay={(d) => onShow({ key: row.key, day: d })} />}
+      {list.length > 0 && slice && <ul id={id} class="whr-tasks" aria-label={`${row.name}: ${sliceWords(slice, list.length)}`}>
         {list.map((t) => <li key={t.id}><LabCard plain task={t} columnName={columnNames.get(t.column) ?? ""} today={today} onOpen={onOpen} /></li>)}
       </ul>}
+      {plan && day && plan.days.some((d) => d.day === day) && <RoomDayOpen panel={id} name={row.name} id={person} day={day} today={today} open={row.open} ahead={plan.ahead} columnNames={columnNames} onOpen={onOpen} />}
     </li>
   );
 }
