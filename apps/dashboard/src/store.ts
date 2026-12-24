@@ -1,6 +1,7 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
 import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
+import { doneWithNext } from "@mini/kit";
 import type { Context } from "@mini/types";
 import { DashError, asDashError, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
@@ -912,7 +913,7 @@ export class Store {
       this.refresh(instId);
       this.refreshBeside(instId);
       const back = a.done && !nothingChanged(output) ? (await this.undoOf(a.id, output)) ?? a.undo : undefined;
-      if (a.done) this.say(a.done, "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
+      if (a.done) this.say(doneWithNext(a.done, output), "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
       return true;
     } catch (e) { this.say(asDashError(e).message, "warn"); return false; }
   }

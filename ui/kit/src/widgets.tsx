@@ -137,6 +137,11 @@ export function wgWhen(ms: number, now = Date.now()): string {
   if (sameDay(d, tm)) return `Tomorrow ${t}`;
   return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${t}`;
 }
+/** A press's words, with when what was pressed comes again, where the action's answer says it (`next: {at}`, CONTRACT § 3.7). */
+export function doneWithNext(done: string, output: unknown): string {
+  const at = (output as { next?: { at?: unknown } | null } | null | undefined)?.next?.at;
+  return typeof at === "number" && Math.abs(at) <= 8.64e15 ? `${done}. Next: ${wgWhen(at)}` : done;
+}
 /** The second line of a row that comes at a moment: the time itself, then what the app says. */
 const dueSub = (it: { subtitle?: string }, at: number, now: number): string => [wgWhen(at, now), it.subtitle].filter(Boolean).join(" · ");
 /** Relative time: "Just now", "5 min ago", "3 h ago", "Yesterday", "Nov 21". */

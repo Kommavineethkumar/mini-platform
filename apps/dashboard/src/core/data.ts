@@ -50,6 +50,8 @@ function add(v: unknown): AddRef | undefined {
   if (isObj(v.input)) out.input = v.input;
   // The field for a day read out of the words, never the one the words go to.
   if (typeof v.day === "string" && v.day && v.day.length <= 60 && v.day !== field) out.day = v.day;
+  // The same for a time with its repeat, and for a length: one of the three.
+  else for (const k of ["when", "minutes"] as const) { const f = v[k]; if (typeof f === "string" && f && f.length <= 60 && f !== field) { out[k] = f; break; } }
   return out;
 }
 
@@ -87,6 +89,8 @@ function item(v: unknown): WidgetItem | null {
   const badge = str(v.badge, 40); if (badge) it.badge = badge;
   const time = fin(v.time); if (time !== undefined) it.time = time;
   if (typeof v.clock === "string" && v.clock && v.clock.length <= 64) it.clock = v.clock;
+  // When it comes, or since when it runs: the kit keeps the badge from the clock.
+  for (const k of ["endsAt", "since"] as const) { const t = fin(v[k]); if (t !== undefined && t > 0) it[k] = t; }
   if (typeof v.tint === "string" && (TINTS as string[]).includes(v.tint)) it.tint = v.tint as Tint;
   const o = open(v.open); if (o) it.open = o;
   const a = action(v.action); if (a) it.action = a;
