@@ -6,17 +6,17 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Comment, Task } from "../src/core";
 
-const h = vi.hoisted(() => ({ request: vi.fn(), fresh: vi.fn(), polls: new Set<() => void>(), kv: new Map<string, unknown>(), kvDown: false, on: new Map<string, Set<(e: unknown) => void>>(), visible: true, swaps: 0 }));
+const h = vi.hoisted(() => ({ request: vi.fn(), fresh: vi.fn(), polls: new Set<() => void>(), kv: new Map<string, unknown>(), kvDown: false, kvFull: false, on: new Map<string, Set<(e: unknown) => void>>(), visible: true, swaps: 0 }));
 vi.mock("@mini/sdk", async (original) => {
   const say = (type: string, e: unknown) => { for (const f of [...(h.on.get(type) ?? [])]) f(e); };
   const get = async (k: string) => { if (h.kvDown) throw new Error("storage is off"); return structuredClone(h.kv.get(k)); };
   const put = (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); say("storage.changed", { key: k }); };
   return { ...(await original<object>()), mini: {
     view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, settings: {}, get visible() { return h.visible; },
-    kv: { get, set: async (k: string, v: unknown) => { if (h.kvDown) throw new Error("storage is off"); put(k, v); } },
+    kv: { get, set: async (k: string, v: unknown) => { if (h.kvDown || h.kvFull) throw new Error("storage is off"); put(k, v); } },
     cap: async (_c: string, op: string, a: { key: string; expected: { present: boolean; value?: unknown }; replacement: { value?: unknown } }) => {
       if (op !== "compareExchange") return {};
-      if (h.kvDown) throw new Error("storage is off");
+      if (h.kvDown || h.kvFull) throw new Error("storage is off");
       h.swaps++;
       const now = h.kv.get(a.key), same = JSON.stringify(now) === JSON.stringify(a.expected.present ? a.expected.value : undefined);
       if (same) put(a.key, a.replacement.value);
@@ -51,7 +51,7 @@ const write = (id: string, by: string, body = "Hello", o: Partial<Comment> = {})
 };
 const roots: HTMLElement[] = [];
 beforeEach(() => {
-  tasks = [task("a"), task("b", { order: 1 })]; said = {}; reads = []; failReads = false; h.kvDown = false; h.visible = true; h.swaps = 0;
+  tasks = [task("a"), task("b", { order: 1 })]; said = {}; reads = []; failReads = false; h.kvDown = h.kvFull = false; h.visible = true; h.swaps = 0;
   const counted = () => tasks.map((t) => ({ ...t, commentCount: said[t.id]?.length ?? 0 }));
   h.request.mockImplementation(async (_a: string, method: string, path: string, body?: { body?: string }) => {
     const id = decodeURIComponent(/tasks\/([^/]+)/.exec(path)?.[1] ?? "");
@@ -220,4 +220,19 @@ it("stays quiet when the comments or this device's storage cannot be read, and t
   expect(again.querySelector(".new-cm")).toBeNull();
   await openTask(again, "a");
   expect(list(again)).toEqual(["Hello"]);
+});
+
+it("works for this visit when nothing can be written, and keeps it all once something can", async () => {
+  h.kvFull = true;
+  const root = await open();
+  write("a", "ana"); write("b", "ben");
+  await refresh();
+  await vi.waitFor(() => expect([mark(root, "a"), mark(root, "b")]).toEqual(["1 new comment", "1 new comment"]));
+  await openTask(root, "a");
+  expect(list(root)).toEqual(["NEW", "Hello"]);
+  expect([mark(root, "a"), mark(root, "b"), h.kv.size]).toEqual([null, "1 new comment", 0]);
+  await press(root, "Close");
+  h.kvFull = false;
+  await openTask(root, "b");
+  await vi.waitFor(() => expect((h.kv.get(KEY) as { read: object }).read).toEqual({ a: 1, b: 1 }));
 });

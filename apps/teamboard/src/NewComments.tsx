@@ -79,13 +79,14 @@ export function useNewComments(p: {
       paint();
       try {
         for (let i = 0; i < TRIES; i++) {
-          const raw = await store.get(key), was = parseMarks(raw), next = change(was);
+          // With what an earlier write could not keep: a mark on a record that was never stored means nothing by itself.
+          const raw = await store.get(key), was = parseMarks(raw), batch = [...mine], next = batch.reduce<Marks | null>((m, each) => each(m), was);
           let done = next === was;
           if (!done && store.compareExchange) {
             try { done = await store.compareExchange(key, raw ?? undefined, next); }
             catch (e) { if ((e as { code?: unknown })?.code !== "unsupported") throw e; await store.set(key, next); done = true; }
           } else if (!done) { await store.set(key, next); done = true; }
-          if (done) { stored.set(key, next); mine.delete(change); paint(); return; }
+          if (done) { stored.set(key, next); for (const each of batch) mine.delete(each); paint(); return; }
           mini.kv?.invalidate?.(key);
         }
       } catch { /* it holds until this window closes */ }
@@ -139,11 +140,11 @@ export function useNewComments(p: {
   }, [on, tasks, tick, kept]);
 
   const found = (t: Pick<Task, "id" | "boardId">, rows: readonly Comment[], drawn = false) => {
-    if (rows.length >= (kept.checked.get(t.id)?.total ?? 0)) kept.checked.set(t.id, { total: rows.length, others: byOthers(rows, meId) });
+    const was = kept.checked.get(t.id)?.total ?? -1;
+    if (rows.length > was) { kept.checked.set(t.id, { total: rows.length, others: byOthers(rows, meId) }); kept.paint(); }
     const key = keyOf(t), read = readOf(kept.marks(key), t.id);
     // Only my own words since: they are read, and are not looked at again.
     if (drawn || (read !== undefined && firstNew(rows, meId, read) === null)) void kept.write(key, (m) => m && fitMarks(markRead(m, t.id, rows.length), latest.current.tasks));
-    kept.paint();
   };
 
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
