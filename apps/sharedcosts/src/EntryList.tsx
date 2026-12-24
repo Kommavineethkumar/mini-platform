@@ -34,7 +34,9 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
 
   const rows = useMemo(() => g.entries.map((e) => {
     const title = e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what;
-    const about = [[e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), e.addedBy ? `Added by ${e.addedBy}` : ""].filter(Boolean).join(". "), amount = say(minorOf(e.value, g.currency), g.currency);
+    // Who wrote it down is worth a word only when it is not the one who paid.
+    const added = e.addedBy && !(e.paid?.length === 1 && e.paid[0]?.person === e.addedBy);
+    const about = [[e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), added ? `Added by ${e.addedBy}` : ""].filter(Boolean).join(". "), amount = say(minorOf(e.value, g.currency), g.currency);
     return { e, title, about, amount, words: plain([title, about, amount, e.value, e.note, ...(e.paid ?? []).map((p) => p.person), ...(e.shares ?? []).map((s) => s.person)].join(" ")) };
   }), [g, say]);
   const wanted = plain(query).split(/\s+/).filter(Boolean);
@@ -92,7 +94,7 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
           <MenuItem icon="edit" onClick={() => { setMenu(null); onOpen(menu.entry); }}>Edit</MenuItem>
           {menu.spend === "add" && <MenuItem icon="chart" onClick={() => { setMenu(null); onSpend(menu.entry); }}>Add my share to Spending</MenuItem>}
           {menu.spend === "there" && <MenuItem icon="check" disabled>In Spending</MenuItem>}
-          <MenuItem icon="trash" danger onClick={() => { setMenu(null); onRemove(menu.entry); }}>Delete</MenuItem>
+          <MenuItem icon="trash" danger shortcut="Delete" onClick={() => { setMenu(null); onRemove(menu.entry); }}>Delete</MenuItem>
         </Popover>
       )}
     </div>

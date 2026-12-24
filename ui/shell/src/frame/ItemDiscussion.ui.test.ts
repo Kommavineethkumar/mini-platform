@@ -10,6 +10,7 @@ import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsFo
 import { inboxItems, openInboxItem } from "../state/inbox";
 import { toItems } from "../state/inboxLogic";
 import { apps, contexts, eventTaps, focusedId, layout, toasts } from "../state/store";
+import { resetStatusForTests, wireStatus } from "../state/teamStatus";
 import { DiscussionButton } from "./DiscussionButton";
 import { COPY_LINK, DISCUSS, HAND_OVER, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
 import { ItemDiscussion } from "./ItemDiscussion";
@@ -22,7 +23,7 @@ type Body = Record<string, unknown> & { title: string; scope: Conv["scope"]; bod
 const NO_BODY = { title: "", scope: { kind: "", id: "" }, body: "", ops: [] } as Body;
 const portal = vi.hoisted(() => ({
   convs: [] as Conv[], room: new Map<string, { value: unknown; seq: number }>(), head: 0, log: [] as string[],
-  offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
+  offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out", status: {} as Record<string, unknown>,
 }));
 /** What must be there, or the test stops here. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -62,6 +63,7 @@ vi.mock("../api/client", async (orig) => {
   };
   const req = async (method: string, path: string, body = NO_BODY) => {
     if (portal.offline) throw new TypeError("Failed to fetch");
+    if (path.includes("/status")) return json({ head: 1, entries: portal.status });
     if (!path.includes("/items")) return {};
     if (method === "GET") return json({ head: portal.head, entries: Object.fromEntries([...portal.room].map(([id, e]) => [id, { ...e, by: "u_priya", at: 1 }])) });
     portal.conflict?.(); portal.conflict = null;
@@ -122,7 +124,7 @@ const entry = (key = "launch") => portal.room.get(discussionEntryId(CANVAS, key)
 const count = () => document.querySelector<HTMLButtonElement>(".ph-talk");
 
 beforeEach(() => {
-  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null });
+  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {} });
   localStorage.clear();
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [{ id: "p", appId: CANVAS, viewId: "main", slot: "pane" }] } as never;
@@ -132,7 +134,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = [];
-  await act(async () => { resetDiscussionsForTests(); contexts.value = null; });
+  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); contexts.value = null; });
   // A test's index belongs to its Portal.
   await flush();
 });
@@ -407,6 +409,28 @@ describe("resolving and handing over", () => {
     expect(must(entry()).with).toBeUndefined();
   });
 
+  it("says under the choice what the person says of themselves, and stops nobody", async () => {
+    portal.status = { "status:u_priya": { value: { v: 1, text: "Back on Monday", at: 1 }, seq: 1, by: "u_priya", at: 1 }, "status:u_dev": { value: { v: 1, text: "Gone", at: 1 }, seq: 1, by: "u_priya", at: 1 } };
+    const hint = () => must(sheet().querySelector(".idisc-says")).textContent;
+    await show(); await act(async () => { wireStatus(); }); await open({ hand: true });
+    await flush(200);
+    const pick = (name: string) => click([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")?.textContent === name));
+    expect(hint()).toBe("");
+    await pick("Priya");
+    expect(hint()).toBe("Priya says: Back on Monday");
+    // Dev's was written by somebody else.
+    await pick("Dev");
+    expect(hint()).toBe("");
+    await pick("Priya");
+    await click(button("Hand over", sheet()));
+    expect(entry()).toMatchObject({ with: { to: "u_priya" } });
+    // The same beside a mention, while the name is in the words.
+    await type(box(), "Over to @pri"); await flush(200); await press(box(), "Tab");
+    expect(hint()).toBe("Priya says: Back on Monday");
+    await type(box(), "Over to nobody");
+    expect(hint()).toBe("");
+  });
+
   it("lets the one who has it say Done, and posts nothing for it", async () => {
     const c = talk("launch", ["Hi"]);
     note("launch", { conversation: c.id, with: { to: "u_me", toName: "Sara", by: "u_priya", byName: "Priya", at: 1 } });
@@ -423,6 +447,17 @@ describe("resolving and handing over", () => {
     await click([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")?.textContent === "Omar"));
     await click(button("Hand over", sheet()));
     expect(toasts.value[0].text).toBe("Omar cannot open this workspace, so they were not told.");
+    expect(entry()).toMatchObject({ title: "Launch plan", count: 1 });
+    expect(entry()?.with).toBeUndefined();
+  });
+
+  it("says who a mention did not reach", async () => {
+    await show(); await open();
+    await type(box(), "Hi @Om"); await flush(200);
+    await press(box(), "Enter");
+    await press(box(), "Enter");
+    expect(portal.convs[0].messages[0].body).toBe("Hi @{user:u_out}");
+    expect(toasts.value.map((t) => t.text)).toEqual(["Omar cannot open this workspace, so they were not told."]);
   });
 
   it("keeps the choice and the note when it fails, and a retry tells them once", async () => {
@@ -529,6 +564,26 @@ describe("ways in", () => {
     expect(must(sheet().querySelector("h2")).textContent).toBe("Launch plan");
     expect(said()).toEqual(["Hi"]);
     expect(button("Open in Canvas", sheet())).toBeTruthy();
+  });
+
+  it("keeps the name of an item that is only known from its channel when the index lags behind", async () => {
+    const c = talk("elsewhere", ["One"], "Budget");
+    say(c, "user:u_priya", "Two");
+    await show();
+    await act(async () => { openDiscussion({ appId: CANVAS, key: "elsewhere", title: "", scope: view().scope }); }); await flush(); await flush();
+    expect(entry("elsewhere")).toMatchObject({ title: "Budget", lastSeq: 2 });
+  });
+
+  it("closes for a workspace that is only kept running out of sight, and says an item there is not on show", async () => {
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    expect(button("Open in Canvas", sheet())).toBeUndefined();
+    await act(async () => {
+      layout.value = { mode: 1, items: [] } as never;
+      contexts.value = { ...contexts.value, active: { workspace: "home" }, local: [{ id: "home", name: "Home" }] } as never;
+    });
+    expect(sharedViews.value.has("p")).toBe(true);
+    expect(discussionSheet.value).toBeNull();
   });
 
   it("opens the item and its discussion from the inbox", async () => {

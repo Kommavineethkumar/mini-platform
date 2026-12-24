@@ -236,6 +236,15 @@ export function parseLook(raw: unknown): WireLook | null {
 
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
+/** The same data, whatever order its fields come in. */
+export function sameData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => sameData(x, b[i]));
+  if (!isRecord(a) || !isRecord(b) || Array.isArray(a) || Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => sameData(a[k], b[k]));
+}
+
 /** True for a well-formed bridge envelope. Everything else on the message channel is ignored. */
 export function isEnvelope(x: unknown): x is Envelope {
   return isRecord(x) && x.mini === PROTOCOL && typeof x.type === "string" && (x.id === undefined || typeof x.id === "string") && (x.re === undefined || typeof x.re === "string");

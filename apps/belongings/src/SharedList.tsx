@@ -1,6 +1,6 @@
 // What the team shares: what waits for this person, what they have now, and everything there is. A row opens its thing; where one press
 // is all it needs, the press is in the row.
-import { Button, EmptyPanel, Field, ListRow, Skeleton, useAutoChunk, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, Field, IconButton, ListRow, Skeleton, useAutoChunk, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText, wants } from "./equipment";
@@ -13,7 +13,7 @@ const SHOWN = 4;
 
 export interface SharedActions {
   onOpen: (row: Row, keyboard: boolean) => void; onAdd: () => void;
-  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void;
+  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void; onRemind: () => void;
 }
 const keyboard = (e: Event) => (e as MouseEvent).detail === 0;
 
@@ -28,7 +28,7 @@ export function TeamNote({ shared }: { shared: Equipment }) {
   return <p class="hint bl-note" role="status">{words}</p>;
 }
 
-export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
+export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand, onRemind }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
   const { rows, me, can, state, team } = shared;
   const [query, setQuery] = useState(""), [allWaiting, setAllWaiting] = useState(false);
   const groups = useRef<HTMLDivElement>(null);
@@ -74,7 +74,8 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
     </li>))}</ul>;
 
   return <>
-    <header class="bl-head"><p class="bl-sum">{sumText(rows)}</p>{can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>{add.label}</Button>}</header>
+    <header class="bl-head"><p class="bl-sum">{sumText(rows)}</p>{can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>{add.label}</Button>}
+      <IconButton icon="bell" label="Remind me in the morning" haspopup="dialog" onClick={onRemind} /></header>
     <TeamNote shared={shared} />
     {(rows.length >= SEARCH_FROM || looking) && <div class="bl-filters"><Field ariaLabel={`Search what ${team} shares`} type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} /></div>}
     {shown.length === 0 ? <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all things", onClick: () => setQuery("") }} />

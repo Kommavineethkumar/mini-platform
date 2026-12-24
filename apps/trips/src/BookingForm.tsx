@@ -1,34 +1,40 @@
 // Adding and changing a booking, and filling the same form from the text of a confirmation mail.
 import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, Select, TextArea, TimeField } from "@mini/kit";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { WhoField } from "./ForEveryone";
 import { BOOKING_TYPES, type BookingType } from "./core";
-import { useLeave, useSaving } from "./parts";
+import { enterSaves, useLeave, useSaving } from "./parts";
 import { readBooking, typeOf, type Suggestion } from "./paste";
 import { momentsOf, TYPE_NAMES } from "./plan";
 import type { TripRow } from "./core";
+import type { Someone } from "./people";
 import type { BookingOut } from "./worker";
 
 const TEXT_FIELDS = ["title", "from", "fromTime", "to", "toTime", "code", "place", "phone", "note"] as const;
-export type BookingValues = Record<(typeof TEXT_FIELDS)[number], string> & { type: BookingType; /** On a shared trip: the code and phone number stay with the person. */ onlyMe?: boolean };
+export type BookingValues = Record<(typeof TEXT_FIELDS)[number], string> & { type: BookingType; /** On a shared trip: the code and phone number stay with the person. */ onlyMe?: boolean; /** Who booked it, by their id; "" for nobody yet. */ bookedBy?: string };
 const TITLES: Record<BookingType, string> = { flight: "Flight to Pisa", train: "Train to Florence", bus: "Airport bus", car: "Rental car", stay: "Hotel Giotto", ticket: "Uffizi Gallery", other: "Table for two" };
 /** What a mail is read for, in the words the person is told in. */
 const SOUGHT = [["title", "the title"], ["from", "the day"], ["fromTime", "the time"], ["code", "the booking code"]] as const;
 
-export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: { booking?: BookingOut; found?: Suggestion; trip: TripRow; onSave: (v: BookingValues) => Promise<void>; onBack?: () => void; onClose: () => void }) {
+export function BookingForm({ booking, found, trip, people = [], claim = false, onSave, onBack, onClose }: { booking?: BookingOut; found?: Suggestion; trip: TripRow; /** Who can have booked it, on a shared trip. */ people?: readonly Someone[]; /** The person says that they booked it now. */ claim?: boolean; onSave: (v: BookingValues) => Promise<void>; onBack?: () => void; onClose: () => void }) {
   const given: Partial<BookingOut> | undefined = booking ?? found;
   const [v, setV] = useState<BookingValues>(() => ({ type: given?.type ?? "other", ...(Object.fromEntries(TEXT_FIELDS.map((k) => [k, (given as Partial<BookingValues> | undefined)?.[k] ?? ""])) as Record<(typeof TEXT_FIELDS)[number], string>) }));
   /** Until the person picks a kind, a title like "Hotel Giotto" or "Train to Pisa" picks it. */
   const [chosen, setChosen] = useState(!!given?.type);
   // A code that a teammate shared is not this person's to take away from the others.
   const askWho = !!trip.shared && (!booking?.addedBy || !(booking.code || booking.phone) || !!booking.onlyYou), [onlyMe, setOnlyMe] = useState(!booking || !(booking.code || booking.phone) || !!booking.onlyYou);
-  const { busy, error, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}) }));
-  const first = useRef(v), startMe = useRef(onlyMe), { leave, question } = useLeave(!!found || JSON.stringify(v) !== JSON.stringify(first.current) || onlyMe !== startMe.current, onClose);
+  const me = people.find((p) => p.you)?.id ?? "", was = booking && (booking.open ? "" : (booking.who ?? me)), [by, setBy] = useState(claim ? me : (was ?? me));
+  const { busy, error, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(people.length && by !== was ? { bookedBy: by } : {}) }));
+  const first = useRef(v), startMe = useRef(onlyMe), { leave, question } = useLeave(!!found || JSON.stringify(v) !== JSON.stringify(first.current) || onlyMe !== startMe.current || (!claim && by !== (was ?? me)), onClose);
+  const codeRow = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (claim) codeRow.current?.querySelector("input")?.focus(); }, []);
   const set = <K extends keyof BookingValues>(k: K) => (value: BookingValues[K]) => setV((all) => ({ ...all, [k]: value }));
   const words = momentsOf(v.type), missed = found ? SOUGHT.filter(([k]) => !found[k]).map(([, say]) => say) : [];
   return (
-    <Dialog title={booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} onClose={leave}
-      footer={<>{onBack && <Button kind="ghost" class="tr-foot-start" onClick={onBack}>Back to the text</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{booking ? "Save changes" : "Add booking"}</BusyButton></>}>
-      <div class="tr-form">
+    <Dialog title={claim ? "Mark as booked" : booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} onClose={leave}
+      footer={<>{onBack && <Button kind="ghost" class="tr-foot-start" onClick={onBack}>Back to the text</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{claim ? "Mark as booked" : booking ? "Save changes" : "Add booking"}</BusyButton></>}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
+      <div class="tr-form" onKeyDown={enterSaves(save)}>
         {found && <div class="tr-found">
           <Icon name="info" size={16} />
           <div>
@@ -38,7 +44,7 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
           </div>
         </div>}
         <div class="tr-row tr-row-title">
-          <Field label="Title" value={v.title} onInput={(title) => setV((all) => ({ ...all, title, ...(chosen ? {} : { type: typeOf(title) ?? "other" }) }))} placeholder={TITLES[v.type]} onEnter={save} autoFocus />
+          <Field label="Title" value={v.title} onInput={(title) => setV((all) => ({ ...all, title, ...(chosen ? {} : { type: typeOf(title) ?? "other" }) }))} placeholder={TITLES[v.type]} onEnter={save} autoFocus={!claim} />
           <Select label="Kind" value={v.type} onChange={(type) => { setChosen(true); set("type")(type); }} options={BOOKING_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} />
         </div>
         <fieldset class="tr-row"><legend class="lbl">{words.start}</legend>
@@ -50,7 +56,10 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
           <TimeField ariaLabel={`${words.end}, time`} value={v.toTime} onInput={set("toTime")} />
           <p class="hint">Leave the day empty when it is the same. Times are local to each place.</p>
         </fieldset>
-        <Field label="Booking code" value={v.code} onInput={set("code")} onEnter={save} placeholder="HX7K2P" />
+        <div ref={codeRow} class="tr-row">
+          <Field label="Booking code" value={v.code} onInput={set("code")} onEnter={save} placeholder="HX7K2P" />
+          {people.length > 0 && <WhoField label="Booked by" people={people} value={by} onChange={setBy} />}
+        </div>
         {askWho && <Checkbox checked={onlyMe} onChange={setOnlyMe} label="Keep the code and phone number to myself" />}
         <Disclosure title="More details" defaultOpen={!!(v.place || v.phone || v.note)}>
           <div class="tr-form">
@@ -68,11 +77,11 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
 }
 
 /** The text of a confirmation, then the form with what was found in it. Text from another app comes with the trips it can go to. */
-export function PasteBooking({ trip: first, trips, text: given = "", onSave, onClose }: { trip: TripRow; trips?: readonly TripRow[]; text?: string; onSave: (v: BookingValues, trip: TripRow) => Promise<void>; onClose: () => void }) {
+export function PasteBooking({ trip: first, trips, people, text: given = "", onSave, onClose }: { trip: TripRow; trips?: readonly TripRow[]; people?: readonly Someone[]; text?: string; onSave: (v: BookingValues, trip: TripRow) => Promise<void>; onClose: () => void }) {
   const [text, setText] = useState(given);
   const [trip, setTrip] = useState(first);
   const [found, setFound] = useState<Suggestion | null>(null);
-  if (found) return <BookingForm found={found} trip={trip} onSave={(v) => onSave(v, trip)} onBack={() => setFound(null)} onClose={onClose} />;
+  if (found) return <BookingForm found={found} trip={trip} people={people} onSave={(v) => onSave(v, trip)} onBack={() => setFound(null)} onClose={onClose} />;
   return (
     <Dialog title={trips ? "Add to a trip" : "Paste a booking"} width={480} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!text.trim()} onClick={() => setFound(readBooking(text, trip))}>Read the text</Button></>}>

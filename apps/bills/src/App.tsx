@@ -36,6 +36,8 @@ type Open = { kind: "add"; starter?: Starter } | { kind: "edit"; bill: BillOut }
 /** `of`: the bill it is about. `holds`: that bill keeps its place in the list while the message shows. */
 type Message = StackToast & { of?: string; holds?: boolean };
 
+/** A subscription of the team's, from the launcher or the widget. */
+const sharedOf = (params: unknown): string | null => { const key = (params as { shared?: unknown } | null | undefined)?.shared; return typeof key === "string" && key ? key : null; };
 const billIn = (params: unknown): string | null => { const id = (params as { bill?: unknown } | null | undefined)?.bill; return typeof id === "string" ? id : null; };
 const focusRow = (id: string) => document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)?.focus();
 
@@ -53,14 +55,14 @@ export function App() {
   const [toasts, setToasts] = useState<Message[]>([]);
   const toastId = useRef(0);
   const [workspace, setWorkspace] = useState(() => mini.context?.workspace), [openSubKey, setSubOpen] = useState<string | null>(null);
-  /** A teammate's link that waits for the list. */
-  const [sent, setSent] = useState<string | null>(null);
+  /** A teammate's link, or one chosen in the launcher, that waits for the list. */
+  const [sent, setSent] = useState<string | null>(() => sharedOf(mini.view?.params));
   const today = list?.today ?? localDay(Date.now());
   const subs = useTeamSubs(workspace, today, () => failed(new Error("A change you made as the connection dropped could not be saved. The list shows what the team has.")));
   const { team, me } = subs, onTeam = !!team && tab === "team", openSub = onTeam && openSubKey ? subs.rowOf(openSubKey) : undefined;
   const forMe = subs.rows.filter((r) => needsMe(r, me)).length;
 
-  useEffect(() => mini.on("params", (p) => { const id = billIn(p); if (id) setOpenId(id); }), []);
+  useEffect(() => mini.on("params", (p) => { const id = billIn(p), key = sharedOf(p); if (id) { setTab((t) => (t === "team" ? "list" : t)); setOpenId(id); } if (key) setSent(key); }), []);
   useEffect(() => mini.on("context", (c) => { setWorkspace(c.workspace); setTab("list"); setSubOpen(null); }), []);
   // The subscription on show is one the whole team can open, so Mini gives it a discussion and "Hand to a teammate". A person's own bill never is.
   useEffect(() => { mini.shared?.show(openSub ? { key: openSub.key, title: openSub.sub.name } : null); }, [openSub?.key, openSub?.sub.name]);
@@ -236,6 +238,9 @@ export function App() {
   const pick = (run: () => unknown) => () => { setMenu(null); setMore(null); void run(); };
   const add = (starter?: Starter) => setDialog({ kind: "add", ...(starter ? { starter } : {}) });
   const main = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), beside = useRef<HTMLDivElement>(null);
+  // The page opens after the whole list, so a bill opened with the keyboard takes it along; Escape brings it back.
+  const aside = useRef<HTMLElement>(null), along = useRef(false);
+  useEffect(() => { if (along.current) aside.current?.focus(); along.current = false; }, [openId]);
   const way: Tab = onTeam ? "team" : running && tab !== "team" ? tab : "list";
   useShown(main, !list ? "" : all.length || onTeam ? "bills" : "none");
   useShown(panel, !list ? "" : way);
@@ -252,9 +257,10 @@ export function App() {
     <main class="mini-root bills" data-beside={wide && shown ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       {!list ? (error ? <EmptyPanel kind="error" title="Your bills could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bi-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
-        : <div ref={main} class="bi-main">
+        : <div ref={main} class="bi-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
-          {onTeam ? <><TeamHead subs={subs} onAdd={onSub.onAdd} />{tabs}<div ref={panel}><TeamList subs={subs} today={today} openKey={wide ? openSubKey : null} {...onSub} /></div></> : all.length === 0 ? <>{tabs}
+          {/* The tabs stay where they were pressed: on top while there are no bills of one's own, below the sum when there are. */}
+          {onTeam ? <>{all.length === 0 && tabs}<TeamHead subs={subs} onAdd={onSub.onAdd} onRemind={() => setDialog({ kind: "remind" })} />{all.length > 0 && tabs}<div ref={panel}><TeamList subs={subs} today={today} openKey={wide ? openSubKey : null} {...onSub} /></div></> : all.length === 0 ? <>{tabs}
             <EmptyPanel fill level={2} icon="cal" title="See your bills before they are due" body="Add your subscriptions and regular bills to see what is next, what it all costs and when to cancel. Bills never pays anything itself."
               action={{ label: "Add bill", onClick: () => add(), haspopup: "dialog" }}>
               <div class="bi-first">
@@ -281,7 +287,7 @@ export function App() {
         </div>}
       {wide && shown && (
         // Escape puts the bill away, as it does the sheet a narrow pane shows it in.
-        <aside class="bi-beside" aria-label={shownName} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
+        <aside ref={aside} tabIndex={-1} class="bi-beside" aria-label={shownName} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
           <div ref={beside} class="bi-beside-card"><header class="bi-beside-head"><h2>{shownName}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
           {shown}</div>
         </aside>

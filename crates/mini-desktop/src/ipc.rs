@@ -514,6 +514,8 @@ pub enum ShellIpc {
     MenubarSize { height: f64 },
     /// `{type:"menubar.picture", what}`: the person pressed for a picture of their screen, for the popover's box (crate::screen_picture).
     MenubarPicture { want: crate::screen_picture::Want },
+    /// `{type:"menubar.files"}`: the person pressed for the file dialog, for the popover's box (crate::menubar_files).
+    MenubarFiles,
     /// `{type:"menubar.picture.settings"}`: open the list where the system lets Mini record the screen.
     MenubarPictureSettings,
     /// `{type:"menubar.picture.lab", on}`: the main window says how the switch for screen pictures on Windows stands (Labs).
@@ -646,6 +648,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarPicture { .. }
         | ShellIpc::MenubarPictureSettings
         | ShellIpc::MenubarPictureLab { .. }
+        | ShellIpc::MenubarFiles
         | ShellIpc::MenubarAction { .. }
         | ShellIpc::IslandReady
         | ShellIpc::IslandExpand { .. }
@@ -723,6 +726,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarPicture { .. } => "menubar.picture",
         ShellIpc::MenubarPictureSettings => "menubar.picture.settings",
         ShellIpc::MenubarPictureLab { .. } => "menubar.picture.lab",
+        ShellIpc::MenubarFiles => "menubar.files",
         ShellIpc::MenubarAction { .. } => "menubar.action",
         ShellIpc::Glance { .. } => "glance",
         ShellIpc::GlanceAct { .. } => "glance.act",
@@ -1318,6 +1322,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         }
         Some("menubar.picture.settings") => Ok(ShellIpc::MenubarPictureSettings),
         Some("menubar.picture.lab") => v.get("on").and_then(|x| x.as_bool()).map(|on| ShellIpc::MenubarPictureLab { on }).ok_or_else(|| MiniError::invalid("on must be true or false.")),
+        Some("menubar.files") => Ok(ShellIpc::MenubarFiles),
         Some("menubar.action") => {
             let op = v.get("op").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("op is required."))?.to_string();
             let params = v.get("params").filter(|p| !p.is_null()).cloned();
@@ -2045,6 +2050,7 @@ mod tests {
         assert_eq!(parse(r#"{"type":"menubar.picture.settings"}"#).unwrap(), ShellIpc::MenubarPictureSettings);
         assert_eq!(parse(r#"{"type":"menubar.picture.lab","on":true}"#).unwrap(), ShellIpc::MenubarPictureLab { on: true });
         assert!(parse(r#"{"type":"menubar.picture.lab"}"#).is_err());
+        assert_eq!(parse(r#"{"type":"menubar.files"}"#).unwrap(), ShellIpc::MenubarFiles);
         assert_eq!(
             parse(r#"{"type":"menubar.action","op":"openApp","params":{"appId":"dev.mini.voice"}}"#).unwrap(),
             ShellIpc::MenubarAction { op: "openApp".into(), params: Some(serde_json::json!({"appId": "dev.mini.voice"})) }
@@ -2410,6 +2416,7 @@ mod tests {
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarSize { height: 300.0 }),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarPicture { want: crate::screen_picture::Want::Window }),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarPictureSettings),
+            (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarFiles),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarAction { op: "open".into(), params: None }),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarClose),
             (crate::native::ISLAND_WINDOW, ShellIpc::IslandReady),

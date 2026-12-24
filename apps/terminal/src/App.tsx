@@ -1,4 +1,4 @@
-import type { ComponentType } from "preact";
+import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, textPx, useListMotion } from "@mini/kit";
@@ -29,13 +29,18 @@ import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
 import { byPerson, lastActions } from "./lastActions";
 import { type LastRunLink, lastRunLink } from "./lastRunLink";
+import { checksLink } from "./checksLink";
+import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
+import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
+import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
+import { useSessionNote, type SessionNote } from "./sessionNoteLab";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { useTeamShare } from "./teamShare";
 import { terminalAsks } from "./openTerminal";
@@ -152,7 +157,7 @@ export function App() {
     setSelCall((prev) => (prev?.line === call?.line ? prev : call));
   }, []);
   useEffect(() => watchCopyCall(mini), []);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; places?: SelectedPlaces | null } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
@@ -342,6 +347,9 @@ export function App() {
   /** Typing and output are when the foreground program changes (vim opens, a build ends): look 250 ms after, at most every 2 s. */
   const activityRefresh = useRef(debounce(() => { void refresh(); }, 250, 2000)).current;
 
+  /** Which chat waits for a command to run again (sameChat.ts), and how it went, for the Agent (checksLink.ts). */
+  const checks = useRef<ReturnType<typeof checksLink> | null>(null);
+  const same = useRef(new SameChat({ session: (id) => { const s = live.current.get(id); return s?.last ? s : undefined; }, changed: () => checks.current?.changed() })).current;
   /** The errors of the last run, for the Editor while it asks (lastRunLink.ts). */
   const lastRuns = useRef<LastRunLink | null>(null);
 
@@ -393,7 +401,11 @@ export function App() {
 
   const hooks = useCallback((): LiveHooks => ({
     onSelection: (t) => updateSelection(t),
-    onContextMenu: (x, y) => setMenu({ x, y }),
+    onContextMenu: (x, y) => {
+      const text = selectionRef.current, id = activeRef.current;
+      if (!mayNamePlaces(text)) setMenu({ x, y });
+      else void selectedPlaces(text, id ? live.current.get(id)?.cwd ?? "" : "").then((places) => setMenu({ x, y, places }));
+    },
     onAskAgent: () => askAgent(),
     askAvailable: () => agentRef.current !== false,
     onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
@@ -427,6 +439,7 @@ export function App() {
     onFocus: (id) => focusPane(id),
     onInput: (data, id) => {
       agentChanges.current?.input(data, id);
+      repeat.current?.input(data, id);
       const t = tabOf(tabsRef.current, id);
       if (!t?.broadcast) return;
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
@@ -435,12 +448,15 @@ export function App() {
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onAskLast: (id) => { last.ask(id); },
+    tellOf: (id) => same.tell(id),
     onListErrors: () => commandLabs.current?.toggleErrors(),
-    onCwd: () => metaRefresh(),
+    onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { lastRuns.current?.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id) => { repeat.current?.began(id); lastRuns.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id) => {
       lastRuns.current?.ended(id);
+      same.ended(id);
+      repeat.current?.ended(id, exitCode);
       const run = cmdRunsRef.current[id], now = Date.now();
       if (run && run.took === undefined) {
         cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: now - run.since, exit: exitCode } };
@@ -473,8 +489,11 @@ export function App() {
   const setups = useRef<Setups | null>(null);
   /** Labs: Run a project's scripts (scriptsLab.tsx). */
   const scripts = useRef<ScriptsLab | null>(null);
+  /** Labs: Run again when you save (repeatLab.tsx). */
+  const repeat = useRef<RepeatLab | null>(null);
   /** Labs: Say what you want done, and What went wrong (sayit/). */
   const sayIt = useRef<SayIt | null>(null);
+  const sessionNote = useRef<SessionNote | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
   const snipForm = useRef(0);
 
@@ -837,7 +856,7 @@ export function App() {
     const view = sessionsRef.current.find((x) => x.id === id);
     sendToAgent(explainIntent(text, view?.title ?? "terminal", view?.cwd, view?.lastExit));
   }, []);
-  function sendToAgent(intent: ReturnType<typeof explainIntent>) {
+  function sendToAgent(intent: Parameters<typeof mini.intents.send>[0]) {
     void mini.intents.send(intent).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
   }
 
@@ -848,7 +867,7 @@ export function App() {
     view: (id) => { const v = sessionsRef.current.find((x) => x.id === id); return v && { title: v.title, agent: !!v.agent, cwd: v.cwd }; },
     held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); },
     showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); },
-    send: sendToAgent, toast: (text) => mini.ui.toast(text), toastError: (text) => mini.ui.toastError(text),
+    same, send: sendToAgent, toast: (text) => mini.ui.toast(text), toastError: (text) => mini.ui.toastError(text),
   })).current;
   const runAgain = async (id = activeRef.current) => { const why = await last.again(id); if (why && !ptyTaken()) mini.ui.toast(why); };
 
@@ -965,6 +984,8 @@ export function App() {
     // A multi-line or running snippet goes in as typed input; a single line to edit first goes in like a paste.
     if (!run && !text.includes("\n")) s.insert(text); else { s.type(snippetInput(text, run)); s.focus(); }
   };
+  const pickTeamSnippet = async (review: SnippetReview, text: string) =>
+    snippetReview.current === review && !!currentPickerTarget(review) && team.put(text, () => setSnipOpen(null));
   const saveSnippets = (next: Snippet[]) => { setSnippets(next); void kvSet(SNIPPETS_KEY, next); };
   const retryProfiles = async () => {
     if (retryingProfiles.current) return;
@@ -1306,7 +1327,8 @@ export function App() {
     // "Open in Terminal" from another app (openTerminal.ts).
     const asks = terminalAsks({ start: (o) => newSession(o), live: (id) => live.current.get(id),
       session: (id) => { const v = sessionsRef.current.find((s) => s.id === id); return v && !v.ended && tabOf(tabsRef.current, id) ? { agent: !!v.agent } : null; },
-      show: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); select(id); live.current.get(id)?.focus(); } });
+      show: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); select(id); live.current.get(id)?.focus(); },
+      waits: (id, ask) => same.wait(id, ask.command, ask.cwd, ask.reply, ask.session) });
     const update = async (prefetched?: Parameters<typeof refresh>[0]) => {
       if (!ready || dead) return;
       if (initialized) {
@@ -1405,7 +1427,9 @@ export function App() {
       commandLabs.current?.refresh();
       setups.current?.refresh();
       scripts.current?.refresh();
+      repeat.current?.refresh();
       sayIt.current?.refresh();
+      sessionNote.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
@@ -1515,6 +1539,7 @@ export function App() {
       if (!last.ask()) throw new Error("Run a command first, then you can ask about it");
       return { ok: true };
     });
+    checks.current = checksLink({ same, session: (id) => live.current.get(id), title: (id) => sessionsRef.current.find((x) => x.id === id)?.title ?? "Terminal" });
     lastRuns.current = lastRunLink({
       sessions: () => live.current, agent: (id) => !!sessionsRef.current.find((x) => x.id === id)?.agent,
       show: (id) => { select(id); if (chatPanesRef.current.has(id)) setChatRef.current(id, false); mini.ui.openView({ view: "main", params: { sessionId: id } }); },
@@ -1553,7 +1578,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; asks.close(); lastRuns.current?.close(); offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
+      dead = true; asks.close(); lastRuns.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
@@ -1570,6 +1595,7 @@ export function App() {
     const next = nextTaken(prev, c);
     setTaken(next);
     if (wentAway(prev, next, PTY_CAP)) {
+      repeat.current?.stopAll();
       for (const s of live.current.values()) s.hold(true);
       return;
     }
@@ -1716,6 +1742,10 @@ export function App() {
     showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); }, alone: () => { setHistOpen(null); setSnipOpen(null); if (findRef.current.open) closeFind(); },
   });
   scripts.current = scriptsLab;
+  const repeats = useRepeat({
+    settings: () => settingsRef.current, os: OS, activeId, sessions: sessions ?? NO_SESSIONS, live: (id) => live.current.get(id), last, looking: () => lookingRef.current, taken: ptyTaken,
+  });
+  repeat.current = repeats;
   const changes = useAgentChanges({ sessions: sessions ?? NO_SESSIONS, activeId });
   agentChanges.current = changes;
   const say = useSayIt({
@@ -1725,14 +1755,16 @@ export function App() {
     closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); },
   });
   sayIt.current = say;
+  const showLast = () => { const l = activeLive(); if (l && !l.showLastCommand()) mini.ui.toast("That command has scrolled out of the terminal"); l?.focus(); };
+  const noteLab = useSessionNote({ settings: () => settingsRef.current, session: activeLive });
+  sessionNote.current = noteLab;
   const actions = (
     <>
-      {pill && (
-        <button type="button" class="cmdpill" title={`${pill.tip}. Show where it started.`} aria-label={`${pill.tip}. Show where it started`}
-          onClick={() => { const l = activeLive(); if (l && !l.showLastCommand()) mini.ui.toast("That command has scrolled out of the terminal"); l?.focus(); }}>
+      {repeats.pill(pill, showLast) ?? (pill && (
+        <button type="button" class="cmdpill" title={`${pill.tip}. Show where it started.`} aria-label={`${pill.tip}. Show where it started`} onClick={showLast}>
           <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
         </button>
-      )}
+      ))}
       {say.button}
       {lists.button}
       {team.button}
@@ -1779,7 +1811,7 @@ export function App() {
         const lead = t.name ? "" : shellPrefix(sessions?.find((s) => s.id === t.focus));
         const ta = tabAgent(ids.map((id, k) => ({ agent: views[k]?.agent, unseen: unseen.has(id) })));
         return (
-          <div key={t.key} role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
+          <div key={t.key} role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids) })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
             draggable onDragStart={() => { dragTab.current = i; }} onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveTab(tabsRef.current, dragTab.current, i)); dragTab.current = null; }}
             onClick={() => setTabs(tabsRef.current, t.key)}
@@ -1818,6 +1850,7 @@ export function App() {
                   void commitRename(t.key, e.currentTarget.value, false);
                 }} />
             ) : <><span class="tlabel">{lead && <span class="tshell">{lead}</span>}{name.slice(lead.length)}</span>{dup > 0 && <span class="tdup">{dup}</span>}</>}
+            {repeats.repeats(ids) && <RepeatMark />}
             {ids.length > 1 && <span class="tcount" title={isFilled(t) ? `1 of ${ids.length} panes shows. ${sk("fillPane")} shows them all` : `${ids.length} sessions in this tab`}>{isFilled(t) ? `1/${ids.length}` : ids.length}</span>}
             <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { e.stopPropagation(); if (e.detail === 0) void closeTabByKey(t.key, i); else void closeTab(t.key); }}><Icon name="x" size={11} /></button>
           </div>
@@ -1875,7 +1908,8 @@ export function App() {
             <span hidden />
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
-            {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
+            {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
+              team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {scriptsLab.picker}
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}
             {say.panel}
@@ -1978,6 +2012,7 @@ export function App() {
           </Dialog>)}
 
       {setupsLab.dialog}
+      {noteLab.dialog}
       {team.dialog}
 
       {newMenu && (
@@ -1999,9 +2034,11 @@ export function App() {
             {lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
+            {repeats.row(() => setMoreMenu(null))}
             {changes.row(() => setMoreMenu(null))}
             {lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
+            {noteLab.row(() => setMoreMenu(null))}
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
@@ -2038,18 +2075,21 @@ export function App() {
         </Popover>
       )}
 
-      {menu && (
+      {menu && (() => { const tellNow = activeId ? same.tell(activeId) : null; return (
         <TerminalMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} selected={!!selectionRef.current.trim()}
           agentNote={agentCatalogueChecked === false ? "Couldn’t check the action list" :
             agentCatalogueChecked && agent === false ? "Agent actions aren’t listed here" : undefined} sk={sk}
           copy={doCopy} paste={doPaste} openCall={copyCall && selCall ? openSelectedCall : undefined}
           find={() => { setMenu(null); openFind(); }}
           ask={() => { setMenu(null); askAgent(); }}
+          places={menu.places && { label: menu.places.label, sub: menu.places.sub, open: () => { const { send } = menu.places as SelectedPlaces; setMenu(null); void mini.intents.send(send).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e))); } }}
+          tell={tellNow ? { words: TELL_WORDS[tellNow.kind], askNew: () => { setMenu(null); last.askNew(); } } : undefined}
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
           share={!team.canShare ? undefined : selectionRef.current.trim() ? () => { setMenu(null); team.shareText(selectionRef.current); }
             : activeLive()?.last.entry ? () => { setMenu(null); team.shareLast(); } : undefined}
           copyOutput={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void copyLastOutput(); } : undefined}
           runAgain={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void runAgain(); } : undefined}
+          repeat={repeats.row(() => setMenu(null))}
           clear={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }}
           history={() => { setMenu(null); openHistory(); }}
           snippets={() => { setMenu(null); openSnippets(); }}
@@ -2059,7 +2099,7 @@ export function App() {
           leave={() => { setMenu(null); requestAnimationFrame(() => focusTab(activeTabRef.current)); }}
           fill={tab && tab.layout.kind === "split" ? { on: isFilled(tab), toggle: () => { setMenu(null); fillPane(); } } : undefined}
           closePane={activeId ? () => { setMenu(null); void close(activeId); } : undefined} />
-      )}
+      ); })()}
     </div>
   );
 }
@@ -2124,10 +2164,16 @@ function ProfileMenu({ x, y, profiles, onClose, open, manage }: {
 function TerminalMenu(p: {
   x: number; y: number; onClose: () => void; selected: boolean; agentNote?: string; sk: (sc: Shortcut) => string;
   copy: () => void; paste: () => void; find: () => void; ask: () => void; saveSnippet: () => void; openCall?: () => void;
+  /** The selection names lines in files: open them in the Editor. */
+  places?: { label: string; sub?: string; open: () => void } | null;
   /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
   copyOutput?: () => void;
   /** Run that command again; beside it, "Ask the Agent" is about it. */
   runAgain?: () => void;
+  /** A chat waits for that command: the row above goes there, and this one starts another. */
+  tell?: { words: string; askNew: () => void };
+  /** Labs: the row that has it run again after each save, or stops that. */
+  repeat?: ComponentChildren;
   /** Share the selection with the workspace, or the last command when nothing is selected; absent where there is nothing to share or no team. */
   share?: () => void;
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
@@ -2143,22 +2189,26 @@ function TerminalMenu(p: {
   return (
     <Popover x={p.x} y={p.y} width={menuWidth()} onClose={p.onClose} label="Terminal menu">
       {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : OS === "win" ? "Ctrl+C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
+      {p.selected && p.places && <MenuItem icon="code" onClick={p.places.open} sub={p.places.sub}>{p.places.label}</MenuItem>}
       {!p.selected && p.copyOutput && <MenuItem icon="copy" onClick={p.copyOutput}>Copy last command's output</MenuItem>}
       {!p.selected && p.runAgain && <>
         <MenuItem icon="refresh" onClick={p.runAgain} shortcut={sk("runAgain")}>Run the last command again</MenuItem>
-        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the Agent about it</MenuItem>
+        {p.repeat}
+        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>{p.tell?.words ?? "Ask the Agent about it"}</MenuItem>
+        {p.tell && <MenuItem icon="chat" onClick={p.tell.askNew}>Ask in a new chat</MenuItem>}
       </>}
       {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.selected && <>
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
-        <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>
+        {!p.places && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
       </>}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
       {!more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>
         <span ref={mark} hidden />
+        {p.selected && p.places && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         <MenuItem icon="x" onClick={p.clear} shortcut={`${MOD}K`}>Clear output</MenuItem>
         <MenuItem icon="history" onClick={p.history} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
         <MenuItem icon="zap" onClick={p.snippets} shortcut={sk("snippets")}>Snippets…</MenuItem>

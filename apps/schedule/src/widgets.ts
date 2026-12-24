@@ -40,6 +40,9 @@ export const isPersonalContext = (c: WidgetContext) => !isTeamWorkspace(c);
 
 export interface Room { prefix: string; /** Whose eyes only: shown redacted while Mini is locked. */ private: boolean }
 
+/** Where "Only me" events are kept, in every workspace. */
+export const ONLY_ME_ROOM = "collab/v1/p/schedule-private";
+
 /**
  * The rooms to read for this context out of a list of storage keys. "Only me" events are always this person's. A personal
  * workspace's own schedule counts as theirs too. A team's cache is read only for the workspace or project the person is in.
@@ -56,7 +59,7 @@ export function scheduleRooms(keys: string[], c: WidgetContext): Room[] {
     const m = /^(collab\/v1\/(?:p\/schedule(?:-private)?|t\/[^\n]+?\/schedule))\/(?:meta|e\/[^/]+|a\/[^/]+)$/.exec(k);
     if (!m) continue;
     const prefix = m[1]!;
-    if (prefix === "collab/v1/p/schedule-private") found.set(prefix, { prefix, private: true });
+    if (prefix === ONLY_ME_ROOM) found.set(prefix, { prefix, private: true });
     else if (prefix === "collab/v1/p/schedule") { if (personal) found.set(prefix, { prefix, private: true }); }
     else if (prefix === team) found.set(prefix, { prefix, private: false });
   }

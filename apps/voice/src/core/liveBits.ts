@@ -45,6 +45,16 @@ export function keepView(heard: string) {
   return { app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "Said to Voice", text, app: "Voice", kind: "transcript", prefer: "page" } } } as const;
 }
 
+// ---------------------------------------------------------------- Send to…
+
+/** What "Send to…" hands over for something said to Voice: the words, and what Mini (or a bot) answered. The first words are its name. */
+export function wordsToSend(said: string, answer: string, who = "Mini"): { title: string; text: string } | null {
+  const words = said.trim(), back = answer.trim();
+  if (!words) return null;
+  const first = words.replace(/\s+/g, " ");
+  return { title: first.length > 80 ? `${first.slice(0, 79).replace(/\s+\S*$/, "")}…` : first, text: back ? `${words}\n\n${who} answered: ${back}` : words };
+}
+
 // ---------------------------------------------------------------- listening timer
 
 /** How long the person has been talking, as a clock ("0:07", "1:23"); never below zero. Pure. */
@@ -59,6 +69,8 @@ export const FIX_LABEL = "Fix and send again";
 
 export const MORE_LABEL = "Ask more";
 export const CHAT_LABEL = "Open this chat";
+export const OFTEN_LABEL = "Keep under Ask often";
+export const OFTEN_KEPT = "Kept under Ask often. Press it there to ask it again.";
 export const COPY_LABEL = "Copy words";
 export const COPIED = "Copied what you said.";
 export const COPIED_START = "Copied the start of what you said. Voice keeps only its first 200 characters.";
