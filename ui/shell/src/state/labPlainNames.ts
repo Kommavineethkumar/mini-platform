@@ -90,6 +90,7 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "What an extension would do in Mini": "lab-exthole",
   "Controls in the island": "lab-islandcc",
   "Agent runs on your phone": "lab-runcard",
+  "Today on your phone": "lab-phonetoday",
   "The Library as a street": "lab-street",
   "Mini in a phone-sized window": "lab-phoneshell",
   "Update open apps in place": "lab-molt",
