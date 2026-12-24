@@ -136,7 +136,7 @@ describe("the rules a person writes", () => {
     await d.person.set(RULES_USED_KEY, { pr1: { times: 2, at: Date.now(), outcome: "stopped" } });
     await d.kv.set(HOOK_LOG_KEY, [entry(1, { hook: "pr1", ready: undefined, rule: true, outcome: "stopped", conversationId: "c1" }), entry(2, { hook: "old", ready: undefined, rule: true })]);
     await d.show();
-    expect(page()).toMatch(/Used 2 times, last .*: stopped a step/);
+    expect(page()).toMatch(/Used 2 times, last just now: stopped a step/);
     expect(page()).toContain("“Never email Sam”");
     expect(page()).toContain("A rule you removed");
   });

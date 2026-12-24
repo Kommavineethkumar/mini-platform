@@ -26,7 +26,7 @@ export function ruleApps(actions: UiState["actions"]): AppName[] {
 }
 
 /** "Used 3 times, last 2 h ago: stopped a step." */
-export const useWords = (u: RuleUse | undefined): string => (u ? `Used ${u.times === 1 ? "once" : `${u.times} times`}, last ${ago(u.at)}: ${LAST[u.outcome]}` : "Not used yet");
+export const useWords = (u: RuleUse | undefined): string => (u ? `Used ${u.times === 1 ? "once" : `${u.times} times`}, last ${ago(u.at).replace("Just", "just")}: ${LAST[u.outcome]}` : "Not used yet");
 
 
 /** The parts of a check, by hand. `value` undefined: the agent only reads the rule. */
