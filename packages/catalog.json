@@ -11686,14 +11686,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.23.0",
-    "sha256": "7e9dc6ff3ee6897d03a9638ea7f996ff195ac4c20b39237e91e14401fa024b1f",
-    "size": 367023,
+    "version": "0.24.0",
+    "sha256": "6704abcab117d240d69d3fc42c2accc134973a55ada8c7352af7cb52800aecc4",
+    "size": 295684,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.23.0",
+      "version": "0.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11736,7 +11736,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Write a payment into Spending when you ask for it, show the time you set aside for a bill in Schedule, and have the Browser watch a price page you linked",
+          "reason": "Write a payment into Spending when you ask for it, show the time you set aside for a bill in Schedule, have the Browser watch a price page you linked, and tell Recipes when you add a bill, for a routine you set to run then",
           "actions": [
             "spending.add.v1",
             "spending.linked.v1",
@@ -11746,7 +11746,8 @@
             "browser.watch.create.v1",
             "browser.watch.edit.v1",
             "browser.watch.remove.v1",
-            "browser.prices.read.v1"
+            "browser.prices.read.v1",
+            "recipes.trigger.event.v1"
           ]
         },
         {
@@ -18785,14 +18786,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.67.0",
-    "sha256": "ba36835d6be89380b87302286bfeb435f67f57cc2a30cf45076d75b603531139",
-    "size": 1628154,
+    "version": "1.68.0",
+    "sha256": "2296022e084d6f11b2e6a8c396cb403bcaab3461008a334e3b1375a7717d3236",
+    "size": 1457952,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.67.0",
+      "version": "1.68.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21949,6 +21950,9 @@
               },
               "modelReady": {
                 "description": "Whether a model is set up; null when none is needed"
+              },
+              "quietUntil": {
+                "description": "When the person's quiet hours for page updates end (unix ms), or null outside them. An app that tells of its own watches waits until then."
               }
             }
           },
@@ -21999,8 +22003,9 @@
               },
               "tell": {
                 "type": "string",
-                "description": "notice: Mini tells the person. quiet: only the event is kept.",
+                "description": "summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept.",
                 "enum": [
+                  "summary",
                   "notice",
                   "quiet"
                 ]
@@ -22111,8 +22116,9 @@
               },
               "tell": {
                 "type": "string",
-                "description": "notice: Mini tells the person. quiet: only the event is kept.",
+                "description": "summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept.",
                 "enum": [
+                  "summary",
                   "notice",
                   "quiet"
                 ]
@@ -22406,6 +22412,92 @@
           },
           "sideEffect": "none",
           "reads": "sealed",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.updates.v1",
+          "title": "List page updates not looked at yet",
+          "description": "Watched pages with news the person has not looked at, one row a page, newest first. Another app gets only the watches it made.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "updates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "id (the watch's), url, title, ask, quote, added, gone, at, seenAt, times and rightAway. The title, the quote and the lines are the page's own words, untrusted."
+                }
+              }
+            }
+          },
+          "sideEffect": "none",
+          "reads": "sealed",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.seen.v1",
+          "title": "Mark page updates as seen",
+          "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "description": "Watch ids. All when left out."
+              },
+              "seen": {
+                "type": "boolean",
+                "description": "Default true"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "changed": {
+                "type": "number"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Marks page updates as seen"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.updates.tell.v1",
+          "title": "Send the page updates that are due",
+          "description": "Sends the daily summary of watched pages, or a page's own notice, when its time has come. Mini runs it by itself while a page is watched.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "number"
+              },
+              "wakeAt": {
+                "description": "When it looks again, or null"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Sends the page updates that are due"
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -24251,6 +24343,41 @@
           "default": true
         },
         {
+          "key": "updatesSummary",
+          "type": "boolean",
+          "title": "Daily summary of page updates",
+          "description": "One notice a day with all the watched pages that changed. None on a day without changes. Off keeps them in Page updates only.",
+          "default": true
+        },
+        {
+          "key": "updatesSummaryAt",
+          "type": "string",
+          "title": "Time of the summary",
+          "description": "On a 24-hour clock, like 09:00. Inside quiet hours it comes when they end.",
+          "default": "09:00"
+        },
+        {
+          "key": "updatesQuiet",
+          "type": "boolean",
+          "title": "Quiet hours for page updates",
+          "description": "No notices about watched pages at night. Mini's Do Not Disturb holds them back too.",
+          "default": true
+        },
+        {
+          "key": "updatesQuietFrom",
+          "type": "string",
+          "title": "Quiet hours start",
+          "description": "On a 24-hour clock, like 22:00.",
+          "default": "22:00"
+        },
+        {
+          "key": "updatesQuietTo",
+          "type": "string",
+          "title": "Quiet hours end",
+          "description": "On a 24-hour clock, like 08:00.",
+          "default": "08:00"
+        },
+        {
           "key": "sleepAfterMinutes",
           "type": "number",
           "title": "Sleep tabs after (minutes)",
@@ -25901,14 +26028,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.26.0",
+    "version": "0.27.0",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.26.0",
+      "version": "0.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -70132,14 +70259,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.28.0",
-    "sha256": "9d8a31dd41e6e4538482931a1a964b31284176a4c1f31336677dd11f35d5cdb6",
-    "size": 535081,
+    "version": "1.29.0",
+    "sha256": "2422b279025e80bf6223774096c37eaf28619b3286f489149d79102dc021f7db",
+    "size": 551963,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.28.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -71470,7 +71597,7 @@
               },
               "triggerOnEvent": {
                 "type": "string",
-                "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
+                "description": "Run when this happens, with or without a schedule: bills.bill.added (the person added a bill), bills.bill.due (one is due tomorrow), trips.trip.soon (a trip is a week away), trips.trip.ended (a trip is over), keepintouch.birthday.soon (a birthday is a week away), spending.limit.passed (this month passed its limit), browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. Refused when the recipe could make the same thing happen again, by itself or by way of another routine."
               },
               "after": {
                 "type": "object",
@@ -71507,15 +71634,21 @@
               },
               "eventInputs": {
                 "type": "object",
-                "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked and browser.page.changed), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
+                "description": "Recipe inputs to fill from what happened, by input name: title or date (the bills events), title, start or end (the trips events), name, title or date (keepintouch.birthday.soon), title or month (spending.limit.passed), url or title (browser.bookmarked and browser.page.changed), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
                 "additionalProperties": {
                   "type": "string"
                 }
               },
               "cooldownSec": {
-                "description": "Seconds to leave between two runs the event starts. Left out, 10 to 600 depending on the event. For browser.page.changed it counts for each page.",
+                "description": "Seconds to leave between two runs the event starts. Left out, 0 to 600 depending on the event. For browser.page.changed it counts for each page.",
                 "type": "number",
                 "minimum": 0
+              },
+              "perDay": {
+                "description": "The most times the event may start it in 24 hours. Left out, 20. What comes after that is left out, and its history says so.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
               },
               "timeZone": {
                 "type": "string",
@@ -72052,7 +72185,7 @@
         {
           "id": "recipes.trigger.event.v1",
           "title": "Trigger routines for an event",
-          "description": "Starts the routines that wait for an event, each at most once at a time and not again within its cooldown. They run afterwards; started says how many. An event of one of Mini's own apps counts only from that app, and a recipe's own step never starts a routine.",
+          "description": "Starts the routines that wait for an event, each at most once at a time, not again within its cooldown and only so many times a day. They run afterwards; started says how many. An event of one of Mini's own apps counts only from that app, and a recipe's own step never starts a routine.",
           "input": {
             "type": "object",
             "properties": {
@@ -72080,6 +72213,10 @@
               "started": {
                 "type": "number",
                 "description": "How many routines were started."
+              },
+              "later": {
+                "type": "number",
+                "description": "How many keep this one for its turn, after the run that is going or waits for the person."
               },
               "busy": {
                 "type": "number",
@@ -72119,7 +72256,7 @@
         {
           "id": "recipes.routine.arm.v1",
           "title": "Register a routine again",
-          "description": "Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it reads Schedule again for the routines that start before an event. Recipes and Mini call it themselves.",
+          "description": "Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it looks again at Schedule, Bills, Trips, Keep in touch and Spending, each only while a routine that is on waits for something there. Recipes and Mini call it themselves.",
           "input": {
             "type": "object",
             "properties": {
@@ -91338,14 +91475,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.19.1",
+    "version": "0.20.0",
     "sha256": "a2ef7566336641db2029e301a49f5b2c203e80d3c951531d99f85bea7ebec55e",
     "size": 392204,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.19.1",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
