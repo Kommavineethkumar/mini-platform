@@ -6,11 +6,11 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Task } from "../src/core";
 
-const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), settings: {} as Record<string, unknown>, schedule: null as object | null, call: vi.fn(), on: new Map<string, Set<(v: unknown) => void>>(), sidebar: vi.fn(async () => {}) }));
+const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), settings: {} as Record<string, unknown>, schedule: null as object | null, call: vi.fn(), on: new Map<string, Set<(v: unknown) => void>>(), sidebar: vi.fn(async () => {}) }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
   get settings() { return h.settings; },
-  kv: { get: async () => undefined, set: async () => {} }, ui: { toast: h.toast, toastError: h.toastError, openView() {} },
+  kv: { get: async () => undefined, set: async () => {} }, ui: { toast: h.toast, toastError: h.toastError, openView: h.openView },
   on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: async () => ({ comments: [] }),
   cap: async () => ({ actions: [{ id: "schedule.events.list.v1" }] }), call: h.call,
@@ -28,6 +28,7 @@ const task = (id: string, who: string | null, o: Partial<Task> = {}): Task => ({
 const people = [{ id: "zoe", name: "Zoe", email: "z@x.test", role: "member" }, { id: "ana", name: "Ana", email: "a@x.test", role: "member" }];
 let tasks: Task[] = [];
 let write = true;
+let others: (() => object[]) | null = null;
 let patch: (id: string, body: { assignee: string | null; base: Task }) => Promise<unknown> = async () => ({});
 const patches: { id: string; assignee: string | null; base: Task }[] = [];
 const root = document.createElement("div");
@@ -35,7 +36,7 @@ document.body.append(root);
 
 beforeEach(() => {
   h.schedule = null; h.call.mockReset(); h.call.mockImplementation(async () => { if (!h.schedule) throw new Error("refused"); return h.schedule; });
-  h.settings = { labsWhoHasRoom: true }; write = true; patches.length = 0;
+  h.settings = { labsWhoHasRoom: true }; write = true; others = null; patches.length = 0;
   tasks = [task("free", null), task("free2", null, { order: 1 }), task("z1", "zoe", { column: "doing", labels: ["blocked"], due: "2020-01-01" }), task("z2", "zoe")];
   patch = async (id, body) => {
     const t = tasks.find((x) => x.id === id);
@@ -49,6 +50,7 @@ beforeEach(() => {
         columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }], fields: [] },
       tasks: structuredClone(tasks), people, can: { write, columns: true },
     };
+    if (method === "GET" && /^\/?orgs\/org_1\/tasks/.test(path)) { if (!others) throw Object.assign(new Error("no"), { code: "forbidden" }); return { tasks: others() }; }
     if (method === "GET" && path.includes("/milestones")) return { milestones: [] };
     if (method === "GET" && path.replace(/^\//, "") === "me") return { user: { id: "ana", name: "Ana" } };
     if (method === "PATCH" && body) { const id = path.split("/").pop() ?? ""; patches.push({ id, ...body }); return patch(id, body); }
@@ -137,6 +139,30 @@ it("does not take back a task that has changed hands since", async () => {
   expect(view()?.querySelector(".whr-said")?.textContent).toBe("This task has changed hands since, so it was not taken back.");
 });
 
+it("hands on a task that has somebody, says how much each has and who is away when it is due, and gives it back to them", async () => {
+  h.schedule = { events: [], away: [{ person: "Ana", from: day(1), to: day(3) }], truncated: false };
+  const z = tasks.find((x) => x.id === "z2"); if (z) z.due = day(2);
+  await mount(); await openView(); await vi.waitFor(() => expect(view()?.querySelector(".whr-away")).toBeTruthy());
+  await press(view()?.querySelector('[aria-label="Zoe: 2 open"]'));
+  await press([...(view()?.querySelectorAll("button") ?? [])].find((b) => b.getAttribute("aria-label")?.startsWith("Hand “Task z2” to")));
+  const offered = [...document.querySelectorAll('[role="option"]')].map((o) => [o.querySelector(".t")?.textContent, o.querySelector(".mini-opt-sub")?.textContent]);
+  expect(offered).toEqual([["Ana (you)", "Away when it is due · Nothing open here"]]); // whoever has it is not offered it
+  await press(document.querySelector('[role="option"]'));
+  expect(patches[0]).toMatchObject({ id: "z2", assignee: "user:ana", base: { assignee: "user:zoe" } });
+  expect(rows()).toEqual([["Ana (you)", "1 open", "1 due in 7 days"], ["Zoe", "1 open", "1 in progress", "1 overdue", "1 blocked"]]);
+  await press(byText("Undo", view() ?? document));
+  expect(patches[1]).toMatchObject({ id: "z2", assignee: "user:zoe", base: { assignee: "user:ana" } });
+  expect(view()?.querySelector(".whr-said")?.textContent).toBe("“Task z2” is with Zoe again.");
+});
+
+it("does not offer to give a task back to a bot, which would set it to work", async () => {
+  tasks.push(task("b", null, { order: 5, assignee: "bot:me/helper" as Task["assignee"], assigneeLabel: "Helper" }));
+  await mount(); await openView();
+  await press(view()?.querySelector('[aria-label="Bots and agents"] .whr-num'));
+  await handTo("Task b", "Zoe");
+  expect(view()?.querySelector(".whr-said")?.textContent).toBe("“Task b” is with Zoe now.");
+});
+
 it("sends one save for a double press, and says why when a teammate was first", async () => {
   await mount(); await openView();
   let refuse: (e: Error) => void = () => {};
@@ -201,4 +227,19 @@ it("says that Schedule could not answer, and still shows the tasks due", async (
   await mount(); await openView();
   await vi.waitFor(() => expect(view()?.textContent).toContain("Schedule could not say who is away or busy."));
   expect(cells("Zoe")[0]?.getAttribute("aria-label")).toMatch(/: nothing due$/);
+});
+
+it("counts what people have on the other boards the reader can open, on their days too, and opens one there", async () => {
+  const far = (id: string, o: object = {}) => ({ ...task(id, "ana", { projectId: "prj_2", boardId: "b2", ...o }), columnName: "Doing", done: false, scope: { workspace: { id: "ws_1", name: "Team" }, project: { id: "prj_2", name: "Website" } } });
+  others = () => [far("w1", { due: day(1) }), far("w2"), far("w3", { done: true })].map((t, i) => (i === 2 ? { ...t, done: true } : t));
+  await mount(); expect(h.request.mock.calls.some((c) => /orgs\/org_1\/tasks/.test(String(c[2])))).toBe(false); // asked only while it is open
+  await openView(); await vi.waitFor(() => expect(rows()[0]).toEqual(["Ana (you)", "Nothing open on this board", "2 on other boards"]));
+  expect(view()?.textContent).toContain("This counts tasks on this board and on the others you can open.");
+  expect(cells("Ana (you)").filter((c) => c.getAttribute("aria-label")?.includes("1 task due"))).toHaveLength(1);
+  await press(view()?.querySelector('[aria-label="Ana (you): 2 on other boards"]'));
+  const list = view()?.querySelector(".whr-tasks");
+  expect([...(list?.querySelectorAll(".lab-card-m > span:first-child") ?? [])].map((x) => x.textContent)).toEqual(["Website · Doing", "Website · Doing"]);
+  expect(list?.querySelector(".mini-listbox")).toBeNull(); // it is handed on where it lives
+  await press(list?.querySelector("button"));
+  expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ params: { task: "w1" }, context: expect.objectContaining({ project: "prj_2" }), beside: true }));
 });
