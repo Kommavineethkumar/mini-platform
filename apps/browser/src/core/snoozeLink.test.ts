@@ -28,7 +28,7 @@ describe("a link put away from its address", () => {
   it("leaves a page that waits for a change waiting, and puts the link away beside it", () => {
     const waits = tabsReducer(tabsReducer(open(), { type: "open", id: "w", url: URL_, activate: false, now: NOW }), { type: "snooze", id: "w", until: NOW + 9 * HOUR, now: NOW, change: { latest: true } });
     const { state, result } = snoozeLink(waits, { id: "t1", url: URL_, until: NOW + HOUR, now: NOW });
-    expect(result).toEqual({ tabId: "t1", was: null });
+    expect(result).toEqual({ tabId: "t1", was: null, wasRepeat: null });
     expect(state.tabs.find((t) => t.id === "w")).toMatchObject({ snoozedUntil: NOW + 9 * HOUR, snoozeChange: { latest: true } });
   });
   it("leaves an open tab at that address, a private one and the agent's alone", () => {
