@@ -104,7 +104,7 @@ export function weightText(y: AppAgentYes): string {
 
 /** The page's one line above the list: who may use this app without asking, or that nobody may. */
 export function appAgentSummary(yeses: readonly AppAgentYes[], appName: string, actionCount: number): string {
-  if (!yeses.length) return `No yes you gave lets an agent use ${appName} without asking. Each action asks as listed above.`;
+  if (!yeses.length) return `You haven’t let any agent use ${appName} without asking. The rule for each action is under Technical details.`;
   const names = [...new Set(yeses.map((y) => y.hold.name))];
   const who = names.length === 1 ? names[0] : andList(names);
   const covered = new Set(yeses.flatMap((y) => y.actions.map((a) => bare(a.id))));

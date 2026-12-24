@@ -127,7 +127,11 @@ export function CapabilityMap(props: CapabilityMapProps) {
       </div>
       <div class="cmap-body" onPointerOver={(e) => setHover(capOf(e))} onPointerLeave={() => setHover(undefined)}>
         <div class="cmap-mapcol"
-          onFocusIn={(e) => setFocused((e.target as Element | null)?.closest?.("[data-cap]")?.getAttribute("data-cap") ?? undefined)}
+          onFocusIn={(e) => {
+            // Only for the keyboard: a sheet that opens with its first tile focused must not look as if someone pointed at it.
+            const el = e.target as Element | null;
+            setFocused(el?.matches?.(":focus-visible") ? el.closest("[data-cap]")?.getAttribute("data-cap") ?? undefined : undefined);
+          }}
           onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setFocused(undefined); }}>
           <div class="cmap-areas" {...grid.props}>
             {areas.map((a) => (

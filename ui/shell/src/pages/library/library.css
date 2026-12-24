@@ -226,6 +226,11 @@
 .st-door-acts { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .st-gap { flex: 1; }
 .street-view { display: flex; gap: var(--sp-1); align-self: flex-start; margin: 0; padding: 0; border: 0; min-width: 0; }
+/* One maker's lane alone (only Mini's own apps): its shops stand side by side along the street, not in a thin column down the edge. */
+@container (min-width: 561px) {
+  .st-lane:only-child { grid-column: 1 / -1; }
+  .st-lane:only-child .st-col { grid-template-columns: repeat(auto-fill, minmax(var(--st-shop-min), 1fr)); }
+}
 /* Half-width pane: one column of shops, lanes stacked. */
 @container (max-width: 560px) {
   .st-row, .st-lanes { grid-template-columns: 1fr; padding: 0; }
@@ -462,3 +467,10 @@
 .lib-act-t .mono { font-size: var(--fs-meta); }
 .lib-act-free { color: var(--warn-ink); }
 .lib-act-r { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); font-size: var(--fs-meta); }
+/* Its key: a ring that can be seen, as an area out of reach has no fill. The four cells keep their distance from the line above. */
+.lib-touch .cmap-key[data-k="dim"], [data-testid="listing-touch"] .cmap-key[data-k="dim"] { background: none; box-shadow: inset 0 0 0 var(--bw) var(--muted); }
+.lib-touch > .ac-cells { margin-top: var(--sp-3); }
+
+/* The details sheet: the version on a line of its own, then every tag with the same gap, however many there are. */
+.lib-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); }
+.lib-tags > [data-tag] { display: inline-flex; }
