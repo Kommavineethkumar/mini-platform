@@ -3,12 +3,13 @@ import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
-import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform, useScrollEdges } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
 import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { tabMenuKey } from "../core/tabMenuKeys";
+import { isWebUrl } from "../core/url";
 import { handleSidebarCommand } from "../sidebar";
 import { quietToast } from "../live";
 import { mini } from "../mini";
@@ -267,6 +268,8 @@ export const TabStrip = memo(function TabStrip() {
     }
     el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [cur, virtualized, curIndex, onStripScroll]);
+  // The strip has no scrollbar, so a side with more tabs past it fades out (styles.css, .br-strip[data-more-x]).
+  useScrollEdges(stripRef, shown.length, "x");
   const waiting: Record<string, string> = {};
   for (const id in asking) {
     if (!findTab(shown, id)) continue;
@@ -357,10 +360,18 @@ export const TabStrip = memo(function TabStrip() {
   );
 });
 
+/** A tab's tooltip: its whole title, which the strip cuts short, over its address. */
+const tabTip = (t: Tab) => {
+  if (t.private) return "Private tab";
+  const name = titleOf(t);
+  const where = t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url;
+  return isWebUrl(t.url) && name && name !== t.url ? `${name}\n${where}` : where;
+};
+
 const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
   const tabIndex = inTabOrder ? 0 : -1;
   return (
-    <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
+    <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={tabTip(t)} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => {
