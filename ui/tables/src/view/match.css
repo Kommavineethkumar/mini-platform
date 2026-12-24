@@ -22,13 +22,13 @@
 .tb-alike svg { flex: none; color: var(--accent-text); }
 .tb-diff > :is(p, .tb-tiles) { flex: none; }
 .tb-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); gap: var(--sp-2); }
-.tb-tile { min-width: 0; display: grid; align-content: start; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: var(--sp-15); padding: var(--sp-2) var(--sp-3) var(--sp-25); border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.tb-tile { min-width: 0; display: flex; flex-wrap: wrap; align-content: start; align-items: baseline; column-gap: var(--sp-15); padding: var(--sp-2) var(--sp-3) var(--sp-25); border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; text-align: start; }
 .tb-tile:hover:not(:disabled) { background: var(--hover); }
 .tb-tile[aria-pressed="true"] { background: var(--sel); border-color: var(--hair3); }
 .tb-tile:disabled { color: var(--muted); }
 .tb-tile-n { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
-.tb-tile-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
-.tb-tile-s { grid-column: 1 / -1; min-height: calc(1em * var(--lh)); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--muted); font-size: var(--fs-sm); }
+.tb-tile-l { white-space: nowrap; font-weight: var(--fw-medium); }
+.tb-tile-s { flex: 0 0 100%; min-height: calc(1em * var(--lh)); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--muted); font-size: var(--fs-sm); }
 
 .tb-changes { --tb-cols: minmax(72px, .7fr) minmax(0, 1fr) 11px minmax(0, 1fr); min-width: 0; min-height: 160px; flex: 0 1 auto; display: flex; flex-direction: column; align-items: stretch; }
 .tb-changes > .tb-quiet { align-self: flex-start; margin-top: var(--sp-1); }

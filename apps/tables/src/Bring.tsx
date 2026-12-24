@@ -71,7 +71,7 @@ function Chooser({ kind, title, sub, place, file, taken, problem, opening, onCho
       {none && !waiting && <p class="start-note" role="status">{words.trim() ? `No table has “${words.trim()}” in its name.` : "There is no other table in this workspace. Choose one from this computer."}</p>}
     </div>
   );
-  return <Dialog title={title} sub={sub} width={720} onClose={onClose} footer={opening ? undefined : <>{computer}<span class="grow" /></>}>{body()}</Dialog>;
+  return <Dialog title={title} sub={sub} width={720} first=".files-open" onClose={onClose} footer={opening ? undefined : <>{computer}<span class="grow" /></>}>{body()}</Dialog>;
 }
 const Pick = ({ name, note, onPick }: { name: string; note: string; onPick: () => void }) => <li><button type="button" class="files-open" onClick={onPick} title={name}><Icon name="grid" size={15} /><span class="files-name">{name}</span><span class="files-folder">{note}</span></button></li>;
 
@@ -81,7 +81,9 @@ interface StepProps { title: string; place: Place; file: OpenFile; mine: FileShe
 function useSheet(p: StepProps, by: (signal: AbortSignal) => (theirs: FileSheet) => Promise<number>) {
   const [chosen, setChosen] = useState<number>();
   const sheet = useWork(({ signal }) => (chosen === undefined ? bestSheet(p.mine, p.other, by(signal), signal) : p.other.sheet(chosen).then((s) => ({ index: chosen, sheet: s }))), [p.mine, p.other, chosen]);
-  return { ...sheet, other: { name: p.other.name, sheets: p.other.sheets, sheet: sheet.value?.index, onSheet: setChosen } };
+  // Of the workbook in front the sheet alone says which table it is.
+  const { index } = sheet.value ?? {}, called = p.other.sheets.find((x) => x.index === index)?.name ?? "";
+  return { ...sheet, called, name: p.other.own ? called : p.other.name, other: { name: p.other.own ? called : p.other.name, sheets: p.other.own ? [] : p.other.sheets, sheet: index, onSheet: setChosen } };
 }
 const Waiting = ({ words, done }: { words: string; done: number }) => { const slow = useDelayed(true, 250); return <div class="bring bring-wait" role="status">{slow && <><Spinner size={18} label="" /><p>{words}</p>{done > 0 && done < 1 && <ProgressLine value={done} color="var(--accent)" label={words} style={{ width: 200 }} />}</>}</div>; };
 const Problem = ({ words }: { words: string }) => <div class="bring bring-wait" role="alert"><Icon name="warn" size={22} /><p>{words}</p></div>;
@@ -91,7 +93,14 @@ const kept = (o: Other): ComponentChildren => (o.unsaved ? <p class="tb-notes">{
 /** Once there is something to choose the keyboard goes to it, unless the person went somewhere meanwhile. */
 function useStart(ready: boolean, to = ".tb-word") {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { const at = document.activeElement; if (ready && (!at || at === document.body || at.closest(".df"))) box.current?.querySelector<HTMLElement>(to)?.focus({ preventScroll: true }); }, [ready]);
+  useEffect(() => {
+    if (!ready) return;
+    const go = () => { const at = document.activeElement; if (!at || at === document.body || at.closest(".df") || at.matches(".mini-dialog")) box.current?.querySelector<HTMLElement>(to)?.focus({ preventScroll: true }); };
+    go();
+    // The dialog of the step before gives the keyboard back as it goes, which may be after this.
+    const again = setTimeout(go, 80);
+    return () => clearTimeout(again);
+  }, [ready]);
   return box;
 }
 
@@ -100,7 +109,7 @@ const FEW = 3;
 function Add(p: StepProps) {
   const { mine, other: o, place: { desk } } = p, s = useSheet(p, (signal) => pairScore(mine, o.name, signal)), theirs = s.value?.sheet;
   const [pair, setPair] = useState<Pair | null>(null), [ticked, setTicked] = useState<ReadonlySet<number>>(new Set()), [lost, setLost] = useState(false), [adding, setAdding] = useState(false);
-  const best = useWork(theirs ? (w) => suggestPairs(mine, theirs, { ...w, file: o.sheets.length > 1 ? s.other.sheets.find((x) => x.index === s.value?.index)?.name : o.name }) : null, [mine, theirs]);
+  const best = useWork(theirs ? (w) => suggestPairs(mine, theirs, { ...w, file: o.sheets.length > 1 || o.own ? s.called : o.name }) : null, [mine, theirs]);
   const start = (at: Pair | null): void => {
     setPair(at); setLost(false);
     if (!theirs || !at) return;
@@ -115,7 +124,9 @@ function Add(p: StepProps) {
   };
   const m = useWork(theirs && pair && theirs.columns[pair.theirs] ? (w) => matchRows(mine, theirs, pair, w) : null, [mine, theirs, pair]), found = m.value, without = useMemo(() => (found ? unmatched(found) : []), [found]);
   const box = useStart(!!found), problem = s.problem || best.problem || m.problem, columns = theirs ? [...ticked].filter((c) => c < theirs.columns.length).sort((a, b) => a - b) : [];
-  const names = useMemo(() => (theirs ? namesFor(mine, theirs, columns, stem(o.own ? s.other.sheets.find((x) => x.index === s.value?.index)?.name ?? "" : o.name)) : []), [theirs, ticked]);
+  const names = useMemo(() => (theirs ? namesFor(mine, theirs, columns, o.own ? s.called : stem(o.name)) : []), [theirs, ticked]);
+  // A new column of a workbook has no format of its own yet, and only plain figures can do without one (ui/tables, xlsxCells.ts, store).
+  const asText = p.file.table?.kind === "xlsx" && columns.some((c) => { const col = theirs?.columns[c]; return col?.kind === "date" || (col?.kind === "number" && !!(col.look.prefix || col.look.suffix)); });
   const add = async (): Promise<void> => {
     if (!theirs || !found || !columns.length || adding) return;
     setAdding(true);
@@ -135,24 +146,25 @@ function Add(p: StepProps) {
       <div class="bring" ref={box}>
         <MatchSentence mine={mine} theirs={theirs} name={p.file.name} other={s.other} pair={pair} onPair={choose} />
         <div class="bring-found" aria-busy={m.busy}>
-          <p role="status"><b class="num">{foundWords(found, mine.rows)}</b>{without.length > 0 && found.found > 0 && <button type="button" class="bring-link" aria-pressed={lost} onClick={() => setLost(!lost)}>{lost ? "Show the first rows" : without.length === 1 ? "Show the one without" : `Show the ${without.length.toLocaleString("en-US")} without one`}</button>}</p>
-          <p class="tb-notes">{matchNotes(mine, theirs, found, o.name).join(" ")}</p>
+          <p role="status"><b class="num">{foundWords(found, mine.rows)}</b>{without.length > 0 && found.found > 0 && <button type="button" class="bring-link" aria-pressed={lost} onClick={() => setLost(!lost)}>{lost ? "Show the first rows" : without.length === 1 ? "Show the row without one" : `Show the ${without.length.toLocaleString("en-US")} without one`}</button>}</p>
+          <p class="tb-notes">{matchNotes(mine, theirs, found, s.name).join(" ")}</p>
           {kept(o)}
         </div>
         {found.found > 0 && <div class="bring-two">
           <fieldset class="bring-ticks"><legend>Columns to add</legend>
             <div class={`bring-list${theirs.columns.length > 9 ? " long" : ""}`}>{theirs.columns.map((c, i) => i !== pair.theirs && <Checkbox key={i} checked={ticked.has(i)} onChange={(v) => flip(i, v)} label={c.name} />)}</div>
           </fieldset>
-          <div class="bring-look"><h3>{lost ? `Without a match in ${o.name}` : "How it will look"}</h3>
+          <div class="bring-look"><h3>{lost ? `Without a match in ${s.name}` : "How it will look"}</h3>
             <FewCells label={lost ? "Rows without a match" : "The first rows with the new columns"} rows={few} columns={[...lead.map((c) => ({ name: mine.columns[c]?.name ?? "", kind: mine.columns[c]?.kind })), ...(lost ? mine.columns.map((c, i) => ({ c, i })).filter(({ i }) => !lead.includes(i)).slice(0, 3).map(({ c }) => ({ name: c.name, kind: c.kind })) : columns.map((c, i) => ({ name: names[i] ?? "", kind: theirs.columns[c]?.kind, fresh: true })))]}
               cell={(r, i) => { const own = lead[i]; if (own !== undefined) return mine.text(r, own); if (lost) { const others = mine.columns.map((_, c) => c).filter((c) => !lead.includes(c)); return mine.text(r, others[i - lead.length] ?? 0); } const at = found.to[r] ?? -1; return at < 0 ? "" : theirs.text(at, columns[i - lead.length] ?? 0); }} />
+            {!lost && asText && <p class="tb-notes">In an Excel file, dates and amounts with a sign are added as text.</p>}
           </div>
         </div>}
       </div>
     );
   };
   return (
-    <Dialog title={p.title} width={720} onClose={p.onClose} footer={<><Button kind="ghost" onClick={p.onBack}>Choose another table</Button><span class="grow" />
+    <Dialog title={p.title} width={720} first=".tb-word" onClose={p.onClose} footer={<><Button kind="ghost" onClick={p.onBack}>Choose another table</Button><span class="grow" />
       <Button kind="primary" disabled={!found?.found || m.busy || !columns.length || !!problem} busy={adding} onClick={() => void add()}>{columns.length ? `Add ${count(columns.length, "column")}` : "Add columns"}</Button></>}>{body()}</Dialog>
   );
 }
@@ -165,7 +177,7 @@ function Compare(p: StepProps) {
   useEffect(() => { setKey(undefined); }, [theirs]);
   useEffect(() => { if (best.value) setKey(best.value.key); }, [best.value]);
   const c = useWork<Compared>(theirs && key !== undefined && (!key || theirs.columns[key.theirs]) ? (w) => compareTables(mine, theirs, key, w) : null, [mine, theirs, key]), found = c.value;
-  const sheetName = s.other.sheets.find((x) => x.index === s.value?.index)?.name ?? "", names = o.own ? { mine: own || file.name, theirs: sheetName } : { mine: file.name, theirs: o.name };
+  const names = o.own ? { mine: own || file.name, theirs: s.called } : { mine: file.name, theirs: o.name };
   // The table in front is taken for the later one, unless the other file was changed after it, or its sheet stands further right.
   const later = o.own ? (s.value?.index ?? 0) > file.sheet : file.stamp.mtime > 0 && o.mtime > file.stamp.mtime, older: Older = later !== turned ? "mine" : "theirs", late = older === "mine" ? "theirs" : "mine";
   const box = useStart(!!found), problem = s.problem || best.problem || c.problem, any = !!found && found.shared.length > 0 && found.mine.length + found.theirs.length + found.changed.mine.length > 0;
@@ -181,13 +193,13 @@ function Compare(p: StepProps) {
     if (!theirs || key === undefined || !found) return <Waiting words="Comparing the two tables…" done={!theirs ? s.done : key === undefined ? best.done * 0.6 : 0.6 + c.done * 0.4} />;
     return (
       <div class="bring" ref={box} aria-busy={c.busy}>
-        <CompareSentence mine={mine} theirs={theirs} shared={sharedColumns(mine, theirs).shared} from={names[older]} to={names[late]} other={o.own ? { ...s.other, sheets: [] } : s.other} pair={key} onPair={setKey} onSwap={() => setTurned(!turned)} />
+        <CompareSentence mine={mine} theirs={theirs} shared={sharedColumns(mine, theirs).shared} from={names[older]} to={names[late]} other={s.other} pair={key} onPair={setKey} onSwap={() => setTurned(!turned)} />
         {kept(o)}
         <Differences mine={mine} theirs={theirs} found={found} older={older} names={names} />
       </div>
     );
   };
   return (
-    <Dialog title={p.title} width={720} onClose={p.onClose} footer={<><Button kind="ghost" onClick={p.onBack}>Choose another table</Button><span class="grow" />{any && p.canSave && <Button busy={saving} disabled={c.busy} onClick={() => void save()}>Save the differences</Button>}<Button kind="primary" onClick={p.onClose}>Done</Button></>}>{body()}</Dialog>
+    <Dialog title={p.title} width={720} first=".tb-word" onClose={p.onClose} footer={<><Button kind="ghost" onClick={p.onBack}>Choose another table</Button><span class="grow" />{any && p.canSave && <Button busy={saving} disabled={c.busy} onClick={() => void save()}>Save the differences</Button>}<Button kind="primary" onClick={p.onClose}>Done</Button></>}>{body()}</Dialog>
   );
 }

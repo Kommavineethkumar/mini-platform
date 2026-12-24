@@ -123,6 +123,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .bring h3 { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .bring .start-find { margin: 0; }
 .bring-look { min-width: 0; min-height: 196px; }
+.bring-look > .tb-notes { margin-top: var(--sp-15); }
 .bring-found { display: flex; flex-direction: column; gap: var(--sp-1); }
 .bring-found p { margin: 0; }
 .bring-found b { font-weight: var(--fw-semibold); }

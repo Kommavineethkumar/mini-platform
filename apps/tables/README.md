@@ -8,6 +8,7 @@ src/desk.ts       the files open in one view: opening, sheets, order, typing, sa
 src/edits.ts      what was typed, step by step; the file as opened stays the ground, so Undo also works past a save
 src/made.ts       tables that are no file yet, and the check on one another app hands over; paste.ts is the clipboard, Making.tsx their dialogs
 src/shifted.ts    a question and its conditions after a column came or went
+src/Bring.tsx     a second table beside this one: add its columns, or compare the two; others.ts reads that table and never writes to it
 src/disk.ts       saving over a file and to a new name, with every way that can fail; hostDisk.ts is Mini's host behind it
 src/asking.ts     what is asked of a sheet: one list of conditions for the table and the question, the chosen group, what is kept of it
 src/asker.ts      plain words to a question: read here first, then by the person's model when that is not sure; hostModel.ts is the model
@@ -37,6 +38,12 @@ tables, array formulas or protection. Then the person is offered a CSV copy. `Ta
 **A table that is no file yet** (New table, Paste cells, the `open.table` intent) lives under a key on this device (`keep.ts`, `tables:new:`) until it is saved
 as CSV or .xlsx in the workspace folder, and then goes on as that file. What another app hands over is text: cut to size, no hidden characters, never a formula
 in the file that is written, and the address it came from is shown and never opened. The Browser sends one from "Get a table from this page".
+
+**A second table** (More › "Add columns from another table…", "Compare with another table…") is matched by a column of each (`ui/tables/src/match/`). Capital
+letters, spaces at the ends and the way a number or a date is written do not count, and the dialog says when that mattered. Nothing else is
+forgiven: "00731" is not 731, and it says so. An empty cell matches nothing, a key that stands several times takes the first row, and a row here never
+becomes two. Two lists without a column that names their rows are compared whole. Both are worked through in steps of 12 ms, and closing the
+dialog stops them. Added columns are one step in `edits.ts`: their cells are held as the column's own (`fills`), so 200,000 of them are one change and typing on stays quick.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list
