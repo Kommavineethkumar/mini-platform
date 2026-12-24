@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.59.0",
-    "sha256": "dd47dcec7a8a9201f781d03a8e9df127efc556125880f697d468b02ae41c4508",
-    "size": 2248639,
+    "version": "1.60.0",
+    "sha256": "a5b21b13aefed1945b1efcefda49cabea198b846ee3e4f830360910d40657d22",
+    "size": 2259409,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.59.0",
+      "version": "1.60.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
