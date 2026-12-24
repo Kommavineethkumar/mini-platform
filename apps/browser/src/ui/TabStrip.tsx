@@ -15,7 +15,7 @@ import { quietToast } from "../live";
 import { mini } from "../mini";
 import { activeTab, instanceId, tabs } from "../state";
 import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
-import { audible, engineOfTab, owners, preconnectUrl, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
+import { audible, engineOfTab, owners, pages, preconnectUrl, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
 import { sharing } from "../pageSharing";
 import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
@@ -269,7 +269,7 @@ export const TabStrip = memo(function TabStrip() {
         onStripScroll();
       }
     }
-    el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    el.querySelector<HTMLElement>('[aria-selected="true"]')?.closest(".br-chip")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     // The tab in front grows when its page names itself: its end and close button stay in sight.
   }, [cur, curName, virtualized, curIndex, onStripScroll]);
   // A closed tab fades where it stood and the rest close up; one that was dropped elsewhere travels there. After the strip has
@@ -309,8 +309,8 @@ export const TabStrip = memo(function TabStrip() {
     <div ref={rowRef} class="br-tabs-row" data-mini-region="tab-strip" data-mini-region-label="Tab strip">
       <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" onScroll={virtualized ? onStripScroll : undefined} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}
         onFocusIn={(e) => {
-          const chip = e.target instanceof Element ? e.target.closest<HTMLElement>('[role="tab"][data-tab-id]') : null;
-          const id = chip?.dataset.tabId;
+          // Close and Mute stand beside their tab: focus on one of them is focus on that tab's chip.
+          const id = e.target instanceof Element ? tabOfChip(e.target)?.dataset.tabId : undefined;
           setFocusedId(id && currentStripTab(id) ? id : null);
         }}
         onFocusOut={(e) => {
@@ -321,7 +321,7 @@ export const TabStrip = memo(function TabStrip() {
           const t = shown[index];
           return <Fragment key={t.id}>
             {gap(index - (mounted[i - 1] ?? -1) - 1)}
-            <TabChip tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} onMoveFocus={moveFocus} onRename={askRename} />
+            <TabChip tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} pos={index + 1} size={shown.length} onMenu={openMenu} onMoveFocus={moveFocus} onRename={askRename} />
           </Fragment>;
         })}
         {gap(shown.length - (mounted.at(-1) ?? -1) - 1)}
@@ -380,48 +380,72 @@ const tabTip = (t: Tab) => {
   return name && name !== t.url ? `${name}\n${t.url}${asleep}` : t.url + asleep;
 };
 
-const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
+/** The tab of the chip `el` is in: the chip holds the tab and, beside it, the buttons that act on it. */
+const tabOfChip = (el: Element | null | undefined) => el?.closest(".br-chip")?.querySelector<HTMLElement>('[role="tab"][data-tab-id]') ?? null;
+
+/** What a screen reader calls a tab: its title, then what its marks show. Its Close and Mute buttons have their own names. */
+function useTabName(t: Tab, group: Group | undefined, asking: string | null | undefined): string {
+  const live = useComputed(() => [
+    pages.value[t.id]?.loading && "loading",
+    t.muted ? "muted" : audible.value.has(t.id) && "playing sound",
+    sharing.value.has(t.id) && "sharing your screen",
+  ].filter(Boolean).join(", "));
+  return [t.private ? "Private tab" : titleOf(t), group && `in ${group.name}`, t.agent && "agent tab", t.sleeping && SLEEP_MARK.toLowerCase(), live.value, asking].filter(Boolean).join(", ");
+}
+
+/**
+ * One tab with its Mute and Close. A tab may not hold buttons (a screen reader reads it as one thing and drops what is in it),
+ * so the chip is only a box: the tab itself is its face, up to the buttons, and the buttons come after it. The box takes the
+ * mouse for all of it. `pos` and `size` say where the tab stands ("2 of 5"): each tab is alone in its box, and past
+ * `VIRTUAL_TAB_THRESHOLD` most of them are not on the page.
+ */
+const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, pos, size, onMenu, onMoveFocus, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; pos: number; size: number; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
   const tabIndex = inTabOrder ? 0 : -1;
+  const name = useTabName(t, g, asking);
   return (
-    <div role="tab" data-tab-id={t.id} data-flip-key={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={tabTip(t)} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
+    // biome-ignore lint/a11y/noStaticElementInteractions: the box only takes the mouse for the whole chip; the tab and the buttons in it take the keyboard
+    <div role="presentation" data-flip-key={t.id} data-selected={selected ? "" : undefined} class={`br-chip ${t.private ? "private" : ""}`} title={tabTip(t)} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget || e.isComposing || e.keyCode === 229) return;
-        if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") {
-          if (!e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && onMoveFocus(e.currentTarget, e.key)) e.preventDefault();
-          return;
-        }
-        if ((e.key === "ContextMenu" && !e.shiftKey) || (e.shiftKey && e.key === "F10")) {
-          if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !currentStripTab(t.id)) return;
-          e.preventDefault();
-          if (!e.repeat) onMenu({ id: t.id, ...anchorBelow(e.currentTarget, TAB_MENU_WIDTH), keyboardOpener: e.currentTarget });
-          return;
-        }
-        if (e.key === "F2") {
-          // F2 renames, as in a file list; a private or agent tab has no name to change.
-          if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || t.private || t.agent) return;
-          e.preventDefault();
-          if (!e.repeat) onRename(t.id, e.currentTarget);
-          return;
-        }
-        if (e.key !== "Enter" && e.key !== " ") return;
-        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-        e.preventDefault();
-        if (!e.repeat) activateStripTab(t.id);
-      }}
       onDblClick={(e: MouseEvent) => {
         // Double-clicking the tab's own face renames it; the close and sound buttons keep their own meaning.
         if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || t.private || t.agent || (e.target as HTMLElement).closest("button")) return;
         e.preventDefault();
         onRename(t.id);
       }}
+      onMouseDown={(e: MouseEvent) => { if (e.button === 1) e.preventDefault(); /* a wheel press closes; it must not start Windows' autoscroll (kit, tabWheelPress) */ }}
       onAuxClick={(e: MouseEvent) => { if (e.button === 1) closeStripTab(t.id); }}>
-      {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
-      <TabMark tab={t} />
-      <span class="t" style={{ opacity: t.sleeping ? "var(--op-strong)" : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
-      {t.sleeping && <span class="br-chip-zz" role="img" aria-label={SLEEP_MARK} title={SLEEP_TITLE} data-asleep="">ᶻᶻ</span>}
-      {asking && <AskMark line={asking} />}
+      <div role="tab" class="br-chip-tab" data-tab-id={t.id} aria-label={name} aria-selected={selected} aria-haspopup="menu" aria-posinset={pos} aria-setsize={size} tabIndex={tabIndex}
+        onKeyDown={(e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") {
+            if (!e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && onMoveFocus(e.currentTarget, e.key)) e.preventDefault();
+            return;
+          }
+          if ((e.key === "ContextMenu" && !e.shiftKey) || (e.shiftKey && e.key === "F10")) {
+            if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !currentStripTab(t.id)) return;
+            e.preventDefault();
+            if (!e.repeat) onMenu({ id: t.id, ...anchorBelow(e.currentTarget.parentElement ?? e.currentTarget, TAB_MENU_WIDTH), keyboardOpener: e.currentTarget });
+            return;
+          }
+          if (e.key === "F2") {
+            // F2 renames, as in a file list; a private or agent tab has no name to change.
+            if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || t.private || t.agent) return;
+            e.preventDefault();
+            if (!e.repeat) onRename(t.id, e.currentTarget);
+            return;
+          }
+          if (e.key !== "Enter" && e.key !== " ") return;
+          if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+          e.preventDefault();
+          if (!e.repeat) activateStripTab(t.id);
+        }}>
+        {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
+        <TabMark tab={t} />
+        <span class="t" style={{ opacity: t.sleeping ? "var(--op-strong)" : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
+        {t.sleeping && <span class="br-chip-zz" role="img" aria-label={SLEEP_MARK} title={SLEEP_TITLE} data-asleep="">ᶻᶻ</span>}
+        {asking && <AskMark line={asking} />}
+      </div>
       <MuteButton tab={t} tabIndex={tabIndex} />
       {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
       <button type="button" class="x" tabIndex={tabIndex} aria-label={t.private ? "Close private tab" : `Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); closeStripTab(t.id, e.currentTarget); }}><Icon name="x" size={10} /></button>
@@ -451,7 +475,8 @@ function AskMark({ line }: { line: string }) {
 
 /**
  * The tab's sound control. While the host has not confirmed a mute it shows the request as pending (the page may still
- * play); when the host refused it, it says so and a click asks again for the same state instead of toggling.
+ * play); when the host refused it, it says so and a click asks again for the same state instead of toggling. Its name says what
+ * a press does, so it is no toggle as well ("Unmute, pressed" says the opposite); that the tab is muted is in the tab's name.
  */
 const MuteButton = memo(function MuteButton({ tab: t, tabIndex }: { tab: Tab; tabIndex: 0 | -1 }) {
   // Per-tab computed signals isolate sound/mute updates to the single affected tab chip.
@@ -463,7 +488,7 @@ const MuteButton = memo(function MuteButton({ tab: t, tabIndex }: { tab: Tab; ta
     const old = control.current;
     control.current = next;
     if (next || !old || document.activeElement !== old) return;
-    const chip = old.closest<HTMLElement>('[role="tab"]');
+    const chip = tabOfChip(old);
     // A quiet, unmuted tab loses its speaker button. Keep keyboard focus on that tab, but never pull it back from elsewhere.
     queueMicrotask(() => {
       if (chip?.isConnected && !old.isConnected && document.activeElement === document.body) chip.focus();
@@ -472,7 +497,7 @@ const MuteButton = memo(function MuteButton({ tab: t, tabIndex }: { tab: Tab; ta
   const soundAction = useRef(0);
   const runSoundAction = (trigger: HTMLButtonElement, retry: boolean) => {
     const revision = ++soundAction.current;
-    const chip = trigger.closest('[role="tab"]');
+    const chip = tabOfChip(trigger);
     const { account, org, workspace, project } = mini.context ?? {};
     void (retry ? retryTabMute(t.id) : setTabMuted(t.id)).catch(() => {
       const now = mini.context;
@@ -493,7 +518,7 @@ const MuteButton = memo(function MuteButton({ tab: t, tabIndex }: { tab: Tab; ta
   }
   const pending = status?.state === "pending";
   return (
-    <button ref={soundRef} type="button" tabIndex={tabIndex} class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} aria-busy={pending}
+    <button ref={soundRef} type="button" tabIndex={tabIndex} class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-busy={pending}
       title={pending ? (status.muted ? "Muting…" : "Unmuting…") : undefined} onClick={(e) => { e.stopPropagation(); runSoundAction(e.currentTarget, false); }}>
       <span class={t.muted ? "br-chip-muted" : "br-chip-sound"}><Icon name="speaker" size={12} /></span>
     </button>
