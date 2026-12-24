@@ -2591,6 +2591,10 @@
             "type": "string",
             "maxLength": 200,
             "description": "Same as id, for callers that use this name."
+          },
+          "turns": {
+            "type": "boolean",
+            "description": "Also give the turns one by one, for an app that draws them."
           }
         }
       },
@@ -2614,6 +2618,29 @@
           "cut": {
             "type": "boolean",
             "description": "Some of the chat was left out to fit."
+          },
+          "turns": {
+            "type": "array",
+            "description": "With turns: who said each turn and its words, oldest first.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "who": {
+                  "type": "string",
+                  "enum": [
+                    "you",
+                    "mini"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "who",
+                "text"
+              ]
+            }
           },
           "untrusted": {
             "type": "object",
