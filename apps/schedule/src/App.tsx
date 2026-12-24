@@ -1883,6 +1883,7 @@ export function App() {
             onOpen={openOccurrence}
             onOpenItem={openItem}
             onOpenDay={(day) => { setAnchor(day); chooseView("day"); }}
+            onCreate={canCreate ? (day) => openNew(newDraft(now, undefined, defaultVisibility, day)) : undefined}
           />
         </>
       ) : (

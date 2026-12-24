@@ -119,6 +119,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .month-ev .when { flex: none; font-variant-numeric: tabular-nums; }
 .schedule-app .month-ev .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
 .schedule-app .month-ev .mini-icon, .schedule-app .month-ev svg { flex: none; }
+.schedule-app .month.adds .month-day { cursor: pointer; }
 .schedule-app .month-more { padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 .schedule-app .month-open:hover, .schedule-app .month-more:hover { background: var(--hover); } /* not var(--row, ...): --row is the row height, so that drew nothing */
 /* A darker wash cannot be seen on a dark ground, so an event answers the pointer with a ring in its own colour. */
