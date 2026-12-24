@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { catchUpOf } from "../src/catchUp";
-import { earlierSessions, lastTimeText, openActions, readLastTime } from "../src/lastTime";
+import { broughtText, earlierSessions, lastTimeText, openActions, readLastTime } from "../src/lastTime";
 import { boardOf, LAST_ID, lastDay, RULES_ID, validItem, type Card, type Entry, type Item, type Kind, type Person, type SessionInfo } from "../src/model";
 import { sharedRoom } from "./support/sharedRoom";
 
@@ -301,6 +301,15 @@ describe("which session, and which cards", () => {
     const l = { session: "o", at: THEN, cards: [{ id: "a", card: ACTIONS[0]?.value as Card }] };
     expect(lastTimeText({ ...l, title: "Budget" }, "Weekly sync")).toBe(`Last time, on ${lastDay(THEN)} (Budget): 1 action`);
     expect(lastTimeText({ ...l, title: "Meeting · Dec 17" }, "Meeting · Dec 24")).toBe(`Last time, on ${lastDay(THEN)}: 1 action`);
+  });
+
+  it("says earlier today for a session held the same day, not a date", () => {
+    const now = new Date(2026, 11, 24, 15).getTime(), at = new Date(2026, 11, 24, 9).getTime();
+    const l = { session: "o", at, title: "Weekly sync", cards: [{ id: "a", card: ACTIONS[0]?.value as Card }] };
+    expect(lastTimeText(l, "Weekly sync", now)).toBe("Earlier today: 1 action");
+    expect(lastTimeText({ ...l, title: "Budget" }, "Weekly sync", now)).toBe("Earlier today (Budget): 1 action");
+    expect(broughtText({ at, cards: 2 }, now)).toBe("2 actions from earlier today brought in.");
+    expect(lastTimeText(l, "Weekly sync", now + DAY)).toBe(`Last time, on ${lastDay(at, now + DAY)}: 1 action`);
   });
 
   it("the day names its year only when that is not this one", () => {
