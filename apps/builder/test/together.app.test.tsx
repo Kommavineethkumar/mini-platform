@@ -256,7 +256,7 @@ describe("Build together from Creative (Labs)", () => {
     const link = fakeLink();
     let kept: unknown = { v: 1, sessions: [{ session: "Spring launch", turn: TURN1, at: Date.now() - 60_000 }] };
     const hst = host(link, { model: gatedModel([]) });
-    hst.together = { ...hst.together!, last: { get: async () => kept, set: async (v) => { kept = v; } } };
+    hst.together = { ...(hst.together as NonNullable<typeof hst.together>), last: { get: async () => kept, set: async (v) => { kept = v; } } };
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: hst }), root); });
     await until(() => link.last()?.phase === "stopped", "the stopped phase");
     expect(link.last()?.turn).toBe(TURN1);
