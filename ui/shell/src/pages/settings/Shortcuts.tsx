@@ -25,6 +25,7 @@ import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { Gestures } from "./Gestures";
 import { useLauncherTitles } from "./launcherTitles";
 import { isTyping, useSlashFind } from "./slashFind";
+import { useRowMotion } from "../common/hooks";
 import "./shortcuts.css";
 
 const OS_NAME: Record<Os, string> = { mac: "macOS", windows: "Windows", linux: "Linux" };
@@ -189,6 +190,9 @@ export function Shortcuts(props: PageProps) {
   const tally = countShowOnly(found.map(facts));
   const shown = found.filter((e) => keepFor(only, facts(e)));
   const groups = groupCatalog(shown);
+  // A chip picked settles the list; a key removed or reset under Changed or No key takes its row out of what is shown.
+  const rowsBox = useRef<HTMLDivElement>(null);
+  useRowMotion(rowsBox, catalog ? groups.flatMap(([, rows]) => rows.map((e) => e.cmd)) : undefined, { view: `${only}|${q}` });
 
   // A plain-text sheet of what the list shows, by app, to paste in a note or send to someone.
   const copyList = async () => {
@@ -220,7 +224,7 @@ export function Shortcuts(props: PageProps) {
     const lost = clash.find((x) => x.others.some((o) => o.cmd === e.cmd));
     const recHere = rec?.cmd === e.cmd ? rec : null;
     return (
-      <div key={e.cmd} class="set-row sc-row" data-cmd={e.cmd} data-setting={`key.${e.cmd}`} data-recording={recHere ? "" : undefined}>
+      <div key={e.cmd} class="set-row sc-row" data-flip-key={e.cmd} data-cmd={e.cmd} data-setting={`key.${e.cmd}`} data-recording={recHere ? "" : undefined}>
         <div class="tx">
           <div class="ti">{e.title}{changed && <span class="sc-mark">Changed</span>}</div>
           {lost ? <div class="su sc-warn">Also set for {titleOf(lost.winner.cmd)}, which wins. Record a new key.</div> : e.sub && <div class="su">{e.sub}</div>}
@@ -332,6 +336,7 @@ export function Shortcuts(props: PageProps) {
           ? <div class="muted sc-pad" role="status">No action matches “{q.trim()}”{only === "all" ? "" : " here"}. Try “pane”, “agent” or “room”.</div>
           : <div class="muted sc-pad" role="status">{only === "changed" ? "No key is changed." : "Every action has a key."} <button type="button" class="btn ghost sm" onClick={() => setOnly("all")}>Show all</button></div>)}
         {catalog && hyper && shown.length > 0 && <div class="sc-head" aria-hidden="true"><span>Action</span><span class="sc-col">Chord</span><span class="sc-col sc-hcol">Hyper</span></div>}
+        <div ref={rowsBox}>
         {groups.map(([g, rows]) => (
           <div key={g} class="sc-group" role="group" aria-label={g}>
             <h3 class="sc-gt">{g}</h3>
@@ -339,6 +344,7 @@ export function Shortcuts(props: PageProps) {
             {rows.map(row)}
           </div>
         ))}
+        </div>
       </SettingGroup>
 
       <SettingGroup id="shortcuts-reset">

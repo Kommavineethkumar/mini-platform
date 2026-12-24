@@ -5,6 +5,7 @@ import { Button, Checkbox, Dialog, Empty, Field, Icon, IconButton, Pill, Segment
 import { apps } from "../../state/store";
 import { lassoPrefs, saveLassoPrefs } from "../../state/lasso";
 import { BUILTIN_ACTIONS, LASSO_ICONS, moveAction, newAction, restoreBuiltins, validateAction, type LassoAction, type LassoPrefs, type LassoRun } from "../../state/lassoActions";
+import { useRowMotion } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";
 import { appName } from "../../state/sidebar";
 import type { PageProps } from "../common/shell";
@@ -17,6 +18,9 @@ export function LassoSettings(_props: PageProps) {
   const [del, setDel] = useState<LassoAction | undefined>();
   const save = (next: LassoPrefs) => void saveLassoPrefs(next);
   const put = (a: LassoAction) => save({ ...p, actions: p.actions.some((x) => x.id === a.id) ? p.actions.map((x) => (x.id === a.id ? a : x)) : [...p.actions, a] });
+  // A shortcut moved up or down travels past its neighbour; one added or removed makes or closes its room.
+  const list = useRef<HTMLDivElement>(null);
+  useRowMotion(list, [...p.actions.map((a) => a.id), "~add"]);
   const missing = BUILTIN_ACTIONS.some((b) => !p.actions.some((a) => a.id === b.id));
 
   return (
@@ -30,13 +34,13 @@ export function LassoSettings(_props: PageProps) {
             options={[{ value: "panel", label: "Next to the selection" }, { value: "agent", label: "In the Agent" }]} />} />
       </SettingGroup>
 
-      <SettingGroup id="lasso-shortcuts" title="Shortcuts" sub="They show in this order. A built-in can be edited, switched off or removed.">
+      <SettingGroup boxRef={list} id="lasso-shortcuts" title="Shortcuts" sub="They show in this order. A built-in can be edited, switched off or removed.">
         {p.actions.length === 0 ? (
           <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><Empty icon="wand" title="No shortcuts" sub="Add one, or bring the built-in ones back." /></div>
         ) : p.actions.map((a, i) => {
           const scope = scopeSummary(a, appName);
           return (
-            <div class="set-row set-glyph-row" data-setting={`lasso-${a.id}`} key={a.id}>
+            <div class="set-row set-glyph-row" data-setting={`lasso-${a.id}`} key={a.id} data-flip-key={a.id}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name={a.icon as IconName} size={16} /></span>
               <div class="tx">
                 <div class="ti">{a.label}{a.builtin && <Pill>Built-in</Pill>}</div>
@@ -53,7 +57,7 @@ export function LassoSettings(_props: PageProps) {
             </div>
           );
         })}
-        <div class="set-row" style={{ gap: "var(--sp-2)" }}>
+        <div class="set-row" data-flip-key="~add" style={{ gap: "var(--sp-2)" }}>
           <Button icon="plus" onClick={() => setEdit({ draft: newAction(p.actions), isNew: true })}>Add shortcut</Button>
           <Button disabled={!missing} onClick={() => save(restoreBuiltins(p))}>Restore built-in shortcuts</Button>
         </div>
