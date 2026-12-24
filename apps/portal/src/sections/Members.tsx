@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, LinkButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, Icon, IconButton, LinkButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, QuietSelect, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
@@ -210,7 +210,7 @@ export function Members() {
 
   const more: PageHeadMoreItem[] = [
     ...(emails.length > 1 ? [{ label: `Copy ${plural(emails.length, "email address", "email addresses")}`, icon: "copy", onClick: () => void copyAddresses() }] : []),
-    ...(manage ? [{ label: "Removed people", icon: "history", onClick: () => pickTab("removed") }, { label: "Access reviews", icon: "check", onClick: () => pickTab("reviews") }] : []),
+    ...(manage ? [{ label: "Removed people", icon: "history", onClick: () => pickTab("removed") }, { label: "Access reviews", icon: "shield", onClick: () => pickTab("reviews") }] : []),
     { label: "What each role can do", icon: "info", check: roleHelp, sep: manage, onClick: () => {
       // From another view it opens the list on Members; on Members it switches the list on or off.
       setRoleHelp(tab !== "active" || !roleHelp);
@@ -754,7 +754,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       <div>
         <label class="lbl" for="invite-emails">People</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 var(--bw-md) var(--danger)" : "var(--pill-shadow)" }}>
-          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} disabled={busy} class="portal-chip-x" onClick={() => { if (isCurrent() && !running.current) setEmails(currentEmails.current.filter(x => x !== e)); }}>×</button></span>)}
+          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} title={`Remove ${e}`} disabled={busy} class="portal-chip-x" onClick={() => { if (isCurrent() && !running.current) setEmails(currentEmails.current.filter(x => x !== e)); }}><Icon name="x" size={12} /></button></span>)}
           <input id="invite-emails" disabled={busy} style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
             onCompositionStart={() => { if (isCurrent() && !running.current) composingRecipient.current = true; }}
             onCompositionEnd={e => {
