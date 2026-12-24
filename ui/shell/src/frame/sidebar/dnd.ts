@@ -20,6 +20,7 @@ import { entries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { toolbarStates } from "../../state/toolbar";
 import { sidebarCommand } from "./commands";
+import { askAgentAbout, askSource } from "./tabActions";
 
 export const SIDEBAR_DRAG = "sidebar:";
 export type DropPos = "before" | "after" | "into";
@@ -561,11 +562,24 @@ export function pairMenuTabs(e: SbEntry): { source: SbEntry; target: SbEntry } |
   return target && keyOf(target) !== keyOf(source) ? { source, target } : null;
 }
 
-/** A tab held over an app button: only the Agent's takes it. */
 /** The sidebar row of a dragged tab (a row's own drag, else the row the Browser published for it). */
 const rowOfTab = (tab: BrowserTabDrag): SbEntry | null => sbDrag.value ?? entries.value.find((e) => e.appId === tab.appId && e.kind === "tab" && e.id === tab.tabId) ?? null;
 
+// A row held over an app button: only the Agent's takes it.
+/** A chat or a Terminal session dragged from the sidebar that may be handed to the Agent (tabActions.ts); tabs have their own drag. */
+const rowForAgent = (appId: string): SbEntry | null => {
+  const src = labPair.value && appId === AGENT_APP && !tabDrag.value ? sbDrag.value : null;
+  return src && askSource(src);
+};
+
 export function overAppButton(appId: string, ev: DragEvent) {
+  const row = rowForAgent(appId);
+  if (row) {
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+    if (pairTarget.value !== appId) { pairTarget.value = appId; say(`Ask the Agent about ${row.title}`); }
+    return;
+  }
   const tab = tabDrag.value;
   // A private tab is never handed to the Agent (as Kin never links to or from one).
   if (!labPair.value || appId !== AGENT_APP || !tab || !canPair(AGENT_APP) || rowOfTab(tab)?.private) return;
@@ -581,6 +595,14 @@ export function leaveAppButton(appId: string, ev: DragEvent) {
 }
 
 export function dropOnAppButton(appId: string, ev: DragEvent) {
+  const row = rowForAgent(appId);
+  if (row) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    endDrag();
+    void askAgentAbout(row);
+    return;
+  }
   const tab = tabDrag.value;
   if (!labPair.value || appId !== AGENT_APP || !tab) return;
   const entry = rowOfTab(tab);

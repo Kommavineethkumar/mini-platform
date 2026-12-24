@@ -84,7 +84,7 @@ export function InstallFlow(props: {
     props.onDone(app);
   };
 
-  const start = (replace = false, final = false) => { setInstalling(final); return act.run(async () => {
+  const start = (replace = false, final = false) => { setInstalling(final || Boolean(target.updating)); return act.run(async () => {
     const scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
     let res: Awaited<ReturnType<typeof api.install>> | Awaited<ReturnType<typeof api.updateApp>>;
     try { res = target.updating && target.appId ? await api.updateApp(target.appId, { scope, ...target.updateOffer }) : await api.install(target.source, scope, replace); }
@@ -110,7 +110,7 @@ export function InstallFlow(props: {
   const pickedScope: Scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
   const where = scopeLabel(pickedScope, tree);
   // The Installing step (LIB-03): the host sends no progress for an install, so the bar runs without a value.
-  if ((installing && act.busy) || (review && confirmation.busy)) {
+  if ((installing && act.busy && !review) || (review && confirmation.busy)) {
     return <InstallingDialog name={review?.r.app.name ?? target.name} version={review?.r.app.version ?? target.version} where={review ? scopeLabel({ kind: review.r.scope.kind as Scope["kind"], id: review.r.scope.id }, tree) : where} updating={Boolean(target.updating)} />;
   }
 
@@ -501,7 +501,7 @@ export function InstallingDialog(props: { name: string; version?: string; where:
     <Dialog title={`${verb} ${props.name}`} sub={`${props.version ? `${props.version} · ` : ""}${props.updating ? "Stays installed" : "For"} ${props.where}`} width={440} onClose={() => {}}>
       <div data-testid="install-progress" aria-live="polite" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <ProgressLine label={`${verb} ${props.name}`} color="var(--progress)" />
-        <span class="muted" style={{ fontSize: textPx(12.5) }}>{props.updating ? "Mini is putting the new version in place." : "Mini is getting it ready."} This takes a moment.</span>
+        <span class="muted" style={{ fontSize: textPx(12.5) }}>{props.updating ? "Mini is fetching the new version, and asks you first if it wants more access." : "Mini is getting it ready."} This takes a moment.</span>
       </div>
     </Dialog>
   );

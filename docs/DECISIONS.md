@@ -2,6 +2,22 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: Tabs, chats and sessions share the same actions (see `docs/dev/SIMPLE_FIRST.md`)
+
+Builder's calls, made while making the sidebar's rows work together. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D102 | What every Browser tab, Agent chat and Terminal session can do from its row | (1) Two actions, in the same words for all three: "Open beside" (a pane of its own beside what is in front, with Undo) and "Ask the Agent beside it" (for a chat, "Ask about it in a new chat"). (2) The Agent gets the page's address, the session's latest 200 lines, or the other chat's text, as a chip in the composer. Nothing is sent until the person asks. (3) Only the person's press reads anything, only the row they pressed is read, and a private or hidden row is never handed over. (4) These two are ordinary menu rows now. The drags stay in the Pair lab, which also takes a chat or a session dropped on the Agent's icon. (5) No row acts on another app by itself: there is no "run this in Terminal" from a chat's row, because the Agent already asks before it runs a command. | `frame/sidebar/tabActions.ts`. Another app joins by naming its row kind in `sharedKind` and what its view opens with in `besideParams`. The Browser's own "Open in Split Pane" is not listed twice when "Open beside" is there. |
+
+## 2026-12-23: Rooms remember more, and can be shared (see `docs/design/mini-vision/ROOMS-SPEC.md`, `docs/superpowers/specs/2026-11-21-shareable-layouts-design.md`)
+
+Builder's calls, made while finishing what Rooms left for later. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D101 | Coming back to a room | (1) Entering a room, or showing one of its panes alone, puts each pane back on the tab it was on. The shell asks that pane with the `sidebar.activate` every app already answers, so nothing changes in the app contract. (2) Only a tab that is still open comes back: a closed one is not opened again, a private one was never remembered, and a tab another pane on screen shows stays there. (3) It is quiet: no toast when an app cannot do it, and focus returns to where the room was left. (4) A room is shared as a layout, from its row's menu or the palette, through the same dialog as a saved layout: its panes and widths only, never its tabs, chats, files or members. There is no second kind of shared thing. | `state/roomTabs.ts`, `state/rooms.ts` (`tabsToRestore`, `restoreStep`), `frame/sidebar/roomShare.ts`. While a pane is being put back (8 seconds at most), autosave keeps what the room remembers for it. Which tab a pane shows is read from the pane's own toolbar first, because two Browser panes each publish the whole tab list. |
+
 ## 2026-12-23: Gestures are set like keys (Settings › Shortcuts)
 
 The owner asked for assignable gestures and left the design to the builder ("do this unattended").
