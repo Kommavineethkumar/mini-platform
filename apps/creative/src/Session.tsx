@@ -307,7 +307,7 @@ export const EDIT_GONE_OFFLINE = "This card was deleted while you were offline, 
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
 
 /** Where a ⋯ menu opens: under its button, right edges lined up. */
-const MENU_WIDTH = 220;
+const MENU_WIDTH = 248;
 /** The session menu with the longer words of Use this shape in another project (Labs) in it. */
 const TAKE_WIDTH = 288;
 type MenuAt = { x: number; y: number };
@@ -1026,7 +1026,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       <CardInk card={view.id} />
       {draft === null ? (
         <>
-          <p ref={textEl} id={textId} class={`card-text${open ? "" : " clamped"}`}><CardWords text={card.text} /></p>
+          <p ref={textEl} id={textId} dir="auto" class={`card-text${open ? "" : " clamped"}`}><CardWords text={card.text} /></p>
           {(long || open) && (
             <button type="button" class="card-text-toggle" aria-expanded={open} aria-controls={textId} onClick={() => setOpen(!open)}>
               {open ? "Show less" : "Show more"}
@@ -1882,7 +1882,7 @@ function StageGhost({ text, pending, onDone }: { text: string; pending: boolean;
     return () => clearTimeout(t);
   }, []);
   useLayoutEffect(() => { if (!on) done.current(); }, [on]);
-  return on ? <p class={`stage-text from${pending ? " pending" : ""}`} aria-hidden="true">{text}</p> : null;
+  return on ? <p dir="auto" class={`stage-text from${pending ? " pending" : ""}`} aria-hidden="true">{text}</p> : null;
 }
 
 /**
@@ -1976,7 +1976,7 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
       <span class="stage-label"><Icon name="eye" size={12} />{STAGE_LABEL}</span>
       <div class="stage-swap">
         {/* Keyed by the card, so the new text fades in over the old one, which fades out and is only a picture. */}
-        <p key={view.id} class={`stage-text${pending ? " pending" : ""}`}>{pending ? PENDING_TEXT : view.text}</p>
+        <p key={view.id} dir="auto" class={`stage-text${pending ? " pending" : ""}`}>{pending ? PENDING_TEXT : view.text}</p>
         {swap.current?.id === view.id && <StageGhost key={`from-${view.id}`} text={swap.current.text} pending={swap.current.pending} onDone={swapOver} />}
       </div>
       {!pending && <span key={view.id} class="muted stage-meta">{view.lane} · {view.by}</span>}
@@ -1992,7 +1992,7 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
 function FocusFace({ view, pending }: { view: StageView; pending: boolean }) {
   return <>
     <span class="stage-label"><Icon name="eye" size={14} />{STAGE_LABEL}</span>
-    {pending ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p class={`focus-text ${focusSize(view.text)}`}>{view.text}</p>}
+    {pending ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p dir="auto" class={`focus-text ${focusSize(view.text)}`}>{view.text}</p>}
     <span class="muted focus-meta">{view.lane} · {view.by}</span>
   </>;
 }
@@ -2194,7 +2194,7 @@ const rowIn = (i: number) => ({ "--i": Math.min(i, RECAP_STAGGER_ROWS - 1) } as 
 /** One card in the recap: words, app source where applicable, where its task stands, label, lane (where the heading does not say it) and votes. */
 function RecapLine({ c, veiled = false, taken, task }: { c: RecapCard; veiled?: boolean; taken?: string; task?: TaskOutcome }) {
   return <>
-    <span class="recap-text">{shortLinks(c.text)}</span>
+    <span dir="auto" class="recap-text">{shortLinks(c.text)}</span>
     {(c.origin || taken || task || c.label || c.lane || (!veiled && c.votes > 0)) && <span class="recap-meta muted">
       {c.origin && <span class="recap-origin">{c.origin}</span>}
       {taken && <span class="recap-origin">Taken up in {taken}</span>}
@@ -2382,7 +2382,7 @@ const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, on
                       <span class="recap-award-mark" aria-hidden="true">{LIVE_REACTION_MARKS[a.kind].glyph}</span>
                       <span class="recap-award-body">
                         <span class="recap-award-title">{AWARD_TITLE[a.kind]}</span>
-                        <span class="recap-text">{a.text}</span>
+                        <span dir="auto" class="recap-text">{a.text}</span>
                         <span class="recap-award-n muted">{peopleCount(a.count)}</span>
                       </span>
                     </li>
@@ -2396,7 +2396,7 @@ const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, on
                     <li key={t.top} class="recap-theme" style={rowIn(row++)}>
                       <span class="recap-theme-mark" aria-hidden="true"><Icon name="layers" size={14} /></span>
                       <span class="recap-award-body">
-                        <span class="recap-text">{t.name}</span>
+                        <span dir="auto" class="recap-text">{t.name}</span>
                         <span class="recap-award-n muted">{`${t.lane}, ${cardCount(t.cards)}${veiled ? "" : `, ${voteCount(t.votes)}`}`}</span>
                       </span>
                     </li>
@@ -5627,7 +5627,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               {/* Drawn as the stage was, its buttons included (as pictures), so it leaves at the height it had. */}
               <section class="stage leaving" aria-hidden="true">
                 <span class="stage-label"><Icon name="eye" size={12} />{STAGE_LABEL}</span>
-                <div class="stage-swap"><p class="stage-text">{stageLeaving.text}</p></div>
+                <div class="stage-swap"><p dir="auto" class="stage-text">{stageLeaving.text}</p></div>
                 <span class="muted stage-meta">{stageLeaving.lane} · {stageLeaving.by}</span>
                 <span class="stage-actions">
                   <span class="btn sm"><Icon name="window" size={14} />Full view</span>

@@ -322,6 +322,8 @@ export const KV = {
   plainSites: "browser.plainSites",
   /** Labs, Live cards for websites (siteCards.ts): the person's cards (sites, names and places on a page, never what was read) and the ready-made ones turned off. */
   siteCards: "browser.siteCards",
+  /** Labs, Live pieces (pieces/pieces.ts): the parts of pages in the sidebar or on a site's page (addresses and places, never what a page says). */
+  pieces: "browser.pieces",
   /** Labs, Live cards for websites (cardOffer.ts): when Mini last suggested a card, how that went, and marks of the pages it was turned down for. No address. */
   cardOffers: "browser.cardOffers",
   /** Offers to watch a page (core/watchOffer.ts): when Mini last asked, how many in a row nobody took, whether it is off, and marks of pages not to ask about. No address. */
