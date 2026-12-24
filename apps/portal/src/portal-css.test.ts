@@ -93,3 +93,11 @@ it("wraps only a confirmed message history location when the reader is narrow", 
   expect(location).toContain("white-space: normal");
   expect(location).toContain("overflow-wrap: anywhere");
 });
+
+it("shows the words under a progress bar, and draws no field inside a field", () => {
+  const worded = css.match(/\.portal-meter:has\(> div\)\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(worded).toContain("height: auto");
+  expect(worded).toContain("overflow: visible");
+  const inner = css.match(/\.portal-shell :is\(\.msg-chips, \.net-search\) input, \.portal-shell #invite-emails\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(inner).toContain("box-shadow: none");
+});
