@@ -2,7 +2,7 @@
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed } from "../core";
+import { type Mode, type Recipe, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed } from "../core";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { changesSomething } from "../previewWords";
@@ -20,6 +20,7 @@ import { useLab } from "./useLab";
 import { useRecipeFileMore } from "./RecipeFile";
 import { PracticeButton, PracticePanel, usePractice } from "./Practice";
 import { EventField, TaskField } from "./PlanField";
+import { ShareResultButton } from "./Results";
 import { useSharing } from "./Team";
 import { FolderField, NoteField } from "./ThingField";
 import type { Team } from "./useTeam";
@@ -98,7 +99,7 @@ type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: strin
 const NO_ROUTINES: RoutineRow[] = [];
 const NO_ACTIONS: ActionInfo[] = [];
 
-export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, actions = NO_ACTIONS, onRunsChanged, installed, catalogue = "pending", team, onShared, onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, actions = NO_ACTIONS, onRunsChanged, installed, catalogue = "pending", team, onShared, onShareResult, onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; /** Look over what a run made before it goes to the team. */ onShareResult?: (recipe: Recipe, run: RunRecord) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
@@ -162,6 +163,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
   practiceNow.current = practice.running;
   const sharing = useSharing(recipe, team, (key, suggest) => onShared?.(key, suggest)); // with a team: a row in More, and a line at the top
   const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a row in More
+  const share = (r: RunRecord) => <ShareResultButton run={r} team={team} onShare={onShareResult && ((x) => onShareResult(recipe, x))} />;
   const makeRoutine = () => {
     if (!visible.current || composing.current.size || running.current || activeReview.current) return;
     visible.current = false;
@@ -357,12 +359,12 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
       {!list.on && (error || result) && (
         <section ref={outcome} class="rc-outcome" tabIndex={-1} aria-label={result ? "What the run gave" : "What went wrong"}>
           {error && <div class="rc-err" role="alert">{error}</div>}
-          {result && <RunResult run={result} actions={actions} onUndone={onRunsChanged} />}
+          {result && <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} />}
         </section>
       )}
       {!list.on && boardUpdate && currentUpdate(boardUpdate) &&
         <BoardUpdateDraft key={boardUpdate.attempt} text={boardUpdate.text} current={() => currentUpdate(boardUpdate)} />}
-      <EarlierRuns key={place} recipeId={recipe.id} routines={routines} ran={result?.id} actions={actions} onUndone={onRunsChanged} />
+      <EarlierRuns key={place} recipeId={recipe.id} routines={routines} ran={result?.id} actions={actions} onUndone={onRunsChanged} share={share} />
     </Sheet>
     {file.dialog}
     {sharing.dialog}

@@ -219,6 +219,32 @@ describe("a goal for the week", () => {
   });
 });
 
+describe("being away", () => {
+  const type = async (v: string) => { const field = document.querySelector("[role=dialog] input") as HTMLInputElement; await act(async () => { field.value = v; field.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  const habit = async () => (await run("habits.list.v1", {})).habits[0], mineAway = () => team.entries().find((e) => e.id === "a:me1")?.value;
+  const start = async () => { asha(); team.put("asha", "g:r1", { times: 14 }); for (const name of ["Read", "Private one"]) await run("habits.add.v1", { name }); await open(); expect(names()).not.toContain("Say you are away"); await press("Keep Read too"); await press("Keep it too"); };
+
+  it("is said once for all you keep here, pauses it until then, and can be undone, changed and ended early", async () => {
+    await start(); await press("More"); await press("Say you are away");
+    expect(dialog()).toContain("Pause Read until then"); expect(dialog()).not.toContain("Private one"); expect(document.querySelector<HTMLInputElement>("[role=dialog] input")?.value).toBe("2026-12-31");
+    await type(TODAY); await press("Say I am away"); expect(dialog()).toContain("Choose a day that is still to come."); expect(mineAway()).toBeUndefined();
+    await type("2026-12-28"); team.state.refuse = new Error("no"); await press("Say I am away"); expect(dialog()).toContain("It was not saved. Try again."); expect((await habit())?.status).toBe("active");
+    team.state.refuse = undefined; await press("Say I am away"); expect(dialog()).toBe("");
+    expect(mineAway()).toEqual({ name: "Ben", from: TODAY, back: "2026-12-28" }); expect(await habit()).toMatchObject({ status: "paused", pausedUntil: "2026-12-28" }); expect(text(".head")).toContain("You are away, back on Monday 28 December");
+    await press("Undo"); expect(mineAway()).toBeUndefined(); expect((await habit())?.status).toBe("active");
+    await press("More"); await press("Say you are away"); await type("2026-12-28"); await press("Say I am away"); await press("Read, ");
+    expect(text(".with")).toContain("You are away, back on Monday 28 December."); expect(text(".with")).toContain("0 of 10 this week, between you"); expect(text(".with")).toContain("The goal is 10 this week rather than 14, for the days somebody is away.");
+    await press("More"); await press("Change when you are back"); await type("2026-12-30"); await press("Save"); expect(await habit()).toMatchObject({ pausedUntil: "2026-12-30" }); expect(mineAway()).toMatchObject({ from: TODAY, back: "2026-12-30" });
+    await press("I am back"); expect(mineAway()).toBeUndefined(); expect((await habit())?.status).toBe("active"); expect(text(".with")).toContain("0 of 14 this week, between you"); expect(text(".with")).not.toContain("away");
+  });
+  it("can leave your habits as they are, and a teammate's is said in words that ask nothing", async () => {
+    await start(); act(() => { team.put("asha", "a:asha", { name: "Asha", from: "2026-12-22", back: "2027-01-04" }); }); await settle();
+    await press("Read, "); expect(text(".with")).toContain("Asha is away, back on Monday 4 January 2027."); expect(names()).not.toContain("I am back");
+    await press("More"); await press("Say you are away"); await act(async () => { document.querySelector<HTMLInputElement>("[role=dialog] input[type=checkbox]")?.click(); }); await press("Say I am away");
+    expect(mineAway()).toBeDefined(); expect((await habit())?.status).toBe("active"); expect(text(".with")).not.toMatch(/missed|not done|behind/i);
+  });
+});
+
 describe("keeping one that others keep", () => {
   it("adds it to your own habits the way they keep it, and Undo takes it away again", async () => {
     asha([TODAY], { name: "Swim", every: "days", days: ["mon", "thu"], times: 0, amount: 1, unit: "" });
