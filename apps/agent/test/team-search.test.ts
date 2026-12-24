@@ -1,89 +1,37 @@
-import { describe, expect, it, vi } from "vitest";
-import { teamSearch, type TeamSearchOptions } from "../src/core/team-search";
+// Finding words inside the messages a team shared.
+import { expect, it } from "vitest";
+import { flat, hitIn, readThrough, wordsIn } from "../src/core/team/search";
+import type { SharedChat, SharedCopy } from "../src/core/team/shared";
 
-const base = (): TeamSearchOptions<number> => ({
-  teams: 2, members: 2, timeoutMs: 1000, tokenBudget: 40,
-  runMember: async ({ team }) => team,
-  verify: async (candidate) => ({ valid: true, score: candidate }),
+const copy = (...texts: string[]): SharedCopy => ({ turns: texts.map((text, i) => ({ who: i % 2 ? "agent" : "person", text })) }) as SharedCopy;
+const chat = (id: string) => ({ id, copy: id }) as SharedChat;
+
+it("finds the first message that holds every word, and cuts it round the first one", () => {
+  const long = `${"Before that there was nothing. ".repeat(9)}The **invoice** goes out on the 3rd, with the format support asked for.${" And then more.".repeat(20)}`;
+  const hit = hitIn(copy("Which format?", long, "The invoice, in that format"), wordsIn("Format INVOICE"));
+  expect(hit).toMatchObject({ at: 1, word: "invoice" });
+  expect(hit?.before).toMatch(/^…there was nothing\. The $/);
+  expect(hit?.after).toMatch(/^ goes out on the 3rd, with the format .*…$/);
+  expect(hitIn(copy("Which format?", "The invoice"), wordsIn("format invoice"))).toBeUndefined();
 });
 
-describe("teamSearch", () => {
-  it("runs all members concurrently and isolates each team's forum", async () => {
-    let arrived = 0;
-    let release!: () => void;
-    const barrier = new Promise<void>((resolve) => { release = resolve; });
-    const seen: string[][] = [];
-    const result = await teamSearch({ ...base(),
-      runMember: async ({ team, member, forum, tokenBudget }) => {
-        expect(tokenBudget).toBe(10);
-        forum.post(`${team}:${member}`);
-        if (++arrived === 4) release();
-        await barrier;
-        const snapshot = forum.read();
-        seen.push(snapshot.map((entry) => entry.text));
-        snapshot[0].text = "changed";
-        expect(forum.read()[0].text).not.toBe("changed");
-        return team;
-      },
-    });
-    expect(arrived).toBe(4);
-    expect(seen).toEqual([["0:0", "0:1"], ["0:0", "0:1"], ["1:0", "1:1"], ["1:0", "1:1"]]);
-    expect(result).toMatchObject({ status: "ok", candidate: 1, team: 1, score: 1 });
-  });
+it("reads answers without the signs that lay them out", () => {
+  expect(flat("## Dates\n\n- **Tuesday** is [free](https://x.example/a)\n1. `npm run it`\n> said")).toBe("Dates Tuesday is free npm run it said");
+  expect(hitIn(copy("a", "Is **Tues**day it?"), wordsIn("tuesday"))).toMatchObject({ at: 1, before: "Is ", word: "Tuesday", after: " it?" });
+  expect(hitIn(copy("keep snake_case and 2 * 3"), wordsIn("snake_case"))?.word).toBe("snake_case");
+});
 
-  it("reports invalid candidates, verifier errors and leader errors honestly", async () => {
-    expect((await teamSearch({ ...base(), verify: async () => ({ valid: false }) })).status).toBe("no_valid_candidate");
-    expect(await teamSearch({ ...base(), verify: async (n) => { if (n === 0) throw new Error("verifier failed"); return { valid: true, score: n }; } })).toMatchObject({ status: "error", errors: ["Team 0 verifier: verifier failed", "Team 0 verifier: verifier failed"] });
-    expect((await teamSearch({ ...base(), verify: async () => ({ valid: true, score: NaN }) })).status).toBe("error");
-    expect((await teamSearch({ ...base(), runMember: async ({ team, member }) => { if (!team && !member) throw new Error("leader failed"); return team; } })).status).toBe("ok");
-  });
+it("waits for two letters, and copes with letters that change their length", () => {
+  expect(wordsIn(" a ")).toEqual([]);
+  expect(wordsIn("Ab ab  c")).toEqual(["ab", "c"]);
+  expect(hitIn(copy("İstanbul in May"), wordsIn("may"))).toEqual({ at: 0, before: "", word: "", after: "İstanbul in May" });
+});
 
-  it("collects unverified candidates without selecting or scoring a winner", async () => {
-    const candidates: number[] = [];
-    const result = await teamSearch({ ...base(), verify: undefined, onCandidate: (n) => candidates.push(n) });
-    expect(result.status).toBe("no_valid_candidate");
-    expect(candidates.sort()).toEqual([0, 0, 1, 1]);
-    expect(result).not.toHaveProperty("candidate");
-  });
-
-  it("validates all limits before launching anything", async () => {
-    const runMember = vi.fn(base().runMember);
-    for (const invalid of [{ teams: 5 }, { members: 0 }, { timeoutMs: 120001 }, { tokenBudget: 3 }, { teams: NaN }]) {
-      await expect(teamSearch({ ...base(), ...invalid, runMember })).rejects.toThrow(RangeError);
-    }
-    expect(runMember).not.toHaveBeenCalled();
-  });
-
-  it("aborts callbacks and returns promptly even when they ignore cancellation", async () => {
-    const abort = new AbortController();
-    let started!: () => void;
-    const ready = new Promise<void>((resolve) => { started = resolve; });
-    let observed: AbortSignal | undefined;
-    const result = teamSearch({ ...base(), signal: abort.signal, runMember: async ({ signal }) => {
-      observed = signal; started(); return new Promise<number>(() => {});
-    } });
-    await ready;
-    abort.abort();
-    expect(await result).toEqual({ status: "aborted", errors: [] });
-    expect(observed?.aborted).toBe(true);
-  });
-
-  it("times out a stuck verifier and aborts its signal", async () => {
-    let observed: AbortSignal | undefined;
-    const result = await teamSearch({ ...base(), timeoutMs: 30, verify: async (_, { signal }) => {
-      observed = signal; return new Promise<never>(() => {});
-    } });
-    expect(result.status).toBe("timeout");
-    expect(observed?.aborted).toBe(true);
-  });
-  it("verifies fast members before a peer times out", async () => {
-    const seen: number[] = [];
-    const result = await teamSearch({ ...base(), timeoutMs: 30,
-      runMember: async ({ member }) => member ? new Promise<number>(() => {}) : 7,
-      verify: async (candidate) => { seen.push(candidate); return { valid: false }; },
-    });
-    expect(result.status).toBe("timeout");
-    expect(seen).toEqual([7, 7]);
-  });
-
+it("reads on when one copy can't be read, and stops when told to", async () => {
+  const seen: string[] = [], stop = new AbortController();
+  await readThrough(["a", "b", "c", "d", "e", "f"].map(chat), async (c) => { if (c.id === "b") throw new Error("no"); return copy(c.id); }, stop.signal, (c, got) => { seen.push(`${c.id}${got ? "" : "!"}`); });
+  expect(seen.sort()).toEqual(["a", "b!", "c", "d", "e", "f"]);
+  const late: string[] = [];
+  await readThrough(["a", "b", "c", "d", "e", "f"].map(chat), async (c) => { stop.abort(); return copy(c.id); }, stop.signal, (c) => { late.push(c.id); });
+  expect(late).toEqual([]);
 });

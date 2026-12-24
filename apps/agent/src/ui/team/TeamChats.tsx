@@ -6,7 +6,8 @@ import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isAskKey } from "../../core/team/asks";
 import { shareWords } from "../../core/team/jobs";
-import { FILTER_FROM, filterChats, messages, type SharedChat, type SharedCopy, type SharedTurn } from "../../core/team/shared";
+import type { Hit } from "../../core/team/search";
+import { filterChats, messages, type SharedChat, type SharedCopy, type SharedTurn } from "../../core/team/shared";
 import type { Tip } from "../../core/team/tips";
 import type { Controller } from "../controller";
 import { messageBox } from "../keyFocus";
@@ -14,6 +15,7 @@ import { Markdown } from "../markdown";
 import { AskPane, AskRow } from "./Asks";
 import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
 import type { Door, DoorState } from "./door";
+import { useInside } from "./inside";
 import { ShareChat } from "./ShareChat";
 import { Stands } from "./Stands";
 import { SuggestDialog, TipList } from "./Tips";
@@ -23,6 +25,8 @@ import "./team.css";
 /** A time in the middle of a sentence. */
 const when = (at: number, now: number) => { const words = ago(at, now); return /^(Just|Yes)/.test(words) ? words.charAt(0).toLowerCase() + words.slice(1) : / ago$/.test(words) ? words : `on ${words}`; };
 const NARROW = 680;
+/** With this many on the list, there is a search over it. */
+const SEARCH_FROM = 4;
 
 export interface TeamChatsProps {
   c: Controller;
@@ -72,6 +76,9 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
   const { rows, state } = host;
   const desk: AskDesk = useTeamAsks(c, door.scope), { asks } = desk;
   const shown = useMemo(() => filterChats(rows, query), [rows, query]);
+  // What only the messages hold comes under the names, so a name that fits never moves while they are read.
+  const inside = useInside(host, query);
+  const within = useMemo(() => rows.filter((r) => inside.hits.has(r.id) && !shown.includes(r)), [rows, inside.hits, shown]);
   const q = query.trim().toLowerCase();
   const questions = q ? asks.filter((a) => `${a.text}\n${a.by.name}`.toLowerCase().includes(q)) : asks;
   const ask = asks.find((a) => a.id === pick), asked = pick !== undefined && isAskKey(pick);
@@ -88,7 +95,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
   const pane = useRef<HTMLElement>(null);
   const jump = useRef<"pane" | "row">();
   const from = useRef<string>();
-  useListMotion(list, [...questions, ...shown].map((r) => r.id));
+  useListMotion(list, [...questions, ...shown, ...within].map((r) => r.id));
 
   // Mini shows who else reads this one, and keeps its discussion. Only what its owner shared is ever named here.
   const shared = c.mini.shared;
@@ -117,6 +124,27 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
     next.focus();
   };
 
+  const first = () => list.current?.querySelector<HTMLElement>("li > button");
+  const row = (r: SharedChat, hit?: Hit) => {
+    const asked = r.by.id === host.me?.id ? host.tips(r).waiting.length : 0;
+    const is = host.doing(r)?.is, does = is === "working" ? "Working" : is === "waiting" ? r.by.id === host.me?.id ? "Waiting for you" : `Waiting for ${r.by.name}` : undefined;
+    const mark = asked ? asked === 1 ? "1 suggestion" : `${asked} suggestions` : does ?? host.mark(r) ?? carriedMark(host, r), who = r.by.id === host.me?.id ? "You" : r.by.name;
+    return <li key={r.id} data-flip-key={r.id}><button type="button" class={`tc-row${r.id === pick ? " picked" : ""}`} aria-current={r.id === pick ? "true" : undefined} onClick={() => choose(r.id)}>
+      <Avatar name={r.by.name} size={28} />
+      <span class="tc-row-text">
+        <strong>{r.title}</strong>
+        <small>{who} · {ago(r.updatedAt, now)}{mark && <> · <span class="tc-mark"><i aria-hidden="true" />{mark}</span></>}</small>
+        {hit ? <span class="tc-row-hit">{hit.before}<mark>{hit.word}</mark>{hit.after}</span> : r.note && <span class="tc-row-note">{r.note}</span>}
+      </span>
+    </button></li>;
+  };
+  const nothing = !shown.length && !within.length && !questions.length;
+  const looked = !q ? "" : inside.reading ? "Looking through messages…" : [
+    nothing ? `${asks.length ? "Nothing here" : "No shared chat"} matches “${query.trim()}”.` : "",
+    state === "offline" ? "You are offline, so messages weren't searched." : "",
+    inside.missed ? `The messages of ${inside.missed === 1 ? "1 chat" : `${inside.missed} chats`} couldn't be searched.` : "",
+    inside.older && q.length > 1 ? `Messages in the ${rows.length - inside.older} newest chats were searched.` : "",
+  ].filter(Boolean).join(" ");
   const detail = !!chat || !!ask || gone, back = narrow ? () => choose(undefined) : undefined;
   return <div ref={box} class={`tc-page${narrow ? " narrow" : ""}`} data-mini-region="shared" data-mini-region-label="Shared chats">
     {(!narrow || !detail) && <div class="tc-head">
@@ -131,28 +159,23 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
             {!some && !gone && !asked ? <EmptyPanel fill icon="users" title="Nothing shared yet" body={host.readOnly ? `Chats that people in ${host.team} share show up here.` : `Open one of your chats, then pick “Share with ${host.team}” in its More menu. You choose which messages go.`} action={host.readOnly ? undefined : { label: "Back to your chats", onClick: () => onOpenChat() }} />
               : <div class="tc-split">
                 {(!narrow || !detail) && <div class="tc-side">
-                  {(rows.length + asks.length >= FILTER_FROM || query) && <Field ariaLabel={asks.length ? "Filter questions and shared chats" : "Filter shared chats"} icon="search" value={query} onInput={setQuery} placeholder="Filter by name, person or note" />}
+                  {(rows.length + asks.length >= SEARCH_FROM || query) && <div onKeyDown={(e) => {
+                    if (e.key === "ArrowDown") { const to = first(); if (to) { e.preventDefault(); to.focus(); } }
+                    else if (e.key === "Escape" && query) { e.preventDefault(); setQuery(""); }
+                  }}><Field ariaLabel={asks.length ? "Search questions and shared chats" : "Search shared chats"} icon="search" value={query} onInput={setQuery} onEnter={() => first()?.click()} placeholder="Search names, people and messages"
+                    trailing={query ? <>{inside.reading && <Spinner size={12} />}<IconButton icon="x" size={12} label="Clear" onClick={() => setQuery("")} /></> : undefined} /></div>}
+                  <p class={inside.reading ? "visually-hidden" : "tc-quiet tc-looked"} role="status">{looked}</p>
                   <ul ref={list} tabIndex={-1} class="tc-rows" aria-label="Shared chats" onKeyDown={step}>
                     {questions.length > 0 && <li class="tc-rows-head"><h2>Questions</h2></li>}
                     {questions.map((a) => <AskRow key={a.id} desk={desk} ask={a} now={now} picked={a.id === pick} onPick={() => choose(a.id)} />)}
-                    {questions.length > 0 && shown.length > 0 && <li class="tc-rows-head"><h2>Chats</h2></li>}
-                    {shown.map((r) => {
-                    const asked = r.by.id === host.me?.id ? host.tips(r).waiting.length : 0;
-                    const is = host.doing(r)?.is, does = is === "working" ? "Working" : is === "waiting" ? r.by.id === host.me?.id ? "Waiting for you" : `Waiting for ${r.by.name}` : undefined;
-                    const mark = asked ? asked === 1 ? "1 suggestion" : `${asked} suggestions` : does ?? host.mark(r) ?? carriedMark(host, r), who = r.by.id === host.me?.id ? "You" : r.by.name;
-                    return <li key={r.id} data-flip-key={r.id}><button type="button" class={`tc-row${r.id === pick ? " picked" : ""}`} aria-current={r.id === pick ? "true" : undefined} onClick={() => choose(r.id)}>
-                      <Avatar name={r.by.name} size={28} />
-                      <span class="tc-row-text">
-                        <strong>{r.title}</strong>
-                        <small>{who} · {ago(r.updatedAt, now)}{mark && <> · <span class="tc-mark"><i aria-hidden="true" />{mark}</span></>}</small>
-                        {r.note && <span class="tc-row-note">{r.note}</span>}
-                      </span>
-                    </button></li>;
-                  })}</ul>
-                  {!shown.length && !questions.length && query && <p class="tc-quiet" role="status">{asks.length ? "Nothing here" : "No shared chat"} matches “{query.trim()}”.</p>}
+                    {(questions.length > 0 || within.length > 0) && shown.length > 0 && <li class="tc-rows-head"><h2>Chats</h2></li>}
+                    {shown.map((r) => row(r))}
+                    {within.length > 0 && <li class="tc-rows-head"><h2>In messages</h2></li>}
+                    {within.map((r) => row(r, inside.hits.get(r.id)))}
+                  </ul>
                 </div>}
                 {(!narrow || detail) && <section ref={pane} tabIndex={-1} class="tc-pane" aria-label={item?.title ?? (asked ? "Question" : "Shared chat")}>
-                  {chat ? <Reader key={chat.id} c={c} host={host} chat={chat} now={now} back={back} onUpdate={onUpdate} onOpenChat={onOpenChat} onTold={onTold} onPick={(id) => { jump.current = "pane"; onPick(id); }} />
+                  {chat ? <Reader key={chat.id} c={c} host={host} chat={chat} found={inside.hits.get(chat.id)?.at} now={now} back={back} onUpdate={onUpdate} onOpenChat={onOpenChat} onTold={onTold} onPick={(id) => { jump.current = "pane"; onPick(id); }} />
                     : ask ? <AskPane key={ask.id} c={c} door={door} desk={desk} ask={ask} when={(at) => when(at, now)} back={back} onOpenChat={onOpenChat} />
                     : gone && asked ? <EmptyPanel fill icon="chat" announce title="This question is no longer there" body={was.current?.id === pick ? "It was taken off the list." : "It was taken off the list, or it was asked somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
                     : gone ? <EmptyPanel fill icon="chat" announce title="This chat is no longer shared" body={was.current?.id === pick ? `${was.current?.title} was taken off the list.` : "The person who shared it took it off the list, or it was shared somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
@@ -168,7 +191,7 @@ const carriedMark = (host: TeamHost, chat: SharedChat) => { const last = host.on
 
 type Opened = { kind: "reading" } | { kind: "ready"; copy: SharedCopy } | { kind: "failed"; message: string };
 
-function Reader({ c, host, chat, now, back, onUpdate, onOpenChat, onTold, onPick }: { c: Controller; host: TeamHost; chat: SharedChat; now: number; back?: (() => void) | undefined; onUpdate: (chatId: string) => void; onOpenChat: (id?: string) => void; onTold: () => void; onPick: (id: string) => void }) {
+function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold, onPick }: { c: Controller; host: TeamHost; chat: SharedChat; /** The message a search found. */ found: number | undefined; now: number; back?: (() => void) | undefined; onUpdate: (chatId: string) => void; onOpenChat: (id?: string) => void; onTold: () => void; onPick: (id: string) => void }) {
   const [opened, setOpened] = useState<Opened>({ kind: "reading" });
   const [turn, setTurn] = useState(0);
   const [own, setOwn] = useState<OwnState>();
@@ -295,7 +318,7 @@ function Reader({ c, host, chat, now, back, onUpdate, onOpenChat, onTold, onPick
     <TipList host={host} chat={chat} now={now} mine={mine} canUse={!!here} onUse={use} onError={setError} />
     {opened.kind === "ready" ? <>
       {opened.copy.stands && <section class="tc-stood" aria-label="Where it stands"><h3>Where it stood {when(chat.updatedAt, now)}</h3><Stands items={opened.copy.stands} /></section>}
-      <Turns turns={opened.copy.turns} by={mine ? "You" : chat.by.name} />
+      <Turns turns={opened.copy.turns} by={mine ? "You" : chat.by.name} found={found} />
     </>
       : opened.kind === "reading" ? <div class="tc-wait" role="status"><Spinner /><p>Opening the chat…</p></div>
         : <EmptyPanel size="compact" kind="error" title="This chat can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}
@@ -308,9 +331,12 @@ function Reader({ c, host, chat, now, back, onUpdate, onOpenChat, onTold, onPick
 }
 
 /** The messages. What a person typed is shown as typed; an answer keeps its headings, lists and code, and can act on nothing here. */
-const Turns = memo(function Turns({ turns, by }: { turns: SharedTurn[]; by: string }) {
-  return <ol class="tc-turns">{turns.map((t, i) => <li key={i} class={`tc-turn ${t.who}`}>
-    <p class="tc-who"><strong>{t.who === "person" ? by : "Agent"}</strong></p>
+const Turns = memo(function Turns({ turns, by, found }: { turns: SharedTurn[]; by: string; found: number | undefined }) {
+  const at = useRef<HTMLLIElement>(null);
+  // A long message is read from its start; a short one only has to be in view.
+  useEffect(() => { const it = at.current; if (found !== undefined && it) it.scrollIntoView?.({ block: it.offsetHeight > 240 ? "start" : "nearest" }); }, [found]);
+  return <ol class="tc-turns">{turns.map((t, i) => <li key={i} ref={i === found ? at : undefined} class={`tc-turn ${t.who}${i === found ? " found" : ""}`}>
+    <p class="tc-who"><strong>{t.who === "person" ? by : "Agent"}</strong>{i === found && <small class="tc-mark"><i aria-hidden="true" />Found here</small>}</p>
     {t.who === "person" ? <p class="tc-plain">{t.text}</p> : <Markdown text={t.text} inert />}
   </li>)}</ol>;
 });
