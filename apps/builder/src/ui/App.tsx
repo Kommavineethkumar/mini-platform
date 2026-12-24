@@ -49,6 +49,7 @@ import { previewAnswerWith } from "../core/app/reach";
 import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
 import { useScreens } from "./motion";
 import { useNaming } from "./useNaming";
+import { type PrefsStore, useStartPrefs } from "./useStartPrefs";
 import { useSideRows, type SideHost } from "./useSideRows";
 import { Thread, type ThreadRun } from "./Thread";
 import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
@@ -252,6 +253,8 @@ export interface Host {
   onViewParams?: (f: (params: unknown) => void | Promise<void>) => () => void;
   /** The ids of hand-offs already offered on this device (core/handoff.ts), kept so a reload does not offer one again. */
   handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
+  /** The order and the pins of Start's "Your apps" (core/startPrefs.ts). Absent outside Mini. */
+  startPrefs?: PrefsStore;
   /** Trail (Labs, core/trail.ts): the trails this device keeps of the apps made from a hand-off. Absent outside Mini. */
   trails?: { get(): Promise<unknown>; set(book: TrailEntry[]): Promise<void> };
   /**
@@ -291,6 +294,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [noCode, setNoCode] = useState(() => { try { return noCodeOn(labs()); } catch { return false; } });
   // No-code opens Start even with a saved draft. Explicit pane links still open the studio.
   const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && (noCode || (!initial.app && !initial.visual)));
+  const [startPrefs, changeStartPrefs] = useStartPrefs(host.startPrefs, atStart);
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
   const modelAccess = useRef<ModelStatus["access"]>();
   modelAccess.current = modelStatus?.access;
@@ -1735,7 +1739,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
-          onTemplate={openTemplates} />
+          prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
         <TrailArrive arrival={!arrival || arrival.from === "agent" ? null : promptArrived({ ...arrival, from: arrival.from }, trailLab)} target={promptBox} />
         {naming.view}

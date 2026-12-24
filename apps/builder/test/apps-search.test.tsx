@@ -46,16 +46,14 @@ describe("Your apps search", () => {
 });
 
 describe("Your apps order", () => {
-  it("sorts by name or by last change, and remembers the pick", async () => {
+  it("sorts by name or by last change", async () => {
     const { orderApps } = await import("../src/ui/StartScreen");
     expect(orderApps(APPS, "name").map((a) => a.name)).toEqual(["Budget planner", "Habit coach", "Habit tracker", "Recipe box"]);
     expect(orderApps(APPS, "recent").map((a) => a.id)).toEqual(["a", "b", "c", "d"]);
-    localStorage.removeItem("builder:apps-order");
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
     const az = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Sort apps"] button')].find((b) => b.textContent === "A–Z")!;
     await act(async () => { az.click(); });
     expect(names()).toEqual(["Budget planner", "Habit coach", "Habit tracker", "Recipe box"]);
-    expect(localStorage.getItem("builder:apps-order")).toBe("name");
   });
 });
 
@@ -167,18 +165,15 @@ describe("Edited time", () => {
 });
 
 describe("Pin to top", () => {
-  it("keeps pinned apps first, and remembers them", async () => {
+  it("keeps pinned apps first", async () => {
     const { pinnedFirst } = await import("../src/ui/StartScreen");
     expect(pinnedFirst(APPS, ["c"]).map((a) => a.id)).toEqual(["c", "a", "b", "d"]);
-    localStorage.removeItem("builder:pinned-apps");
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS, onDeleteApp: vi.fn() }), root); });
     await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="More for Recipe box"]')!.click(); });
     const pin = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => b.textContent?.trim() === "Pin to top");
     await act(async () => { pin!.click(); });
     expect(names()[0]).toBe("Recipe box");
     expect(root.querySelectorAll(".bd-app-pin")).toHaveLength(1);
-    expect(JSON.parse(localStorage.getItem("builder:pinned-apps")!)).toEqual(["b"]);
-    localStorage.removeItem("builder:pinned-apps");
   });
 });
 

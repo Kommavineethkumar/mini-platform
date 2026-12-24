@@ -7,6 +7,7 @@ import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, WORK_STARTERS, surprise } from "../core/examples";
 import type { ProjectInfo } from "../core/persist";
 import { type AppMark, faceFrom } from "../core/appIcon";
+import { type AppsOrder, NO_PREFS, type StartPrefs, withOrder, withPin } from "../core/startPrefs";
 import type { AppPicture } from "../core/pictures";
 import { groupWays, wayLabel, waysCount } from "../core/ways";
 import type { Draft } from "../core/types";
@@ -101,6 +102,9 @@ export interface StartScreenProps {
   /** Keeps a copy of the app as a new app of its own; the one it came from does not change. */
   onDuplicateApp?: (id: string) => void;
   onDeleteApp?: (id: string) => void;
+  /** The order of "Your apps" and the apps pinned to its top, and a way to change them. Absent: they last while Start is open. */
+  prefs?: StartPrefs;
+  onPrefs?: (change: (now: StartPrefs) => StartPrefs) => void;
   /** Opens the template picker (the studio's "What are you making?" sheet). */
   onTemplate?: () => void;
   /** A problem with the list (opening, renaming or deleting an app), in plain words. */
@@ -250,13 +254,6 @@ export function matchApps(apps: readonly ProjectInfo[], query: string): ProjectI
   return apps.filter((a) => { const n = appName(a).toLowerCase(); return words.every((w) => n.includes(w)); });
 }
 
-export type AppsOrder = "recent" | "name";
-const ORDER_KEY = "builder:apps-order";
-/** The order the person last picked for "Your apps", kept on this device; most recent first until they pick. */
-function savedOrder(): AppsOrder {
-  try { return localStorage.getItem(ORDER_KEY) === "name" ? "name" : "recent"; } catch { return "recent"; }
-}
-
 /** The apps in the order the person picked: last changed first, or by name from A to Z. */
 export function orderApps(apps: readonly ProjectInfo[], order: AppsOrder): ProjectInfo[] {
   return order === "name"
@@ -280,11 +277,6 @@ export function highlightParts(name: string, query: string): { text: string; hit
   return parts.length ? parts : [{ text: name, hit: false }];
 }
 
-const PINNED_KEY = "builder:pinned-apps";
-/** The apps the person pinned to the top of "Your apps", kept on this device. */
-function savedPins(): string[] {
-  try { const v: unknown = JSON.parse(localStorage.getItem(PINNED_KEY) ?? "[]"); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; } catch { return []; }
-}
 /** Pinned apps first, in the order they already had, then the rest. */
 export function pinnedFirst(apps: readonly ProjectInfo[], pins: readonly string[]): ProjectInfo[] {
   const on = new Set(pins);
@@ -349,7 +341,7 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Name and icon and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, notice, marks, inMini, onOpenInMini, pictures, ways }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, notice, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
@@ -363,17 +355,12 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
   const all = apps?.map((a) => (a.id === openId && recent ? { ...a, name: recent } : a)) ?? null;
   const open = (id: string) => { if (id === openId) onContinue(); else onOpenApp?.(id); };
   const searchable = (all?.length ?? 0) >= APPS_SEARCH_FROM;
-  const [order, setOrderState] = useState<AppsOrder>(savedOrder);
-  const setOrder = (o: AppsOrder) => {
-    setOrderState(o);
-    try { localStorage.setItem(ORDER_KEY, o); } catch { /* the order still holds until Start closes */ }
-  };
-  const [pins, setPinsState] = useState<string[]>(savedPins);
-  const togglePin = (id: string) => {
-    const next = pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id];
-    setPinsState(next);
-    try { localStorage.setItem(PINNED_KEY, JSON.stringify(next)); } catch { /* pinned until Start closes */ }
-  };
+  // The order and the pins are kept by whoever shows Start (ui/useStartPrefs.ts); on its own, Start holds them itself.
+  const [own, setOwn] = useState<StartPrefs>(NO_PREFS);
+  const { order, pins } = prefs ?? own;
+  const change = onPrefs ?? setOwn;
+  const setOrder = (o: AppsOrder) => change((now) => withOrder(now, o));
+  const togglePin = (id: string) => { const on = !pins.includes(id); change((now) => withPin(now, id, on)); };
   const sorted = all && searchable ? orderApps(matchApps(all, query), order) : all;
   const list = sorted && openFirst(pinnedFirst(sorted, pins), openId);
   // In a project (labs): its apps first, under its name. A search looks through all of them in one list.
