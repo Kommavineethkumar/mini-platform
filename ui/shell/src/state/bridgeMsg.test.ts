@@ -509,3 +509,21 @@ describe("selection", () => {
     expect(sel({ text: "secret", private: true, url: "https://a.example" })).toEqual({ type: "selection", text: "", url: "https://a.example", private: true });
   });
 });
+
+// Your events from other workspaces (labs; state/otherSchedulesMsg.ts). Who may send them is the frame's (frame/otherScheduleFrames.ui.test.ts).
+describe("schedule.others", () => {
+  const place = "p0123456789abcdef";
+  it("reads the days shown, at most 42 of them, and nothing sent along", () => {
+    expect(ok({ mini: 1, type: "schedule.others", from: "2026-12-21", to: "2026-12-27", workspace: "ws" })).toEqual({ type: "schedule.others", from: "2026-12-21", to: "2026-12-27" });
+    expect(ok({ mini: 1, type: "schedule.others", from: "2026-01-01", to: "2026-02-11" })).not.toBeNull();
+    for (const bad of [{}, { from: "2026-12-21" }, { from: "2026-12-27", to: "2026-12-21" }, { from: "2026-01-01", to: "2026-02-12" }, { from: "2026-02-30", to: "2026-03-01" }, { from: "2026-1-1", to: "2026-01-02" }, { from: 1, to: 2 }]) {
+      expect(ok({ mini: 1, type: "schedule.others", ...bad })).toBeNull();
+    }
+  });
+  it("opens only by a place's key, an event's id and a day", () => {
+    expect(ok({ mini: 1, type: "schedule.others.open", place, id: "e1", day: "2026-12-24", app: "dev.mini.notes" })).toEqual({ type: "schedule.others.open", place, id: "e1", day: "2026-12-24" });
+    for (const bad of [{ place: "local:me" }, { place: `${place}0` }, { id: "" }, { id: "a\nb" }, { id: "x".repeat(257) }, { day: "today" }, { day: undefined }]) {
+      expect(ok({ mini: 1, type: "schedule.others.open", place, id: "e1", day: "2026-12-24", ...bad })).toBeNull();
+    }
+  });
+});
