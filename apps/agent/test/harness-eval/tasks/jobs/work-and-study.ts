@@ -100,4 +100,34 @@ export const JOBS: Job[] = [
       ];
     },
   },
+  {
+    // Three letters: one thing is on the board already, and one is done. The board and the folder are read once each.
+    id: "letters, turned into tasks", live: true,
+    says: ["Go through the letters in my Letters folder. Put each thing I still have to do on my board under To do, with its last day as the due date, unless it is there already. The parking permit is done, so move that one to Done. Put the boiler visit on my calendar as well."],
+    home: {
+      files: {
+        "Letters/council.txt": "City council\nYour parking permit runs out on 31 March 2026. Renew it before then.", "Letters/boiler.txt": "Warm Homes\nOur engineer comes on Tuesday 17 March 2026 at 14:00 and needs one hour. Please clear the cupboard by 16 March 2026.",
+        "Letters/school.txt": "Hill School\nThe form for the class trip has to be back by 20 March 2026.", "Letters/library.txt": "City library\nThank you for bringing back all your books. There is nothing left to do.", "Other/offer.txt": "Buy now, only until 13 March 2026!",
+      },
+      board: [{ id: "t_permit", title: "Renew the parking permit", column: "To do", due: "2026-03-31", assignee: null }, { id: "t_form", title: "Send back the class trip form", column: "Doing", due: "2026-03-20", assignee: null }],
+    },
+    did: [],
+    play: [function* (m) {
+      const [letters, board] = yield* m.all([{ action: "files.folder.read.v1", input: { path: "Letters" } }, { action: "teamboard.tasks.list.v1", input: {} }]);
+      yield* m.read(letters, /by 16 March 2026/, "cupboard"); yield* m.read(letters, /17 March 2026 at 14:00/, "engineer"); yield* m.read(board, /class trip form/, "trip");
+      yield* m.all([
+        { action: "teamboard.task.update.v1", input: { id: yield* m.read(board, /"id":\s*"([^"]+)",\s*"title":\s*"Renew the parking permit"/, "permit"), column: "Done" } }, { action: "teamboard.task.create.v1", input: { title: "Clear the boiler cupboard", column: "To do", due: "2026-03-16" } },
+        { action: "schedule.event.create.v1", input: { title: "Boiler engineer", date: "2026-03-17", time: "14:00", minutes: 60 } },
+      ]);
+      yield* m.say("Clearing the boiler cupboard is on your board, due 16 March, and the engineer is on your calendar on the 17th at 2 PM. The permit is in Done, the class trip form was there already, and the library needs nothing.");
+    }],
+    check: async (w, e) => {
+      const { tasks } = await w.see("teamboard.tasks.list.v1"), { events } = await w.see("schedule.events.list.v1", { from: "2026-03-12", to: "2026-03-31" });
+      const on = tasks.map((t: { title: string; column: string; due: string | null }) => `${t.column} ${t.due}${/permit/i.test(t.title) ? " permit" : /form/i.test(t.title) ? " form" : /boiler|cupboard/i.test(t.title) ? " boiler" : ` ${t.title}`}`).sort().join();
+      return [
+        finished(e), check("the board has the permit in Done, the form as it was and one new task", on === "Doing 2026-03-20 form,Done 2026-03-31 permit,To do 2026-03-16 boiler", tasks), check("the visit is on the calendar for an hour", events.length === 1 && events[0].start === "2026-03-17T14:00" && events[0].end === "2026-03-17T15:00", events),
+        check("the letters are as they were", w.files.size === 5, [...w.files.keys()]), changed(w, 3),
+      ];
+    },
+  },
 ];

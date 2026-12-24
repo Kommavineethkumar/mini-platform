@@ -3,7 +3,8 @@
  * apps' own workers (`apps/<app>/src/worker.ts`) answer, on storage, files and a clock in memory, so an action that an app
  * gains or changes is in the score at once and a rule of its own (one name that fits two people, a date it cannot read) holds.
  *
- * Still played by hand, as in `World`: the Browser, the Agent's own actions and Team Board, whose tasks live on a server.
+ * Still played by hand, as in `World`: the Browser and the Agent's own actions. Board runs as it does in a workspace of one's own,
+ * where its tasks are kept on the computer; a team's board lives on a server.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,7 +26,7 @@ export interface Left { home?: Home; did?: Did[]; settings?: Settings; person?: 
 /** Something the person did before the job starts, through the app's own action. */
 export type Did = [action: string, input?: Obj];
 
-const BY_HAND = /^(browser|agent|teamboard)\./;
+const BY_HAND = /^(browser|agent)\./;
 const WORKSPACE = "home";
 const AGENT = "dev.mini.agent";
 
@@ -82,6 +83,9 @@ export class WholeMini extends World {
     const hex = (n: number) => Array.from({ length: n }, () => Math.floor(random() * 16).toString(16)).join("");
     Object.defineProperty(globalThis.crypto, "randomUUID", { value: () => `${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`, configurable: true, writable: true });
     try {
+      // A board with tasks of the person's own no longer has the three that a new one starts with.
+      if (this.left.home?.board) for (const { id } of (await this.see("teamboard.tasks.list.v1")).tasks) await this.see("teamboard.task.delete.v1", { id });
+      for (const { title, column, due } of this.left.home?.board ?? []) await this.see("teamboard.task.create.v1", { title, column, ...(due ? { due } : {}) });
       for (const [action, input] of this.left.did ?? []) await this.see(action, input);
     } catch (e) { restore(); throw e; }
     this.shown.length = 0;
@@ -115,7 +119,7 @@ export class WholeMini extends World {
     const { manifest, worker } = await load(def.dir);
     if (def.handler === "ui") {
       const view = VIEWS[action] ?? refuse("timeout", `${def.appName} did not answer within 30 s. Is its view open?`);
-      return copy(await view(this.hostOf(manifest).kvFor(WORKSPACE), copy(input), actor));
+      return copy(await view(this.hostOf(manifest).kvFor(WORKSPACE), copy(input), actor, this.disk));
     }
     const task = actor.kind === "agent" ? "run" : undefined;
     const settings = { ...Object.fromEntries((manifest.settings ?? []).filter((x) => x.default !== undefined).map((x) => [x.key, x.default])), ...this.left.settings?.[def.dir] };
