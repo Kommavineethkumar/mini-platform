@@ -32,6 +32,9 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+/** The copy on this computer that an update replaces: the row's button names its place and version from it. */
+const installedCopy = (id: string, name: string) => ({ id, version: "1.0.0", enabled: true, source: "local", scope: { kind: "user" }, manifest: { id, name, version: "1.0.0", publisher: { id: "x", name: "X" }, views: [], capabilities: [] } }) as unknown as InstalledApp;
+
 /** Lays the cards out three to a row, as `repeat(auto-fill, minmax(270px, 1fr))` does in a 900 px page. */
 function mount(entries = ENTRIES, cols = 3) {
   act(() => render(h(CatalogGrid, {
@@ -276,10 +279,13 @@ describe("Library update accuracy", () => {
       detail: { reason: "update_offer_changed" } } as never));
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
     vi.spyOn(api, "catalogWithStatus").mockResolvedValueOnce({ ...verified, entries: [offer] }).mockResolvedValue({ ...verified, entries: [newer] });
+    const before = apps.peek();
+    apps.value = [installedCopy(offer.packageId, "Calendar")] as never;
     await show();
-    const button = must(root.querySelector<HTMLButtonElement>('button[data-app="dev.test.calendar"]'));
+    const button = must(root.querySelector<HTMLButtonElement>('[data-update-row] button[aria-label="Update Calendar"]'));
     await act(async () => button.click());
-    expect(update.mock.calls).toEqual([[offer.packageId, { version: "1.1.0", expectedSource: "portal:exact", expectedSha256: "a".repeat(64) }]]);
+    expect(update.mock.calls).toEqual([[offer.packageId, { scope: { kind: "user" }, version: "1.1.0", expectedSource: "portal:exact", expectedSha256: "a".repeat(64) }]]);
+    apps.value = before;
   });
 
   const builtInBrowser = {
@@ -301,6 +307,8 @@ describe("Library update accuracy", () => {
       appId: builtInBrowser.packageId, name: "Browser", from: "1.0.0", to: browserMirror.version,
       source: browserMirror.source, sha256: browserMirror.sha256, added: [], policy: "click", locked: false,
     } };
+    const before = apps.peek();
+    apps.value = [installedCopy(builtInBrowser.packageId, "Browser")] as never;
     try {
       await show("apps");
       await vi.waitFor(() => expect(root.textContent).toContain("Catalogue mirror only"));
@@ -316,17 +324,23 @@ describe("Library update accuracy", () => {
       expect(row.textContent).toContain("+ host.process");
       expect(row.textContent).not.toContain("Mirror notes");
       expect(root.textContent).not.toContain("2.0.0");
-      const icon = must(row.querySelector<HTMLButtonElement>('button[data-app="dev.mini.browser"]'));
-      await act(async () => { icon.click(); });
+      // One control in the row, in words: this version asks for more, so it says Review.
+      expect(row.querySelector(".upd-btn")).toBeNull();
+      const review = must(row.querySelector<HTMLButtonElement>('button[aria-label="Review Browser"]'));
+      await act(async () => { review.click(); });
       expect(send.mock.calls).toEqual([["dev.mini.browser", {
-        version: "1.1.0", expectedSource: "local", expectedSha256: "a".repeat(64),
+        scope: { kind: "user" }, version: "1.1.0", expectedSource: "local", expectedSha256: "a".repeat(64),
       }]]);
+      const dialog = () => must(document.querySelector('[role="dialog"]'));
+      await vi.waitFor(() => expect(dialog().textContent).toContain("Fixture stopped before install"));
+      await act(async () => must(dialog().querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click());
       await click("Browser");
       expect(root.textContent).toContain("Update to 1.1.0");
       expect(root.textContent).not.toContain("Mirror notes");
       expect(send).toHaveBeenCalledTimes(1);
     } finally {
       updateOffers.value = previous;
+      apps.value = before;
       updateFailures.value = previousFailures;
     }
   });
@@ -366,9 +380,11 @@ describe("Library update accuracy", () => {
       .mockImplementationOnce(() => new Promise(resolve => { reply = resolve; }))
       .mockResolvedValue({ ...verified, entries: [browserMirror] });
     const send = vi.spyOn(api, "updateApp").mockRejectedValue(new Error("Fixture stopped before install"));
+    const before = apps.peek();
+    apps.value = [installedCopy(builtInBrowser.packageId, "Browser")] as never;
     try {
       await show();
-      const icon = must(root.querySelector<HTMLButtonElement>('button[data-app="dev.mini.browser"]'));
+      const icon = must(root.querySelector<HTMLButtonElement>('button[aria-label="Review Browser"]'));
       expect(icon).not.toBeNull();
       await act(async () => { activate("local:fixture-b"); icon.click(); });
       await vi.waitFor(() => expect(reply).toBeTypeOf("function"));
@@ -377,7 +393,7 @@ describe("Library update accuracy", () => {
       expect(root.querySelector('[data-update-row="dev.mini.browser"]')).toBeNull();
       expect(send).not.toHaveBeenCalled();
     } finally {
-      await act(async () => { render(null, root); contexts.value = prior; });
+      await act(async () => { render(null, root); contexts.value = prior; apps.value = before; });
     }
   });
 

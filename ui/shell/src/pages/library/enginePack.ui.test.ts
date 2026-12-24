@@ -169,9 +169,7 @@ describe("the Library with an engine pack", () => {
     const install = vi.spyOn(api, "install").mockResolvedValue({ status: "installed", app: { id: ID, version: "0.2.0" } as never });
     const navigate = await show({ appId: ID });
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
-    await act(async () => button("Continue").click());
-    const confirm = must([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith("Install for")));
-    await act(async () => confirm.click());
+    await act(async () => must([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Install")).click());
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("settings", { section: "engine" }));
     expect(install).toHaveBeenCalledTimes(1);
     expect(install.mock.calls[0]?.[0]).toMatchObject({ kind: "catalog", packageId: ID });

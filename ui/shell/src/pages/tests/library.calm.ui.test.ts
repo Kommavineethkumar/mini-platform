@@ -41,22 +41,29 @@ function must<T>(v: T | null | undefined, what = "element"): T { if (v == null) 
 const heads = () => [...root.querySelectorAll("th")].map((t) => t.textContent);
 
 describe("Library › Installed", () => {
-  it("has no Status column while no app has a status, and says where an app is installed without a pill", async () => {
+  it("has no Status or Installed for column while every row would say the same", async () => {
     vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] } as never);
     apps.value = [installed("Notes"), installed("Timer", { enabled: false })] as never;
     await show("installed");
-    expect(heads()).toEqual(["App", "Installed for", "Enabled", "Open or remove"]);
-    const notes = must([...root.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("Notes")));
-    expect(notes.textContent).toContain(" · 1.0.0");
-    expect(notes.querySelector(".pill")).toBeNull();
+    expect(heads()).toEqual(["App", "Enabled", "Open or remove"]);
   });
 
   it("shows the column as soon as one app has a status", async () => {
     vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] } as never);
     apps.value = [installed("Notes"), installed("Timer", { required: true })] as never;
     await show("installed");
-    expect(heads()).toEqual(["App", "Installed for", "Status", "Enabled", "Open or remove"]);
+    expect(heads()).toEqual(["App", "Status", "Enabled", "Open or remove"]);
     expect(root.querySelector("tbody")?.textContent).toContain("Required");
+  });
+
+  it("says who an app is installed for once the apps differ, without a pill", async () => {
+    vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] } as never);
+    apps.value = [installed("Notes"), installed("Timer", { scope: { kind: "workspace", id: "w" } })] as never;
+    await show("installed");
+    expect(heads()).toEqual(["App", "Installed for", "Enabled", "Open or remove"]);
+    const notes = must([...root.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("Notes")));
+    expect(notes.textContent).toContain(" · 1.0.0");
+    expect(notes.querySelector(".pill")).toBeNull();
   });
 });
 

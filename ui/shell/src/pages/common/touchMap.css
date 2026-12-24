@@ -84,12 +84,12 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap[data-lead="words"] .cmap-says-text { flex: 1; }
 .cmap[data-lead="words"] .cmap-says .mini-check { flex: none; }
 .cmap-says li[data-off] .cmap-says-text { color: var(--muted); }
-.cmap-says li[data-off] .cmap-dot { background: none; box-shadow: inset 0 0 0 1px var(--line); }
 .cmap-says-none { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .cmap-fold-in { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-2); }
 .cmap-dot { width: 8px; height: 8px; flex: none; margin-top: var(--sp-15); border-radius: var(--r-round); background: var(--sys-accent); }
 .cmap-dot[data-amber] { background: var(--warn-ink); border-radius: var(--r-2xs); transform: rotate(45deg); }
 .cmap-dot[data-new] { outline: 2px solid color-mix(in srgb, var(--sys-accent) 35%, transparent); outline-offset: 1px; }
+.cmap-says li[data-off] .cmap-dot { background: none; box-shadow: inset 0 0 0 1px var(--line); }
 .cmap-dot[data-off] { background: none; box-shadow: inset 0 0 0 1px var(--line); }
 /* The tile whose line is under the pointer (or the line of the tile in focus): a tint over its own fill. */
 .cmap-tile[data-current]:not(:focus-visible) { background-image: linear-gradient(var(--sel), var(--sel)); }

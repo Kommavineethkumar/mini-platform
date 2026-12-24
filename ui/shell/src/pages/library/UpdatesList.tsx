@@ -3,7 +3,6 @@
 import { useRef } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Button, Pill, textPx } from "@mini/kit";
-import { UpdateButton } from "../../frame/UpdateButton";
 import { activeContext } from "../../state/store";
 import { updatingApps } from "../../state/updates";
 import { offerFromEntry } from "../../state/updatesModel";
@@ -66,8 +65,7 @@ export function UpdatesList(props: {
                 {r.notes && <div class="muted" data-testid="update-notes" style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{r.notes}</div>}
                 <UpdateStatus appId={e.packageId} name={e.name} offer={offerFromEntry(e)} mayStart={mayStart} />
               </div>
-              <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", flex: "none" }}>
-                <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} mayStart={mayStart} quiet="failure" />
+              <span style={{ flex: "none" }}>
                 <Button size="sm" label={`${r.review ? "Review" : "Update"} ${e.name}`} disabled={busy || all} onClick={() => props.onUpdate(e)}>{busy ? "Updating…" : r.review ? "Review" : "Update"}</Button>
               </span>
             </li>

@@ -88,15 +88,21 @@ describe("Add to top bar in the Widget Gallery", () => {
   it("is offered only to a widget that declares the top bar, and saves it in the core settings", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
-    expect(button(card("dev.test.sysmon/groups"), "Add to top bar")).toBeUndefined();
-    const b = must(button(card("dev.test.sysmon/summary"), "Add to top bar"));
+    const places = async (c: Element) => {
+      await act(async () => { c.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"][aria-label^="Add "]')?.click(); });
+      return [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    };
+    expect((await places(card("dev.test.sysmon/groups"))).map((m) => m.textContent)).not.toContain("Add to top bar");
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    const b = must((await places(card("dev.test.sysmon/summary"))).find((m) => m.textContent === "Add to top bar"));
     expect(b.disabled).toBe(false);
     await act(async () => { b.click(); });
     await settle();
     expect(topbarWidgets.value.map((w) => `${w.app}/${w.widget}`)).toEqual(["dev.test.sysmon/summary"]);
     expect(save).toHaveBeenCalledWith({ "topbar.widgets": { items: [expect.objectContaining({ app: "dev.test.sysmon", widget: "summary" })] } });
-    // Once added, the button is gone and "Remove from top bar" takes its place.
-    expect(button(card("dev.test.sysmon/summary"), "Add to top bar")?.disabled ?? true).toBe(true);
+    // Once added, it is no longer one of the places and "Remove from top bar" takes over.
+    expect((await places(card("dev.test.sysmon/summary"))).map((m) => m.textContent)).not.toContain("Add to top bar");
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await act(async () => { must(button(card("dev.test.sysmon/summary"), "Remove from top bar")).click(); });
     expect(topbarWidgets.value).toHaveLength(0);
   });

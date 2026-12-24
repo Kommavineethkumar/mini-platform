@@ -1,7 +1,7 @@
 // Widgets in the shell: the Widget Gallery's model, the sidebar widget list and the words for each state of a widget
 // (docs/design/app-kinds.md §§ 7.0, 7.1, 7.6; AK8, AK19). No signals, no DOM: unit-tested (widgetsModel.test.ts).
 import {
-  patchWidgetStyle, placementsOf, PLACEMENT_LABEL, storableWidgetStyle, supportsPlacement, updatedAgo, WIDGET_BUDGET,
+  patchWidgetStyle, placementsOf, storableWidgetStyle, updatedAgo, WIDGET_BUDGET,
   type CatalogEntry, type CatalogWidget, type RedactedWidget, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState, type WidgetStyle,
 } from "@mini/types";
 import { onLinux } from "./desktopWords";
@@ -156,37 +156,24 @@ export const TARGET_LABEL: Record<Target, string> = { topbar: "Add to top bar", 
 export interface TargetChoice { target: Target; label: string; enabled: boolean; why?: string }
 
 /**
- * The buttons for one gallery card. A widget cannot be placed where it lists no placement, and that is said in words, not by hiding
- * the button. `canEditTeam` is true for an administrator of the active organisation; `teamLayout` false outside an organisation.
+ * Where one gallery card's widget can go. A place it does not list is left out, and so is one that waits for its settings while the
+ * Dashboard, where they are made, takes it. A place that is full, or has it already, stays and says why. `canEditTeam` is true for an
+ * administrator of the active organisation; `teamLayout` false outside an organisation.
  */
 export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTeam: boolean; sidebarFull?: boolean; alreadyInSidebar?: boolean; topbarFull?: boolean; alreadyInTopbar?: boolean; menubarFull?: boolean; alreadyInMenubar?: boolean }): TargetChoice[] {
   const out: TargetChoice[] = [];
-  const no = (p: WidgetPlacement) => `${w.title} cannot be placed in the ${PLACEMENT_LABEL[p].toLowerCase()}.`;
-  // The top bar is offered only to widgets that declare it: most widgets never do, and a disabled button on every card would be noise.
-  if (w.placements.includes("topbar")) {
-    out.push({
-      target: "topbar", label: TARGET_LABEL.topbar,
-      enabled: !o.topbarFull && !o.alreadyInTopbar && !w.needsInput,
-      why: o.alreadyInTopbar ? "Already in the top bar." : o.topbarFull ? `The top bar holds at most ${TOPBAR_WIDGETS_MAX} widgets.` : w.needsInput ? `${w.title} needs settings first. Add it to the Dashboard to set it up.` : undefined,
-    });
-  }
-  // The menu bar, like the top bar, is offered only to widgets that declare it.
-  if (w.placements.includes("menubar")) {
-    out.push({
-      target: "menubar", label: TARGET_LABEL.menubar,
-      enabled: !o.menubarFull && !o.alreadyInMenubar && !w.needsInput,
-      why: o.alreadyInMenubar ? `Already in the ${TRAY}.` : o.menubarFull ? `The ${TRAY} holds at most ${GLANCE_WIDGETS_MAX} widgets.` : w.needsInput ? `${w.title} needs settings first. Add it to the Dashboard to set it up.` : undefined,
-    });
-  }
-  out.push({
-    target: "sidebar", label: TARGET_LABEL.sidebar,
-    enabled: supportsPlacement({ placements: w.placements }, "sidebar") && !o.sidebarFull && !o.alreadyInSidebar && !w.needsInput,
-    why: !w.placements.includes("sidebar") ? no("sidebar") : o.alreadyInSidebar ? "Already in the sidebar." : o.sidebarFull ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.`
-      : w.needsInput ? `${w.title} needs settings first. Add it to the Dashboard to set it up.` : undefined,
-  });
-  out.push({ target: "dashboard", label: TARGET_LABEL.dashboard, enabled: w.placements.includes("dashboard"), why: w.placements.includes("dashboard") ? undefined : no("dashboard") });
-  if (o.teamLayout && o.canEditTeam) {
-    out.push({ target: "team", label: TARGET_LABEL.team, enabled: w.placements.includes("dashboard"), why: w.placements.includes("dashboard") ? undefined : no("dashboard") });
+  const setUpFirst = w.needsInput && w.placements.includes("dashboard");
+  const bar = (target: "topbar" | "menubar" | "sidebar", there: string, already: boolean | undefined, full: boolean | undefined, max: string) => {
+    if (!w.placements.includes(target) || setUpFirst) return;
+    out.push({ target, label: TARGET_LABEL[target], enabled: !already && !full && !w.needsInput,
+      why: already ? `Already in ${there}.` : full ? max : w.needsInput ? `${w.title} needs settings first.` : undefined });
+  };
+  bar("topbar", "the top bar", o.alreadyInTopbar, o.topbarFull, `The top bar holds at most ${TOPBAR_WIDGETS_MAX} widgets.`);
+  bar("menubar", `the ${TRAY}`, o.alreadyInMenubar, o.menubarFull, `The ${TRAY} holds at most ${GLANCE_WIDGETS_MAX} widgets.`);
+  bar("sidebar", "the sidebar", o.alreadyInSidebar, o.sidebarFull, `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.`);
+  if (w.placements.includes("dashboard")) {
+    out.push({ target: "dashboard", label: TARGET_LABEL.dashboard, enabled: true });
+    if (o.teamLayout && o.canEditTeam) out.push({ target: "team", label: TARGET_LABEL.team, enabled: true });
   }
   return out;
 }

@@ -10,6 +10,7 @@ import { apps } from "../../state/store";
 import { reviewLines } from "../library/logic";
 import { labTouch, resetLabsForTest } from "../../state/labs";
 import { hereWords } from "../common/hereWords";
+import { must } from "../../testSupport";
 
 let root: HTMLElement;
 // The app icon is fetched from the host; there is none here.
@@ -81,8 +82,8 @@ it("confirms only what stays lit when a tile is switched off", async () => {
 it("leads with the sentences, sensitive first, and keeps the whole map and the four cells one press away", async () => {
   labTouch.value = true;
   await openReview();
-  const says = document.body.querySelector<HTMLElement>('[data-testid="cmap-says"]')!;
-  const fold = document.body.querySelector<HTMLDetailsElement>('[data-testid="cmap-fold"]')!;
+  const says = must(document.body.querySelector<HTMLElement>('[data-testid="cmap-says"]'));
+  const fold = must(document.body.querySelector<HTMLDetailsElement>('[data-testid="cmap-fold"]'));
   expect([...says.querySelectorAll("[data-says]")].map((l) => l.getAttribute("data-says"))).toEqual(["host.pty", "net.fetch", "storage.kv"]);
   expect(says.querySelector('[data-says="host.pty"]')?.textContent).toContain("Sensitive");
   // What the person decides on is in sight: nothing about it is behind the fold.
@@ -97,13 +98,13 @@ it("switches an access off from its own line, and grants only what stays on", as
   labTouch.value = true;
   const confirm = vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.term", scope: { kind: "user" }, manifest: { name: "Terminal Buddy", capabilities: [] } } as never });
   await openReview();
-  const box = () => document.body.querySelector<HTMLInputElement>('[data-says="host.pty"] input')!;
+  const box = () => must(document.body.querySelector<HTMLInputElement>('[data-says="host.pty"] input'));
   act(() => box().click());
   // It keeps its place and its sentence, so it can be switched on again.
   expect(box().checked).toBe(false);
-  expect(document.body.querySelector<HTMLElement>('.cmap-tile[data-cap="host.pty"]')!.dataset.state).toBe("off");
+  expect(must(document.body.querySelector<HTMLElement>('.cmap-tile[data-cap="host.pty"]')).dataset.state).toBe("off");
   expect(confirm).not.toHaveBeenCalled();
-  await act(async () => { button("Install and allow")!.click(); });
+  await act(async () => { must(button("Install and allow")).click(); });
   await flush();
   expect(confirm).toHaveBeenCalledWith("rev_1", ["storage.kv", "net.fetch"]);
 });
@@ -137,7 +138,7 @@ it("ends a fresh install on a ready screen that says what it can reach, and clos
   vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.term", scope: { kind: "user" }, manifest: { name: "Terminal Buddy", capabilities: [] } } as never });
   const { onDone, toast } = await openWith(review);
   expect(document.body.textContent).toContain("Installs for just you");
-  await act(async () => { button("Install and allow")!.click(); });
+  await act(async () => { must(button("Install and allow")).click(); });
   await flush();
   expect(toast).toHaveBeenCalledWith("Terminal Buddy installed");
   expect(onDone).not.toHaveBeenCalled();
@@ -154,7 +155,7 @@ it("ends a fresh install on a ready screen that says what it can reach, and clos
 it("keeps today's install with the lab off: no ready screen, done at once", async () => {
   vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.term" } as never });
   const { onDone } = await openWith(review, vi.fn(), vi.fn(), "catalog");
-  await act(async () => { button("Install and allow")!.click(); });
+  await act(async () => { must(button("Install and allow")).click(); });
   await flush();
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(document.body.querySelector('[data-testid="install-ready"]')).toBeNull();

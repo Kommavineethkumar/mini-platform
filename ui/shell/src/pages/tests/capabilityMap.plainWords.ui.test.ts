@@ -13,6 +13,7 @@ import { api, type InstallReview } from "../../api/client";
 import { InstallFlow } from "../library/InstallFlow";
 import { labTouch, resetLabsForTest } from "../../state/labs";
 import { hereWords } from "../common/hereWords";
+import { must } from "../../testSupport";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); resetLabsForTest(); });
@@ -163,7 +164,7 @@ describe("in the install review", () => {
     act(() => document.body.querySelector<HTMLButtonElement>('.cmap-tile[data-cap="host.pty"]')!.click());
     // Switched off on the map, its sentence stays with its Allow off, so it can be switched on again from there.
     expect(at("host.pty")?.querySelector<HTMLInputElement>("input")?.checked).toBe(false);
-    act(() => at("host.pty")!.querySelector<HTMLInputElement>("input")!.click());
-    expect(document.body.querySelector<HTMLElement>('.cmap-tile[data-cap="host.pty"]')!.dataset.state).toBe("lit");
+    act(() => must(must(at("host.pty")).querySelector<HTMLInputElement>("input")).click());
+    expect(must(document.body.querySelector<HTMLElement>('.cmap-tile[data-cap="host.pty"]')).dataset.state).toBe("lit");
   });
 });
