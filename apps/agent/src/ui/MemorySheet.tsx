@@ -175,7 +175,7 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
           </>
         ) : (
           <>
-            {ask && <Button size="sm" kind="primary" label={`${ask.yes}: ${it.text}`} disabled={edit !== undefined} onClick={ask.onYes}>{ask.yes}</Button>}
+            {ask && <Button size="sm" label={`${ask.yes}: ${it.text}`} disabled={edit !== undefined} onClick={ask.onYes}>{ask.yes}</Button>}
             {!ask && it.type !== "episode" && !used && <Button size="sm" label={`Use again: ${it.text}`} onClick={() => void (it.struck ? c.strikeMemory(it.id, false) : c.useMemoryAgain(it.id))}>Use again</Button>}
             {it.type === "episode" && !it.digest && (
               <button type="button" class="pick" aria-pressed={it.kept} title={it.kept ? "Kept longer" : "Keep longer than the usual 30 days"} onClick={() => void c.keepTask(it.id, !it.kept)}>

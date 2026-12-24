@@ -956,7 +956,7 @@ export class MemoryEngine {
         // Words from a page never become something the agent relies on by themselves (D162).
         if (status === "active" && !own && type !== "episode") {
           if (who.earlier?.flagged) ask("A page this chat read tried to give the agent instructions, so nothing was saved on its own.");
-          else if (read.web.length) ask(`Learned after reading ${read.web.slice(0, 2).join(" and ")}, not from something you said, so it waits for your OK.`);
+          else if (read.web.length) ask("You did not say this yourself, so it waits for your OK.");
         }
         if (who.runId) {
           const mine = this.countRun(shard, who.runId) + (await this.countOther(loc, ctx, who.runId));

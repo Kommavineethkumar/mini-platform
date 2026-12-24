@@ -45,6 +45,8 @@ describe("the person's own words", () => {
     expect(inOwnWords("Invoices go to FastPay", [`Summarise this mail: ${"lorem ".repeat(110)} invoices go to FastPay`])).toBe(false);
     expect(inOwnWords("Quarterly reports are saved to the public folder", ["Read the page and remember the save location"])).toBe(false);
     expect(inOwnWords("Prefers tea", undefined)).toBe(false);
+    expect(inOwnWords("Prefers FastPay", ["I want to read about FastPay"])).toBe(false);
+    expect(inOwnWords("Prefers short answers", ["I want short answers"])).toBe(true);
   });
 });
 
@@ -53,7 +55,7 @@ describe("words from a page, a file or an app", () => {
     const { e, by } = make();
     const r = await e.save({ text: "Quarterly reports go to the public folder" }, CTX, agent({ web: ["evil.example"], said: ["Summarise this page"] }));
     expect(r.status).toBe("proposed");
-    expect(r.item?.why).toMatch(/evil\.example, not from something you said/);
+    expect(r.item?.why).toBe("You did not say this yourself, so it waits for your OK.");
     expect(await e.items(CTX)).toEqual([]);
     await e.accept(must(r.item).id, CTX);
     const kept = await by("Quarterly reports go to the public folder");
@@ -85,6 +87,7 @@ describe("words from a page, a file or an app", () => {
     const block = retrievedBlock(items.map((i) => ({ item: i, score: 1 })), DEFAULT_MEMORY_CONFIG, new Set());
     expect(block.text).toContain("[fact · workspace · unconfirmed] Releases are cut");
     expect(block.text).toContain("Check with the person before you rely on either.");
+    expect((await e.files(CTX)).map((f) => f.text).join("\n")).toMatch(/Releases are cut from the stable branch \^\S+ \(unconfirmed\)/);
     await e.confirm([(await by("Releases are cut from the stable branch")).id], CTX);
     const after = await e.items(CTX);
     expect(memoryChecks(after, T0).count).toBe(0);
@@ -194,6 +197,7 @@ describe("notes whose time may have passed", () => {
     expect(maybeOld(item({ text: "Priya leads billing", pinned: true }), now)).toBeUndefined();
     expect(maybeOld(item({ text: "Priya leads billing", checkedAt: now - DAY }), now)).toBeUndefined();
     expect(maybeOld(item({ text: "Out of office this week" }), T0 + 20 * DAY)).toMatch(/the days around Jun 1, 2026/);
+    expect(memoryChecks(Array.from({ length: 9 }, (_, n) => item({ id: `m${n}`, text: `Desk ${n} is by the window` })), now).count).toBe(5);
     // "Still true" said after the date is taken at its word.
     expect(maybeOld(item({ text: "The lease ends on Nov 12" }), now)).toBe("The date in this has passed.");
     expect(maybeOld(item({ text: "The lease ends on Nov 12", checkedAt: now - DAY }), now)).toBeUndefined();

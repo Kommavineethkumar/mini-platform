@@ -23,9 +23,12 @@ const SUBJECT = new Set(["user", "person", "owner", "they", "their", "them"]);
 const LIKES = /^(?:prefer|favor|favour|favorit|favourit|like|love|enjoy|use|want|need)$/;
 const FORGET_CUE = /\b(?:forget|delete|remove|erase|don'?t (?:remember|save|keep)|do not (?:remember|save|keep)|stop (?:remembering|saving))\b/i;
 
-function gist(text: string): Set<string> {
+const ASKS = /^(?:want|need)$/;
+
+/** The words a text turns on. `strict`: wanting something now ("I want to read about X") is not liking it. */
+function gist(text: string, strict = false): Set<string> {
   const out = new Set<string>();
-  for (const w of contentSet(text)) if (!SUBJECT.has(w)) out.add(LIKES.test(w) ? "like" : w);
+  for (const w of contentSet(text)) if (!SUBJECT.has(w)) out.add(LIKES.test(w) && !(strict && ASKS.test(w)) ? "like" : w);
   return out;
 }
 
@@ -43,7 +46,7 @@ export function inOwnWords(note: string, said: readonly string[] | undefined): b
     return m.split(/(?<=[.!?\n])\s+/).some((part) => {
       if (/\?\s*$/.test(part) && !/\b(?:remember|note|save)\b/i.test(part)) return false;
       if (isNegated(part) !== isNegated(note)) return false;
-      const have = gist(part);
+      const have = gist(part, want.size < 3);
       let n = 0;
       for (const w of want) if (have.has(w)) n++;
       return n / want.size >= OWN_WORDS_SHARE;
@@ -95,6 +98,8 @@ export function forgottenMark(text: string): string {
 export const OLD_FACT_DAYS = 180;
 /** "Today", "this week": a note that says so means the time it was written. */
 const SOON_DAYS = 14;
+/** Old notes are asked about a few at a time, so To check never becomes a chore. */
+export const OLD_AT_ONCE = 5;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
 const DATES = [
@@ -146,7 +151,7 @@ export interface MemoryChecks {
   disagree: MemoryItem[][];
   /** Notes the agent took from a page, a file or an app, that nobody confirmed. */
   outside: MemoryItem[];
-  /** Notes whose time may have passed, and why. */
+  /** Notes whose time may have passed, and why: the oldest few (`OLD_AT_ONCE`). */
   old: { item: MemoryItem; why: string }[];
   /** How many things there are to look at: a disagreement counts once. */
   count: number;
@@ -173,7 +178,7 @@ export function memoryChecks(items: readonly MemoryItem[], now = Date.now()): Me
   const old = live.flatMap((item) => {
     const why = taken.has(item.id) ? undefined : maybeOld(item, now);
     return why ? [{ item, why }] : [];
-  });
+  }).sort((a, b) => a.item.updatedAt - b.item.updatedAt).slice(0, OLD_AT_ONCE);
   return { waiting, disagree, outside, old, count: waiting.length + disagree.length + outside.length + old.length };
 }
 
@@ -193,8 +198,10 @@ export function cameFrom(i: MemoryItem): string {
   if (i.digest) return "A summary of finished tasks";
   if (i.type === "episode") return "A task the agent finished";
   if (i.source.said) return "You said this";
-  if (i.source.web?.length) return `The agent saved this after reading ${list(i.source.web)}`;
-  if (i.source.tools?.length) return `The agent saved this after looking at ${appsRead(i.source.tools)}`;
+  const did = i.status === "proposed" ? "wants to remember" : "saved";
+  if (i.source.web?.length) return `The agent ${did} this after reading ${list(i.source.web)}`;
+  if (i.source.tools?.length) return `The agent ${did} this after looking at ${appsRead(i.source.tools)}`;
+  if (i.status === "proposed") return "The agent wants to remember this";
   if (i.author === "dream") return "The agent put this together from other notes";
   return "The agent picked this up";
 }
