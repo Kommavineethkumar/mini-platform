@@ -335,7 +335,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists your team projects and the people in your team, so you can pick who a message or a task is for, adds a debrief to the Board project you share it with, and puts tasks of a team handoff on the team's Board when you press for it."
+      "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists your team projects and the people in your team, so you can pick who a message or a task is for, adds a debrief to the Board project you share it with, makes a note and tasks on your own board from a debrief when you press Keep, and puts tasks of a team handoff on the team's Board when you press for it."
     },
     {
       "id": "device.microphone",
