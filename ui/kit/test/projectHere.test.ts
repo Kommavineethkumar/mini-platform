@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { inProjectFirst, PROJECT_COMMAND, parseProjectHere, setProjectHere, watchProjectHere } from "../src/projectHere";
+import { inProjectFirst, onProjectHere, PROJECT_COMMAND, parseProjectHere, projectHere, setProjectHere, watchProjectHere } from "../src/projectHere";
 
 afterEach(() => setProjectHere(null));
 describe("the project an app hears of", () => {
@@ -11,6 +11,19 @@ describe("the project an app hears of", () => {
     expect(parseProjectHere({ name: "T", ids: [], folder: "app" })?.folder).toBe("app");
     for (const folder of ["", 4, "x".repeat(600)]) expect(parseProjectHere({ name: "T", ids: [], folder })).not.toHaveProperty("folder");
     for (const bad of [null, undefined, {}, { name: "T" }, { ids: ["a"] }, "x"]) expect(parseProjectHere(bad)).toBeNull();
+  });
+  it("keeps the project's id only when it reads as one", () => {
+    expect(parseProjectHere({ key: "team:p-1", name: "T", ids: [] })?.key).toBe("team:p-1");
+    for (const key of [undefined, "", 4, "a b", "../x", "x".repeat(121)]) expect(parseProjectHere({ key, name: "T", ids: [] })).not.toHaveProperty("key");
+  });
+  it("tells code that is not drawing, at once and until it stops listening", () => {
+    const heard: (string | undefined)[] = [];
+    const stop = onProjectHere((p) => heard.push(p?.name));
+    setProjectHere(parseProjectHere({ name: "T", ids: [] }));
+    expect(projectHere()?.name).toBe("T");
+    stop();
+    setProjectHere(null);
+    expect(heard).toEqual([undefined, "T"]);
   });
   it("listens to its own command only, and forgets on {}", () => {
     let say: (c: { name: string; args?: unknown }) => void = () => {};

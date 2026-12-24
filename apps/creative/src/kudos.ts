@@ -14,6 +14,7 @@
 //
 // Off by default: Creative's own `labsKudos` setting, also in Settings › Labs.
 import type { Entry, Person } from "./model";
+import { onDevice } from "./kept";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const KUDOS_SETTING = "labsKudos";
@@ -228,17 +229,17 @@ export function thankedBy(toMe: readonly Entry<Kudos>[], max = 3): Person[] {
 export const WALL_SEEN_KEY = "creative.kudos.seen";
 export function wallSeen(me: string): number {
   try {
-    const raw = JSON.parse(localStorage.getItem(WALL_SEEN_KEY) ?? "{}") as unknown;
+    const raw = JSON.parse(onDevice.getItem(WALL_SEEN_KEY) ?? "{}") as unknown;
     const at = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>)[me] : undefined;
     return isTime(at) ? at : 0;
   } catch { return 0; /* storage is off or not ours: everything reads as seen once opened */ }
 }
 export function markWallSeen(me: string, at: number): void {
   try {
-    const raw = JSON.parse(localStorage.getItem(WALL_SEEN_KEY) ?? "{}") as unknown;
+    const raw = JSON.parse(onDevice.getItem(WALL_SEEN_KEY) ?? "{}") as unknown;
     const kept: Record<string, number> = isRecord(raw) ? Object.fromEntries(Object.entries(raw).filter(([, v]) => isTime(v))) as Record<string, number> : {};
     kept[me] = at;
-    localStorage.setItem(WALL_SEEN_KEY, JSON.stringify(kept));
+    onDevice.setItem(WALL_SEEN_KEY, JSON.stringify(kept));
   } catch { /* no storage: the wall just shows nothing as new */ }
 }
 /** How many notes to you came in after `seen`. */

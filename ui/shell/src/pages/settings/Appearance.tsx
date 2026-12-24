@@ -195,8 +195,8 @@ export function Appearance(props: PageProps) {
         {topBar && <>
           <Setting id="topbar-search" title="Search entry" sub={`Shows Search and ${formatShortcut("Mod+K")} in the top bar.`} help={`It opens the same bar as ${formatShortcut("Mod+K")} and the sidebar's search.`}
             control={<Toggle label="Search entry" on={topbarSearchEntry.value} onChange={(v) => { topbarSearchEntry.value = v; }} />} />
-          <Setting id="topbar-relay" title="Relay chip" sub="Connected Mini Relay sessions at a glance." help="Hidden, Mini Relay is still in the top bar's Controls menu while it runs."
-            control={<Toggle label="Relay chip" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />
+          <Setting id="topbar-relay" title="Remote access button" sub="Shows how many devices are connected while remote access is on." help="Hidden, Use Mini remotely is still in the top bar's Controls menu while remote access is on."
+            control={<Toggle label="Remote access button" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />
           <Setting id="topbar-voice" title="Voice button" sub="Starts Voice from the top bar." help="Hidden, the talk shortcut in Settings › Voice still starts Voice, and the top bar still says when the microphone is in use."
             control={<Toggle label="Voice button" on={topbarVoiceButton.value} onChange={(v) => { topbarVoiceButton.value = v; }} />} />
         </>}
