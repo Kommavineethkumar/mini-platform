@@ -1,9 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
 import { Button, EmptyPanel, Icon, Kbd, Spinner } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
 import { basename, dirname } from "./paths";
-import { MIN_QUERY, flatten, type ResultTarget, type SearchOptions, type SearchResult } from "./search";
+import { MIN_QUERY, flatten, matchInSight, type ResultTarget, type SearchOptions, type SearchResult } from "./search";
 
 /** `text` with the matched ranges marked. Built from text nodes only. */
 export function Marked({ text, ranges }: { text: string; ranges: [number, number][] }) {
@@ -102,6 +102,13 @@ export function FindInFiles({ initial = "", run, held, onLibrary, onQuery, onPic
   const activeId = selected < 0 ? undefined : `${listId}-${selected}`;
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [activeId, res]);
 
+  // How many letters of a line fit beside its number, so the text found is in sight in a narrow window too.
+  const [room, setRoom] = useState(Infinity);
+  useLayoutEffect(() => {
+    const row = list.current?.querySelector<HTMLElement>(".fif-hit .tx"), letter = row && parseFloat(getComputedStyle(row).fontSize) * 0.61;
+    if (row && letter && list.current) setRoom(Math.max(12, Math.floor((list.current.getBoundingClientRect().right - row.getBoundingClientRect().left) / letter) - 3));
+  }, [res]);
+
   const key = (e: KeyboardEvent) => {
     if (retired.current || e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
     const index = indexOf(selection.current);
@@ -125,7 +132,7 @@ export function FindInFiles({ initial = "", run, held, onLibrary, onQuery, onPic
       <div class="qo-scrim" onClick={dismiss} />
       <div class="qo fif" role="dialog" aria-label="Find in files" onKeyDown={key}>
         <div class="qo-in">
-          {busy ? <Spinner /> : <Icon name="search" size={14} />}
+          {busy ? <Spinner size={14} color="var(--muted)" /> : <Icon name="search" size={14} />}
           <input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Find in files" placeholder="Find text in the workspace folder" value={composition ?? q} spellcheck={false} autocomplete="off"
             onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
             onCompositionEnd={(e) => {
@@ -154,12 +161,12 @@ export function FindInFiles({ initial = "", run, held, onLibrary, onQuery, onPic
             }
             return (
               <div key={g.path} role="group" aria-label={g.path}>
-                <div class="fif-file" aria-hidden="true"><Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span><span class="c">{g.hits.length}{g.more ? "+" : ""}</span></div>
+                <div class="fif-file head" aria-hidden="true"><Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span><span class="c">{g.hits.length}{g.more ? "+" : ""}</span></div>
                 {g.hits.map((h) => {
                   const n = row++;
                   return (
                     <div key={h.line} id={`${listId}-${n}`} class="fif-hit" role="option" aria-selected={n === selected} aria-label={`${g.path} line ${h.line}: ${h.text}`} onMouseMove={() => setI(n)} onClick={() => pick({ path: g.path, line: h.line, column: h.col })}>
-                      <span class="ln">{h.line}</span><span class="tx"><Marked text={h.text} ranges={h.ranges} /></span>
+                      <span class="ln">{h.line}</span><span class="tx"><Marked {...matchInSight(h.text, h.ranges, room)} /></span>
                     </div>
                   );
                 })}

@@ -4,9 +4,13 @@ import { checkWidgetData } from "@mini/sdk";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { parseAgent } from "../src/agents";
-import { agentPrompt, basename, lastLines, orderSessions, rowState, rowTip, shellPrefix, shortCwd, subline, titleFor, toView } from "../src/sessions";
+import { agentPrompt, basename, inTabOrder, lastLines, orderSessions, rowState, rowTip, shellPrefix, shortCwd, subline, titleFor, toView } from "../src/sessions";
 
 describe("session helpers", () => {
+  it("lists sessions in the order of the tabs and their panes, the rest after", () => {
+    const s = ["a", "b", "c", "d"].map((id) => toView({ id }));
+    expect(inTabOrder(s, ["b", "d", "a"]).map((v) => v.id)).toEqual(["b", "d", "a", "c"]);
+  });
   it("titles come from the host, else shell · folder", () => {
     expect(titleFor({ id: "p1", title: "cargo watch" })).toBe("cargo watch");
     expect(titleFor({ id: "p1", shell: "/bin/zsh", cwd: "/Users/v/mini" })).toBe("zsh · mini");
