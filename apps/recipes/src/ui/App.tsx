@@ -65,6 +65,7 @@ import { SET_UP_TITLE, typesForWeek } from "../setUpWeek";
 import { type RoutineStart, readInputs, readRoutineStart } from "../offer";
 import { withIntentThing } from "./intentThing";
 import { useOnlyOne } from "./onlyOne";
+import { type RunNote, fromRun, isFromRun } from "../fromRun";
 
 type Tab = "recipes" | "routines" | "shared";
 const TAB_TITLE: Record<Tab, string> = { recipes: "Recipes", routines: "Routines", shared: "Shared recipes" };
@@ -85,7 +86,7 @@ type Panel =
   /** "New routine": which recipe should run by itself. */
   | { kind: "choose"; /** "Then do…": the recipe it will run after. */ after?: string }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
-  | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** "Make it my own": the recipe it starts as. */ copyOf?: string; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing; /** The same for several. */ picked?: Picked; /** `draft` is only a start, not kept until it is changed. */ starter?: boolean }
+  | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** What the Agent did, as steps. */ did?: RunNote; /** "Make it my own": the recipe it starts as. */ copyOf?: string; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing; /** The same for several. */ picked?: Picked; /** `draft` is only a start, not kept until it is changed. */ starter?: boolean }
   /** A run that stopped to ask, waiting for the person. */
   | { kind: "answer"; runId: string; routineId?: string }
   /** `start`: what a link filled in (../offer.ts); `at` tells one such link from the next. */
@@ -97,7 +98,7 @@ type Panel =
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 
 /** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
-type Params = { inputs?: Record<string, string>; recipeId?: string; /** With `recipeId`: its new-routine sheet, filled in (../offer.ts). Nothing is saved until the person presses Save. */ routine?: unknown; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; /** That run asks something: show its question (../question.ts `answerParams`). */ answer?: boolean; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown; /** "Run a recipe on these" (../forThings.ts): what was picked in another app. */ forThings?: unknown; /** Open "Set up my week". Nothing is made until the person presses Turn on. */ setUp?: unknown };
+type Params = { inputs?: Record<string, string>; recipeId?: string; /** With `recipeId`: its new-routine sheet, filled in (../offer.ts). Nothing is saved until the person presses Save. */ routine?: unknown; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; /** That run asks something: show its question (../question.ts `answerParams`). */ answer?: boolean; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown; /** "Run a recipe on these" (../forThings.ts): what was picked in another app. */ forThings?: unknown; /** Open "Set up my week". Nothing is made until the person presses Turn on. */ setUp?: unknown; /** What the Agent just did, to keep as a recipe (../fromRun.ts): the editor, filled in. */ fromRun?: unknown };
 type BotPreset = { chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 const botPreset = (p: Params & { conversationId: string }): BotPreset => ({
   chat: p.conversationId, bot: p.bot, label: p.label, prompt: p.prompt, schedule: p.schedule,
@@ -160,6 +161,17 @@ export function App() {
   };
   const draftGone = () => mini.ui.toastError("That recipe is not waiting to be saved any more.");
   useEffect(() => { if (params.draft) void drafts.open(params.draft).catch(() => undefined); }, []);
+  // What the Agent did waits until it is known what the actions do, since that decides which steps ask first.
+  const [ran, setRan] = useState<unknown>(() => (isFromRun(params.fromRun) ? params.fromRun : null));
+  useEffect(() => {
+    if (!ran || !d.actions.length) return;
+    setRan(null);
+    if (held.current()) { openAnother({ fromRun: ran }); return; }
+    const made = fromRun(ran, d.actions);
+    if (typeof made === "string") { mini.ui.toastError(`These steps can’t be kept as a recipe. ${made}`); return; }
+    setAsking(false); setTab("recipes");
+    setPanel({ kind: "edit", key: newDraftKey(), draft: made.form, did: made.note });
+  }, [ran, d.actions]);
   const [open, paintOpen] = useState<string | null>(params.routineId ?? null);
   const [shownRun, setShownRun] = useState<string | null>(params.runId ?? null);
   const historyVersion = useRef(0);
@@ -244,6 +256,7 @@ export function App() {
       if (c?.name === "view.params" && a.draft) { void drafts.open(a.draft).then((there) => { if (!there) draftGone(); }).catch(draftGone); return; }
       const picking = c?.name === "view.params" && !a.recipeId ? pickFor(a) : null;
       if (c?.name === "view.params" && held.current() && (picking || answerFor(a) || a.edit === "new" || (a.recipeId && (a.inputs || a.routine || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
+      if (c?.name === "view.params" && isFromRun(a.fromRun)) { if (held.current()) openAnother(a); else setRan(a.fromRun); return; }
       if (c?.name === "view.params" && a.setUp === true) { if (held.current()) openAnother(a); else { void refresh.current(); setAsking(false); setPanel({ kind: "week" }); } return; }
       if (picking) { void refresh.current(); setAsking(false); setTab("recipes"); setPanel(picking); return; }
       const question = c?.name === "view.params" ? answerFor(a) : null;
@@ -503,7 +516,7 @@ export function App() {
       {panel.kind === "result" && team && <ResultSheet key={team.id} itemKey={panel.key} team={team} discuss={discuss} onOpen={openShared} onClose={close} />}
       {panel.kind === "ask" && team && <AskSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} answer={panel.answer} team={team} recipes={d.recipes ?? []} discuss={discuss} onHeld={onHeld} onRecipe={(id) => setPanel({ kind: "detail", id })} onClose={close} />}
       {panel.kind === "edit" && ((!panel.id && !panel.copyOf) || d.recipes) && (
-        <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} copyOf={panel.copyOf ? find(panel.copyOf) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing || !!panel.picked || panel.starter} actions={d.actions} routines={d.routines ?? undefined} recipes={d.recipes ?? undefined} installed={d.installed}
+        <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} copyOf={panel.copyOf ? find(panel.copyOf) : undefined} draft={panel.draft} idea={panel.idea} did={panel.did} starter={!!panel.thing || !!panel.picked || panel.starter} actions={d.actions} routines={d.routines ?? undefined} recipes={d.recipes ?? undefined} installed={d.installed}
           onHeld={onHeld} asking={asking} onKeep={() => setAsking(false)}
           onDraft={(form) => drafts.changed(panel.key, form && { recipeId: panel.id, ...(panel.copyOf ? { copyOf: panel.copyOf } : {}), form, title: form.title.trim() || (panel.id && find(panel.id)?.title) || "New recipe" })}
           onClose={() => { drafts.drop(panel.key); setAsking(false); close(); }}
