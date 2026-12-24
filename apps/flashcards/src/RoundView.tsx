@@ -148,7 +148,7 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
     <header class="review-top">
       <IconButton icon="x" label="Leave the round" shortcut="Esc" onClick={leave} />
       <div class="progress">
-        {n >= 0 && <><div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${(n + (round.shown ? 1 : 0)) / round.cards})` }} /></div><span class="num"><Counted text={`${n + 1} of ${round.cards}`} /></span></>}
+        {n >= 0 && <><div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${(n + (round.shown ? 1 : 0)) / round.cards})` }} /></div><span class="num" aria-hidden="true"><Counted text={`${n + 1} of ${round.cards}`} /></span><span class="sr-only">{`Card ${n + 1} of ${round.cards}`}</span></>}
       </div>
       <PresenceStack peers={others} />
     </header>
@@ -173,6 +173,7 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   const { shown } = round, had = hadIt(table, n);
   return (
     <div class="review">
+      <h1 class="sr-only">{`Live round: ${name}`}</h1>
       {top}
       <section class="stage round-stage" ref={stage} key={at} tabIndex={-1} aria-label="Card">
         <div class="side" data-size={card.front.length <= 28 ? "l" : card.front.length <= 120 ? "m" : "s"}><Words lines>{card.front}</Words></div>

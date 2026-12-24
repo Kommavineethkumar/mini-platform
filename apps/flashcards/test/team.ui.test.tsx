@@ -45,7 +45,7 @@ const press = async (name: string) => { const e = find(name); await act(async ()
 const write = async (name: string, value: string) => { const e = find(name) as HTMLInputElement; await act(async () => { e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
 const inDialog = async (name: string) => { const e = [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((b) => nameOf(b) === name); if (!e) throw new Error(`no ${name} in the dialog`); await act(async () => e.click()); await settle(); };
 const names = () => controls().map(nameOf);
-const text = () => document.body.textContent ?? "";
+const text = () => (document.body.textContent ?? "").replaceAll(" · , ", " · ");
 const title = () => document.querySelector("h1")?.textContent;
 
 const S = "asha00000001", ROOM = `deck-${S}`;
@@ -126,7 +126,7 @@ describe("sharing a deck", () => {
 describe("a deck that somebody else shares", () => {
   it("is offered on the first screen too, and becomes a deck of one's own, with a way back", async () => {
     ashas(); await open();
-    expect(title()).toBe("Make your first deck"); expect(text()).toContain("In Studio"); expect(text()).toContain("2 cards · Shared by Asha");
+    expect(title()).toBe("Make your first deck"); expect(text()).toContain("In Studio"); expect(text()).toContain("2 cards · Shared by Asha"); expect(document.querySelector("ul.decks")?.getAttribute("role")).toBe("list");
     await press("Add Spanish to my decks"); await heard();
     expect(title()).toBe("Spanish"); expect(await fronts("Spanish")).toEqual(["dos", "uno"]); expect(has("Review 2 cards")).toBe(true);
     // Read, not written: Asha's cards are hers still.
@@ -403,7 +403,7 @@ describe("a live round", () => {
     await meet(); expect(title()).toBe("Spanish"); expect(text()).toContain("Only you are here so far."); expect(team.entries("decks").some((e) => e.id === `r:${S}`)).toBe(true);
     await come("asha", "Asha"); await come("cy", "Cy"); expect(text()).toContain("Asha, Cy and you are here.");
     await press("Start");
-    expect(text()).toContain(card(0).front); expect(text()).toContain("0 of 3 have chosen."); expect(document.activeElement?.classList.contains("stage")).toBe(true);
+    expect(text()).toContain(card(0).front); expect(text()).toContain("0 of 3 have chosen."); expect(title()).toBe("Live round: Spanish"); expect(text()).toContain("Card 1 of 4"); expect(document.activeElement?.classList.contains("stage")).toBe(true);
     const right = card(0).right, wrong = (right + 1) % 4;
     await key(String(wrong + 1)); expect(choice(wrong)?.getAttribute("aria-pressed")).toBe("true"); expect(text()).toContain("1 of 3 have chosen.");
     // Until everyone sees it, a choice can be changed, and nothing says which one is right.

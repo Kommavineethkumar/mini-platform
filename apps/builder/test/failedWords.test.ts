@@ -19,4 +19,7 @@ describe("failedWords", () => {
     expect(failedWords(undefined, false)).toBe("Nothing came back that could be used.");
     expect(failedWords({ code: "upstream_error", message: "The model server is out of memory." }, true)).toBe("The model server is out of memory.");
   });
+  it("says that an app is full, not how many KB", () => {
+    expect(failedWords({ code: "html.size", message: "The app is too large (170 KB). Keep it under 160 KB." }, true)).toBe("This change needs more room than one app has. Ask for a smaller change, or take out something you no longer use. Your app is unchanged.");
+  });
 });

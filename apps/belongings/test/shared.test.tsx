@@ -47,7 +47,7 @@ async function type(label: string, value: string) {
   await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
 }
 const text = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
-const rows = (heading: string) => [...([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector("button")?.textContent ?? "").replace(/\u00a0/g, " "));
+const rows = (heading: string) => [...([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector("button")?.textContent ?? "").replace(/\u00a0/g, " ").replaceAll(" · , ", " · "));
 async function mount(scope = team.scope()) { team.state.scope = scope; await act(async () => { render(<App />, root); }); await settle(); }
 
 const asha = { id: "u1", name: "Asha" }, me = { id: "me", name: "Ben" }, cleo = { id: "u3", name: "Cleo" };
@@ -136,6 +136,9 @@ describe("borrowing", () => {
     await mount();
     await press("Studio");
     expect(rows("Everything shared")).toEqual([expect.stringContaining("Free · Shelf")]);
+    // To a screen reader it is a list, and the dot is not read.
+    expect([...root.querySelectorAll("ul")].map((l) => l.getAttribute("role"))).toEqual(["list"]);
+    expect([...root.querySelectorAll("ul [aria-hidden]")].some((e) => e.textContent?.includes("·"))).toBe(true);
     await press("Drill");
     await press("Take it");
     expect(text()).toContain("You have it: Drill");

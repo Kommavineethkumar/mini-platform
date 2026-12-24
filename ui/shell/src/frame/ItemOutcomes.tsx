@@ -8,21 +8,22 @@ import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { decidedRows, type Actor, type Decision, type DiscussedItem, type DiscussionEntry } from "../state/itemDiscussionsLogic";
 import { linkOf } from "../state/itemLinks";
+import { answeredLine } from "../state/itemQuestions";
 import { TASK_TITLE_MAX, canMakeTask, madeTasks, makeTask, openTask, taskPeople } from "../state/itemTask";
 import { decide, lookFor, undecide, type Thread } from "../state/itemThread";
 import { NO_WORDS, dayAt, lineOf, shownDecisions, taskNotes, viaWords, type Looked } from "../state/itemThreadLogic";
 import { appById, toast } from "../state/store";
 
 export type NameOf = (address: string) => string;
-const placeOf = (t: Thread): string => (t.item.scope.kind === "project" ? t.item.scope.label.project : undefined) ?? t.item.scope.label.workspace;
+export const placeOf = (t: Thread): string => (t.item.scope.kind === "project" ? t.item.scope.label.project : undefined) ?? t.item.scope.label.workspace;
 
 // ---------------------------------------------------------------- a comment's menu
 
 const MENU_W = 232;
 
-/** Mark a comment as decided, or take that back, with a way to undo the second. */
-async function setDecided(t: Thread, m: Message, was: Decision | undefined, nameOf: NameOf): Promise<void> {
-  const why = was ? await undecide(t, m.id) : await decide(t, m, nameOf);
+/** Mark a comment as decided, or take that back, with a way to undo the second. Of a closed question it is the answer most people picked. */
+export async function setDecided(t: Thread, m: Message, was: Decision | undefined, nameOf: NameOf): Promise<void> {
+  const why = was ? await undecide(t, m.id) : await decide(t, m, nameOf, answeredLine(m, nameOf));
   if (why) { toast(`Not changed. ${why}`, { icon: "warn" }); return; }
   if (!was) { announce("Marked as decided. It is at the top of this discussion."); return; }
   const undo = async () => { const no = await decide(t, was, nameOf); if (no) toast(`Not put back. ${no}`, { icon: "warn" }); else announce("Decided again."); };

@@ -9,6 +9,8 @@
 .tog-note + .tog-note { margin-block-start: var(--sp-1); }
 
 .tog-list { list-style: none; padding: 0; }
+/* The rows' own padding goes outside, so their icons and days line up with the heading and the cards above. */
+.tog > div:not(.tog-next, .tog-wait, .tog-from) { margin-inline: calc(-1 * var(--sp-2)); }
 .tog-list > li { position: relative; min-width: 0; }
 .tog-row {
   display: flex; gap: var(--sp-2); box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--hit); margin: 0;
@@ -43,7 +45,7 @@
 .tog-from .mini-disc-head { color: var(--muted); font-size: var(--fs-sm); }
 
 /* While the first answer is on its way: about the height of what usually comes. */
-.tog-wait { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); }
+.tog-wait { display: flex; flex-direction: column; gap: var(--sp-3); padding-block: var(--sp-2); }
 .tog-wait-row { display: flex; gap: var(--sp-3); min-height: var(--sp-8); }
 .tog-wait-row > div { display: flex; flex: 1; flex-direction: column; gap: var(--sp-2); }
 

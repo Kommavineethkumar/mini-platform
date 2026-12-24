@@ -5,7 +5,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* One centred column; a person opened in a wide pane takes a second one beside it. Each scrolls by itself. */
 .keepintouch { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
 .keepintouch p, .keepintouch h2, .keepintouch h3 { margin: 0; }
-.keepintouch ul { margin: 0; padding: 0; list-style: none; }
+.keepintouch ul, .kt-deleted ul { margin: 0; padding: 0; list-style: none; }
 .kt-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-8); }
 .keepintouch[data-beside] { display: grid; grid-template-columns: minmax(0, 640px) minmax(320px, 420px); justify-content: center; overflow: hidden; }
 .keepintouch[data-beside] > .kt-main, .kt-beside { min-height: 0; height: 100%; overflow: auto; }

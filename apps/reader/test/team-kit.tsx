@@ -17,7 +17,8 @@ type Status = "live" | "offline" | "closed";
 
 export function makeSpace() {
   const docs = new Map<string, Map<string, Raw>>(), windows = new Set<() => void>();
-  let seq = 0, last = 0, refuse: string | null = null;
+  let seq = 0, last = 0, refuse: string | null = null, dropped = false;
+  const waiting: (() => void)[] = [];
   const doc = (key: string) => { const d = docs.get(key) ?? new Map<string, Raw>(); docs.set(key, d); return d; };
   const tell = () => { for (const w of [...windows]) w(); };
   const write = (key: string, by: string, ops: Op[]) => {
@@ -51,19 +52,25 @@ export function makeSpace() {
         const heard = () => { if (status === "live") fire("change"); };
         windows.add(heard);
         // `ifSeq` as the Portal has it: the entry must be that one still, and 0 is "there is none". Looked at and written in one go.
-        const batch = async (ops: Op[], ifSeq?: number) => {
+        const batch = async (ops: Op[], ifSeq?: number, o?: { onApplied?(index: number, seq: number): void }) => {
           await Promise.resolve();
           if (!at.capabilities.canWrite) throw Object.assign(new Error("read only"), { code: "x", collabCode: "collab_forbidden" });
           if (refuse) throw Object.assign(new Error("refused"), { code: "x", collabCode: refuse });
-          if (ifSeq !== undefined && ops.some((o) => (doc(key).get(o.id)?.seq ?? 0) !== ifSeq)) throw Object.assign(new Error("changed"), { code: "x", collabCode: "collab_conflict" });
-          batches.push({ by: me, ops });
-          write(key, me, ops);
+          const send = () => {
+            if (ifSeq !== undefined && ops.some((op) => (doc(key).get(op.id)?.seq ?? 0) !== ifSeq)) throw Object.assign(new Error("changed"), { code: "x", collabCode: "collab_conflict" });
+            batches.push({ by: me, ops });
+            write(key, me, ops);
+          };
+          // As the SDK does: a write that finds no connection is kept, and goes out when it is back.
+          if (dropped) { waiting.push(send); return; }
+          send();
+          ops.forEach((_, i) => { o?.onApplied?.(i, seq); });
         };
         const room = {
           name, scope: at, readOnly: !at.capabilities.canWrite,
           get status() { return status; },
           get: (id: string) => doc(key).get(id), entries: () => [...doc(key).values()], arrangement: () => ({}), presence: () => [], setPresence: () => {},
-          batch: (ops: Op[]) => batch(ops),
+          batch: (ops: Op[], o?: { onApplied?(index: number, seq: number): void }) => batch(ops, undefined, o),
           update: async (id: string, value: unknown, o: { ifSeq?: number } = {}) => { await batch([{ op: "set", id, value }], o.ifSeq); return doc(key).get(id); },
           remove: (id: string, o: { ifSeq?: number } = {}) => batch([{ op: "del", id }], o.ifSeq),
           subscribe(e: string, cb: () => void) { const s = subs.get(e) ?? new Set(); subs.set(e, s.add(cb)); return () => { s.delete(cb); }; },
@@ -75,7 +82,7 @@ export function makeSpace() {
       },
     };
   }
-  return { collab, opened, batches, write, entries: (key = KEY) => [...doc(key).values()], refuse: (code: string | null) => { refuse = code; } };
+  return { collab, opened, batches, write, entries: (key = KEY) => [...doc(key).values()], refuse: (code: string | null) => { refuse = code; }, drop: (on: boolean) => { dropped = on; if (!on) for (const send of waiting.splice(0)) send(); } };
 }
 const turned = (v: unknown): unknown => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, turned(x)])) : v);
 

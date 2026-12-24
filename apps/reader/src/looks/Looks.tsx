@@ -32,7 +32,10 @@ export function Looks(p: LooksProps) {
   const managers = useManagers(p.client, { project: review.projectId, workspace: review.workspaceId, org: review.orgId }, !!first?.unsure.length);
   const looks = room && managers ? readLooks(room.entries, facts, managers) : first;
   const [asking, setAsking] = useState(false);
-  const [writing, setWriting] = useState(false);
+  /** The line being written, or null. Kept here, so that it is still there after the form was away: offline, or while the page changes. */
+  const [line, setLine] = useState<string | null>(null);
+  /** The form was asked for just now: only then does it take the keyboard. */
+  const opened = useRef(false);
   const [error, setError] = useState("");
   const busy = useRef(false), here = useRef(true);
   useEffect(() => () => { here.current = false; }, []);
@@ -51,7 +54,7 @@ export function Looks(p: LooksProps) {
     if (!done || !doc || (doc.activeElement && doc.activeElement !== doc.body)) return;
     (answers.current?.querySelector<HTMLElement>("button") ?? root.current?.querySelector<HTMLElement>(".look-acts button"))?.focus({ preventScroll: true });
   }, [done]);
-  useEffect(() => { setAsking(false); setWriting(false); setError(""); }, [review.id, scope?.key]);
+  useEffect(() => { setAsking(false); setLine(null); setError(""); }, [review.id, scope?.key]);
 
   if (!room || !looks) return null;
   const { me } = room, may = review.canRevise, latest = review.latestRevision;
@@ -64,11 +67,11 @@ export function Looks(p: LooksProps) {
     catch (e) { setError(why(e)); throw e; }
     finally { busy.current = false; finished(); }
   };
-  const answer = (s: Says | null, line = "") => {
+  const answer = (s: Says | null, words = "") => {
     const hash = facts.hashes?.get(latest);
     if (s && !hash) return Promise.resolve();
-    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line } : null)).then(() => {
-      setWriting(false);
+    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line: words } : null)).then(() => {
+      setLine(null);
       finished();
       if (here.current) didReview(s === "good" ? "said it looks good" : s ? "said it needs changes" : "took back an answer");
     }, () => {});
@@ -117,10 +120,10 @@ export function Looks(p: LooksProps) {
         : (
           <div class="look-mine" ref={answers}>
             <p class="note-status">{mine ? `Your answer for revision ${latest}: ${SAYS[mine.says].toLowerCase()}.` : `Have you read revision ${latest}? Everyone in ${room.where} sees your answer.`}</p>
-            {writing ? <ChangesForm key={latest} line={mine?.line ?? ""} onSend={(line) => answer("changes", line)} onCancel={() => { setWriting(false); finished(); }} /> : (
+            {line !== null ? <ChangesForm opened={opened} line={line} onLine={setLine} onSend={() => answer("changes", line)} onCancel={() => { setLine(null); finished(); }} /> : (
               <div class="look-acts">
                 {mine?.says !== "good" && <Button size="sm" icon="check" onClick={() => void answer("good")}>Looks good</Button>}
-                <Button size="sm" icon="edit" onClick={() => setWriting(true)}>{mine?.says === "changes" ? "Edit your line…" : "Needs changes…"}</Button>
+                <Button size="sm" icon="edit" onClick={() => { opened.current = true; setLine(mine?.line ?? ""); }}>{mine?.says === "changes" ? "Edit your line…" : "Needs changes…"}</Button>
                 {mine && <LinkButton size="inline" onClick={() => void answer(null)}>Take back</LinkButton>}
               </div>
             )}
@@ -152,12 +155,11 @@ export function Looks(p: LooksProps) {
   );
 }
 
-function ChangesForm(p: { line: string; onSend(line: string): Promise<void>; onCancel(): void }) {
-  const [line, setLine] = useState(p.line);
+function ChangesForm(p: { opened: { current: boolean }; line: string; onLine(line: string): void; onSend(): Promise<void>; onCancel(): void }) {
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => { field.current?.focus(); }, []);
+  useEffect(() => { if (p.opened.current) field.current?.focus(); p.opened.current = false; }, []);
   return (
-    <form class="look-form" onSubmit={(e) => { e.preventDefault(); void p.onSend(line); }}
+    <form class="look-form" onSubmit={(e) => { e.preventDefault(); void p.onSend(); }}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
@@ -165,7 +167,7 @@ function ChangesForm(p: { line: string; onSend(line: string): Promise<void>; onC
         p.onCancel();
       }}>
       <label for="look-line">What needs changing (optional)</label>
-      <input id="look-line" ref={field} class="inp" value={line} maxLength={LIMITS.line} placeholder="See my comments on page 2" onInput={(e) => setLine(e.currentTarget.value)} />
+      <input id="look-line" ref={field} class="inp" value={p.line} maxLength={LIMITS.line} placeholder="See my comments on page 2" onInput={(e) => p.onLine(e.currentTarget.value)} />
       <div class="look-acts">
         <Button size="sm" kind="primary" type="submit">Say it needs changes</Button>
         <Button size="sm" kind="ghost" onClick={p.onCancel}>Cancel</Button>
