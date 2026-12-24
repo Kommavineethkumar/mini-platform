@@ -3,7 +3,7 @@
 // written until Insert or Apply is pressed.
 import { Button, Dialog, Segmented, Spinner, TextArea } from "@mini/kit";
 import type { Ask, Want } from "./diagramAsk";
-import { MAX_ASK } from "./diagramAsk";
+import { MAX_ASK, NO_DIAGRAM } from "./diagramAsk";
 import { costWords } from "./mermaidBoard";
 import "./mermaid.css";
 import "./diagram.css";
@@ -71,6 +71,9 @@ const PAUSED = "The board is opening again. This works as soon as it is open.";
 const PAUSED_ID = "canvas-diagram-paused";
 const TITLE: Record<DiagramMode, string> = { new: "Describe a diagram", refine: "Refine diagram", children: "Suggest children" };
 
+/** A short reply gets a short field; a long one eight rows and a scroll. */
+const rawRows = (raw: string): number => Math.min(8, Math.max(2, raw.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 56)), 0)));
+
 export function DiagramPanel(p: DiagramPanelProps) {
   const { mode, state } = p;
   const asking = state?.step === "asking", ready = state?.step === "ready" ? state : null, failed = state?.step === "failed" ? state : null;
@@ -115,12 +118,12 @@ export function DiagramPanel(p: DiagramPanelProps) {
       {!state && mode === "refine" && p.path && <p class="canvas-diagram-note canvas-diagram-path">{pathNote(p.path, p.under ?? null)}</p>}
       {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to the model set in Settings › Models. Nothing is added to the board until you say so.</p>}
       {asking && (
-        <p class="canvas-diagram-wait" role="status" aria-live="polite">
-          <Spinner /> {state.attempt === 1 ? "Asking the model…" : "The answer could not be read. Asking once more…"}
-        </p>
+        <div class="canvas-diagram-wait">
+          <p role="status" aria-live="polite"><Spinner /> {state.attempt === 1 ? "Asking the model…" : "The answer could not be read. Asking once more…"}</p>
+          {/* Outside the live region: it changes with every line and would be read out each time. */}
+          {p.written > 0 && <p class="canvas-diagram-progress">{p.written} {p.written === 1 ? "line" : "lines"} written so far</p>}
+        </div>
       )}
-      {/* Outside the live region: it changes with every line and would be read out each time. */}
-      {asking && p.written > 0 && <p class="canvas-diagram-note canvas-diagram-progress">{p.written} {p.written === 1 ? "line" : "lines"} written so far</p>}
       {ready && (
         <p class="canvas-diagram-found" role="status" aria-live="polite">
           {mode === "new"
@@ -140,8 +143,8 @@ export function DiagramPanel(p: DiagramPanelProps) {
       )}
       {failed && (
         <>
-          <p class="canvas-mermaid-error" role="alert">{failed.line > 0 ? `Line ${failed.line}: ${failed.error}` : failed.error}</p>
-          {failed.raw && <div class="canvas-diagram-raw"><TextArea label="What came back" mono rows={8} value={failed.raw} disabled /></div>}
+          <p class="canvas-mermaid-error" role="alert">{failed.line > 0 ? `Line ${failed.line}: ${failed.error}` : failed.error === NO_DIAGRAM ? "The model answered, but not with a diagram. Try again, or go back and describe it another way." : failed.error}</p>
+          {failed.raw && <div class="canvas-diagram-raw"><TextArea label="What came back" mono rows={rawRows(failed.raw)} value={failed.raw} disabled /></div>}
         </>
       )}
     </Dialog>
