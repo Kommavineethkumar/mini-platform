@@ -277,6 +277,8 @@ pub(crate) enum UserEvent {
     TrayHost,
     /// Left click on the tray icon: toggle the native menu bar popover anchored below `(x, y, w, h)`.
     TrayPopover { x: f64, y: f64, w: f64, h: f64 },
+    /// The picture of the screen the menu bar window asked for was taken, or there is none.
+    ScreenPicture(crate::screen_picture::Want, crate::screen_picture::Outcome),
     /// The host's active workspace changed (`context.changed`): swap the pop-out windows to that workspace's.
     WorkspaceChanged(String),
     /// The OS memory pressure settled at a new level: at Warning or worse, hidden auxiliary webviews go at once.
@@ -1206,6 +1208,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::Title(t)) => native.set_window_title(&win, &t),
                         ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
                         ShellIpc::Window(WindowOp::FullScreen(on)) => native.set_full_screen(&win, on),
+                        ShellIpc::Window(WindowOp::PageKeyboard(instance)) => native.focus_page_of(&win, &instance),
                         ShellIpc::Windows => {
                             native.push_windows(Some(&win));
                             // A shell that has just loaded (or reloaded in full screen) learns the window's state too.
@@ -1295,6 +1298,25 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::MenubarReady => native.push_menubar_state(),
                         ShellIpc::MenubarSize { height } if win == crate::native::MENUBAR_WINDOW => native.size_menubar(target, height),
                         ShellIpc::MenubarSize { .. } => tracing::debug!(%win, "a menu bar size from a window that is not the menu bar's"),
+                        // Only the menu bar window may ask for a picture of the screen, one press at a time.
+                        ShellIpc::MenubarPicture { want } if win == crate::native::MENUBAR_WINDOW => {
+                            use crate::screen_picture::{self as picture, Outcome};
+                            if !picture::offered().contains(&want) {
+                                native.answer_picture(want, &Outcome::Failed);
+                            } else if !picture::ask_permission() {
+                                native.answer_picture(want, &Outcome::NotAllowed);
+                            } else if let Some(screen) = native.hide_for_picture(target) {
+                                let tx = proxy.clone();
+                                picture::take(want, screen, move |outcome| {
+                                    let _ = tx.send_event(UserEvent::ScreenPicture(want, outcome));
+                                });
+                            }
+                        }
+                        ShellIpc::MenubarPictureSettings if win == crate::native::MENUBAR_WINDOW => {
+                            native.hide_menubar();
+                            crate::screen_picture::open_permission_settings();
+                        }
+                        ShellIpc::MenubarPicture { .. } | ShellIpc::MenubarPictureSettings => tracing::debug!(%win, "a picture asked for by a window that is not the menu bar's"),
                         // Only the island's own page shapes the island.
                         ShellIpc::IslandReady if win == crate::native::ISLAND_WINDOW => native.push_island_state(),
                         ShellIpc::IslandExpand { expanded } if win == crate::native::ISLAND_WINDOW => native.set_island_expanded(expanded),
@@ -1593,6 +1615,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             }
             Event::UserEvent(UserEvent::Tray(cmd)) => match cmd {
                 TrayCommand::Open => bgrt.open(&native, target),
+                TrayCommand::MenuBar => native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())),
                 TrayCommand::Settings => {
                     bgrt.open(&native, target);
                     let _ = proxy.send_event(UserEvent::Menu(MenuAction::Settings));
@@ -1619,6 +1642,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             Event::UserEvent(UserEvent::TrayPopover { x, y, w, h }) => {
                 native.toggle_menubar(target, MenubarAsk::Icon((x, y, w, h)));
             }
+            Event::UserEvent(UserEvent::ScreenPicture(want, outcome)) => native.picture_taken(target, want, &outcome),
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 if let Some((n, over)) = wakes.note(Instant::now()) {
                     tracing::debug!(timer_wakes = n, secs = over.as_secs(), "main-thread timer wake-ups");

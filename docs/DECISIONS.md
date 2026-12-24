@@ -2,6 +2,21 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: A team workspace can have a folder on each computer (see `docs/HOST_API.md`)
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D104 | **A team workspace's folder belongs to the computer, not to the team.** The host keeps it by the workspace's address (`core:team-folders`), never sends it to the Portal, opens it only while the person is in that workspace, and forgets it when they leave the Portal; the files stay. Only the shell sets it (Settings › Workspaces, or Files › Choose folder). Projects use their workspace's folder. | People keep the same work in different places, and a path tells others about someone's computer. One rule for both kinds of workspace means Files, Editor, Terminal and the Agent need nothing new. |
+| | **Mini does not copy the files between teammates.** Each points the workspace at the same repository or shared drive. Rejected for now: syncing folders through the Portal. | Git and shared drives already handle conflicts, history and access. Syncing files through the Portal would put a team's files on its server, which is a separate decision. |
+
+## 2026-12-24: Apps made in Builder that a team uses
+
+The owner asked for apps that are useful for a whole workspace and for work without step-by-step approval. This is the builder's call, for the owner to change. The other ways, and what each switch would take, are in `docs/design/builder-team-data.md`.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D151 | Where a built app's shared records live, and who sees them | In the team rooms Mini already has, always for the whole workspace. Sharing is off until a person turns it on in the app, each teammate is asked, and it can be turned off again. Guests and viewers only look. The Agent is asked about every change to shared records, in every mode. | No Portal change and no new permission. 2,000 records a table. The switch is kept by Mini's script in the app's page, not by the Portal. An app gets the names of those who use its shared records, not the workspace's member list. |
+
 ## 2026-12-23: Building and extending apps
 
 Eight ideas about how apps are built and extended, taken as refinements of what Mini has. D25, D28 and D31 stand as they are. Nothing here is published outside this repository.
@@ -38,6 +53,7 @@ The owner asked for the window to be useful from anywhere. The details are the b
 | --- | --- | --- | --- |
 | D130 | A key opens the menu bar window from any app | ⌃⌘M on a Mac, Ctrl+Alt+J on Windows and Linux. It is one of the person's shortcuts (Settings › Shortcuts, also shown in Settings › Menu bar): changed, removed and reset like any other. The same key closes it. | Mini registers a second system-wide key beside search. When another app holds the key, it works only inside Mini and Settings says so. On a Mac the window takes the keyboard without bringing Mini forward, as the palette does, so closing it leaves the person in the app they were in. |
 | D131 | The menu bar window can stay open beside other work | Drag it by its head, off the icon, or choose "Keep this window open" under More. From then on a click elsewhere, a search or going to Mini no longer closes it, and it has a Close button. The key and the icon bring it to the front, then close it for now; it comes back where it was left. Close puts it back on the icon. | It stays above other windows. Its place is kept until Mini quits; if that screen is gone it opens on the icon again. Escape goes one step back in it but never closes it. |
+| D133 | Linux has the menu bar window too | It opens from its key, from a click on the tray icon where the desktop passes the click on (KDE, XFCE), and from "Chat, build or note…" in the icon's menu everywhere else (GNOME with the AppIndicator extension shows that menu for every click). A desktop without tray icons still has the key. | On Wayland the desktop owns system-wide keys: it may ask the person to confirm each of Mini's keys once, and it decides where the window appears. A drag there keeps the window open straight away, because a Wayland window never learns that it was moved. A window kept open can go behind others there (Wayland lets no window stay on top); its key, or the menu, opens it on top again. |
 
 ## 2026-12-24: Open apps in the sidebar (see `docs/design/open-apps.md`)
 
@@ -53,10 +69,11 @@ The owner chose the layout from a clickable design: "Ask, see, start", the contr
 
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
-| D120 | The menu bar window asks, shows and starts | One box sends a chat message to Mini's agent, a sentence to the Builder or a note to Notes, through the actions those apps already offer, run as the person: the same rules, approvals and default mode as in Mini. A message turns the window into its conversation. A control panel, one press away, holds switches (Pause work, Do Not Disturb, Presenting) and the pinned actions. The window is as tall as its content, 200 to 600 points. | The main shell still owns everything (D27's glance model): the window keeps only unsent words, and a lock forgets what was asked there. The notch island can neither ask nor switch. Linux still has the tray menu only. |
+| D120 | The menu bar window asks, shows and starts | One box sends a chat message to Mini's agent, a sentence to the Builder or a note to Notes, through the actions those apps already offer, run as the person: the same rules, approvals and default mode as in Mini. A message turns the window into its conversation. A control panel, one press away, holds switches (Pause work, Do Not Disturb, Presenting) and the pinned actions. The window is as tall as its content, 200 to 600 points. | The main shell still owns everything (D27's glance model): the window keeps only unsent words, and a lock forgets what was asked there. The notch island can neither ask nor switch. |
 | D122 | Copied text and pictures go with a message | The menu bar window's box takes a pasted or dropped picture, and Add what you copied reads the last copy. They go to Mini's agent as attachments of `agent.ask.v1`, at most three with one message, within 2 MB. | The desktop takes a longer `glance.act` for this and nothing else. Nothing is read from the clipboard until the person asks. The menu bar keeps names only. Builder and Notes take words only. |
 | D123 | The menu bar shows the next event, the focus timer and my tasks | Schedule's next event, Focus's timer and Team board's open tasks have a row in the menu bar window without being placed, each only while it has something to say, and each can be turned off in Settings › Menu bar. | What the person placed comes first and the cap of four holds, so nobody's choices change. A row says only when or how many, never a title, and these three stay out while Presenting. A running focus session is said by its row, not also under Working now. |
 | D132 | An answer shows in the menu bar window as it is written | A worker can read a capability stream as it comes (`ctx.capStream`), the same call as `ctx.cap` with the same checks and limits. The Agent uses it only for an ask its owner makes with `live`: it then saves the run at most every 0.6 s while it writes, and `agent.run.get.v1` with `live` gives the owner's own window the words so far. | Every worker call has its own context, so the words have to go through storage. Another app, an agent or a phone card gets the answer only when it is finished, as before, and a run nobody watches still takes each reply whole and writes nothing extra. |
+| D133 | A picture of the screen, for one message | The box's + can take a picture of a window, a part of the screen or the whole screen. It is taken once per press, by the system's own tool on a Mac, only for the menu bar window, and is shown large in the box before the person sends it. (Builder's call; the owner asked for the feature.) | No app, agent, page or bot can ask for one: `host.desktop` still reads text only and has no picture. Nothing is kept: the file goes as soon as it is read, and a lock drops a picture that waits. macOS asks the person once to let Mini record the screen, and only when they first use this. Windows and Wayland offer nothing yet. |
 
 ## 2026-12-23: A pane from another workspace (see the workspace model, pull request 565)
 

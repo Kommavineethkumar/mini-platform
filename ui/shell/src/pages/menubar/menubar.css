@@ -22,6 +22,7 @@
   gap: var(--sp-1);
   flex: none;
   min-height: 32px;
+  -webkit-user-select: none;
   user-select: none;
   cursor: default;
 }
@@ -1068,6 +1069,59 @@ button.mb-stat:hover {
   color: inherit;
 }
 
+.mb-apps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--sp-1);
+}
+
+.mb-app {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-2) 2px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.mb-app:hover {
+  background: var(--fill2);
+}
+
+.mb-app:focus-visible {
+  outline-offset: -2px;
+}
+
+.mb-app:active {
+  transform: scale(var(--press-scale));
+}
+
+.mb-app .t {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-app-letter {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-lg);
+  background: var(--fill2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+
 /* Linux: a solid card with nothing around its corners, as the floating palette (frame/palette.css). */
 html.mini-linux:has(.mb-pop), html.mini-linux:has(.mb-pop) body { background: transparent; }
 /* biome-ignore lint/style/noDescendingSpecificity: only the card's background, which the mood rules above never set */
@@ -1125,4 +1179,35 @@ html.mini-linux .mb-pop { background: var(--sheet); }
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
+}
+
+/* A picture of the screen is shown large enough to check before it is sent. */
+.mb-file[data-look] {
+  flex-wrap: wrap;
+  padding: var(--sp-1) 0 0 var(--sp-1);
+}
+
+.mb-file[data-look] img {
+  flex: 0 0 calc(100% - var(--sp-1));
+  height: 132px;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  object-fit: contain;
+}
+
+.mb-file[data-look] .mb-file-t {
+  padding-left: var(--sp-1);
+}
+
+/* macOS does not let Mini see the screen yet. */
+.mb-unseen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-15) var(--sp-1);
+  font-size: var(--fs-sm);
+}
+
+.mb-unseen .t {
+  flex: 1 0 100%;
 }

@@ -965,7 +965,7 @@ img.mini-app-icon[src$="#jelly"] {
 /* The edge that resizes it: a wide, invisible target over the hairline that shows a line on hover, focus and drag. */
 .tools-grip { position: absolute; top: 0; bottom: 0; left: -5px; width: 9px; cursor: col-resize; z-index: 3; touch-action: none; }
 .tools-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background-color var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease); }
-.tools-grip:hover::after, .tools-grip:focus-visible::after, .shell.is-resizing .tools-grip::after { background: var(--focus, var(--agent)); width: 2px; left: 3px; }
+.tools-grip:hover::after, .tools-grip:focus-visible::after, .shell.is-resizing .tools-grip::after { background: var(--focus-ring); width: 2px; left: 3px; }
 .tools-grip:focus-visible { outline: none; }
 /* Empty, while a view that can live here is dragged: a strip on the stage's right edge to drop it on. */
 .tools-drop { position: absolute; z-index: 46; top: calc(var(--band-h) + var(--safe-top) + var(--sp-2)); bottom: calc(var(--safe-bottom) + var(--card-gap) + var(--sp-2)); right: calc(var(--safe-right) + var(--card-gap) + var(--sp-2)); width: 168px; }
@@ -973,7 +973,7 @@ img.mini-app-icon[src$="#jelly"] {
 .tools-tab { position: absolute; z-index: 4; right: var(--safe-right); top: 50%; transform: translateY(-50%); width: max(14px, calc(var(--hit, 28px) / 2)); height: max(64px, calc(var(--hit, 28px) * 2)); padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
 .tools-tab > span { width: 4px; height: 36px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 28%, transparent); transition: background-color var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease); }
 .tools-tab:hover > span, .tools-tab:focus-visible > span { background: var(--ink); height: 48px; }
-.tools-tab:focus-visible { outline: 2px solid var(--focus, var(--agent)); outline-offset: -2px; border-radius: var(--r-sm); }
+.tools-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
 .shell:not([data-stage="full-shell"]) > .tools-tab, .shell.is-covered > .tools-tab { display: none; }
 @media (forced-colors: active) { .tools-panel.sb-panel { border-left: 1px solid CanvasText; } .tools-tab > span { background: ButtonText; } }
 :root[data-motion="reduced"] .shell.has-tools:not(.is-resizing):not(.sb-live):not(.sb-anim):not(.win-resizing) > .main, :root[data-motion="reduced"] .tools-tab > span, :root[data-motion="reduced"] .tools-grip::after { transition: none !important; }

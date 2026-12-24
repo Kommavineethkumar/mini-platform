@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { formatShortcut, Tabs } from "@mini/kit";
+import { Tabs, formatShortcut } from "@mini/kit";
 import { byteLength } from "../core/generate";
 import { resetFile, setFile } from "../core/edit";
 import type { Draft, FileKey, Issue, SurfaceId } from "../core/types";

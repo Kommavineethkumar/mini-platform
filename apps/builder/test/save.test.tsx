@@ -8,6 +8,7 @@ import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import { App, type Host } from "../src/ui/App";
 
+/** ⌘S on a Mac, Ctrl+S elsewhere: the pill names the keys of the computer it is on. */
 const SAVE = formatShortcut("Mod+S");
 
 let root: HTMLElement | undefined;

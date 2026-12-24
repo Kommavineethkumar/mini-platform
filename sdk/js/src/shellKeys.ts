@@ -47,8 +47,8 @@ export function installShellKeys(t: ShellKeysTransport, doc: Document, opts: { m
 }
 
 /**
- * The shell's lab keys (@mini/types/shellKeys `LAB_KEYS`: ⌘⇧G for the cue sheet, ⌘⇧H for the Commons), only `keys`, the ones the
- * shell said it keeps in this frame (`shell.keys`). Installed only while that list has something in it and replaced when it
+ * The shell's lab keys (@mini/types/shellKeys `LAB_KEYS`: ⌘⇧G for the cue sheet, ⌘⇧H for the Commons, ⌘⇧D for the desk), only `keys`, the ones
+ * the shell said it keeps in this frame (`shell.keys`). Installed only while that list has something in it and replaced when it
  * changes, so with every such lab off, or in an app that keeps the key for itself, nothing here listens for it.
  *
  * The app keeps first claim, as with the reserved combos: the listener is on the window in the bubble phase, and a key the app

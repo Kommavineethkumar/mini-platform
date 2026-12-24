@@ -373,6 +373,11 @@ export function readIntent(i: TileInput): TileResult {
   const dockWord = { w: null as string | null };
   const found: Found[] = [];
   for (const c of clausesOf(text)) found.push(...readClause({ words: c }, i, used, missed, dockWord));
+  // "compare these two" with nothing open: the words are fine, there is nothing for them to point at.
+  if (!found.length && !missed.length && !i.views.some((v) => v.visible)) {
+    const at = all.find((w) => THESE_WORDS.has(w) || THIS_WORDS.has(w));
+    if (at) return { ok: false, reason: `Nothing is open yet for “${at}” to mean. Open something first, or name it, like “write beside the browser”.` };
+  }
   if (!found.length) return { ok: false, reason: missed.length ? `Nothing open or installed matched “${missed.join("”, “")}”. ${NO_MATCH}` : NO_MATCH };
 
   const limit = Math.max(1, Math.min(3, i.maxCols)) as Mode;

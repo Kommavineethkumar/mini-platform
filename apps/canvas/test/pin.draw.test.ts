@@ -1080,7 +1080,7 @@ describe("the picture of a board today", () => {
         },
         {
           "args": [
-            240,
+            233,
             80,
           ],
           "op": "lineTo",

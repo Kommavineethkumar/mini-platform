@@ -129,6 +129,10 @@ shell test suite.
   "Back to <room>" (or "Back to the desk"; left out once that desk is gone) and "Close fork" while you are in a fork you
   have not kept. They run the same code as the buttons. Rewind's dialog sits above the command bar, so while it is open the
   row is reached by a shortcut or the menu; `rewindPick` in state/deskTapeStore.ts says where its scrubber stands.
+- Saved at once: making, keeping and closing a fork each write the rooms straight away (`flushRooms`), and a room change still waiting
+  for its autosave is written when the window is hidden or goes away (state/roomsStore.ts `saveRoomsNow`).
+- The same moment again: the second fork is "Fork of Research at 2:20 PM (2)" (no two rooms get one name), and Rewind the desk says
+  the moment was forked before and offers "Open that fork" beside "Fork from here".
 - Missing: the run and everything scopes (an agent-log prefix: CRITIQUE's "moment" needs an append-only agent log, which
   Mini does not keep), scroll and selection inside a pane, the address's query (the tape never keeps it), archived copies of
   pages, a "Fork from here" button on the Tape sidebar's own frames, and the command bar drawn above Rewind the desk.
@@ -325,8 +329,11 @@ shell test suite.
   the tab's title, its site). Apps drawn inside Mini's own page, the browser shell and private panes always get the card. Pictures are
   kept in memory only (at most 12), never written anywhere, and dropped on lock, Presenting, Glance-safe, a workspace switch or the lab
   turning off; while Presenting or someone may be looking none are shown. The desk says this in its legend line.
-- Missing: the native macOS menu has no key equivalent for ⌘⇧D, and app frames do not forward it (it is not in `SHELL_KEYS`), so the
-  key works while the shell has the keyboard and the palette works everywhere; pop-out windows, saved layouts and the launcher strip
+- The key inside an app: ⌘⇧D is one of the lab keys an app frame forwards while its lab is on (`LAB_KEYS`, frame/labKeys.ts; "Keys that
+  reach the shell" below), and on Windows and Linux a Browser page hands it over too. The Terminal (split), the Agent (changes), the Browser
+  (its own ⌘D, bookmark, ignores Shift) and the Canvas (⌘D, duplicate, likewise) keep it for themselves while the keyboard is in them.
+- Missing: the native macOS menu has no key equivalent for ⌘⇧D, so on a Mac it does nothing while the keyboard is in a web page (the
+  palette works everywhere); pop-out windows, saved layouts and the launcher strip
   from the hub's mock are not on the desk (only rooms and the screen); drag-to-merge a pop-out onto the window's edge; reordering panes
   inside a room on the desk; a live or periodically refreshed thumbnail (needs ScreenCaptureKit / Graphics Capture / PipeWire in the
   host); Ctrl-scroll to zoom out from the window itself (native pages and app frames take the wheel). Not yet looked at in a running
@@ -1501,6 +1508,12 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   title, a blank first line left out) is never sent back as an edit. Text longer than a sticky holds (4000 characters) is
   refused, never cut. No new network calls, no manifest change, nothing from the Rust host, and nothing an agent can call (the
   shell → app commands `surface.state` and `surface.take` stay shell-only).
+- Two places changed at once: both versions are kept. The newest shows everywhere; the shell keeps the one it overtook and says
+  so once ("“Launch plan” was changed in two places at once. Both versions are kept: open it to choose one."), and the note, the
+  selected sticky and the card's sheet show one line with one press, "Choose a version", which opens both whole ("Shown now",
+  "From Launch canvas"; the kit's `VersionsPrompt`). A renamed workspace renames its canvas in every "Also on"; a deleted
+  workspace, note, sticky or card leaves it, also when its app was closed. A linked note or card that grows past 4,000
+  characters says so on its own side and on the others.
 - Rules held in code: only notes and boards on this device take part. The Team board takes part only with its personal board
   (a local workspace's, kept in `storage.kv` on this device); in an organisation's workspace the board is a team's, so it
   answers the take with "This is your team's board, and a linked card stays on this device. Only your personal board, in a
@@ -1550,6 +1563,13 @@ change to that spec, previewed on the same value the Tools surface already previ
   `build` returns (core/session.ts `registerView`). "Changes made by talking" lists them with an Undo each; it stays visible with
   the lab off, so an undo is always in reach. Changes survive Duplicate and redefining the view from Play. A change a kind of
   view cannot take (a column move on a list, say, if the tool returns a list for some value) is skipped for that view.
+- A name that fits several columns ("put the date first", with a start and an end date), a value that is in several, or a late
+  date or a number with no column named: Moldable asks "which column do you mean?" with one button per column, and the one
+  picked becomes the proposed change. A whole name is never asked about.
+- A change that contradicts an accepted one (another sort, another first N, the opposite of a filter, the same rows in another
+  colour, the same column first and then last, another group, another currency) says which one it takes the place of, replaces
+  it when accepted, and its Undo brings the old one back where it was (core/moldReplace.ts; `Change.replaced`, up to 5 back).
+  Changes that add up (two columns hidden, "over 50" and "under 100") are both kept.
 - What a change can be (core/molds.ts):
   - Tables: move a column first or last, hide or rename a column, sort rows, group rows by a column, hide rows or show only rows
     (a value in the table, overdue / before today, older than N days, over or under a number, "where X is Y", "where X is over
@@ -1572,6 +1592,9 @@ change to that spec, previewed on the same value the Tools surface already previ
     size in the whole view, so a header counts right in a preview or before "Show more"). A grouped table stays grouped: a later
     sort sorts within each group (also the header-click sort), a limit counts in group order, a rename of the column follows,
     hiding the column keeps the groups. "Group by" used to be a sort; a stored sort from before stays a sort.
+  - Number formats: "show total in dollars" (or euros, pounds, yen), "with two decimals", "round the total", "with commas"
+    (`format`, a Style part). Only how the number is written changes: it still sorts, compares and draws bars as the same number.
+    "As currency" asks for the currency in words rather than guess one.
   - Lists (read as `item` and `detail`): sort (A to Z, by the detail), hide or show only items (a value, "named …",
     "containing …", over or under a number on the detail), mark items with a tone and a word, show only the first N.
   - Bar charts (read as `label` and `value`; the unit's words name the value too): sort (highest first, A to Z), hide or show only
@@ -2770,10 +2793,9 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   the host's unchanged message from an older host). Three cases read differently: a local workspace that never had a folder
   ("This workspace doesn't have a folder yet, so Files has nothing to show."), one whose folder Files listed before and that is
   now gone ("The folder this workspace used was moved, renamed or removed, so Files can't find it."; Files remembers per
-  workspace in its own `storage.kv`, key `files.folderSeen`, that it once listed the folder), and a team workspace, which has
-  no folder on this device (`detail.unboundWorkspace`, or a workspace id that is not `local:`): it says that only the person
-  can give a folder to a workspace of their own, in Settings › Workspaces, and shows no button rather than a dead one. The
-  first two offer **Choose folder**, which uses the existing folder pick: Settings › Workspaces, now opened straight on that
+  workspace in its own `storage.kv`, key `files.folderSeen`, that it once listed the folder), and a team workspace that
+  has no folder on this computer yet (`detail.unboundWorkspace`, or a workspace id that is not `local:`; D104). All three
+  offer **Choose folder**, which uses the existing folder pick: Settings › Workspaces, now opened straight on that
   workspace's dialog ("Choose a folder for <name>") with focus on the folder field. While the state shows, Files looks again
   every 3 s while its view is on screen (`mini.activeInterval`, which also runs when the view comes back), and when the window
   gets focus, so once a folder is saved the tree loads without a reload, the first file previews as on open, and a toast says
@@ -2788,15 +2810,14 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   apps/files/src/App.tsx (detection in `loadFolder`/`openFile`, the retry effect, the empty state);
   ui/shell/src/pages/settings/workspacesLogic.ts (`folderPickFrom`: params `{section: "workspaces", edit, focus: "folder", n}`,
   `n` makes each press a new opening) and pages/settings/Workspaces.tsx (opens the dialog once per press, focuses the folder
-  field, Enter saves, toast "Folder set for <name>"; unknown or team ids open nothing).
+  field, Enter saves, toast "Folder set for <name>"; a team id opens its own folder dialog, D104; unknown ids open nothing).
 - Tests: apps/files/test/no-folder.test.ts (reading the reason in its three shapes, other refusals ignored, the three cases
-  each one sentence and different), apps/files/test/no-folder.ui.test.tsx (never, gone, gone while open, team with no button,
+  each one sentence and different), apps/files/test/no-folder.ui.test.tsx (never, gone, gone while open, team,
   focus and spoken text, Choose folder's target, the tree loading on the next look, a file opened by path, other errors
   unchanged), ui/shell/src/pages/tests/workspaceFolderPick.ui.test.ts (`folderPickFrom`, the dialog on the folder field, saving,
-  a closed dialog staying closed, a team id opening nothing).
+  a closed dialog staying closed, a team workspace's folder).
 - Left: the mock's step 3 is a native folder chooser ("~/harbour selected"); Mini has none, so the folder is typed as a path in
-  the existing dialog. A team workspace cannot have a folder on this device at all (the host binds folders only for local
-  workspaces), so that case can only say so. A folder chosen in another window is found on the next look (up to 3 s), not at
+  the existing dialog. A folder chosen in another window is found on the next look (up to 3 s), not at
   once: the shell sends apps no event when a workspace's folder changes. Not yet looked at in a running Mini.
 
 ## App blocked by an admin or yanked (`portal.html`, flow LIB-23; core Labs `libblocked`, off by default)

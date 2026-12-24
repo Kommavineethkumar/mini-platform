@@ -51,6 +51,10 @@
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .lab-rows { padding-inline-start: var(--sp-4); border-top: 1px solid var(--hair); }
+/* A long group's named parts (state/labShelves.ts). */
+.lab-shelf { margin: 0; padding: var(--sp-4) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.set-row + .lab-shelf { border-top: 1px solid var(--hair); }
+.lab-shelf + .set-row { border-top: 0; }
 /* A row reached by the keyboard scrolls clear of the group's name above it. */
 .lab-rows button { scroll-margin-top: 56px; }
 .lab-found { display: inline-flex; align-items: center; gap: var(--sp-2); }
@@ -77,7 +81,7 @@
    dot dim; the line under the title does not, since it says what the choice is and why it cannot be picked. */
 .set-choice[disabled] > :not(.set-choice-tx), .set-choice[disabled] .set-choice-t { opacity: var(--op-disabled); }
 /* The dot: a hairline ring; chosen, a thick accent ring that leaves a small centre (--sp-15) open. */
-.set-choice-dot { --dot: var(--sp-4); width: var(--dot); height: var(--dot); flex: none; margin-top: var(--sp-05); border-radius: var(--r-round); box-shadow: inset 0 0 0 var(--bw-md) var(--hair3); transition: box-shadow var(--dur-base) var(--ease); }
+.set-choice-dot { --dot: var(--sp-4); width: var(--dot); height: var(--dot); flex: none; margin-top: var(--sp-05); border-radius: var(--r-round); box-shadow: inset 0 0 0 var(--bw-md) var(--faint); transition: box-shadow var(--dur-base) var(--ease); }
 .set-choice[data-selected] .set-choice-dot { box-shadow: inset 0 0 0 calc((var(--dot) - var(--sp-15)) / 2) var(--accent); }
 /* Forced colours drop shadows, which were the only sign of the chosen card: a system border on every card, a Highlight
    outline on the chosen one, and a dot drawn in system colours that fills when chosen. */
