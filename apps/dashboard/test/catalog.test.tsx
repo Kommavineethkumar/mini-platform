@@ -146,6 +146,17 @@ describe("the Catalog panel", () => {
     expect(card.querySelector(".wg")!.getAttribute("data-wsize")).toBe("s");
   });
 
+  it("lists what the dashboard does not have yet first, and leaves a card where it is once it is added", async () => {
+    const names = () => [...root.querySelectorAll(".cat-name")].map((x) => x.textContent);
+    await mount([{ id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }, { id: "g", ref: { t: "builtin", id: "greeting" }, size: "xl" }]);
+    const before = names();
+    expect(before[0]).toBe("Write it down");
+    expect(before.slice(-2)).toEqual(["Greeting and composer", "Needs you"]);
+    await act(async () => { btn("Add Clock and date")?.click(); });
+    await settle();
+    expect(names()).toEqual(before);
+  });
+
   it("adds with the Add button and with Enter on a focused card, and announces it", async () => {
     const s = await mount();
     await act(async () => { btn("Add pinned widget")!.click(); });
