@@ -22,8 +22,12 @@ export const MISSING = [
 
 /** Files that may name one: the file, then the names. */
 export const ALLOWED = {
-  // Asks first (`typeof performance`) and has another way.
+  // They ask first (`typeof performance`) and have another way.
   "apps/moldable/src/core/clock.ts": ["performance"],
+  "ui/tables/src/file/plain.ts": ["performance"],
+  "ui/tables/src/file/work.ts": ["MessageChannel"],
+  // Reached only where there is a `DecompressionStream`, which a worker has not (plain.ts unpacks there).
+  "ui/tables/src/file/zip.ts": ["ReadableStream"],
   // Tries it, and keeps the value in memory where there is none; inside Mini it uses the app's own storage.
   "apps/creative/src/kept.ts": ["localStorage"],
   // Never run by the worker: Builder writes this function's text into the page of the app it makes.

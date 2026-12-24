@@ -77,27 +77,28 @@ export function Catalog() {
 function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: Listing) => void; bundle?: BundleStatus }) {
   const s = useSession();
   const nameOf = usePackageNames(rows.filter((r) => !r.name).map((r) => r.packageId));
-  // Under 600 px eight columns scroll sideways and hide who must have the app: the version and the place go under its name,
+  // Under 720 px eight columns scroll sideways and hide who must have the app: the version and the place go under its name,
   // and the rest is one press away in its sheet.
-  const [box, narrow] = useNarrow();
-  const app = (l: Listing) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
+  const [box, narrow, width] = useNarrow(720);
+  const medium = !narrow && width > 0 && width < 940, phone = width > 0 && width < 420;
+  const app = (l: Listing) => <span class="pt-who">
     <Tile icon="box" size={26} svg={l.icon ?? undefined} />
-    <span style={{ minWidth: 0 }}>
-      <b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b>
-      {narrow && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}><span class="num">{l.version}</span> · {scopeLabel(s, l.scopeKind, l.scopeId)}</span>}
+    <span class="pt-who-words">
+      <b class="pt-who-name" title={l.name ?? nameOf(l.packageId)}>{l.name ?? nameOf(l.packageId)}</b>
+      {(narrow || medium) && <span class="muted pt-who-sub"><span class="num">{l.version}</span> · {scopeLabel(s, l.scopeKind, l.scopeId)}</span>}
     </span>
   </span>;
-  const status = { key: "status", title: "Status", width: narrow ? 104 : 120, render: (l: Listing) => <StatusPill status={l.status} /> };
+  const status = { key: "status", title: "Status", width: narrow ? 104 : 120, render: (l: Listing) => phone ? <span class="pt-pills"><StatusPill status={l.status} /><StatusPill status={l.availability} /></span> : <StatusPill status={l.status} /> };
   const members = { key: "av", title: "Members", width: narrow ? 104 : 110, render: (l: Listing) => <StatusPill status={l.availability} /> };
   return (
-    <div ref={box} style={{ minWidth: 0 }}><Table label="Catalog listings" rows={rows} onRowClick={onOpen} columns={narrow ? [{ key: "app", title: "App", render: app }, status, members] : [
+    <div ref={box} class="pt-lead-col" style={{ minWidth: 0 }}><Table label="Catalog listings" rows={rows} onRowClick={onOpen} columns={narrow ? [{ key: "app", title: "App", render: app }, status, ...(phone ? [] : [members])] : [
       { key: "app", title: "App", render: app },
-      { key: "v", title: "Version", width: 80, render: (l) => <span class="num">{l.version}</span> },
+      ...(medium ? [] : [{ key: "v", title: "Version", width: 80, render: (l: Listing) => <span class="num">{l.version}</span> }]),
       ...(bundle && Object.keys(bundle.origins).length > 0 ? [{ key: "origin", title: "Origin", render: (l: Listing) => <span class="muted">{originLine(bundle, l.packageId, l.version) ?? "Published here"}</span> }] : []),
-      { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
+      ...(medium ? [] : [{ key: "scope", title: "For", render: (l: Listing) => scopeLabel(s, l.scopeKind, l.scopeId) }]),
       status,
       members,
-      { key: "by", title: "Requested by", width: 150, render: (l) => requesterName(l, s.nameOf) },
+      { key: "by", title: "Requested by", width: 150, render: (l) => <span class="pt-cell-cap" title={requesterName(l, s.nameOf)}>{requesterName(l, s.nameOf)}</span> },
       { key: "at", title: "Asked", width: 90, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
     ]} /></div>
   );

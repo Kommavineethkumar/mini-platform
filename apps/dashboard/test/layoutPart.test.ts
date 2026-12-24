@@ -34,6 +34,13 @@ describe("the Dashboard part", () => {
     expect(docFromPart({ items: [] }, [pinned], null)).toBeNull();
   });
 
+  it("a tile that was sent here goes by its title, never by the widget's id", () => {
+    const tile = { id: "t_1", tile: { kind: "widget", app: "dev.mini.teamboard", widget: "today" } };
+    expect(applyInbox(doc([]), [tile], [{ ...decl("dev.mini.teamboard", "today"), title: "Today's tasks" }]).added).toEqual(["Today's tasks"]);
+    // Not said yet by any app here: no name at all.
+    expect(applyInbox(doc([]), [tile], [pinned]).added).toEqual([""]);
+  });
+
   it("a queued layout replaces the widgets when the Dashboard opens; tiles queued with it are added on top", () => {
     const q = queueLayout({ name: "Release week", items: ["builtin:clock", { widget: "builtin:needs-you", size: "l" }] });
     expect(q.error).toBeUndefined();
@@ -42,7 +49,7 @@ describe("the Dashboard part", () => {
     const r = applyInbox(before, [q.entry, tile], [pinned]);
     expect(r.doc.items.map((i) => (i.ref.t === "builtin" ? i.ref.id : i.ref.t))).toEqual(["clock", "needs-you", "app"]);
     expect(r.consumed).toEqual([0, 1]);
-    expect(r.added[0]).toBe("Release week");
+    expect(r.added).toEqual(["Release week", "pinned"]);
     expect(queueLayout({ items: [] }).error).toMatch(/items/);
   });
 

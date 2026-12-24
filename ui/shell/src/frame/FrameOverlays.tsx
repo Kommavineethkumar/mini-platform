@@ -9,7 +9,7 @@ import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { appReview } from "../state/inbox";
 import { switchSheet } from "../state/islandSwitch";
-import { launcherOpen } from "../state/launcher";
+import { launcher, launcherOpen } from "../state/launcher";
 import { connectModelAsk } from "../state/connectModel";
 import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
@@ -21,12 +21,15 @@ import { missingSheet } from "../state/stepsMissingStore";
 import { handSheet } from "../state/handWorkStore";
 import { teamSheet, wireAbout } from "../state/aboutStore";
 import { wireWords, wordsSheet } from "../state/teamWordsStore";
+import { seeSheet } from "../state/whoCanSeeStore";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
+import { goalsSheet } from "../state/goalsStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { activitySheet, wireActivity } from "../state/teamActivity";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
 import { wireAlone } from "../state/teamSize";
 import { wireStatus } from "../state/teamStatus";
+import { wireZone } from "../state/teamZone";
 import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
@@ -48,13 +51,17 @@ import { RoomsSheetMount } from "./TabletRooms";
 import { PaneFanMount } from "./PhoneShell"; // The shell at phone widths: the commands fan (labs.phoneshell)
 import { PhoneHomeMount } from "./PhoneHome"; // The shell at phone widths: the home screen, the Rooms miniature (labs.phoneshell)
 import { CueSheetMount } from "./CueSheet";
-import { PaletteEarly } from "./palette/early";
+import { returnFocus } from "./focusReturn";
+import { OverlayGuard } from "./OverlayGuard";
+import { PaletteEarly, barOrigin, forgetBarOrigin } from "./palette/early";
 import { FrameOpensOverlay } from "./FrameOpensOverlay"; // ?perf=1: the last app opens as a table
 import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
 import { BringInMount } from "./bringIn/Mount"; // Bring something in: the sheet, and a file dropped on an empty pane
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { ContactPickMount } from "./ContactPick";
+import { AcrossPickMount } from "./sidebar/AcrossMenu"; // Move tabs to another workspace (labs.pagesacross)
+import { itemPick, wireItemPick } from "./itemPickFrames";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
 import { ProjectAsksMount } from "./sidebar/ProjectAsks";
@@ -67,9 +74,10 @@ import { choiceAsk } from "../state/widgetOptions"; // what a placed widget show
 import { MoltMount } from "./Molt"; // An open app's new version changes in place (labs.molt)
 // Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
-import { widgetGlanceOpen } from "../state/widgetGlance";
+import { closeWidgetGlance, widgetGlanceOpen } from "../state/widgetGlance";
 import { comingSheet } from "../state/comingStore";
 import { awaySheet, wireCover } from "../state/coverStore";
+import { kickSheet } from "../state/kickOffStore";
 import { wrapSheet } from "../state/wrapUpStore";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
@@ -93,17 +101,21 @@ const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((
 const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
 // Until its code is here, a field takes the keyboard, so what is typed right after Ctrl+K is kept (palette/early.tsx).
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
+const ItemPick = lazyComponent(() => import("./ItemPick").then((m) => m.ItemPick));
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
 const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) => m.FirstDayDialog));
 const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) => m.HandWorkDialog));
 const MeetTeamDialog = lazyComponent(() => import("./MeetTeamDialog").then((m) => m.MeetTeamDialog));
 const TeamWordsDialog = lazyComponent(() => import("./TeamWordsDialog").then((m) => m.TeamWordsDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
+const WhoCanSeeDialog = lazyComponent(() => import("./WhoCanSeeDialog").then((m) => m.WhoCanSeeDialog));
 const MissingStepDialog = lazyComponent(() => import("./MissingStepDialog").then((m) => m.MissingStepDialog));
 const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
 const ComingDialog = lazyComponent(() => import("./ComingDialog").then((m) => m.ComingDialog));
 const AwayDialog = lazyComponent(() => import("./AwayDialog").then((m) => m.AwayDialog));
+const KickOffDialog = lazyComponent(() => import("./KickOffDialog").then((m) => m.KickOffDialog));
 const WrapUpDialog = lazyComponent(() => import("./WrapUpDialog").then((m) => m.WrapUpDialog));
+const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.GoalsDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
 /** Start a place with a set of first items. */
@@ -121,9 +133,16 @@ function DiscussionMount() {
   return discussionSheet.value ? <ItemDiscussion /> : null;
 }
 
-/** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
+/** Choosing one of the team's items for the app that asked, in any window that shows apps. */
+function ItemPickMount() {
+  useEffect(wireItemPick, []);
+  const at = itemPick.value;
+  return at && <ItemPick key={`${at.ctx.itemId} ${at.id}`} at={at} />;
+}
+
+/** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves and what time it is for them. */
 function ShelfMount() {
-  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAbout(); wireAlone(); }), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAbout(); wireAlone(); wireZone(); }), []);
   useEffect(() => wireCover(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
@@ -144,31 +163,37 @@ function LiveRegions() {
   );
 }
 
+/** The search bar broke: it closes, and the keyboard goes back to where the person was. */
+function closeBar() { paletteOpen.value = false; returnFocus(barOrigin()); forgetBarOrigin(); }
+
 export function Overlays() {
   return (
     <>
       <OcclusionLayer />
       {keptShown.value.length > 0 && <KeptWidgetsMount />}
-      {paletteOpen.value && <Palette />}
+      {paletteOpen.value && <OverlayGuard name="Search" close={closeBar}><Palette /></OverlayGuard>}
       <SayItMount />
       <RecdoMount />
       <DeskTabMount />
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {switchSheet.value && <SwitchSheet />}
-      {launcherOpen.value && <Launcher />}
-      {widgetGlanceOpen.value && <WidgetGlance />}
+      {launcherOpen.value && <OverlayGuard name="All apps" close={launcher.hide}><Launcher /></OverlayGuard>}
+      {widgetGlanceOpen.value && <OverlayGuard name="Widgets at a glance" close={closeWidgetGlance}><WidgetGlance /></OverlayGuard>}
       <DiscussionMount />
       <ShelfMount />
       <ActivityMount />
       {starterSheet.value && <StarterDialog />}
       {shapeSheet.value && <KeepShapeDialog />}
       {storySheet.value && <StoryDialog />}
+      {goalsSheet.value && <GoalsDialog />}
       {stepsSheet.value && <FirstStepsDialog />}
       {missingSheet.value && <MissingStepDialog />}
       {askSheet.value && <WhoToAskDialog />}
+      {seeSheet.value && <WhoCanSeeDialog />}
       {teamSheet.value && <MeetTeamDialog />}
       {wordsSheet.value && <TeamWordsDialog />}
       {handSheet.value && <HandWorkDialog />}
+      {kickSheet.value && <KickOffDialog />}
       {wrapSheet.value && <WrapUpDialog />}
       {comingSheet.value && <ComingDialog />}
       {awaySheet.value && <AwayDialog />}
@@ -185,6 +210,8 @@ export function Overlays() {
       <MakeStackMount />
       <ProjectPickMount />
       <ContactPickMount />
+      <AcrossPickMount />
+      <ItemPickMount />
       <EnvironmentSheetMount />
       <ProjectShareMount />
       <ProjectAsksMount />

@@ -50,7 +50,7 @@ Mini comes with a made-up company, Acme, so you can see an organisation workspac
    ```sh
    target/release/mini
    ```
-3. In Mini, open **Settings › Accounts › Connect a portal**. Enter `http://127.0.0.1:7421`, `admin@acme.test` and the password from step 1.
+3. In Mini, open **Settings › Accounts › Join an organisation**. Enter `http://127.0.0.1:7421`, `admin@acme.test` and the password from step 1.
 4. Use the workspace switcher in the sidebar to move between **Personal** and **Acme › Engineering › Mini 1.4**. ("Mini 1.4" is a demo project name, not the app version.)
 
 When you are done, press Ctrl-C in the portal terminal to stop it.
@@ -60,6 +60,15 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 **A calm shell.** The sidebar holds your workspaces, chats and tabs. Choose a sidebar layout in Settings › Appearance. Rarely used controls sit under "More", so each screen shows one clear next step.
 
 ![A short recording of Mini: Notes, a terminal and the sidebar](docs/assets/readme/demo.gif)
+
+**Widgets: see and do things without opening an app.** A widget is a small live card from an app.
+
+* **Add one.** Press **+** beside Widgets in the sidebar. The Widget gallery opens with ready-made sets, such as Plan my day, and every single widget.
+* **Use it.** Press a card to open it. Tick something off, press its button or type a line in its box. Most of these have Undo.
+* **Change it.** Its **⋯** menu moves it, shows one card at a time, changes how it looks or removes it.
+* **Other places.** Widgets also go to the top bar, the Dashboard and the menu bar (Settings › Appearance › Menu bar).
+* **With the keyboard.** Press ⌘K (Ctrl+K on Windows and Linux) and type "widget", or a widget's name.
+* **All at once.** Turn on Widgets at a glance in Settings › Advanced › Labs, then press ⇧⌘' (Ctrl+Shift+').
 
 **Library and apps.** Every app ships inside the `mini` binary. You find them in the Library and install or turn them on there.
 

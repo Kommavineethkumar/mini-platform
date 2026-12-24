@@ -1,9 +1,10 @@
 // The editor's quieter menus. `EditorMore`: the one "More" button at the end of the note toolbar, holding what used to be a
 // row of buttons (change kind, copy with its formatting or as Markdown, Also on…, share as a brief, a task on Board, its to-dos on Board, a session about it, delete), the note as a file: export as
-// Markdown, as a web page or as slides, all notes as a ZIP, import notes (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), its words as stickies in Canvas (sources/board.ts), make an app from it (makeAppThis.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
+// Markdown, as a web page or as slides, all notes as a ZIP, import notes (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), work through its commands in Terminal (runs/stepsThis.ts), its words as stickies in Canvas (sources/board.ts), make an app from it (makeAppThis.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { deckWorthy } from "@mini/deck/markdown";
 import { MAKE_APP_LABEL, mini } from "@mini/sdk";
+import { ON_BOARD_ICON } from "@mini/sdk/onBoards";
 import { Button, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ADD_WORK_ICON, ADD_WORK_LABEL } from "../addWork";
@@ -34,7 +35,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSources, onAddToTask, onStickies, onSession, onMakeApp, onGather, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, selected, sendTo }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSteps, onSources, onAddToTask, onStickies, layOut, onSession, onMakeApp, onGather, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, selected, sendTo }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -63,6 +64,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onSources?: () => void;
   /** Put the note's words on a board as stickies (sources/board.ts). Absent when nothing stands under its title: not offered. */
   onStickies?: () => void;
+  /** Lay the note out on a board and keep the two in step, or open the board it is on (OnBoards.tsx, Canvas's Labs). It stands in for "Put on a board", which copies the same words once. */
+  layOut?: { label: string; sub?: string; run: () => void } | undefined;
   /** What the note holds as cards for a live session (sessionAbout.ts). Absent without Creative. */
   onSession?: (() => void) | undefined;
   /** "Your sources" beside the note (gather/): add a quote from what the person kept. Absent where the text cannot be changed. */
@@ -77,6 +80,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   going?: GoWay | undefined;
   /** Open Recipes with this note to run one on (runs/recipeThis.ts). Absent: not offered. */
   onRunRecipe?: () => void;
+  /** Open the note's commands as steps in Terminal (runs/stepsThis.ts, labs). Absent: not offered. */
+  onSteps?: () => void;
   /** Hand the note to Builder to make an app from (makeAppThis.ts). Absent: not offered. */
   onMakeApp?: () => void;
   /** The words selected in the note's text, "" for none: they are what "Send to…" sends then. */
@@ -116,9 +121,9 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   // least first, and only as many as it takes.
   const count = (...on: unknown[]) => on.filter(Boolean).length;
   const groups = [
-    count(true, true, true, slides, files.pick, onStickies, onSession, onMakeApp, link, onChecklist),
+    count(true, true, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, link, onChecklist),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
-    count(onFollowUp, onTemplate, onRunRecipe, onSources, onPublish && current),
+    count(onFollowUp, onTemplate, onRunRecipe, onSteps, onSources, onPublish && current),
     count(onArrange, onMoveWords, onBringBack, onConnections, files.print),
   ];
   const front = count(canKind, going, find, onGather, comments, onAskRead, true, true, true, setAgentAccess && current, canDelete);
@@ -157,7 +162,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     {link && <MenuItem icon="link" onClick={() => { close(); void copyWords(link).then((ok) => { if (ok) void mini.ui.toast("Copied. Paste it in another note to link to this one."); else void mini.ui.toastError("Could not copy"); }); }}>Copy a link to this note</MenuItem>}
   </>;
   // The words say what lands, so it is not taken for the Team board, or for "Also on…", which keeps the note whole.
-  const stickyRow = onStickies && <MenuItem icon="grid" sub="Its points as stickies in Canvas" onClick={() => { close(); onStickies(); }}>Put on a board</MenuItem>;
+  const stickyRow = layOut ? <MenuItem icon={ON_BOARD_ICON} sub={layOut.sub} onClick={() => { close(); layOut.run(); }}>{layOut.label}</MenuItem>
+    : onStickies && <MenuItem icon="grid" sub="Its points as stickies in Canvas" onClick={() => { close(); onStickies(); }}>Put on a board</MenuItem>;
   const makeAppRow = onMakeApp && <MenuItem icon="puzzle" disabled={!draft.trim()} onClick={() => { close(); onMakeApp(); }}>{MAKE_APP_LABEL}</MenuItem>;
   const sessionRow = onSession && <MenuItem icon={SESSION_ICON} disabled={!draft.trim()} onClick={() => { close(); onSession(); }}>{SESSION_ONE_LABEL}</MenuItem>;
   const placeRows = <>
@@ -172,6 +178,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     {onFollowUp && <MenuItem icon="mail" disabled={!draft.trim()} onClick={() => { close(); onFollowUp(); }}>Write a follow-up…</MenuItem>}
     {onTemplate && <MenuItem icon="doc" disabled={!draft.trim()} onClick={() => { close(); onTemplate(); }}>Make a template…</MenuItem>}
     {onRunRecipe && <MenuItem icon="wand" disabled={!draft.trim()} onClick={() => { close(); onRunRecipe(); }}>Run a recipe on this…</MenuItem>}
+    {onSteps && <MenuItem icon="term" onClick={() => { close(); onSteps(); }}>Work through it in Terminal</MenuItem>}
   </>;
   const moveRow = onMoveWords && <MenuItem icon="move" shortcut={formatShortcut(MOVE_KEY)} onClick={() => { close(); setTimeout(onMoveWords, 0); }}>Move to another note…</MenuItem>;
   const bringBackRow = onBringBack && <MenuItem icon="clock" onClick={() => { close(); setTimeout(onBringBack, 0); }}>Bring back…</MenuItem>;

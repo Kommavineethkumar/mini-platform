@@ -2,15 +2,17 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { findScreen, tickScreen, todayWidget } from "./cards";
-import { type Habit, type HabitView, type HistoryView, historyView, reminderText, tally, type Tally } from "./core";
+import { type Habit, type HabitView, type HistoryView, historyView, type Mark, reminderText, tally, type Tally } from "./core";
 import { dateText, localDay, longDate } from "./days";
-import { checkNameFree, cleanDay, conflict, type Details, edited, findHabit, invalid, newHabit, paused, pausedUntil, skipped, stopped, ticked, type TickInput, type Which } from "./edits";
+import { backTo, checkNameFree, cleanDay, conflict, type Details, edited, findHabit, invalid, newHabit, paused, pausedUntil, skipped, stopped, ticked, type TickInput, type Undo, type Which } from "./edits";
 import { type FileActions, fileActions } from "./fileActions";
 import { follow, type Followed } from "./follow";
 import { remind } from "./remind";
 import { addHabit, allMarks, changeHabit, changeMark, deletedHabits, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
 
 type OneHabit = { habit: HabitView };
+/** `undo: null`: it was so already, and there is nothing to take back. */
+type Marked = OneHabit & { undo: Undo | null };
 export interface Deleted { id: string; name: string; when: string }
 /** Which habit, for an action whose `name` is a new name. */
 type Update = Omit<Details, "name"> & { id?: string; habit?: string; name?: string; paused?: boolean; pausedUntil?: string; stopped?: boolean };
@@ -20,8 +22,8 @@ export type Actions = FileActions & {
   "habits.history.v1": { input: Which & { weeks?: number }; output: HistoryView };
   "habits.add.v1": { input: Details; output: OneHabit };
   "habits.update.v1": { input: Update; output: OneHabit };
-  "habits.tick.v1": { input: Which & TickInput & { date?: string }; output: OneHabit };
-  "habits.skip.v1": { input: Which & { date?: string; skip?: boolean }; output: OneHabit };
+  "habits.tick.v1": { input: Which & TickInput & { date?: string }; output: Marked };
+  "habits.skip.v1": { input: Which & { date?: string; skip?: boolean }; output: Marked };
   "habits.order.v1": { input: { ids: string[] }; output: { ids: string[] } };
   "habits.delete.v1": { input: Which; output: { id: string; name: string } };
   "habits.deleted.v1": { input: Record<string, never>; output: { habits: Deleted[] } };
@@ -43,9 +45,20 @@ async function one(ctx: WorkerCtx, h: Habit, today: number): Promise<OneHabit> {
   return { habit: habit as HabitView };
 }
 
+/** How a tick is taken back: by as much as it changed, so what was ticked since stays, or the skip it took the place of. */
+function untick(h: Habit, day: number, was: Mark, now: Mark, today: number): Undo | null {
+  const which = { id: h.id, date: dateText(day) }, on = day === today ? "today" : `on ${longDate(day, today)}`;
+  if (was.skip) {
+    // A tick can write over part of an amount, which skipping again would not bring back.
+    const back = skipped(h, day, now, true, today);
+    return back.n === was.n ? { action: "habits.skip.v1", input: which, title: `Skip “${h.name}” ${on} again` } : null;
+  }
+  return now.n === was.n ? null : { action: "habits.tick.v1", input: { ...which, add: was.n - now.n }, title: now.n > was.n ? `Take back “${h.name}” ${on}` : `Tick “${h.name}” ${on} again` };
+}
+
 async function widget(ctx: WorkerCtx, today: number): Promise<WidgetData> {
   const views = await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), today);
-  return todayWidget(views.filter((h) => h.today.due), tally(views), dateText(today), views.length > 0);
+  return todayWidget(views.filter((h) => h.today.due), tally(views), dateText(today), views);
 }
 /** Shows a change at once where the widget is on screen. It is only a nudge: the widget also asks by itself. */
 async function pushWidget(ctx: WorkerCtx, today: number): Promise<void> {
@@ -91,13 +104,13 @@ export default defineWorker<Actions>({
   },
   async "habits.tick.v1"(input, ctx) {
     const today = localDay(), h = findHabit(await readHabits(ctx), input ?? {}), day = cleanDay(input?.date, today);
-    await changeMark(ctx, h, day, (was) => ticked(h, day, was, input ?? {}));
-    return one(ctx, h, today);
+    const { was, now } = await changeMark(ctx, h, day, (mark) => ticked(h, day, mark, input ?? {}));
+    return { ...await one(ctx, h, today), undo: untick(h, day, was, now, today) };
   },
   async "habits.skip.v1"(input, ctx) {
     const today = localDay(), h = findHabit(await readHabits(ctx), input ?? {}), day = cleanDay(input?.date, today);
-    await changeMark(ctx, h, day, (was) => skipped(h, day, was, input?.skip !== false, today));
-    return one(ctx, h, today);
+    const { was, now } = await changeMark(ctx, h, day, (mark) => skipped(h, day, mark, input?.skip !== false, today));
+    return { ...await one(ctx, h, today), undo: backTo(h, dateText(day), was, now, false) };
   },
   async "habits.order.v1"(input, ctx) {
     const wanted = Array.isArray(input?.ids) ? input.ids : [], have = (await readHabits(ctx)).map((h) => h.id);

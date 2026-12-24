@@ -396,3 +396,95 @@ button.ts-cell:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .ts[data-narrow] :is(.ts-diffs, .ts-cmp-note) { margin-inline: var(--sp-4); }
 .ts[data-narrow] .ts-two > svg { display: none; }
 .ts[data-narrow] .ts-two > :not(svg) { flex: 1 1 120px; }
+
+/* ---- pretend server (Labs). The address is the thing: one bar, like the one a request is typed in, that lights when it answers. */
+.ts-pretend { gap: var(--sp-4); padding-top: 0; }
+.ts-pretend .ts-run-say .muted { max-width: 68ch; line-height: var(--lh); }
+.ts-socket { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-4); border-radius: var(--r-2xl); background: var(--field); box-shadow: var(--card-lift); }
+.ts-socket .btn { min-height: var(--hit-lg); border-radius: var(--r-lg); padding-inline: var(--sp-4); }
+.ts-socket-state { flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 44px; color: var(--muted); font-size: var(--fs-sm); }
+.ts-socket-state i { width: 9px; height: 9px; border-radius: var(--r-round); box-sizing: border-box; border: var(--bw-md) solid var(--faint); }
+.ts-socket[data-on] .ts-socket-state { color: var(--ok-ink); font-weight: var(--fw-medium); }
+.ts-socket[data-on] .ts-socket-state i { border: 0; background: var(--ok); outline: 4px solid var(--ok-wash); }
+.ts-socket[data-down] .ts-socket-state { color: var(--warn-ink); }
+.ts-socket[data-down] .ts-socket-state i { background: var(--warn); outline: 4px solid var(--warn-wash); }
+.ts-socket-at { flex: 1; min-width: 0; padding-left: var(--sp-3); border-left: var(--bw) solid var(--hair); line-height: var(--hit-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+code.ts-socket-at { font-size: var(--fs-lead); user-select: all; -webkit-user-select: all; }
+.ts-socket:not([data-on]) code.ts-socket-at { color: var(--muted); }
+.ts-down { display: flex; align-items: center; gap: var(--sp-3); padding-left: var(--sp-4); }
+.ts-down > span { display: flex; flex-direction: column; }
+.ts-down b { font-weight: var(--fw-medium); }
+.ts-down .muted { font-size: var(--fs-sm); }
+.ts-pretend .ts-run-cols { margin-top: var(--sp-2); }
+.ts-pretend .ts-run-cols[data-side] { grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); }
+.ts-gives, .ts-calls { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-25); }
+.ts-gives { container: ts-gives / inline-size; }
+.ts-gives > header, .ts-calls > header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); min-height: var(--hit); }
+.ts-pretend h3 { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.ts-gives h3, .ts-calls h3 { flex: 1; }
+/* What it says and how it behaves share a line while there is room, and the second goes under the first when there is not. */
+.ts-give { display: flex; flex-wrap: wrap; align-items: center; }
+.ts-give + .ts-give, .ts-called + .ts-called { border-top: var(--bw) solid var(--hair); }
+.ts-give-main { box-sizing: border-box; flex: 1 1 260px; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); min-height: 60px; padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4); border: 0; background: none; color: var(--ink); font: inherit; text-align: left; }
+button.ts-give-main:hover { background: var(--hover); }
+button.ts-give-main > svg { flex: none; color: var(--faint); opacity: 0; }
+button.ts-give-main:is(:hover, :focus-visible) > svg { opacity: 1; }
+@media (hover: none) { button.ts-give-main > svg { opacity: 1; } }
+.ts-gives-words, .ts-called-words { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ts-gives-sub { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+.ts-where { min-width: 0; display: inline-flex; align-items: baseline; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-regular, 400); }
+.ts-where > .mono { min-width: 0; overflow-wrap: anywhere; }
+/* An open place in a path: a gap any value fits into, so it is drawn as one. */
+.ts-any { padding: 0 var(--sp-1); border-radius: var(--r-xs); border: var(--bw) dashed var(--hair3); color: var(--ink2); }
+.ts-give-do { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-4); }
+.ts-give-do .inp { font-size: var(--fs-sm); }
+.ts-give-do > div { width: 222px; }
+.ts-give-do > div + div { width: 146px; }
+.ts-give-do > .ts-hint { white-space: nowrap; }
+.ts-give[data-none] .ts-gives-words { color: var(--muted); }
+@container ts-gives (max-width: 760px) {
+  .ts-give[data-mood] .ts-give-main { flex-basis: 100%; min-height: 0; padding-block: var(--sp-25) 0; }
+  .ts-give[data-mood] .ts-give-do { padding-block: var(--sp-2) var(--sp-3); }
+}
+.ts-give[data-mood] .ts-give-do > div:first-child .inp { background-color: var(--warn-wash); color: var(--warn-ink); font-weight: var(--fw-medium); }
+.ts-give-want { flex-basis: 100%; display: flex; align-items: center; gap: var(--sp-15); padding: 0 0 var(--sp-25) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+.ts-give-want[data-tone="ok"] { color: var(--ok-ink); }
+.ts-give-want[data-tone="bad"] { color: var(--danger-ink); }
+.ts-calls-none { display: flex; gap: var(--sp-3); padding: var(--sp-5) var(--sp-4); border-radius: var(--r-xl); box-shadow: inset 0 0 0 1px var(--hair); color: var(--muted); line-height: var(--lh); }
+.ts-calls-none svg { flex: none; margin-top: var(--sp-05); }
+.ts-called > button:first-child { width: 100%; display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-2) var(--sp-3); border: 0; background: none; color: var(--ink); font: inherit; text-align: left; }
+.ts-called > button:first-child:hover { background: var(--hover); }
+.ts-called .ts-mark { margin-top: var(--sp-05); }
+.ts-called time { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+.ts-called-says { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ts-called[data-tone="bad"] .ts-called-says { color: var(--danger-ink); }
+.ts-called > .btn { margin: 0 0 var(--sp-25) calc(var(--sp-3) + var(--sp-25) + var(--sp-4)); }
+.ts-called-since { padding: 0 var(--sp-3) var(--sp-25) calc(var(--sp-3) + var(--sp-25) + var(--sp-4)); color: var(--ok-ink); font-size: var(--fs-sm); }
+.ts-called:first-child { animation: ts-rise var(--dur-slow) var(--ease) backwards; }
+html:is([data-motion="reduced"], [data-motion="off"]) .ts-called { animation: none; }
+@media (prefers-reduced-motion: reduce) { .ts-called { animation: none; } }
+.ts-sent { padding: var(--sp-1) var(--sp-3) var(--sp-3) calc(var(--sp-3) + var(--sp-25) + var(--sp-4)); font-size: var(--fs-sm); }
+.ts-sent h4 { display: flex; gap: var(--sp-2); margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ts-sent h4 .muted { font-weight: var(--fw-regular, 400); }
+.ts-sent dl { margin: 0; font-family: var(--mono); font-size: var(--fs-meta); line-height: var(--lh); }
+.ts-sent dl > div { display: grid; grid-template-columns: minmax(80px, 2fr) 3fr; gap: var(--sp-2); }
+.ts-sent dt { color: var(--muted); overflow-wrap: anywhere; }
+.ts-sent dd { margin: 0; overflow-wrap: anywhere; }
+.ts-sent pre { margin: 0; max-height: 320px; overflow: auto; font-family: var(--mono); font-size: var(--fs-meta); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.ts-write-at { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
+.ts-write-path { flex: 1 1 220px; min-width: 0; }
+.ts-write-status { min-height: var(--field-h); display: flex; align-items: center; }
+.ts-write-lock { display: flex; align-items: center; gap: var(--sp-15); }
+.ts-write-more > summary { width: fit-content; padding: var(--sp-1) 0; color: var(--muted); font-size: var(--fs-sm); }
+.ts-write-more > summary:hover { color: var(--ink); }
+.ts-write-more > div { padding-top: var(--sp-3); }
+.ts-write-tick { display: flex; align-items: center; gap: var(--sp-2); }
+.ts :is(.ts-give-main, .ts-called > button:first-child):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ts[data-narrow] .ts-socket { flex-wrap: wrap; padding-left: var(--sp-3); }
+.ts[data-narrow] .ts-socket-at { flex: 1 0 calc(100% - 80px); }
+.ts[data-narrow] .ts-socket .btn { flex: 1; }
+.ts[data-narrow] .ts-down { padding-left: var(--sp-1); }
+.ts[data-narrow] .ts-give-main { min-height: 0; padding-block: var(--sp-25) 0; }
+.ts[data-narrow] .ts-give-do { box-sizing: border-box; flex: 1 1 100%; flex-wrap: wrap; padding: var(--sp-2) var(--sp-4) var(--sp-3); }
+.ts[data-narrow] .ts-give-do > div { flex: 1 1 100px; width: auto; min-width: 0; }
+.ts[data-narrow] .ts-give-do > div:first-child { flex-basis: 100%; }

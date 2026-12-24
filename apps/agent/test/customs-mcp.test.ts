@@ -185,8 +185,8 @@ describe("walls on MCP tools in a run", () => {
 
 describe("what the host passes on beside the text", () => {
   it("is walled as the text is", () => {
-    const finder = new IdFinder([{ id: "ATL-7", room: ATLAS.id, roomName: ATLAS.name }] as never);
-    const issues = { issues: [{ id: "ATL-7", title: ATLAS_PRICE }, { id: "BIR-101", title: "Birch brief" }] };
+    const finder = new IdFinder(["ATL-207"]);
+    const issues = { issues: [{ id: "ATL-207", title: ATLAS_PRICE }, { id: "BIR-101", title: "Birch brief" }] };
     const w = wallMcpResult(finder, { ...result(issues), structured: issues });
     expect(w.found.size).toBe(1);
     expect(JSON.stringify(w.output)).not.toContain("12% off");

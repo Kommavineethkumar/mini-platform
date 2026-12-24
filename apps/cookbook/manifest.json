@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.17.0",
+  "version": "0.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -969,6 +969,10 @@
                     "type": "string"
                   }
                 },
+                "guests": {
+                  "type": "integer",
+                  "description": "How many people from outside the workspace come along. Left out when nobody brings any"
+                },
                 "notThisTime": {
                   "type": "array",
                   "description": "Who said that they do not eat along",
@@ -1071,11 +1075,45 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "whoGets": {
+                  "type": "string",
+                  "description": "Who said they get it, if anyone"
                 }
               },
               "required": [
                 "name",
                 "for"
+              ]
+            }
+          },
+          "leftOver": {
+            "type": "array",
+            "description": "What teammates said is left over of the dinners of the last days, the latest first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day of the dinner, YYYY-MM-DD"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Like “yesterday”"
+                },
+                "portions": {
+                  "type": "integer",
+                  "description": "Portions nobody has yet. 0 when the person has some of it and the rest is taken"
+                }
+              },
+              "required": [
+                "name",
+                "date",
+                "when",
+                "portions"
               ]
             }
           },
@@ -2407,7 +2445,7 @@
             "description": "What was done, as a sentence."
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "properties": {
               "action": {
                 "type": "string"

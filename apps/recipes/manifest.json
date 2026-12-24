@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.24.0",
+  "version": "1.27.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -251,7 +251,7 @@
             "type": "string",
             "description": "Start when this happens, one of the recipe's events from recipes.find.v1"
           },
-          "eventInputs": {
+          "watch": {"type": "object", "description": "With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves.", "properties": {"id": {"type": "string", "description": "The watch's id in the Browser"}, "title": {"type": "string", "description": "Its name, for the sentence that says what the routine waits for"}}, "required": ["id"]}, "eventInputs": {
             "type": "object",
             "description": "Inputs to fill from what happened, by input name. What fits is filled when left out",
             "additionalProperties": {
@@ -360,6 +360,10 @@
                 "type": "string",
                 "maxLength": 200,
                 "description": "What this run is for, by name"
+              },
+              "again": {
+                "type": "boolean",
+                "description": "The person said to run this thing again, though its last run may have finished"
               }
             },
             "required": [
@@ -388,22 +392,117 @@
       "output": {
         "type": "object",
         "properties": {
-          "status": {
+          "id": {
+            "type": "string",
+            "description": "the run's id"
+          },
+          "recipeId": {
             "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "handoff: the Agent part waits in handoff",
+            "enum": [
+              "ok",
+              "partial",
+              "error",
+              "handoff",
+              "skipped"
+            ]
           },
           "summary": {
-            "type": "string"
+            "type": "string",
+            "description": "what happened, in a line"
           },
           "steps": {
-            "type": "array"
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string",
+                  "description": "the step in words"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "error",
+                    "skipped",
+                    "denied"
+                  ]
+                },
+                "output": {
+                  "description": "what the action answered"
+                },
+                "error": {
+                  "type": "string",
+                  "description": "why it failed"
+                },
+                "note": {
+                  "type": "string",
+                  "description": "what happened, when status does not say"
+                }
+              },
+              "required": [
+                "action",
+                "status"
+              ]
+            }
           },
-          "prompt": {
-            "type": "string"
+          "at": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "durationMs": {
+            "type": "number"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "schedule",
+              "manual",
+              "agent"
+            ]
           },
           "text": {
+            "type": "string",
+            "description": "the agent's answer, with headless"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "what the agent is asked"
+          },
+          "error": {
             "type": "string"
+          },
+          "handoff": {
+            "type": "object",
+            "description": "The view that takes the Agent part over: mini.ui.openView takes it",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object"
+              }
+            }
           }
-        }
+        },
+        "required": [
+          "id",
+          "recipeId",
+          "status",
+          "summary",
+          "steps",
+          "at"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -1207,7 +1306,7 @@
           },
           "triggerOnEvent": {
             "type": "string",
-            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
+            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
           },
           "after": {
             "type": "object",
@@ -1225,15 +1324,15 @@
               }
             }
           },
-          "eventInputs": {
+          "watch": {"type": "object", "description": "With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves.", "properties": {"id": {"type": "string", "description": "The watch's id in the Browser"}, "title": {"type": "string", "description": "Its name, for the sentence that says what the routine waits for"}}, "required": ["id"]}, "eventInputs": {
             "type": "object",
-            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
+            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked and browser.page.changed), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
             "additionalProperties": {
               "type": "string"
             }
           },
           "cooldownSec": {
-            "description": "Seconds to leave between two runs the event starts. Left out, 10 to 60 depending on the event.",
+            "description": "Seconds to leave between two runs the event starts. Left out, 10 to 600 depending on the event. For browser.page.changed it counts for each page.",
             "type": "number",
             "minimum": 0
           },
@@ -1458,9 +1557,105 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.routines.pause.v1",
+      "title": "Pause all routines",
+      "description": "Pauses every routine at once: nothing starts by itself, on its schedule or because something happened, until recipes.routines.resume.v1 or until a time you give, when it ends by itself. No routine is changed, times that pass meanwhile are not made up for, and the person's Run now still works. Used again while they are paused, it changes when the pause ends.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "until": {
+            "type": "number",
+            "description": "When routines run again by themselves, in milliseconds, at most a year ahead. Leave it out to pause until they are turned back on"
+          },
+          "expected": {
+            "type": "string",
+            "description": "For an undo: the pause as the change left it. The action refuses if it has changed since."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "object",
+            "description": "Since when they are paused, and until when if a time was given (milliseconds)",
+            "properties": {
+              "since": {
+                "type": "number"
+              },
+              "until": {
+                "type": "number"
+              }
+            }
+          },
+          "on": {
+            "type": "number",
+            "description": "How many routines are on and wait for the end of the pause"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.routines.resume.v1",
+      "title": "Turn all routines back on",
+      "description": "Ends the pause of all routines now. Only the ones that were on run again: one that was switched off by itself, by the person or after failed runs, stays off. A pause the person made can only be ended by the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expected": {
+            "type": "string",
+            "description": "For an undo: the pause as the change left it. The action refuses if it has changed since."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "number",
+            "description": "How many routines are on"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.routine.list.v1",
       "title": "List routines",
-      "description": "The routines, with their schedule, next run, whether the host paused them and why, and recent history.",
+      "description": "The routines, with their schedule, next run, whether the host paused them and why, and recent history. While all routines are paused, paused says since and until when.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1472,6 +1667,18 @@
             "type": "array",
             "items": {
               "type": "object"
+            }
+          },
+          "paused": {
+            "type": "object",
+            "description": "Only while all routines are paused (recipes.routines.pause.v1): since when, and until when if a time was given",
+            "properties": {
+              "since": {
+                "type": "number"
+              },
+              "until": {
+                "type": "number"
+              }
             }
           }
         },
@@ -2390,7 +2597,8 @@
       "refreshSec": 60,
       "placements": [
         "sidebar",
-        "topbar"
+        "topbar",
+        "dashboard"
       ],
       "privacy": "private",
       "options": [
@@ -2404,7 +2612,8 @@
               "label": "None yet"
             }
           ],
-          "from": "recipes.widget.recipes.v1"
+          "from": "recipes.widget.recipes.v1",
+          "title": true
         }
       ],
       "preview": {

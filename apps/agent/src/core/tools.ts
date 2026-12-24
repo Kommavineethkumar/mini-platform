@@ -3,6 +3,7 @@
 import { PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
 import { findOrders } from "./orders";
 import { RECIPES_APP, RECIPE_LOOKUPS } from "./recipeOffer";
+import { isTableRead } from "./tableAsks";
 import { AGENT_APP_ID, type ActionInfo, type Mode, type ModelMessage, type ToolSpec } from "./types";
 
 const MAX_NAME = 64;
@@ -77,6 +78,8 @@ export interface ToolFilter {
    * exception: its reads (activity log, scratch storage, git) must match too, and only its guide is always offered.
    */
   allowedActions?: string[];
+  /** Offer what Tables answers from a file: only in a run of the person's own message (core/tableAsks.ts). Left out: never. */
+  tables?: boolean;
 }
 
 /** `notes.create.v1` (or its tool name) is that action; a trailing `*` is any action starting so (`notes.*`); `*` alone is any. */
@@ -220,6 +223,7 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
     }
     // A run draws on its own board with its own tools (core/liveboard/). These are how the apps carry that, how agents from outside draw, and how a person keeps their kits.
     if (/^canvas\.((live)?board|kit)\./.test(a.id)) return false;
+    if (isTableRead(a) && f.tables !== true) return false;
     if (isConnectAction(a)) {
       // Starting a program is not a read, and its side effect is "none" only because the host asks the person itself.
       // So read mode never offers it and an allowlist has to name it, or a bot or mail run would get it for free.
