@@ -129,8 +129,8 @@ export function insideApp(m: Pick<Manifest, "views" | "actions"> & Partial<Manif
   const views = m.views ?? [];
   if (views.length) out.push(`${views.length} ${views.length === 1 ? "screen" : "screens"}: ${views.map((v) => v.title).join(", ")}`);
   const actions = m.actions ?? [];
-  if (actions.length) out.push(`${actions.length} ${actions.length === 1 ? "action" : "actions"} that people, agents and the CLI can call`);
-  if (m.entry?.worker) out.push("A background worker");
+  if (actions.length) out.push(`${actions.length} ${actions.length === 1 ? "thing" : "things"} it can do when you or an agent ask`);
+  if (m.entry?.worker) out.push("A part that works in the background");
   if (m.settings?.length) out.push(`${m.settings.length} ${m.settings.length === 1 ? "setting" : "settings"}`);
   const open = extensionPointsOf(m);
   if (open.length) out.push(`${open.length === 1 ? "A place" : `${open.length} places`} for add-ons: ${open.map((p) => p.title).join(", ")}`);

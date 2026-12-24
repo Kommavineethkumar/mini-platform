@@ -33,10 +33,14 @@ const HELPS: Readonly<Record<string, readonly string[]>> = {
   sysmon: ["performance", "slow computer", "battery"],
   teamboard: ["to-do list", "projects", "kanban", "tickets"],
   terminal: ["command line", "shell", "ssh"],
-  trips: ["travel", "holiday", "vacation", "flights", "hotels", "packing list", "itinerary"],
+  trips: ["travel", "flights", "hotels", "holiday", "vacation", "packing list", "itinerary"],
   vault: ["passwords", "logins", "two-step codes", "security"],
   voice: ["dictation", "speaking", "microphone", "read aloud"],
 };
+
+/** The everyday words for what an app helps with: its maker's keywords, then Mini's own list. */
+export const helpsWith = (e: Pick<Findable, "packageId" | "id" | "keywords">): string[] =>
+  [...(e.keywords ?? []), ...(HELPS[/^dev\.mini\.([a-z0-9-]+)$/.exec(e.packageId ?? e.id ?? "")?.[1] ?? ""] ?? [])];
 
 /** Words that carry nothing to look for; a search made only of these is taken as it is. */
 const SMALL = new Set("a an and app apps are at by can do find for from get how i in is it me my of on or something that the thing things to track what when where which who with".split(" "));
@@ -83,7 +87,7 @@ export function findIn(e: Findable, query: string): Found | undefined {
   if (!words.length) return undefined;
   const says = e.summary || e.description || "";
   const id = lower(e.packageId ?? e.id);
-  const helps = [...(e.keywords ?? []), ...(HELPS[/^dev\.mini\.([a-z0-9-]+)$/.exec(id)?.[1] ?? ""] ?? [])];
+  const helps = helpsWith(e);
   const titles = actionTitles(e);
   // One field that holds every word is a better answer than words spread over several.
   const all = (text: string) => words.every((w) => holds(text, w));

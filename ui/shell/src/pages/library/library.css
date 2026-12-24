@@ -481,6 +481,11 @@
 .lib-touch .cmap-key[data-k="dim"], [data-testid="listing-touch"] .cmap-key[data-k="dim"] { background: none; box-shadow: inset 0 0 0 var(--bw) var(--muted); }
 .lib-touch > .ac-cells { margin-top: var(--sp-3); }
 
+/* The details sheet starts with what the app does, beside its icon, then what it helps with. */
+.lib-lead { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.lib-lead-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-body); }
+.lib-lead-t p { margin: 0; line-height: var(--lh); }
+.lib-lead-t .muted { font-size: var(--fs-sm); }
 /* Every tag with the same gap, however many there are. */
 .lib-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); }
 .lib-tags > [data-tag] { display: inline-flex; }

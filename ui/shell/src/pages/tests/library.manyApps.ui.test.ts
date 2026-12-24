@@ -164,3 +164,16 @@ describe("Installed with many apps", () => {
     expect(items().map((i) => i.textContent)).toEqual(["Settings"]);
   });
 });
+
+describe("the details sheet", () => {
+  it("starts with what the app does, and keeps counts under Technical details", async () => {
+    await show([own("bills", "Bills", { manifest: { views: [{ id: "a", title: "Bills" }], actions: [{ id: "x", title: "Add a bill" }, { id: "y", title: "See one bill" }], capabilities: [] } } as never), own("notes", "Notes")]);
+    act(() => { must(root.querySelector<HTMLButtonElement>(".lib-open")).click(); });
+    const sheet = must(document.body.querySelector('[role="dialog"]'));
+    expect(must(sheet.querySelector(".lib-lead")).textContent).toBe("Bills does one thingHelps with rent, subscriptions, electricity, insurance");
+    const inside = must(sheet.querySelector('[data-testid="inside-app"]'));
+    expect(inside.closest("details")?.querySelector("summary")?.textContent).toBe("Technical details");
+    expect(inside.closest("details")?.open).toBe(false);
+    expect(inside.textContent).toContain("2 things it can do when you or an agent ask");
+  });
+});
