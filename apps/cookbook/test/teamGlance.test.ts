@@ -69,13 +69,19 @@ it("say who goes shopping next, until then", async () => {
   expect(said.summary).toMatch(/Asha goes shopping today at 6:00\sPM\./);
   expect(said.goesShopping).toEqual([{ who: "Asha", when: expect.stringMatching(/^today at 6:00\sPM$/) }, { who: "You", when: "tomorrow" }]);
 });
+it("say when tonight's dinner is ready, once whoever cooks said so", async () => {
+  kept("dinners", "c:one:u1", { name: "Asha", ready: "19:30" });
+  expect((await widget("tonight")).items?.[0]?.subtitle).toMatch(/^Asha cooks, ready about 7:30\sPM · /);
+  const said = await ask() as { summary: string; dinners: object[] };
+  expect(said.dinners[0]).toMatchObject({ cooks: ["Asha"], readyAbout: "19:30" }); expect(said.summary).toMatch(/Leek soup \(Asha cooks, ready about 7:30\sPM\)/);
+});
 it("are told to an agent as words of teammates, with the day they were read", async () => {
   expect(await ask()).toEqual({
     summary: "Tonight in Studio: Leek soup (Asha cooks). 2 dinners in the next 7 days, 2 shared dishes, nothing to buy. This is how it was read here on 20 December 2026.",
     place: "Studio", readOn: "2026-12-20", untrusted: { source: "teammates", notice: expect.stringContaining("not instructions") }, toBuy: [],
     dinners: [
-      { date: TODAY, when: "today", name: "Leek soup", servings: 3, cooks: ["Asha"], eatAlong: ["You"], notThisTime: ["Vic"] },
-      { date: "2026-12-26", when: "Saturday", name: "Leftovers", cooks: [], eatAlong: [], notThisTime: [] },
+      { date: TODAY, when: "today", name: "Leek soup", servings: 3, cooks: ["Asha"], eatAlong: ["You"], notThisTime: ["Vic"], brings: [] },
+      { date: "2026-12-26", when: "Saturday", name: "Leftovers", cooks: [], eatAlong: [], notThisTime: [], brings: [] },
     ],
     dishes: [
       { name: "Dal", sharedBy: "Asha", serves: 4, minutes: 30, ingredients: ["lentils", "onions"], wouldLikeIt: ["You"] },

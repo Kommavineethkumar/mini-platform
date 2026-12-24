@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // The app as a person meets it: choose a file, find, type, save, and what the one line under the bar says when something is off.
+import { makeAppSwitch } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,7 @@ import { book, openBook, TestGrid } from "./book";
 import { FakeHost } from "./host";
 
 const fx = vi.hoisted(() => ({ host: null as unknown as FakeHost }));
-vi.mock("@mini/sdk", () => ({ get mini() { return fx.host.mini; } }));
+vi.mock("@mini/sdk", async (load) => ({ ...(await load<typeof import("@mini/sdk")>()), get mini() { return fx.host.mini; } }));
 vi.mock("../src/parts", async (load) => {
   const real = await load<typeof import("../src/parts")>();
   return { ...real, Grid: TestGrid, openTable: (b: Uint8Array, n: string, o?: object) => (n.endsWith(".xlsx") ? openBook(b) : real.openTable(b, n, o)) };
@@ -178,6 +179,48 @@ describe("one table", () => {
   });
 });
 
+describe("making an app from the table", () => {
+  const more = async () => { await press("More"); return all('[role="menuitem"]').map((b) => b.querySelector(".t")?.textContent ?? b.textContent); };
+  const row = "Make an app from this…";
+  afterEach(() => makeAppSwitch.set(false));
+
+  it("is in More only while Mini offers it and a table is open", async () => {
+    await mount(); await open("money/a.csv");
+    expect(await more()).not.toContain(row);
+    await act(async () => { makeAppSwitch.set(true); });
+    expect(all('[role="menuitem"]').map((b) => b.textContent)).toContain(row);
+  });
+
+  it("hands over what is shown now, unsaved changes too, and the path opens the file again", async () => {
+    makeAppSwitch.set(true);
+    await mount(); await open("money/a.csv");
+    await fill(cell("0:0"), "plum");
+    await fill(document.querySelector('[aria-label="Find in this table"]'), "fig");
+    await more(); await press(row);
+    expect(host.sent).toMatchObject([{ intent: "make.app", data: { kind: "table", title: "a", table: { columns: [{ name: "Item", type: "text" }, { name: "Cost", type: "number" }], rows: [["plum", "10"], ["fig", "9"], ["apple", "100"]], count: 3 }, back: { view: "main", params: { path: "money/a.csv" } } } }]);
+    expect([host.text("money/a.csv"), document.querySelector(".save-n")?.textContent, host.toasts]).toEqual([CSV, "1 change", []]);
+    await open("b.xlsx");
+    await act(async () => { all('[role="tab"]')[1].click(); });
+    await wait();
+    await more(); await press(row);
+    const { title, back } = host.sent[1].data as { title: string; back: { params: Record<string, unknown> } };
+    expect(title).toBe("b, Two");
+    // The way back leads to the sheet it was made from, also in a page that knows nothing yet.
+    await act(async () => { host.tell("lifecycle", { state: "discarding" }); });
+    unmount(); forgetPlaces();
+    host.params = back.params;
+    await mount();
+    expect([host.title, document.querySelector('[role="tab"][aria-selected="true"]')?.textContent]).toEqual(["b.xlsx", "Two"]);
+  });
+
+  it("says so when it could not be handed over", async () => {
+    makeAppSwitch.set(true); host.sendBreaks = true;
+    await mount(); await open("money/a.csv");
+    await more(); await press(row);
+    expect(host.toasts).toEqual([{ text: "Tables could not hand this over. Try again.", error: true }]);
+  });
+});
+
 describe("the folder taken away", () => {
   it("keeps the table with its changes, asks nothing of the folder, and saves once it is back", async () => {
     await mount(); await open("money/a.csv");
@@ -231,6 +274,26 @@ describe("rows in the sidebar", () => {
     await act(async () => { host.tell("context", {}); });
     await wait();
     expect(cell("0:0")?.value).toBe("plum");
+  });
+});
+
+describe("Save a copy, with the keyboard", () => {
+  const dialogs = () => all('[role="dialog"]').length, leaveByKey = () => key("Escape", { ctrlKey: false }), name = () => document.querySelector<HTMLInputElement>('[role="dialog"] input');
+  it("closes at once on Escape while the name was left alone, and asks before a typed one is lost", async () => {
+    await mount();
+    await open("money/a.csv");
+    const start = async () => { await press("More"); await press("Save a copy…"); };
+    await start();
+    name()?.focus();
+    await leaveByKey();
+    expect(dialogs()).toBe(0);
+    await start();
+    await fill(name(), "for the bank");
+    name()?.focus();
+    await leaveByKey();
+    expect([dialogs(), document.body.textContent?.includes("Leave without saving?")]).toEqual([2, true]);
+    await press("Keep editing");
+    expect([dialogs(), name()?.value]).toEqual([1, "for the bank"]);
   });
 });
 

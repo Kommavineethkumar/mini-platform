@@ -45,7 +45,7 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
       { id: "k4", subRunId: "x4", task: "Sort video", status: "running", startedAt: 1 },
     ] });
     const h = haltedSummary(run({ steps: [step("List Downloads", { risk: "read" }), fan] }));
-    expect(h.counts).toBe("1 of 4 sub-tasks is done, 1 failed; 2 are left.");
+    expect(h.counts).toBe("1 of 4 parts is done, 1 failed; 2 are left.");
     expect(h.left).toEqual(["Sort music", "Sort video"]);
     expect(h.title).toBe("Stopped");
   });
@@ -92,8 +92,11 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
   it("says why, for the person's stop and for each limit", () => {
     expect(haltedWhy(run({ reason: "max_steps", maxSteps: 3 }))).toBe("Reached the step limit (3 steps).");
     expect(haltedWhy(run({ reason: "budget", budget: 20000 }))).toBe("Stopped at the token budget (20,000 tokens).");
-    expect(haltedWhy(run({ reason: "cost_budget" }))).toBe("Stopped at the cost budget.");
+    expect(haltedWhy(run({ reason: "cost_budget" }))).toBe("Stopped at the spending limit.");
     expect(haltedWhy(run({ reason: "cost_budget", costBudgetUsd: 2 }))).toBe("Stopped at the $2.00 spending limit.");
+    const lead = (usd: number) => haltedSummary(run({ reason: "cost_budget", costBudgetUsd: 0.3, cost: { usd, unpriced: false } })).lead;
+    expect(lead(0.25)).toBe("The next step could go over the $0.30 spending limit.");
+    expect(lead(0.31)).toBe("Reached the $0.30 spending limit.");
     expect(haltedWhy(run({ reason: "max_minutes" }))).toBe("Stopped at the goal's time limit.");
     expect(haltedWhy(run({ reason: "no_progress" }))).toBe("Stopped because it was not making progress.");
     expect(haltedWhy(run({ reason: "stopped" }))).toBe("Stopped before it finished.");

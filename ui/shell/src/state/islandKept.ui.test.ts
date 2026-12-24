@@ -2,7 +2,7 @@
 // A window that starts, or comes back, takes in the live entries the host kept (docs/CONTRACT.md § 3.11 "What is up now").
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyActivities } from "@mini/sdk/activities";
-import { activityState, catchUp, forgetApp, givenBack, receiveActivity, routeAct, sweepNow, type RouteEnv } from "./islandActivities";
+import { activityState, catchUp, closedElsewhere, forgetApp, givenBack, receiveActivity, routeAct, sweepNow, type RouteEnv } from "./islandActivities";
 
 const T = Date.now();
 const KEY = "a.focus/block";
@@ -78,6 +78,24 @@ describe("a window that starts", () => {
     expect(keys()).toEqual(["a.focus/p.a"]);
     sweepNow(T + 200);
     expect(keys()).toEqual([]);
+  });
+});
+
+describe("another window of Mini", () => {
+  it("closes here what the person closed there, that life of it only, and tells the app once", async () => {
+    receiveActivity(start());
+    const told = vi.mocked(env.command).mock.calls.length;
+    closedElsewhere(JSON.stringify({ [KEY]: T - 5000, "a.focus/gone": T }));
+    expect(keys()).toEqual([KEY]);
+    closedElsewhere(JSON.stringify({ [KEY]: T }));
+    expect(keys()).toEqual([]);
+    receiveActivity(ev("update", { patch: { progress: 0.5 } }));
+    expect(keys()).toEqual([]);
+    expect(vi.mocked(env.command).mock.calls.length).toBe(told);
+    receiveActivity(start(T + 10)); // its next start shows, in both windows
+    expect(keys()).toEqual([KEY]);
+    for (const raw of [null, "", "[1]", "{"]) closedElsewhere(raw);
+    expect(keys()).toEqual([KEY]);
   });
 });
 

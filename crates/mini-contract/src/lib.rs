@@ -723,6 +723,12 @@ pub struct ActionDef {
     /// memory). CLI, MCP and cross-app callers then need an approval (data protection, D7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads: Option<String>,
+    /// `"every-time"`: an agent's call asks the person before every single run, whatever a rule, a mode or an earlier yes says,
+    /// and only Mini's own Agent, in a chat with the person there, may ask at all (CONTRACT § 4.2). The app's worker says what
+    /// the call will do ([`DESCRIBE_CALL`]). Any other value counts as `"every-time"`: a word this host does not know is never a
+    /// way to run unasked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks: Option<String>,
     /// Trust (TRUST-SPEC.md 5.8): optional hints for the approval card (kind, undo, cost, extra Where keys).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<ActionCardHint>,
@@ -754,6 +760,8 @@ struct ActionDefWire {
     #[serde(default)]
     reads: Option<String>,
     #[serde(default)]
+    asks: Option<String>,
+    #[serde(default)]
     card: Option<ActionCardHint>,
     #[serde(default)]
     preview: Option<Value>,
@@ -773,6 +781,7 @@ impl From<ActionDefWire> for ActionDef {
             timeout_ms: w.timeout_ms,
             view: w.view,
             reads: w.reads,
+            asks: w.asks,
             card: w.card,
             preview,
         }
@@ -896,6 +905,48 @@ pub const CAPABILITIES: &[&str] = &[
     "web.pdf",
 ];
 
+/// What an app does with a capability, in the words a person reads when it is refused: "Habits is not allowed to use reminders
+/// and schedules." The names are the ones the Library's permission lines show (sdk/types/capabilities.ts `title`); the test
+/// below reads that table, so the two cannot drift. `None` for an id this version does not know.
+pub fn capability_use(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "storage.kv" => "use its own storage",
+        "storage.docs" => "use its own search index",
+        "storage.person" => "use your own data across workspaces",
+        "host.fs" => "use your files",
+        "host.git" => "use Git",
+        "host.pty" => "use the terminal",
+        "host.process" => "run programs on this computer",
+        "net.fetch" => "use the network",
+        "host.webview" => "show web pages",
+        "vault" => "use the vault",
+        "model" => "use AI models",
+        "condense" => "shorten or translate text",
+        "actions.invoke" => "use other apps' actions",
+        "notify" => "show notifications",
+        "portal.api" => "use your organisation's portal",
+        "shell.views" => "open other apps",
+        "activity.read" => "read the activity log",
+        "browser.data" => "use browser data",
+        "schedule" => "use reminders and schedules",
+        "speech" => "use speech on this device",
+        "device.microphone" => "use the microphone",
+        "shell.sidebar" => "use the sidebar",
+        "host.service" => "run a helper program",
+        "host.metrics" => "see Mini's own resource use",
+        "system.read" => "see this computer's resource use",
+        "collab.messages" => "use team messages",
+        "channels.read" => "see your connected chats",
+        "channels.send" => "send messages to your chats",
+        "host.desktop" => "use other programs",
+        "skills.write" => "save skills",
+        "shell.launcher" => "change the launcher",
+        "web.pdf" => "save PDFs from the web",
+        topbar_activities::CONSENT_ID => "show top bar alerts",
+        _ => return None,
+    })
+}
+
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
 /// its own views, but declaring it asks the person to let the app open other apps and hand them work.)
 pub const AUTO_GRANTED: &[&str] = &["storage.kv", "storage.docs", "notify", "shell.sidebar"];
@@ -981,6 +1032,11 @@ impl Manifest {
             }
             if a.handler == Handler::Worker && self.entry.worker.is_none() {
                 return Err(MiniError::invalid(format!("action {} uses a worker but entry.worker is missing", a.id)));
+            }
+            if let Some(asks) = &a.asks {
+                if asks != "every-time" || a.handler != Handler::Worker {
+                    return Err(MiniError::invalid(format!("action {}: asks takes \"every-time\", on an action with handler \"worker\"", a.id)));
+                }
             }
         }
         if self.entry.widget_worker.is_some() && self.entry.worker.is_none() {
@@ -1443,7 +1499,17 @@ pub struct InvokeRequest {
     /// Retry identity: the same caller repeating the same key never runs a side-effecting action twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
+    /// The person is in the chat this call comes from and can answer (CONTRACT § 4.2). Counted only for Mini's own Agent calling
+    /// from its open view; every other way in clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attended: bool,
 }
+
+/// The worker handler an action with `asks: "every-time"` is described by. The host adds it to its own copy of the manifest for
+/// the one call, so it is no action: nobody can list it or call it.
+pub const DESCRIBE_CALL: &str = "describeCall";
+/// The input key the host puts what the person said yes to under, for the run it allows: `{ plan }`. No caller can send it.
+pub const ASKED_KEY: &str = "$asked";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", rename_all_fields = "camelCase")]
@@ -1774,6 +1840,17 @@ pub struct LocalTurn {
     pub conversation: Option<String>,
     /// The conversation's messages in order, each as its role and its text.
     pub messages: Vec<(String, String)>,
+    /// The project folder the person gave this conversation. `None` runs the agent in an empty folder of its own.
+    pub project: Option<LocalProject>,
+}
+
+/// A project folder a local agent works in for one conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalProject {
+    /// The folder itself: found, not a link, and directly inside the workspace folder.
+    pub folder: PathBuf,
+    /// Whether the agent may change files in it without asking each time. Commands and everything outside it still ask.
+    pub edit: bool,
 }
 
 /// The document layouts that hosts can index from an app's sealed KV storage.
@@ -2286,6 +2363,24 @@ mod tests {
             m.capabilities.push(serde_json::from_value(json!({ "id": "host.desktop", "apps": apps })).unwrap());
         }
         assert!(m.validate().unwrap_err().message.contains("only once"));
+    }
+
+    /// Every capability has words for a refusal, never its id, and they name it as the Library does.
+    #[test]
+    fn every_capability_has_the_librarys_name_in_a_refusal() {
+        let table = include_str!("../../../sdk/types/capabilities.ts");
+        let words = |s: &str| -> Vec<String> {
+            s.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(|w| w.trim_end_matches('s').to_string()).filter(|w| w.len() > 2 && !["and", "the", "own", "it", "your", "read", "change"].contains(&w.as_str())).collect()
+        };
+        for id in CAPABILITIES {
+            let said = capability_use(id).unwrap_or_else(|| panic!("no words for {id}"));
+            assert!(!said.contains('.'), "{id} reads as an id: {said}");
+            let case = table.split(&format!("case \"{id}\":")).nth(1).unwrap_or_else(|| panic!("{id} is not in the Library's table"));
+            let title = case.split("title:").nth(1).and_then(|t| t.split("sentence").next()).unwrap();
+            let named = words(title);
+            assert!(words(said).iter().any(|w| named.contains(w)), "{id}: \"{said}\" does not name what the Library calls {title}");
+        }
+        assert_eq!(capability_use("made.up"), None);
     }
 
     #[test]

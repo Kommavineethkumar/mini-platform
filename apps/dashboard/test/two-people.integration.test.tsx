@@ -10,13 +10,15 @@ import { TEAM_ROOM, dayEnd, type TeamLine } from "../src/core/teamToday";
 const DASH = "dev.mini.dashboard", SCHEDULE = "dev.mini.schedule";
 
 /** The Dashboard as one person: its own copy of the modules, on that person's real `mini` and host. */
-async function page(m: Mini) {
+async function page(m: Mini, schedule?: () => unknown) {
   await m.kv.set(SETUP_DISMISSED_KEY, true);
   vi.resetModules();
   vi.doMock("@mini/sdk", async (load) => ({ ...(await load<object>()), mini: m }));
   const [{ render, h }, { App }, { Store }, { createHost }, { isTeamWorkspace }] = await Promise.all([import("preact"), import("../src/ui/App"), import("../src/store"), import("../src/host"), import("@mini/types/workspace")]);
   const host = createHost({ token: () => "held by mini", hostUrl: () => m.hostUrl } as never);
   const store = new Store({ host, kv: m.kv, settings: {}, workspace: () => m.context.workspace, inOrg: () => isTeamWorkspace(m.context), contextKey: () => JSON.stringify(m.context) });
+  // What Schedule would tell this person of who is away; without it, the Schedule that is installed is asked.
+  if (schedule) { const ask = store.readOther.bind(store); store.readOther = async (id, ...o) => (id === "schedule.events.list.v1" ? schedule() : ask(id, ...o)); }
   const root = document.createElement("div");
   document.body.append(root);
   await store.load();
@@ -605,3 +607,211 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a goal that counts itself: a task finis
     await everywhere("the other board", "Launch the site", "0 of 1 task");
   } finally { for (const p of pages) p.leave(); await t.end(); }
 }, 240_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("duties: two people change the same turn at once and one of them is told, and a viewer only reads", async () => {
+  const BOARD = "dev.mini.teamboard";
+  const t = await team({ people: ["Asha", "Ben", "Cleo", { name: "Vic", role: "viewer" }], apps: [DASH, SCHEDULE, BOARD] });
+  const pages: { leave(): void }[] = [];
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH), p = await page(m); pages.push(p);
+    if (who !== "Vic") await p.box();
+    const all = <T extends HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
+    const lines = () => [...(p.card()?.querySelectorAll(".du-say") ?? [])].map((x) => x.textContent ?? "");
+    const menu = async (name: string) => { (await until(name, () => [...p.root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === name))).click(); };
+    // One page at a time has a menu open, so the rows on screen are its own.
+    const row = (name: string) => until(name, () => all('[role="menuitem"]').find((x) => x.textContent === name));
+    const pick = async (from: string, name: string) => { await menu(from); (await row(name)).click(); await until("the menu closes", () => !all('[role="menuitem"]').length); };
+    return { m, p, lines, menu, row, pick, why: () => p.card()?.querySelector(".du-why")?.textContent ?? "", press: async (name: string) => { (await until(name, () => [...p.root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name && !b.disabled))).click(); } };
+  };
+  try {
+    const a = await open("Asha");
+    // Asha sets it up from the team as Board lists it.
+    await a.pick("More for Team today", "Add a duty that goes round…");
+    const title = await until("the sheet", () => a.p.root.querySelector<HTMLInputElement>('[name="duty-title"]'));
+    title.value = "Support"; title.dispatchEvent(new Event("input", { bubbles: true }));
+    for (const who of ["Asha (you)", "Ben", "Cleo"]) {
+      const [choice, id] = await until(who, () => { const s = a.p.root.querySelector<HTMLSelectElement>(".du-add select"), o = [...(s?.options ?? [])].find((x) => x.textContent === who); return s && o ? [s, o.value] as const : null; });
+      choice.value = id; choice.dispatchEvent(new Event("change", { bubbles: true }));
+      await until(`${who} in the order`, () => [...a.p.root.querySelectorAll(".du-who")].some((x) => x.textContent === who));
+    }
+    expect(a.p.root.querySelector(".du-add")?.textContent ?? "").not.toContain("read who is in the team");
+    await a.press("Add");
+    await until("her turn", () => a.lines()[0]?.startsWith("Your turn: Support until "));
+
+    const b = await open("Ben"), v = await open("Vic");
+    await until("Ben reads it", () => /^Support: Asha until .+, then you$/.test(b.lines()[0] ?? ""));
+    await until("Vic reads it", () => /^Support: Asha until .+, then Ben$/.test(v.lines()[0] ?? ""));
+    expect(v.p.card()?.querySelector(".du-line button")).toBeNull();
+
+    // At one moment Asha hands her turn to Cleo and Ben takes it. One is first; the other reads who has it, on the duty; everyone reads the same.
+    await a.menu("More for Support"); const hand = await a.row("Hand this turn to Cleo");
+    await b.menu("More for Support"); const take = await b.row("Take this turn");
+    hand.click(); take.click();
+    await until("one of them is told", () => a.why() || b.why());
+    const benHas = !!a.why(), who = benHas ? "Ben" : "Cleo";
+    expect([a.why(), b.why()].filter(Boolean)).toEqual([expect.stringMatching(new RegExp(`^Someone was first: ${who} has this turn now`))]);
+    await until("the same for everyone", () => v.lines()[0]?.startsWith(`Support: ${who}, for Asha, until `) && a.lines()[0]?.startsWith(`Support: ${who}, for you, until `) && b.lines()[0]?.startsWith(benHas ? "Your turn: Support for Asha until " : "Support: Cleo, for Asha, until "));
+
+    // Whoever was first takes it back, and it is Asha's again for all.
+    await (benHas ? b : a).press("Undo");
+    await until("Asha's again", () => [b, v].every((x) => x.lines()[0]?.startsWith("Support: Asha until ")) && a.lines()[0]?.startsWith("Your turn: Support until "));
+
+    // Two different turns handed over at once are both kept: Asha's this week, Ben's next one.
+    const rows = await a.m.collab.room<Record<string, unknown>>("duties", { presenceMs: 0 });
+    await a.menu("More for Support"); const mine = await a.row("Hand this turn to Cleo");
+    await b.menu("More for Support"); const next = await until("Ben's next turn", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => /^Hand my turn from .+ to Cleo$/.test(x.textContent ?? "")));
+    mine.click(); next.click();
+    await until("both", () => Object.keys((rows.entries().find((e) => e.id.startsWith("turns."))?.value as { turns?: object } | undefined)?.turns ?? {}).length === 2);
+    expect([a.why(), b.why()]).toEqual(["", ""]);
+    // Cleo has both, and then her own: nobody else comes before Asha again.
+    await until("Cleo until Asha", () => /^Support: Cleo, for Asha, until .+, then Asha$/.test(v.lines()[0] ?? ""));
+
+    // A viewer cannot write, whatever a page of theirs would show.
+    const look = await v.m.collab.room<Record<string, unknown>>("duties"), e = await until("Vic's copy", () => look.entries().find((x) => x.id.startsWith("duty.")));
+    await expect(look.update(e.id, { ...e.value, title: "Mine" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+
+    // Removed by Ben, gone for all; his Undo brings it back with the turns that were handed over.
+    await b.pick("More for Support", "Remove for everyone");
+    await until("gone", () => [a, b, v].every((x) => x.lines().length === 0));
+    await b.press("Undo");
+    await until("back", () => [a, b, v].every((x) => x.lines()[0]?.startsWith("Support: Cleo, for ")));
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a duty whose person is away: Ben and Cleo take the days at once and one is told, everyone reads who has them, Undo works, and Asha reads it when she looks again", async () => {
+  const BOARD = "dev.mini.teamboard", DAY = 24 * 3_600_000;
+  const t = await team({ people: ["Asha", "Ben", "Cleo", { name: "Vic", role: "viewer" }], apps: [DASH, SCHEDULE, BOARD] });
+  const pages: { leave(): void }[] = [];
+  const dayAt = (n: number) => { const d = new Date(Date.now() + n * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  try {
+    const [asha, ben, cleo] = [t.of("Asha"), t.of("Ben"), t.of("Cleo")];
+    // Asha has two weeks from yesterday, and is away on two days of them. She has not named who covers.
+    const [one, two] = [dayAt(1), dayAt(2)];
+    const away = (who: string) => () => ({ events: [], away: [{ person: "Asha", from: one, to: two, ...(who === "Asha" ? { yours: true } : {}) }] });
+    const ma = await asha.mini(DASH), rows = await ma.collab.room<Record<string, unknown>>("duties", { presenceMs: 0 });
+    await rows.update("duty.d", { title: "Support", people: [asha, ben, cleo].map((x, i) => ({ id: x.id, name: ["Asha", "Ben", "Cleo"][i] })), every: "2weeks", start: dayAt(-1), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, name: "Asha" });
+    const open = async (who: string, m?: Mini) => {
+      const mini = m ?? await t.of(who).mini(DASH), p = await page(mini, away(who)); pages.push(p);
+      const notes = () => [...(p.card()?.querySelectorAll(".du-note") ?? [])].map((x) => x.textContent ?? "").join(" ");
+      const find = (say: RegExp) => [...p.root.querySelectorAll<HTMLButtonElement>("button")].find((b) => say.test(b.getAttribute("aria-label") ?? b.textContent ?? "") && !b.disabled);
+      return { p, m: mini, notes, why: () => p.card()?.querySelector(".du-why")?.textContent ?? "", find };
+    };
+    // Asha looks before anything is arranged, and leaves.
+    const a = await open("Asha", ma);
+    await until("her own days", () => a.notes().startsWith("You are away tomorrow and "));
+    const key = `dashboard.since.v1:${ma.collab.scope().key}`;
+    type Kept = { at: number; on: number; base: Record<string, Record<string, string>> };
+    await until("it is remembered", async () => (await ma.kv.get(key) as Kept | null)?.base?.duties?.d);
+    a.p.leave();
+    await new Promise((r) => setTimeout(r, 300));
+    const was = await until("the record", () => ma.kv.get(key) as Promise<Kept | null>);
+    await ma.kv.set(key, { ...was, at: was.at - 2 * DAY, on: was.on - 2 * DAY });
+
+    const b = await open("Ben"), c = await open("Cleo"), v = await open("Vic");
+    for (const x of [b, c, v]) await until("they read that she is away", () => x.notes().startsWith("Asha is away tomorrow and "));
+    expect(v.p.card()?.querySelector(".du-line button")).toBeNull();
+    // At one moment both take them.
+    const [mine, hers] = [await until("Ben's press", () => b.find(/^Take tomorrow and .+ of Support$/)), await until("Cleo's press", () => c.find(/^Take tomorrow and .+ of Support$/))];
+    mine.click(); hers.click();
+    await until("one of them is told", () => b.why() || c.why());
+    const benHas = !!c.why(), who = benHas ? "Ben" : "Cleo", first = benHas ? b : c;
+    expect([b.why(), c.why()].filter(Boolean)).toEqual([expect.stringMatching(new RegExp(`^Someone was first: ${who} has tomorrow and .+ now, so nothing more was changed\\.$`))]);
+    await until("everyone reads who has them", () => v.notes().startsWith(`${who} covers tomorrow and `) && first.notes().includes("You cover tomorrow and "));
+    expect(rows.get("days.d")?.value.days).toEqual(Object.fromEntries([one, two].map((d) => [d, { to: expect.objectContaining({ id: t.of(who).id }), for: asha.id }])));
+
+    // Undone, they are missing again for all; Cleo hands them to Ben from her line.
+    (await until("Undo", () => first.find(/^Undo$/))).click();
+    await until("missing again", () => [b, c, v].every((x) => x.notes().includes("Asha is away tomorrow and ")));
+    (await until("the suggestion", () => c.find(/^Hand tomorrow and .+ of Support to Ben$/))).click();
+    await until("Ben has them", () => v.notes().startsWith("Ben covers tomorrow and "));
+
+    // A viewer cannot write it, whatever a page of theirs would show.
+    const look = await v.m.collab.room<Record<string, unknown>>("duties");
+    await expect(look.update("days.d", { days: {}, name: "Vic" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+
+    // Asha comes back: she is told what was arranged, first on the list of what changed, then on the duty itself.
+    const again = await open("Asha", ma), box = () => again.p.root.querySelector<HTMLElement>('[data-testid="since"]');
+    (await until("the line", () => box()?.querySelector("button"))).click();
+    await until("who covers", () => box()?.querySelector(".sl-line")?.textContent?.startsWith("Ben covers for you: Support tomorrow and "));
+    expect(again.notes()).toMatch(/^Ben covers for you tomorrow and /);
+    box()?.querySelector<HTMLElement>(".sl-line")?.click();
+    await until("the duty has the keyboard", () => document.activeElement?.getAttribute("data-duty") === "d");
+    expect(NAMED(again.p.card()?.querySelector(".du-say")?.textContent)).toBe("Your turn: Support until , then Ben");
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);
+/** A duty's line without its day. */
+const NAMED = (line: string | null | undefined): string => (line ?? "").replace(/until [^,]+(?:, [^,]*\d[^,]*)?,/, "until ,");
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("since you last looked: Ben comes back after days and reads what Asha changed, his own left out, and nobody can tell that he did", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [DASH] }), DAY = 24 * 3_600_000;
+  const pages: { leave(): void }[] = [];
+  const dayAt = (n: number) => { const d = new Date(Date.now() + n * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  try {
+    const ben = t.of("Ben"), asha = t.of("Asha"), ma = await asha.mini(DASH), mb = await ben.mini(DASH);
+    const NAMES = ["notices", "questions", "goals", "dates", "duties"] as const;
+    const roomsOf = async (m: Mini) => Object.fromEntries(await Promise.all(NAMES.map(async (n) => [n, await m.collab.room<Record<string, unknown>>(n, { presenceMs: 0 })] as const)));
+    const ra = await roomsOf(ma), rb = await roomsOf(mb), put = (n: string, id: string, v: Record<string, unknown>, r = ra) => r[n]?.update(id, v) as Promise<unknown>;
+    const until14 = Date.now() + 14 * DAY, zone = Intl.DateTimeFormat().resolvedOptions().timeZone, people = [{ id: asha.id, name: "Asha" }, { id: ben.id, name: "Ben" }];
+    await put("goals", "goal.g", { title: "Customers", name: "Asha", born: Date.now(), start: 0, target: 9000 });
+    await put("dates", "date.x", { title: "Release", day: dayAt(5), name: "Asha" });
+    await put("dates", "date.gone", { title: "Party", day: dayAt(6), name: "Asha" });
+    await put("duties", "duty.d", { title: "Support", people, every: "2weeks", start: dayAt(-1), zone, name: "Asha" });
+
+    // The first time ever: all of that is there, and none of it is called new.
+    const first = await page(mb); pages.push(first);
+    await until("the cards", () => ["Customers", "Release", "Support: Asha"].every((w) => first.root.textContent?.includes(w)));
+    const key = `dashboard.since.v1:${mb.collab.scope().key}`;
+    type Kept = { at: number; on: number; base: Record<string, Record<string, string>> };
+    const kept = () => mb.kv.get(key) as Promise<Kept | null>;
+    await until("it is remembered", async () => { const b = (await kept())?.base; return !!b?.goals?.g && !!b.dates?.gone && b.duties?.d === asha.id && b.questions; });
+    expect(first.root.querySelector('[data-testid="since"]')).toBeNull();
+    first.leave();
+    // As if that had been two days ago.
+    await new Promise((r) => setTimeout(r, 300));
+    const was = await until("the record", kept);
+    await mb.kv.set(key, { ...was, at: was.at - 2 * DAY, on: was.on - 2 * DAY });
+
+    // Asha changes a few things, one of them twice, and takes one away. Ben changes one himself, from another computer.
+    await put("notices", `notice.n.${asha.id}`, { text: "Office closed on Tuesday", name: "Asha", until: until14, rev: 1 });
+    await put("questions", `ask.q.${asha.id}`, { ask: "Where for lunch?", answers: ["Thai", "Pizza"], many: false, name: "Asha", until: until14, rev: 1 });
+    await put("goals", "step.g.s1", { d: 1000, name: "Asha" }); await put("goals", "step.g.s2", { d: 2000, name: "Asha" });
+    await put("dates", "date.x", { title: "Release", day: dayAt(7), name: "Asha", did: "changed" }); await put("dates", "date.x", { title: "Release", day: dayAt(8), name: "Asha", did: "changed" });
+    await ra.dates?.remove("date.gone");
+    await put("duties", "turns.d", { turns: { [dayAt(-1)]: { to: people[1], every: "2weeks" } }, name: "Asha" });
+    await put("dates", "date.own", { title: "My day", day: dayAt(9), name: "Ben" }, rb);
+    await until("Ben's host has it", () => rb.duties?.get("turns.d") && rb.dates?.get("date.x")?.by === asha.id && !rb.dates?.get("date.gone") && rb.goals?.get("step.g.s2"));
+
+    const b = await page(mb); pages.push(b);
+    const box = () => b.root.querySelector<HTMLElement>('[data-testid="since"]'), lines = () => [...(box()?.querySelectorAll<HTMLElement>(".sl-line") ?? [])];
+    const line = await until("the line", () => box()?.querySelector("button")), day = new Date(was.at - 2 * DAY).toLocaleDateString(undefined, { weekday: "long" });
+    expect(line.textContent).toBe(`5 things changed since ${day}`);
+    line.click(); await until("the list", () => lines().length);
+    expect(lines().map((l) => l.textContent)).toEqual([
+      "Asha asks: Where for lunch?", expect.stringMatching(/^Your turn: Support/), "Asha put up a notice: Office closed on Tuesday", "Goal moved: Customers from 0 to 3 of 9", expect.stringMatching(/^Date moved: Release from /),
+    ]);
+
+    // What Asha does now he sees happen: it is not counted. What she takes back is not listed any more.
+    await put("dates", "date.live", { title: "Offsite", day: dayAt(3), name: "Asha" });
+    await until("it is on his card", () => b.root.querySelector('[data-testid="team-dates"]')?.textContent?.includes("Offsite"));
+    expect(lines()).toHaveLength(5);
+    await ra.notices?.remove(`notice.n.${asha.id}`);
+    await until("one less", () => box()?.querySelector("button")?.textContent === `4 things changed since ${day}`);
+
+    // A press goes to the thing itself.
+    lines()[1]?.click();
+    await until("his duty has the keyboard", () => document.activeElement?.getAttribute("data-duty") === "d");
+    [...(box()?.querySelectorAll("button") ?? [])].find((x) => x.textContent === "All seen")?.click();
+    await until("folded up", () => !box());
+    // Chat reads the same from this device's copies, through the host as it would.
+    const told = await b.store.host.invokeRead("dashboard.team.list.v1", {}) as { place?: string; minutesOld?: number; questions: object[]; duties: object[]; goals: object[]; dates: { title: string }[] };
+    expect(told).toMatchObject({ minutesOld: 0, questions: [{ ask: "Where for lunch?", by: "Asha", open: true, answered: false }], duties: [{ title: "Support", who: "you", yours: true }], goals: [{ title: "Customers", at: "3 of 9", percent: 33 }] });
+    expect(told.dates.map((d) => d.title)).toEqual(["Offsite", "Release", "My day"]);
+    // Nothing of all this is in a room: the only entry of Ben's is the date he added.
+    expect(NAMES.flatMap((n) => ra[n]?.entries().filter((e) => e.by === ben.id).map((e) => e.id) ?? [])).toEqual(["date.own"]);
+    b.leave();
+    const again = await page(mb); pages.push(again);
+    await until("the cards again", () => ["Customers", "Offsite", "Where for lunch?"].every((w) => again.root.textContent?.includes(w)));
+    await new Promise((r) => setTimeout(r, 500));
+    expect(again.root.querySelector('[data-testid="since"]')).toBeNull();
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);

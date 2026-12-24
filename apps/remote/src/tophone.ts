@@ -202,7 +202,7 @@ export function parseToPhone(raw: unknown): ToPhone | null {
 }
 
 /** The status item that carries what is held in the shell's Remote state. */
-export const toPhoneItem = (d: ToPhone) => ({ appId: TOPHONE_STATUS, appName: "Send to my phone", icon: "phone", tophone: d });
+export const toPhoneItem = (d: ToPhone) => ({ appId: TOPHONE_STATUS, appName: "Send to my phone", icon: "mobile", tophone: d });
 
 /** Split the shell's status items into what is held for the phone and the items the top bar shows. */
 export function takeToPhone<T>(items: readonly T[]): { digest: ToPhone | null; rest: T[] } {

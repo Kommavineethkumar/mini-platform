@@ -42,8 +42,8 @@ export interface GroupVerb {
 
 // ---------------------------------------------------------------- words
 
-const WEB: ReadonlySet<string> = new Set(["tab", "bookmark", "history"]);
-const NOUN: Partial<Record<CrossHit["kind"], string>> = { tab: "tab", bookmark: "page", history: "page", recent: "file", file: "file", chat: "chat", note: "note", task: "task", recipe: "recipe", bot: "bot" };
+const WEB: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "history"]);
+const NOUN: Partial<Record<CrossHit["kind"], string>> = { tab: "tab", bookmark: "page", teampage: "page", history: "page", recent: "file", file: "file", chat: "chat", note: "note", task: "task", recipe: "recipe", bot: "bot" };
 const nounOf = (h: CrossHit): string => NOUN[h.kind] ?? moreNoun(h.kind) ?? "thing";
 /** "3 tasks", "1 page", "4 things" for a mix. */
 export function counted(hits: readonly CrossHit[], n = hits.length): string {

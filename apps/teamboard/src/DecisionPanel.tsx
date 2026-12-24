@@ -6,7 +6,7 @@
 // panel only hides buttons the reader cannot use.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
+import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago, useTeamWords } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
 import { dayLabel } from "./plan";
@@ -34,10 +34,11 @@ function Evidence({ items }: { items: DecisionEvidenceView[] }) {
 }
 
 function VersionBody({ v }: { v: DecisionVersion }) {
+  const mark = useTeamWords(mini.words), seen = new Set<string>();
   return (
     <div class="dr-body">
-      <div><b>{v.outcome}</b></div>
-      {v.rationale && <div class="dr-rationale">{v.rationale}</div>}
+      <div><b>{mark(v.outcome, seen)}</b></div>
+      {v.rationale && <div class="dr-rationale">{mark(v.rationale, seen)}</div>}
       <div class="muted">Owner {v.owner.name} · written by {v.createdBy.name} {ago(v.createdAt)}{v.reviewDate ? ` · review by ${fullDay(v.reviewDate)}` : ""}</div>
       <Evidence items={v.evidence} />
     </div>
@@ -328,7 +329,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
             void act(async () => {
               const reply = await api.suggestDecision(task.id, exact);
               if (!confirmsSuggestion(reply, task.id, meId, prior, exact)) {
-                throw new Error("Team Board could not confirm your suggestion. Your draft is still here. Check History before trying again.");
+                throw new Error("Board could not confirm your suggestion. Your draft is still here. Check History before trying again.");
               }
             }, () => { if (latest.current === exact) setDraft(null); });
           }
@@ -450,7 +451,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
           setPick("");
           setRecordedReview({ title, version: receipt.version, added: receipt.added });
         } else {
-          setError("Team Board could not confirm this review. Your selection is still here. Check the review history before recording it again.");
+          setError("Board could not confirm this review. Your selection is still here. Check the review history before recording it again.");
         }
       }
     } catch (e) { if (live.current) setError(explain(e)); }

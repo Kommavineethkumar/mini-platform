@@ -100,6 +100,8 @@ void mini.intents.send({ intent: "share.url", data: { url: "https://example.com/
 mini.on("intent", ({ intent, data }) => { if (intent === "create.note") mini.ui.setTitle(String((data as { text?: string }).text ?? "")); });
 ```
 
+Add `beside: true` when the person will want both at once, such as a preview beside the text it comes from. After a press in your view, and when the window has room for one more pane, the view opens next to yours. Otherwise it opens as usual, and an older Mini ignores it.
+
 `mini.intents.send` resolves with `{ok, status, handler, output?, error?}`. `status` is `ok` (an action handler ran), `opened` (a view handler took it), `cancelled` (the person closed the chooser, which is not an error), `denied` (a rule or the person said no), `pending`, `error`, or `none` when nothing is installed that handles the intent. Handle `none` and `error` with a plain message. Delivery to an action runs as **your app** through the dispatcher, so the receiver's rules and approvals apply.
 
 ### Receiving
@@ -180,6 +182,10 @@ await mini.intents.send(taskLink(row.name, { view: "main", params: { rowId: row.
 
 Send ids only, at most 1 KB of plain JSON: Board refuses more. The link is kept on this device and only the person who added it sees it. To show which tasks a thing is on, call `teamboard.work.tasks.v1` (with `actions.invoke`) with `{ back }`, the same `{view, params}`: it answers only for your own app's things.
 
+### Open a note, a task or an event
+
+**New.** Send `show.note`, `show.task` or `show.event` with `{ id }`, and Notes, Board or Schedule opens that very thing. You need no extra permission. For an event that repeats, the id is the event's id, an `@` and the day: `e12@2026-12-28`. If your app keeps notes, tasks or events, declare the same intent with a view and read the id with `shownId` from `@mini/sdk/showItem`.
+
 Your own intents use a vendor prefix: `acme.invoice.create`. The chooser lists handlers installed in the current context.
 
 ## Widgets on the Dashboard
@@ -251,7 +257,7 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `markdown?` | `string` | markdown (no HTML) |
 | `progress?` | `{ value: number; max: number; label?: string; }` | Progress bar: `value` of `max`, with an optional `label`. |
 | `footer?` | `{ text: string; open?: WidgetOpen; }` | A line at the bottom; with `open` it is a link to a view. |
-| `empty?` | `{ text: string; action?: WidgetAction; }` | The text (and optional button) of an `empty` card. |
+| `empty?` | `{ text: string; icon?: string; action?: WidgetAction; }` | `icon`: what stands beside the words; without it, the glance's icon. Use `check` only when all is done ("Nothing due today"), never for "Connect an account". |
 | `actions?` | `WidgetAction[]` | Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. |
 | `add?` | `WidgetAdd` | A box to type one line into, any kind. |
 | `chosen?` | `WidgetChosen` | For a widget with `options`: what was chosen, in words for its title, or which chosen thing is not there any more. Only ever shown where the widget shows in full. |

@@ -60,13 +60,11 @@ function mockHost() {
   vi.spyOn(api, "createLocalWorkspace").mockResolvedValue({ id: "local:ws_2", name: "x" });
 }
 
-/** Welcome, Get started, the workspace name, then the team step: pick "Join my organisation" and Continue. */
+/** Welcome with "Join my organisation" picked, then the workspace name. */
 async function openJoin() {
   await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root); });
-  await click(button(/^Choose each step/));
-  await click(button("Continue"));
-  await settle();
-  await click(root.querySelector('[data-mode="org"] button'));
+  await click(root.querySelector('[data-path="org"] [role="radio"]'));
+  await click(root.querySelector('[data-onb-continue="org"]'));
   await click(button("Continue"));
   await settle();
 }
@@ -209,7 +207,7 @@ describe("join step: focus and keyboard", () => {
     expect(change).not.toHaveBeenCalled();
     if (phase === "sign-in reply") expect(aborted).toBe(true);
     expect(rules).not.toHaveBeenCalled();
-    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")).toMatchObject({ step:"team" });
+    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")).toMatchObject({ step:"workspace" });
     expect(localStorage.getItem(PROGRESS_KEY)).not.toContain(account.id);
   });
 
@@ -383,7 +381,12 @@ describe("join step: the 6 second line", () => {
 });
 
 describe("choice steps: focus and keyboard", () => {
-  const openTeam = async () => {
+  const engines = () => vi.spyOn(api, "engines").mockResolvedValue([
+    { id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true, features: {} },
+    { id: "dev.mini.engine.chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true, features: {} },
+  ]);
+  const openEngine = async () => {
+    engines();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root); });
     await click(button(/^Choose each step/));
     await click(button("Continue"));
@@ -391,18 +394,18 @@ describe("choice steps: focus and keyboard", () => {
   };
   const radios = () => [...document.querySelectorAll<HTMLElement>('[role="radio"]')];
 
-  it("focuses the selected choice when a choice step opens, and announces the heading", async () => {
+  it("moves focus into the step and announces its heading, with one choice picked", async () => {
     mockHost();
-    await openTeam();
+    await openEngine();
     const checked = need(radios().find((r) => r.getAttribute("aria-checked") === "true"), "a checked radio");
-    expect(checked).toBeTruthy();
-    expect(document.activeElement).toBe(checked);
-    expect(document.querySelector('[data-onb-announce]')?.textContent).toContain("Working with a team");
+    expect(checked.closest(".onb-step")?.contains(document.activeElement)).toBe(true);
+    expect(document.querySelector('[data-onb-announce]')?.textContent).toContain("How should Mini browse");
   });
 
   it("moves the choice at once with the arrow keys", async () => {
     mockHost();
-    await openTeam();
+    await openEngine();
+    act(() => need(radios().find((r) => r.getAttribute("aria-checked") === "true"), "a checked radio").focus());
     const before = radios().findIndex((r) => r.getAttribute("aria-checked") === "true");
     await key(need(document.activeElement, "a focused element"), "ArrowDown");
     const after = radios().findIndex((r) => r.getAttribute("aria-checked") === "true");
@@ -412,11 +415,12 @@ describe("choice steps: focus and keyboard", () => {
 
   it("Enter on a focused choice continues", async () => {
     mockHost();
-    await openTeam();
+    await openEngine();
+    act(() => need(radios().find((r) => r.getAttribute("aria-checked") === "true"), "a checked radio").focus());
     await key(need(document.activeElement, "a focused element"), "Enter");
     await settle();
     expect(document.querySelector('[role="radio"]')).toBeNull();
-    expect(text()).not.toContain("Working with a team");
+    expect(text()).not.toContain("How should Mini browse");
   });
 
   const withWidth = (wide: boolean) =>
@@ -425,7 +429,7 @@ describe("choice steps: focus and keyboard", () => {
   it("shows the steps as a left rail at 721 px and wider", async () => {
     withWidth(true);
     mockHost();
-    await openTeam();
+    await openEngine();
     expect(document.querySelector(".onb-card")?.classList.contains("has-rail")).toBe(true);
     expect(document.querySelector('.stepper[data-orientation="vertical"]')).not.toBeNull();
   });
@@ -433,20 +437,19 @@ describe("choice steps: focus and keyboard", () => {
   it("keeps the horizontal steps at 720 px and below", async () => {
     withWidth(false);
     mockHost();
-    await openTeam();
+    await openEngine();
     expect(document.querySelector(".onb-card")?.classList.contains("has-rail")).toBe(false);
     expect(document.querySelector('.stepper[data-orientation="vertical"]')).toBeNull();
   });
 
   it("marks only the selected choice card with a check mark", async () => {
     mockHost();
-    await openTeam();
-    const cards = [...document.querySelectorAll(".onb-mode-card")];
+    await openEngine();
+    const cards = radios();
     expect(cards.length).toBeGreaterThan(1);
-    const on = cards.filter((c) => c.getAttribute("data-on") === "true" || c.classList.contains("on"));
+    const on = cards.filter((c) => c.getAttribute("aria-checked") === "true");
     expect(on.length).toBe(1);
     expect(on[0]?.querySelector(".onb-pick")).not.toBeNull();
-    expect(on[0]?.querySelector('[role="radio"]')?.getAttribute("aria-checked")).toBe("true");
   });
 });
 

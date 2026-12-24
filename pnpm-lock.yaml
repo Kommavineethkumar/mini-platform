@@ -32,9 +32,15 @@ importers:
       '@mini/boardkit':
         specifier: workspace:*
         version: link:../../ui/boardkit
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/deck':
         specifier: workspace:*
         version: link:../../ui/deck
+      '@mini/draw':
+        specifier: workspace:*
+        version: link:../../ui/draw
       '@mini/filetext':
         specifier: workspace:*
         version: link:../../ui/filetext
@@ -227,6 +233,9 @@ importers:
       '@mini/boardkit':
         specifier: workspace:*
         version: link:../../ui/boardkit
+      '@mini/draw':
+        specifier: workspace:*
+        version: link:../../ui/draw
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -292,6 +301,9 @@ importers:
 
   apps/capital:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -323,6 +335,9 @@ importers:
       '@mini/briefs':
         specifier: workspace:*
         version: link:../../ui/briefs
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -584,12 +599,18 @@ importers:
 
   apps/files:
     dependencies:
+      '@mini/filetext':
+        specifier: workspace:*
+        version: link:../../ui/filetext
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
+      '@mini/tables':
+        specifier: workspace:*
+        version: link:../../ui/tables
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types
@@ -643,6 +664,9 @@ importers:
 
   apps/focus:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -910,6 +934,9 @@ importers:
 
   apps/reader:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1463,6 +1490,15 @@ importers:
         version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
 
   ui/deck:
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
+  ui/draw:
     devDependencies:
       typescript:
         specifier: 5.9.3

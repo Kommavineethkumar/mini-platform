@@ -1,6 +1,6 @@
 // A project's shared home (Prompt 21): what the team is working on, what needs me and where the
 // evidence is. Every row is a view over existing records — the project's board tasks, what the team
-// keeps or discusses here (TeamItems.tsx), what people did lately (ProjectChanges.tsx) and the snapshots shared to it — and opens in the app that
+// keeps or discusses here (TeamItems.tsx), what is ahead (ComingUp.tsx), what people did lately (ProjectChanges.tsx) and the snapshots shared to it — and opens in the app that
 // owns it: tasks and reviews in Team Board on the card, evidence in Shared. Personal boards, chats and
 // files never reach this view: the tasks and the team's items are the project's own and the server
 // only lists snapshots the caller may see in this project.
@@ -11,7 +11,7 @@ import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
-import { bare } from "../util";
+import { bare, plural } from "../util";
 import { dueText, isClosed, type ProjectRow } from "../projects";
 import { snapshotIcon, snapshotLabel } from "../collab";
 import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projectHome, type NextItem, type ReviewItem } from "../projectHome";
@@ -19,16 +19,18 @@ import type { OrgTask, SnapshotMeta } from "../types";
 import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
 import { DocumentReviews } from "./DocumentReviews";
-import { Rows } from "../moves";
+import { Rows, List } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
 import { meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
+import { ProjectComingUp } from "./ComingUp";
 import { ProjectChanges } from "./ProjectChanges";
 import { ProjectItems } from "./TeamItems";
 import { ProjectApps } from "./ProjectApps";
+import { ProjectTalk } from "./ProjectTalk";
 import { WriteUp } from "./WriteUp";
 
-export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "updates" | "milestones") => void }) {
+export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "overview" | "updates" | "milestones") => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const pid = row.projectId ? bare(row.projectId) : "";
@@ -74,14 +76,19 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
           : <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />}
       </Section>
 
+      {/* The target date and its "Add to Schedule" are in Overview. */}
+      <ProjectComingUp row={row} today={today} onTarget={() => onTab("overview")} />
+
+      <ProjectTalk row={row} />
+
       <ProjectItems row={row} />
 
       <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
         {tasks === undefined ? <div class="muted">Review list unavailable.</div> : reviews.rows.length === 0
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is waiting for review in this project.</div>
-          : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
+          : <List class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
             ? <TaskApproval key={r.key} taskId={r.key} since={r.task.updatedAt} canTell={mayWriteTasks(meOf(s), row.workspaceId, row.projectId)} keep={on => reviews.keep(r.key, on)} onDecided={() => {}}>{answer => <ReviewRow r={r} onOpen={openTask} answer={answer} />}</TaskApproval>
-            : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</ul>}
+            : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</List>}
       </Section>
 
       <ProjectChanges row={row} tasks={tasks} shared={evidence.items} onTab={onTab} />
@@ -142,9 +149,9 @@ function AcrossProjects({ account, org, project, projectName }: { account: strin
       <Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>
     </Note>}
     {data?.bounded && <p class="muted">This view checks at most the first {MAX_PORTFOLIOS_READ} portfolios.</p>}
-    {rows.length > 0 && <ul class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>
+    {rows.length > 0 && <List class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>
       {rows.slice(0, shown).map(r => <LinkItemRow key={r.key} r={r} />)}
-    </ul>}
+    </List>}
     {rows.length > LINK_LIMIT && <div><Button size="sm" kind="ghost"
       onClick={() => setLimit(next ? shown + next : LINK_LIMIT)}>
       {next ? `Show ${next} more linked ${next === 1 ? "item" : "items"}` : `Show first ${LINK_LIMIT} linked items`}
@@ -176,19 +183,20 @@ function reviewSub(total: number, mine: number): string | undefined {
 
 /** The rows of "Next up", here and on a workspace's Home. */
 export function NextTasks({ items, today, label, onOpen }: { items: readonly NextItem[]; today: string; label: string; onOpen: (t: OrgTask) => void }) {
-  return <ul class="portal-list" aria-label={label}>{items.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={onOpen} />)}</ul>;
+  return <List class="portal-list" aria-label={label}>{items.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={onOpen} />)}</List>;
 }
 
 function NextRow({ n, today, onOpen }: { n: NextItem; today: string; onOpen: (t: OrgTask) => void }) {
   const t = n.task;
+  const facts = [t.columnName ?? "To do", n.mine ? "Yours" : t.assigneeLabel || "Unassigned",
+    t.blockedBy?.length ? `Waiting on ${plural(t.blockedBy.length, "task")}` : ""].filter(Boolean);
   return (
     <li class="portal-row">
-      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={`Open ${t.title} in Team Board`}>
+      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, n.blocked ? "Blocked" : "", t.due ? dueText(t.due, today) : "", "Open in Board"].filter(Boolean).join(". ")}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
-            {t.columnName ?? "To do"} · {n.mine ? "Yours" : t.assigneeLabel || "Unassigned"}
-            {t.blockedBy?.length ? ` · Waiting on ${t.blockedBy.length} task${t.blockedBy.length === 1 ? "" : "s"}` : ""}
+            {facts.join(" · ")}
           </span>
         </span>
         {n.blocked && <Pill kind="warn">Blocked</Pill>}
@@ -200,14 +208,14 @@ function NextRow({ n, today, onOpen }: { n: NextItem; today: string; onOpen: (t:
 
 function ReviewRow({ r, onOpen, answer }: { r: ReviewItem; onOpen: (t: OrgTask) => void; answer?: Slots }) {
   const t = r.task;
+  const facts = [r.kind === "approval" ? "Agent run approval" : (t.columnName ?? "In review"), t.assigneeLabel || "Unassigned", t.updatedAt ? ago(t.updatedAt) : ""].filter(Boolean);
   return (
     <li class={`portal-row${answer ? " pt-answer-row" : ""}`}>
-      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={`Open ${t.title} in Team Board to review`}>
+      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, r.needsMe ? "Needs you" : "", "Open in Board to review"].filter(Boolean).join(". ")}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
-            {r.kind === "approval" ? "Agent run approval" : (t.columnName ?? "In review")} · {t.assigneeLabel || "Unassigned"}
-            {t.updatedAt ? ` · ${ago(t.updatedAt)}` : ""}
+            {facts.join(" · ")}
           </span>
         </span>
         {r.needsMe && <Pill kind="progress">Needs you</Pill>}

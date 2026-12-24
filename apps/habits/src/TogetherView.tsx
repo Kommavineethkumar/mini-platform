@@ -7,7 +7,7 @@ import type { HabitView } from "./core";
 import { dateText, longDate, parseDate, shortWeekday, weekdayName, weekdayOf } from "./days";
 import { Counted } from "./motion";
 import { capital, type Meet, whenWords } from "./meet";
-import { awayNow, cheersFor, cleanWords, type DayCount, END_DAYS, endWords, GOAL_MAX, goalNow, goalWords, type Group, isOver, lastDays, meetsNow, meetWords, mostInWeek, names, newsOf, oftenOf, others, type Person, timesIn, untilWords, weekDays, wordsOf, WORDS_MAX } from "./together";
+import { awayNow, cheersFor, cleanWords, type DayCount, END_DAYS, endWords, GOAL_MAX, goalNow, goalWords, type Group, isOver, lastDays, meetsNow, meetWords, mostInWeek, names, newsOf, oftenOf, others, type Person, rowWords, timesIn, untilWords, weekDays, wordsOf, WORDS_MAX } from "./together";
 import type { Together } from "./useTogether";
 import { explain } from "./useHabits";
 
@@ -36,11 +36,11 @@ function Dots({ days, today }: { days: readonly DayCount[]; today: number }) {
 
 /** The last 7 days, or this week with how far they are together, once they set a goal for it. */
 function Days({ group, today }: { group: Group; today: number }) {
-  const goal = goalNow(group, today), days = goal ? weekDays(group, today) : lastDays(group, today), total = timesIn(days);
+  const goal = goalNow(group, today), days = goal ? weekDays(group, today) : lastDays(group, today), total = timesIn(days), row = rowWords(group, today);
   if (!goal && !total) return null;
   return (
     <div class="with-days">
-      <p class={goal ? "num" : "muted num"}>{goal ? <Counted text={goalWords(total, goal)} /> : `Done ${total === 1 ? "once" : `${total} times`} between you in the last 7 days`}</p>
+      <p class={goal ? "num" : "muted num"}>{goal ? <Counted text={goalWords(total, goal)} /> : `Done ${total === 1 ? "once" : `${total} times`} between you in the last 7 days`}{row && <span class="muted"> · {row}</span>}</p>
       {goal && <ProgressLine value={total / goal} color="var(--ok-fill)" label="This week, between you" />}
       {goal !== group.goal && <p class="muted">The goal is {goal} this week rather than {group.goal}, for the days somebody is away.</p>}
       {total > 0 && <Dots days={days} today={today} />}
@@ -213,7 +213,7 @@ export function SayDialog({ group, place, today, onSave, onClose }: { group: Gro
     if (!(await onSave(words))) { setBusy(false); setError("Your line was not saved. Try again."); }
   }
   return (
-    <Dialog title={`How did ${group.habit.name} go ${when ?? "today"}?`} width={420} onClose={onClose}
+    <Dialog title={`How did ${group.habit.name} go ${when ?? "today"}?`} width={420} typed={[text]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{removes ? "Remove" : "Save"}</BusyButton></>}>
       <div class="form">
         <Field label="In a line" value={text} placeholder="Two chapters, the good part" onInput={(v) => setText([...v].slice(0, WORDS_MAX).join(""))} onEnter={() => void save()} autoFocus />
@@ -241,7 +241,7 @@ export function AwayDialog({ place, was, kept, paused, today, onSave, onClose }:
     setBusy(false);
   }
   return (
-    <Dialog title={was ? "When are you back?" : "Say you are away"} width={420} onClose={onClose}
+    <Dialog title={was ? "When are you back?" : "Say you are away"} width={420} typed={[text, pause]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{was ? "Save" : "Say I am away"}</BusyButton></>}>
       <form class="form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <DateField label="Back on" value={text} min={dateText(today + 1)} onInput={setText} required />
@@ -293,7 +293,7 @@ export function GoalDialog({ group, onSave, onClose }: { group: Group; onSave: (
     if (!(await onSave(to))) { setBusy(false); setError("Your goal was not saved. Try again."); }
   }
   return (
-    <Dialog title={`A goal for ${group.habit.name}`} width={420} onClose={onClose}
+    <Dialog title={`A goal for ${group.habit.name}`} width={420} typed={[times]} onClose={onClose}
       footer={<>{group.goal && <Button kind="ghost" class="goal-none" disabled={busy} onClick={() => void save(null)}>Remove goal</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save(times)}>Save goal</BusyButton></>}>
       <form class="form" onSubmit={(e) => { e.preventDefault(); void save(times); }}>
         <NumberField label="Times a week, between you" value={times} min={1} max={GOAL_MAX} steppers onInput={setTimes} />

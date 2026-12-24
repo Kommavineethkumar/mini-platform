@@ -1,4 +1,4 @@
-// The names inside a long group in Settings › Labs: Canvas has 35 labs, so its open group is split into a few parts a person
+// The names inside a long group in Settings › Labs: Canvas has 37 labs, so its open group is split into a few parts a person
 // can look through. Words for the screen, so plain ones. A lab not named here still shows, last in its group under "More", and a
 // group with no entry here is one list. Give a group shelves when it passes fifteen labs. docs/design/labs-page.md.
 import { AGENT_APP, BUILDER_APP, CANVAS_APP, CREATIVE_APP, FILES_APP, NOTES_APP, type Lab, type LabId } from "./labs";
@@ -14,15 +14,15 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Working by itself", ["wakelater", "nightcrew", "worktreeseed"]],
   ],
   [BUILDER_APP]: [
-    ["Starting an app", ["setuptalk", "sentenceapp", "rapid", "fanout", "togetherbuilder", "appsends"]],
+    ["Starting an app", ["setuptalk", "sentenceapp", "rapid", "fanout", "togetherbuilder", "appsends", "appopens", "appsources", "apprealpreview"]],
     ["Making a change", ["nocode", "pointat", "words", "look", "askabout", "lineup", "ideas", "pourbuilder"]],
     ["Seeing what changed", ["watchwork", "plansteps", "wherechanged", "compare", "allsizes", "firstlook"]],
-    ["Versions and keeping track", ["versions", "another", "otherways", "apppics", "appnotes", "trailbuilder"]],
+    ["Versions and keeping track", ["versions", "another", "otherways", "carryapp", "apppics", "appnotes", "trailbuilder"]],
   ],
   [CANVAS_APP]: [
     ["Drawing and arranging", ["sprout", "ports", "gaps", "measure", "turn", "borrow", "tidyup", "review", "lantern", "droplet", "pour", "listnotes", "boardthings"]],
     ["Diagrams", ["diagram", "flow", "loops"]],
-    ["Frames and finding your way", ["tallies", "framehop", "focusframe", "peek", "boardfind", "speakernotes", "boardtime", "trailcanvas"]],
+    ["Frames and finding your way", ["tallies", "framehop", "focusframe", "peek", "boardfind", "speakernotes", "outandback", "boardtime", "trailcanvas"]],
     ["People on a board", ["rollcall", "edgemarks", "follow", "spotlight", "mapfaces", "cursorchat", "laser", "cheer", "dotvote", "boardtimer", "doorway"]],
     ["The Agent and bots", ["annotate", "tagbots", "outsideboards"]],
   ],
@@ -37,7 +37,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [FILES_APP]: [
     ["Looking at files", ["filepreviews", "filetables", "morekinds", "filetree", "zipfiles"]],
     ["Finding things out", ["filefinder", "askfolder", "filespace", "comparefiles", "filesgit"]],
-    ["Keeping order", ["pickseveral", "tidyfolder", "filenames", "clearcopies", "foldercheckpoint"]],
+    ["Keeping order", ["pickseveral", "filenames", "clearcopies", "foldercheckpoint"]],
     ["Pictures", ["editpicture", "picturesready", "cleanpapers"]],
     ["With other people", ["foldernote", "sharedfiles"]],
   ],

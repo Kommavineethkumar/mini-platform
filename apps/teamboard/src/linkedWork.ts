@@ -1,9 +1,10 @@
-// Linked work: a note, a board, a session or a web page that was added to a task ("Add to a task…" in other apps). These are the
+// Linked work: a note, a board, a session, a web page or an event that was added to a task ("Add to a task…" in other apps). These are the
 // links a whole team can open, so Board keeps them in a room of its own beside the board and a task itself does not change; what
-// only this person can open is privateWork.ts. Notes, Canvas and Creative open Board with small view params under one key,
-// `addWork`; every other app sends an intent (taskLinks.ts). Pure: what is read, how it is kept, and the words. AddWork.tsx asks,
+// only this person can open is privateWork.ts. Notes, Canvas, Creative and Schedule open Board with small view params under one key,
+// `addWork`; every other app sends an intent (taskLinks.ts). An event is shared only that way, because Schedule then says that everyone
+// on this board sees it; one that came by the intent may be an Only me event, so it stays private. When an event is: meetingTimes.ts. Pure: what is read, how it is kept, and the words. AddWork.tsx asks,
 // WorkLinks.tsx draws, useBoardWork.ts keeps.
-import { COLLAB_LIMITS } from "@mini/types";
+import { COLLAB_LIMITS, type Context } from "@mini/types";
 import { sha256Hex } from "@mini/sdk/sha256";
 import { SOURCE_LIMITS, sourceKey, sourceUrl } from "@mini/sdk/source";
 
@@ -25,12 +26,13 @@ export const WORK_APPS = {
   canvas: { id: "dev.mini.canvas", name: "Canvas", icon: "lay1" },
   creative: { id: "dev.mini.creative", name: "Creative", icon: "users" },
   browser: { id: "dev.mini.browser", name: "Browser", icon: "globe" },
+  schedule: { id: "dev.mini.schedule", name: "Schedule", icon: "cal" },
 } as const;
 export type WorkApp = keyof typeof WORK_APPS;
 /** The apps that send `addWork`, and that ask by name which tasks an item is on. */
-export const ADD_WORK_APPS = ["notes", "canvas", "creative"] as const;
+export const ADD_WORK_APPS = ["notes", "canvas", "creative", "schedule"] as const;
 
-export type WorkBack = { noteId: string } | { go?: string; board?: string } | { session: string; title: string; kind: string; /** One card of the session, when the link is about that card. */ card?: string } | { url: string; quote?: string };
+export type WorkBack = { noteId: string } | { go?: string; board?: string } | { session: string; title: string; kind: string; /** One card of the session, when the link is about that card. */ card?: string } | { url: string; quote?: string } | { eventId: string; day: string };
 /** What a sender hands over: where it is from, one line to show, and the view params that open it again there. */
 export interface Work { from: WorkApp; title: string; back: WorkBack }
 /** One link as kept in the room, under `workKey(task, work)`. */
@@ -59,6 +61,14 @@ const KINDS = ["meeting", "brainstorm", "build", "review"];
 // The same as a card's own id (apps/creative/src/landing.ts CARD_ID): what the card was made under, or `l:` and a digest for one
 // carried over from last time. Never the id of anything else a session keeps (a vote, an answer).
 const CARD = /^(?:l:)?[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+// What Schedule opens one event with (apps/schedule/src/openAt.ts readEventAt): its id, and a day it is on.
+const EVENT_ID = /^[A-Za-z0-9._:-]{1,256}$/;
+/** A day of the calendar: no February 30. */
+const isDay = (v: unknown): v is string => {
+  if (!matches(v, /^\d{4}-\d{2}-\d{2}$/)) return false;
+  const at = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === v;
+};
 /** Words to find on a page: as the Browser reads them (`{ url, quote }`). */
 const isQuote = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= SOURCE_LIMITS.quote && !CONTROL.test(v);
 
@@ -78,6 +88,7 @@ export function readBack(from: WorkApp, v: unknown): WorkBack | null {
     if (!only(b, ["url", "quote"]) || typeof b.url !== "string" || sourceUrl(b.url) !== b.url || (b.quote !== undefined && !isQuote(b.quote))) return null;
     return { url: b.url, ...(b.quote !== undefined ? { quote: b.quote } : {}) };
   }
+  if (from === "schedule") return only(b, ["eventId", "day"]) && matches(b.eventId, EVENT_ID) && isDay(b.day) ? { eventId: b.eventId, day: b.day } : null;
   if (!only(b, ["session", "title", "kind", "card"]) || (b.card !== undefined && !matches(b.card, CARD))) return null;
   return matches(b.session, SESSION) && isTitle(b.title) && typeof b.kind === "string" && KINDS.includes(b.kind)
     ? { session: b.session, title: b.title, kind: b.kind, ...(b.card !== undefined ? { card: b.card } : {}) } : null;
@@ -113,7 +124,7 @@ export const withSeen = (v: unknown, id: string): string[] => [...readSeen(v).fi
 
 /**
  * What makes two links the same thing: the note, the session (whatever it is called now), one card of it, the page (whatever
- * words on it), or the shapes in any order on that board. So one thing is one link on a task, on every device, even when two
+ * words on it), the event (every date of one that repeats, whichever day it was added from), or the shapes in any order on that board. So one thing is one link on a task, on every device, even when two
  * people add it at once.
  */
 function sameThing(w: Pick<Work, "back">): string {
@@ -121,6 +132,7 @@ function sameThing(w: Pick<Work, "back">): string {
   if ("url" in b) return sourceKey({ kind: "page", url: b.url });
   if ("noteId" in b) return `notes ${b.noteId}`;
   if ("session" in b) return b.card === undefined ? `creative ${b.session}` : `creative ${b.session} ${b.card}`;
+  if ("eventId" in b) return `schedule ${b.eventId}`;
   return `canvas ${b.board ?? ""} ${[...new Set((b.go ?? "").split(","))].sort().join(",")}`;
 }
 export const isSameWork = (a: Pick<Work, "back">, b: Pick<Work, "back">): boolean => sameThing(a) === sameThing(b);
@@ -167,7 +179,7 @@ export const siteOf = (url: string): string => { try { return new URL(url).host.
 export const forTeam = (w: Work): Work => ("url" in w.back ? { ...w, back: { url: w.back.url } } : w);
 
 export const APPS_PATH = "/api/v1/apps?context=current";
-export interface OpenHost { request: (method: string, path: string) => Promise<unknown>; openView: (o: { app: string; view: string; params: Record<string, unknown> }) => void }
+export interface OpenHost { request: (method: string, path: string) => Promise<unknown>; openView: (o: { app: string; view: string; params: Record<string, unknown>; /** A place of the person's own, shown beside this one. */ context?: Context; beside?: boolean }) => void }
 /** A view of an app to open. `name` is what the app is called when Mini's own list does not say. */
 export interface OpenAt { app: string; name: string; view: string; params: Record<string, unknown> }
 /** Opens a view in its app. Null when it went; else why it did not, in words. A list that cannot be read stops nothing. */

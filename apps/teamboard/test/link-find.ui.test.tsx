@@ -83,14 +83,14 @@ const open = async () => {
   await act(async () => render(<Board ctx={CTX} />, root));
   await until(() => expect(root.querySelector("[data-task]")).toBeTruthy());
   await press(root.querySelector('[data-task="t1"]') as HTMLElement);
-  await until(() => expect(section()).toBeTruthy());
+  await until(() => expect(button("Link something…")).toBeTruthy());
   await press(button("Link something…"));
   await until(() => expect(dialog()).toBeTruthy());
 };
 
 it("shows one quiet button on a task with nothing linked, and what is recent before anything is typed", async () => {
   await open();
-  expect(section()?.textContent).toBe("Link something…");
+  expect(section()).toBeFalsy();
   await until(() => expect(rows().length).toBe(2));
   expect(dialog()?.querySelector("h3")?.textContent).toBe("Recent");
   expect(row("My own thoughts").textContent).toContain("Notes · 1 min ago");
@@ -137,7 +137,8 @@ it("finds by words in the apps that answer, four of each with the rest behind Mo
   expect(document.activeElement?.textContent).toContain("Plan 5");
   await key("Escape");
   await until(() => expect(dialog()).toBeFalsy());
-  expect(section()).toBeTruthy();
+  expect(root.querySelector(".sheet-title")).toBeTruthy();
+  expect(document.activeElement).toBe(button("Link something…"));
 });
 
 it("adds a pasted address with Enter, cleaned, called as Browser knows it", async () => {
@@ -195,4 +196,36 @@ it("lets someone who can only view the board keep links of their own, a page too
   await until(() => expect(section()?.textContent).toContain("The spec Browser · example.com"));
   expect(room()).toEqual([]);
   expect(mine()).toHaveLength(1);
+});
+
+it("names what is linked in the person's own unsent prompt for the Agent, and in nothing the team gets", async () => {
+  await open();
+  await until(() => expect(rows().length).toBe(2));
+  await press(row("My own thoughts"));
+  await until(() => expect(mine()).toHaveLength(1));
+  await press(row("The spec"));
+  await until(() => expect(room()).toHaveLength(1));
+  await press(button("Run with Agent"));
+  await until(() => expect(h.openView).toHaveBeenCalledTimes(1));
+  expect(h.openView.mock.calls[0]?.[0]).toMatchObject({ app: "dev.mini.agent", params: { send: false } });
+  const prompt = String(h.openView.mock.calls[0]?.[0]?.params?.prompt);
+  expect(prompt).toContain('- "My own thoughts" (Notes, only I see this link): read it with notes.get.v1 {"id":"n_1"}');
+  expect(prompt).toContain('- "The spec" (Browser): address "https://example.com/spec"');
+  expect(JSON.stringify([h.request.mock.calls, net.stored("board.work")])).not.toContain("My own thoughts");
+});
+
+it("sends no link along when the task is assigned and the Agent reads it from the Portal", async () => {
+  const assigned = { ...TASK, assignee: "user:ana", assigneeLabel: "Ana" }, portal = h.request.getMockImplementation() as (...a: unknown[]) => Promise<Record<string, unknown>>;
+  h.request.mockImplementation(async (a: string, method: string, path: string) => {
+    const r = await portal(a, method, path);
+    return r.tasks ? { ...r, tasks: [assigned] } : r.task ? { ...r, task: assigned, reviewedRevision: "a".repeat(64) } : r;
+  });
+  await open();
+  await until(() => expect(rows().length).toBe(2));
+  await press(row("My own thoughts"));
+  await until(() => expect(mine()).toHaveLength(1));
+  await press(button("Plan with Agent"));
+  await until(() => expect(h.openView).toHaveBeenCalledTimes(1));
+  expect(h.openView.mock.calls[0]?.[0]).toMatchObject({ view: "assigned-task-plan" });
+  expect(JSON.stringify(h.openView.mock.calls)).not.toMatch(/My own thoughts|n_1|prompt/);
 });

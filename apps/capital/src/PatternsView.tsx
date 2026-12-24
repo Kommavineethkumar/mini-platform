@@ -28,7 +28,7 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-export function PatternsView({weekly, sentences, hours, onToday}: {weekly: Weekly; sentences?: Sentence[] | null; hours?: Row[]; /** Go to Today, where hours are planned and closed. */ onToday?: () => void}) {
+export function PatternsView({weekly, sentences, hours, onToday, quiet}: {weekly: Weekly; /** Something else on the page has the main button. */ quiet?: boolean; sentences?: Sentence[] | null; hours?: Row[]; /** Go to Today, where hours are planned and closed. */ onToday?: () => void}) {
   // This week against the 7 days before it, read from every hour the App holds (absent: no comparison shown).
   const prev = hours && weekly.days.length ? lastWeekCount(hours, weekly.days[0].date) : null;
   const best = bestTimeOfDay(weekly.timeBands);
@@ -91,9 +91,9 @@ export function PatternsView({weekly, sentences, hours, onToday}: {weekly: Weekl
   const numbers = nothing ? <div class="pt-empty">
     <p>No hours closed in the last 7 days.{prev ? ` In the 7 days before, ${prev} ${prev === 1 ? "was" : "were"}.` : ""}</p>
     <p class="quiet">When an hour is over, close it out on Today. This page then shows where your time went and what it was worth.</p>
-    {onToday && <button type="button" class="primary" onClick={onToday}>Go to Today</button>}
+    {onToday && <button type="button" class={quiet ? undefined : "primary"} onClick={onToday}>Go to Today</button>}
   </div> : <>
-    <p>{weekly.recommendation}</p>
+    {weekly.recommendation && <p>{weekly.recommendation}</p>}
     <dl class="kpis" aria-label="This week">
       <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd>{prev !== null && <dd class={`pt-vs${weekly.count > prev ? " pt-up" : weekly.count < prev ? " pt-down" : ""}`}>{vsLastWeekLabel(weekly.count, prev)}</dd>}</div>
       <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue != null ? <>{weekly.averageValue.toFixed(1)}{of("of 5")}</> : <><span aria-hidden="true">—</span><span class="sr-only">No value yet</span></>}</dd></div>

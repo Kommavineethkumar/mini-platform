@@ -275,7 +275,7 @@ async fn call_as(
         "shell.views" if op == "readFixtureCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::AgentFixture),
         "shell.views" if op == "readPublicationCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::AgentPublication),
         "shell.views" if op == "readPlaybookCheck" => crate::packet_presence::read_playbook_checks(state, &app, &call),
-        "actions.invoke" => actions_invoke(state, &app, call).await,
+        "actions.invoke" => actions_invoke(state, &app, call, view.is_some()).await,
         "shell.views" => shell_views(state, &app, call, relay_session),
         "activity.read" => activity_read(state, call),
         #[cfg(feature = "agent-progress-checkpoints")]
@@ -561,7 +561,7 @@ async fn ask_for_capability(
             // Another app saving through Vault's own action (the Browser's offer) is named: the person answers that app.
             let (who, through) = match actor {
                 Actor::App { app_id } if app_id != &app.id => {
-                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| app_id.clone(), |a| a.manifest.name);
+                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| crate::app_words::name_from_id(app_id), |a| a.manifest.name);
                     (caller, format!(", through {}", app.manifest.name))
                 }
                 _ => (who.clone(), String::new()),
@@ -630,7 +630,8 @@ fn invoke_key_arg(args: &Value) -> MiniResult<Option<String>> {
     }
 }
 
-async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
+/// `from_view`: called by an open view, not by a worker. Only then can its word that the person is there count (ask_every.rs).
+async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view: bool) -> MiniResult<CapOutput> {
     match call.op.as_str() {
         "invoke" => {
             let action = call.args.get("action").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("action is required"))?;
@@ -649,6 +650,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 stain: call.args.get("stain").filter(|v| !v.is_null()).cloned(),
                 claim: None,
                 idempotency_key,
+                attended: from_view && call.args.get("attended") == Some(&Value::Bool(true)),
             };
             // External agents acting through the app keep their identity; otherwise the calling app.
             let actor = match &call.actor {
@@ -806,6 +808,9 @@ fn shell_views(
         // Other apps' views need an explicit (non-automatic) grant.
         let explicit = state.store.grants_for(&app.id, "shell.views")?.iter().any(|g| g.decision == mini_contract::RuleDecision::Allow);
         if !explicit {
+            if app.manifest.declares("shell.views").is_some() {
+                return Err(dispatch::not_allowed(app, "shell.views"));
+            }
             return Err(MiniError::new(ErrorCode::CapabilityNotGranted, "Apps can only open their own views."));
         }
     }
@@ -1340,7 +1345,7 @@ mod tests {
                         constraints: json!({}),
                         env: crate::env::host_env(&h.state),
                     };
-                    let mut pending = std::pin::pin!(actions_invoke(&h.state, &app, call));
+                    let mut pending = std::pin::pin!(actions_invoke(&h.state, &app, call, false));
                     let first = pending
                         .as_mut()
                         .poll(&mut std::task::Context::from_waker(Waker::noop()));

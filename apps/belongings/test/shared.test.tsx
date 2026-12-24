@@ -36,6 +36,7 @@ function button(name: string): HTMLElement {
   if (!hit) throw new Error(`No “${name}” among ${all.map(nameOf).join(" | ")}`);
   return hit;
 }
+const has = (name: string) => buttons().some((b) => nameOf(b) === name);
 const press = async (name: string) => { const b = button(name); await act(async () => { b.focus(); b.click(); }); await settle(); };
 const does = async (work: () => void) => { await act(async () => { work(); }); await settle(); };
 function input(label: string): HTMLInputElement {
@@ -69,7 +70,7 @@ afterEach(async () => { await act(async () => { render(null, root); }); document
 describe("a personal workspace", () => {
   it("shows nothing of teams", async () => {
     await mount(team.scope("owner", "personal"));
-    expect(document.querySelector("[role=tab]")).toBeNull();
+    expect(document.querySelector('[aria-label="Whose things"]')).toBeNull();
     expect(text()).toContain("What do you own, and where is it?");
   });
 });
@@ -408,6 +409,18 @@ describe("looking for what everyone has", () => {
     await press("Take it");
     expect(rows("For you")).toEqual([]);
     expect(team.values()).not.toHaveProperty("s:2");
+    // Taken by mistake: what Cleo said is said again.
+    await press("Undo");
+    expect(team.values()["i:2"]).not.toHaveProperty("holder"); expect(team.values()["s:2"]).toEqual({ kind: "seen", ...cleo, on: "2026-12-23", not: true });
+  });
+  it("counts the answer of someone where it is still the day before", async () => {
+    team.put("me", "i:2", tent);
+    team.put("u1", "c:now", { ...check, on: "2026-12-25" });
+    await mount();
+    await press("Studio");
+    expect(text()).toContain("since today");
+    await press("Tent is there");
+    expect(text()).toContain("It was found.");
   });
 });
 
@@ -426,8 +439,10 @@ describe("somebody else to look after it", () => {
     expect(team.values()).not.toHaveProperty("o:1");
     expect(text()).toContain("Studio sees that 2 things need someone");
     expect(shell.did).toEqual(["asked for someone else to look after 2 things"]);
+    // Asked for again by its new owner, it is no longer this person's to take back.
+    await does(() => { team.put("u1", "o:2", offer(asha)); });
     await press("Undo");
-    expect(Object.keys(team.values()).filter((k) => k.startsWith("o:"))).toEqual([]);
+    expect(Object.keys(team.values()).filter((k) => k.startsWith("o:"))).toEqual(["o:2"]);
   });
   it("is one press for a teammate, who is asked from then on", async () => {
     team.put("u1", "i:1", { ...drill, ask: true });
@@ -471,6 +486,157 @@ describe("somebody else to look after it", () => {
     await press("More for Drill");
     await press("Look after it myself");
     expect(team.values()["i:1"].owner).toEqual(me);
+  });
+});
+
+describe("asking for it back", () => {
+  const out = (name: string, holder = asha, owner = me) => ({ kind: "item", name, owner, holder: { ...holder, since: "2026-12-01" } });
+  const recall = (o: object = {}) => ({ kind: "recall", ...me, on: "2026-12-24", by: "2026-12-31", of: "u1", ...o });
+  it("asks for one thing by a day, and stops", async () => {
+    team.put("me", "i:1", out("Drill"));
+    await mount();
+    await press("Studio"); await press("Drill"); await press("Ask for it back");
+    await type("Back by", "2026-12-20"); await press("Ask for it back");
+    expect(text()).toContain("Pick today or a later day.");
+    await type("Back by", "2026-12-29"); await press("Ask for it back");
+    expect(team.values()["b:1"]).toEqual(recall({ by: "2026-12-29" }));
+    expect(text()).toContain("You asked Asha to bring it back by 29 Dec.");
+    expect(shell.did).toEqual(["Drill: asked for it back"]);
+    await press("Stop asking");
+    expect(team.values()).not.toHaveProperty("b:1");
+    await does(() => buttons().find((b) => nameOf(b) === "Undo")?.click());
+    expect(team.values()["b:1"]).toEqual(recall({ by: "2026-12-29" }));
+  });
+  it("asks once for all that somebody has, and takes that back", async () => {
+    for (const [i, name] of ["Drill", "Lamp", "Tent"].entries()) team.put("me", `i:${i}`, out(name));
+    team.put("me", "i:7", out("Rope", cleo)); team.put("u1", "i:8", out("Saw", asha, cleo));
+    await mount();
+    await press("Studio"); await press("Drill"); await press("Ask for it back");
+    expect([...document.querySelectorAll("[role=dialog] label")].map((l) => l.textContent)).toEqual(expect.arrayContaining(["Drill", "Lamp", "Tent"]));
+    expect([input("Drill").checked, input("Lamp").checked]).toEqual([true, false]);
+    await press("Pick all 3");
+    await press("Ask for 3 things");
+    expect(Object.keys(team.values()).filter((k) => k.startsWith("b:"))).toEqual(["b:0", "b:1", "b:2"]);
+    expect(shell.did).toEqual(["asked for 3 things back"]);
+    expect(text()).toContain("Asha is asked to bring back 3 things");
+    await press("Undo");
+    expect(Object.keys(team.values()).filter((k) => k.startsWith("b:"))).toEqual([]);
+  });
+  it("waits at the top for whoever has it, and Undo asks again", async () => {
+    team.put("u1", "i:1", out("Drill", me, asha)); team.put("u1", "b:1", recall({ ...asha, of: "me" }));
+    await mount();
+    await press("Studio");
+    expect(rows("For you")).toEqual([expect.stringContaining("Asha asks for it back by 31 Dec")]);
+    await press("Drill is back");
+    expect(team.values()["i:1"]).not.toHaveProperty("holder");
+    expect(team.values()).not.toHaveProperty("b:1");
+    await press("Undo");
+    expect(team.values()).toMatchObject({ "i:1": { holder: me }, "b:1": recall({ ...asha, of: "me" }) });
+  });
+  it("is quiet once they said a day in time", async () => {
+    team.put("u1", "i:1", out("Drill", me, asha)); team.put("u1", "b:1", recall({ ...asha, of: "me" }));
+    await mount();
+    await press("Studio"); await press("DDrill"); await press("Say when it's back");
+    await type("Back by", "2026-12-30"); await press("Save");
+    expect(text()).not.toContain("For you");
+    expect(text()).toContain("Asha asks for it back by 31 Dec. You said that it will be.");
+    expect(has("Stop asking")).toBe(false);
+  });
+  it("is in the menu for a manager, who can still wait for the thing, and offered to nobody else", async () => {
+    team.put("u1", "i:1", out("Drill", cleo, asha));
+    await mount();
+    await press("Studio"); await press("DDrill"); await press("More for Drill");
+    expect([has("Ask for it"), has("Ask for it back"), has("Ask for it back…")]).toEqual([true, false, false]);
+    await act(async () => { render(null, root); });
+    await mount(team.scope("admin"));
+    await press("Studio"); await press("DDrill"); await press("More for Drill"); await press("Ask for it back…"); await press("Ask for it back");
+    expect(team.values()["b:1"]).toEqual(recall({ of: "u3" }));
+    expect(has("Ask for it")).toBe(true);
+  });
+  it("asks for nothing that came back while the day was picked", async () => {
+    team.put("me", "i:1", out("Drill"));
+    await mount();
+    await press("Studio"); await press("Drill"); await press("Ask for it back");
+    await does(() => { team.put("u1", "i:1", { kind: "item", name: "Drill", owner: me }); });
+    await press("Ask for it back");
+    expect(team.values()).not.toHaveProperty("b:1");
+    expect(text()).toContain("Someone changed this first.");
+  });
+});
+
+describe("regular care", () => {
+  const care = (who: { id: string; name: string }, on: string, more = {}) => ({ kind: "care", ...who, what: "Clean the filter", every: "3m", on, ...more });
+  const mine = { kind: "item", name: "Air purifier", owner: me };
+  it("is written down by whoever looks after the thing, changed, and ended", async () => {
+    team.put("me", "i:1", mine);
+    await mount();
+    await press("Studio");
+    await press("Air purifier");
+    await press("More for Air purifier");
+    await press("Write down its regular care");
+    await press("Save");
+    expect(text()).toContain("Say what it needs");
+    await type("What it needs", "Clean the filter");
+    await type("Last done", "2026-12-01");
+    expect(text()).toContain("It comes up for you on 1 Mar.");
+    await press("Save");
+    expect(team.values()["r:1"]).toEqual(care(me, "2026-12-01"));
+    expect(text()).toContain("Clean the filter, every 3 monthsLast done 1 Dec. Next by 1 Mar.");
+    await press("Change its regular care");
+    await type("What it needs", "Wash the filter");
+    await press("Save");
+    expect(team.values()["r:1"]).toMatchObject({ what: "Wash the filter", on: "2026-12-01" });
+    await press("Change its regular care");
+    await press("It needs no regular care any more");
+    expect(team.values()).not.toHaveProperty("r:1");
+    // The newest notice is on top.
+    await does(() => buttons().find((b) => nameOf(b) === "Undo")?.click());
+    expect(team.values()["r:1"]).toMatchObject({ what: "Wash the filter" });
+    expect(shell.did).toEqual(["wrote down", "changed", "ended"].map((w) => `Air purifier: ${w} its regular care`).concat("Air purifier: undid that"));
+  });
+  it("waits at the top for whoever looks after it, and one press says that it is done", async () => {
+    team.put("me", "i:1", mine);
+    team.put("me", "r:1", care(me, "2026-09-03"));
+    await mount();
+    await press("Studio");
+    expect(rows("For you")).toEqual([expect.stringContaining("Clean the filter. Due since 3 Dec")]);
+    await press("Air purifier: Clean the filter, done today");
+    expect(team.values()["r:1"]).toEqual(care(me, "2026-12-24", { done: true }));
+    expect(rows("For you")).toEqual([]);
+    await press("Undo");
+    expect(team.values()["r:1"]).toEqual(care(me, "2026-09-03"));
+  });
+  it("is done by any teammate, who does not decide what it is", async () => {
+    team.put("u1", "i:1", { ...mine, owner: asha });
+    team.put("u1", "r:1", care(asha, "2026-09-03"));
+    await mount();
+    await press("Studio");
+    expect(rows("For you")).toEqual([]);
+    await press("Air purifier");
+    expect(text()).toContain("Clean the filter, every 3 months. Due since 3 Dec. Last done 3 Sep.");
+    expect(buttons().map(nameOf)).not.toContain("Change its regular care");
+    await press("Done today: Clean the filter");
+    expect(text()).toContain("Last done today, by you. Next by 24 Mar.");
+    expect(buttons().map(nameOf)).not.toContain("Done today: Clean the filter");
+  });
+  it("keeps what a teammate changed while it was typed over, and comes back with the thing", async () => {
+    team.put("me", "i:1", mine);
+    team.put("me", "r:1", care(me, "2026-12-01"));
+    await mount();
+    await press("Studio");
+    await press("Air purifier");
+    await press("Change its regular care");
+    await does(() => team.put("u1", "r:1", care(asha, "2026-12-24", { done: true })));
+    await type("What it needs", "Wash the filter");
+    await press("Save");
+    expect(text()).toContain("Someone changed this first");
+    expect(team.values()["r:1"]).toMatchObject({ what: "Clean the filter", name: "Asha" });
+    await press("Cancel");
+    await press("More for Air purifier");
+    await press("Stop sharing");
+    expect(Object.keys(team.values())).toEqual([]);
+    await press("Undo");
+    expect(team.values()).toMatchObject({ "i:1": mine, "r:1": { name: "Asha", done: true } });
   });
 });
 
@@ -519,6 +685,28 @@ it("opens the thing a teammate sent, or says that it is gone", async () => {
   expect(text()).toContain("Everyone in Studio sees this page.");
   await does(() => shell.open?.("i:9"));
   expect(text()).toContain("That thing is no longer shared.");
+});
+
+describe("the shared things with the keyboard alone", () => {
+  it("are one stop for Tab, with the arrows, Home and End between them, and the keyboard stays when a thing goes", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    for (const [i, name] of ["Camera", "Drill", "Ladder", "Projector"].entries()) team.put("u1", `i:${i}`, { ...drill, name });
+    await mount();
+    await press("Studio");
+    const rows = () => [...root.querySelectorAll<HTMLElement>(".bl-card button")], stops = () => rows().filter((b) => b.tabIndex === 0);
+    const key = (k: string) => does(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    expect(rows()).toHaveLength(4);
+    expect(stops()).toHaveLength(1);
+    rows()[0]?.focus();
+    await key("End");
+    expect(stops()).toEqual([rows()[3]]);
+    expect(document.activeElement).toBe(rows()[3]);
+    await key("Home"); await key("ArrowDown");
+    expect(document.activeElement).toBe(rows()[1]);
+    await does(() => { team.drop("i:1"); });
+    expect(document.activeElement?.textContent).toContain("Ladder");
+    vi.restoreAllMocks();
+  });
 });
 
 describe("told at once", () => {

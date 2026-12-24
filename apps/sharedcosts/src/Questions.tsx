@@ -88,7 +88,7 @@ export function AskDialog({ desk, group: g, entry: e, onAsk, onClose }: { desk: 
     try { await onAsk(text); } catch (err) { setError(messageOf(err)); setBusy(false); }
   }
   return (
-    <Dialog title="Ask about this cost" sub={`${e.what}, ${desk.say(minorOf(e.value, g.currency), g.currency)}`} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Asking…" onClick={() => void ask()}>Ask</BusyButton></>}>
+    <Dialog title="Ask about this cost" sub={`${e.what}, ${desk.say(minorOf(e.value, g.currency), g.currency)}`} width={420} typed={[text]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Asking…" onClick={() => void ask()}>Ask</BusyButton></>}>
       <form class="fields" onSubmit={(ev) => { ev.preventDefault(); void ask(); }}>
         <ErrorNote error={error} />
         <Field label="What does not look right" value={text} placeholder="You can leave this empty" onInput={(v) => { setError(null); setText(v.slice(0, QUESTION_MAX)); }} />

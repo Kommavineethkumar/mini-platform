@@ -6,6 +6,7 @@
 // ops and opens the view. Everything that arrives is untrusted text from another app: only the fields named below are read,
 // each is cut to a length, and anything malformed refuses the whole hand-off with a plain sentence.
 import { parseSource, readWorkScreen, type SourceRef, type WorkScreen } from "@mini/sdk";
+import type { SmallPicture } from "@mini/sdk/picture";
 import { between } from "./fractional";
 import { SOURCE_LINE } from "./fromLine";
 import { DEFAULT_FILL } from "./kinds";
@@ -92,6 +93,8 @@ export interface BoardArrival {
   /** A sketch of the screen (Trail, Labs; screenSketch.ts): a Builder app's parts in page order, read only with the lab on. */
   screen?: WorkScreen;
   back?: Back;
+  /** Creative's selected cards as slides: each note becomes a frame to present, after one with the title. */
+  slides?: true;
 }
 
 export type Read<T> = { ok: true; value: T } | { ok: false; reason: string } | null;
@@ -134,7 +137,7 @@ export function readBoardArrival(params: unknown, now: number, o: { screen?: boo
   const about = typeof h.about === "string" ? cut(lines(h.about), BOARD_LIMITS.about) : "";
   const back = isResearch(from) ? undefined : readBack(from, h.back);
   const screen = o.screen && from === "builder" ? readWorkScreen(h.screen) : null;
-  return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(screen ? { screen } : {}), ...(back ? { back } : {}) } };
+  return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(screen ? { screen } : {}), ...(back ? { back } : {}), ...(from === "creative" && h.slides === true && total > 0 ? { slides: true as const } : {}) } };
 }
 
 /** An item from a research app: its words, and where they came from when that reads. Null when it has no words of its own. */
@@ -192,6 +195,7 @@ const filled = (h: BoardArrival) => h.groups.filter((g) => g.items.length > 0);
 export function arrivalSize(h: BoardArrival): number {
   if (h.screen) return 1 + 1 + sketchSize(h.screen);
   const groups = filled(h);
+  if (h.slides) return 2 + 2 + 2 * groups.reduce((n, g) => n + g.items.length, 0);
   return 1 + 1 + groups.length + groups.reduce((n, g) => n + g.items.length, 0);
 }
 
@@ -214,7 +218,8 @@ export function textHeight(text: string, w: number): number {
 export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
   const parts: ArrivalPart[] = [];
   const sketch = h.screen ? screenSketch(h.screen) : null;
-  const groups = sketch ? [] : filled(h);
+  const slides = h.slides ? slideParts(h) : null;
+  const groups = sketch || slides ? [] : filled(h);
   // The frames first, to know how wide the heading may be; the heading is laid out above them once that is known.
   let x = 0, notes = 0, tallest = 0;
   if (sketch) {
@@ -223,7 +228,8 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
     x = sketch.w + FRAME_GAP;
     tallest = sketch.h;
   }
-  const frameCount = sketch ? 1 : groups.length;
+  if (slides) { parts.push(...slides.parts); x = slides.w + FRAME_GAP; tallest = slides.h; }
+  const frameCount = sketch ? 1 : slides ? slides.count : groups.length;
   for (const g of groups) {
     const cols = g.items.length > 6 ? 2 : 1;
     const heights = g.items.map((i) => quoteStickyHeight(i, NOTE_W, NOTE_MIN, TEXT_SIZE));
@@ -259,8 +265,28 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
   return { ...placeParts(parts, { w: width, h: height }, t), frames: frameCount, notes, ...(sketch ? { parts: sketch.parts.length } : {}) };
 }
 
+/** A slide's size on the board, sixteen by nine: small, so its words are large when it is presented. */
+const SLIDE = { w: 320, h: 180, pad: 28, row: 4 } as const;
+/** One frame for the title and one for each card, in rows, each with its words in one text box; a long card makes its frame taller. */
+function slideParts(h: BoardArrival): { parts: ArrivalPart[]; w: number; h: number; count: number } {
+  const all = [{ name: h.title, words: [h.title, h.about].filter(Boolean).join("\n\n") }, ...h.groups.flatMap((g) => g.items.map((i) => ({ name: cut(line(withoutVotes(i)), BOARD_LIMITS.groupTitle), words: withoutVotes(i) })))];
+  const parts: ArrivalPart[] = [], inner = SLIDE.w - 2 * SLIDE.pad;
+  let y = 0, w = 0;
+  for (let r = 0; r < all.length; r += SLIDE.row) {
+    const row = all.slice(r, r + SLIDE.row), tall = Math.max(SLIDE.h, ...row.map((s) => textHeight(s.words, inner) + 2 * SLIDE.pad));
+    row.forEach((s, i) => {
+      const frame = parts.length, at = textHeight(s.words, inner);
+      parts.push({ kind: "frame", x: i * (SLIDE.w + FRAME_GAP), y, w: SLIDE.w, h: tall, text: s.name });
+      parts.push({ kind: "text", x: SLIDE.pad, y: Math.round((tall - at) / 2), w: inner, h: at, text: s.words, in: frame });
+    });
+    w = Math.max(w, row.length * (SLIDE.w + FRAME_GAP) - FRAME_GAP);
+    y += tall + HEAD_GAP;
+  }
+  return { parts, w, h: y - HEAD_GAP, count: all.length };
+}
+
 /** One shape of an arrival as it is laid out: its box from the arrival's own top-left corner, or from the frame `in` it. */
-export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null }
+export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null; picture?: SmallPicture }
 
 /**
  * The create ops for laid-out parts, `size` as a whole: to the right of everything on the board and top-aligned with it, or
@@ -289,7 +315,7 @@ export function placeParts(parts: readonly ArrivalPart[], size: { w: number; h: 
     const shape: BoxShape = {
       kind: p.kind, parent: { id: parent, pos: pos(parent) },
       x: inside ? p.x : origin.x + p.x, y: inside ? p.y : origin.y + p.y, w: Math.round(p.w), h: Math.round(p.h), rot: 0,
-      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.source ? { source: p.source } : {}),
+      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.source ? { source: p.source } : {}), ...(p.picture ? { picture: p.picture } : {}),
     };
     const id = ids[i];
     if (id === undefined) continue;
@@ -326,7 +352,8 @@ export function arrivalCount(frames: number, notes: number): string {
  * The notice's second line: what was actually added. A hand-off with no items adds its title and nothing else. A sketch of the
  * screen (`parts`): "1 frame with 7 parts is on the board."
  */
-export function arrivalSentence(frames: number, notes: number, parts?: number): string {
+export function arrivalSentence(frames: number, notes: number, parts?: number, slides = false): string {
+  if (slides) return `${frames} slides are on the board, ready to present.`;
   if (parts) return `${sketchCount(parts)} is on the board.`;
   const what = arrivalCount(frames, notes);
   if (!what) return "Its title is on the board. Nothing else was sent.";

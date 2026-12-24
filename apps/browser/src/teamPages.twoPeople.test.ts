@@ -37,6 +37,12 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     expect(row).toMatchObject({ url: "https://tides.example/tables?day=5", title: "Tide tables", why: "For the Friday sailing", mine: false, read: false, by: { name: "Asha" } });
     expect(ben.teamNewsCount.value).toBe(1);
 
+    // A day it is needed by is said later, by the one who shared it, and can be taken away again.
+    expect(await asha.changeTeamPage(row.id, "Tide tables", "For the Friday sailing", "2099-01-02")).toBeNull();
+    await until("the day at Ben's", () => (ben.teamPages.value[0]?.needed === "2099-01-02" ? true : undefined), 20_000);
+    expect(await asha.changeTeamPage(row.id, "Tide tables", "For the Friday sailing")).toBeNull();
+    await until("no day at Ben's", () => (ben.teamPages.value[0] && !ben.teamPages.value[0].needed ? true : undefined), 20_000);
+
     expect(await ben.markTeamPage(row.id, true)).toBeNull();
     await until("Ben among the readers", () => (asha.teamPages.value[0]?.readers.some((p) => p.name === "Ben") ? true : undefined), 20_000);
     expect(ben.teamNewsCount.value).toBe(0);
@@ -191,5 +197,41 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     await until("the group gone at Ben's", () => (ben.teamGroups.value.length ? undefined : true), 20_000);
     expect(here(ben)).toEqual(["ferry.example", "hotel.example", "museum.example"]);
     for (const stop of stops) stop();
+  }, 120_000);
+
+  it("keeps the pages of a walkthrough for whoever missed it", async () => {
+    const asha = await store("Asha"), ben = await store("Ben");
+    const offer = teamOffer({ url: "https://tide.example/", title: "Tides" });
+    if (typeof offer === "string") throw new Error(offer);
+    expect(await asha.shareTeamGroup("w_tour1", "Harbour tour", [{ ...offer, quote: "High water at nine" }], true)).toBeNull();
+    const row = await until("the pages at Ben's", () => ben.teamGroups.value.find((g) => g.id === "w_tour1"), 20_000);
+    expect(row).toMatchObject({ name: "Harbour tour", by: { name: "Asha" }, pages: [{ url: "https://tide.example/", quote: "High water at nine" }] });
+    expect(asha.state.tabs.value.groups.some((g) => g.id === "w_tour1")).toBe(false);
+    expect(await asha.stopTeamGroup("w_tour1")).toBeNull();
+    await until("nothing left at Ben's", () => (ben.teamGroups.value.some((g) => g.id === "w_tour1") ? undefined : true), 20_000);
+  }, 120_000);
+
+  it("opens a walkthrough to the team, and closes it again", async () => {
+    const asha = await store("Asha"), ashaCall = await import("./walkthroughCall");
+    const ben = await store("Ben"), benCall = await import("./walkthroughCall");
+    const vic = await store("Vic"), vicCall = await import("./walkthroughCall");
+    const invite = { room: "walkthrough-1f2e3d4c-5b6a", presenter: asha.mini.collab.scope().self?.id ?? "" };
+    const theirs = await asha.mini.collab.room(invite.room);
+    expect(ashaCall.canCall(theirs.scope.key)).toBe(true);
+    expect(ashaCall.canCall("another project")).toBe(false);
+    expect(await ashaCall.callTeam(invite, " Harbour\n tour ")).toBeNull();
+    expect(ashaCall.calledRoom.value).toBe(invite.room);
+    const row = await until("the walkthrough at Ben's", () => benCall.walksNow.value[0], 20_000);
+    expect(row).toMatchObject({ room: invite.room, title: "Harbour tour", by: { name: "Asha", id: invite.presenter } });
+    await until("the walkthrough at Vic's", () => vicCall.walksNow.value[0], 20_000);
+    expect(ashaCall.walksNow.value).toEqual([]);
+    // Nobody opens one in another person's name, and who may only read opens none.
+    expect(await benCall.callTeam(invite, "Not mine")).not.toBeNull();
+    expect(await vicCall.callTeam({ ...invite, presenter: vic.mini.collab.scope().self?.id ?? "" }, "Mine")).not.toBeNull();
+    expect(vicCall.calledRoom.value).toBeNull();
+    ashaCall.forgetCall();
+    await until("nothing to join at Ben's", () => (benCall.walksNow.value.length ? undefined : true), 20_000);
+    theirs.close();
+    for (const p of [asha, ben, vic]) expect(p.teamWalks.value).toEqual([]);
   }, 120_000);
 });

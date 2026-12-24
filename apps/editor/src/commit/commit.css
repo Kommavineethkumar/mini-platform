@@ -2,7 +2,7 @@
    stands over the file and its tabs and leaves the status bar in sight. */
 .ed .col:has(> .ed-commit) { position: relative; }
 .ed .ed-commit { position: absolute; inset: 0 0 calc(26px * var(--text-scale) + var(--bw)); z-index: 4; /* style-ok: over the file and its tabs, under the Editor's own panels */ display: flex; flex-direction: column; min-height: 0; background: var(--ground-solid); outline: none; font-size: var(--fs-sm); color: var(--ink2); }
-.ed .gc-head { flex: none; display: flex; align-items: center; gap: var(--sp-25); min-height: max(36px, var(--hit)); box-sizing: border-box; padding: 0 var(--sp-15) 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
+.ed .gc-head { flex: none; display: flex; align-items: center; gap: var(--sp-25); min-height: calc(var(--bar-h) + var(--bw)); box-sizing: border-box; padding: 0 var(--sp-15) 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
 .ed .gc-head h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .ed .gc-head .grow { flex: 1; }
 .ed .gc-branch { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); }
@@ -21,7 +21,7 @@
 
 /* The list */
 .ed .gc-sum { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-sm); padding: var(--sp-1) var(--sp-15) 0 var(--sp-3); color: var(--muted); font-variant-numeric: tabular-nums; }
-.ed .gc-line { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--ink2); line-height: 1.45; }
+.ed .gc-line { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--ink2); line-height: var(--lh); }
 .ed .gc-list ~ .gc-line { border-bottom: 0; border-top: 1px solid var(--hair); }
 .ed .gc-line.warn { background: var(--warn-wash); }
 .ed .gc-list { flex: 1; min-height: 72px; overflow: auto; padding: var(--sp-1) var(--sp-15) var(--sp-2); outline: none; }
@@ -44,7 +44,7 @@
 .ed .gc-row > .gc-n { grid-column: 4; }
 .ed .gc-kind { grid-column: 5; min-width: 7.5ch; text-align: right; color: var(--muted); font-size: var(--fs-meta); }
 .ed .gc-kind.conflict { color: var(--danger-ink); }
-.ed .gc-note { grid-column: 3 / -1; padding-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }
+.ed .gc-note { grid-column: 3 / -1; padding-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
 .ed .gc-note b { font-weight: var(--fw-medium); color: var(--warn-ink); }
 
 /* With the review on too (gitchanges/): the way into it, what was looked at, and the files another app asked for */
@@ -56,29 +56,36 @@
 .ed .gc-looked > .btn { flex: none; }
 .ed .gc-find { flex: none; display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-1) var(--sp-3); color: var(--muted); }
 .ed .gc-find input { flex: 1; min-width: 0; height: calc(28px * var(--text-scale)); padding: 0 var(--sp-2); border: 1px solid var(--hair-strong, var(--hair)); border-radius: var(--r-md); background: var(--ground); color: var(--ink); font-size: var(--fs-sm); }
-.ed .gc-group { padding: var(--sp-2) var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.ed .gc-group { padding: var(--sp-2) var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 
 /* The message, the one button, and what came of it */
 .ed .gc-foot { flex: none; max-height: 70%; overflow: auto; border-top: 1px solid var(--hair); padding: var(--sp-2) var(--sp-3) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
-.ed .gc-foot:not(:has(.gc-make, .gc-send, .gc-answer)) { display: none; }
+.ed .gc-foot:not(:has(.gc-make, .gc-send, .gc-answer, .gc-agent)) { display: none; }
 .ed .gc-said { display: contents; }
 .ed .gc-make { display: flex; flex-direction: column; gap: var(--sp-15); }
-.ed .gc-msg { width: 100%; box-sizing: border-box; height: auto; min-height: 58px; max-height: 40vh; resize: vertical; padding: var(--sp-15) var(--sp-2); font-family: inherit; line-height: 1.45; }
-.ed .gc-hint { margin: 0; color: var(--ink2); line-height: 1.45; }
+.ed .gc-msg { width: 100%; box-sizing: border-box; height: auto; min-height: 58px; max-height: 40vh; resize: vertical; padding: var(--sp-15) var(--sp-2); font-family: inherit; line-height: var(--lh); }
+.ed .gc-hint { margin: 0; color: var(--ink2); line-height: var(--lh); }
 .ed .gc-hint.need { color: var(--danger-ink); }
+.ed .gc-agent { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); color: var(--muted); line-height: 1.45; }
+.ed .gc-agent:empty { display: none; }
+.ed .gc-agent.mid { justify-content: center; }
+.ed .gc-agent.ask { flex-direction: column; align-items: stretch; flex-wrap: nowrap; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); color: var(--ink); }
+.ed .gc-agent p, .ed .gc-agent pre { margin: 0; }
+.ed .gc-agent pre { max-height: 120px; overflow: auto; font: inherit; color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ed .gc-agent-acts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 .ed .gc-go { display: flex; }
 .ed .gc-go .btn { flex: 1; justify-content: center; gap: var(--sp-2); }
 .ed .gc-go .kbd { color: inherit; border-color: currentColor; background: none; opacity: 0.75; }
-.ed .gc-send { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--muted); line-height: 1.45; }
+.ed .gc-send { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--muted); line-height: var(--lh); }
 .ed p.gc-send { display: block; }
 .ed .gc-send .btn { flex: none; }
-.ed .gc-answer p { margin: 0; display: flex; align-items: baseline; gap: var(--sp-15); color: var(--ink); line-height: 1.45; }
+.ed .gc-answer p { margin: 0; display: flex; align-items: baseline; gap: var(--sp-15); color: var(--ink); line-height: var(--lh); }
 .ed .gc-answer p svg { flex: none; color: var(--ok-ink); align-self: center; }
 .ed .gc-answer.warn { padding: var(--sp-2); border-radius: var(--r-md); background: var(--warn-wash); }
 .ed .gc-run { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-15); }
 .ed .gc-run pre { flex: 1; }
 .ed .gc-run .btn { flex: none; }
-.ed :is(.gc-run pre, .gc-out) { margin: 0; min-width: 0; padding: var(--sp-15) var(--sp-2); max-height: 180px; overflow: auto; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ed :is(.gc-run pre, .gc-out) { margin: 0; min-width: 0; padding: var(--sp-15) var(--sp-2); max-height: 180px; overflow: auto; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ed .gc-out { margin-top: var(--sp-15); }
 /* A check that stopped a commit: what it said as places, rules and a press, the printed text folded under them. */
 .ed .gc-stop { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-15); }
