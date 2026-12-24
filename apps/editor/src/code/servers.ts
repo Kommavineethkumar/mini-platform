@@ -26,6 +26,8 @@ export interface LanguageServer {
   settings?: Record<string, unknown>;
   /** Part of what it finds is only looked for on a save, so a change made elsewhere has to be told as one. */
   looksOnSave?: boolean;
+  /** Asked for its mistakes after each edit, beside what it tells of its own accord: rust-analyzer can leave a mistake standing that is long put right when it is only listened to. */
+  asks?: boolean;
   /** The work whose percentage says how far the whole reading is; without one, any. */
   measured?: RegExp;
   /** How long the first answer may take, in ms. */
@@ -60,7 +62,7 @@ export const SERVERS: LanguageServer[] = [
     projectsSetting: "rust-analyzer.linkedProjects",
     init: RUST_SETTINGS,
     settings: { "rust-analyzer": RUST_SETTINGS },
-    looksOnSave: true,
+    looksOnSave: true, asks: true,
     measured: /^Indexing/,
     startMs: 60_000,
   },

@@ -87,6 +87,8 @@ interface CodeClient {
   off in `servers.ts`. A program's own launcher is outside our reach (the `pyright` from pip fetches its other half at first run).
 - **Projects below the folder.** Programs find these themselves, but rust-analyzer only one level down: the nearest
   `Cargo.toml` (or the `[workspace]` above it) of each open file is given to it by name.
+- **rust-analyzer is asked** for its mistakes (`textDocument/diagnostic`) after each edit: only listened to, on a busy computer it
+  kept showing one that had been put right. The same mistake from it and from rustc is shown once.
 - **Changes on disk.** The Editor passes on what it sees in the folders it watches (the open files' own, the top one and the
   open ones of the tree, twelve at most). TypeScript and rust-analyzer watch the rest themselves, but rustc's own messages are
   renewed only by a save or a change in a watched folder. pyright does not watch, and gopls asks its client to: after a change

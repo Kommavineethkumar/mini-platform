@@ -22,7 +22,8 @@ export interface ClientOptions {
 }
 
 interface Doc { lang: string; text: string; starts: number[]; version: number; sent: boolean; /** The edits since each earlier version, so late words about it still find their place. */ moves: { version: number; move: Moved }[] }
-interface Known { list: Diagnostic[]; raw: WeakMap<Diagnostic, Raw> }
+/** What is known of a file: what the program said of its own accord, and what it answered when asked (`asks` in servers.ts). */
+interface Known { told: Diagnostic[]; asked: Diagnostic[]; all: Diagnostic[] }
 
 const ABILITY: Record<CodeAbility, string> = {
   hover: "hoverProvider", definition: "definitionProvider", typeDefinition: "typeDefinitionProvider", references: "referencesProvider", rename: "renameProvider", complete: "completionProvider",
@@ -58,6 +59,9 @@ const CAPABILITIES = {
   },
   experimental: { serverStatusNotification: true },
 };
+/** For a program that is asked for its mistakes (servers.ts `asks`): it then no longer tells them all by itself. */
+const ASKED = { textDocument: { diagnostic: { dynamicRegistration: false, relatedDocumentSupport: false } }, workspace: { diagnostics: { refreshSupport: true } } };
+const ASK_MS = 250;
 /** Quiet between two parts of getting ready, before "ready" is said. */
 const SETTLE_MS = 400;
 const MOVES_KEPT = 60, LOG_KEPT = 60;
@@ -66,6 +70,8 @@ const MOVED = "The text changed while the answer was on its way. Try again.";
 export function createCodeClient({ transport, root, server, projects = [], logTail }: ClientOptions): CodeClient {
   const folder = folderOf(root), rpc = connect(transport);
   const docs = new Map<string, Doc>(), known = new Map<string, Known>();
+  /** Each diagnostic as the program wrote it: it wants its own words back when it is asked for fixes. */
+  const raw = new WeakMap<Diagnostic, Raw>();
   const heard = new Set<(path: string) => void>(), watching = new Set<(s: CodeStatus) => void>();
   const behind = new WeakMap<Completion, { path: string; raw: Raw }>();
   const lines: string[] = [];
@@ -91,7 +97,7 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
 
   const works = new Map<unknown, { title: string; percent?: number }>();
   let settle: ReturnType<typeof setTimeout> | undefined, ownWord = false, wasReady = false, note: string | undefined;
-  const readyNow = () => { wasReady = true; setStatus({ phase: "ready", ...(note ? { note } : {}) }); };
+  const readyNow = () => { if (!wasReady) for (const path of docs.keys()) askSoon(path); wasReady = true; setStatus({ phase: "ready", ...(note ? { note } : {}) }); };
   /** Work after the first "ready" (a check on save, one more file) is not said: the program answers meanwhile. */
   const progress = () => {
     if (wasReady || status.phase === "failed" || status.phase === "stopped" || !initialized) return;
@@ -121,22 +127,52 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
 
   // ---------------------------------------------------------------- what the program says and asks
 
+  /** The two lists as one. The same mistake found twice (by rust-analyzer and by rustc) is said once, in the fuller words. */
+  const joined = (told: readonly Diagnostic[], asked: readonly Diagnostic[]): Diagnostic[] => {
+    if (!told.length || !asked.length) return [...told, ...asked];
+    const byPlace = new Map<string, Diagnostic>();
+    for (const d of [...told, ...asked]) {
+      const { from, to } = d.range, key = d.code === undefined ? `${byPlace.size}` : `${d.severity} ${d.code} ${from.line}:${from.col}-${to.line}:${to.col}`, had = byPlace.get(key);
+      if (!had || d.message.length > had.message.length) byPlace.set(key, d);
+    }
+    return [...byPlace.values()];
+  };
+  const learn = (path: string, now: Partial<Pick<Known, "told" | "asked">>) => {
+    const had = known.get(path), told = now.told ?? had?.told ?? [], asked = now.asked ?? had?.asked ?? [];
+    if (!told.length && !asked.length) { if (!known.delete(path)) return; }
+    else known.set(path, { told, asked, all: joined(told, asked) });
+    say(path);
+  };
+  const readAll = (items: readonly unknown[], moves: readonly Moved[]): Diagnostic[] => items.flatMap((x) => {
+    const d = readDiagnostic(x);
+    if (!d) return [];
+    const at: Diagnostic = moves.length ? { ...d, range: moves.reduce(moveRange, d.range) } : d;
+    raw.set(at, x as Raw);
+    return [at];
+  });
   const onDiagnosed = (p: Raw) => {
     const path = typeof p.uri === "string" ? pathOfUri(folder, p.uri) : null;
     if (path === null || !Array.isArray(p.diagnostics)) return;
     const doc = docs.get(path), version = typeof p.version === "number" ? p.version : doc?.version ?? 0;
-    const raw = new WeakMap<Diagnostic, Raw>();
     const moves = doc?.moves.filter((m) => m.version > version).map((m) => m.move) ?? [];
     if (doc && version < doc.version && moves.length < doc.version - version) return; // too old to place
-    const all = p.diagnostics.flatMap((x) => {
-      const d = readDiagnostic(x);
-      if (!d) return [];
-      const at: Diagnostic = moves.length ? { ...d, range: moves.reduce(moveRange, d.range) } : d;
-      raw.set(at, x as Raw);
-      return [at];
-    });
-    if (all.length) known.set(path, { list: all, raw }); else if (!known.delete(path)) return;
-    say(path);
+    learn(path, { told: readAll(p.diagnostics, moves) });
+  };
+  const asking = new Map<string, ReturnType<typeof setTimeout>>();
+  const askSoon = (path: string, wait = ASK_MS) => {
+    if (!server.asks) return;
+    clearTimeout(asking.get(path));
+    asking.set(path, setTimeout(() => { asking.delete(path); void askMistakes(path); }, wait));
+  };
+  const askMistakes = async (path: string) => {
+    const doc = docs.get(path);
+    if (!doc?.sent || !abilities.diagnosticProvider || rpc.closed) return;
+    const { version } = doc;
+    try {
+      const answer = await rpc.request("textDocument/diagnostic", { textDocument: { uri: uriFor(path) } }, { timeoutMs: 30_000 });
+      // Changed since: that change has asked again.
+      if (docs.get(path) === doc && doc.version === version && isRaw(answer) && Array.isArray(answer.items)) learn(path, { asked: readAll(answer.items, []) });
+    } catch { if (docs.get(path) === doc && doc.version === version && !rpc.closed) askSoon(path, 1000); }
   };
   rpc.onNotify((method, params) => {
     const p = isRaw(params) ? params : {};
@@ -154,7 +190,8 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
       case "window/showMessageRequest": if (typeof p.message === "string") lines.push(p.message); return null;
       case "workspace/applyEdit": return { applied: false, failureReason: "Mini changes a file only when the person asks for it." };
       case "client/registerCapability": case "client/unregisterCapability": case "window/workDoneProgress/create":
-      case "workspace/semanticTokens/refresh": case "workspace/inlayHint/refresh": case "workspace/codeLens/refresh": case "workspace/diagnostic/refresh": return null;
+      case "workspace/semanticTokens/refresh": case "workspace/inlayHint/refresh": case "workspace/codeLens/refresh": return null;
+      case "workspace/diagnostic/refresh": for (const path of docs.keys()) askSoon(path); return null;
       case "window/showDocument": return { success: false };
       default: throw new RpcError(METHOD_NOT_FOUND, "Not supported");
     }
@@ -175,6 +212,7 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
   const sendOpen = (path: string, doc: Doc) => {
     doc.sent = true;
     if (sync.openClose) rpc.notify("textDocument/didOpen", { textDocument: { uri: uriFor(path), languageId: doc.lang, version: doc.version, text: doc.text } });
+    askSoon(path);
   };
   const change = (path: string, next: string) => {
     const doc = docs.get(path), splice = doc && spliceOf(doc.text, next);
@@ -186,9 +224,11 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     if (doc.moves.length > MOVES_KEPT) doc.moves.shift();
     const had = known.get(path);
     if (had) {
-      const raw = new WeakMap<Diagnostic, Raw>();
-      known.set(path, { raw, list: had.list.map((d) => { const at = { ...d, range: moveRange(d.range, move) }, was = had.raw.get(d); if (was) raw.set(at, was); return at; }) });
+      const along = (list: readonly Diagnostic[]) => list.map((d) => { const at = { ...d, range: moveRange(d.range, move) }, was = raw.get(d); if (was) raw.set(at, was); return at; });
+      const told = along(had.told), asked = along(had.asked);
+      known.set(path, { told, asked, all: joined(told, asked) });
     }
+    askSoon(path);
     if (!doc.sent || !sync.kind) return;
     rpc.notify("textDocument/didChange", { textDocument: { uri: uriFor(path), version: doc.version }, contentChanges: [sync.kind === 2 ? { range: writeRange(range), text: splice.insert } : { text: next }] });
   };
@@ -200,7 +240,7 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
   const started = (async () => {
     const init = firstOptions();
     const answer = await rpc.request("initialize", {
-      processId: null, clientInfo: { name: "Mini Editor" }, rootUri: folder.uri, rootPath: folder.abs, workspaceFolders: [workspaceFolder], capabilities: CAPABILITIES, ...(init ? { initializationOptions: init } : {}),
+      processId: null, clientInfo: { name: "Mini Editor" }, rootUri: folder.uri, rootPath: folder.abs, workspaceFolders: [workspaceFolder], capabilities: server.asks ? { ...CAPABILITIES, textDocument: { ...CAPABILITIES.textDocument, ...ASKED.textDocument }, workspace: { ...CAPABILITIES.workspace, ...ASKED.workspace } } : CAPABILITIES, ...(init ? { initializationOptions: init } : {}),
     }, { timeoutMs: server.startMs ?? 30_000 });
     abilities = isRaw(answer) && isRaw(answer.capabilities) ? answer.capabilities : {};
     const s = abilities.textDocumentSync;
@@ -269,6 +309,9 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     close(path) {
       const doc = docs.get(path);
       if (!docs.delete(path)) return;
+      clearTimeout(asking.get(path));
+      asking.delete(path);
+      learn(path, { asked: [] });
       if (doc?.sent && sync.openClose) rpc.notify("textDocument/didClose", { textDocument: { uri: uriFor(path) } });
     },
     isOpen: (path) => docs.has(path),
@@ -278,6 +321,7 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
       rpc.notify("workspace/didChangeWatchedFiles", { changes });
       const [open] = docs.keys();
       if (server.looksOnSave && open) client.saved(open);
+      for (const path of docs.keys()) askSoon(path);
     },
     setProjects(next) {
       const sorted = [...new Set(next)].sort();
@@ -289,7 +333,7 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
       if (initialized) rpc.notify("workspace/didChangeConfiguration", { settings });
     },
 
-    diagnostics: (path) => known.get(path)?.list ?? [],
+    diagnostics: (path) => known.get(path)?.all ?? [],
     onDiagnostics(fn) { heard.add(fn); return () => { heard.delete(fn); }; },
 
     hover: async (path, pos, o) => readHover(await quiet(ask("hover", "textDocument/hover", path, at(pos), o))),
@@ -329,8 +373,7 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     },
     signature: async (path, pos, o) => readSignature(await quiet(ask("signature", "textDocument/signatureHelp", path, at(pos), { ...o, late: true }))),
     async fixes(path, range, diagnostics, o) {
-      const raw = known.get(path)?.raw;
-      const about = diagnostics.map((d) => ({ ...(raw?.get(d) ?? { message: d.message, ...(d.code ? { code: d.code } : {}), ...(d.source ? { source: d.source } : {}), severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 4 }), range: writeRange(d.range) }));
+      const about = diagnostics.map((d) => ({ ...(raw.get(d) ?? { message: d.message, ...(d.code ? { code: d.code } : {}), ...(d.source ? { source: d.source } : {}), severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 4 }), range: writeRange(d.range) }));
       const answer = await quiet(ask("fixes", "textDocument/codeAction", path, { range: writeRange(range), context: { diagnostics: about, only: ["quickfix"], triggerKind: 1 } }, o));
       const out: Fix[] = [];
       for (const a of Array.isArray(answer) ? answer : []) {
@@ -354,6 +397,7 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     async dispose() {
       if (disposed) return;
       disposed = true;
+      for (const timer of asking.values()) clearTimeout(timer);
       clearTimeout(settle);
       if (!rpc.closed && initialized) await quiet(rpc.request("shutdown", null, { timeoutMs: 1_500 }));
       rpc.notify("exit");

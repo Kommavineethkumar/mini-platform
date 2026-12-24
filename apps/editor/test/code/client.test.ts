@@ -200,3 +200,19 @@ it("works out places, and refuses changes that overlap", () => {
   expect(applyChanges(a, [{ range: { from: pos(1, 0), to: pos(1, 3) }, text: "2" }, { range: { from: pos(0, 0), to: pos(0, 0) }, text: "// \n" }])).toBe("// \none\n2\n");
   expect(() => applyChanges(a, [{ range: { from: pos(0, 0), to: pos(0, 3) }, text: "" }, { range: { from: pos(0, 1), to: pos(0, 2) }, text: "" }])).toThrow();
 });
+
+it("asks rust-analyzer for its mistakes after each edit, and says one found twice once", async () => {
+  let items: object[] = [{ range: range(0, 1, 0, 2), severity: 1, code: "E0308", source: "rust-analyzer", message: "expected i32" }];
+  const p = pretend({ "textDocument/diagnostic": () => ({ kind: "full", items }) }, { diagnosticProvider: {} }), c = start(p, { server: RUST });
+  c.open("a.rs", "rust", "abc");
+  await vi.waitFor(() => expect(c.diagnostics("a.rs")).toHaveLength(1));
+  p.say({ method: "textDocument/publishDiagnostics", params: { uri: "file:///w/app/a.rs", version: 1, diagnostics: [{ range: range(0, 1, 0, 2), severity: 1, code: "E0308", source: "rustc", message: "mismatched types\nexpected `i32`" }, { range: range(0, 0, 0, 1), severity: 2, code: "dead_code", message: "never used" }] } });
+  expect(c.diagnostics("a.rs").map((d) => d.source ?? d.code)).toEqual(["rustc", "dead_code"]);
+  items = [];
+  c.change("a.rs", "xabc");
+  expect(c.diagnostics("a.rs")).toHaveLength(2);
+  await vi.waitFor(() => expect(p.sent("textDocument/diagnostic")).toHaveLength(2));
+  p.say({ method: "textDocument/publishDiagnostics", params: { uri: "file:///w/app/a.rs", version: 2, diagnostics: [] } });
+  await vi.waitFor(() => expect(c.diagnostics("a.rs")).toEqual([]));
+  await c.dispose();
+});
