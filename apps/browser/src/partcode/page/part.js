@@ -30,6 +30,7 @@
     const own = ownWords(n);
     if (own) return cut(own, 300);
     if (n.querySelector("textarea,select,[contenteditable]")) { const h = n.querySelector("h1,h2,h3,h4,h5,h6,legend,label,button,a"); return h && !field(h) ? cut(ownWords(h), 300) : ""; }
+    // biome-ignore lint/performance/useDomNodeTextContent: its lines as they are drawn, and nothing that is hidden
     return cut(String(n.innerText || n.textContent || "").trim().split("\n")[0], 300);
   };
   const names = (n) => ({ tag: tagOf(n), id: cut(n.id, 200), classes: cut(n.getAttribute("class"), 1000) });
@@ -145,7 +146,7 @@
     // The shape inside an icon is drawn by whoever put the icon there.
     const svg = el?.closest?.("svg");
     if (svg) el = svg;
-    if (!el || el.nodeType !== 1 || el === document.documentElement || el === document.body) { end(null); return true; }
+    if (el?.nodeType !== 1 || el === document.documentElement || el === document.body) { end(null); return true; }
     const r = el.getBoundingClientRect(), by = drawnBy(el), attrs = {}, up = [];
     for (const k of READ) { const v = el.getAttribute(k); if (v) attrs[k] = cut(v, 300); }
     for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement && up.length < 4; a = a.parentElement) up.push(names(a));
