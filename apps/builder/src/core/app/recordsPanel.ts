@@ -72,7 +72,7 @@ const CSS = [
   "label.c input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--accent,auto)}",
   // Some browsers draw an empty one white, also in the dark.
   "input:is([type=checkbox],[type=radio]):not(:checked,:indeterminate){appearance:none;border:1px solid var(--muted,currentColor);border-radius:var(--r-xs,3px);background:transparent}",
-  "input[type=radio]:not(:checked){border-radius:50%}",
+  "input[type=radio]:not(:checked){border-radius:var(--r-round,50%)}",
   ".drop{display:grid;justify-items:center;gap:var(--sp-3);padding:var(--sp-8) var(--sp-4);border:1px dashed var(--border,currentColor);border-radius:var(--r-xl);text-align:center}",
   ".drop.over{border-color:var(--accent,currentColor);background:var(--accent-soft,transparent)}",
   ".two{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--sp-3);width:100%}",
