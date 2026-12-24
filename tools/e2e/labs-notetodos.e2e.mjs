@@ -36,9 +36,12 @@ try {
 
   const { page, frame } = await t.open(APP, { w: 1240, h: 760, settings: on });
   await frame.locator(".day-head").first().waitFor();
-  for (const [id, d, time, minutes, title] of [["e1", 1, "10:00", 45, "Weekly planning"], ["e2", 2, "09:00", 90, "Design review"], ["e3", 3, "11:00", 60, "Coffee with Asha"], ["e4", 4, "09:30", 60, "Budget check"], ["e5", 5, "13:00", 120, "Workshop"]]) {
+  for (const [id, d, time, minutes, title] of [["e1", 1, "10:00", 45, "Weekly planning"], ["e2", 2, "09:00", 90, "Design review"], ["e3", 3, "11:00", 60, "Coffee with Asha"], ["e4", 4, "10:00", 60, "Budget check"], ["e5", 4, "13:00", 45, "Call with the venue"], ["e6", 5, "09:30", 90, "Workshop"], ["e7", 5, "13:00", 60, "Coffee with Theo"], ["e8", 6, "11:00", 120, "Market visit"]]) {
     await page.evaluate(([i, a]) => window.__shell.send({ type: "command", name: "schedule.event.create.v1", id: i, args: a }), [id, { title, date: iso(inWeek(d)), time, minutes }]);
-    await frame.getByText(title).first().waitFor();
+    const reply = await (await page.waitForFunction((i) => window.__shell.messages.find((m) => m.type === "commandResult" && m.re === i), id)).jsonValue();
+    if (/already passed/.test(reply.output?.message ?? "")) continue; // earlier this week, or today
+    assert.equal(reply.output?.created, true, JSON.stringify(reply));
+    await frame.locator(`.ev-body[aria-label^="${title}"]`).first().waitFor();
   }
   await check("on: open to-dos stand on their day, without the date they end with", async () => {
     await chips(frame).first().waitFor();
