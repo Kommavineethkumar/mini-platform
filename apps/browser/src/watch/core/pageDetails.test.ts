@@ -1,3 +1,4 @@
+import { hintFor } from "./ask";
 import { describe, expect, it } from "vitest";
 import { detailsChanged } from "./pageDetails";
 import { judge, ruleOf } from "./rule";
@@ -55,5 +56,11 @@ describe("what is asked for", () => {
     expect(ruleOf("when anything changes")).toEqual({ kind: "change" });
     expect(ruleOf("when the price changes")).toEqual({ kind: "price", any: true });
     expect(judge({ kind: "details" }, { url: "", title: "", lines: [], extra: [], data: [], password: false, via: "fetch" }, { added: ["Gate C2"], gone: ["Gate B12"], worth: true, quote: "Gate C2" })).toEqual({ met: true, fresh: true, quote: "Gate C2" });
+  });
+});
+
+describe("on the screens that set up and list watches", () => {
+  it("goes on like any change, and says so while it is set up", () => {
+    expect(hintFor("when a time, gate or status changes", undefined)).toMatchObject({ kind: "new", better: [] });
   });
 });
