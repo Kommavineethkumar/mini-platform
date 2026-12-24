@@ -10,6 +10,7 @@
 // the workspace's and each project's notes also have a commit history beside them (design 6.6: mem2.hist, and
 // mem2.h.<project>), which loses every line about a note in the same write that drops the note. Everything is
 // written through kv, so the sealing of kv values (data protection DP3) covers it without a change here.
+import { deepCopy } from "../copy";
 import type { KvStore } from "../types";
 import { KEY } from "./keys";
 import { memoryEnabled } from "./switch";
@@ -756,7 +757,7 @@ export class MemoryEngine {
         if (!item) continue;
         if (!item.brought || item.room !== ctx.room || (item.status !== "active" && item.status !== "dormant")) return { status: "refused", code: "invalid", reason: "That note was not brought into this room." };
         const now = this.now();
-        const entry: LogEntry = { id: this.newId(), at: now, op: "back", itemId: item.id, by: "person", before: structuredClone(item) };
+        const entry: LogEntry = { id: this.newId(), at: now, op: "back", itemId: item.id, by: "person", before: deepCopy(item) };
         shard.items = shard.items.filter((i) => i.id !== item.id);
         for (const i of shard.items) if (i.conflictWith?.includes(item.id)) i.conflictWith = i.conflictWith.filter((x) => x !== item.id);
         shard.log.push(entry);
@@ -1062,7 +1063,7 @@ export class MemoryEngine {
       }
       if (status === "active") {
         for (const old of replaceTargets) {
-          shard.log.push({ id: this.newId(), at: now, op: "supersede", itemId: old.id, by: who.author, before: structuredClone(old) });
+          shard.log.push({ id: this.newId(), at: now, op: "supersede", itemId: old.id, by: who.author, before: deepCopy(old) });
           old.status = "superseded";
           old.supersededBy = item.id;
           old.supersededAt = now;
@@ -1147,7 +1148,7 @@ export class MemoryEngine {
     if (!v.ok) return { status: "refused", code: v.code, reason: v.reason };
     const out = await this.mutate(id, ctx, (shard, item) => {
       const now = this.now();
-      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) };
+      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: deepCopy(item) };
       shard.log.push(e);
       item.text = t;
       // An alias the new wording already says is no longer another word for it.
@@ -1179,7 +1180,7 @@ export class MemoryEngine {
     return this.mutate(id, ctx, (shard, item) => {
       if (item.status === "proposed" || item.status === "superseded" || !!item.struck === on) return undefined;
       const now = this.now();
-      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) };
+      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: deepCopy(item) };
       shard.log.push(e);
       if (on) item.struck = now;
       else delete item.struck;
@@ -1196,7 +1197,7 @@ export class MemoryEngine {
       if (item.status !== "active" && item.status !== "dormant") return undefined;
       if (item.cleared) return undefined;
       const now = this.now();
-      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) };
+      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: deepCopy(item) };
       shard.log.push(e);
       item.cleared = now;
       return e.id;
@@ -1225,7 +1226,7 @@ export class MemoryEngine {
       for (const oid of item.conflictWith ?? []) {
         const old = shard.items.find((i) => i.id === oid);
         if (old && item.why !== "") {
-          shard.log.push({ id: this.newId(), at: now, op: "supersede", itemId: old.id, by: "person", before: structuredClone(old) });
+          shard.log.push({ id: this.newId(), at: now, op: "supersede", itemId: old.id, by: "person", before: deepCopy(old) });
           old.status = "superseded";
           old.supersededBy = item.id;
           old.supersededAt = now;
@@ -1326,7 +1327,7 @@ export class MemoryEngine {
       if (await this.mutate(id, ctx, (shard, item) => {
         if (item.status !== "active" && item.status !== "dormant") return false;
         const now = this.now();
-        shard.log.push({ id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) });
+        shard.log.push({ id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: deepCopy(item) });
         this.vouch(item, now);
         return true;
       })) n++;
@@ -1353,7 +1354,7 @@ export class MemoryEngine {
       if (item.status !== "active") return false;
       const now = this.now();
       for (const old of this.rivals(shard, item, ctx)) {
-        shard.log.push({ id: this.newId(), at: now, op: "supersede", itemId: old.id, by: "person", before: structuredClone(old) });
+        shard.log.push({ id: this.newId(), at: now, op: "supersede", itemId: old.id, by: "person", before: deepCopy(old) });
         old.status = "superseded";
         old.supersededBy = item.id;
         old.supersededAt = now;
@@ -1389,7 +1390,7 @@ export class MemoryEngine {
       const now = this.now();
       const by = item.supersededBy ? shard.items.find((i) => i.id === item.supersededBy) : undefined;
       if (by && by.status === "active" && by.author !== "dream") {
-        shard.log.push({ id: this.newId(), at: now, op: "supersede", itemId: by.id, by: "person", before: structuredClone(by) });
+        shard.log.push({ id: this.newId(), at: now, op: "supersede", itemId: by.id, by: "person", before: deepCopy(by) });
         by.status = "superseded";
         by.supersededBy = item.id;
         by.supersededAt = now;
@@ -1405,7 +1406,7 @@ export class MemoryEngine {
   private async everything(ctx: MemoryContext): Promise<Map<string, MemoryItem>> {
     const locs: Loc[] = [...this.visibleLocs(ctx), ...(await this.projects()).filter((p) => p !== ctx.project).map((p): Loc => ({ scope: "project", id: p }))];
     const shards = await Promise.all(locs.map((l) => this.load(l)));
-    return new Map(shards.flatMap((s) => s.items.map((i) => [i.id, structuredClone(i)] as const)));
+    return new Map(shards.flatMap((s) => s.items.map((i) => [i.id, deepCopy(i)] as const)));
   }
 
   /**
@@ -1448,7 +1449,7 @@ export class MemoryEngine {
           at.changed = true;
         }
         if (before && home) {
-          home.shard.items.splice(at === home ? where : 0, 0, structuredClone(before));
+          home.shard.items.splice(at === home ? where : 0, 0, deepCopy(before));
           const mark = forgottenMark(before.text);
           if (home.shard.forgotten) home.shard.forgotten = home.shard.forgotten.filter(([t]) => t !== mark);
           if (home.shard.declined) home.shard.declined = home.shard.declined.filter(([t]) => t !== mark);
@@ -1577,7 +1578,7 @@ export class MemoryEngine {
       }
       // One compartment (Customs, labs): a pass never merges a Room's note with a shared one or another Room's.
       const visible = shards.flatMap((s) => s.shard.items.filter((i) => this.visible(i, ctx) && sameRoom(i, ctx.room)));
-      for (const i of visible) pool.set(i.id, structuredClone(i));
+      for (const i of visible) pool.set(i.id, deepCopy(i));
       const vetted = vetDream(plan, visible, this.cfg, o.shown);
       res.dropped.push(...vetted.dropped);
       const home = (id: string) => shards.find((s) => s.shard.items.some((i) => i.id === id));
@@ -1595,7 +1596,7 @@ export class MemoryEngine {
         if (h.shard.items.some((i) => i.status === "proposed" && normalize(i.text) === nt)) return void res.dropped.push({ op, why: "it is already waiting for you" });
         if (h.shard.items.length >= this.cfg.maxItemsPerScope) return void res.dropped.push({ op, why: "this memory is full" });
         const item = this.make({ type: src[0].type, text, scope: src[0].scope, scopeId: src[0].scopeId, author: "dream", source: source(src), chats: [...new Set(src.flatMap((i) => i.chats))], status: "proposed", now, importance: Math.max(...src.map((i) => i.importance)), aliases, about: src.find((i) => i.about)?.about, room: roomTag(src[0]) });
-        item.origin = structuredClone(src[0].origin);
+        item.origin = deepCopy(src[0].origin);
         item.why = why;
         item.conflictWith = src.map((i) => i.id);
         h.shard.items.unshift(item);
@@ -1636,7 +1637,7 @@ export class MemoryEngine {
               break;
             }
             const item = this.make({ type: src[0].type, text: op.text, scope: src[0].scope, scopeId: src[0].scopeId, author: "dream", source: source(src), chats: [...new Set(src.flatMap((i) => i.chats))], status: "active", now, importance: Math.max(...src.map((i) => i.importance)), aliases, about: src.find((i) => i.about)?.about, room: roomTag(src[0]) });
-            item.origin = structuredClone(src[0].origin);
+            item.origin = deepCopy(src[0].origin);
             item.uses = Math.max(...src.map((i) => i.uses));
             const used = Math.max(...src.map((i) => i.lastUsedAt ?? 0));
             if (used) item.lastUsedAt = used;
@@ -1645,7 +1646,7 @@ export class MemoryEngine {
             if (still.length) item.conflictWith = still;
             if (!src.some((i) => unconfirmed(i) || pageTask(i))) item.cleared = now;
             for (const old of src) {
-              log(h.shard, "supersede", old, structuredClone(old));
+              log(h.shard, "supersede", old, deepCopy(old));
               old.status = "superseded";
               old.supersededBy = item.id;
               old.supersededAt = now;
@@ -1662,7 +1663,7 @@ export class MemoryEngine {
               propose(h, op, [item], op.text, mergeAliases(cleanAliases(item.aliases ?? [], op.text), op.aliases ?? []), `Tidying up: a shorter way to say ${said([item])}.`);
               break;
             }
-            log(h.shard, "edit", item, structuredClone(item));
+            log(h.shard, "edit", item, deepCopy(item));
             item.text = op.text;
             item.updatedAt = now;
             const aliases = mergeAliases(cleanAliases(item.aliases ?? [], op.text), op.aliases ?? []);
@@ -1674,7 +1675,7 @@ export class MemoryEngine {
           }
           case "alias": {
             const item = notes[0];
-            log(h.shard, "alias", item, structuredClone(item));
+            log(h.shard, "alias", item, deepCopy(item));
             item.aliases = mergeAliases(item.aliases, op.aliases);
             h.changed = true;
             res.applied.push(op);
@@ -1682,7 +1683,7 @@ export class MemoryEngine {
           }
           case "about": {
             const item = notes[0];
-            log(h.shard, "alias", item, structuredClone(item));
+            log(h.shard, "alias", item, deepCopy(item));
             item.about = op.about;
             h.changed = true;
             res.applied.push(op);
@@ -1694,7 +1695,7 @@ export class MemoryEngine {
               break;
             }
             const item = notes[0];
-            log(h.shard, "retire", item, structuredClone(item));
+            log(h.shard, "retire", item, deepCopy(item));
             item.status = "dormant";
             item.dormantAt = now;
             h.changed = true;

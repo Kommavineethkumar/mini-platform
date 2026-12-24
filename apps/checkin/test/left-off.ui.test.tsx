@@ -32,7 +32,7 @@ it("puts each line where it was sent, takes a press back, and never touches type
   await type("Completed", "Typed first");
   await click("Done: Plan the launch");
   await click("Still going: Write the guide");
-  await click("Still going: Waiting for keys");
+  await click("Still there: Waiting for keys");
   expect(box("Completed").value).toBe("Typed first\n- Plan the launch");
   expect(box("Up next").value).toBe("- Write the guide");
   expect(box("Blockers").value).toBe("- Waiting for keys");

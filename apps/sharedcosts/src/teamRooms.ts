@@ -23,7 +23,11 @@ const READ_AGAIN_MS = 60_000;
 const AGAIN_MS = 5000, AGAIN_MOST_MS = 5 * 60_000;
 
 /** What a change was made on: an undo gives way to what a teammate did since, and so does a form (`read`: the entry as it shows it). */
-export interface Made { undo?: boolean; read?: EntryOut }
+export interface Made {
+  undo?: boolean; read?: EntryOut;
+  /** Filled while the change is made, and given again with its undo: how many changes of teammates each entry had seen by then. */
+  seen?: Map<string, number>;
+}
 /** What a form shows of an entry. The rest is the person's own, or follows from other entries. */
 const shownOf = ({ next: _next, inSpending: _own, ...e }: EntryOut): unknown => JSON.parse(JSON.stringify(e));
 
@@ -61,7 +65,8 @@ export class TeamGroups {
   private readonly rooms = new Map<string, { room: Promise<Room>; open: Room | null; holds: number }>();
   /** Each entry as this view last sent it, by its group and its place there (every group has a `g`), and what was there before. A teammate's
    *  change that was put together with it is not in there. */
-  private readonly wrote = new Map<string, { sent: string | null; before?: Value }>();
+  private readonly wrote = new Map<string, { sent: string | null; before?: Value; /** How many times a teammate's change was found between this view's own, and whose the last was. */ others: number; by: string | null }>();
+  private readonly seenBy = new WeakMap<object, Map<string, number>>();
   private readonly readAt = new Map<string, number>();
   /** What the list last said of each group's changes. */
   private readonly heard = new Map<string, number>();
@@ -126,6 +131,14 @@ export class TeamGroups {
       fresh: async (id) => { if (this.copies.has(id)) await this.within(id, () => this.mirror(id)); },
       commit: (before, after) => this.commit(before, after, made),
     };
+  }
+  /** Runs an action here. Its undo remembers what teammates had changed by then, so that pressed later it does not take back what they did
+   *  since. `undone`: the input of the undo that was pressed. */
+  async run<T>(work: (ctx: WorkerCtx) => Promise<T>, made: Made = {}, undone?: object): Promise<T> {
+    if (made.undo) return work(this.ctx({ ...made, seen: undone && this.seenBy.get(undone) }));
+    const seen = new Map<string, number>(), out = await work(this.ctx({ ...made, seen })), undo = (out as { undo?: { input?: object } } | null)?.undo;
+    if (undo?.input) this.seenBy.set(undo.input, seen);
+    return out;
   }
   /** Storage for the actions while they run here: only in the workspace that this team is in. */
   ctx(made?: Made): WorkerCtx {
@@ -337,13 +350,15 @@ export class TeamGroups {
     return this.within(id, async (r) => {
       this.writable(r, name);
       if (!self) throw refuse(`You can look at “${name}”, not change it.`, "conflict");
-      const changes = changesFrom(before, after, self), ops: Op[] = [], key = (c: { id: string }): string => `${id}/${c.id}`;
+      const changes = changesFrom(before, after, self), ops: Op[] = [], key = (c: { id: string }): string => `${id}/${c.id}`, met = new Map<string, { others: number; by: string | null }>();
       for (const c of changes) {
         const there = r.get(c.id), now = reads(c.id, there?.value);
         // The copy was behind the room: it is read again, and the change made on that.
         if (c.id.startsWith("e.") && now !== c.was) return false;
-        const mine = this.wrote.get(key(c)), by = this.changer(r, there?.by);
-        if (made.undo && mine && mine.sent !== now) throw refuse(by ? `${by} changed this since, so it was not undone.` : "A teammate changed this at the same moment, so it was not undone.", "conflict");
+        const mine = this.wrote.get(key(c)), since = !!mine && mine.sent !== now, by = since || !mine ? this.changer(r, there?.by) : mine.by;
+        const others = (mine?.others ?? 0) + (since ? 1 : 0);
+        met.set(key(c), { others, by });
+        if (made.undo && mine && others > (made.seen?.get(key(c)) ?? mine.others)) throw refuse(by ? `${by} changed this since, so it was not undone.` : "A teammate changed this at the same moment, so it was not undone.", "conflict");
         const had = made.read && c.id === `e.${made.read.id}` ? before.entries.find((e) => e.id === made.read?.id) : undefined;
         if (made.read && had && !same(shownOf(made.read), shownOf(entryOut(had, before.group)))) throw refuse(`${by ? `${by} changed this` : "This was changed"} while you had it open. Close it and look at it again.`, "conflict");
         if (!c.value) { ops.push({ op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) }); continue; }
@@ -358,7 +373,12 @@ export class TeamGroups {
         if (codeOf(e) === "collab_conflict" && changes.length === 1 && only?.id.startsWith("e.") && only.was === null) return false;
         throw e;
       }
-      ops.forEach((op, i) => { if (op.op !== "arr") this.wrote.set(`${id}/${op.id}`, { sent: reads(op.id, op.op === "set" ? op.value : undefined), before: were[i] }); });
+      ops.forEach((op, i) => {
+        if (op.op === "arr") return;
+        const { others, by } = met.get(key(op)) ?? { others: 0, by: null };
+        this.wrote.set(key(op), { sent: reads(op.id, op.op === "set" ? op.value : undefined), before: were[i], others, by });
+        if (!made.undo) made.seen?.set(key(op), others);
+      });
       await this.first;
       const listing = this.tellList(after.group);
       if (changes.some((c) => c.id === "g")) await listing;

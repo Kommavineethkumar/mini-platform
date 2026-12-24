@@ -14,6 +14,8 @@ import { resetShelfForTests } from "../state/teamShelf";
 import { FirstDayCard } from "./FirstDayCard";
 import { FirstDayDialog } from "./FirstDayDialog";
 import { NewHereCard } from "./NewHereCard";
+import { WeekInCard } from "./WeekInCard";
+import { resetWeekForTests, weekCame } from "../state/weekInStore";
 
 const BOARD = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -74,7 +76,7 @@ const writes = () => portal.calls.map((c) => `${c.method} ${c.path}`);
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  localStorage.clear(); resetFirstDayForTests(); resetNewHereForTests(); resetStepsForTests(); resetShelfForTests();
+  localStorage.clear(); resetFirstDayForTests(); resetNewHereForTests(); resetStepsForTests(); resetShelfForTests(); resetWeekForTests();
   Object.assign(portal, { calls: [], rooms: {}, seq: 0, refuse: "" });
   portal.answers = {
     "workspaces/ws": { workspace: { id: "ws", createdBy: "u_x", description: "", leadUserId: null } },
@@ -125,7 +127,7 @@ describe("when Home says it", () => {
     await show();
     expect(card()).not.toBeNull();
     portal.rooms.starters = { [helloId("u_ben", "u_x")]: { value: helloValue({ to: "u_ben", byName: "Cara", at: Date.now(), words: "Hi", task: null, event: null }), seq: 9, by: "u_x", at: Date.now() } };
-    await act(async () => { helpedElsewhere({ type: "portal.collab.ops", target: { id: "core/starters" }, scope: { kind: "workspace", account: "acc", org: "org", workspace: "acc/ws" } } as never); });
+    await act(async () => { helpedElsewhere({ type: "portal.collab.ops", account: "acc", orgId: "org", target: { id: "core/starters" }, scope: { kind: "workspace", workspaceId: "ws" } } as never); });
     await flush();
     await again();
     expect(card()).toBeNull();
@@ -198,6 +200,36 @@ describe("getting them started", () => {
     expect(must(dialog()).querySelectorAll("input[name=first-day-task]").length).toBe(0);
     await click(button("Cancel"));
     expect(helpSheet.value).toBeNull();
+  });
+});
+
+describe("a week later", () => {
+  const WEEK = 7 * 864e5, week = () => root.querySelector<HTMLElement>(".week-in");
+  const home = async (quiet = false) => { await act(async () => { render(null, root); }); resetWeekForTests(); await act(async () => { render(h("div", {}, h(WeekInCard, { quiet }), h(FirstDayDialog, {})), root); }); await flush(20); };
+  const left = (at: number, by = "u_me") => { portal.rooms.starters = { [helloId("u_ben", by)]: { value: helloValue({ to: "u_ben", byName: "Asha", at, words: "", task: { id: "t1", title: "Write the plan" }, event: null }), seq: 1, by, at } }; };
+  it("tells whoever got them started, says where their task is, and goes on from there", async () => {
+    people(["u_me", "Asha"], ["u_ben", "Ben"]);
+    const { tasks } = portal.answers["workspaces/ws/board"] as { tasks: { assignee: string | null; column: string }[] };
+    Object.assign(tasks[0], { assignee: "user:u_ben", column: "done" });
+    left(Date.now() - WEEK + 60_000); await home(); expect(week()).toBeNull();
+    left(Date.now() - WEEK, "u_x"); await home(); expect(week()).toBeNull();
+    left(Date.now() - WEEK); await home(true); expect(week()).toBeNull();
+    await home();
+    expect(week()?.textContent).toBe("You got Ben started in Design a week ago“Write the plan” is finished. No open task is theirs now. A good moment to ask how it is going.Choose what comes next…Got it");
+    await click(button("Choose what comes next…", week())); await flush(20);
+    expect(must(dialog()).textContent).toContain("What comes next for Ben in Design");
+    expect(must(dialog()).textContent).toContain("Another task");
+    await click(radio("Ask the venue")); await click(button("Give the task")); await flush(20);
+    expect(toasts.value.at(-1)?.text).toBe("Ben has a new task");
+    // What was left now starts a week of its own.
+    await act(async () => { weekCame({ type: "portal.collab.ops", account: "acc", orgId: "org", target: { id: "core/starters" }, scope: { kind: "workspace", workspaceId: "ws" } } as never); }); await flush(20);
+    expect(week()).toBeNull();
+  });
+  it("goes with Got it, and stays away", async () => {
+    people(["u_me", "Asha"], ["u_ben", "Ben"]);
+    left(Date.now() - WEEK); await home();
+    await click(button("Got it", week())); expect(week()).toBeNull();
+    await home(); expect(week()).toBeNull();
   });
 });
 

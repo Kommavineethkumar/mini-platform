@@ -52,6 +52,7 @@ export interface Payment {
   got?: string;
 }
 export type Entry = Cost | Payment;
+export const isBudget = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0 && n <= MAX_MINOR;
 export const isPayment = (e: Entry): e is Payment => "from" in e;
 
 export interface Group {
@@ -73,6 +74,8 @@ export interface Group {
   trip?: string;
   /** The day they agreed to settle up by. It is over once everyone was even (`Sums.met`). */
   settleBy?: string;
+  /** What they want to spend in all, in the group's currency. */
+  budget?: number;
   /** Kept with every change, so a list of groups is read without their costs. */
   sums: Sums;
   /** Shared with a team. The team's rooms have the group, and what is kept here is this person's copy of it (team.ts). */
@@ -135,7 +138,7 @@ export function readGroup(v: unknown): Group | null {
   const sums = isObj(v.sums) ? v.sums : {};
   return {
     id: text(v.id), name: text(v.name), currency: v.currency, people, months: [...new Set(list(v.months).filter(isMonth))].sort(),
-    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}), ...(isDay(v.settleBy) ? { settleBy: v.settleBy } : {}),
+    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}), ...(isDay(v.settleBy) ? { settleBy: v.settleBy } : {}), ...(isBudget(v.budget) ? { budget: v.budget } : {}),
     sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments), unsure: count(sums.unsure), asked: count(sums.asked), ...(sums.met === true ? { met: true as const } : {}) },
     ...(team ? { team } : {}),
   };

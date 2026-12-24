@@ -74,6 +74,12 @@ describe("the order", () => {
     expect(firstPos([])).toBe(0);
   });
 
+  it("has a place in front that everyone reads, also before one at the very edge", () => {
+    const edge = entry("a", -1e12, 5), pos = firstPos([edge]), kept = parseShelfEntry({ ...raw("b", { pos, at: 9 }) });
+    expect(kept).not.toBeNull();
+    expect(keys([edge, kept as ShelfEntry])).toEqual(["b", "a"]);
+  });
+
   it("moves one step by writing one entry", () => {
     const l = [entry("a", 0), entry("b", 1), entry("c", 2)], id = (k: string) => entry(k, 0).id;
     expect(stepped(l, id("c"), -1)).toEqual({ wrote: 1, keys: ["a", "c", "b"] });
