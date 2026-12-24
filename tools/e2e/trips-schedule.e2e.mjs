@@ -59,6 +59,8 @@ try {
   await check("deleting the trip takes them off, and Undo brings both back", async () => {
     await pick("Delete trip");
     await until([]);
+    // The notice about the move is still up under this one.
+    await frame.getByText("Deleted: Lisbon with Asha").waitFor();
     await snap(page, "trips-schedule-deleted");
     await frame.getByRole("button", { name: "Undo" }).last().click();
     await until([[day(2), day(6)]]);
