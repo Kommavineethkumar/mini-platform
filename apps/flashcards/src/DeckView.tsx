@@ -13,7 +13,7 @@ import { EditCard, editNote, ExportDeck, MoveCard, RenameDeck } from "./dialogs"
 import { Counted, useScrolledOn } from "./motion";
 import { KnowByLine, SetDay } from "./KnowBy";
 import { NewsLine, useNews } from "./News";
-import { More, type MoreItem, Top, Words } from "./parts";
+import { More, type MoreItem, Top, useEscape, Words } from "./parts";
 import { CHOICES, LATE_MS } from "./round";
 import { OwnRounds, OwnUntil } from "./OwnRound";
 import { PlanRound, RoundPlans } from "./RoundPlans";
@@ -56,6 +56,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
   const ways = useWays(team, data?.deck.team), earlier = useEarlier(team, data?.deck.team, data?.cards);
   useKeepFocus(root);
   useRowStops(root);
+  // In the search, Escape empties it first. A menu or a dialog has taken the key before it gets here.
+  useEscape(() => { if (query && search.current?.contains(document.activeElement)) setQuery(""); else onBack(); });
 
   useEffect(() => {
     let live = true;

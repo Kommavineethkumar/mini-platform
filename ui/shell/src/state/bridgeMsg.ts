@@ -283,6 +283,7 @@ export type AppMessage =
   | ({ type: "collab.status" } & CollabStatusReport)
   | { type: "collab.mode"; mode: "personal" | "team" }
   | { type: "collab.who"; item?: string; ask?: true }
+  | { type: "collab.keeps"; room: string; waiting: number }
   // A sandboxed app speaking through the shell's live region (§ 6.3); the shell rate-limits it per frame.
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
   // The app's own page threw after it loaded (an uncaught error or an unhandled rejection); `blank`: nothing is left on the page.
@@ -979,6 +980,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "collab.who": { // a name that cannot be shown reads as none: the view still says who can see the place
       const item = parseSharedItem({ key: "n", title: d.item })?.title;
       return { type: "collab.who", ...(item ? { item } : {}), ...(d.ask === true ? { ask: true } : {}) };
+    }
+    case "collab.keeps": { // team changes an app keeps outside its rooms
+      const room = str(d.room, 64), waiting = num(d.waiting);
+      return room && waiting !== undefined && waiting >= 0 && Number.isInteger(waiting) ? { type: "collab.keeps", room, waiting } : null;
     }
     case "announce": {
       const text = str(d.text, ANNOUNCE_MAX)?.trim();

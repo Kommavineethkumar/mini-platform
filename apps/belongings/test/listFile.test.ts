@@ -19,6 +19,12 @@ const MINE: Thing[] = [
 ];
 const FIELDS = { a: { returnDays: 30, warrantyMonths: 24 } };
 
+it("leaves a price empty when its column says it is in other money", () => {
+  expect(read("Item,Price (USD)\nLamp,40\n")).toMatchObject({ things: [{ given: { name: "Lamp" } }], noPrice: 1 });
+  expect(given("Item,Price (USD)\nLamp,40\n")).toEqual([{ name: "Lamp" }]);
+  expect([given("Item,Price (EUR)\nLamp,40\n"), given("Item,Price (USD),Currency\nLamp,40,EUR\n"), given("Item,Purchase Price €\nLamp,40\n")]).toEqual(Array(3).fill([{ name: "Lamp", price: 40 }]));
+});
+
 describe("Belongings' own files", () => {
   it("the full list comes back whole, formulas and quotes included", () => {
     const out = read(listCsv(MINE, "EUR", (t) => t.photos.map((p) => `Photos/${p}.jpg`)));

@@ -19,6 +19,7 @@ import type { DocOp } from "./model";
 import type { FrameTally, ThreadView } from "./feedback";
 import type { Input, Viewport } from "./tools";
 import type { Liveboard } from "./useLiveboard";
+import type { BoardFiles } from "./bring/useBoardFiles";
 import type { Mermaid } from "./mermaid";
 import type { MindMap } from "./mindmap";
 import type { Navigation } from "./navigation";
@@ -237,6 +238,8 @@ export interface BoardViewProps {
   liveboard: Liveboard;
   me: { id: string; name: string; };
   mermaid: Mermaid;
+  /** Boards in and out as files. */
+  boardFiles?: BoardFiles;
   mind: MindMap;
   moved: () => Map<ShapeId, Placed>;
   nav: Navigation;
@@ -888,6 +891,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     { label: "Zoom out", icon: "minus", run: () => zoomBy(1 / 1.25) },
   ] : [];
   if (selection.length) moreRest.unshift(...starting);
+  if (p.boardFiles?.open) { const bring = p.boardFiles.open; moreRest.push({ label: "Import a board…", icon: "folder", run: () => bring() }); }
   if (p.layOut?.row) moreRest.push(p.layOut.row);
   // One row for both: what is selected, or the whole board when nothing is. The words beside it say which.
   if (p.addToTask && room && !nav.presenting) { const add = p.addToTask, what = selection.length > 0 ? "selection" : "board"; moreRest.push({ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, sub: what === "board" ? "This board" : "Selection", run: () => add(what) }); }
@@ -1049,7 +1053,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         <span class="group">
           {!narrow && <ZoomMenu zoom={vp.zoom} stirring={zoomStirring} selection={selection.length > 0} onFit={fit} onActual={() => zoomBy(1 / vp.zoom)}
             onSelection={() => nav.goTo(selection)} onIn={() => zoomBy(1.25)} onOut={() => zoomBy(1 / 1.25)} />}
-          {!unavailable && <ExportMenu opener={tight ? openExport : undefined} room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy} onSaveNotes={p.saveToNotes} keepAs={p.copies?.rows} onSaveFiles={p.saveFiles?.open}
+          {!unavailable && <ExportMenu opener={tight ? openExport : undefined} room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy} onSaveBoard={p.boardFiles?.save} onSaveNotes={p.saveToNotes} keepAs={p.copies?.rows} onSaveFiles={p.saveFiles?.open}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} team={() => mini.team ?? null} things={() => p.thingsNow?.current ?? null} />}
           {room && hasComments && !narrow && (
             <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openWords(openThreads, forYou)}` : "Comments"} onClick={toggleFeedback}>
@@ -1234,7 +1238,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <BoardLoading on={opening} />
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet. Shapes appear here when someone who can edit adds them.</div>}
           {room && !readOnly && rs.status !== "loading" && !count && !editing && toolHint(tool, TOOLS) && <p class="hint tool-hint">{toolHint(tool, TOOLS)} <Kbd>{hintText("Escape")}</Kbd> goes back to Select.</p>}
-          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} timeline={p.timelines?.starter} own={p.layouts?.start}
+          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} timeline={p.timelines?.starter} own={p.layouts?.start} {...(p.boardFiles?.open ? { onImport: () => p.boardFiles?.open?.() } : {})}
             copied={p.pressMenu?.clipboard.copied()} onPaste={p.pressMenu && (() => {
               const c = p.pressMenu?.clipboard;
               // The card is on its way out: the keyboard goes to the board, where what was pasted is selected.
@@ -1325,6 +1329,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {p.timelines?.panel}
       {p.layouts?.dialog}
       {mermaid.overlay}
+      {p.boardFiles?.overlay}
       {past.overlay}
       {diagram.overlay}
       {p.layoutPicker && !readOnly && <StarterDialog timeline={p.timelines?.starter} onPick={p.startLayout} own={p.layouts?.list(() => p.setLayoutPicker(false))} onClose={() => p.setLayoutPicker(false)} />}

@@ -18,7 +18,7 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: (account: string, method: string, path: string, body?: unknown) => req(method, `/api/v1/portal/${account}/${path}`, body) } };
 });
 
-import { teamRoomPath } from "./coreRooms";
+import { coreRoomPath, teamRoomPath } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts, toasts } from "./store";
 import { fitHere, placesNear, rulesNear, takeRules } from "./ruleElsewhere";
@@ -109,19 +109,33 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     expect(JSON.stringify(((await asha.call("GET", `/portal/${asha.account}/tasks/${late}`)) as { task: { labels: string[] } }).task.labels)).toBe('["client","Late"]');
     for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
 
-    // Off for Ben, then off for everybody: nothing runs.
+    // One rule gives a finished task to Asha, another follows tasks given to her: the first does not set off the second, in anybody's Mini.
+    await keepRule(scope, { when: { on: "added", label: "Pass on" }, does: [{ do: "give", to: who("Asha") }] }, null);
+    await keepRule(scope, { when: { on: "given", to: who("Asha") }, does: [{ do: "say", text: "Yours now" }] }, null);
+    const had = (await readRules(scope)).runs.length, passed = ((await ben.call("POST", `${at(ben)}/tasks`, { title: "Pass it on", labels: ["Pass on"] })) as { task: { id: string } }).task.id;
+    await until("the task to be passed on", async () => (await readRules(scope)).runs.find((r) => r.state === "done" && r.item.key === passed), 20_000);
+    const given = await until("word of it", () => events.find((e) => (e as unknown as Record<string, unknown>).action === "task.assigned" && (e as unknown as Record<string, unknown>).targetId === passed));
+    expect(ruleMayStart(given)).toBe(false);
+    await new Promise((ok) => setTimeout(ok, 4000));
+    expect((await readRules(scope)).runs).toHaveLength(had + 1);
+    await ben.call("DELETE", `/portal/${ben.account}/tasks/${passed}`);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // Off for Ben, which is his to say, then off for everybody: nothing runs.
     await rulesForMe(scope, false);
+    const asAsha = (coreRoomPath(scope, "rules", "/ops") ?? "").replace("/api/v1", "").replaceAll(ben.account, asha.account);
+    expect(await asha.call("POST", asAsha, { session: "a", ops: [{ op: "del", id: `off-${ben.id}` }] })).toMatchObject({ applied: [], rejected: [{ code: "not_yours" }] });
     const second = await made(ben, "Beta");
     await ben.call("PATCH", `/portal/${ben.account}/tasks/${second}`, { column: done });
     await new Promise((ok) => setTimeout(ok, 4000));
-    expect((await readRules(scope)).runs).toHaveLength(3);
+    expect((await readRules(scope)).runs).toHaveLength(had + 1);
     await rulesForMe(scope, true);
     const now = await readRules(scope);
     await turnRule(scope, now.rules[0] as never, false);
     const third = await made(ben, "Gamma");
     await ben.call("PATCH", `/portal/${ben.account}/tasks/${third}`, { column: done });
     await new Promise((ok) => setTimeout(ok, 4000));
-    expect((await readRules(scope)).runs).toHaveLength(3);
+    expect((await readRules(scope)).runs).toHaveLength(had + 1);
 
     // Asha makes a project and uses the workspace's rule there, on its own board and switched on; the workspace keeps its own.
     await asha.call("POST", `${at(asha)}/projects`, { name: "Website" });
@@ -139,7 +153,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     // Vera reads the rules and what they did, and changes neither.
     scope = await be(vera);
     const seen = await readRules(scope);
-    expect([seen.rules.length, seen.runs.length, seen.rules[0]?.on]).toEqual([1, 3, false]);
+    expect([seen.rules.length, seen.runs.length, seen.rules[0]?.on]).toEqual([1, had + 1, false]);
     await expect(turnRule(scope, seen.rules[0] as never, true)).rejects.toThrow(/not change it/);
     await expect(rulesForMe(scope, false)).rejects.toThrow(/not change it/);
 

@@ -15,6 +15,7 @@ import { blockFor } from "../orgPolicy";
 import { ownNeverHosts } from "../lookAgain";
 import { activeTab, tabs } from "../state";
 import { Popup, SiteTile, anchorBelow } from "./common";
+import { PageRow } from "./PageRow";
 import { useFocusBack } from "./focusFell";
 import { ROW_MENU_WIDTH, bookmarkSearchText } from "./Pages";
 import "./ReadLater.css";
@@ -74,7 +75,7 @@ function Form({ tabId, url, title, ask: startAsk, watch, instead }: SignedAsk) {
         e.preventDefault();
         if (!e.repeat) void save();
       }}>
-        <div class="wd-page"><SiteTile url={url} title={title} size={20} /><div><b dir="auto">{title || host}</b>{title && title !== host && <span class="muted">{host}</span>}</div></div>
+        <PageRow url={url} title={title} />
         {no ? <div class="wd-now" data-tone="warn" role="status"><Icon name="warn" size={15} /><div><p>{no}</p></div></div> : <>
           <div>
             <TextArea label="What should Mini look for?" value={ask} onInput={(v) => { setAsk(v); setError(""); }} rows={2} maxLength={ASK_MAX} disabled={busy} placeholder="Leave empty for anything new" />
