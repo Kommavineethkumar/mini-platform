@@ -2452,7 +2452,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "sitecards",
     name: "Live cards for websites",
-    sentence: "Rest the pointer on a website's tab or pinned icon and a card shows what matters on that page, like unread mail, a pull request's checks or a price. To make your own, right-click the tab, choose Live card… and click the parts of the page you want. A card only reads the page while its tab is awake, shows nothing for private tabs or while you present, and what it reads stays on this device.",
+    sentence: "Rest the pointer on a website's tab or pinned icon and a card shows what matters on that page, like unread mail, a pull request's checks or a price. To make your own, right-click the tab, choose Live card… and click the parts of the page you want. Drag a card out to keep it in a small window on top of your work. A card only reads the page while its tab is awake, shows nothing for private tabs or while you present, and what it reads stays on this device.",
     where: "Sidebar: website tabs and pinned icons",
     switch: { kind: "core", key: "labs.sitecards" },
     place: "sidebar",

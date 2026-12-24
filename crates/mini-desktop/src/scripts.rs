@@ -150,7 +150,7 @@ pub struct WindowInit<'a> {
 #[allow(clippy::too_many_arguments)]
 pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool, env: &EnvInit<'_>) -> String {
     let mut s = format!(
-        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {}, windowId: {}, windows: true, stageResize: true, runtimeId: {}, environment: Object.freeze({{ id: {}, name: {}, kind: {} }}) }});",
+        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {}, windowId: {}, windows: true, stageResize: true, liveCard: true, runtimeId: {}, environment: Object.freeze({{ id: {}, name: {}, kind: {} }}) }});",
         js_string(token),
         js_string(host_url),
         js_string(platform),
@@ -1018,7 +1018,7 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     #[test]
     fn shell_init_script_sets_the_global_and_gates_the_context_menu() {
         let prod = shell_init_script("msh_abc", "http://127.0.0.1:7410", "macos", false, "nonce123", true);
-        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true, windowId: \"main\", windows: true, stageResize: true, runtimeId: \"rt_main\", environment: Object.freeze({ id: \"local\", "));
+        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true, windowId: \"main\", windows: true, stageResize: true, liveCard: true, runtimeId: \"rt_main\", environment: Object.freeze({ id: \"local\", "));
         assert!(prod.contains(", kind: \"local\" }) });"));
         assert!(prod.contains("contextmenu"));
         assert!(prod.contains("mini-vibrant") && prod.contains("\"mini-macos\""));
@@ -1116,7 +1116,7 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     #[test]
     fn pop_out_windows_get_their_own_id_class_and_nonce() {
         let pop = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true, runtime_id: "rt_0a1b2c3d4e" }, "msh_abc", "http://127.0.0.1:7410", "linux", false, "nonce-pop", false, &EnvInit::local());
-        assert!(pop.contains("windowId: \"win_2\", windows: true, stageResize: true, runtimeId: \"rt_0a1b2c3d4e\", environment: "));
+        assert!(pop.contains("windowId: \"win_2\", windows: true, stageResize: true, liveCard: true, runtimeId: \"rt_0a1b2c3d4e\", environment: "));
         assert!(pop.contains("\"mini-desktop\",\"mini-linux\",\"mini-pop\""));
         assert!(pop.contains("\"nonce-pop\"") && pop.contains("msh_abc"));
         let main = shell_init_script("msh_abc", "http://127.0.0.1:7410", "linux", false, "n", false);

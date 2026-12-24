@@ -16,6 +16,7 @@ mod auxiliary;
 pub use auxiliary::MenubarAsk;
 mod browser;
 mod inspector;
+mod live_card;
 mod overlays;
 mod pages;
 mod shell;
@@ -697,12 +698,18 @@ pub const MENUBAR_WINDOW: &str = "menubar";
 /// The notch island window (macOS, `island.notch`).
 pub const ISLAND_WINDOW: &str = "island";
 
+/// The live card's own window (Labs, `labs.sitecards`): one part of a web page, above other windows, wherever the person puts it.
+pub const LIVE_CARD_WINDOW: &str = "livecard";
+
 /// How an auxiliary window is dressed.
 #[derive(Debug, Clone, Copy)]
 enum AuxStyle {
     /// The palette and the menu bar window: a floating glass panel with this corner radius that takes the keyboard without activating
     /// Mini (macOS; elsewhere a plain floating window).
     QuickEntry(f64),
+    /// A live card: the page fills the window and draws its rounded corners; above other windows, on every Space, and it takes the
+    /// keyboard only from a press in it.
+    LiveCard(f64),
     /// The notch island: above the menu bar, no glass, no shadow; the page draws the shape.
     Island,
 }
@@ -782,6 +789,9 @@ pub struct Native {
     picturing: bool,
     /// The notch island window (`island`): exists only while the setting is on.
     island: Option<AuxWin>,
+    /// The live card's own window (`livecard`): exists only while it is on screen.
+    live_card: Option<AuxWin>,
+    live_card_state: live_card::Place,
     /// `island.notch` as the host last reported it.
     island_on: bool,
     /// The island shows its expanded card (the pointer is over it).
@@ -1114,6 +1124,8 @@ impl Native {
             island: None,
             island_on: false,
             island_expanded: false,
+            live_card: None,
+            live_card_state: live_card::Place::default(),
             desktop_services,
             clipboard: crate::clipboard::ClipboardHistory::default(),
             system_apps: Vec::new(),
@@ -2319,6 +2331,9 @@ impl Native {
         if let Some(i) = &self.island {
             i.window.set_visible(false);
         }
+        if let Some(c) = &self.live_card {
+            c.window.set_visible(false);
+        }
     }
 
     pub fn shutdown(&mut self) {
@@ -2335,6 +2350,7 @@ impl Native {
             self.by_tao.remove(&i.window.id());
             i.window.set_visible(false);
         }
+        self.close_live_card();
         let ids: Vec<String> = self.children.keys().cloned().collect();
         for id in ids {
             let _ = self.close(&id);

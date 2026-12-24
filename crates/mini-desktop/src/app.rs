@@ -1338,6 +1338,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::IslandReady if win == crate::native::ISLAND_WINDOW => native.push_island_state(),
                         ShellIpc::IslandExpand { expanded } if win == crate::native::ISLAND_WINDOW => native.set_island_expanded(expanded),
                         ShellIpc::IslandReady | ShellIpc::IslandExpand { .. } => tracing::debug!(%win, "an island message from a window that is not the island"),
+                        // Only the main window has the sidebar a live card comes from.
+                        ShellIpc::LiveCardOpen { size, held, back } if win == crate::registry::MAIN_WINDOW => native.open_live_card(target, size, held, back),
+                        ShellIpc::LiveCardCarry if win == crate::registry::MAIN_WINDOW => native.carry_live_card(target),
+                        ShellIpc::LiveCardDrop if win == crate::registry::MAIN_WINDOW => native.drop_live_card(target),
+                        ShellIpc::LiveCardClose if win == crate::registry::MAIN_WINDOW => native.close_live_card(),
+                        ShellIpc::LiveCardOpen { .. } | ShellIpc::LiveCardCarry | ShellIpc::LiveCardDrop | ShellIpc::LiveCardClose => tracing::debug!(%win, "a live card message from a window that is not the main one"),
                         ShellIpc::MenubarAction { op, params } => {
                             // A switch changes in place; everything else goes somewhere, so the popover gets out of the way.
                             if !matches!(op.as_str(), "pause" | "resume") {
@@ -1831,6 +1837,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     if id == MENUBAR_WINDOW {
                         native.menubar_moved();
+                    } else if id == crate::native::LIVE_CARD_WINDOW {
+                        native.live_card_moved();
                     } else if !native.is_aux(&id) {
                         if id == MAIN_WINDOW {
                             dirty = true;

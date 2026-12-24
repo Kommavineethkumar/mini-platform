@@ -94,6 +94,21 @@ The action saves nothing: only the person's Save does. It works only while the s
 
 An app's activities go through the host, to a paired device and to the menu bar. This one doesn't: the shell makes it in its own window (`shellActivities` in `state/islandActivities.ts`), so what the page says stays there. It is not drawn while Mini is locked, presenting or its window is shared.
 
+## A card in a window of its own
+
+Expand on a hover card, a drag of the card's content out of it, or "Open its card in a window" in the tab's menu puts one card in a window of its own. The window has no title bar: the card fills it, edge to edge, in the page's own look where the card has one. It stays above other windows, on every desktop space, and goes on any screen. A press anywhere in it moves it and a double press opens the page; the site's name and two buttons, Open the page and Close, come up while the pointer or the keyboard is in it. It can be made any size, and the card scales with it.
+
+| Part | Where |
+|---|---|
+| The window, its place and the drag | `crates/mini-desktop/src/native/live_card.rs`; the main window alone may ask: `livecard.open {w, h, held?, back?}`, `livecard.carry`, `livecard.drop`, `livecard.close` |
+| When it opens and goes, and reading the page | `ui/shell/src/frame/sidebar/floatCard.ts` |
+| What the two windows say to each other | `ui/shell/src/state/floatCard.ts`, a BroadcastChannel only Mini's own windows can open |
+| What it draws | `ui/shell/src/pages/livecard/` (`?livecard=1`) |
+
+While the card is dragged out, the desktop moves the window to the pointer itself, so two screens of different scales need no arithmetic in the page. On Wayland an app may not place its windows or keep them above others: there it opens where the desktop puts it. In a plain browser (`mini serve`) it is a small browser window, which has the browser's own bar.
+
+The card's window asks every three seconds, not the main one, because a main window behind others has its timers slowed. The page of the tab is not put to sleep on its own while the window asks (`apps/browser/src/cardInSight.ts`); a page that is behind others may still update itself less often, as in any browser. The window goes away when the person closes it, the tab closes or turns private, the page has no card any more or the switch goes off, and by itself when Mini no longer answers. While Mini is locked, presenting or shared it is gone, and it comes back to its place after. It never reads Mini's state or calls the host. It is not kept across a restart.
+
 ## Next, each behind the same switch
 
 1. Share a card as a file. Opening one shows the site, the parts and the preview before it is added.

@@ -122,7 +122,8 @@ pub fn work_area_at(x: f64, y: f64) -> Option<crate::window_state::MonitorRect> 
     (r.width() > 0 && r.height() > 0).then(|| (f64::from(r.x()), f64::from(r.y()), f64::from(r.width()), f64::from(r.height())))
 }
 
-fn pointer() -> Option<(f64, f64)> {
+/// Where the pointer is. A Wayland desktop says so only while it is over a Mini window.
+pub fn pointer() -> Option<(f64, f64)> {
     let (_, x, y) = gtk::gdk::Display::default()?.default_seat()?.pointer()?.position();
     Some((f64::from(x), f64::from(y)))
 }

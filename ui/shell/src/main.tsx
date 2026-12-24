@@ -1,5 +1,6 @@
 import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
 import { handleNativePageFocus } from "./state/menusCore";
+import { receiveLiveCardClosed } from "./state/floatClosed";
 import { receiveFullScreen } from "./state/fullScreen";
 import { receiveDesktopAccent } from "./state/desktopAccent";
 import { receiveWindowKey } from "./state/windowKey";
@@ -93,6 +94,7 @@ function bootShell() {
       glance(m: unknown): boolean;
       glanceResult(m: unknown): boolean;
       islandShape(m: unknown): boolean;
+      liveCardClosed(): boolean;
       fullScreen(on: unknown): boolean;
       windowKey(on: unknown): boolean;
       desktopAccent(hex: unknown): boolean;
@@ -158,6 +160,7 @@ function bootShell() {
     glance: receiveGlance,
     glanceResult: receiveGlanceResult,
     islandShape: receiveIslandShape,
+    liveCardClosed: receiveLiveCardClosed,
     // The window entered or left full screen (state/fullScreen.ts): the room kept for macOS's window buttons follows.
     fullScreen: receiveFullScreen,
     // The window became or resigned key (state/windowKey.ts): the chrome and the sidebar selection dim while it is not.

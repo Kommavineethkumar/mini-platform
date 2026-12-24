@@ -277,6 +277,11 @@ pub fn menubar_url(host_url: &str) -> String {
     format!("{}/?menubar=1", host_url.trim_end_matches('/'))
 }
 
+/// The shell address loaded by the live card's own window (`?livecard=1`).
+pub fn livecard_url(host_url: &str) -> String {
+    format!("{}/?livecard=1", host_url.trim_end_matches('/'))
+}
+
 /// The shell address loaded by the notch island window (`?island=1`).
 pub fn island_url(host_url: &str) -> String {
     format!("{}/?island=1", host_url.trim_end_matches('/'))
@@ -475,6 +480,15 @@ pub enum ShellIpc {
     IslandReady,
     /// `{type:"island.expand", expanded}`: the island page wants the expanded card (pointer over it) or the compact one.
     IslandExpand { expanded: bool },
+    /// `{type:"livecard.open", w, h, held?, back?}`: show the live card's own window (Labs), this large. `held`: the person is dragging
+    /// the card out, with the pointer this far from its top left. `back`: it was only away, so it takes the place and size it had.
+    LiveCardOpen { size: (f64, f64), held: Option<(f64, f64)>, back: bool },
+    /// `{type:"livecard.carry"}`: the held card goes where the pointer is now.
+    LiveCardCarry,
+    /// `{type:"livecard.drop"}`: the person let go of it.
+    LiveCardDrop,
+    /// `{type:"livecard.close"}`: take the live card's window away.
+    LiveCardClose,
     /// `{type:"menubar.ready"}`: menu bar popover mounted and asks for latest glance snapshot.
     MenubarReady,
     /// `{type:"menubar.toggle"}`: open the menu bar window, or close it (the shell's command; its system-wide key is handled here).
@@ -595,6 +609,10 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarAction { .. }
         | ShellIpc::IslandReady
         | ShellIpc::IslandExpand { .. }
+        | ShellIpc::LiveCardOpen { .. }
+        | ShellIpc::LiveCardCarry
+        | ShellIpc::LiveCardDrop
+        | ShellIpc::LiveCardClose
         | ShellIpc::Glance { .. }
         | ShellIpc::GlanceAct { .. }
         | ShellIpc::GlanceResult { .. }
@@ -647,6 +665,10 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarClose => "menubar.close",
         ShellIpc::IslandReady => "island.ready",
         ShellIpc::IslandExpand { .. } => "island.expand",
+        ShellIpc::LiveCardOpen { .. } => "livecard.open",
+        ShellIpc::LiveCardCarry => "livecard.carry",
+        ShellIpc::LiveCardDrop => "livecard.drop",
+        ShellIpc::LiveCardClose => "livecard.close",
         ShellIpc::MenubarReady => "menubar.ready",
         ShellIpc::MenubarSize { .. } => "menubar.size",
         ShellIpc::MenubarToggle => "menubar.toggle",
@@ -1210,6 +1232,22 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             let expanded = v.get("expanded").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("expanded must be true or false."))?;
             Ok(ShellIpc::IslandExpand { expanded })
         }
+        Some("livecard.open") => {
+            let pair = |v: &Value, a: &str, b: &str| {
+                let n = |k: &str| v.get(k).and_then(|x| x.as_f64()).filter(|n| n.is_finite() && *n >= 0.0);
+                Some((n(a)?, n(b)?))
+            };
+            let size = pair(&v, "w", "h").ok_or_else(|| MiniError::invalid("w and h must be numbers."))?;
+            let held = match v.get("held") {
+                None | Some(Value::Null) => None,
+                Some(at) => Some(pair(at, "x", "y").ok_or_else(|| MiniError::invalid("held must be {x, y}."))?),
+            };
+            let back = v.get("back").and_then(|x| x.as_bool()).unwrap_or(false);
+            Ok(ShellIpc::LiveCardOpen { size, held, back })
+        }
+        Some("livecard.carry") => Ok(ShellIpc::LiveCardCarry),
+        Some("livecard.drop") => Ok(ShellIpc::LiveCardDrop),
+        Some("livecard.close") => Ok(ShellIpc::LiveCardClose),
         Some("menubar.ready") => Ok(ShellIpc::MenubarReady),
         Some("menubar.toggle") => Ok(ShellIpc::MenubarToggle),
         Some("menubar.drag") => Ok(ShellIpc::MenubarDrag),
@@ -1903,10 +1941,22 @@ mod tests {
         assert!(parse(r#"{"type":"palette.dispatch","payload":"bad"}"#).is_err());
         assert_eq!(parse(r#"{"type":"menubar.close"}"#).unwrap(), ShellIpc::MenubarClose);
         assert_eq!(parse(r#"{"type":"island.ready"}"#).unwrap(), ShellIpc::IslandReady);
+        assert_eq!(parse(r#"{"type":"livecard.open","w":320,"h":200}"#).unwrap(), ShellIpc::LiveCardOpen { size: (320.0, 200.0), held: None, back: false });
+        assert_eq!(
+            parse(r#"{"type":"livecard.open","w":320,"h":200,"held":{"x":12,"y":8},"back":true}"#).unwrap(),
+            ShellIpc::LiveCardOpen { size: (320.0, 200.0), held: Some((12.0, 8.0)), back: true }
+        );
+        for bad in [r#"{"type":"livecard.open"}"#, r#"{"type":"livecard.open","w":-1,"h":200}"#, r#"{"type":"livecard.open","w":320,"h":200,"held":3}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(parse(r#"{"type":"livecard.carry"}"#).unwrap(), ShellIpc::LiveCardCarry);
+        assert_eq!(parse(r#"{"type":"livecard.drop"}"#).unwrap(), ShellIpc::LiveCardDrop);
+        assert_eq!(parse(r#"{"type":"livecard.close"}"#).unwrap(), ShellIpc::LiveCardClose);
         assert_eq!(parse(r#"{"type":"island.expand","expanded":true}"#).unwrap(), ShellIpc::IslandExpand { expanded: true });
         assert!(parse(r#"{"type":"island.expand"}"#).is_err());
         assert!(parse(r#"{"type":"island.expand","expanded":"yes"}"#).is_err());
         assert_eq!(island_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?island=1");
+        assert_eq!(livecard_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?livecard=1");
         assert_eq!(parse(r#"{"type":"menubar.ready"}"#).unwrap(), ShellIpc::MenubarReady);
         assert_eq!(parse(r#"{"type":"menubar.toggle"}"#).unwrap(), ShellIpc::MenubarToggle);
         assert_eq!(parse(r#"{"type":"menubar.drag"}"#).unwrap(), ShellIpc::MenubarDrag);
@@ -2116,6 +2166,10 @@ mod tests {
             ShellIpc::MenubarAction { op: "open".into(), params: None },
             ShellIpc::IslandReady,
             ShellIpc::IslandExpand { expanded: true },
+            ShellIpc::LiveCardOpen { size: (320.0, 200.0), held: None, back: false },
+            ShellIpc::LiveCardCarry,
+            ShellIpc::LiveCardDrop,
+            ShellIpc::LiveCardClose,
             ShellIpc::Glance { model: Value::Null },
             ShellIpc::GlanceAct { id: "g".into(), act: Value::Null },
             ShellIpc::GlanceResult { to: "main".into(), id: "g".into(), ok: true, message: None },
@@ -2232,6 +2286,10 @@ mod tests {
             ShellIpc::MenubarClose,
             ShellIpc::IslandReady,
             ShellIpc::IslandExpand { expanded: true },
+            ShellIpc::LiveCardOpen { size: (320.0, 200.0), held: None, back: false },
+            ShellIpc::LiveCardCarry,
+            ShellIpc::LiveCardDrop,
+            ShellIpc::LiveCardClose,
             ShellIpc::MenubarReady,
             ShellIpc::MenubarToggle,
             ShellIpc::MenubarDrag,

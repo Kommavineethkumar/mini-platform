@@ -158,7 +158,7 @@ fn menubar_place(target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) -> 
 }
 
 /// The part of every screen windows may use.
-fn work_areas(target: &EventLoopWindowTarget<UserEvent>) -> Vec<MonitorRect> {
+pub(super) fn work_areas(target: &EventLoopWindowTarget<UserEvent>) -> Vec<MonitorRect> {
     #[cfg(target_os = "macos")]
     let areas = crate::macos::all_screen_work_areas();
     #[cfg(not(target_os = "macos"))]
@@ -184,7 +184,7 @@ impl AuxWin {
 
 impl Native {
     pub fn is_aux(&self, id: &str) -> bool {
-        id == PALETTE_WINDOW || id == MENUBAR_WINDOW || id == ISLAND_WINDOW
+        id == PALETTE_WINDOW || id == MENUBAR_WINDOW || id == ISLAND_WINDOW || id == LIVE_CARD_WINDOW
     }
 
     pub fn hide_aux(&mut self, id: &str) {
@@ -192,6 +192,8 @@ impl Native {
             self.hide_palette();
         } else if id == MENUBAR_WINDOW {
             self.put_back_menubar();
+        } else if id == LIVE_CARD_WINDOW {
+            self.live_card_closed();
         } else if id == ISLAND_WINDOW {
             // The island has nothing to close: asked to go away, it folds back to its compact shape.
             self.set_island_expanded(false);
@@ -205,6 +207,7 @@ impl Native {
                 PALETTE_WINDOW => self.palette.as_ref(),
                 MENUBAR_WINDOW => self.menubar.as_ref(),
                 ISLAND_WINDOW => self.island.as_ref(),
+                LIVE_CARD_WINDOW => self.live_card.as_ref(),
                 _ => None,
             };
             if let Some(a) = aux {
@@ -216,8 +219,10 @@ impl Native {
         let _ = id;
     }
 
-    fn build_aux(&mut self, target: &EventLoopWindowTarget<UserEvent>, id: &str, url: String, title: &str, (w, h): (f64, f64), style: AuxStyle) -> Option<AuxWin> {
+    pub(super) fn build_aux(&mut self, target: &EventLoopWindowTarget<UserEvent>, id: &str, url: String, title: &str, (w, h): (f64, f64), style: AuxStyle) -> Option<AuxWin> {
         let wb = crate::titlebar::floating_panel_builder(title, w, h);
+        // A live card comes up beside the person's work, not in place of it.
+        let wb = if matches!(style, AuxStyle::LiveCard(_)) { wb.with_focused(false) } else { wb };
         #[cfg(target_os = "linux")]
         let wb = tao::platform::unix::WindowBuilderExtUnix::with_skip_taskbar(wb, true);
         let window = match wb.build(target) {
@@ -240,12 +245,14 @@ impl Native {
                     crate::macos::copy_appearance(&main.window, &window);
                 }
             }
+            AuxStyle::LiveCard(corner_radius) => {
+                non_activating = crate::macos::configure_quick_entry_panel(&window, corner_radius);
+                crate::macos::keep_in_view(&window);
+            }
             AuxStyle::Island => crate::macos::configure_island_panel(&window),
         }
         #[cfg(target_os = "linux")]
         crate::gtk_window::dress_panel(&window);
-        #[cfg(not(target_os = "macos"))]
-        let _ = style;
 
         let ipc_nonce = crate::ipc::new_nonce();
         let runtime_id = crate::ipc::new_runtime_id();
@@ -887,6 +894,10 @@ impl Native {
         self.island_on = self.desktop_services && snap.prefs.island;
         let locked = snap.glance.locked;
         self.locked = locked;
+        if locked {
+            // What a page says is not for whoever finds the computer; the shell opens the card again once Mini is unlocked.
+            self.close_live_card();
+        }
         self.last_snapshot = if locked {
             json!({
                 "locked": true,
