@@ -68,7 +68,7 @@ export function PageUpdatesPage({ onOpen }: { onOpen(u: PageUpdate): void }) {
               <button type="button" class="lnk" onClick={() => { onOpen(u); void run(() => markSeen([u.id]), "The page is open, but it couldn’t be marked as seen."); }}>
                 <span class="ti" dir="auto">{u.title}</span>
                 <Words u={u} />
-                <span class="ho">{[placeOf(u.url, u.title), ago(u.at, now), !u.posts && u.times > 1 && `changed ${u.times} times`, u.rightAway && u.goesOn && "tells you right away"].filter(Boolean).join(" · ")}</span>
+                <span class="ho">{[placeOf(u.url, u.title), ago(u.at, now), !u.posts && u.times > 1 && `changed ${u.times} times`].filter(Boolean).join(" · ")}</span>
               </button>
               {!u.posts && u.times > 1 && <IconButton icon="history" size={14} label={`See each change of ${u.title}`} title="See each change" onClick={() => void openWatchHistory(u.id)} />}
               {u.goesOn && <IconButton icon="bell" size={14} pressed={u.rightAway} active={u.rightAway} label={`Tell me right away when ${u.title} changes`} title={u.rightAway ? "Tells you right away. Press to wait for the summary instead" : "Tell me right away next time"}
