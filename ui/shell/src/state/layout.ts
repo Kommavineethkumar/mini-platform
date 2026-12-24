@@ -32,6 +32,13 @@ export const CORE = "core";
 export const MIN_PANE = 280;
 export const MIN_DOCK = 120;
 export const DEFAULT_DOCK = 220;
+/** Views that are one row of controls in the dock, like Remote's bar: a dock that opens for one is only as tall as it needs. */
+const DOCK_BARS: ReadonlySet<string> = new Set(["dev.mini.remote"]);
+/** The height a dock opens at for this app, and goes back to when its grip is double-clicked. */
+export const dockFor = (appId: string): number => (DOCK_BARS.has(appId) ? MIN_DOCK : DEFAULT_DOCK);
+/** The dock's height for `appId` when it takes the place of `prev`: the height the person dragged it to, else the app's own. */
+const dockAfter = (appId: string, prev: ViewItem | undefined): number =>
+  prev?.size === undefined || prev.size === dockFor(prev.appId) ? dockFor(appId) : prev.size;
 /** The seam between panes and above the dock: a 1 px hairline track (styles.css draws it), so adjacent views meet flush. */
 export const PANE_GAP = 1;
 
@@ -114,7 +121,7 @@ export function openView(l: ShellLayout, spec: OpenSpec, opts: OpenOpts = {}): C
   }
   if (target !== "pane") {
     const prev = l.items.find((i) => i.slot === target);
-    const items = [...l.items.filter((i) => i !== prev), target === "dock" ? { ...item, size: prev?.size ?? DEFAULT_DOCK } : item];
+    const items = [...l.items.filter((i) => i !== prev), target === "dock" ? { ...item, size: dockAfter(item.appId, prev) } : item];
     return { layout: { ...l, items }, id: item.id, closed: prev ? [prev] : [] };
   }
 
@@ -224,7 +231,7 @@ export function moveView(l: ShellLayout, id: string, to: MoveTarget, holds?: (it
   if (src.slot === to.slot) return l;
   const occupant = l.items.find((i) => i.slot === to.slot);
   if (occupant && holds && !holds(occupant, src.slot)) return l;
-  const moved: ViewItem = stripCol({ ...src, slot: to.slot, size: to.slot === "dock" ? (occupant?.size ?? DEFAULT_DOCK) : undefined });
+  const moved: ViewItem = stripCol({ ...src, slot: to.slot, size: to.slot === "dock" ? dockAfter(src.appId, occupant) : undefined });
   if (!occupant) return { ...l, items: l.items.map((i) => (i === src ? moved : i)) };
   const back: ViewItem = { ...occupant, ...(src.slot === "pane" && src.col !== undefined ? { col: src.col } : {}), slot: src.slot, size: src.slot === "dock" ? src.size ?? DEFAULT_DOCK : undefined };
   return { ...l, items: l.items.map((i) => (i === src ? moved : i === occupant ? back : i)) };

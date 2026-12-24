@@ -22,12 +22,18 @@ vi.mock("@mini/sdk", async (orig) => {
     document,
   });
   await shell.ready();
+  const heard = new Map<string, Set<NonNullable<ReturnType<typeof mocks.listeners.get>>>>();
   mocks.drive = (visible) => deliver({ type: "visibility", visible });
   return { mini: {
     activeInterval: shell.activeInterval,
     get visible() { return shell.visible; },
     context: mocks.context,
-    on: (name: string, fn: (event: any) => void) => { mocks.listeners.set(name, fn); return () => mocks.listeners.delete(name); },
+    on: (name: string, fn: (event: any) => void) => {
+      const set = heard.get(name) ?? new Set();
+      heard.set(name, set.add(fn));
+      mocks.listeners.set(name, (event) => { for (const f of [...set]) f(event); });
+      return () => { set.delete(fn); if (!set.size) mocks.listeners.delete(name); };
+    },
     ui: { setTitle: mocks.setTitle, openView: mocks.openView },
     actions: { did: (action: string, input: unknown) => { mocks.did.push({ action, input }); return true; } },
     call: async (name: string, input: unknown) => { mocks.calls.push(name); mocks.inputs.push({name, input}); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; const controlling = mocks.controlling.get(name); if (controlling) return controlling; if (name === "focus.presets.save.v1" && mocks.savingPreset) return mocks.savingPreset; if (name === "focus.session.start.v1" && mocks.starting) return mocks.starting; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: mocks.presets } : name === "focus.session.digest.v1" ? { recent: mocks.digests, days: mocks.days, streakDays: mocks.streak } : mocks.status; },

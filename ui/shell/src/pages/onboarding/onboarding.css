@@ -157,6 +157,7 @@
 .onb-pills:empty { display: none; }
 .onb-pill { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--onb-hit); padding: 0 var(--sp-35) 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: var(--raised); color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); box-shadow: var(--pill-shadow), 0 0 0 1px color-mix(in srgb, var(--warn, var(--agent)) 30%, transparent); cursor: default; }
 .onb-pill .muted { font-weight: var(--fw-regular); }
+.onb-pill:not(.ok):hover { background-image: linear-gradient(var(--hover), var(--hover)); }
 .onb-pill.ok { box-shadow: var(--pill-shadow); color: var(--ok-ink, var(--ok)); cursor: default; }
 .onb-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* A plain button sitting in the pill row takes the pill's shape and height, so the row reads as one set. */

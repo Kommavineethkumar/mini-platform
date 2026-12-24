@@ -1,0 +1,44 @@
+// The last command of a session, kept whether or not a lab is on: Run the last command again, Ask the Agent about it and (Labs) the
+// line after a failure need its text, folder and how it ended. In memory only, one command, and nothing of what it printed: the
+// marks are the ones live.ts already keeps for Copy last command's output, so it costs no more than the text of one line. The rules
+// (what is withheld, what a replay repeats) are the log's own (cmdLog.ts).
+import type { Terminal } from "@xterm/xterm";
+import { CommandLog, readLines, type CmdEntry, type LineMark, type Spot } from "./cmdLog";
+import { READ_ROWS, tellLog } from "./sessionLog";
+import type { Mark } from "./shellint";
+
+export class LastCommand {
+  readonly log = new CommandLog(1);
+  /** For each chunk handed to xterm and not parsed yet: is it a replay (or what was missed while disconnected)? */
+  private chunks: boolean[] = [];
+
+  constructor(private readonly term: Terminal, private readonly cwd: () => string) {}
+
+  /** The running or last command. */
+  get entry(): CmdEntry | null { return this.log.last; }
+
+  chunk(late: boolean): void { this.chunks.push(late); }
+  parsed(): void { if (this.chunks.shift() && !this.chunks[0]) this.log.replayed(); }
+  wipe(): void { this.log.wipe(); }
+  told(data: string): void { tellLog(this.log, data); }
+
+  private spot(mark: LineMark | null): Spot {
+    return { now: Date.now(), cwd: this.cwd(), col: this.term.buffer.active.cursorX, late: this.chunks[0] === true, mark: () => mark };
+  }
+
+  /** A mark of the shell; `at` is the pane's own marker of where the output starts or ends. */
+  mark(m: Mark, at: LineMark | null): void {
+    if (m.kind === "promptStart") this.log.prompt(this.spot(null));
+    else if (m.kind === "commandExecuted") this.log.started(this.spot(at));
+    else if (m.kind === "commandFinished") this.log.finished(m.exitCode, this.spot(at));
+  }
+
+  /** The shell ended. */
+  over(): void { this.log.over(this.spot(null)); }
+
+  /** What it printed, line by line (its last rows); null when that is no longer in the terminal. */
+  lines(e: CmdEntry): { lines: string[]; cut: boolean } | null {
+    const b = this.term.buffer.normal, s = this.log.span(e, b.baseY + b.cursorY);
+    return s && { lines: readLines(b, s, READ_ROWS), cut: s.cut || s.to - s.from >= READ_ROWS };
+  }
+}

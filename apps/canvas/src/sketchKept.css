@@ -9,7 +9,8 @@
   cursor: pointer; pointer-events: auto;
   transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
-.canvas-app .sketch-kept:hover, .canvas-app .sketch-kept[aria-expanded="true"] { color: var(--ink); background: var(--hover); }
+/* The wash lies on the pill's own face, so the board does not show through it. */
+.canvas-app .sketch-kept:hover, .canvas-app .sketch-kept[aria-expanded="true"] { color: var(--ink); background: linear-gradient(var(--hover), var(--hover)), var(--mat-thin, var(--pop)); }
 .canvas-app .sketch-kept:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; color: var(--ink); }
 :root[data-motion="reduced"] .canvas-app .sketch-kept, :root[data-frame-hidden] .canvas-app .sketch-kept { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .canvas-app .sketch-kept { transition: none; } }

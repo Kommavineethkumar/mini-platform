@@ -24,6 +24,9 @@
 
 .th-lens { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: transparent; box-shadow: none; }
 .th-lens [role="radio"] { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+/* Under a finger the buttons beside the views are 40 px: each view then takes the room its own word needs, not a third of what is
+   left, so "Groups" stays whole beside a short "Day". */
+:root:not([data-pointer="fine"]) .th-lens [role="radio"] { flex: 1 1 auto; padding: 0 var(--sp-1); }
 .th-lens .th-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-lens [role="radio"]:hover { color: var(--sb-label); }
 /* Under a look the off segment also gets a soft tint on hover, so rest and hover differ by more than ink (no look: unchanged).
@@ -120,6 +123,7 @@
 .th-ghead { width: 100%; min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-4) var(--sp-05) var(--sp-35); border: 0; background: transparent; color: var(--sb-label); font-size: var(--fs-body); font-weight: var(--fw-semibold); text-align: left; }
 .th-ghead .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .th-ghead > svg { color: var(--sb-label3); transition: transform var(--dur-base) var(--ease); }
+.th-ghead:hover > svg { color: var(--sb-label); }
 .th-group[data-open] > .th-ghead > svg { transform: rotate(90deg); }
 .th-dot { width: 8px; height: 8px; border-radius: var(--r-round); flex: none; background: var(--c, var(--sb-label3)); }
 .th-gname { flex: 0 1 auto; min-width: 0; max-width: 9ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-right: var(--sp-15); color: var(--sb-label3); font-size: var(--fs-meta); }

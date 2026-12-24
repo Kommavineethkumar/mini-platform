@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.5.0",
+  "version": "1.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -363,6 +363,73 @@
   },
   "intents": [
     {
+      "intent": "open.file",
+      "title": "Open in Editor",
+      "view": "main",
+      "types": [
+        "text/*",
+        "application/json",
+        "application/json5",
+        "application/ld+json",
+        "application/manifest+json",
+        "application/x-ndjson",
+        "application/javascript",
+        "application/x-javascript",
+        "application/typescript",
+        "application/ecmascript",
+        "application/xml",
+        "application/xhtml+xml",
+        "application/yaml",
+        "application/x-yaml",
+        "application/toml",
+        "application/sql",
+        "application/x-sql",
+        "application/graphql",
+        "application/x-sh",
+        "application/x-shellscript",
+        "application/x-httpd-php",
+        "application/x-perl",
+        "application/x-python",
+        "application/x-ruby",
+        "application/x-tex",
+        "application/vnd.dart"
+      ],
+      "extensions": [
+        "ts",
+        "mts",
+        "cts",
+        "tsx",
+        "cjs",
+        "jsonc",
+        "jsonl",
+        "go",
+        "rb",
+        "kt",
+        "kts",
+        "swift",
+        "java",
+        "scala",
+        "bash",
+        "zsh",
+        "ps1",
+        "bat",
+        "vue",
+        "svelte",
+        "astro",
+        "mdx",
+        "lock",
+        "env",
+        "proto",
+        "graphql",
+        "tf",
+        "ex",
+        "exs",
+        "diff",
+        "patch",
+        "gitignore"
+      ]
+    },
+    {
       "intent": "share.text",
       "title": "Edit as a draft",
       "view": "main"
@@ -567,8 +634,16 @@
       "reason": "Open and save files in your workspace folder"
     },
     {
+      "id": "host.git",
+      "roots": [
+        "${workspace}"
+      ],
+      "mode": "r",
+      "reason": "Show what changed in your workspace folder since your last commit. It only reads: it never commits or changes anything in git"
+    },
+    {
       "id": "actions.invoke",
-      "reason": "Find in files and compare with checkpoints through the Files app, and ask the agent about selected code"
+      "reason": "Find in files, rename and compare with checkpoints through the Files app, and ask the agent about selected code"
     },
     {
       "id": "storage.kv",
@@ -628,6 +703,13 @@
       "type": "boolean",
       "title": "Labs: See what you changed",
       "description": "Thin marks in the editor's margin show the lines you added, changed or removed since you opened the file, and they stay after you save. Press a mark to see what the lines said before, put them back or copy them. More has Next change and Previous change (Alt+F5), and the status bar counts them. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGitChanges",
+      "type": "boolean",
+      "title": "Labs: Changes since your last commit",
+      "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review before you commit. It only reads git. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

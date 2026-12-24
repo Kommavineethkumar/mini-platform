@@ -290,6 +290,32 @@ describe("the side chat panel", () => {
     },
   );
 
+  it("keeps the words not asked yet for this chat when it is closed and opened again, until they are asked or cleared", async () => {
+    const askAside = vi.fn(async (): Promise<SideAnswer> => ({ ok: true, text: "Fixture answer" }));
+    const c = { askAside, state: { conv: { id: "conv_1" } } };
+    const open = async () => {
+      await act(() => render(null, root));
+      await act(() => render(<SideChat key={c.state.conv.id} c={c} onClose={() => {}} />, root));
+      return must(root.querySelector("textarea"));
+    };
+    const write = (box: HTMLTextAreaElement, words: string) => act(() => { box.value = words; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await write(await open(), "Which vendor is");
+    const back = await open();
+    expect(back.value).toBe("Which vendor is");
+    expect(back.selectionStart).toBe(back.value.length);
+    // Another chat has its own.
+    c.state = { conv: { id: "conv_2" } };
+    expect((await open()).value).toBe("");
+    c.state = { conv: { id: "conv_1" } };
+
+    await write(await open(), "");
+    expect((await open()).value).toBe("");
+
+    await type("Which vendor is over budget?");
+    expect(askAside).toHaveBeenCalledOnce();
+    expect((await open()).value).toBe("");
+  });
+
   it("stops a question in flight when it closes, and closes on Escape", async () => {
     let signal: AbortSignal | undefined;
     let closed = 0;

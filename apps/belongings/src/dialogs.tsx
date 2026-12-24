@@ -1,0 +1,122 @@
+// The smaller dialogs: lending, the list for the insurance, the currency, and what was deleted.
+import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, Skeleton, useKeepFocus } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { belongings, copyText, explain, saveFile } from "./api";
+import { CURRENCIES } from "./currencies";
+import { fullDate, monthText } from "./days";
+import { columnDecimals, toKept } from "./money";
+import type { ThingRow } from "./rows";
+import { sayMoney } from "./viewMoney";
+import type { Actions, Deleted } from "./worker";
+
+export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; today: string; onSave: (loan: { to: string; since: string; back: string }) => Promise<void>; onClose: () => void }) {
+  const [to, setTo] = useState(row.lent?.to ?? "");
+  const [since, setSince] = useState(row.lent?.since ?? today);
+  const [back, setBack] = useState(row.lent?.back ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save() {
+    if (busy) return;
+    setBusy(true); setError("");
+    try { await onSave({ to, since, back }); } catch (e) { setError(explain(e)); setBusy(false); }
+  }
+  return (
+    <Dialog title={row.lent ? "Change the loan" : "Lend it"} sub={row.name} width={400} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row.lent ? "Save changes" : "Lend it"}</BusyButton></>}>
+      <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <Field label="Who has it" value={to} onInput={setTo} placeholder="Ana" onEnter={() => void save()} autoFocus />
+        <div class="bl-pair">
+          <DateField label="Since" value={since} max={today} onInput={setSince} />
+          <DateField label="Back by (optional)" value={back} min={since} onInput={setBack} />
+        </div>
+        <ErrorNote error={error} />
+      </form>
+    </Dialog>
+  );
+}
+
+type InsuranceOut = Actions["belongings.insurance.v1"]["output"];
+
+export function InsuranceDialog({ today, onClose }: { today: string; onClose: () => void }) {
+  const [list, setList] = useState<InsuranceOut | null>(null);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { belongings.call("belongings.insurance.v1", {}).then(setList, (e) => setError(explain(e))); }, []);
+  const decimals = list ? columnDecimals(list.places.flatMap((p) => p.rows.flatMap((r) => (r.price ? [toKept(r.price)] : []))), list.currency) : 0;
+  const say = (price: number) => sayMoney(toKept(price), list?.currency ?? "", decimals);
+  const copy = async (text: string) => { const ok = await copyText(text); setCopied(ok); setError(ok ? "" : "This window cannot copy. Save the list as a file instead."); };
+  return (
+    <Dialog title="For insurance" sub="What your things cost when you bought them, by place" width={560} onClose={onClose}
+      footer={list && list.count > 0 ? <><Button onClick={() => saveFile(`Belongings ${today}.csv`, `\ufeff${list.csv}`, "text/csv;charset=utf-8")}>Save as a spreadsheet file</Button><Button kind="primary" icon={copied ? "check" : "copy"} onClick={() => void copy(list.text)}>{copied ? "Copied" : "Copy list"}</Button></> : <Button onClick={onClose}>Close</Button>}>
+      <ErrorNote error={error} />
+      <span class="sr-only" role="status">{copied ? "List copied" : ""}</span>
+      {!list ? !error && <Skeleton height={80} /> : !list.count ? <p class="muted">Nothing to list yet. Add the things you own first, with what they cost.</p> : (
+        <div class="bl-ins">
+          <p class="bl-total"><b class="num">{say(list.total)}</b> <span class="muted">{`for ${list.count - list.unpriced} ${list.count - list.unpriced === 1 ? "thing" : "things"}${list.unpriced ? `. ${list.unpriced} more ${list.unpriced === 1 ? "has" : "have"} no price.` : ""}`}</span></p>
+          {list.places.map((p) => (
+            <Disclosure key={p.place} title={<span class="bl-ins-place"><span>{p.place}</span><span class="num">{p.total ? say(p.total) : <span class="muted">No price</span>}</span></span>}>
+              <ul class="bl-ins-rows">{p.rows.map((r, i) => (
+                <li key={i} class="bl-ins-row"><span>{r.name}{r.made && <span class="muted">{` ${r.made}`}</span>}</span><span class="num">{r.price ? say(r.price) : <span class="muted">No price</span>}</span>
+                  <span class="muted bl-ins-sub">{[r.serial && `Serial number ${r.serial}`, r.bought && `Bought ${monthText(r.bought)}`].filter(Boolean).join(" · ")}</span></li>
+              ))}</ul>
+            </Disclosure>
+          ))}
+          <p class="hint">{`The list has each thing with its serial number, the day it was bought and its price, as of ${fullDate(today)}. Things sold or gone are left out.`}</p>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+export function CurrencyDialog({ currency, onSave, onClose }: { currency: string; onSave: (code: string) => Promise<void>; onClose: () => void }) {
+  const [code, setCode] = useState(currency);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    if (code === currency) { onClose(); return; }
+    setBusy(true);
+    try { await onSave(code); } catch (e) { setError(explain(e)); setBusy(false); }
+  }
+  const label = (c: (typeof CURRENCIES)[number]) => `${c.name.charAt(0).toUpperCase()}${c.name.slice(1)} (${c.symbol === c.code ? c.code : `${c.symbol}, ${c.code}`})`;
+  return (
+    <Dialog title="Currency" width={380} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
+      <div class="bl-form">
+        <Select label="Prices are in" value={code} onChange={setCode} hint="The numbers stay as you wrote them. Nothing is converted."
+          options={[...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: label(c) }))} />
+        <ErrorNote error={error} />
+      </div>
+    </Dialog>
+  );
+}
+
+export function DeletedDialog({ onRestore, onClear, onClose }: { onRestore: (id: string) => Promise<void>; onClear: () => Promise<void>; onClose: () => void }) {
+  const [gone, setGone] = useState<Deleted[] | null>(null);
+  const [sure, setSure] = useState(false);
+  const [error, setError] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  useKeepFocus(list);
+  const read = () => belongings.call("belongings.deleted.v1", {}).then((r) => setGone(r.deleted), (e) => setError(explain(e)));
+  useEffect(() => { void read(); }, []);
+  // The last row takes the keyboard with it, so it goes to Close.
+  useEffect(() => {
+    if (gone?.length === 0 && document.activeElement === document.body) [...list.current?.closest('[role="dialog"]')?.querySelectorAll("button") ?? []].pop()?.focus();
+  }, [gone]);
+  async function attempt(work: () => Promise<void>) {
+    setError(""); setSure(false);
+    try { await work(); await read(); } catch (e) { setError(explain(e)); }
+  }
+  const what = (d: Deleted) => (d.kind === "photo" ? `Photo of ${d.name}` : d.name);
+  return (
+    <Dialog title="Deleted things" sub="Each is kept for 30 days, with its photos." width={440} onClose={onClose}
+      footer={sure
+        ? <><span class="bl-foot-start muted">This cannot be undone.</span><Button onClick={() => setSure(false)}>Keep them</Button><Button kind="danger" onClick={() => void attempt(onClear)}>Delete for good</Button></>
+        : <>{!!gone?.length && <Button kind="ghost" class="bl-foot-start" onClick={() => setSure(true)}>Delete all for good</Button>}<Button onClick={onClose}>Close</Button></>}>
+      <div ref={list} class="bl-deleted">
+        {!gone && !error && <Skeleton height={34} />}
+        {gone?.length === 0 && <p class="muted">Nothing left to bring back.</p>}
+        {gone?.map((d) => <ListRow key={d.id} size="lg" wrap title={what(d)} sub={d.when} actions={<Button size="sm" label={`Bring back ${what(d)}`} onClick={() => void attempt(() => onRestore(d.id))}>Bring back</Button>} />)}
+      </div>
+      <ErrorNote error={error} />
+    </Dialog>
+  );
+}
