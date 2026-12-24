@@ -291,6 +291,8 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-pilerow .sub { font-size: var(--fs-meta); color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-pile { position: relative; width: 46px; height: 38px; flex: none; perspective: 120px; }
 .sb-th { --i: 0; position: absolute; width: 34px; height: 26px; border-radius: var(--r-xs); background: var(--ground); box-shadow: 0 0 0 .5px var(--hair3), 0 2px 5px color-mix(in srgb, var(--ink, #000) 10%, transparent); overflow: hidden; top: 6px; left: calc(var(--i) * 5px); transform: rotateY(22deg) scale(calc(.86 + var(--i) * .07)); transform-origin: left center; transition: transform var(--dur-layout) var(--ease), left var(--dur-layout) var(--ease); }
+/* One of the group colours is near black: on the dark sidebar every dot and swatch wears a thin line of the label colour, or that one is not seen. */
+.dark .sidebar :is(.th-dot, .rm-dot, .rm-pile .dot, .sb-gdot) { box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--sb-label) 45%, transparent); }
 .dark .sb-th { box-shadow: var(--card-lift); background: var(--raised2); }
 .sb-th:not(.img)::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: var(--c); }
 .sb-th:not(.img)::after { content: ""; position: absolute; left: 5px; right: 7px; top: 11px; height: 9px; background: repeating-linear-gradient(var(--sb-fill3) 0 1.5px, transparent 1.5px 4px); }
