@@ -6,7 +6,7 @@ import { vaultLocked, vaultTick } from "../../state";
 import { useAction, useLoad, useNow, useRowMotion, useSettlePicked, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { SectionHead, Setting, SettingGroup, settingEl } from "./SettingsUi";
+import { SectionHead, SettingGroup, settingEl } from "./SettingsUi";
 import { stepRows } from "../common/rowKeys";
 import "./settingsPages.css";
 import { makePassword } from "./passwordMaker";

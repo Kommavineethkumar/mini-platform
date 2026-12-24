@@ -1,12 +1,12 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ContextsTree, Grant, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
+import type { ContextsTree, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
 import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldRequest, heldSince, lastUsedByAgent, notAllowedLines, revokeOneGrant, touchAreas } from "../common/touchMap";
+import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldSince, lastUsedByAgent, notAllowedLines, revokeOneGrant, touchAreas } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labLibRollBack, labPremended, labTypedFields } from "../../state/labSignals";
 import { probation } from "../../state/probation";
