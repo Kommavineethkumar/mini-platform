@@ -32,6 +32,9 @@ import { goesBy } from "./findTime";
 import { ShareFreeDialog } from "./ShareFreeDialog";
 import type { OnlyMeRead } from "./shareFree";
 import { ImportDialog } from "./ImportDialog";
+import { StartLine, readsEnglish } from "./StartLine";
+import { WeekBlocksPanel } from "./WeekBlocksPanel";
+import { blockEvents, firstChoice, ghostsOf, namesSaid, type BlocksChoice } from "./weekBlocks";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
@@ -60,7 +63,7 @@ import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
   KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
-  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOnDay, startOfMonth, statusOf, upNext, validEvent, weekDays, withoutAbout,
+  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOnDay, startOfMonth, startOfWeek, statusOf, upNext, validEvent, weekDays, withoutAbout,
   type EventAbout, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
 import {
@@ -272,6 +275,9 @@ export function App() {
     if (next) onlyTimer.current = window.setTimeout(() => setOnlyThis(next), REST_MS);
     else setOnlyThis(null);
   };
+  /** "Block out my week" (weekBlocks.ts): what is ticked while its panel is open. */
+  const [blocks, setBlocks] = useState<BlocksChoice | null>(null);
+  const [addingBlocks, setAddingBlocks] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [anchor, setAnchor] = useState(() => startOfDay(Date.now()));
   const [view, setView] = useState<View>(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week"));
@@ -397,6 +403,7 @@ export function App() {
       setQueuedGridRoom(undefined);
       undos.current.clear();
       offerOnly(null);
+      setBlocks(null);
       window.clearTimeout(restTimer.current);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
       const expectTeam = scopeKind ? scopeKind !== "personal" : isTeamWorkspace(ctx);
@@ -853,6 +860,13 @@ export function App() {
     },
   });
 
+  // The shell's list of things to start: `{ startWith: "week" }` opens "Block out my week" once the events are read.
+  const [weekAsked, setWeekAsked] = useState(false);
+  useEffect(() => { try { return mini.onViewParams((p) => { if ((p as { startWith?: unknown } | null)?.startWith === "week") setWeekAsked(true); }); } catch { return undefined; } }, []);
+  const openBlocks = useRef<(() => void) | null>(null);
+  openBlocks.current = null;
+  useEffect(() => { if (weekAsked && openBlocks.current) { setWeekAsked(false); openBlocks.current(); } });
+
   // Opened from a task in Board (about.ts): on the day of its planned time, or with the New event form filled in for it. The form
   // waits until the Only me events are open, because that is where such an event is kept. Nothing is saved until Save.
   const [planAsk, setPlanAsk] = useState<PlanAsk | null>(null);
@@ -1297,6 +1311,38 @@ export function App() {
   // nobody else on it, so nobody is invited or told, and the River never changes an event that is already there.
   const planWhere = planTarget({ hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: scope.kind, roomReadOnly: rs.readOnly });
 
+  // "Block out my week" (weekBlocks.ts): written where the River's blocks go, so nobody else is told.
+  const blocksRead = rs.status !== "loading" && (privateRoom === null || ps.status !== "loading");
+  if (planWhere !== null && blocksRead) openBlocks.current = () => {
+    const have = new Set(stored.map((s) => s.value.title));
+    const choice = firstChoice(have);
+    const first = blockEvents(choice, me, now).map((e) => e.start).sort((a, b) => a - b)[0];
+    portfolio.close(); fit.setOpen(false);
+    // A narrow pane shows one day at a time.
+    setView((v) => (v === "week" || v === "day" ? v : window.innerWidth < 640 ? "day" : "week"));
+    if (first !== undefined) setAnchor((a) => (view === "week" && startOfWeek(a, weekStart) === startOfWeek(first, weekStart) ? a : startOfDay(first)));
+    setQuery(""); setMoreAt(null); setBlocks((b) => b ?? choice);
+  };
+  const blocksNow = blocks && planWhere !== null && (view === "week" || view === "day") ? blockEvents(blocks, me, now) : null;
+  const addBlocks = async () => {
+    const target = planWhere ? roomFor(planWhere === "private") : null, isPrivate = planWhere === "private";
+    if (!blocks || addingBlocks) return;
+    if (!target) { setNotice("Your Only me events are not available right now, so nothing was added."); return; }
+    const made = blockEvents(blocks, me, Date.now()).map((value) => ({ id: crypto.randomUUID(), value }));
+    setNotice(null); setInfo(null); setAddingBlocks(true);
+    let failure: unknown;
+    try { await target.batch(made.map((e) => ({ op: "set" as const, id: e.id, value: e.value, ifSeq: 0 }))); } catch (e) { failure = e; }
+    setAddingBlocks(false);
+    if (roomFor(isPrivate) !== target) return;
+    const rows = made.flatMap((e) => { const now = target.get(e.id); return now ? [{ id: e.id, seq: now.seq }] : []; });
+    if (rows.length < made.length) setNotice(`${rows.length ? "Some of the blocks" : "The blocks"} could not be added${failure === undefined ? "." : `: ${explain(failure)}`}`);
+    if (!rows.length) return;
+    setBlocks(null);
+    const [one, ...others] = rows.map((r): Undoable<Room> => ({ room: target, private: isPrivate, id: r.id, value: null, before: 0, after: r.seq, day: now }));
+    const said = `Added ${namesSaid(made.map((e) => e.value))}`;
+    if (one) offerUndo({ ...one, also: others }, said, `${said}.`);
+  };
+
   // "Add an event" from Chat (askedEvent.ts): an Only me event for this person, in the room planned blocks go to, never a team schedule.
   // Not ready while that room is still being read, so a repeated ask finds the event the first one wrote.
   creator.current = async (input) => {
@@ -1594,6 +1640,17 @@ export function App() {
   // Up next is for what is on now or about to start (10 minutes); later events are in the grid, the Agenda and the widget.
   const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming");
 
+  /** Nothing on the schedule at all: ways to begin, in place of a sentence. */
+  const beginning = blocksNow ? (
+    <WeekBlocksPanel choice={blocks ?? firstChoice()} events={blocksNow} onlyMe={planWhere === "private"} day={todayStart} hour12={hour12} busy={addingBlocks}
+      onChange={setBlocks} onAdd={() => void addBlocks()} onClose={() => setBlocks(null)} />
+  ) : stored.length === 0 && eventsRead && !canCreate ? <p class="hint">Nothing is planned here yet.</p>
+    : stored.length === 0 && eventsRead && !q && !fitSays ? (
+      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => filePicker.current?.click() : undefined}
+        typed={readsEnglish(navigator.language) ? { base: plainDraft, names: otherNames, now, weekStart, hour12,
+          onOpen: (draft, exact) => openNew(draft, exact) } : undefined} />
+    ) : null;
+
   return (
     <main ref={page} class="schedule-app">
       <p class="sr-only" role="status">{spoken}</p>
@@ -1782,7 +1839,7 @@ export function App() {
         </section>
       ) : view === "month" ? (
         <>
-          {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Choose New event to add the first one."}</p>}
+          {beginning}
           {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && elsewhereFound.length === 0 && <p class="hint">No event this month matches “{query.trim()}”.</p>}
           <MonthGrid
             rootRef={viewRoot}
@@ -1803,14 +1860,14 @@ export function App() {
         </>
       ) : (
         <>
-          {stored.length === 0 && !fitSays && <p class="hint">{!canCreate ? "Nothing is planned here yet." : togetherShown ? "Nothing is planned here yet. Choose New event to add the first one." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
+          {beginning}
           {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && elsewhereFound.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
-          {holdShown && (
+          {holdShown && !blocksNow && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
               othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={lineTaken} instead={fitLine} />
           )}
-          {!holdShown && fitLine}
+          {!holdShown && !blocksNow && fitLine}
           <div class="grid-side">
           {togetherShown ? (
             <DayTogether day={firstDay} stored={stored} entries={occurrences} faint={(o) => !!q && !matches(o.value, q)} me={me} allMine={scope.kind === "personal"}
@@ -1831,6 +1888,7 @@ export function App() {
             hour12={hour12}
             secondClock={secondClock}
             loads={loadsNow()}
+            planned={blocksNow ? ghostsOf(blocksNow, days) : undefined}
             turnout={whoOf}
             readOnly={!canCreate}
             solo={scope.kind === "personal"}
