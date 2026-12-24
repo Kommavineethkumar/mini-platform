@@ -106,8 +106,8 @@ export interface Ctx {
   snap?: {
     /** `copy`: a copy is in hand, and the shapes themselves stay as something to line it up with. `along`: only that way may give. */
     move(ids: readonly ShapeId[], dx: number, dy: number, copy?: boolean, along?: "x" | "y"): { dx: number; dy: number };
-    /** `group`: the box round several shapes, `ids`, is what is resized. */
-    resize(id: ShapeId, handle: Handle, dx: number, dy: number, group?: GroupStart): { dx: number; dy: number };
+    /** `group`: the box round several shapes is what is resized. `free`: the size dragged out is the one it gets, neither Shift nor Alt held. */
+    resize(id: ShapeId, handle: Handle, dx: number, dy: number, group?: GroupStart, free?: boolean): { dx: number; dy: number };
   };
 }
 
@@ -415,8 +415,8 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       const everyMs = Math.min(1000, WRITE_EVERY_MS * Math.ceil((mode.group?.boxes.length ?? 1) / COLLAB_LIMITS.opsPerRequest));
       if (e.type === "move") {
         const rawX = e.at.x - mode.from.x, rawY = e.at.y - mode.from.y;
-        const by = c.snap?.resize(mode.id, mode.handle, rawX, rawY, mode.group) ?? { dx: rawX, dy: rawY };
         const keep = e.shift ?? !!mode.keep, middle = e.alt ?? !!mode.middle;
+        const by = c.snap?.resize(mode.id, mode.handle, rawX, rawY, mode.group, !keep && !middle) ?? { dx: rawX, dy: rawY };
         const free = mode.group ? dragGroup(mode.group, mode.handle, by.dx, by.dy, middle) : (middle ? resizeMiddle : resizeTurned)(mode.start, mode.rot, mode.handle, by.dx, by.dy);
         const rect = keep || mode.group?.keep ? keptBox({ ...mode, free, middle }) : free, next = { ...mode, rect, free, keep, middle, at: e.at };
         if (c.now - mode.writtenAt >= everyMs && !same(rect, mode.written)) {
