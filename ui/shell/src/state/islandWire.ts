@@ -77,8 +77,8 @@ export function wireIsland() {
   // The stream may have said hello before anyone here listened.
   void catchUp(api.liveActivities);
   // What ended goes in its time in any case; heartbeat and housekeeping are once a second, and rest while the window is hidden. Shown
-  // again they begin a second later, not at once (state/visibleInterval.ts): the app frames were asleep too, and say they are there first, and each has its
-  // usual time for that (`awake`), since its next word may be seconds away.
+  // again they begin a second later, not at once (state/visibleInterval.ts): the app frames were asleep too, and say they are there first.
+  // Each has its usual time for that (`awake`), since its next word may be a few seconds away.
   sweepEnded();
   let beat: ReturnType<typeof setInterval> | undefined;
   const sweep = heartbeat(broker);
