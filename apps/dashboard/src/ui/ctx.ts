@@ -18,6 +18,8 @@ export type Modal =
   | { t: "team-links"; add?: boolean }
   /** A notice for everyone: a new one, or one of this person's own to change (`id`, its entry's). */
   | { t: "notice"; id?: string }
+  /** A question for the team: a new one, or one of this person's own to change (`id`, its entry's). */
+  | { t: "question"; id?: string }
   /** A date for the team: a new one, or one to change (`key`). */
   | { t: "date"; key?: string }
   /** Look closer (Labs, `labsLookcloser`): one tile, large. */
