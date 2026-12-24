@@ -35,7 +35,7 @@ import { CORE, type ViewItem } from "../../state/layout";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
-import { TABS_SORTS, daysSince, keyOf, pileSubtitle, splitEarlierEntries, weighLens, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
+import { TABS_SORTS, daysSince, keyOf, pileSubtitle, splitEarlierEntries, splitRecentEntries, weighLens, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
 import { activeWorkspaceId, appById, focusView, focused, isRuntimeWindow, itemTitle, layout, resolvedTheme, sidebarFocused, sidebarSheet, sidebarWidth, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
@@ -532,10 +532,12 @@ export function ThreadList({ onMenu, tabScope, search }: {
   /** An open stack's rows. Chats, tasks and sessions show the ones that need you and the newest few, and fold the rest into
    * "Earlier" (state/sidebarModel.ts `splitEarlierEntries`), the fold and the remembered choice the Browser layout's sections use. */
   const pileRows = (p: Pile, sibs: string) => {
-    const noun = FOLDING_PILES[p.id];
+    // An app's files, documents and notes ("i:<app>") fold past the newest few too, as they do under an open app; not for being old.
+    const items = p.id.startsWith("i:");
+    const noun = items ? "item" : FOLDING_PILES[p.id];
     if (!noun) return p.entries.map((e) => rowOf(e, sibs));
-    const { fresh, earlier, label } = splitEarlierEntries(p.entries, t);
-    const id = `earlier:${noun}`;
+    const { fresh, earlier, label } = items ? { ...splitRecentEntries(p.entries), label: "More" } : splitEarlierEntries(p.entries, t);
+    const id = items ? `earlier:${p.id}` : `earlier:${noun}`;
     // `rowOf` marks a shown row as drawn, so the folded rows are built only while the fold is open: a row hidden in a closed
     // fold then still gets its related rows listed at the top (`away` below).
     const open = isOpen(id, false);
