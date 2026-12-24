@@ -11,7 +11,7 @@ import { KIND_NAME } from "./kinds";
 import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
-import { isLocked, type LayerFlag } from "./layerFlags";
+import { isHidden, isLocked, type LayerFlag } from "./layerFlags";
 import { TIDY_UP_KEY } from "./Tidy";
 import { OpenLock, ToolIcon } from "./toolIcons";
 
@@ -94,8 +94,15 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     { label: "Bring forward", keys: "Shift+]", run: () => a.order("forward") },
     { label: "Send backward", keys: "Shift+[", run: () => a.order("backward") },
   ];
+  // Of several, those not locked yet are locked, and those that are can be let go; the same for hiding.
+  const some = (is: (s: ReturnType<Doc["get"]>) => boolean) => o.selection.some((id) => is(o.doc.get(id)));
+  const flags: ContextRow[] = [
+    ...(some((s) => !isLocked(s)) ? [{ label: "Lock in place", icon: "lock", run: () => a.flag("locked", true) }] : []),
+    ...(some(isLocked) ? [unlockRow(a)] : []),
+    some((s) => !isHidden(s)) ? { label: "Hide", icon: "eyeoff", run: () => a.flag("hidden", true) } : { label: "Show", icon: "eye", run: () => a.flag("hidden", false) },
+  ];
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, run: a.tidyUp }] : [];
-  return { more: [...(o.task ? [link] : []), ...(frame ? tidy : []), ...steps, ...change, ...around, ...off, ...same, zoom], groups: [
+  return { more: [...(o.task ? [link] : []), ...(frame ? tidy : []), ...steps, ...change, ...around, ...off, ...flags, ...same, zoom], groups: [
     only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },

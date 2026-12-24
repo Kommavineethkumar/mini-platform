@@ -272,6 +272,7 @@ export interface BoardViewProps {
   flagLayer?: (ids: readonly ShapeId[], flag: LayerFlag, on: boolean) => void;
   /** The words of the notice after a delete, while it shows. */
   deleted?: string | null;
+  deletedIcon?: string;
   undoDelete?: () => void;
   dismissDeleted?: () => void;
   /** The notice after a hand-off landed (Put on a board, handoff.ts): where it came from, and the way back when there is one. */
@@ -656,7 +657,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       </> }
     : p.landed ? { key: "landed", cls: "toast-wrap", node: <ArrivalNotice {...p.landed} onUndo={p.undoLanded} onBack={p.openLandedBack} onDismiss={p.dismissLanded} /> }
     : p.pasteOffer ? { key: "pasted", cls: "toast-wrap", node: <Toast icon="note" text={p.pasteOffer.words} action={p.pasteOffer.make} onAction={p.takePasteOffer} onDismiss={p.dropPasteOffer} /> }
-    : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
+    : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon={p.deletedIcon ?? "trash"} text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
     : p.lineUpNote ? { key: "lineup", cls: "toast-wrap", node: <LineUpNote {...p.lineUpNote} /> }
       : exported ? { key: "exported", cls: "toast-wrap export-notice", node: <Toast icon="check" text={exported.text} onDismiss={dismissExported} /> }
         : null;
@@ -804,6 +805,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (!selection.includes(id)) setSelection([id]);
     setPressed({ x, y, at: { x: 0, y: 0 }, on: "selection", inList: true });
   };
+  const hiddenIds = layersPane.mounted && store.current.off.size ? order.filter((id) => isHidden(store.current.doc.get(id))) : [];
   /** The row of Layers being typed in, if any. */
   const [renaming, setRenaming] = useState<ShapeId | null>(null);
   /** Type a shape's words in its row; the ones a row has no room for are typed on the board, brought into view. */
@@ -1114,6 +1116,16 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           }}>
             <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge><RollingTally value={order.length} /></Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
             {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
+            {hiddenIds.length > 0 && (
+              <div class="layers-hidden"><span>{hiddenIds.length} hidden</span>
+                {!readOnly && p.flagLayer && <Button size="sm" kind="ghost" onClick={() => {
+                  // The line goes with the press: the keyboard goes on in the list under it.
+                  const focused = !!layersRef.current?.ownerDocument.activeElement?.closest(".layers-hidden");
+                  p.flagLayer?.(hiddenIds, "hidden", false);
+                  if (focused) layersRef.current?.querySelector<HTMLButtonElement>('button[data-layer-id][tabindex="0"]')?.focus();
+                }}>Show all</Button>}
+              </div>
+            )}
             <LayersList room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} kv={kv} selectLayer={p.selectLayer} pointAt={p.pointAt}
               renaming={renaming} setRenaming={setRenaming} startRename={readOnly || !p.renameShape ? null : startRename} rename={p.renameShape} move={readOnly ? undefined : p.moveLayers} flag={readOnly ? undefined : p.flagLayer} openMenu={openLayerMenu} />
           </div>

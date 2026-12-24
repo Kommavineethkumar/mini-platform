@@ -9,6 +9,11 @@ export function deletedText(n: number): string {
   return n === 1 ? "Deleted 1 shape" : `Deleted ${n} shapes`;
 }
 
+/** The same for shapes hidden from the board's menu, with where they are now. */
+export function hiddenText(n: number): string {
+  return n === 1 ? "Hid 1 shape. It is still in Layers." : `Hid ${n} shapes. They are still in Layers.`;
+}
+
 /** The class a Layers row wears for its short highlight; the stylesheet fades it out. */
 export const LAYER_FLASH = "layer-flash";
 

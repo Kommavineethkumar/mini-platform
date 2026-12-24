@@ -136,7 +136,7 @@ import { encodeLink, linkOfParams, placeOf } from "./links";
 import { useNavigation } from "./navigation";
 import { useBoardHistory, type BoardHistory } from "./useBoardHistory";
 import { WayBar } from "./WayBar";
-import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
+import { DELETE_NOTICE_MS, deletedText, hiddenText } from "./deleteNotice";
 import {
   APP_NAME, APPS_PATH, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, readBoardArrival, readSeen, sentRefusal,
   selectionOutline, SENDER_ICON, sendTo, sourceLine, toBuilder, toCreative, type Back, type CanvasBack, type SenderKey,
@@ -264,7 +264,7 @@ export function App() {
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
   // The notice after a delete that offers Undo. It goes as soon as any other step lands in the undo history.
-  const [deleted, setDeleted] = useState<{ n: number; at: number } | null>(null);
+  const [deleted, setDeleted] = useState<{ n: number; at: number; /** Hidden, not deleted. */ hid?: boolean } | null>(null);
   const deleteLanding = useRef(false);
   // The notice after a hand-off landed on the board (Put on a board, handoff.ts): where it came from, Undo, and the way back.
   // Like the delete notice, it goes as soon as any other step lands in the undo history.
@@ -274,6 +274,8 @@ export function App() {
   const [boardArrival, setBoardArrival] = useState<BoardArrived | null>(null);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
+  const layersOpenRef = useRef(layersOpen);
+  layersOpenRef.current = layersOpen;
   const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
   const [feedbackOpen, setFeedbackOpenState] = useState(false);
   const [workshopOpen, setWorkshopOpenState] = useState(false);
@@ -1144,14 +1146,22 @@ export function App() {
       if (left.length !== selRef.current.length) setSelection(left);
     }
     sayEdit(flagWords(names, flag, on));
+    // With Layers closed nothing on screen says where they went: the notice does, with the way back.
+    if (flag === "hidden" && on && !layersOpenRef.current) { deleteLanding.current = true; setDeleted({ n: ops.length, at: Date.now(), hid: true }); }
   };
   const flagAct = useRef(flagLayer);
   flagAct.current = flagLayer;
   // The way back without looking for the row: offered only while something is locked or hidden.
   useEffect(() => {
     const having = (is: (s: Shape | undefined) => boolean) => (ctx: CommandContext) => !ctx.presenting && needsEditable(ctx) && [...ctx.doc.values()].some(is);
+    const picked = (flag: LayerFlag, is: (s: Shape | undefined) => boolean) => ({
+      enabled: (ctx: CommandContext) => !ctx.presenting && needsEditable(ctx) && ctx.selection.some((id) => !is(ctx.doc.get(id))),
+      run: () => flagAct.current([...selRef.current], flag, true),
+    });
     const all = (flag: LayerFlag) => () => flagAct.current([...store.current.doc.keys()], flag, false);
     const undo = [
+      commands.register({ id: "layers.lock", label: "Lock selection", keywords: ["lock", "in place", "fix", "pin", "layers"], ...picked("locked", isLocked) }),
+      commands.register({ id: "layers.hide", label: "Hide selection", keywords: ["hide", "invisible", "layers"], ...picked("hidden", isHidden) }),
       commands.register({ id: "layers.unlockAll", label: "Unlock everything", keywords: ["lock", "locked", "layers"], enabled: having(isLocked), run: all("locked") }),
       commands.register({ id: "layers.showAll", label: "Show everything hidden", keywords: ["hide", "hidden", "visible", "layers"], enabled: having(isHidden), run: all("hidden") }),
     ];
@@ -2901,7 +2911,7 @@ export function App() {
       voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
-      deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
+      deleted={deleted && (deleted.hid ? hiddenText : deletedText)(deleted.n)} deletedIcon={deleted?.hid ? "eyeoff" : "trash"} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {
         text: landed.text, sub: landed.sub, ...(landed.ask ? { ask: landed.ask.label } : {}), icon: landed.icon ?? SENDER_ICON[landed.from ?? "notes"],
         // With a trail the sender's own chip is the way back, so the notice keeps one button for it.

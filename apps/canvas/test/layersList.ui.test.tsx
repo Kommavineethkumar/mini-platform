@@ -457,6 +457,21 @@ describe("the lock and the eye of a row", () => {
     await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).not.toHaveProperty("hidden"); });
   });
 
+  it("says how many are hidden above the list, and Show all brings them back in one step", async () => {
+    await layers();
+    const line = () => el.querySelector(".layers-hidden");
+    expect(line()).toBeNull();
+    for (const id of ["me1:1", "me1:2"]) { await press(id, "hidden"); }
+    await vi.waitFor(() => expect(line()?.querySelector("span")?.textContent).toBe("2 hidden"));
+    const all = need(line()?.querySelector<HTMLButtonElement>("button"), "Show all");
+    await act(async () => { all.focus(); all.click(); });
+    await vi.waitFor(async () => { expect([...(await shapes()).values()].some((s) => "hidden" in s)).toBe(false); });
+    expect(line()).toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBeDefined();
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(() => expect(line()?.querySelector("span")?.textContent).toBe("2 hidden"));
+  });
+
   it("the arrow keys still go from row to row, and Tab reaches the lock and the eye of the row they are on alone", async () => {
     await layers();
     const stops = () => [...el.querySelectorAll<HTMLElement>("ul.layers button")].filter((b) => b.tabIndex === 0).map((b) => b.dataset.layerId ?? b.dataset.layerMark);
