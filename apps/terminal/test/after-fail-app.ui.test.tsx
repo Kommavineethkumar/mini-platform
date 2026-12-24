@@ -15,6 +15,7 @@ const f = vi.hoisted(() => ({
   sent: vi.fn(async (_: unknown) => ({ ok: true })),
   kvSet: vi.fn(async (_key: string, _value: unknown) => {}),
   stored: {} as Record<string, unknown>,
+  files: {} as Record<string, string>,
   sessions: null as unknown[] | null,
   handlers: new Map<string, (input: unknown, ctx?: unknown) => unknown>(),
   openView: vi.fn<(o: unknown) => void>(),
@@ -32,6 +33,7 @@ vi.mock("@mini/sdk", () => ({
       keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async (k: string) => f.stored[k], set: f.kvSet, delete: async () => {} },
     intents: { send: f.sent },
+    fs: { stat: async (p: string) => ({ exists: p === "/w/.git" }), read: async (p: string) => f.files[p] ?? Promise.reject(new Error("not there")) },
     actions: { list: async () => [{ appId: "dev.mini.agent", id: "agent.chat.v1" }] }, ui: { setTitle: () => {}, toast: f.toast, toastError: f.toast, openView: f.openView },
     updateSettings: vi.fn(async () => {}),
   },
@@ -269,6 +271,23 @@ it("says in words that git did not change the branch, and puts the command that 
   expect([...(bar()?.querySelectorAll<HTMLElement>("button:not(.after-said)") ?? [])].map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Set them aside first", "Ask the Agent", "Close"]);
   await press(by("button", "Set them aside first"));
   expect(typed()).toContain("git stash push --include-untracked && git switch side"); expect(typed()).not.toContain("\r");
+});
+
+it("counts the files in conflict after a merge, and opens the first one that is not settled at its first conflict", async () => {
+  const both = "a\n<<<<<<< HEAD\n1\n=======\n2\n>>>>>>> side\n";
+  f.files = { "/w/src/cart.ts": both, "/w/src/price.ts": both };
+  await boot({ labsAfterFail: true });
+  await feed(ran("git merge side", "Auto-merging src/cart.ts\r\nCONFLICT (content): Merge conflict in src/cart.ts\r\nCONFLICT (content): Merge conflict in src/price.ts\r\nAutomatic merge failed; fix conflicts and then commit the result.\r\n", 1, "/w/docs"));
+  await failedBar("2 files are in conflict");
+  expect([...(bar()?.querySelectorAll<HTMLElement>("button:not(.after-said)") ?? [])].map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Settle them", "Ask the Agent", "Close"]);
+  await press(by("button", "Settle them"));
+  await vi.waitFor(() => expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/src/cart.ts", mime: "text/plain", page: { line: 2 } } }));
+  f.files["/w/src/cart.ts"] = "a\n1\n";
+  await press(by("button", "Settle them"));
+  await vi.waitFor(() => expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/src/price.ts", mime: "text/plain", page: { line: 2 } } }));
+  f.files["/w/src/price.ts"] = "a\n1\n";
+  await press(by("button", "Settle them"));
+  await vi.waitFor(() => expect(lastToast()).toBe("No conflicts are left in these files"));
 });
 
 it("counts the errors in one place when they can also be opened from a list, and opens that list from the line", async () => {

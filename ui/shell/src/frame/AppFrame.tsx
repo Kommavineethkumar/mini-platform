@@ -1030,6 +1030,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             ...(msg.editable ? { editable: true } : {}),
             ...(place ? { place } : {}),
             ...(msg.whereFrom ? { whereFrom: true as const } : {}),
+            ...(msg.addTo ? { addTo: msg.addTo } : {}),
           });
           break;
         }
