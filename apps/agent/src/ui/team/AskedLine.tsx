@@ -38,7 +38,7 @@ export function AskedLine({ c, scope, text, held, onSee }: { c: Controller; scop
       if (!stop.signal.aborted) try { c.mini.ui.toast(shareWords(e)); } catch { /* outside the shell */ }
     } finally { if (!stop.signal.aborted) setBusy(false); }
   };
-  return <section class="ag-strip tc-tipline" aria-label="A chat your team shared">
+  return <section class="ag-strip tc-tipline tc-inbox" aria-label="A chat your team shared">
     <Avatar name={chat.by.name} size={20} />
     <button type="button" class="tc-tipline-text" title="Read it in Shared chats. What you typed stays here." onClick={() => onSee(chat.id)}><span role="status"><strong>{chat.by.name}</strong> shared “{chat.title}”</span></button>
     <Button size="sm" kind="ghost" disabled={busy} title="Your agent reads it with your message. Nothing is sent until you send it." onClick={() => void add()}>{busy ? "Adding…" : "Add to this chat"}</Button>
