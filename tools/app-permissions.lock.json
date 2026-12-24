@@ -430,7 +430,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.38.0",
+    "version": "1.39.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
