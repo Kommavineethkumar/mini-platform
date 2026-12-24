@@ -111,7 +111,7 @@ describe("the field's form comes into sight with the keyboard", () => {
 
   it("scrolls the whole edit form (its Save and Cancel too), not only the field, on touch", async () => {
     fx.coarse = true;
-    await act(() => { render(<form class="card-edit"><CardField ariaLabel="Card text" value="Hack week" onInput={() => {}} onEnter={() => {}} /><button>Save</button></form>, root); });
+    await act(() => { render(<form class="card-edit"><CardField ariaLabel="Card text" value="Hack week" onInput={() => {}} onEnter={() => {}} /><button type="submit">Save</button></form>, root); });
     const form = root.querySelector("form") as HTMLFormElement;
     const el = root.querySelector("textarea") as HTMLTextAreaElement;
     const onForm = vi.fn(), onField = vi.fn();
