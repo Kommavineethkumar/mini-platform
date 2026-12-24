@@ -15,7 +15,9 @@ import { useRowStops } from "./rowStops";
 import type { OnTick } from "./Tick";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { restShows, TodayPage } from "./TodayPage";
-import { goalNow, type Group, newsOf, type Person, sameName, timesIn, weekDays } from "./together";
+import { capital, type Meet, type Suggested, whenWords } from "./meet";
+import { MeetDialog, useNow } from "./MeetView";
+import { goalNow, type Group, isOver, meetsNow, names, newsOf, type Person, sameName, timesIn, weekDays } from "./together";
 import { AwayDialog, EndDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart } from "./TogetherView";
 import { type Followed, followedText } from "./follow";
 import { useFollow } from "./useFollow";
@@ -37,6 +39,12 @@ export function App() {
   const [ending, setEnding] = useState<string | null>(null), end = ending ? together?.groups.find((g) => g.id === ending) : undefined;
   /** The habit kept together whose day is being written about. */
   const [saying, setSaying] = useState<string | null>(null), about = saying ? together?.groups.find((g) => g.id === saying) : undefined;
+  /** The habit kept together that a time is being suggested for. */
+  const [meeting, setMeeting] = useState<string | null>(null), meet = meeting ? together?.groups.find((g) => g.id === meeting) : undefined;
+  const now = useNow(together?.groups.flatMap((g) => g.meets.map((m) => m.at)) ?? []);
+  /** Whether Mini has a discussion of what is on screen. */
+  const [canTell, setCanTell] = useState(false);
+  useEffect(() => mini.shared?.onInfo?.((info) => setCanTell(info.available)), []);
   /** Asking when the person is back. */
   const [leaving, setLeaving] = useState(false);
   const [toasts, setToasts] = useState<StackToast[]>([]), [said, setSaid] = useState("");
@@ -50,6 +58,8 @@ export function App() {
   const today = parseDate(lists?.date) ?? localDay(), all = lists ? [...lists.habits, ...lists.stopped] : [];
   const open = page.at === "habit" ? all.find((h) => h.id === page.id) : undefined;
   const kept = open && together?.of.get(open.id);
+  /** A goal and a last day are for more than one person, and can always be taken away again. */
+  const aims = together?.mayKeep && kept?.group && (kept.group.people.length > 1 || kept.group.goal || kept.group.end) ? { goal: !!kept.group.goal, end: !!kept.group.end && !isOver(kept.group, today) } : undefined;
   const day = tally(lists?.habits ?? []), state = day.text;
 
   // Rows come, go and change place inside the column, which is always there. Another page, and the first habit of all, settles it.
@@ -104,9 +114,10 @@ export function App() {
     setPage(to);
     root.current?.parentElement?.scrollTo?.({ top: 0 });
   }
-  function toast(text: string, undo?: () => Promise<unknown>) {
-    const id = ++nextToast.current;
-    setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, ...(undo ? { actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] } : {}) }]);
+  /** `action`: something to do next, in place of Undo. */
+  function toast(text: string, undo?: () => Promise<unknown>, action?: { label: string; run: () => void }) {
+    const id = ++nextToast.current, act = action && { label: action.label, run: () => { setToasts((x) => x.filter((t) => t.id !== id)); action.run(); } };
+    setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, ...(act ? { actions: [act] } : undo ? { actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] } : {}) }]);
   }
 
   const look = async () => { const { ticked } = await send("habits.follow.v1", {}); if (ticked.length) await load(); return ticked; };
@@ -160,6 +171,8 @@ export function App() {
     // One that others keep here by the same name is joined, not shared a second time.
     keep: (h) => setKeeping({ habit: h, group: together?.groups.find((g) => !together.habitOf(g.id) && g.habit.name.toLowerCase() === h.name.toLowerCase()) }),
     away: () => setLeaving(true),
+    goal: (h) => setAiming(together?.of.get(h.id)?.group?.id ?? null),
+    end: (h) => setEnding(together?.of.get(h.id)?.group?.id ?? null),
     leave: async (h) => {
       const link = together?.of.get(h.id)?.link;
       if (!together || !link) return;
@@ -207,6 +220,19 @@ export function App() {
   async function goOn(group: Group) {
     const was = group.end;
     if (was && (await together?.setEnd(group, null))) toast(`You go on with ${group.habit.name} together.`, async () => { await together?.setEnd(group, was); });
+    else toast("It was not saved. Try again.");
+  }
+  async function suggest(group: Group, suggested: Suggested | null) {
+    if (!(await together?.meet(group, suggested))) return false;
+    setMeeting(null);
+    const rest = names(group.people.filter((p) => !p.me).map((p) => p.name));
+    if (!suggested) setSaid("Called off.");
+    // Nobody gets a message by themselves. The discussion is one press away, where naming somebody tells them.
+    else toast(`${capital(whenWords(suggested.at, Date.now()))}. ${rest} can see it in Habits.`, undefined, canTell && mini.shared ? { label: "Tell them now", run: () => mini.shared?.discuss() } : undefined);
+    return true;
+  }
+  async function join(group: Group, m: Meet, on: boolean) {
+    if (await together?.join(group, m, on)) setSaid(on ? `You are in, ${whenWords(m.at, Date.now())}.` : "The others see that you cannot come.");
     else toast("It was not saved. Try again.");
   }
   async function say(group: Group, text: string) {
@@ -264,8 +290,8 @@ export function App() {
       <main class="habits" data-page-scroll="">
         <div ref={root} class="column">
           <ErrorNote error={error} />
-          {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} together={kept ? "is" : together?.mayKeep ? "can" : undefined} away={together?.mayKeep ? !!together.away : undefined}>
-              {together && kept?.group && <TogetherPart together={together} group={kept.group} today={today} onCheer={(g, p) => void cheer(g, p)} onGoal={(g) => setAiming(g.id)} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
+          {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} together={kept ? "is" : together?.mayKeep ? "can" : undefined} away={together?.mayKeep ? !!together.away : undefined} aims={aims}>
+              {together && kept?.group && <TogetherPart together={together} group={kept.group} today={today} onCheer={(g, p) => void cheer(g, p)} now={now} onMeet={(g) => setMeeting(g.id)} onJoin={(g, m, on) => void join(g, m, on)} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
             </HabitPage>
             : page.at === "stopped" && lists ? (
               <>
@@ -281,7 +307,7 @@ export function App() {
                 </ul>
               </>
             ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={() => setForm("new")} onStarter={(name) => void start(name)} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
-              together={together} onKeep={onKeep} onAway={() => setLeaving(true)} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
+              together={together} now={now} onKeep={onKeep} onAway={() => setLeaving(true)} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
         </div>
         <p class="sr-only" role="status">{said}</p>
       </main>
@@ -291,6 +317,7 @@ export function App() {
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); toast(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />}
       {keeping && together && <KeepDialog today={today} place={together.place} habit={keeping.habit} group={keeping.group} onKeep={keep} onClose={() => { clearError(); setKeeping(null); }} />}
       {aim && <GoalDialog key={aim.id} group={aim} onSave={(times) => setGoal(aim, times)} onClose={() => setAiming(null)} />}
+      {meet && together && <MeetDialog key={meet.id} group={meet} place={together.place} was={meetsNow(meet, now).find((m) => m.mine)} onSave={(suggested) => suggest(meet, suggested)} onClose={() => setMeeting(null)} />}
       {end && <EndDialog key={end.id} group={end} today={today} onSave={(until) => setEnd(end, until)} onClose={() => setEnding(null)} />}
       {about && together && <SayDialog key={about.id} group={about} place={together.place} today={today} onSave={(text) => say(about, text)} onClose={() => setSaying(null)} />}
       {leaving && together && <AwayDialog place={together.place} was={together.away} kept={shared.filter((h) => h.status === "active" || h.pausedUntil).map((h) => h.name)} paused={restUntil(together.away).length > 0} today={today} onSave={leaveUntil} onClose={() => { clearError(); setLeaving(false); }} />}
