@@ -58,7 +58,8 @@ function isPortalUrl(value: string): boolean {
   return isPhoneUrl(value) && !/[?#]/.test(value) && new URL(value).pathname === "/";
 }
 
-export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => void }) {
+/** `waiting`: the title of something kept for the phone (Send to my phone), which goes to it once it is paired. */
+export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClose: () => void; waiting?: string }) {
   const api = ctl.source.pairing;
   const p = ctl.pairing;
   const [busy, setBusy] = useState<string | null>(null);
@@ -99,6 +100,10 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   }, []);
   // Starting or stopping sharing swaps the whole body: focus goes on to what came, not out of the dialog.
   const sharing = !!p?.active;
+  // The phone that connected while this was open: say so, and that nothing more is needed here.
+  const known = useRef<Set<string> | null>(null);
+  if (!known.current && p) known.current = new Set(p.devices.map((d) => d.id));
+  const joined = p?.devices.find((d) => !known.current?.has(d.id)) ?? null;
   useLayoutEffect(() => {
     const now = document.activeElement;
     if ((!now || now === document.body) && document.hasFocus()) ref.current?.querySelector<HTMLElement>(".pair-live input, .pair-start select")?.focus({ preventScroll: true });
@@ -138,6 +143,13 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
         <div class="modal-body">
           {!api && <p class="muted">This Mini does not support phone pairing yet.</p>}
           {error && <p class="field-err" role="alert">{error}</p>}
+          {joined ? (
+            <div class="pair-joined" role="status">
+              <Icon name="check" size={15} />
+              <span>{joined.name} is paired.{waiting ? ` “${waiting}” is on its way to it.` : " You can close this and use Mini from your phone."}</span>
+              <Button size="sm" kind="primary" onClick={close}>Done</Button>
+            </div>
+          ) : waiting && api && !p?.devices.length ? <p class="muted pair-waiting">“{waiting}” goes to your phone as soon as it is paired.</p> : null}
 
           {api && p?.active ? (
             <div class="pair-live">
@@ -205,14 +217,15 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
             </div>
           ) : null}
 
-          {api && (
+          {/* Before a code is showing and with no phone paired there is nothing to list. */}
+          {api && (p?.active || !!p?.devices.length) && (
             <section class="devices" aria-label="Connected mobile devices">
               <h3>Paired phones</h3>
               {p?.devices.length ? (
                 <ul>
                   {p.devices.map((d) => (
                     <li key={d.id} class="dev-row">
-                      <Icon name="laptop" size={14} />
+                      <Icon name="phone" size={14} />
                       <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Another network" : "Same network"} · seen {ago(d.lastSeenAt)}</span></span>
                       <Button size="sm" kind="danger" label={`Revoke ${d.name}`} onClick={() => void act(`revoke:${d.id}`, () => api.revoke(d.id))} disabled={!!busy}>Revoke</Button>
                     </li>

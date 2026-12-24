@@ -248,7 +248,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     setCommandLifecycle(r.ok ? "completed" : "failed");
     if (r.ok) {
       mark(key, "ok");
-      if (r.status === "pending") say("Waiting for approval — it is in Needs You.", "info");
+      if (r.status === "pending") say("Waiting for approval. It is in Needs you.", "info");
     } else {
       mark(key, "err");
       say(r.error?.message ?? "That did not work.", "err");

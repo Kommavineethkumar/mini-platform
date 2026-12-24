@@ -108,6 +108,10 @@
       }
     }
   ],
+  "intents": [
+    { "intent": "share.url", "title": "Send to my phone", "view": "main" },
+    { "intent": "share.text", "title": "Send to my phone", "view": "main" }
+  ],
   "surfaces": [
     {
       "id": "status",
