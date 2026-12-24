@@ -129,6 +129,14 @@ export function standingSentence(s: Standing): string {
 // ------------------------------------------------------------------ making one
 
 export interface NewTask { title: string; notes?: string; assignee?: string; due?: string }
+/** The way back from a task to its shape: what `teamboard.task.create.v1` takes as `work` and shows on the task, with Open. */
+export interface TaskWork { from: "canvas"; title: string; back: { go: ShapeId } }
+const WORK_TITLE_MAX = 120;
+export const madeFrom = (board: string | undefined, shape: ShapeId): TaskWork => {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the Board refuses a title with one
+  const title = oneLine(`From the canvas ${board ?? ""}`.replace(/[\u0000-\u001f\u007f-\u009f]/g, " "));
+  return { from: "canvas", title: title.length > WORK_TITLE_MAX ? `${cut(title, WORK_TITLE_MAX - 1).trimEnd()}…` : title, back: { go: shape } };
+};
 export interface LinkRoom {
   readonly status: string;
   get(id: string): LinkEntry | undefined;
@@ -252,7 +260,11 @@ export interface BoardReads {
   /** A look that asked for this task has ended, whatever came of it. Before that a mark would only flicker. */
   tried(task: string): boolean;
   read: BoardRead | null;
+  /** Look again now, when the person asks. */
+  again(): void;
 }
+/** A list of tasks that is on screen (`watch`) looks again this often: a teammate may finish one while somebody reads it. */
+export const WATCH_MS = 30_000;
 /** Coming back to the board twice in this time reads once. */
 const AGAIN_MS = 3000;
 /** Answers that say this person may not read the Board (any more): what it said before is not shown either. */
@@ -261,9 +273,9 @@ const onScreen = (): boolean => { try { return (mini as { visible?: boolean }).v
 
 /**
  * Where these tasks stand on the Board at `place`: read once for all of them when it opens, when there is one it has not read
- * yet, and when the person comes back to this view. Nothing is read while nobody can see it, or while there is no task to show.
+ * yet, when the person comes back to this view, and, with `watch`, every WATCH_MS while it is on screen. Nothing is read while nobody can see it, or while there is no task to show.
  */
-export function useBoardReads(place: TaskPlace | undefined, tasks: readonly string[]): BoardReads {
+export function useBoardReads(place: TaskPlace | undefined, tasks: readonly string[], watch = false): BoardReads {
   const here = place ? JSON.stringify([place.account, place.org, place.workspace, place.project]) : "";
   const want = [...new Set(tasks)].sort().join(" ");
   const [state, setState] = useState<{ here: string; installed: boolean; tried: ReadonlySet<string>; read: BoardRead | null }>({ here: "", installed: false, tried: new Set(), read: null });
@@ -271,7 +283,7 @@ export function useBoardReads(place: TaskPlace | undefined, tasks: readonly stri
   now.current = { here, place, want };
   const self = useMemo(() => {
     let alive = true, busy = false, again = false, at = 0, last: { here: string; asked: Set<string> } | null = null;
-    const load = async (why: "new" | "back"): Promise<void> => {
+    const load = async (why: "new" | "back" | "asked"): Promise<void> => {
       const { here: from, place: where, want: names } = now.current;
       if (!alive || !where || !onScreen()) return;
       const ids = names ? names.split(" ") : [], known = last?.here === from && ids.every((id) => last?.asked.has(id));
@@ -297,6 +309,11 @@ export function useBoardReads(place: TaskPlace | undefined, tasks: readonly stri
   useEffect(() => { self.start(); return self.stop; }, [self]);
   useEffect(() => { void self.load("new"); }, [self, here, want]);
   useEffect(() => {
+    if (!watch || !want) return;
+    const timer = setInterval(() => { void self.load("back"); }, WATCH_MS);
+    return () => clearInterval(timer);
+  }, [self, watch, !want]);
+  useEffect(() => {
     const back = () => { void self.load("back"); };
     let first = true, off = () => {};
     try { off = (mini as Partial<typeof mini>).onActive?.((active) => { if (active && !first) back(); first = false; }) ?? off; } catch { /* not hosted yet */ }
@@ -304,5 +321,5 @@ export function useBoardReads(place: TaskPlace | undefined, tasks: readonly stri
     return () => { off(); window.removeEventListener("focus", back); };
   }, [self]);
   const mine = state.here === here ? state : null;
-  return { installed: mine?.installed ?? false, tried: (task) => mine?.tried.has(task) === true, read: mine?.read ?? null };
+  return { installed: mine?.installed ?? false, tried: (task) => mine?.tried.has(task) === true, read: mine?.read ?? null, again: () => { void self.load("asked"); } };
 }

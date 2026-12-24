@@ -19,7 +19,7 @@ const publishedSession = (row: Stored<unknown> | undefined) => {
 
 /** An earlier outcome's follow-ups: where they stand on the Board now, or as they were published when that cannot be read. */
 function EarlierFollowUps({ scope, tasks, current }: { scope: CollabScope; tasks: readonly TaskRef[]; current(): boolean }) {
-  const place = useMemo(() => taskPlace(scope), [scope]), reads = useBoardReads(place, tasks.map(t => t.id));
+  const place = useMemo(() => taskPlace(scope), [scope]), reads = useBoardReads(place, tasks.map(t => t.id), true);
   const [problem, setProblem] = useState<string | null>(null);
   const stands = tasks.map(task => ({ task, standing: standing(reads.read, task.id) })), known = stands.filter(s => s.standing.is !== "unknown").length;
   return <>

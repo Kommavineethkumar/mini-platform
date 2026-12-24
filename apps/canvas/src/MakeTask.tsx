@@ -13,9 +13,10 @@ import { KIND_NAME } from "./kinds";
 import type { Doc, Rect, ShapeId } from "./model";
 import type { Viewport } from "./tools";
 import {
-  boardNow, canBeTask, CREATE_TASK, linkProblem, linksOf, LIST_PEOPLE, makeShapeTask, MAKING_MS, NOTES_MAX, openTask, standing, taskPlace, TASKS_ROOM, taskWords, TITLE_MAX, useBoardReads,
-  type LinkRoom, type LinkValue, type NewTask, type Outcome, type ShapeTask,
+  boardNow, canBeTask, CREATE_TASK, linkProblem, linksOf, LIST_PEOPLE, madeFrom, makeShapeTask, MAKING_MS, NOTES_MAX, openTask, standing, taskPlace, TASKS_ROOM, taskWords, TITLE_MAX, useBoardReads,
+  type LinkRoom, type LinkValue, type NewTask, type Outcome, type ShapeTask, type TaskPlace,
 } from "./boardTasks";
+import { boardsHere } from "./sessionBoards";
 import { shownTasks, TaskMarks } from "./TaskMark";
 import "./taskMark.css";
 
@@ -127,6 +128,10 @@ const CREATE_MS = MAKING_MS - 30_000;
 export interface BoardTasks {
   /** The row of the shape's menu: make its task, or open the one it has. Null when neither applies. */
   row: ContextRow | null;
+  /** Which shape became which task, for the list of what came of the board (useOutcomes.tsx). */
+  links: ReadonlyMap<ShapeId, ShapeTask>; place: TaskPlace | undefined;
+  /** The links are still being read. */
+  reading: boolean;
   marks: preact.ComponentChild;
   dialog: preact.ComponentChild;
 }
@@ -185,7 +190,7 @@ export function useBoardTasks(o: {
       room: room as LinkRoom, shape, name: scope?.self?.name ?? "", input,
       read: () => boardNow(place),
       // Named here, so a switch of project in between cannot send the task to another board.
-      create: (task) => mini.call(CREATE_TASK, task, { context: { ...place }, timeoutMs: CREATE_MS }),
+      create: (task) => mini.call(CREATE_TASK, { ...task, work: madeFrom(scope && boardsHere(scope).name, shape) }, { context: { ...place }, timeoutMs: CREATE_MS }),
       current: () => here.current.canvas === canvas && here.current.room === room,
     });
     const still = shown.current === asking;
@@ -218,7 +223,7 @@ export function useBoardTasks(o: {
   const tasks = ready && looked.current === room ? shownTasks(links, (id) => doc.has(id), (task) => (reads.tried(task) ? standing(reads.read, task) : undefined)) : null;
   const askingHere = asking && asking.canvas === canvas ? asking : null;
   return {
-    row,
+    row, links, place, reading: reads.installed && !!place && !ready,
     marks: <TaskMarks tasks={tasks} layer={o.layer} place={o.place} stage={o.stage} vp={o.vp} bounds={o.bounds} open={(t) => open(t.task)} />,
     dialog: askingHere && place && <MakeTaskDialog key={askingHere.shape} from={askingHere.from} start={askingHere.start} me={me}
       where={scope?.label.project ?? scope?.label.workspace ?? "this workspace"} taken={taskOf(askingHere.shape)} gone={!doc.has(askingHere.shape)}
