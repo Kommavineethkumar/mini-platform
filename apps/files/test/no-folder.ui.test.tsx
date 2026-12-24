@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// No folder yet (APP-FILES-07): Files opened in a workspace with no folder shows why, offers Choose folder (the existing
-// pick in Settings › Workspaces) with focus on it, and loads the tree without a reload once a folder is chosen.
+// No folder yet (APP-FILES-07): Files opened in a workspace with no folder shows why, offers Set up a folder (Mini's own
+// sheet for this workspace) with focus on it, and loads the tree without a reload once there is one.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -59,10 +59,10 @@ async function mount() {
   await settle();
 }
 const panel = () => host.querySelector<HTMLElement>("[data-no-folder]");
-const chooseButton = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Choose folder");
+const chooseButton = () => [...host.querySelectorAll("button")].find((b) => ["Set up a folder", "Choose folder"].includes(b.textContent?.trim() ?? ""));
 
 describe("Files with no folder", () => {
-  it("explains a workspace that never had one, with focus on Choose folder and the same words for screen readers", async () => {
+  it("explains a workspace that never had one, with focus on Set up a folder and the same words for screen readers", async () => {
     apiMocks.list.mockRejectedValue(NO_FOLDER);
     await mount();
     expect(panel()?.dataset.noFolder).toBe("never");
@@ -74,7 +74,7 @@ describe("Files with no folder", () => {
     expect(host.querySelector('[aria-label="New file"]')).toBeNull();
     expect(host.querySelector('[aria-label="Filter and search workspace files"]')).toBeNull();
     const button = chooseButton();
-    expect(button).toBeTruthy();
+    expect(button?.textContent?.trim()).toBe("Set up a folder");
     expect(button?.disabled).toBe(false);
     expect(document.activeElement).toBe(button);
     const spoken = host.querySelector('[role="status"]')?.textContent;
@@ -84,7 +84,7 @@ describe("Files with no folder", () => {
     expect(panel()?.getAttribute("aria-labelledby")).toBe(heading?.id);
   });
 
-  it("Choose folder opens the folder pick in Settings › Workspaces for this workspace", async () => {
+  it("Set up a folder asks Mini for this workspace's folder", async () => {
     apiMocks.list.mockRejectedValue(NO_FOLDER);
     await mount();
     const button = chooseButton();

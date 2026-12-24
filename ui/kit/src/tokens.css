@@ -813,6 +813,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 
 /* ---------------------------------------------------------------- dialogs, sheets, scrims */
 .mini-scrim { position: fixed; inset: 0; z-index: var(--z-dialog-scrim); background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
+/* A question over a dialog (Take out, Leave without saving) has the dialog behind it too: dimmed, and not to be pressed. */
+.mini-dialog ~ .mini-scrim { z-index: calc(var(--z-dialog-scrim) + 1); }
 /* --dlg-top: the dialog's top edge (100% is the pane, which can be shorter than the window: its buttons must not end below it); its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
    keyboard), so the footer's buttons stay reachable while a field inside has the keyboard up. */
 .mini-dialog { --dlg-top: max(calc(12 * var(--dvh)), var(--traffic-clear)); position: fixed; left: 50%; top: var(--dlg-top); transform: translateX(-50%); max-width: calc(100vw - 32px);
