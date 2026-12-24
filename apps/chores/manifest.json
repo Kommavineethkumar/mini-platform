@@ -1924,11 +1924,11 @@
         "items": [
           {
             "title": "Change the water filter",
-            "subtitle": "Due 3 days ago",
+            "subtitle": "Overdue 3 days",
             "icon": "bell",
             "action": {
               "id": "chores.done.v1",
-              "label": "Done today",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "chore-1"
@@ -1949,7 +1949,7 @@
             "icon": "bell",
             "action": {
               "id": "chores.done.v1",
-              "label": "Done today",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "chore-2"
@@ -1970,7 +1970,7 @@
             "icon": "clock",
             "action": {
               "id": "chores.done.v1",
-              "label": "Done today",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "chore-3"

@@ -9,6 +9,9 @@ const SCREEN_ROWS = 200;
 
 export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** "due 3 days ago" in the words every widget uses for what is late (developer/widgets.md): "Overdue 3 days". */
+const lateOr = (when: string): string => (when === "due yesterday" ? "Overdue 1 day" : capital(when.replace(/^due (\d.*) ago$/, "overdue $1")));
+
 export function dueWidget(rows: readonly ChoreRow[], today: string): WidgetData {
   const now = rows.filter((r) => r.status === "due" || r.status === "soon").sort(compareRows);
   const due = now.filter((r) => r.status === "due").length;
@@ -23,10 +26,10 @@ export function dueWidget(rows: readonly ChoreRow[], today: string): WidgetData 
   return {
     kind: "list", title: "Chores", subtitle, glance,
     items: now.slice(0, WIDGET_ROWS).map((r) => ({
-      id: r.id, title: r.name, subtitle: capital(r.when), icon: r.status === "due" ? "bell" : "clock",
+      id: r.id, title: r.name, subtitle: lateOr(r.when), icon: r.status === "due" ? "bell" : "clock",
       open: { app: APP, view: "main", params: { chore: r.id } },
       // The day is written out, so a card drawn before midnight marks the day it shows, and Undo takes that day back.
-      action: { id: "chores.done.v1", label: "Done today", icon: "check", input: { id: r.id, date: today }, done: "Marked done", undo: { id: "chores.entry.remove.v1", input: { id: r.id, date: today } } },
+      action: { id: "chores.done.v1", label: "Mark done", icon: "check", input: { id: r.id, date: today }, done: "Marked done", undo: { id: "chores.entry.remove.v1", input: { id: r.id, date: today } } },
     })),
     ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),
   };

@@ -19,7 +19,7 @@ export interface TaskWidget {
   /** How many there are, also when fewer are listed. `subtitle` is the word for it. */
   value?: number;
   items?: { id: string; title: string; subtitle?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } }; action?: TickAction }[];
-  footer?: { text: string; open: { app: string; view: string; params?: { plan: "today" } } };
+  footer?: { text: string; open: { app: string; view: string; params?: { plan: "today" } | { section: string } } };
   empty?: { text: string };
   add?: { id: string; label: string; field: string; input: Record<string, string>; done: string };
   /** Counts only, never a title: shown in the menu bar, whoever is looking (CONTRACT § 3.7). */
@@ -59,12 +59,17 @@ function addLine(data: BoardData, label: string, input: Record<string, string>):
   return { id: CREATE, label, field: "title", input, done: "Task added" };
 }
 
-/** One row: the title gets the width, and under it when it is due, then who has it (`who`, a name) or else the column it is in. */
+/**
+ * One row: the title gets the width, and under it when it is due, then who has it (`who`, a name) or else the column it is in. The
+ * first column, where every task starts, goes without saying.
+ */
 function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: boolean }) {
   const d = dueInfo(t.due, today);
   const tint = tintOf(d?.tone);
-  const column = data.board.columns.find((c) => c.id === t.column)?.name ?? t.column;
-  const sub = [d?.label, o.who || column].filter(Boolean).join(" · ");
+  const at = data.board.columns.findIndex((c) => c.id === t.column), column = at === 0 ? "" : data.board.columns[at]?.name ?? t.column;
+  // The board shortens it ("Overdue 3 d", "Due Jan 8"); here it is said as the other widgets do.
+  const due = d?.label.replace(/^(Overdue) (\d+) (\w+)$/, (_all, late: string, n: string, unit: string) => `${late} ${n} ${UNIT[unit] ?? unit}${n === "1" ? "" : "s"}`).replace(/^Due ([A-Z][a-z]{2}) (\d+)$/, "Due $2 $1");
+  const sub = [due, o.who || column].filter(Boolean).join(" · ");
   const action = o.tick ? tick(t, data) : undefined;
   return {
     id: t.id, title: t.title, ...(sub ? { subtitle: sub } : {}), ...(tint ? { tint } : {}), icon: "kanban",
@@ -72,6 +77,7 @@ function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: 
   };
 }
 
+const UNIT: Record<string, string> = { d: "day", wk: "week", mo: "month" };
 const where = (data: BoardData) => data.board.project?.name ?? data.board.workspace?.name ?? undefined;
 /** Said only when the list was cut: a row opens its task, and the counts are in the heading. */
 const rest = (n: number, data: BoardData): Pick<TaskWidget, "footer"> =>
@@ -92,7 +98,7 @@ export function dueSoonWidget(data: BoardData, input: { days?: number; limit?: n
   const words = counted("due", due.filter((t) => t.due && t.due < today).length);
   return {
     ...base, kind: "list", value: due.length, subtitle: words, items: due.slice(0, limit).map((t) => item(t, data, today, { who: assigneeKind(t) && !isMineOrFree(t, meId) ? assigneeName(t) : undefined, tick: isMineOrFree(t, meId) })),
-    ...rest(due.length - limit, data), glance: { text: `${due.length} ${words}`, icon: "flag" },
+    glance: { text: `${due.length} ${words}`, icon: "flag" },
   };
 }
 
@@ -107,14 +113,14 @@ export function myOpenWidget(data: BoardData, input: { limit?: number } | undefi
   const words = counted("open", open.filter((t) => t.due && t.due < today).length);
   return {
     ...base, kind: "list", value: open.length, subtitle: words, items: open.slice(0, limit).map((t) => item(t, data, today, { tick: true })),
-    ...rest(open.length - limit, data), glance: { text: `${open.length} ${words}`, icon: "kanban" },
+    glance: { text: `${open.length} ${words}`, icon: "kanban" },
   };
 }
 
 /** What the person picked for today, in their order (Labs: Plan today). What is done stays, and says so. */
 export function todayWidget({ tasks }: { tasks: ListedToday[] }, on: boolean, now = Date.now()): TaskWidget {
   const base = { title: "Today's tasks", updatedAt: now };
-  if (!on) return { ...base, kind: "empty", empty: { text: "Plan today is off. Turn it on in Settings › Labs." } };
+  if (!on) return { ...base, kind: "empty", empty: { text: "Plan today is off. Turn it on in Settings, under Labs." }, footer: { text: "Open Labs", open: { app: "core", view: "settings", params: { section: "labs" } } } };
   if (!tasks.length) return { ...base, kind: "empty", empty: { text: "Nothing is picked for today. On the board, open More, then Plan today." } };
   const done = tasks.filter((t) => t.done).length;
   return {

@@ -1021,7 +1021,7 @@
         "progress": {"value": 2, "max": 4, "label": "2 left today"},
         "glance": {"text": "2 of 4", "icon": "check"},
         "items": [
-          {"title": "Practise the piano", "subtitle": "12 times in a row", "action": {"id": "habits.tick.v1", "label": "Tick", "icon": "check", "input": {"id": "piano", "done": true}, "done": "Marked done", "undo": {"id": "habits.tick.v1", "input": {"id": "piano", "done": false}}}},
+          {"title": "Practise the piano", "subtitle": "12 times in a row", "action": {"id": "habits.tick.v1", "label": "Mark done", "icon": "check", "input": {"id": "piano", "done": true}, "done": "Marked done", "undo": {"id": "habits.tick.v1", "input": {"id": "piano", "done": false}}}},
           {"title": "Drink water", "subtitle": "5 of 8 glasses", "action": {"id": "habits.tick.v1", "label": "Add 1", "input": {"id": "water", "add": 1}, "done": "One added", "undo": {"id": "habits.tick.v1", "input": {"id": "water", "add": -1}}}},
           {"title": "Walk", "subtitle": "5 days in a row", "badge": "Done", "tint": "ok"},
           {"title": "Read", "badge": "Done", "tint": "ok"}

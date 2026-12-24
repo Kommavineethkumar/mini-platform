@@ -2903,7 +2903,7 @@
         "kind": "list",
         "unit": "coming up",
         "title": "Keep in touch",
-        "subtitle": "2 dates in the next 30 days",
+        
         "glance": {
           "text": "Birthday tomorrow",
           "icon": "cal"

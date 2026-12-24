@@ -1200,7 +1200,8 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
       return {
         id: r.id, title: r.label || titleOf(r.recipeId) || r.recipeId || "Routine",
         subtitle: !r.enabled ? (r.pausedReason ? r.pausedReason.slice(0, 140) : `Paused · ${describeWhen(r)}`)
-          : failed ? `Failed. ${whyFailed(failed)}` : [describeWhen(r), last?.note ? last.note.toLowerCase() : ""].filter(Boolean).join(" · "),
+          // The next time stands at the end of the row, so the hour is not said here as well ("Weekdays").
+          : failed ? `Failed. ${whyFailed(failed)}` : [next === undefined ? describeWhen(r) : describeWhen(r).replace(/^(Daily|Weekdays) \d{1,2}:\d{2}$/, "$1"), last?.note ? last.note.toLowerCase() : ""].filter(Boolean).join(" · "),
         ...(rank === 0 ? { tint: "danger" as const } : {}),
         ...(rank === 1 && next !== undefined ? { time: next } : {}),
         icon: rank === 0 ? "warn" : r.note ? "note" : "clock",

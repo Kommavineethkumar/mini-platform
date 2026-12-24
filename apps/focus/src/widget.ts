@@ -47,7 +47,7 @@ export function focusWidget(w: FocusWidgetInput) {
       const value = w.todayMinutes < 60 ? { value: w.todayMinutes, unit: "min" } : { value: today };
       return { ...idle, kind: "metric" as const, ...value, caption: "focused today", glance: { text: `${today} today`, icon: "clock" } };
     }
-    return { ...idle, kind: "empty" as const, empty: { text: "No focus block is running." }, glance: { text: "Idle", icon: "clock" } };
+    return { ...idle, kind: "empty" as const, empty: { text: "No focus block is running." }, glance: { text: "Not started", icon: "clock" } };
   }
   const paused = w.status === "paused";
   const left = Math.ceil(w.remainingSeconds / 60);

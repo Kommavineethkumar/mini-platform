@@ -32,7 +32,7 @@ export function comingWidget(cards: readonly Card[], today: string, total: numbe
   const more = Math.max(0, coming.length - DATES_SHOWN) + Math.max(0, hello.length - HELLO_SHOWN);
   const open = (id: string) => ({ app: APP, view: "main", params: { person: id } });
   return {
-    kind: "list", title: "Keep in touch", unit: "coming up", subtitle: coming.length ? `${coming.length} ${coming.length === 1 ? "date" : "dates"} in the next ${COMING_DAYS} days` : `No dates in the next ${COMING_DAYS} days`, glance,
+    kind: "list", title: "Keep in touch", unit: "coming up", glance,
     items: [
       ...coming.slice(0, DATES_SHOWN).map((c, i) => ({ id: `date-${i}-${c.id}`, title: c.kind === "birthday" ? c.title : `${c.title} · ${c.name}`, subtitle: comingLine(c, today), icon: "cal", private: true, open: open(c.id) })),
       ...hello.slice(0, HELLO_SHOWN).map((r) => ({
