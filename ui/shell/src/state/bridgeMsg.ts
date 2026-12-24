@@ -21,7 +21,7 @@ import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage,
 import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
-import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
+import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@mini/types/pageDrop";
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
@@ -77,7 +77,7 @@ export type AppMessage =
   /** The person chooses one of the team's items for the app: opens the shell's own list (frame/itemPickFrames.ts). */
   | { type: "shared.pick"; id: string; title?: string }
   /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
-  | { type: "pages.into"; into: PagesInto | null }
+  | { type: "pages.into"; into: PagesInto | null; /** The sidebar's other rows it takes too. */ rows?: RowsInto }
   /** What this view shows takes files carried over from Files, and which, or nothing (state/fileCarry.ts). */
   | { type: "files.into"; into: FilesInto; accept: string[] }
   | { type: "files.into"; into: null }
@@ -447,8 +447,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return item || d.item === null ? { type: "shared.show", item } : null;
     }
     case "pages.into": {
-      const into = parsePagesInto(d.into);
-      return into || d.into === null ? { type: "pages.into", into } : null;
+      const into = parsePagesInto(d.into), rows = into ? parseRowsInto(d.rows) : null;
+      return into || d.into === null ? { type: "pages.into", into, ...(rows ? { rows } : {}) } : null;
     }
     case "files.into": {
       if (d.into === null) return { type: "files.into", into: null };

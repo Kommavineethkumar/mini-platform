@@ -75,7 +75,7 @@ import type { PhonePad } from "./phonePad";
 import type { KnownWord } from "./wordMarks";
 import type { SharedAsk, SharedInfo, SharedItem, ShownItem } from "./sharedItem";
 import type { PickedItem } from "./sharedPick";
-import type { PagesInto } from "./pageDrop";
+import type { PagesInto, RowsInto } from "./pageDrop";
 import type { CarriedFile, FilesInto } from "./fileDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
@@ -1155,7 +1155,8 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.picked"; re: string; item: PickedItem | null }
   // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
   // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
-  | { mini: 1; type: "pages.into"; into: PagesInto | null }
+  // `rows` (additive, sent only when it is so): it takes other rows of Mini's sidebar too, any app's or those of the apps named.
+  | { mini: 1; type: "pages.into"; into: PagesInto | null; rows?: RowsInto }
   // Files dropped on a view (CONTRACT § 5; Labs, `labs.filedrag`): app → shell, what this view shows takes files, and which. From Files
   // alone: what the person drags now (`null`: they let go), and which open panes would take some files, with a menu of them at `at`.
   // The files come back as `command files.take` on the person's drop or press. `mini.files`. An older shell ignores all three.
