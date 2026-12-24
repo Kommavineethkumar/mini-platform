@@ -259,7 +259,7 @@ describe("density, contrast and motion tokens", () => {
   });
   it("dialogs and sheets fit a phone screen", () => {
     expect(tokens).toMatch(/@media \(max-width: 560px\)[\s\S]*\.mini-sheet \{[^}]*bottom: 0[^}]*padding-bottom: var\(--bottom-inset\)/);
-    expect(tokens).toMatch(/\.mini-dialog \{ --dlg-top: max\(calc\(12 \* var\(--dvh\)\), var\(--traffic-clear\)\);[^}]*max-height: min\(calc\(76 \* var\(--dvh\)\), calc\(100 \* var\(--dvh\) - var\(--dlg-top\) - 12px - var\(--bottom-inset\)\)\)/);
+    expect(tokens).toMatch(/\.mini-dialog \{ --dlg-top: max\(calc\(12 \* var\(--dvh\)\), var\(--traffic-clear\)\);[^}]*max-height: min\(calc\(76 \* var\(--dvh\)\), calc\(100 \* var\(--dvh\) - var\(--dlg-top\) - 12px - var\(--bottom-inset\)\), calc\(100% - var\(--dlg-top\) - 12px - var\(--bottom-inset\)\)\)/);
   });
 });
 

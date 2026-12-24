@@ -289,6 +289,22 @@ private tabs out before it builds anything.
 | `apps/canvas/src/boardWords.ts` `notesParams`, `App.tsx` `sendWords` | Export, "Save to Notes" (selection, frame or whole board); command menu | `{ capture: { title, text, app: "Canvas", prefer: "page" } }`, `text` Markdown of at most 90,000 characters with a source line under what has one | Notes' `capture` view, saved only when the person presses Save there | who wrote what, comments, votes a session hides, shapes' and the board's ids, a note's or chat's id | `apps/canvas/test/boardWords.test.ts`, `shapeSource.ui.test.tsx` |
 | `apps/canvas/src/boardWords.ts` `agentParams`, `App.tsx` `sendWords` | More, "Ask the Agent about this" (with a selection only); command menu | `{ source: "canvas", attachments[] }`: first `{ kind: "text", title, text }`, the same Markdown of at most 30,000 characters; then at most five `{ kind: "page" \| "file" \| "text", title, text, url?, from }`, `from` a `SourceRef` | the Agent's `panel` view; nothing is sent to a model until the person sends | as above; no question is filled in | as above |
 
+### Cards from your other apps, on a board
+
+Labs, Canvas's `labsThings`, off by default ([canvas-things](canvas-things.md)). Canvas asks these apps only to list what can be added
+and to show the cards on the open board, only while the board is in sight, and it writes nothing to them.
+
+| Comes in (action) | When | What is kept | What is left out | Tests |
+|---|---|---|---|---|
+| Board, `teamboard.tasks.list.v1` | the picker; a task's card | the task's id and title, on the shape | the notes and everything else of the task; its column, holder and due day are shown and not kept | `apps/canvas/test/thingReads.test.ts`, `things.ui.test.tsx` |
+| Notes, `notes.list.v1`, `notes.search.v1`, `notes.get.v1` | the picker; a note's card | its id and title, on your own boards only | the note's text; its first words are shown and not kept | the same |
+| Schedule, `schedule.events.list.v1` | the picker; an event's card | its id, day and title, on your own boards only | events marked private and busy times; who is invited, notes and links | the same |
+| Files, `files.widget.recent.v1`, `files.search.v1`, `files.list.v1` | the picker; a file's card | its path and name, on your own boards only | the file's contents, which are never read; blocked files | the same |
+
+| Exit (file) | Entry points | What is sent | To | Left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/things.ts` `openThing`, `useThings.tsx` | the button under a selected card, a double-click, Enter, the right-click menu and the command menu | `{ task }`, `{ noteId }`, `{ eventId, day }` or `{ path }`; nothing for a thing that is gone | Board, Notes, Schedule, and Files, Tables or Reader | the title, and anything read | `apps/canvas/test/things.test.ts`, `things.ui.test.tsx` |
+
 ### Run a recipe on this
 
 | Exit (file:line) | What is sent | To whom | What is left out | Test |
@@ -644,6 +660,12 @@ they will see it; on a dashboard the organization fixed nothing is added, and th
 Under the empty box stand the last three notes and tasks written down today (`core/captures.ts`, key `dashboard.captured.v1`: title, app and id, this workspace on this device, gone the next
 day, cleared with one press); a question or an event is not listed. The greeting's "Back to …" (`core/resume.ts`) reads the widgets Focus, Reader, Notes and Editor already offer and
 names one thing: a focus block that is on, else what was touched last within a week. It keeps nothing. The Labs card "The next thing" is another place (an empty pane) with other facts (rooms, drafts, desks), which no app can read.
+
+**Recent activity** (`apps/dashboard/src/core/recent.ts`, `recentState.ts`) says what the person did, what an agent changed for them and what came of it. From the host's log it takes the hand-offs
+(`intent.delivered`, with the ids in `back` and `made`), installs, answers to requests and what agents changed; reads, and what an app does by itself, stay on the Activity page. The names are read each
+time from the apps' own read-only answers and never kept: `teamboard.tasks.list.v1`, Notes' `recent` and Reader's `continue` widgets, `focus.digest.list.v1`, `agent.runs.list.v1`, and for at most six things only
+an id says, `notes.get.v1` or `schedule.event.when.v1`. In a team workspace the board only gives names, since teammates add to it too. Hidden while presenting. The widget other apps may ask for
+(`dashboard.widget.activity.v1`, and the card kept for the Browser's new tab page) has the same rows from the log alone, so it names no note, task or event: `recent.test.ts`, `startPublisher.test.ts`.
 
 Two views of the Dashboard can be open at once. Each reads the layout again when the other wrote it (`storage.changed`, `Store.adopt`), when it
 comes back in sight and before something sent here is added, so neither writes an old copy over the other's tiles.
@@ -1043,7 +1065,8 @@ never its notes. A day without a time is the whole day, and days said together (
 14; a `start` that is a date alone is a whole day too, and an `end` that is one is the last day. Whole days are kept from midnight to midnight
 (`wholeDays.ts`), as a calendar file's are, so an older Schedule reads them, and stand in the week's All day row. Words with several days in them (`sentMany.ts`: an itinerary, a course plan, a match list) open as a list, each line ticked, with its
 name, day and time to change, or offer that list in the form when they only mention days; nothing is made until Add, and one Undo takes all of it
-back. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
+back. The same list opens for a plan pasted on the schedule or into "Paste a plan…" in its More menu (`pasted.ts`); the words stay in the frame, and the
+clipboard is never read, only what the person pastes. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
 Start. `focus.start` from another app may carry `back`. View params come back when a window is restored, so a hand-off that was dealt with is
 remembered by its pane and a sum of its params (`schedule.sent.v1`, `focus.sent.v1`) and not shown again.
 
@@ -1185,7 +1208,8 @@ Voice takes `share.text` and `share.url` ("Read aloud", its main view) and sends
 
 | Exit or arrival (file) | Entry point | What crosses | Left out | Tests |
 |---|---|---|---|---|
-| in: `apps/voice/src/core/readAloud.ts` `readArrival`, `ui/useReader.ts` | "Send to…" in any app, then Read aloud | `text`, `title`, `back` (`share.text`); `url`, `title`, `excerpt`, `back` (`share.url`, http(s) only), each cut to size; the sender is the host's `from`, never the data | every other field; nothing is spoken until the person presses Play | `apps/voice/test/readAloud.test.ts`, `reader.ui.test.tsx` |
+| in: `apps/voice/src/core/readAloud.ts` `readArrival`, `ui/useReader.ts` | "Send to…" in any app, then Read aloud | `text`, `title`, `back` (`share.text`); `url`, `title`, `excerpt`, `back` (`share.url`, http(s) only), each cut to size; the sender is the host's `from`, never the data | every other field; nothing is spoken until the person presses Play, but for the row below | `apps/voice/test/readAloud.test.ts`, `reader.ui.test.tsx` |
+| in, read at once: `sdk/js/src/readAloud.ts` `readAloudView`, taken by `ui/useReader.ts` `arrive` | "Read this page aloud" and "Read selection aloud" (Browser), "Read this chapter aloud" and "Read aloud from this page" (Reader), "Read aloud" on an answer (Agent) | view params `{ intent: "share.text", from, data: { text, title, back?, play } }`, `play` being when the person pressed. Voice starts by itself, or puts the text under Up next while another one is read | Browser: the page's menus, footers, pictures and reference marks; a private tab is not read at all. Reader: page numbers and running heads. Agent: steps and sources. `play` counts only from those three apps, as the shell names them, and for a minute; from anyone else, and when Mini starts again, the text waits for Play | `reader.ui.test.tsx`, `apps/browser/src/readAloud.test.ts`, `apps/reader/test/voiceHandoff.test.ts`, `passages.ui.test.tsx`, `apps/agent/test/sendTo.ui.test.tsx` |
 | in, to a speech provider: `core/reading.ts` through `platform/host.ts` `tts` | Play, only when the person picked a provider under Speak with (or this device has no voice of its own and one is set up) | one sentence at a time, and the next one ahead, to `model/speak`; the reader says "Read by <name>. The text is sent there to be spoken." | the title of the sending app, the address, the rest of the text until it is reached | `reader.ui.test.tsx`, `servertts.test.ts` |
 | kept on this device: `core/readKept.ts` (`voice.read.list`, `voice.read.text.<id>`) | Play | title, sending app, place, `back`, and the text while it is unfinished; at most 5, gone at the end of the text, on Remove, and after 3 days (also by the host's sweep, manifest `retention`). Mini hands a pane the params it was opened with each time it starts, so `voice.over` names the last 20 texts finished or closed, by pane and hash without words, and those do not come back | a text nobody pressed Play on; a finished one | `readKept.test.ts` |
 | kept on this device until its turn: `core/readKept.ts` (`voice.read.next`, its order; the words under `voice.read.text.<id>`) | a text that arrives while another one is read or waits for its Play; "Read another text next" | title, sending app, `back`, about how many minutes, and the text; at most 10, gone when its turn comes, on Remove, and after 3 days (also by the host's sweep) | nothing is spoken for it before the one before it ends or the person presses it | `readKept.test.ts`, `reader.ui.test.tsx` |

@@ -13,6 +13,8 @@ import { partSaid } from "./repeatWeek";
 
 export interface SeveralEventsProps {
   many: Many;
+  /** The person pasted it, so nothing was sent. */
+  pasted?: boolean | undefined;
   /** What it came with: its name and the way back to it. */
   title: string; from: Draft["from"];
   me: Person; apps: AppHere[] | null;
@@ -59,7 +61,7 @@ export function SeveralEvents(p: SeveralEventsProps) {
     setSaid(partSaid({ added: answer.added.length, queued: answer.queued.length, of: asks.length, why: answer.why }));
   };
   return (
-    <Dialog title={p.title ? `Events from “${p.title}”` : "Events from this text"} class="several" width={600} first=".df .btn.primary"
+    <Dialog title={p.title ? `Events from “${p.title}”` : p.pasted ? "Events from what you pasted" : "Events from this text"} class="several" width={600} first=".df .btn.primary"
       sub={<span class="audience"><Icon name={audience.startsWith("Only") ? "lock" : "users"} size={12} /> {audience}</span>}
       onClose={() => { if (!busy.current) p.onClose(); }}
       footer={<>
@@ -70,9 +72,9 @@ export function SeveralEvents(p: SeveralEventsProps) {
       </>}>
       <div class="event-form">
         {p.from && <OriginLine origin={p.from} apps={p.apps} beside={p.title} onOpen={p.onOpenOrigin} />}
-        <p class="when-said">{manySaid(p.many)}</p>
+        <p class="when-said">{manySaid(p.many, p.pasted ? "what you pasted" : undefined)}</p>
         {p.chooseVisibility && <div class="kind-row"><span class="lbl">Who can see them</span><Segmented label="Who can see them" items={VISIBILITY} value={visibility} onChange={(v) => { if (!busy.current) setVisibility(v); }} /></div>}
-        <ul class="sv-rows" aria-label="Events in what was sent">{rows.map((r) => {
+        <ul class="sv-rows" aria-label={p.pasted ? "Events in what you pasted" : "Events in what was sent"}>{rows.map((r) => {
           const problem = tried && r.include ? rowProblem(r) : null, hint = `sv-${r.key}`;
           return <li key={r.key} class="sv-row" data-off={r.include ? undefined : ""}>
             <Checkbox checked={r.include} disabled={adding} label={<span class="sr-only">Add “{r.title}”</span>} onChange={(include) => edit(r.key, { include })} />
