@@ -1385,7 +1385,8 @@ backlog is offered beside the Board's tasks. Nothing is written to the Board or 
 
 - **The plan** (`schedule.day.plan.v1`, `dayPlan.ts` `planDay`) changes nothing. Tasks picked for the day or due by then are in it, the
   other open ones are in `more`. Ten minutes stay free around everything, there is a break around noon, and at most four hours of tasks
-  go into a day, less on a full one. What does not fit is in `didNotFit`, with why and the next open time.
+  go into a day, less on a full one. What does not fit is in `didNotFit`, with why and the next open time; a
+  block of an earlier plan that no longer fits is in `remove` too, unless the person had moved it there.
 - **Saving it** (`schedule.day.save.v1`, `daySave.ts` `saveDay`) writes Only me events with `about` naming the task and `plan` on them,
   as one change with one Undo. All or nothing: when something is at one of the times by now, nothing is saved.
 - **Planning again** is the same call. A block that still works stays. One that a meeting landed on, or that passed unfinished, or that
