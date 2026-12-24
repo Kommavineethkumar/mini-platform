@@ -19,7 +19,8 @@ it("off: no trace of it and no extra calls", async () => {
   Object.assign(state, { context: SHARED, updates: [post("a", MONDAY, previous, { id: "me1", name: "Me" })] });
   await mount(App);
   expect(request.mock.calls.filter(c => c[2] === "me")).toEqual([]);
-  expect(cap.mock.calls.filter(c => c[1] !== "get")).toEqual([]);
+  // The page reads whether a reminder to check in is set, whatever this experiment says.
+  expect(cap.mock.calls.filter(c => c[1] !== "get" && !c[2]?.keys?.every(k => k.endsWith(":reminders")))).toEqual([]);
 });
 
 it("puts each line where it was sent, takes a press back, and never touches typed text", async () => {

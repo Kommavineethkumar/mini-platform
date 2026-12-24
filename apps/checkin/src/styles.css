@@ -219,7 +219,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .said-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-05) var(--sp-3); font-size: var(--fs-body); }
 .said-card .lab-list { margin-bottom: var(--sp-2); }
 /* Up next into tasks: a quiet line under the form, and its short list. */
-.next-offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.next-offer, .remind-offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .next-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-15) var(--sp-3); padding: var(--sp-2) 0; }
 .next-row > .mini-check { flex: 1 1 220px; min-width: 0; }
 .next-due { display: inline-flex; align-items: center; gap: var(--sp-2); }

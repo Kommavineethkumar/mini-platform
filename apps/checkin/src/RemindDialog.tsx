@@ -47,7 +47,7 @@ export function RemindLine({ remind, onOpen }: { remind: Remind; onOpen(): void 
     return <p class="muted kept-draft"><span role="status">{said.text}</span> {back ? <LinkButton onClick={() => void remind.set(back).catch(() => {})}>Undo</LinkButton> : <LinkButton onClick={onOpen}>Change</LinkButton>}</p>;
   }
   if (!remind.offer) return null;
-  return <section class="next-offer" aria-label="Reminder">
+  return <section class="remind-offer" aria-label="Reminder">
     <span class="muted" role="status">Mini can remind you to check in, at a time you pick.</span>
     <Button size="sm" onClick={onOpen}>Pick a time</Button>
     <IconButton icon="x" label="No reminder" onClick={remind.decline} />
