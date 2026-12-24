@@ -17,7 +17,7 @@ import { framesOf, post } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openCore, openView, paletteOpen, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
 import { leftOutLine, offeredHere } from "../state/phoneShell";
 import { CORE } from "../state/layout";
 import { isTeamFrameReader } from "../state/teamFrameRoute";
@@ -92,6 +92,7 @@ import { SnippetFill } from "./palette/SnippetFill";
 import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
 import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueItems, recallHereCommand, recallPaletteItems, recallRowForget, recallThingItems, recallThingRowNotIt } from "./recallCommands";
 import { intentTilePaletteItems } from "./intentTileCommands";
+import { labPaletteItems } from "./labsPalette";
 import { RecallClue, RecallNarrowHint } from "./RecallClue";
 import { RecallForgotLine, RecallRowForgetButton, alreadyGoneLine, forgetFromPalette, isRecallForgetKey, undoPaletteForget, type PaletteForgot } from "./recallPaletteForget";
 import { RecallNotItButton, RecallNotItOffer, RecallNotItSaidLine, RecallThingNotItButton, RecallThingNotItOffer, isRecallNotItKey, notItFromPalette, recallHiddenHere, recallRowNotIt, recallThingsHiddenHere, resetRecallNotIt, takeBackFromPalette, takeBackThingFromPalette, thingNotItFromPalette, undoNotItFromPalette, type PaletteNotItChange } from "./recallPaletteNotIt";
@@ -813,6 +814,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (scope === "all" && !locked) extra.push(...recallThingItems(query, undefined, { hidden: recallThingsHiddenHere.value.keys }), ...recallPaletteItems(query, undefined, { hidden: recallHiddenHere.value.sigs }), ...recallClueItems(query));
     // Intent tiling (labs.intenttile): "Arrange for …" when the words read as an arrangement; none with the lab off.
     if (scope === "all" && !locked && !standalone) extra.push(...intentTilePaletteItems(query));
+    // Labs by name: a row opens its switch in Settings › Labs (labsPalette.ts). The floating palette cannot name a row, so not there.
+    if (scope === "all" && !locked && !standalone) extra.push(...labPaletteItems(query));
     if (scope === "all" || scope === "snippets") {
       for (const snippet of [...BUILTIN_SNIPPETS, ...snippets]) {
         extra.push({ id: `snippet:${snippet.id}`, kind: "view", title: snippet.title, sub: snippet.text, keywords: ["snippet"], data: { snippet } });
@@ -1432,9 +1435,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         return;
       }
       case "setting": {
-        const route = (item.data as { route: string }).route;
+        const { route, row } = item.data as { route: string; row?: string };
         close();
         if (standalone) dispatchPalettePayload({ kind: "route", route });
+        else if (row) openCore("settings", route.slice("settings/".length), { row });
         else navigate(route);
         return;
       }

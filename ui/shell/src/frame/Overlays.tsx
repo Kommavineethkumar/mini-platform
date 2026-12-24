@@ -23,6 +23,7 @@ import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { PIN_KEY } from "./palette/pins";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
+import { homeRequests } from "../state/homeShown";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
 import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
@@ -110,12 +111,14 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   const held = unionHeld(quietHeldRequests.value, focusHeldRequests.value);
   // The Requests page already lists them: no toasts on top of it.
   if (layout.value.items.some((i) => i.appId === "core" && i.viewId === "requests")) return [];
+  // So does the home page, for the ones it is showing.
+  const listed = homeRequests.value;
   const snoozes = tide ? snoozedRequests.value : null;
   const stainLab = stainLabOn.value;
   const pending = pendingRequests.value;
   const toastable = pending
     .filter((r) => {
-      if (r.id === open || held.has(r.id) || (!snoozes && gone.has(r.id))) return false;
+      if (r.id === open || held.has(r.id) || listed.has(r.id) || (!snoozes && gone.has(r.id))) return false;
       // Requests wait for an answer: age never takes the toast away, only an answer or a snooze does (so a request
       // that was never snoozed is still raised after the freshness window, and after a reload that forgot its snooze).
       if (snoozes) return snoozeState(r.id, now, snoozes) !== "snoozed";

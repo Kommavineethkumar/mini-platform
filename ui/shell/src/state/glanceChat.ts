@@ -22,7 +22,7 @@ export interface GlanceTurn {
   text: string;
   /** Mini's turns only. */
   state?: GlanceTurnState;
-  /** While working: the step the run is on, in plain words. */
+  /** While working: the step the run is on, in plain words. `text` is then what is written so far. */
   line?: string;
   /** While working with a plan: how far it is. */
   done?: number;
@@ -30,7 +30,11 @@ export interface GlanceTurn {
   /** The text was cut to fit; the whole answer is in the Agent. */
   cut?: true;
 }
+/** A bot to talk to: its name, the line it is known by, and what its avatar is drawn from. */
+export interface GlanceBot { id: string; title: string; line?: string; look: { seed: string; hue?: number; glyph?: string } }
 export interface GlanceChat {
+  /** Whose chat it is, when it is one of the person's bots. Absent: Mini's own. */
+  with?: GlanceBot;
   turns: GlanceTurn[];
   busy?: boolean;
   /** The Agent keeps this conversation, so it can be opened there. */

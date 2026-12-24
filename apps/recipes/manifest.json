@@ -1221,7 +1221,8 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show your running and recently run recipes in Mini's sidebar",
+      "create": "New recipe",
+      "reason": "Show your running and recently run recipes, and the ones you have not saved yet, in Mini's sidebar",
       "privacy": "private"
     }
   ],

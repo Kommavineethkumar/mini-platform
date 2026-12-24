@@ -33,7 +33,14 @@ describe("chatting with Mini from the menu bar", () => {
     t.last().yes(card()); await settle();
     expect(t.chat.value?.turns[1]).toMatchObject({ line: "Read the notes", done: 0, total: 2 });
     expect(t.asker.chatPlace()).toEqual({ conversationId: "c1" });
+    await t.poll();
+    expect(t.last().r.input).toMatchObject({ card: true, live: true });
+    t.last().yes(ok({ ...(card() as { output: object }).output, soFar: "Two things" })); await settle();
+    expect(t.chat.value?.turns[1]).toMatchObject({ state: "working", text: "Two things" });
+    await t.poll(); t.last().yes(ok({ card: { title: "x", from: "none", steps: [], current: -1, done: 0, total: 0, waiting: false }, soFar: "Two things now" })); await settle();
+    expect(t.chat.value?.turns[1]).toMatchObject({ text: "Two things now", line: "Writing…" });
     await t.poll(); t.last().yes(card({ waiting: true })); await settle();
+    expect(t.chat.value?.turns[1]?.text).toBe("Two things now");
     expect(t.chat.value?.turns[1]).toMatchObject({ state: "waiting", line: ASK_WORDS.waiting });
     ask.yes(ok({ text: "Nothing.", conversationId: "c1", status: "done" })); await settle();
     expect(t.chat.value?.busy).toBeUndefined();
@@ -106,6 +113,23 @@ describe("chatting with Mini from the menu bar", () => {
     t.last().yes(ok({ turns: [{ who: "you", text: "Plan it" }] }));
     await late;
     expect(t.chat.value).toBeNull();
+  });
+
+  it("talks to a bot in the bot's own chat, and starts over when someone else is meant", async () => {
+    const t = rig(), bot = { id: "b1", title: "Invoices", look: { seed: "b1" } };
+    t.asker.ask("agent", "Hi Mini"); t.last().yes(ok({ text: "Hello", conversationId: "c1" })); await settle();
+    t.asker.ask("agent", "Any overdue?", bot);
+    expect(t.last().r.input).toMatchObject({ prompt: "Any overdue?", conversationId: "b1", mustExist: true });
+    expect(t.chat.value).toMatchObject({ busy: true, with: bot, turns: [{ text: "Any overdue?" }, { state: "working" }] });
+    t.last().yes(ok({ text: "Two.", conversationId: "b1" })); await settle();
+    expect(t.chat.value).toMatchObject({ with: bot, canOpen: true });
+    t.asker.ask("agent", "Which?", bot);
+    expect(t.chat.value?.turns.length).toBe(4);
+    t.last().yes(ok({ text: "A and B.", conversationId: "b1" })); await settle();
+    t.asker.ask("agent", "Mini again");
+    expect(t.last().r.input).not.toHaveProperty("conversationId");
+    expect(t.chat.value?.with).toBeUndefined();
+    expect(t.chat.value?.turns.length).toBe(2);
   });
 
   it("keeps a conversation that is still going when asked for a new one", () => {

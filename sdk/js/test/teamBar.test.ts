@@ -1,0 +1,141 @@
+// @vitest-environment happy-dom
+// The line in an app that shares records: what it says for each state, that it survives an app redrawing its page, and that
+// a page with no SDK reaches team rooms through the bridge its boot gives it.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { barView, mountTeamBar } from "../src/teamBar";
+import { pageHost, type PageBridge } from "../src/teamRecordsPage";
+import type { TeamRecords, TeamState } from "../src/teamRecords";
+import { personalScope, teamScope, tick } from "./harness";
+
+const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false };
+function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
+  let state: TeamState = { ...base, ...first };
+  const subs = new Set<() => void>();
+  const to = (next: Partial<TeamState>) => { state = { ...state, ...next }; for (const cb of subs) cb(); };
+  const team = {
+    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine,
+    share: vi.fn(async () => to({ shared: true, using: "team", sharedBy: "Me", canStop: true })), join: vi.fn(async () => to({ using: "team", undecided: false })),
+    leave: vi.fn(async () => to({ using: "mine", undecided: false })), stop: vi.fn(async () => to({ shared: false, using: "mine" })), dismiss: vi.fn(() => to({ notice: undefined })),
+  } as unknown as TeamRecords & Record<"share" | "join" | "leave" | "stop" | "dismiss", ReturnType<typeof vi.fn>>;
+  return { team, to };
+}
+const says = (s: Partial<TeamState>, panel: Parameters<typeof barView>[1] = "none", mine = 0) => {
+  const v = barView({ ...base, ...s }, panel, mine, fakeTeam().team);
+  return v && { text: v.text, more: v.more, buttons: v.choices.map((c) => c.label) };
+};
+const bar = () => document.querySelector<HTMLElement>("[data-mini-team-bar]");
+const press = async (label: string) => {
+  const b = [...(bar()?.querySelectorAll("button") ?? [])].find((x) => x.textContent === label);
+  if (!b) throw new Error(`no "${label}" in: ${bar()?.textContent}`);
+  b.dispatchEvent(byHand()); await tick();
+};
+/** A click as a person makes it. In a browser no script can make one: `isTrusted` cannot be set there. */
+const byHand = () => { const e = new MouseEvent("click", { bubbles: true, cancelable: true }); Object.defineProperty(e, "isTrusted", { value: true }); return e; };
+let off: (() => void) | undefined;
+afterEach(() => { off?.(); off = undefined; document.body.innerHTML = ""; document.head.innerHTML = ""; });
+
+it("only a person can press it: the app's own script cannot share the records", async () => {
+  const { team } = fakeTeam({ shared: true, undecided: true });
+  off = mountTeamBar(team, document); await tick();
+  bar()?.querySelector("button")?.click(); await tick();
+  expect(team.join).not.toHaveBeenCalled();
+  await press("Open the shared records");
+  expect(team.join).toHaveBeenCalledOnce();
+});
+
+describe("what the line says", () => {
+  it("is not there when there is nobody to share with, or nothing this person may do", () => {
+    expect(says({ available: false })).toBeNull();
+    expect(says({ canShare: false })).toBeNull();
+  });
+  it("says who can see the records before anything is shared, and what sharing does before it happens", () => {
+    expect(says({})).toEqual({ text: "Only you can see these records", more: undefined, buttons: ["Share"] });
+    expect(says({}, "share", 12)).toEqual({ text: "Share this app's records with Design?", more: "Everyone in the workspace can see and change them. Guests and viewers can only look.", buttons: ["Share with my 12 records", "Share without them", "Cancel"] });
+    expect(says({ kept: true }, "share")?.more).toContain("Records shared before come back too.");
+  });
+  it("asks a teammate, and says their own records stay theirs", () => {
+    expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
+  });
+  it("offers stopping and deleting only to those who may", () => {
+    const on = { shared: true, using: "team" as const };
+    expect(says(on)?.buttons).toEqual(["Manage"]);
+    expect(says(on, "manage")?.buttons).toEqual(["Use only my own records", "Cancel"]);
+    expect(says({ ...on, canStop: true }, "manage")?.buttons).toEqual(["Use only my own records", "Stop sharing for everyone", "Cancel"]);
+    expect(says({ ...on, canStop: true }, "stop")?.buttons).toEqual(["Stop sharing", "Stop and keep a copy for me", "Cancel"]);
+    expect(says({ ...on, canStop: true, canDelete: true }, "stop")?.buttons).toContain("Stop and delete them");
+  });
+  it("says when it is offline, read only, or access was taken away", () => {
+    const on = { shared: true, using: "team" as const };
+    expect(says({ ...on, offline: true })?.more).toMatch(/^You are offline/);
+    expect(says({ ...on, readOnly: true })?.more).toBe("You can look but not change them.");
+    expect(says({ removed: true, available: true })?.text).toBe("You can no longer see the records shared in Design.");
+  });
+});
+
+describe("in the page", () => {
+  it("nothing is shared by one press: the first press only asks", async () => {
+    document.body.innerHTML = '<main class="page"><h1>Deals</h1></main>';
+    const { team } = fakeTeam({}, 2);
+    off = mountTeamBar(team, document); await tick();
+    expect(document.querySelector(".page")?.firstElementChild).toBe(bar());
+    await press("Share");
+    expect(team.share).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent).toBe("Share with my 2 records");
+    await press("Share without them");
+    expect(team.share).toHaveBeenCalledWith({ copy: false });
+    expect(bar()?.textContent).toContain("Shared with Design");
+  });
+  it("goes where the app says, and comes back when the app redraws its page", async () => {
+    document.body.innerHTML = '<div id="root"><header data-mini-team></header></div>';
+    off = mountTeamBar(fakeTeam().team, document); await tick();
+    expect(document.querySelector("[data-mini-team]")?.contains(bar())).toBe(true);
+    document.querySelector("#root")?.replaceChildren(Object.assign(document.createElement("header"), { id: "spot" }));
+    document.querySelector("#spot")?.setAttribute("data-mini-team", ""); await tick(20);
+    expect(document.querySelector("[data-mini-team]")?.contains(bar())).toBe(true);
+    expect(document.querySelectorAll("[data-mini-team-bar]")).toHaveLength(1);
+  });
+  it("a step that fails says why and changes nothing", async () => {
+    const { team } = fakeTeam();
+    team.share.mockRejectedValueOnce(new Error("You are offline. Try again when you are connected."));
+    off = mountTeamBar(team, document); await tick();
+    await press("Share"); await press("Share with Design");
+    expect(bar()?.querySelector("[role=alert]")?.textContent).toBe("You are offline. Try again when you are connected.");
+    expect(bar()?.textContent).toContain("Share this app's records");
+  });
+  it("puts names in as text, never as markup", async () => {
+    off = mountTeamBar(fakeTeam({ shared: true, undecided: true, sharedBy: "<img src=x onerror=alert(1)>" }).team, document); await tick();
+    expect(bar()?.querySelector("img")).toBeNull();
+  });
+});
+
+describe("the bridge", () => {
+  function bridge(collab?: unknown) {
+    const on = new Map<string, (m: Record<string, unknown>) => void>(), posts: { type: string; payload: Record<string, unknown> }[] = [];
+    const b: PageBridge = {
+      init: () => ({ context: { workspace: "ws_1", account: "acc_1", org: "org_1" } as never, appId: "acme.sales", collab }),
+      on: (t, cb) => { on.set(t, cb); }, post: (type, payload) => { posts.push({ type, payload }); },
+      raw: vi.fn(async () => ({ status: 404, data: { error: { code: "not_found", message: "Workspace not found.", detail: { a: 1 } } } })), cap: vi.fn(async () => ({ value: 7 })),
+    };
+    return { b, posts, send: (t: string, m: Record<string, unknown>) => on.get(t)?.(m) };
+  }
+  it("takes the scope Mini sent, and a scope it cannot read means nothing is shared", () => {
+    expect(pageHost(bridge(teamScope("member", { project: false })).b).scope().kind).toBe("workspace");
+    for (const bad of [undefined, { kind: "workspace" }, "x"]) expect(pageHost(bridge(bad).b).scope().kind).toBe("personal");
+  });
+  it("follows a new scope, passes on Mini's events, and keeps the Portal's own error", async () => {
+    const { b, posts, send } = bridge(teamScope("member", { project: false })), h = pageHost(b);
+    const scopes: string[] = [], events: string[] = [];
+    h.onScope((s) => scopes.push(s.kind));
+    h.hostEvent?.("portal.collab.ops", (e) => events.push(e.type));
+    h.hostEvent?.("hello", (e) => events.push(e.type));
+    expect(posts).toEqual([{ type: "events.sub", payload: { types: ["portal.collab.ops", "portal.resync", "events.lagged"] } }]);
+    send("collab.scope", { scope: personalScope("ws_1") });
+    send("host.event", { event: { type: "portal.collab.ops" } });
+    send("host.event", { event: { type: "something.else" } });
+    send("events.status", { connected: true });
+    expect(scopes).toEqual(["personal"]);
+    expect(events).toEqual(["portal.collab.ops", "hello"]);
+    await expect(h.request?.("GET", "/api/v1/collab/workspace/ws_1/x")).rejects.toMatchObject({ status: 404, code: "not_found", detail: { a: 1 } });
+    expect(await h.kv.get("a", "ws_1")).toBe(7);
+  });
+});

@@ -399,3 +399,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   font-size: var(--fs-meta);
   font-variant-numeric: tabular-nums;
 }
+
+/* Finger-sized rows also when touch is the pointer the page was told about (html[data-pointer]), as the density tokens do. */
+:root[data-pointer="coarse"] .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; }

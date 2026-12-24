@@ -106,7 +106,7 @@ it.each(["still open", "newer teammate edit", "replaced after refresh"] as const
     expect(row(replacement)?.querySelector(".t-title")?.textContent).toBe(replacement.title);
     expect(fx.sync).toHaveBeenCalledTimes(beforeSync + 1);
     await act(() => must(row(newer)).click());
-    expect(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe(newer.title);
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value).toBe(newer.title);
     expect(notes()?.value).toBe(saved.notes);
   } else {
     // Another teammate's confirmed Board change removed the first row, not the same-title second task.
@@ -198,7 +198,7 @@ it.each(["commit already counted", "refresh before commit", "no competing refres
     if (ordering !== "no competing refresh") {
       await addPeer();
       await act(() => fx.poll());
-      await vi.waitFor(() => expect(badge()).toBe(ordering === "commit already counted" ? "2 comments" : "1 comments"));
+      await vi.waitFor(() => expect(badge()).toBe(ordering === "commit already counted" ? "2 comments" : "1 comment"));
     }
     const before = readBoard.mock.calls.length;
     await act(async () => {
@@ -207,7 +207,7 @@ it.each(["commit already counted", "refresh before commit", "no competing refres
       await new Promise(resolve => setTimeout(resolve, 0));
     });
     expect(input().value).toBe("");
-    expect(badge()).toBe(ordering === "refresh before commit" ? "1 comments" : "2 comments");
+    expect(badge()).toBe(ordering === "refresh before commit" ? "1 comment" : "2 comments");
     expect(readBoard).toHaveBeenCalledTimes(before);
     expect(row(replacement)?.querySelector(".cc")).toBeNull();
     expect(writers.sort()).toEqual(["a", "b"]);

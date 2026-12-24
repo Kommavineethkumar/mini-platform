@@ -54,6 +54,8 @@ export interface ReviewPanelProps {
   draftKv?: DraftKv;
   draftWorkspace?: string;
   isDraftScopeCurrent?: (account: string, workspace: string | undefined) => boolean;
+  /** True while a comment or a reply is written here and not sent, for the Reader to ask before a PDF is closed from the sidebar. */
+  unsent?: { current: boolean };
 }
 
 type OpenDraft = Draft & { savedId?: string };
@@ -86,7 +88,8 @@ function ReviewPane(p: ReviewPanelProps) {
   // Focus leaving an IME input is not proof that its final text was committed.
   const historyComposition = useRef<EventTarget | null>(null);
   const historyDraftVisit = useRef(0);
-  const hasOpenDraft = useRef(false);
+  const ownUnsent = useRef(false);
+  const hasOpenDraft = p.unsent ?? ownUnsent;
   const compositionIn = (container: Element | null) =>
     composing.current instanceof Node && !!container?.contains(composing.current);
   const [drafts, setDrafts] = useState<Record<string, OpenDraft>>({});
@@ -226,7 +229,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const closed = useRef(false);
   useLayoutEffect(() => {
     closed.current = false;
-    return () => { closed.current = true; };
+    return () => { closed.current = true; hasOpenDraft.current = false; };
   }, []);
   const close = () => {
     if (closed.current) return;

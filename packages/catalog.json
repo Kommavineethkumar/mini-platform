@@ -11342,14 +11342,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.1.1",
-    "sha256": "b0626e784aeb6186a0a82c2178e8b2c4ae94ab7774bb54e1738261b8f2e683ec",
-    "size": 177686,
+    "version": "0.3.0",
+    "sha256": "8427ea906d43c1cedbfcf6e68829505abcc458758f12d4e19c2de1ea709d5b66",
+    "size": 196132,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.1.1",
+      "version": "0.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11687,6 +11687,50 @@
           }
         }
       ],
+      "settings": [
+        {
+          "key": "labsLeftOff",
+          "type": "boolean",
+          "title": "Labs: Pick up where you left off",
+          "description": "Above the check-in form, the Up next and Blockers lines of your own last check-in show as a short list. Done puts a line in Completed, Still going keeps it where it was, and Drop leaves it out. Nothing is added until you press, a press can be taken back, and text you typed is never removed or added twice. In a shared project it shows only when the portal confirms which check-in is yours. Hidden when there is nothing to pick up, and after you post. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsBlockersStay",
+          "type": "boolean",
+          "title": "Labs: Blockers that stay",
+          "description": "Above Recent check-ins, a small section gathers the blockers in each person's latest check-in, with who wrote it, since when, and in how many of their check-ins in a row it has been there, oldest first. The same blocker is matched by its words, so a reworded one counts as new, and only the check-ins the app loads are counted. Press one to go to its check-in, or copy the list as text. Nothing shows when there are none. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsHealthWeeks",
+          "type": "boolean",
+          "title": "Labs: How it is going, week by week",
+          "description": "Above the check-ins, a small strip shows the health the check-ins gave in each of the last 8 weeks (on track, at risk, off track or no check-in), with one plain sentence about it. Weeks start on Monday. A week with several check-ins goes by its last one, with a dot when they differed; weekly checks and release snapshots Mini posts are not counted. Press a week to see only its check-ins, and Show all weeks to go back. Needs two weeks with check-ins to show. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRoundUp",
+          "type": "boolean",
+          "title": "Labs: Weekly round-up",
+          "description": "Round-up, beside Recent check-ins, gathers this week's or last week's check-ins into one page: what is completed, what is up next and what is in the way, by person or by section, with each person's health in words and counts. A line written in several check-ins shows once, where that person's latest one put it. Updates in another form show in full under Other updates, and the page lists the check-ins it used. Copy it as text or as Markdown. It only rearranges what people wrote and sends nothing. Weeks start on Monday, and only the check-ins the app loads are counted. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsWhosIn",
+          "type": "boolean",
+          "title": "Labs: Who has checked in",
+          "description": "In a shared project, a quiet line under Recent check-ins says how many people have checked in this week and who has not yet. Press it to see both lists and to choose today or this week, which is remembered on this device. The people are those who can add to the project's board, matched by who they are and never by name. Posts Mini makes by itself are not counted, and no one is told or reminded. If the people cannot be read, only those who have checked in show. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAtAGlance",
+          "type": "boolean",
+          "title": "Labs: Read it at a glance",
+          "description": "In Recent check-ins, each check-in shows as three short lists, Completed, Up next and Blockers, with how many things each holds, instead of its text with heading marks. A long list shows its first lines, and Show all opens the rest; a search opens the check-in whose folded lines it finds. A part with nothing in it is left out. Updates in another form show as they do today, and Copy still copies the original text. Off by default; also in Settings › Labs.",
+          "default": false
+        }
+      ],
       "capabilities": [
         {
           "id": "portal.api",
@@ -11710,8 +11754,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],
@@ -12419,14 +12461,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "sha256": "6de1ad9b0e417688c7fafcc1e217bf4aa134d0138eb62e8ba1a1cbd4e16d9f8f",
     "size": 546033,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13048,6 +13090,16 @@
           "title": "Save automatically",
           "description": "Saves a file a moment after you stop typing. A file that changed on disk since you opened it, or a draft with no file name yet, is left for you to save.",
           "default": false
+        }
+      ],
+      "extensionPoints": [
+        {
+          "id": "editor.command",
+          "version": "1.0.0",
+          "title": "Commands in the More menu",
+          "ui": {
+            "slot": "context-menu"
+          }
         }
       ],
       "roles": [
@@ -13867,14 +13919,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.1.0",
-    "sha256": "e5bba38643081eaf281b411ce47a47bcdb1e0ce8a8c2b2f7412543a90ad88574",
-    "size": 163361,
+    "version": "0.2.0",
+    "sha256": "a8c226a2ef3717943c2b7ff23a18e26f38ad1ebbe2d60fd3c63a7fdeb28616a7",
+    "size": 176059,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14299,18 +14351,6 @@
             "category": "$.category",
             "expectedWorkspace": "$.expectedWorkspace"
           }
-        },
-        {
-          "intent": "focus.start",
-          "title": "Start a focus block",
-          "action": "focus.session.start.v1",
-          "map": {
-            "title": "$.title",
-            "minutes": "$.minutes",
-            "linkedHourId": "$.linkedHourId",
-            "category": "$.category",
-            "expectedWorkspace": "$.expectedWorkspace"
-          }
         }
       ],
       "widgets": [
@@ -14339,6 +14379,29 @@
             "markdown": "Focus · Idle"
           },
           "privacy": "private"
+        }
+      ],
+      "settings": [
+        {
+          "key": "labsFocusTasks",
+          "type": "boolean",
+          "title": "Labs: Start from your tasks",
+          "description": "Before a focus block starts, lists your own open tasks from the Team board under the Start button: past their date or due within a week first, then those under way. Pressing one puts its title in the intention; you still press Start. When a block that came from a task completes, Open task opens it on the board. Focus only reads the board and never changes a task; without Team board nothing is asked or shown. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsParkThought",
+          "type": "boolean",
+          "title": "Labs: Park a thought",
+          "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task on the Team board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsBestHours",
+          "type": "boolean",
+          "title": "Labs: When you focus best",
+          "description": "Under your recent blocks, a small picture of your finished focus blocks from the last 60 days (at most the latest 100), added up by hour of the day and by day of the week, with a plain sentence and the numbers. It shows when your blocks ran, not how well they went, and goes by when each one started, so a paused block may have run later than shown. It needs 8 blocks on 4 days, is worked out on this device and is shared with no one. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ]
     }
@@ -20846,14 +20909,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.1.2",
-    "sha256": "63429021995188c7ba0c00ed0c905f55cdfea9ff08e1b0e14e47f9a781dbbcbd",
-    "size": 493165,
+    "version": "1.2.0",
+    "sha256": "bf48b49682dfc33cac50650b561be7ada4788d47c73c5ebfb2a7ce1165e40f55",
+    "size": 569243,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.1.2",
+      "version": "1.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21530,25 +21593,29 @@
             "title": "$.title",
             "notes": "{$.url}\n\n{$.excerpt}"
           }
+        }
+      ],
+      "settings": [
+        {
+          "key": "labsWalkBoard",
+          "type": "boolean",
+          "title": "Labs: Walk the board",
+          "description": "Adds Walk the board to the board's More menu: a large view for a stand-up that goes one person at a time (then unassigned tasks, then bots) through what is in progress, blocked or overdue, done recently and next. Press a task to open it, use the buttons or the arrow keys to move on, and mark who is away. A quiet clock shows the time so far, with a guide per person that you can change or turn off, and the end is a short summary to copy. It goes by the tasks on this board and when they last changed, changes no task and tells nobody. Off by default; also in Settings › Labs.",
+          "default": false
         },
         {
-          "intent": "create.task",
-          "title": "Add to the team board",
-          "action": "teamboard.task.create.v1",
-          "map": {
-            "title": "$.title",
-            "notes": "$.notes",
-            "due": "$.due"
-          }
+          "key": "labsWhoHasRoom",
+          "type": "boolean",
+          "title": "Labs: Who has room",
+          "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in the next 7 days, overdue and blocked, and a bar to compare. Press a number to see those tasks. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
+          "default": false
         },
         {
-          "intent": "share.url",
-          "title": "Add as a task",
-          "action": "teamboard.task.create.v1",
-          "map": {
-            "title": "$.title",
-            "notes": "{$.url}\n\n{$.excerpt}"
-          }
+          "key": "labsQuietCards",
+          "type": "boolean",
+          "title": "Labs: Cards gone quiet",
+          "description": "A card that was started and has not changed for a while says so with a quiet line, such as No change in 9 days, and a Gone quiet quick filter appears under Filters while there is one. Choose 3, 5, 7 or 14 days there, remembered on this device. It goes by the last edit or move, so comments do not count as a change. Cards in the first column, finished cards, tasks a bot is working on and decisions with a review date are left out. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "orgSettings": [
@@ -21672,8 +21739,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],

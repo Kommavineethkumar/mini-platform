@@ -2,9 +2,11 @@
 // and the three ways in: an app update (state/updates.ts), a relink while making an app (state/appReloads.ts) and Mini's
 // own Install and restart (state/appUpdate.ts). Each falls back to what it did before when the lab is off.
 import { getMotion } from "@mini/kit";
-import { framesOf, onFrameReady, post } from "../frame/bridge";
+import { framesOf, onFrameReady } from "../frame/bridge";
+import { tellToSave } from "../frame/tellToSave";
 import { announce } from "./announce";
-import { appById, refreshApps } from "./store";
+import { findItem } from "./layout";
+import { appById, layout, refreshApps } from "./store";
 import {
   beginMolt, closeWindow, MINI_PENDING_LS, noteShown, openWindowAfterRestart, readMiniPending, revealPane,
   type Box, type MoltDeps, type MoltHandle, type MoltInfo, type Pt,
@@ -52,7 +54,7 @@ export const shellMoltDeps: MoltDeps = {
   },
   press: () => (press && Date.now() - press.at < PRESS_MS ? press.p : undefined),
   reduced: reducedMotion,
-  discard: (appId) => { for (const ctx of framesOf(appId)) if (ctx.ready) post(ctx, { type: "lifecycle", state: "discarding" }); },
+  discard: (appId) => { for (const ctx of framesOf(appId)) if (ctx.ready) void tellToSave(ctx, findItem(layout.peek(), ctx.itemId)?.viewId ?? "main"); },
   whenReady: (itemId, ms) => new Promise<boolean>((resolve) => {
     let off = () => {};
     const t = setTimeout(() => { off(); resolve(false); }, ms);

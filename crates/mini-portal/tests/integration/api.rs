@@ -346,7 +346,15 @@ fn orgs_workspaces_projects_and_permissions() {
     // patch and member listing
     p.ok(p.call("PATCH", &format!("/workspaces/{}", w.eng), Some(&w.op), Some(json!({"name": "Eng"}))));
     assert_eq!(p.call("PATCH", &format!("/orgs/{}", w.org), Some(&member), Some(json!({"name": "X"}))).0, 403);
-    p.ok(p.call("PATCH", &format!("/orgs/{}", w.org), Some(&w.op), Some(json!({"color": "#3366ff"}))));
+    let org = format!("/orgs/{}", w.org);
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    let set = p.ok(p.call("PATCH", &org, Some(&w.op), Some(json!({"color": "#3366ff", "logoSvg": svg}))));
+    assert_eq!((&set["org"]["color"], &set["org"]["logoSvg"]), (&json!("#3366ff"), &json!(svg)));
+    // left out: kept; null: removed
+    let one = p.ok(p.call("PATCH", &org, Some(&w.op), Some(json!({"color": null}))));
+    assert_eq!((&one["org"]["color"], &one["org"]["logoSvg"]), (&json!(null), &json!(svg)));
+    let none = p.ok(p.call("PATCH", &org, Some(&w.op), Some(json!({"logoSvg": null}))));
+    assert_eq!(none["org"]["logoSvg"], json!(null));
     let members = p.ok(p.get(&format!("/orgs/{}/members?q=rahul", w.org), &w.op));
     assert_eq!(members["members"].as_array().unwrap().len(), 1);
     let pm = p.ok(p.get(&format!("/projects/{}/members", w.project), &w.op));

@@ -133,6 +133,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   termdrop: "Drop files on Terminal to paste where they are.",
   capitalwords: "Tells you in plain sentences how your hours changed from last week.",
   river: "See your day as a flowing line, with free time in between.",
+  findtime: "Offers times when everyone on an event is free, and says who is busy.",
+  holdfocus: "Shows the open stretches in your week, and holds one for you with a press.",
+  secondclock: "Shows another city's time beside yours in the week and day.",
   pond: "Shows how hard each part of Mini is working, as a living picture.",
   moldtalk: "Say how a table or chart should change, and it changes.",
   policyread: "Read your organisation's rules in plain sentences.",
@@ -227,6 +230,36 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   rehearse: "A getting-started list that shows each step on your own screen.",
   fifteen: "Fill in one sentence during setup, and Mini arranges itself to match.",
   door: "Before you join an organisation, see what it can and cannot see.",
+  // Focus
+  focustasks: "Pick one of your own tasks to focus on, and open it when you finish.",
+  parkthought: "Put a thought aside during a block, and deal with it after.",
+  besthours: "Shows the hours and days when most of your focus blocks ran.",
+  // Board
+  walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
+  whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
+  quietcards: "Marks the started cards that nobody has touched for a few days.",
+  // Check-ins
+  leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
+  blockersstay: "Lists what is still in everyone's way, and since when.",
+  healthweeks: "See how the last 8 weeks went, one mark for each week.",
+  roundup: "Gathers a week's check-ins from everyone into one page to read or copy.",
+  whosin: "Says how many people have checked in, and who has not yet.",
+  sayitshort: "Shows each check-in as short lists instead of one block of text.",
+  // Notes
+  todos: "Every open to-do from all your notes on one page, ready to tick.",
+  todaynote: "One note for each day, with yesterday's open to-dos brought over in one press.",
+  quickinsert: "Type / in a note to add a heading, to-do, table, date or link.",
+  outline: "See a long note's headings beside it, and jump to any of them.",
+  // Files
+  filepreviews: "See pictures and laid-out Markdown pages right in Files.",
+  filetables: "Sort and filter a CSV file, and see the total of each column.",
+  pickseveral: "Tick several files, then move, copy, rename or remove them together.",
+  filespace: "See which folders and files are biggest, and files kept twice.",
+  // Editor
+  grid: "Edit a CSV file as a table, with rows, columns and cells.",
+  parts: "Jump to a heading, function or column from a short list.",
+  bothviews: "Write Markdown on the left and see the finished page on the right.",
+  filechanges: "Marks beside the lines you changed, with what they said before.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

@@ -53,13 +53,13 @@ it("stacks the Cmd-clicked tabs under the name typed, then Undo takes the stack 
   expect(row("Tab a").getAttribute("aria-label")).toContain("picked");
 
   rightClick("Tab c");
-  const item = menuItem("Make a stack of 2 tabs…");
+  const item = menuItem("Make a group of 2 tabs…");
   expect(item).toBeDefined();
   act(() => { must(item, "menu item").click(); });
   const d = must(dialog(), "dialog");
   expect(d).not.toBeNull();
   const name = must(d.querySelector<HTMLInputElement>("input:not([type=checkbox])"), "name");
-  expect(name.value).toBe("Stack 1");
+  expect(name.value).toBe("Group 1");
   const boxes = [...d.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
   // The pressed row first, then the other pick, then the rest a stack may take; the pinned tab is not offered.
   expect(boxes.map((b) => b.checked)).toEqual([true, true, false]);
@@ -67,14 +67,14 @@ it("stacks the Cmd-clicked tabs under the name typed, then Undo takes the stack 
 
   act(() => { name.value = "Reading"; name.dispatchEvent(new Event("input", { bubbles: true })); });
   cmd.mockResolvedValueOnce({ groupId: "g9", ids: ["c", "a"] });
-  const make = [...d.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Stack 2 tabs");
+  const make = [...d.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Group 2 tabs");
   act(() => { must(make, "make button").click(); });
   await flush();
   expect(cmd).toHaveBeenCalledWith(expect.objectContaining({ id: "c" }), "action", { action: "stack:make", with: ["a"], name: "Reading" });
   expect(dialog()).toBeNull();
   expect(pickedRows.value.size).toBe(0);
   const t = must(toasts.value.at(-1), "toast");
-  expect(t.text).toBe("Made the stack “Reading” with 2 tabs.");
+  expect(t.text).toBe("Made the group “Reading” with 2 tabs.");
   expect(t.action).toBe("Undo");
   cmd.mockResolvedValueOnce({});
   act(() => { must(t.onAction, "undo")(); });
@@ -87,7 +87,7 @@ it("offers a stack of one from a plain row's menu, and Escape lets the picks go"
   act(() => { row("Tab b").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(pickedRows.value.size).toBe(0);
   rightClick("Tab b");
-  act(() => { must(menuItem("Make a stack…"), "menu item").click(); });
+  act(() => { must(menuItem("Make a group…"), "menu item").click(); });
   const boxes = [...must(dialog(), "dialog").querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
   expect(boxes.map((b) => b.checked)).toEqual([true, false, false]);
   expect(must(must(dialog(), "dialog").querySelector<HTMLInputElement>("input:not([type=checkbox])"), "name").value).toBe("b.example");
@@ -95,5 +95,5 @@ it("offers a stack of one from a plain row's menu, and Escape lets the picks go"
   act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   makeStackAsk.value = null;
   rightClick("Tab pin");
-  expect(menuItem("Make a stack")).toBeUndefined();
+  expect(menuItem("Make a group")).toBeUndefined();
 });

@@ -1,0 +1,240 @@
+// "Type / to add" (labs): the rules, without a view. What the characters before the caret ask for, which choices match, and
+// the edit a choice makes; and what a paste becomes (spreadsheet cells as a table, a web address over words as a link).
+// Every edit is one stretch of the text replaced by another, so one Undo takes it back.
+
+export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note";
+export interface AddChoice { id: AddId; label: string; /** An icon of the kit, or a sign of a character or two drawn in its place. */ icon?: string; glyph?: string; /** The marks it writes, shown at the end of the row. */ hint?: string; /** Other words people look for it by. */ words: string }
+
+export const ADD_CHOICES: readonly AddChoice[] = [
+  { id: "heading", label: "Heading", glyph: "H", hint: "##", words: "title section h2" },
+  { id: "subheading", label: "Small heading", glyph: "h", hint: "###", words: "subheading subtitle h3" },
+  { id: "todo", label: "To-do", icon: "check", hint: "- [ ]", words: "todo task checkbox checklist" },
+  { id: "bullets", label: "Bulleted list", icon: "list", hint: "-", words: "bullets unordered points" },
+  { id: "numbers", label: "Numbered list", glyph: "1.", hint: "1.", words: "ordered steps" },
+  { id: "table", label: "Table", icon: "grid", hint: "| |", words: "columns rows cells" },
+  { id: "quote", label: "Quote", glyph: "“", hint: ">", words: "blockquote citation" },
+  { id: "code", label: "Code", icon: "code", hint: "```", words: "snippet block" },
+  { id: "divider", label: "Divider", icon: "minus", hint: "---", words: "line rule separator" },
+  { id: "date", label: "Today's date", icon: "cal", words: "date day calendar" },
+  { id: "note", label: "Link to a note", icon: "link", hint: "[[", words: "wiki page reference" },
+];
+
+/** `at`: where the "/" or "[[" starts. The token runs from there to the caret. */
+export interface Asked { kind: "add" | "note"; at: number; query: string }
+
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
+
+/** Whether offset `pos` is inside a fenced code block, or on one of its fence lines. */
+export function inFence(text: string, pos: number): boolean {
+  let open: string | null = null;
+  for (let ls = 0; ls <= pos; ) {
+    let le = text.indexOf("\n", ls);
+    if (le < 0) le = text.length;
+    const m = FENCE.exec(text.slice(ls, le));
+    const mark = m?.[1];
+    const here = pos <= le;
+    if (mark) {
+      if (here) return true;
+      if (!open) open = mark;
+      else if (mark[0] === open[0] && mark.length >= open.length && !m?.[2]?.trim()) open = null;
+    } else if (here) return open !== null;
+    ls = le + 1;
+  }
+  return open !== null;
+}
+
+const lineFrom = (text: string, pos: number) => text.lastIndexOf("\n", pos - 1) + 1;
+const lineTo = (text: string, pos: number) => { const i = text.indexOf("\n", pos); return i < 0 ? text.length : i; };
+/** Whether `before` (a line up to the caret) leaves a code span open. */
+const inCodeSpan = (before: string) => (before.split("`").length - 1) % 2 === 1;
+
+/**
+ * What the text just before the caret asks for: "/word" at the start of a line or after a space, or "[[words". Nothing in
+ * code, and nothing in "and/or", "https://" or "/usr/bin".
+ */
+export function asked(text: string, caret: number): Asked | null {
+  const ls = lineFrom(text, caret);
+  const before = text.slice(ls, caret);
+  const link = /\[\[([^[\]|]{0,80})$/.exec(before);
+  const add = link ? null : /(?:^|\s)\/((?:[^\s/][^/]{0,23})?)$/.exec(before);
+  const hit = link ?? add;
+  if (!hit || inCodeSpan(before.slice(0, hit.index)) || inFence(text, caret)) return null;
+  const query = hit[1] ?? "";
+  return { kind: link ? "note" : "add", at: caret - query.length - (link ? 2 : 1), query };
+}
+
+/** The choices a typed word leaves, best first: the label's own start, then a later word of it, then its other names. */
+export function matchChoices(query: string, choices: readonly AddChoice[] = ADD_CHOICES): AddChoice[] {
+  const q = query.toLowerCase();
+  if (!q) return [...choices];
+  const rank = (c: AddChoice): number => {
+    const label = c.label.toLowerCase();
+    if (label.startsWith(q)) return 0;
+    if (q.includes(" ")) return 9;
+    if (label.split(/[\s-]+/).some((w) => w.startsWith(q))) return 1;
+    return c.words.split(" ").some((w) => w.startsWith(q)) ? 2 : 9;
+  };
+  return choices.map((c) => ({ c, r: rank(c) })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r).map((x) => x.c);
+}
+
+export const NOTE_ROWS = 8;
+const LINKABLE = /^[^[\]|\n]+$/;
+/** Note titles for "[[", in the order given (most recent first) among equals: a title's start, then a word's, then anywhere. */
+export function matchTitles(query: string, titles: readonly string[], max = NOTE_ROWS): string[] {
+  const q = query.trim().toLowerCase();
+  const seen = new Set<string>();
+  const groups: [string[], string[], string[]] = [[], [], []];
+  for (const raw of titles) {
+    const title = raw.trim(), key = title.toLowerCase();
+    // A title that holds link marks cannot be pointed at by one.
+    if (!title || seen.has(key) || !LINKABLE.test(title)) continue;
+    seen.add(key);
+    const at = key.indexOf(q);
+    if (at < 0) continue;
+    groups[at === 0 ? 0 : key.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q)) ? 1 : 2].push(title);
+    if (groups[0].length >= max) break;
+  }
+  return groups.flat().slice(0, max);
+}
+
+/** Replace `from`..`to` with `insert`, then select `selFrom`..`selTo` of the new text. */
+export interface Edit { from: number; to: number; insert: string; selFrom: number; selTo: number }
+const edit = (from: number, to: number, insert: string, selFrom = from + insert.length, selTo = selFrom): Edit => ({ from, to, insert, selFrom, selTo });
+
+/** A mark a line can start with: a heading, a quote, a to-do, a bullet or a number. Another one takes its place. */
+const LINE_MARK = /^(?:#{1,6}\s+|>\s?|(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)/;
+const NUMBERED = /^(\s*)(\d{1,8})([.)])\s/;
+
+function markFor(id: AddId, text: string, ls: number, indent: string): string | null {
+  switch (id) {
+    // The note's first line is its title.
+    case "heading": return ls === 0 ? "# " : "## ";
+    case "subheading": return "### ";
+    case "todo": return "- [ ] ";
+    case "bullets": return "- ";
+    case "quote": return "> ";
+    case "numbers": {
+      const prev = ls > 0 ? NUMBERED.exec(text.slice(lineFrom(text, ls - 1), ls - 1)) : null;
+      return prev && prev[1] === indent ? `${Number(prev[2]) + 1}${prev[3]} ` : "1. ";
+    }
+    default: return null;
+  }
+}
+
+/** What a block needs around it to stand on lines of its own between `left` and `right` (the text before and after it). */
+function gaps(left: string, right: string): [before: string, after: string] {
+  const before = !left || left.endsWith("\n\n") || left === "\n" ? "" : left.endsWith("\n") ? "\n" : "\n\n";
+  const after = !right ? "" : right.startsWith("\n") ? (right.startsWith("\n\n") || right === "\n" ? "" : "\n") : "\n\n";
+  return [before, after];
+}
+
+const BLOCKS = {
+  table: { text: "| Column 1 | Column 2 |\n| --- | --- |\n|  |  |", sel: [2, 10] },
+  code: { text: "```\n\n```", sel: [4, 4] },
+} as const;
+
+/** The edit choosing `id` makes, for the "/" token at `at`..`caret`. `today` is today's date in words. */
+export function editFor(id: AddId, text: string, at: number, caret: number, today: string): Edit {
+  if (id === "date") return edit(at, caret, today);
+  if (id === "note") return edit(at, caret, "[[");
+  const ls = lineFrom(text, at), le = lineTo(text, caret);
+  const head = text.slice(ls, at), tail = text.slice(caret, le);
+  const indent = /^[ \t]*/.exec(head)?.[0] ?? "";
+  const mark = markFor(id, text, ls, indent);
+  if (mark !== null) {
+    // The mark goes to the start of the line, in place of the one there, and the words already on it stay.
+    const kept = head.slice(indent.length).replace(LINE_MARK, "");
+    const words = tail ? kept : kept.replace(/\s+$/, "");
+    const start = indent + mark + words;
+    return edit(ls, le, start + tail, ls + start.length);
+  }
+  // A block of its own: under what is already on the line, clear of the lines around it.
+  const words = head.trimEnd();
+  const from = words ? ls + words.length : ls;
+  const rest = tail.trimStart();
+  const to = le - rest.length;
+  const [before, after] = gaps(text.slice(0, from), text.slice(to));
+  if (id === "divider") {
+    const more = after || (to < text.length ? "" : "\n");
+    const insert = `${before}---${more}`;
+    return edit(from, to, insert, from + insert.length + (more ? 0 : 1));
+  }
+  const block = BLOCKS[id === "table" ? "table" : "code"];
+  const start = from + before.length;
+  return edit(from, to, before + block.text + after, start + block.sel[0], start + block.sel[1]);
+}
+
+/** The edit that finishes "[[" with a note's title; a closing "]]" already after the caret is taken in, not doubled. */
+export function linkNote(text: string, at: number, caret: number, title: string): Edit {
+  return edit(at, text.startsWith("]]", caret) ? caret + 2 : caret, `[[${title}]]`);
+}
+
+// ---- pasting
+
+/** A web address and nothing else. */
+const ADDRESS = /^https?:\/\/[^\s<>"]+$/i;
+const plain = (s: string) => s.replace(/\r\n?/g, "\n");
+
+/** Cells copied from a spreadsheet: rows split by lines and cells by tabs; a cell in quotes may hold either. */
+function cellsOf(raw: string): string[][] {
+  const text = raw.endsWith("\n") ? raw.slice(0, -1) : raw;
+  const rows: string[][] = [];
+  let row: string[] = [], i = 0;
+  for (;;) {
+    let cell: string;
+    const quoted = text[i] === '"' ? /^"((?:[^"]|"")*)"(?=[\t\n]|$)/.exec(text.slice(i)) : null;
+    if (quoted) { cell = (quoted[1] ?? "").replace(/""/g, '"'); i += quoted[0].length; }
+    else { const m = /[\t\n]/g; m.lastIndex = i; const end = m.exec(text)?.index ?? text.length; cell = text.slice(i, end); i = end; }
+    row.push(cell);
+    if (text[i] === "\t") { i++; continue; }
+    rows.push(row); row = [];
+    if (i >= text.length) return rows;
+    i++;
+  }
+}
+
+/** The most text a paste may hold and still be drawn as a table: past it, it stays as pasted. */
+export const TABLE_MAX = 200_000;
+
+/** The Markdown table for pasted spreadsheet cells, or null when `raw` is not a grid of at least two columns. */
+export function tableFromCells(raw: string): { text: string; rows: number; columns: number } | null {
+  const clean = plain(raw);
+  if (!clean.includes("\t") || clean.length > TABLE_MAX) return null;
+  const rows = cellsOf(clean);
+  const columns = rows[0]?.length ?? 0;
+  // Every row has the same cells. Lines that merely start with a tab are indented text (code), not a grid.
+  if (columns < 2 || rows.some((r) => r.length !== columns) || rows.every((r) => !r[0]?.trim())) return null;
+  const line = (r: string[]) => `| ${r.map((c) => c.trim().replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|")).join(" | ")} |`;
+  const [head = [], ...body] = rows;
+  return { text: [line(head), `|${" --- |".repeat(columns)}`, ...body.map(line)].join("\n"), rows: rows.length, columns };
+}
+
+/** `plain` is the edit an ordinary paste makes; `rich` is made on top of it, so one Undo goes back to the plain one. */
+export interface PasteEdits { plain: Edit; rich: Edit; said: string }
+
+/** What pasting `raw` over `from`..`to` becomes, or null when an ordinary paste is right. */
+export function pasteFor(text: string, from: number, to: number, raw: string): PasteEdits | null {
+  const ls = lineFrom(text, from);
+  const line = text.slice(ls, from);
+  const table = tableFromCells(raw);
+  const address = !table && to > from ? raw.trim() : "";
+  if (!table && !ADDRESS.test(address)) return null;
+  if (inCodeSpan(line) || inFence(text, from)) return null;
+  const pasted = plain(raw);
+  if (table) {
+    // Inside a table that is already there, the cells are the person's to place.
+    if (/^\s*\|/.test(line)) return null;
+    const [before, after] = gaps(text.slice(0, from), text.slice(to));
+    return {
+      plain: edit(from, to, pasted),
+      rich: edit(from, from + pasted.length, before + table.text + after, from + before.length + table.text.length),
+      said: `Pasted as a table with ${table.columns} columns and ${table.rows} ${table.rows === 1 ? "row" : "rows"}. Undo to keep the plain text.`,
+    };
+  }
+  const chosen = text.slice(from, to), words = chosen.trim();
+  // Words that hold link marks, more than one line, an address, or the address part of a link already there stay an ordinary paste.
+  if (!words || /[[\]\n]/.test(words) || ADDRESS.test(words) || line.endsWith("](")) return null;
+  const lead = chosen.slice(0, chosen.indexOf(words)), trail = chosen.slice(lead.length + words.length);
+  const url = address.replace(/\(/g, "%28").replace(/\)/g, "%29");
+  return { plain: edit(from, to, pasted), rich: edit(from, from + pasted.length, `${lead}[${words}](${url})${trail}`), said: "Pasted as a link. Undo to keep the plain address." };
+}

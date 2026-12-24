@@ -18,11 +18,11 @@ const PATHS: Record<ToolEntry["value"], JSX.Element> = {
   connector: <path d="M2.5 13.5l11-11M9 2.5h4.5V7" />,
 };
 
-/** The glyph of a tool, 16 px square. */
-export function ToolIcon({ tool }: { tool: ToolEntry["value"] }) {
+/** The glyph of a tool, 16 px square; of a kind this build does not know, a dashed box, as the board draws it. */
+export function ToolIcon({ tool }: { tool: ToolEntry["value"] | (string & {}) }) {
   return (
     <svg class="tool-ico" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-      {PATHS[tool]}
+      {Object.hasOwn(PATHS, tool) ? PATHS[tool as ToolEntry["value"]] : <rect x="2.5" y="3" width="11" height="10" stroke-dasharray="2 2" />}
     </svg>
   );
 }

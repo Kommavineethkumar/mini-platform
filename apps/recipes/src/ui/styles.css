@@ -57,7 +57,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   flex: none;
 }
 .rc-tile.agent { color: var(--agent-ink); background: var(--agent-wash); box-shadow: none; }
-.rc-tile.missing { color: var(--faint); box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair)); opacity: .7; }
+.rc-tile.missing { color: var(--faint); background: transparent; box-shadow: none; outline: 1px dashed var(--faint); outline-offset: -1px; } /* an app that is not installed: an empty dashed tile, not a paler one */
 
 .rc-kind {
   font-size: var(--fs-meta);
@@ -166,10 +166,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 }
 .rc-group .cap { font-size: var(--fs-sm); letter-spacing: 0; text-transform: none; color: var(--muted); font-weight: var(--fw-medium); }
 
-.rc-days { display: flex; gap: var(--sp-15); }
+.rc-days { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .rc-day {
-  width: 32px;
-  height: 30px;
+  width: max(32px, var(--hit-sm));
+  min-height: max(30px, var(--hit-sm));
   border-radius: var(--c-chip-r, var(--r-sm));
   border: 0;
   background: var(--fill2);
@@ -237,7 +237,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 @media (prefers-reduced-motion: reduce) { .rc-card, .rc-day, .rc-side .item { transition: none; } }
 :root[data-motion="reduced"] :is(.rc-card, .rc-day, .rc-side .item) { transition: none; }
-@media (forced-colors: active) { .rc-card, .rc-steps li, .rc-prompt, .rc-day, .rc-kind, .rc-side .item { border: 1px solid CanvasText; box-shadow: none; } .rc-steps li:not(:last-child)::after { background: CanvasText; } }
+@media (forced-colors: active) { .rc-card, .rc-steps li, .rc-prompt, .rc-day, .rc-kind, .rc-side .item { border: 1px solid CanvasText; box-shadow: none; } .rc-steps li:not(:last-child)::after { background: CanvasText; } .rc-result, .rc-fail { border: 1px solid CanvasText; } }
 
 /* Long unbroken text (a URL in a description, a long input name) wraps inside a sheet instead of running past its edge. */
 .mini-sheet .dh .tt, .mini-sheet .dh .st, .mini-sheet .lbl, .mini-sheet .hint { overflow-wrap: anywhere; }
@@ -258,7 +258,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-evt-cap { font-size: var(--fs-sm); color: var(--muted); font-weight: var(--fw-medium); }
 .rc-evt-opt { display: flex; justify-content: space-between; gap: var(--sp-2); align-items: baseline; text-align: left; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .rc-evt-opt:hover { background: var(--hover); }
-.rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); }
+.rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1.5px var(--ink2); font-weight: var(--fw-medium); } /* style-ok: the chosen row's edge */
 .rc-evt-opt code { overflow-wrap: anywhere; }
 .rc-evt-foot { display: flex; gap: var(--sp-2); }
 
@@ -307,3 +307,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* "New" on a recipe added in the last week: a small rounded badge in the accent wash. */
 .rc-new .mini-badge { border-radius: var(--r-pill); font-weight: var(--fw-medium); }
+
+/* Windows contrast themes: the chosen days and the chosen event were only a fill. */
+@media (forced-colors: active) {
+  .rc-day[aria-pressed="true"], .rc-evt-opt[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

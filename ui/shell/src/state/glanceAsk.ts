@@ -3,7 +3,7 @@
 // more than the command bar can. An answer can take minutes: the press is taken at once and what happens next is published in the glance
 // model. Pure of signals and of the host: glanceBoot.ts hands both in.
 import type { InvokeRequest, InvokeResponse } from "@mini/types";
-import { GLANCE_TURNS_MAX, type GlanceAskTo, type GlanceChat, type GlanceMade, type GlanceTurn } from "./glanceChat";
+import { GLANCE_TURNS_MAX, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade, type GlanceTurn } from "./glanceChat";
 import { parseAgentCard } from "./runCard";
 
 export const ASK_ACTION: Record<GlanceAskTo, string> = { agent: "agent.ask.v1", builder: "builder.draft.create.v1", notes: "notes.create.v1" };
@@ -11,9 +11,9 @@ export const CHAT_READ = "agent.conversations.read.v1";
 export const RUN_GET = "agent.run.get.v1";
 export const RUN_CANCEL = "agent.run.cancel.v1";
 /** How often a run going from here is asked where it is. Only while one is. */
-export const ASK_POLL_MS = 1500;
+export const ASK_POLL_MS = 700;
 export const ASK_WORDS = {
-  thinking: "Thinking…", waiting: "Waiting for your answer", stopping: "Stopping…", stopped: "Stopped.", empty: "The agent gave no answer.",
+  thinking: "Thinking…", writing: "Writing…", waiting: "Waiting for your answer", stopping: "Stopping…", stopped: "Stopped.", empty: "The agent gave no answer.",
   failed: "That did not work.", approval: "This needs your approval first. It is under Needs you.",
 } as const;
 
@@ -31,7 +31,8 @@ export interface AskDeps {
 }
 
 export interface Asker {
-  ask(to: GlanceAskTo, text: string): void;
+  /** `bot`: the person's own bot the message is for; its chat is the one the Agent keeps for it. */
+  ask(to: GlanceAskTo, text: string, bot?: GlanceBot): void;
   stop(): void;
   /** Go on in one of the Agent's chats: its newest turns are shown and the next message goes to it. Rejects when it has to stay there. */
   resume(id: string): Promise<void>;
@@ -65,7 +66,7 @@ export function createAsker(d: AskDeps): Asker {
     if (!c) return;
     d.chat.value = {
       turns: c.turns.map((t) => (t.id === turnId ? { ...t, ...over } : t)), at: d.now(), ...(busy ? { busy: true } : {}),
-      ...(conversationId ? { canOpen: true as const } : {}),
+      ...(conversationId ? { canOpen: true as const } : {}), ...(c.with ? { with: c.with } : {}),
     };
   };
   const settle = (over: { text: string; state: "done" | "stopped" | "error" }) => {
@@ -76,42 +77,48 @@ export function createAsker(d: AskDeps): Asker {
   };
 
   const poll = async (at: number, id: string) => {
-    const r = await d.invoke({ action: RUN_GET, input: { task: id, card: true } }).catch(() => null);
+    const r = await d.invoke({ action: RUN_GET, input: { task: id, card: true, live: true } }).catch(() => null);
     if (at !== era || id !== runId || !unpoll || stopping || r?.status !== "ok") return;
     const conv = str(rec(r.output).conversationId);
-    if (conv) conversationId = conv;
+    if (conv && !d.chat.value?.with) conversationId = conv;
     const card = parseAgentCard(r.output);
     if (!card) return;
     const step = card.current >= 0 ? card.steps[card.current]?.title : "";
     const app = card.lastAction && !card.private ? d.appOfAction(card.lastAction) : undefined;
+    const had = d.chat.value?.turns.find((t) => t.id === turnId)?.text ?? "";
+    const text = str(rec(r.output).soFar) || had;
     const next: Partial<GlanceTurn> = {
+      text,
       state: card.waiting ? "waiting" : "working",
-      line: card.waiting ? ASK_WORDS.waiting : step || (app ? `Using ${app}…` : ASK_WORDS.thinking),
+      line: card.waiting ? ASK_WORDS.waiting : step || (text !== had ? ASK_WORDS.writing : app ? `Using ${app}…` : ASK_WORDS.thinking),
       ...(card.steps.length ? { done: card.done, total: card.total } : { done: undefined, total: undefined }),
     };
     const cur = d.chat.value?.turns.find((t) => t.id === turnId);
-    if (cur && cur.state === next.state && cur.line === next.line && cur.done === next.done && cur.total === next.total && d.chat.value?.canOpen === (conversationId ? true : undefined)) return;
+    if (cur && cur.text === next.text && cur.state === next.state && cur.line === next.line && cur.done === next.done && cur.total === next.total && d.chat.value?.canOpen === (conversationId ? true : undefined)) return;
     patch(next, true);
   };
 
-  const askAgent = async (text: string) => {
+  const askAgent = async (text: string, bot?: GlanceBot) => {
     if (d.chat.value?.busy) return;
+    // Someone else is meant now: what is on screen stays in the Agent, and this starts with an empty window.
+    if (d.chat.value && d.chat.value.with?.id !== bot?.id) clearChat();
+    if (bot) conversationId = bot.id;
     const at = era, id = `run_${d.newId()}`;
     runId = id; turnId = `t_${id}`; stopping = false;
     const turns: GlanceTurn[] = [
       ...(d.chat.value?.turns ?? []), { id: `q_${id}`, who: "you", text },
       { id: turnId, who: "mini", text: "", state: "working", line: ASK_WORDS.thinking },
     ];
-    d.chat.value = { turns: turns.slice(-GLANCE_TURNS_MAX), busy: true, at: d.now(), ...(conversationId ? { canOpen: true as const } : {}) };
+    d.chat.value = { turns: turns.slice(-GLANCE_TURNS_MAX), busy: true, at: d.now(), ...(conversationId ? { canOpen: true as const } : {}), ...(bot ? { with: bot } : {}) };
     endPoll();
     unpoll = d.every(ASK_POLL_MS, () => { void poll(at, id); });
     try {
-      const r = await d.invoke({ action: ASK_ACTION.agent, input: { prompt: text, runId: id, ...(conversationId ? { conversationId } : {}) } });
+      const r = await d.invoke({ action: ASK_ACTION.agent, input: { prompt: text, runId: id, live: true, ...(conversationId ? { conversationId } : {}), ...(bot ? { mustExist: true } : {}) } });
       if (at !== era || id !== runId) return;
       if (r.status === "pending") return settle({ text: ASK_WORDS.approval, state: "error" });
       if (r.status === "denied") return settle({ text: str(r.error?.message) || ASK_WORDS.failed, state: "error" });
       const out = rec(r.output);
-      if (str(out.conversationId)) conversationId = str(out.conversationId);
+      if (str(out.conversationId) && !bot) conversationId = str(out.conversationId);
       const said = str(out.text);
       if (out.status === "stopped") return settle({ text: said || ASK_WORDS.stopped, state: "stopped" });
       settle(said ? { text: said, state: out.status === "error" ? "error" : "done" } : { text: ASK_WORDS.empty, state: "error" });
@@ -171,7 +178,7 @@ export function createAsker(d: AskDeps): Asker {
   const clearChat = () => { era++; endPoll(); conversationId = ""; runId = ""; turnId = ""; stopping = false; d.chat.value = null; };
   const clearMade = () => { madeEra++; madeId = ""; d.made.value = null; };
   return {
-    ask(to, text) { if (to === "agent") void askAgent(text); else void make(to, text); },
+    ask(to, text, bot) { if (to === "agent") void askAgent(text, bot); else void make(to, text); },
     stop() {
       const id = runId;
       if (!id || stopping) return;

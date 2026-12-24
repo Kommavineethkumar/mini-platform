@@ -113,7 +113,10 @@ export const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.jo
 const inSentence = (name: string): string => (/^Its own /.test(name) ? `i${name.slice(1)}` : name);
 const lower = (s: string) => (s && !/^[A-Z]{2}/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 
-/** One line of "In plain words" for a lit tile: "Terminal Buddy could open terminal sessions on this Mac." and its notes. */
+/** The shared sentences say "this Mac" (the reader's own). Here the reader decides for the people who will install it. */
+const theirs = (sentence: string): string => sentence.replace(/\bthis Mac\b/g, "the person's computer");
+
+/** One line of "In plain words" for a lit tile: "Terminal Buddy could open terminal sessions on the person's computer." and its notes. */
 export interface PlainLine { id: string; text: string; notes: string[]; amber: boolean; isNew: boolean }
 
 export function plainLines(appName: string, areas: readonly PortalArea[]): PlainLine[] {
@@ -126,7 +129,7 @@ export function plainLines(appName: string, areas: readonly PortalArea[]): Plain
     else if (t.isNew) notes.push("New since the version approved before");
     if (t.automatic) notes.push("Mini allows this without asking");
     if (t.reason) notes.push(`Why: ${t.reason.replace(/[.\s]+$/, "")}`);
-    out.push({ id: t.id, text: `${appName} could ${lower(t.info.sentence).replace(/[.\s]+$/, "")}.`, notes, amber: t.amber, isNew: t.isNew || t.wider });
+    out.push({ id: t.id, text: `${appName} could ${lower(theirs(t.info.sentence)).replace(/[.\s]+$/, "")}.`, notes, amber: t.amber, isNew: t.isNew || t.wider });
   }
   return out;
 }
@@ -134,7 +137,7 @@ export function plainLines(appName: string, areas: readonly PortalArea[]): Plain
 /** The words a screen reader hears for a tile after its name. */
 export function tileWords(t: PortalTile): string {
   if (t.state === "dim") return t.dropped ? "Out of reach. The version approved before asked for it." : "Out of reach.";
-  const parts = [`${t.info.sentence.replace(/[.\s]+$/, "")}.`];
+  const parts = [`${theirs(t.info.sentence).replace(/[.\s]+$/, "")}.`];
   if (t.amber) parts.push("Sensitive.");
   if (t.wider) parts.push("Reaches further than before.");
   else if (t.isNew) parts.push("New.");

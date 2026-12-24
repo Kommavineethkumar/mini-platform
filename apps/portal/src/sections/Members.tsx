@@ -119,7 +119,8 @@ export function Members() {
   };
   // The request can fail before supplying a page, but the previous cursor is still known.
   const nextCursor = page?.nextCursor;
-  const pager = (page?.paged || cursors.length > 0) ? <section aria-label="Member pages" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", marginTop: "var(--sp-2)" }}>
+  // One page needs no pager: it shows once there is a page to go to.
+  const pager = (nextCursor || cursors.length > 0) ? <section aria-label="Member pages" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", marginTop: "var(--sp-2)" }}>
     <Button disabled={!cursors.length} onClick={() => setBreadcrumbs({ filter, cursors: cursors.slice(0, -1) })}>Previous page</Button>
     <span role="status">Page {cursors.length + 1}</span>
     <Button disabled={!nextCursor || list.loading} onClick={() => {
@@ -152,7 +153,7 @@ export function Members() {
   };
 
   const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
-    ? <Select ariaLabel={`Role for ${memberLabel(m)}`} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
+    ? <Select ariaLabel={`Role for ${memberLabel(m)}`} width={118} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
   // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
@@ -228,8 +229,8 @@ export function Members() {
                 </div>) },
             ] : [
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} /> },
-              { key: "role", title: "Role", width: 170, render: roleCell },
-              { key: "status", title: "Status", width: 130, render: (m) => <StatusPill status={m.status} /> },
+              { key: "role", title: "Role", width: 140, render: roleCell },
+              { key: "status", title: "Status", width: 100, render: (m) => <StatusPill status={m.status} /> },
               ...(manage ? [{ key: "act", title: "", width: 150, align: "right" as const, render: actions }] : []),
             ]} />
           )}

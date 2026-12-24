@@ -61,7 +61,8 @@ const ladders: Record<string, string[]> = {
   radius: ["--r-2xs", "--r-xs", "--r-sm", "--r-md", "--r-lg", "--r-xl", "--r-2xl", "--r-3xl", "--r-pill"],
   spacing: ["--sp-05", "--sp-1", "--sp-15", "--sp-2", "--sp-25", "--sp-3", "--sp-35", "--sp-4", "--sp-5", "--sp-6", "--sp-8", "--sp-10", "--sp-12"],
   "border width": ["--bw", "--bw-md", "--bw-strong", "--bw-heavy"],
-  opacity: ["--op-disabled", "--op-dim", "--op-soft", "--op-strong"],
+  // --op-disabled is not a step: it is the least that keeps a disabled label readable (disabledRead.test.ts).
+  opacity: ["--op-dim", "--op-soft", "--op-strong"],
   "duration (UI)": ["--dur-fast", "--dur-base", "--dur-layout", "--dur-enter", "--dur-slow"],
   "duration (loop)": ["--dur-loop-fast", "--dur-loop", "--dur-loop-slow"],
 };
