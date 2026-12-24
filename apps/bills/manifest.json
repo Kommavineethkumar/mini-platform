@@ -1614,6 +1614,12 @@
             "type": "boolean",
             "description": "With a next day that is the last of a short month: every payment is on the last day of its month"
           },
+          "dayOfMonth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "With a next day that is the last of a short month: the day the other payments are on, like 30 for a bill on the 30th that starts in February"
+          },
           "note": {
             "type": "string",
             "maxLength": 1000

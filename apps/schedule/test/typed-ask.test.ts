@@ -32,6 +32,8 @@ describe("eventFromLine", () => {
     expect(refused("tomorrow 1pm")).toMatch(/Say what it is too/);
     expect(refused("Workshop Mon-Wed 9am")).toMatch(/one day at a time/);
     expect(refused("Breakfast today 8am")).toBe("That time has already passed.");
+    for (const s of ["Call Ana 31 Feb 3pm", "Call Ana 25/12 3pm"]) expect(refused(s), s).toBe("That day could not be read. Write it like 5 March, or use New event in Schedule.");
+    expect(value("Call Ana on the 30th 3pm").start).toBe(new Date(2024, 2, 30, 15).getTime());
     expect(refused("Reunion 2026-03-01 3pm")).toBe("Pick a day within the next year.");
     expect(refused(`${"x".repeat(121)} 3pm`)).toBe("Keep the title under 120 characters.");
   });

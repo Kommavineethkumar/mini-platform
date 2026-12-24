@@ -65,6 +65,12 @@ describe("the line", () => {
     "pull-ups 12, 10 on monday": "Pull-ups: 12, 10 reps | 2026-12-21",
     "did 3 sets of 8 push ups": "Push-ups: 8, 8, 8 reps",
     "plank 1:30": "Plank: 1 min 30 s",
+    // A unit after a clock time belongs to it, and says which half of it is the minutes.
+    "ran 5 km in 28:30 min": "Run: 5 km in 28 min 30 s",
+    "rowed 2 km in 8:30 minutes and plank 1:30 min": "Rowing machine: 2 km in 8 min 30 s | Plank: 1 min 30 s",
+    "yoga 1:30 h": "Yoga: 1 h 30 min",
+    "walk 5 km in 1:05 hours": "Walk: 5 km in 1 h 5 min",
+    "ran 21 km in 1:45:30 h": "Run: 21 km in 1 h 45 min 30 s",
     "plank 3x45 s": "Plank: 45 s, 45 s, 45 s",
     "yoga 40m": "Yoga: 40 min",
     "sun salutations 10 min": "Sun salutations*: 10 min",
@@ -77,6 +83,8 @@ describe("the line", () => {
   }));
   it("says what to type where a reading could be wrong", () => all({
     "": "? Type what you did, like ran 5 km in 28 min.",
+    "ran 5 km in 28 min 31 feb": "? There is no such day. Write one like 3 December.",
+    "ran 5 km in 28 min feb 30": "? There is no such day. Write one like 3 December.",
     "leg day": "? Add how much, like bench press 60 kg 3x8 or ran 5 km in 28 min.",
     "60 kg 3x8": "? Say what it was, like ran 5 km in 28 min.",
     "bench 60": "? Say how many reps, like 60 kg 3x8.",
