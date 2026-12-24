@@ -248,6 +248,16 @@
           "${workspace}"
         ]
       },
+      "host.service": {
+        "commands": [
+          "typescript-language-server",
+          "vtsls",
+          "rust-analyzer",
+          "pyright-langserver",
+          "basedpyright-langserver",
+          "gopls"
+        ]
+      },
       "shell.sidebar": {
         "privacy": "private"
       },
