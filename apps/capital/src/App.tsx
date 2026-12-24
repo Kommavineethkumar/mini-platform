@@ -6,6 +6,7 @@ import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
 import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
 import { categories, closeHourFromParams, explain, rowFromParams, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow } from "./core";
+import { focusSoon } from "./focusSoon";
 import { fillOn } from "./fillDay";
 import { planDayOn } from "./planDay";
 import { PatternsView } from "./PatternsView";
@@ -177,16 +178,20 @@ export function App() {
     workspace: workspace.current, today: today(),
   }));
   const dryMark = dryMarkFor(dryRun, tab);
+  // Nothing kept yet: the sections that only show or save what is kept wait behind More, one press (or a number key) away.
+  const [allTabs, setAllTabs] = useState(false);
+  const fewTabs = loaded && !allTabs && !hours.length && !backlog.length && !tasks.length;
+  const tabs = fewTabs ? TABS.filter(t => t === "Today" || t === "Backlog" || t === tab) : TABS;
 
   return <main class={`capital${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
     {shell
       ? <h1 class="sr-only">{tab}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
-    <nav class="sections" aria-label="Capital sections">{TABS.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}</nav>
+    <nav class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}{fewTabs && <button key="more" type="button" title="Patterns, Agent queue, History and backup" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
     <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
-    {tab === "Today" && <TodayView key={place} span={span} setSpan={setSpan} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} planDay={planDay} fill={fill} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
+    {tab === "Today" && <TodayView key={place} span={span} setSpan={setSpan} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} planDay={planDay} fill={fill} firstDay={loaded && !planDay && !fill && !hours.length} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} hours={hours} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} showRow={shownRow?.list === "Agent queue" ? shownRow : null} tasks={tasks} act={act} onError={setError} />}
