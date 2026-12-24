@@ -1687,8 +1687,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {!data && !error && (
         <div class="tb-cols" aria-busy="true" aria-label="Loading the board">
-          {[0, 1, 2, 3].map((i) => (
-            <div class="col" key={i}><div class="col-head"><Skeleton width={70} height={12} /></div>{[0, 1].slice(0, i % 3 === 0 ? 2 : 1).map((k) => <div class="task skel" key={k}><Skeleton width="80%" height={12} /><div style={{ height: 8 }} /><Skeleton width="45%" height={10} /></div>)}</div>
+          {(personal ? [0, 1, 2] : [0, 1, 2, 3]).map((i) => (
+            <div class="col" key={i}><div class="col-head"><Skeleton width={70} height={12} /></div><div class="col-body">{[0, 1].slice(0, i % 3 === 0 ? 2 : 1).map((k) => <div class="task skel" key={k}><Skeleton width="80%" height={12} /><div style={{ height: 8 }} /><Skeleton width="45%" height={10} /></div>)}</div></div>
           ))}
         </div>
       )}
