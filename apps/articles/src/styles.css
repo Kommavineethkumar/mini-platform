@@ -205,6 +205,7 @@ body { overflow: hidden; }
 .wide table { border-collapse: collapse; min-width: 100%; font-family: var(--font); font-size: 78%; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .wide th, .wide td { text-align: start; vertical-align: top; padding: .55em 1.2em .55em 0; box-shadow: inset 0 -1px 0 var(--hair-0); } /* style-ok: in em, so it follows the text size picked for reading */
 .wide th { font-weight: var(--fw-semibold); color: var(--ink); box-shadow: inset 0 -1px 0 var(--hair2); }
+.wide tr:last-child > td { box-shadow: none; }
 .art-body > .pic, .art-body > .pic + * { margin-top: 1.6em; } /* style-ok: in em, so it follows the text size picked for reading */
 .pic-frame { display: block; width: 100%; margin-inline: auto; border-radius: var(--r-md); overflow: hidden; background: var(--fill); }
 .pic[data-state="here"] .pic-frame { background: none; }
