@@ -109,7 +109,8 @@ time of day follows the clock where the person is.
 * **Private tabs are never watched.** `private: true` or a `tabId` the worker cannot see is refused.
 * **Sites whose pages Mini never keeps** (mail, sign-in, bank, health, and the person's own "Never keep this site") are refused.
 * **Addresses on the person's own network** are refused, by the watcher and again by the host.
-  A page whose own script leads there, or to a site the organisation blocks, is closed at once and nothing of it is read.
+  A page whose own script leads there, or to a site the organisation blocks, is closed at once and nothing of it is read. A redirect to
+  either is not followed. A page that ends up at a site Mini never keeps gives nothing of itself either (`never_kept`).
 * **Links that may let somebody in** (a one-time part, a token in the query) are refused: a check would use them up.
 * The page's text stays on the device. It goes to a model only for a `meaning` watch with `allowModel`, at most 24 times a day, at most
   12,000 characters.
@@ -228,7 +229,8 @@ other words beside them.
 | `refused` | 403, 451 and the other 4xx | yes |
 | `unsafe` | The host could not trust the site's certificate | yes |
 | `too_large`, `not_a_page`, `not_public` | The host's limit, the content type, the address | yes |
-| `blocked` | The organisation's policy (`core/orgRules.ts`), asked before the page is, and again for where it led | yes |
+| `never_kept` | The list of sites whose pages Mini never keeps, asked of the watch's own address before anything is loaded, and of the address the page ends up at. A sign-in address there is `sign_in` | yes |
+| `blocked` | The organisation's policy (`core/orgRules.ts`), asked before the page is, and again before each address a redirect leads to | yes |
 | `not_allowed`, `no_model` | The person or a rule took a permission away; no model is set up | yes |
 | `offline`, `no_site`, `slow`, `site_error`, `slow_down` | No answer, no such name, no answer in time, 5xx or a page "down for maintenance", 429 | no |
 | `empty`, `looks_wrong`, `mini_error`, `model_failed` | Nothing on the page, a check that broke in Mini or at the model | no |
@@ -378,9 +380,10 @@ once before it takes this version.
 
 From a review of every way Mini opens or passes on a page by itself:
 
-* **A redirect is followed before it is judged.** The plain request goes on to a blocked site, without cookies; what comes back is not read.
-* **The hidden page makes one request before it is closed** when its own script leads to an address on the person's own network. Stopping
-  that request needs a guard in the host.
-* **"Never keep this site" is asked of the first address only,** not of where a redirect ends.
-* Not reviewed: how a recipe hands a page's title to a bot or a command, whether a notice keeps the title of a private tab, and the
-  redirects of `openPdf`, `pageFiles` and `pagecheck`.
+* **The hidden page makes one request before it is closed** when its own script leads to a site the organisation blocks or to an address on
+  the person's own network. A redirect of the plain request does not: Mini takes those itself, one at a time. Stopping the other needs a
+  guard in the host: `host.webview create {stayOut: {ownNetwork, sites}}`, held to in the built-in engine's navigation handler
+  (`crates/mini-desktop/src/native/pages.rs`) and where the Chromium packs already pause a page's documents (`Fetch.requestPaused`).
+* The same review found nothing to change in these: a recipe that a page started may not put the page's words into a command, and a Bot gets
+  them marked as somebody else's; a notice's words are kept nowhere; `web.pdf` asks the organisation's rules again at each redirect; saving
+  a page's files and page checks ask them of every address they open.

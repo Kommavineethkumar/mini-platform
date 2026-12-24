@@ -222,7 +222,7 @@ type Ran = { watch: Watch; check: Check; events: WatchEvent[] };
 type NoAnswer = { before: Watch; settled: Settled };
 const NO_ANSWER: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["offline", "no_site", "slow"]);
 /** Problems that say nothing about the connection either way. */
-const NOT_ASKED: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["blocked", "not_allowed", "not_public", "mini_error"]);
+const NOT_ASKED: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["blocked", "not_allowed", "not_public", "never_kept", "mini_error"]);
 
 async function save(ctx: Ctx, before: Watch, s: Settled): Promise<Ran | null> {
   const saved = await saveCheck(ctx, before, s);
@@ -363,8 +363,14 @@ async function checkOne(ctx: Ctx, w: Watch): Promise<{ ran: Ran | null; page?: L
   return "held" in s ? s : { ran: await save(ctx, w, s.settled), ...(s.page ? { page: s.page } : {}) };
 }
 
-const inTrouble = async (ctx: Ctx, was: TroubleState, now = Date.now()): Promise<Watch[]> =>
-  was.at !== undefined && now >= was.at && now - was.at < APART ? [] : (await readWatches(ctx)).filter((w) => worthNotice(w, now));
+async function inTrouble(ctx: Ctx, was: TroubleState, now = Date.now()): Promise<Watch[]> {
+  if (was.at !== undefined && now >= was.at && now - was.at < APART) return [];
+  const due = (await readWatches(ctx)).filter((w) => worthNotice(w, now));
+  if (!due.some((w) => w.problem?.code === "never_kept")) return due;
+  // A site the person has since put on the list Mini never keeps pages of is not spoken of, as in watch/updates.ts.
+  const hosts = readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined));
+  return due.filter((w) => !onNeverList(w.url, hosts));
+}
 /** Tell of pages that cannot be checked, all in one notice and never in quiet hours, and remember who was named. */
 async function tellTrouble(ctx: Ctx, waits: Waits | undefined): Promise<void> {
   const now = Date.now(), was = await troubleState(ctx);
