@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_ASKS, NOTES_MAX, STARTS, answerProblems, answersText, blankForm, choicesOf, draftOf, draftProblems, formOf, formProblem, formWords, newAsk, newFormId, readForms, requestKey, requestOf, requestProblem,
+  MAX_ASKS, NOTES_MAX, STARTS, answerProblems, askedWith, answersText, blankForm, choicesOf, draftOf, draftProblems, formOf, formProblem, formWords, newAsk, newFormId, readForms, requestKey, requestOf, requestProblem,
   requestTask, requestsByTask, seenBy, tooLong, untouched, type FormAsk, type FormDraft, type FormEntry, type RequestForm,
 } from "../src/forms";
 
@@ -37,6 +37,8 @@ describe("what the room holds", () => {
     expect(requestOf("a b", "ana", { id: ID, name: "x" }, 7)).toBeNull();
     const read = requestsByTask([{ id: "r:t1", value: mine, by: "acct/ana" }, { id: "r:t2", value: { ...mine, task: "t2" }, by: "priya" }]);
     expect([...read.keys()]).toEqual(["t1"]);
+    // A teammate's word about somebody else's task is not said in that person's name.
+    expect([askedWith(read, { id: "t1", createdBy: { id: "acct/ana" } }), askedWith(read, { id: "t1", createdBy: { id: "priya" } }), askedWith(read, { id: "t2", createdBy: { id: "ana" } })]).toEqual(["Design request", undefined, undefined]);
   });
 });
 
