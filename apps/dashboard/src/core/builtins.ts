@@ -16,7 +16,7 @@ export interface BuiltinSpec {
 
 export const BUILTINS: BuiltinSpec[] = [
   { id: "greeting", title: "Greeting and composer", description: "A hello, the time, and a box for the Agent that also takes a note, a task or an event.", icon: "agent", sizes: ["m", "l", "xl"], defaultSize: "xl", refreshSec: 0, schema: { type: "object", properties: { name: { type: "string", title: "Your name", description: "Used in the greeting. Leave empty to just say hello." } } } },
-  { id: "capture", title: "Write it down", description: "One box for whatever is on your mind. Type or paste it, then send it on as a note, a task, an event or a question for the Agent.", icon: "edit", sizes: ["m", "l"], defaultSize: "m", refreshSec: 0 },
+  { id: "capture", title: "Write it down", description: "Type or paste anything, then send it on as a note, a task, an event or a question.", icon: "edit", sizes: ["m", "l"], defaultSize: "m", refreshSec: 0 },
   { id: "needs-you", title: "Needs you", description: "Requests waiting for your decision.", icon: "bell", sizes: ["m", "l", "xl"], defaultSize: "l", refreshSec: 30 },
   { id: "activity", title: "Recent activity", description: "What you, your apps and your agents did lately.", icon: "history", sizes: ["m", "l", "xl"], defaultSize: "l", refreshSec: 60 },
   { id: "links", title: "Quick links", description: "Your own shortcuts to views, pages and sites.", icon: "link", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, settings: "links" },

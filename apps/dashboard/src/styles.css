@@ -182,7 +182,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* ---- Write it down (ui/Capture.tsx): the greeting's composer and the tile are one box. While it is empty it looks as it always did; with words in
    it the four places they can go take the row under it, and the line beside them says what Enter does. */
 .cap-in { display: block; resize: none; overflow: hidden auto; max-height: calc(1.4em * 5); box-sizing: border-box; overflow-wrap: anywhere; }
-.cap-to { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.cap-to { min-width: 0; margin: 0; padding: 1px; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .cap-to .btn { gap: var(--sp-15); }
 .cap-enter { font-size: var(--fs-sm); opacity: .72; }
 .cap-said { flex: 1 1 180px; margin-inline-start: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
