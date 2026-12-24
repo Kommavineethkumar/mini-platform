@@ -50,7 +50,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Writing", ["quickinsert", "noteformat", "notetables", "notepictures", "notetemplates", "livemarks", "reword", "tableask", "circleit", "baton"]],
     ["Long notes", ["outline", "noteparts", "findnote", "printnote"]],
     ["Every day", ["todaynote", "teamnote", "todos", "followup", "bringback", "gothrough"]],
-    ["Finding and sorting", ["asknotes", "relatednotes", "noteconnections", "picknotes", "tidytags", "keptlists", "notecards", "movewords"]],
+    ["Finding and sorting", ["asknotes", "readingtable", "relatednotes", "noteconnections", "picknotes", "tidytags", "keptlists", "notecards", "movewords"]],
     ["With other people", ["notecomments", "notereads", "todowho"]],
     ["Notes in other places", ["surface", "livewindownotes"]],
   ],

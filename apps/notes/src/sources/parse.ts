@@ -39,6 +39,9 @@ const PDF = /^(.*?\S\.pdf)(?:, page (\d{1,6}))?$/i;
 const PAGE_HEAD = /^\s{0,3}##\s+(.+?)\s*#*\s*$/;
 /** The colours the Browser marks a highlight with, at the start of its quote (apps/browser/src/core/highlights.ts NOTE_MARKS). */
 const MARK = /^(?:\u{1F7E1}|\u{1F535}|\u{1FA77}|\u{1F7E2})\uFE0F?(?:\s+|$)/u;
+/** The number of a passage a reading table's cell points to (readtable/model.ts), under the heading "Passages": the note's own, not words of the page. */
+export const PASSAGE = /^\[(\d{1,4})\]\s+(?=\S)/, PASSAGES = /^passages$/i;
+const NUMBERED = /^#{1,3}\s+Passages\s*$/im;
 
 /** An address as `provenanceLine` wrote it, with the brackets it had to write as escapes. */
 const address = (raw: string): string => raw.replace(/%28/g, "(").replace(/%29/g, ")");
@@ -88,7 +91,7 @@ export function citesOf(text: string): Cite[] {
   // Most notes name none: nothing more is looked at.
   if (!/^\s{0,3}>/m.test(text)) return [];
   const lines = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
-  const out: Cite[] = [];
+  const out: Cite[] = [], numbered = NUMBERED.test(text);
   let fence: string | null = null;
   // Quotes with nothing but empty lines since the last other text; the next source line right under them is theirs.
   let run: Quote[] = [];
@@ -139,8 +142,8 @@ export function citesOf(text: string): Cite[] {
       const place = pageOf(url, title && site === siteOf(url) ? title : words);
       if (place) { out.push({ line: from + end, form: "link", place, words, quotes: [above] }); run = []; continue; }
     }
-    const said = inner.join("\n").trimStart(), colour = MARK.exec(said);
-    const quote = quoteOf(from, colour ? said.slice(colour[0].length).split("\n") : inner);
+    const said = inner.join("\n").trimStart(), colour = MARK.exec(said), taken = colour ?? (numbered ? PASSAGE.exec(said) : null);
+    const quote = quoteOf(from, taken ? said.slice(taken[0].length).split("\n") : inner);
     if (!quote) continue;
     // Counted from the block's own lines, whatever was taken off its start.
     const whole = { ...quote, from, to: from + inner.length - 1 };

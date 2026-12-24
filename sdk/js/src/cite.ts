@@ -250,6 +250,12 @@ function bibtex(d: CiteDetails, key: string): string {
   return `@misc{${key},\n${fields.filter(([, v]) => v).map(([k, v]) => `  ${k} = {${v}}`).join(",\n")}\n}`;
 }
 
+/** Who and when, as a text names a work in passing: "Vaswani et al., 2017", "Ng and Lee", "2017", or "" when neither is known. */
+export function authorsAndYear(d: CiteDetails): string {
+  const names = (d.authors ?? []).map((a) => nameParts(a)?.family ?? a), [first = "", second = ""] = names;
+  return [names.length > 2 ? `${first} et al.` : second ? `${first} and ${second}` : first, yearOf(d)].filter(Boolean).join(", ");
+}
+
 export interface CiteOptions {
   /** "markdown" sets titles in italics; "text", the default, is for pasting anywhere. BibTeX is the same in both. */
   as?: "text" | "markdown";

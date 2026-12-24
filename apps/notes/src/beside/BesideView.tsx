@@ -13,6 +13,7 @@ import type { CaptureStore, Target } from "../capture/store";
 import { titleOf, type NoteView } from "../core";
 import { BESIDE_KEY, addPassage, newNoteText, notebookFor, notebooksOf, noteTitleFor, readingOf, takeOut, withNotebook, withoutNotebook, type Landed, type Notebook, type Reading } from "./model";
 import { usePort, type NotesPort } from "./port";
+import { TableStep, tableAsked } from "../readtable/TableStep";
 import "../capture/capture.css";
 import "./beside.css";
 
@@ -48,6 +49,8 @@ async function quotingNotes(r: Reading, port: NotesPort): Promise<AboutRow[]> {
 export function BesideView() {
   const [asked, setAsked] = useState<Asked | null>(() => askedOf(mini.view?.params));
   const [step, setStep] = useState<Step>({ is: asked ? "wait" : "off" });
+  // A reading table (labs) to start, or words for one: a step of its own over the notes, with no note chosen for the page.
+  const [table, setTable] = useState(() => tableAsked(mini.view?.params));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const port = usePort(), portNow = useRef(port);
@@ -59,7 +62,7 @@ export function BesideView() {
   const home = port ? JSON.stringify([port.home.room, port.home.project, port.home.readOnly]) : null;
 
   useEffect(() => mini.on("command", ({ name, args }) => {
-    if (name === "view.params") { const next = askedOf(args); setError(null); setAsked(next); if (!next) setStep({ is: "off" }); }
+    if (name === "view.params") { const next = askedOf(args); setError(null); setTable(tableAsked(args)); setAsked(next); if (!next) setStep({ is: "off" }); }
     else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO_ADD) void takeBack();
   }), []);
 
@@ -165,7 +168,8 @@ export function BesideView() {
       {r && choosing && port && (
         <Choose reading={r} port={port} quoting={step.quoting} from={step.from} busy={busy} error={error} onPick={pick} onNew={() => void startNew()} onKeep={() => { if (step.from) { setError(null); setStep({ is: "on", note: step.from }); } }} />
       )}
-      <div class="beside-notes" hidden={choosing}><App /></div>
+      {table && (port ? <TableStep asked={table} port={port} onDone={() => setTable(null)} /> : <div class="beside-strip" role="status"><Spinner /><span class="muted">Opening your notes</span></div>)}
+      <div class="beside-notes" hidden={choosing || (table?.is === "start" && !!port)}><App /></div>
     </div>
   );
 }

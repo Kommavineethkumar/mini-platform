@@ -389,6 +389,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
   tableask: "Sort a table in a note, see what it adds up to, and ask it something.",
+  readingtable: "One row for each paper, one column for each question, filled in as you read.",
   asknotes: "Answers a question from your own notes, with the line each part came from.",
   notetemplates: "Turn a note into a template, and fill in only what changes.",
   keptlists: "Keep a search or some tags as a list, and open it again in one press.",
