@@ -32087,14 +32087,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.26.0",
-    "sha256": "d4e5ef7e01e8271ad865a5d82733e4e0b86faa49f8f3fe6010258f748253269d",
-    "size": 341770,
+    "version": "0.26.1",
+    "sha256": "dfd7ab1bb024a3cad54d6f31a24d237401f75f6e15bc148be90fac862f375e67",
+    "size": 309491,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.26.0",
+      "version": "0.26.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -35068,14 +35068,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.30.1",
-    "sha256": "2f3cdb568fa934d48acf4384a944fd0c5a9a08e340cf2d324cb0cd0247345123",
-    "size": 401957,
+    "version": "0.30.2",
+    "sha256": "2bc30b3a823f63040d44dae28ffae47664813716e06e92f39e160debfc692675",
+    "size": 369970,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.30.1",
+      "version": "0.30.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
