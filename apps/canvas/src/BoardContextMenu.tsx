@@ -167,25 +167,42 @@ export function boardRows(o: { count: number; readOnly: boolean; apps?: boolean 
   ] };
 }
 
+const MORE = "More…";
+
 export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y: number; label: string; menu: ContextMenu; onClose: () => void }) {
   const [showAll, setShowAll] = useState(false);
-  const [choices, setChoices] = useState<readonly ContextRow[] | null>(null);
-  const mark = useRef<HTMLSpanElement>(null);
-  // The rows shown in place of the menu's own take their place for the keyboard too: focus goes to the first of them.
-  useLayoutEffect(() => { if (showAll || choices) mark.current?.parentElement?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); }, [showAll, choices]);
+  const [opened, setOpened] = useState<ContextRow | null>(null);
+  const choices = opened?.choices;
+  const mark = useRef<HTMLSpanElement>(null), cameFrom = useRef<string | null>(null);
+  // The rows shown in place of the menu's own take their place for the keyboard too: focus goes to the first of them, and
+  // after Back to the row that opened them.
+  useLayoutEffect(() => {
+    const from = cameFrom.current;
+    if (!showAll && !choices && !from) return;
+    const rows = [...(mark.current?.parentElement?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    cameFrom.current = null;
+    ((from && rows.find((r) => r.querySelector(".t")?.textContent === from)) || rows[0])?.focus();
+  }, [showAll, choices]);
+  const back = (from: string, go: () => void) => (
+    <>
+      <span ref={mark} hidden />
+      <MenuItem icon="left" onClick={() => { cameFrom.current = from; go(); }}>Back</MenuItem>
+      <MenuSep />
+    </>
+  );
   // Once the menu has closed and the board has its focus back, so a row that opens a field keeps the focus there.
   const press = (row: ContextRow) => { onClose(); void Promise.resolve().then(row.run); };
   const item = (row: ContextRow) => (
-    <MenuItem key={row.label} icon={row.icon} shortcut={row.keys && hintText(row.keys)} danger={row.danger} check={row.now} onClick={() => { if (row.choices) setChoices(row.choices); else press(row); }}>
+    <MenuItem key={row.label} icon={row.icon} shortcut={row.keys && hintText(row.keys)} danger={row.danger} check={row.now} onClick={() => { if (row.choices) setOpened(row); else press(row); }}>
       {row.unlocks ? <span class="shape-pick"><OpenLock />{row.label}</span> : row.shape ? <span class="shape-pick"><ToolIcon tool={row.shape} />{row.label}</span> : row.label}
     </MenuItem>
   );
-  if (choices) return <Popover x={x} y={y} width={240} onClose={onClose} label={label}><span ref={mark} hidden />{choices.map(item)}</Popover>;
+  if (choices) return <Popover x={x} y={y} width={240} onClose={onClose} label={label}>{back(opened.label, () => setOpened(null))}{choices.map(item)}</Popover>;
   if (showAll) {
     const parts = [...new Set(menu.more.map((r) => r.part))];
     return (
       <Popover x={x} y={y} width={240} onClose={onClose} label={label}>
-        <span ref={mark} hidden />
+        {back(MORE, () => setShowAll(false))}
         {parts.map((part) => (
           <div key={part} role="group" aria-label={part}>
             {part && <div class="sec" aria-hidden="true">{part}</div>}
@@ -197,13 +214,14 @@ export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y:
   }
   return (
     <Popover x={x} y={y} width={240} onClose={onClose} label={label}>
+      <span ref={mark} hidden />
       {menu.groups.filter((g) => g.length > 0).map((g, i) => (
         <Fragment key={g[0]?.label}>
           {i > 0 && <MenuSep />}
           {g.map(item)}
         </Fragment>
       ))}
-      {menu.more.length > 0 && <><MenuSep /><MenuItem icon="more" onClick={() => setShowAll(true)}>More…</MenuItem></>}
+      {menu.more.length > 0 && <><MenuSep /><MenuItem icon="more" onClick={() => setShowAll(true)}>{MORE}</MenuItem></>}
     </Popover>
   );
 }

@@ -291,7 +291,7 @@ describe("a right-click on the board", () => {
     await mount();
     await rightClick(250, 50);
     for (const label of ["More…", "Change shape…"]) await act(async () => { menuRows("Selected shapes").find((b) => rowLabel(b) === label)?.click(); });
-    expect(labels("Selected shapes")).toEqual(["Rectangle", "Ellipse", "Diamond", "Pill", "Hexagon", "Cylinder", "Sticky note"]);
+    expect(labels("Selected shapes")).toEqual(["Back", "Rectangle", "Ellipse", "Diamond", "Pill", "Hexagon", "Cylinder", "Sticky note"]);
     expect(menuRows("Selected shapes").filter((b) => b.getAttribute("aria-current") === "true").map(rowLabel)).toEqual(["Rectangle"]);
     expect(document.activeElement).toBe(menuRows("Selected shapes")[0]);
     await choose("Selected shapes", "Diamond");
@@ -340,12 +340,28 @@ describe("a right-click on the board", () => {
     await mount();
     await rightClick(250, 50);
     await choose("Selected shapes", "More…");
-    expect(labels("Selected shapes")).toEqual(["Bring forward", "Send backward", "Put in a new frame", "Change shape…", "Text size…", "Lock in place", "Hide", "Select all rectangles", "Select all in this colour", "Zoom to selection", "Add to a task…"]);
+    expect(labels("Selected shapes")).toEqual(["Back", "Bring forward", "Send backward", "Put in a new frame", "Change shape…", "Text size…", "Lock in place", "Hide", "Select all rectangles", "Select all in this colour", "Zoom to selection", "Add to a task…"]);
     expect([...(openMenu("Selected shapes")?.querySelectorAll('[role="group"]') ?? [])].map((g) => g.getAttribute("aria-label"))).toEqual(["Arrange", "Change", "Find", "Share and plan"]);
     const rows = menuRows("Selected shapes");
     expect(document.activeElement).toBe(rows[0]);
     expect(rows.find((r) => rowLabel(r) === "Lock in place")?.querySelector(".mi-k")?.textContent).toMatch(/L$/);
     expect(rows.find((r) => rowLabel(r) === "Hide")?.querySelector(".mi-k")?.textContent).toMatch(/H$/);
+  });
+
+  it("goes back from the kinds to More… and from there to the first rows, with the focus on the row that was pressed", async () => {
+    await mount();
+    await rightClick(250, 50);
+    const first = labels("Selected shapes");
+    await choose("Selected shapes", "More…");
+    const more = labels("Selected shapes");
+    await choose("Selected shapes", "Change shape…");
+    await choose("Selected shapes", "Back");
+    expect(labels("Selected shapes")).toEqual(more);
+    expect(rowLabel(document.activeElement as Element)).toBe("Change shape…");
+    await choose("Selected shapes", "Back");
+    expect(labels("Selected shapes")).toEqual(first);
+    expect(rowLabel(document.activeElement as Element)).toBe("More…");
+    expect((await shapes()).get("me1:2")).toMatchObject({ kind: "rect" });
   });
 
   it("locks with Shift+L and lets go with it, and hides with Shift+H", async () => {
