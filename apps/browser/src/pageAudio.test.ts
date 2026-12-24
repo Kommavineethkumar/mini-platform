@@ -478,7 +478,7 @@ describe("retries asked by any view", () => {
 
 describe("sidebar entries follow the mute status", () => {
   const s = { tabs: [{ id: "t1", url: "https://a.example/", title: "A", muted: true, lastActive: 1 }], groups: [] } as never;
-  const entry = () => buildEntries(s, { now: 1, audible: A.audible.value, mute: A.muteStatus.value })[0]!;
+  const entry = () => buildEntries(s, { now: 1, audible: A.audible.value, mute: A.muteStatus.value })[0];
   const ids = () => entry().actions!.map((a) => a.id);
 
   it("keeps a muted tab audible while its mute is pending, then hides it once confirmed", async () => {
@@ -508,7 +508,7 @@ describe("sidebar entries follow the mute status", () => {
     setMuted.mockResolvedValueOnce({ ok: false, muted: false, state: "pending", pending: 1 });
     await A.mutePage("wv1", false, "t1");
     const sleeping = { tabs: [{ id: "t1", url: "https://a.example/", title: "A", sleeping: true, lastActive: 1 }], groups: [] } as never;
-    expect(buildEntries(sleeping, { now: 1, mute: A.muteStatus.value })[0]!.subtitle).toBe("Sleeping · Unmuting…");
+    expect(buildEntries(sleeping, { now: 1, mute: A.muteStatus.value })[0].subtitle).toBe("Sleeping · Unmuting…");
   });
 });
 

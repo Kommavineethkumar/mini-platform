@@ -65,8 +65,8 @@ describe("the list", () => {
     expect(occlusionReasons.value).toContain("rehearse");
     const s = steps();
     expect(s.map((b) => b.textContent)).toEqual(["Find anything", "Put two side by side", "Make it yours", "Ask the Agent", "Try something new"]);
-    expect(s[0]!.hasAttribute("data-done")).toBe(true);
-    expect(s[1]!.getAttribute("aria-current")).toBe("step");
+    expect(s[0].hasAttribute("data-done")).toBe(true);
+    expect(s[1].getAttribute("aria-current")).toBe("step");
     expect(document.querySelector(".rh-card-t")!.textContent).toContain("Put two side by side");
     // The rehearsal: decoration over the screen, shown still under reduced motion, with no hand.
     const layer = document.querySelector<HTMLElement>(".rh-layer")!;
@@ -81,7 +81,7 @@ describe("the list", () => {
     mount();
     act(() => { rehearseOpen.value = true; });
     await flush();
-    act(() => { steps()[0]!.focus(); });
+    act(() => { steps()[0].focus(); });
     await flush();
     expect(document.querySelector(".rh-layer")!.getAttribute("data-step")).toBe("palette");
     expect(document.querySelector(".rh-keys")).not.toBeNull();
@@ -127,7 +127,7 @@ describe("the list", () => {
   });
 
   it("a theme pack's welcome titles the list and picks its steps", async () => {
-    const f = packFile(BUILTIN_PACKS[0]!) as { kind: string; theme: Record<string, unknown> };
+    const f = packFile(BUILTIN_PACKS[0]) as { kind: string; theme: Record<string, unknown> };
     const parsed = parseThemePack({ ...f, theme: { ...f.theme, id: "acme", name: "Acme", welcome: { title: "Welcome to Acme", steps: ["agent", "palette"] } } });
     if (!parsed.ok) throw new Error(parsed.errors.join("; "));
     setInstalledPacks([{ id: "dev.acme.theme", manifest: { pack: { type: "theme", theme: packFile(parsed.pack).theme } } }]);
@@ -155,7 +155,7 @@ describe("the list", () => {
     mount();
     act(() => { rehearseOpen.value = true; });
     await flush();
-    act(() => { steps()[3]!.focus(); });
+    act(() => { steps()[3].focus(); });
     await flush();
     expect(document.querySelector(".rh-layer")?.getAttribute("data-step")).toBe("agent");
     expect(document.querySelector(".rh-hand")).toBeNull();
@@ -171,7 +171,7 @@ describe("the list", () => {
       mount();
       act(() => { rehearseOpen.value = true; });
       await flush();
-      act(() => { steps()[3]!.focus(); });
+      act(() => { steps()[3].focus(); });
       await flush();
       expect(document.querySelector(".rh-layer")?.getAttribute("data-step")).toBe("agent");
       // Reduced motion draws no hand; the words say whether there was a button to walk to.

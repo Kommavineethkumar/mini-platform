@@ -1189,7 +1189,7 @@ describe("a link to a destination", () => {
       const side = rotation === 90;
       return {
         width: side ? 792 : 612, height: side ? 612 : 792,
-        convertToViewportRectangle: ([x, y]: number[]) => (side ? [y, x, y, x] : [x, 792 - y!, x, 792 - y!]),
+        convertToViewportRectangle: ([x, y]: number[]) => (side ? [y, x, y, x] : [x, 792 - y, x, 792 - y]),
       };
     };
     const doc = { numPages: 300, getDestination: async () => null, getPage: async () => ({ rotate: 0, getViewport }) };

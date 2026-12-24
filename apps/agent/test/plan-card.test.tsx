@@ -32,10 +32,10 @@ describe("a plan that is not started", () => {
     await show(p, a);
     await press("Change steps");
     expect(document.activeElement).toBe(fields()[0]);
-    await type(fields()[1]!, "Merge only exact doubles");
+    await type(fields()[1], "Merge only exact doubles");
     await press("Remove step 3");
     await press("Add a step");
-    await type(fields()[2]!, "Tell me what is left");
+    await type(fields()[2], "Tell me what is left");
     await press("Save steps");
     expect(a.edit).toHaveBeenCalledWith(p, [{ id: "s1", text: "Read every note" }, { id: "s2", text: "Merge only exact doubles" }, { text: "Tell me what is left" }]);
     expect(a.start).not.toHaveBeenCalled();
@@ -44,10 +44,10 @@ describe("a plan that is not started", () => {
     const a = all();
     await show(plan(), a);
     await press("Change steps");
-    await act(() => { fields()[2]!.focus(); fields()[2]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await act(() => { fields()[2].focus(); fields()[2].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(fields()).toHaveLength(4);
     expect(document.activeElement).toBe(fields()[3]);
-    await act(() => { fields()[3]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await act(() => { fields()[3].dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(fields()).toHaveLength(0);
     expect(document.activeElement).toBe(btn("Change steps"));
     expect(a.edit).not.toHaveBeenCalled();

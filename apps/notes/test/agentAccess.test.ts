@@ -16,7 +16,7 @@ function setup() {
   const f = fakeCtx();
   const as = <K extends Id>(actor: unknown, id: K, input: NotesActions[K]["input"]): Promise<NotesActions[K]["output"]> => {
     f.ctx.actor = actor as never;
-    return (worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<never>>)[id]!(input, f.ctx);
+    return (worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<never>>)[id](input, f.ctx);
   };
   const stored = (id: string) => structuredClone(f.store.get(`note:${id}`)) as Record<string, unknown>;
   const marked = async () => {
@@ -43,7 +43,7 @@ describe("a note agents can only read", () => {
     const t = setup();
     const id = await t.marked();
     const before = t.stored(id);
-    const revision = (await t.as(PERSON, "notes.revisions.list.v1", { id })).revisions[0]!;
+    const revision = (await t.as(PERSON, "notes.revisions.list.v1", { id })).revisions[0];
     for (const who of [AGENT, EXTERNAL, OTHER_APP]) {
       await expect(t.as(who, "notes.update.v1", { id, text: "changed" })).rejects.toThrow(AGENTS_ONLY_READ);
       await expect(t.as(who, "notes.update.v1", { id, pinned: true })).rejects.toThrow(AGENTS_ONLY_READ);
@@ -69,7 +69,7 @@ describe("a note agents can only read", () => {
     const id = await t.marked();
     expect((await t.as(PERSON, "notes.update.v1", { id, text: "# Rules\nPay on the 2nd" })).note.agentAccess).toBe("read");
     expect((await t.as(NOTES, "notes.update.v1", { id, pinned: true })).note.agentAccess).toBe("read");
-    const revision = (await t.as(NOTES, "notes.revisions.list.v1", { id })).revisions[0]!;
+    const revision = (await t.as(NOTES, "notes.revisions.list.v1", { id })).revisions[0];
     expect((await t.as(NOTES, "notes.revisions.restore.v1", { id, revisionId: revision.id })).note.agentAccess).toBe("read");
   });
 

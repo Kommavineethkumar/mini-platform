@@ -32,7 +32,7 @@ const show = (items: StackToast[], p: Props = {}) => act(() => {
 });
 const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const section = () => root.querySelector<HTMLElement>("section.mini-toasts")!;
-const card = (n = 0) => root.querySelectorAll<HTMLElement>(".mini-toast")[n]!;
+const card = (n = 0) => root.querySelectorAll<HTMLElement>(".mini-toast")[n];
 const fire = (el: Element, type: string) => act(() => { el.dispatchEvent(new Event(type)); });
 const focus = (el: Element) => act(() => { (el as HTMLElement).focus(); });
 const blur = (el: Element) => act(() => { (el as HTMLElement).blur(); });
@@ -200,7 +200,7 @@ describe("ToastStack: hidden window and why a toast left (Tide's second step)", 
 
   it("tells the owner whether the timer ran out or the person closed it", () => {
     show([{ id: "t", text: "Timed", duration: 1000 }, { id: "c", text: "Closed", duration: 60_000 }, { id: "e", text: "Esc", duration: 60_000 }]);
-    act(() => { root.querySelectorAll<HTMLButtonElement>("button.tx")[1]!.click(); }); // order is newest first: "e", "c", "t"
+    act(() => { root.querySelectorAll<HTMLButtonElement>("button.tx")[1].click(); }); // order is newest first: "e", "c", "t"
     act(() => { card(0).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     wait(1000 + LEAVE);
     expect(reasons).toEqual(expect.arrayContaining([["c", "closed"], ["e", "closed"], ["t", "timeout"]]));

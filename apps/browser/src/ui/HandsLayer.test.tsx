@@ -88,12 +88,12 @@ describe("with the switch on", () => {
 
   it("draws the last three targets as fading marks while the agent drives", async () => {
     walk([10, 10], [20, 20], [30, 30], [40, 40], [50, 50]);
-    H.handsTracks.value = { wv1: { ...H.handsTracks.value.wv1!, trail: [{ x: 40, y: 40, box: { x: 30, y: 30, w: 20, h: 20 } }, ...H.handsTracks.value.wv1!.trail.slice(1)] } };
+    H.handsTracks.value = { wv1: { ...H.handsTracks.value.wv1, trail: [{ x: 40, y: 40, box: { x: 30, y: 30, w: 20, h: 20 } }, ...H.handsTracks.value.wv1.trail.slice(1)] } };
     await show(tab());
     const marks = [...root.querySelectorAll<HTMLElement>(".hands-trail")];
     expect(marks).toHaveLength(3);
-    expect(marks[0]!.classList.contains("box")).toBe(true);
-    expect(marks[0]!.style.width).toBe("28px");
+    expect(marks[0].classList.contains("box")).toBe(true);
+    expect(marks[0].style.width).toBe("28px");
     expect(marks.map((m) => Number(m.style.opacity))).toEqual([0.55, 0.35, 0.18]);
   });
 
