@@ -33,21 +33,48 @@ export async function bookmarksOf({ kv, workspace, account, id }: Shelf): Promis
   return readBookmarks(await kv.get(bookmarksKey(account), workspace)).find((k) => k.id === id)?.pages ?? [];
 }
 
-/** Put a page in or take it out, over what is kept now (another view may have changed it), and answer with the PDF's list. */
-export async function setBookmark({ kv, workspace, account, id }: Shelf, page: number, on: boolean, now = Date.now()): Promise<number[]> {
+/** What one list becomes from what is kept now, over what another view kept meanwhile; null leaves it. */
+async function change({ kv, workspace, account }: Omit<Shelf, "id">, fn: (all: readonly Kept[]) => Kept[] | null): Promise<void> {
   const key = bookmarksKey(account);
   for (let i = 0; i < TRIES; i++) {
-    const cur = await kv.get(key, workspace), all = readBookmarks(cur);
-    const was = all.find((k) => k.id === id)?.pages ?? [];
-    if (was.includes(page) === on) return was;
-    if (on && was.length >= MAX_PAGES) throw new Error(`This PDF has ${MAX_PAGES} bookmarks, which is the most it can keep.`);
-    const pages = on ? tidy([...was, page]) : was.filter((p) => p !== page), rest = all.filter((k) => k.id !== id);
-    const next = pages.length ? [{ id, pages, at: now }, ...rest].slice(0, MAX_PDFS) : rest;
-    const swapped = kv.compareExchange ? await kv.compareExchange(key, cur ?? undefined, next, workspace) : undefined;
-    if (swapped === undefined) await kv.set(key, next, workspace);
-    if (swapped !== false) return pages;
+    const cur = await kv.get(key, workspace), next = fn(readBookmarks(cur));
+    if (!next) return;
+    const swapped = kv.compareExchange ? await kv.compareExchange(key, cur ?? undefined, next.slice(0, MAX_PDFS), workspace) : undefined;
+    if (swapped === undefined) await kv.set(key, next.slice(0, MAX_PDFS), workspace);
+    if (swapped !== false) return;
   }
   throw new Error("The bookmarks changed in another window. Try again.");
+}
+
+/** The same file is at another path now (home/): its bookmarks go there, beside any that are there. Answers how many came, and what takes them back. */
+export async function moveBookmarks(shelf: Omit<Shelf, "id">, from: string, to: string, now = Date.now()): Promise<{ count: number; undo(): Promise<void> }> {
+  let came: number[] = [], added: number[] = [];
+  await change(shelf, (all) => {
+    came = all.find((k) => k.id === from)?.pages ?? [];
+    const here = all.find((k) => k.id === to)?.pages ?? [], pages = tidy([...here, ...came]);
+    // More than one PDF keeps: they stay where they were.
+    if (new Set([...here, ...came]).size > MAX_PAGES) came = [];
+    added = came.filter((p) => !here.includes(p));
+    return came.length ? [{ id: to, pages, at: now }, ...all.filter((k) => k.id !== from && k.id !== to)] : null;
+  });
+  return { count: came.length, undo: () => change(shelf, (all) => {
+    const left = (all.find((k) => k.id === to)?.pages ?? []).filter((p) => !added.includes(p));
+    return !came.length ? null : [{ id: from, pages: came, at: now }, ...(left.length ? [{ id: to, pages: left, at: now }] : []), ...all.filter((k) => k.id !== from && k.id !== to)];
+  }) };
+}
+
+/** Put a page in or take it out, over what is kept now (another view may have changed it), and answer with the PDF's list. */
+export async function setBookmark({ kv, workspace, account, id }: Shelf, page: number, on: boolean, now = Date.now()): Promise<number[]> {
+  let pages: number[] = [];
+  await change({ kv, workspace, account }, (all) => {
+    pages = all.find((k) => k.id === id)?.pages ?? [];
+    if (pages.includes(page) === on) return null;
+    if (on && pages.length >= MAX_PAGES) throw new Error(`This PDF has ${MAX_PAGES} bookmarks, which is the most it can keep.`);
+    pages = on ? tidy([...pages, page]) : pages.filter((p) => p !== page);
+    const rest = all.filter((k) => k.id !== id);
+    return pages.length ? [{ id, pages, at: now }, ...rest] : rest;
+  });
+  return pages;
 }
 
 const WORDS = /[\p{L}\p{N}]/u;

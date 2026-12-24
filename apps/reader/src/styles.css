@@ -239,7 +239,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* The Pages list scrolls itself (its observer's root), so the body around it neither pads nor scrolls. */
 .side-body:has(> .thumbs) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .thumbs { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; list-style: none; margin: 0; padding: var(--sp-2) var(--sp-15); display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); }
-/* Named inside its list: the kit's switches call their knob `.thumb` too, and took this padding for theirs. */
+/* Under its list: `.thumb` alone is also the kit's name for the moving part of a segmented control and a switch. */
 .thumbs > .thumb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: var(--sp-2) var(--sp-25) var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; outline: none; }
 .thumbs > .thumb:hover { background: var(--c-row-hov-c, var(--hover)); }
 .thumbs > .thumb.cur { background: var(--c-row-sel-c, var(--sel)); }
@@ -677,7 +677,8 @@ button.reader-at:hover { background: var(--hover); }
 .study-found:empty { display: none; }
 .study-pdf { display: flex; flex-direction: column; gap: var(--sp-1); }
 .study-pdf-name { margin: var(--sp-1) 0 0; overflow: hidden; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
-.study-gone { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.study-gone { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); margin-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.study-gone > p { margin: 0; }
 .study-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .study-row { display: flex; align-items: flex-start; gap: var(--sp-05); }
 .study-row > .mini-check { flex: none; padding: var(--sp-2) 0 var(--sp-2) var(--sp-1); }

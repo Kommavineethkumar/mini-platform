@@ -1,6 +1,6 @@
 // The person's own bookmarks: what is kept, for whom, and what a row says (bookmarks.ts).
 import { describe, expect, it } from "vitest";
-import { bookmarksKey, bookmarksOf, bookmarkWords, MAX_PAGES, MAX_PDFS, readBookmarks, setBookmark, type Shelf } from "../src/bookmarks";
+import { bookmarksKey, bookmarksOf, bookmarkWords, moveBookmarks, MAX_PAGES, MAX_PDFS, readBookmarks, setBookmark, type Shelf } from "../src/bookmarks";
 import type { ReadingModel } from "../src/reading/model";
 
 const store = () => {
@@ -49,6 +49,23 @@ describe("bookmarks", () => {
     const at = store(), s: Shelf = { kv: at.kv, workspace: "ws", account: undefined, id: id(1) };
     at.meanwhile(() => at.held.set(`ws|${bookmarksKey(undefined)}`, [{ id: id(1), pages: [2], at: 1 }]));
     expect(await setBookmark(s, 5, true)).toEqual([2, 5]);
+  });
+
+  it("go along to the path the same file has now, beside what is there, and back", async () => {
+    const at = store(), s: Shelf = { kv: at.kv, workspace: "ws", account: "ana", id: id(1) }, there = { ...s, id: id(2) };
+    for (const p of [2, 5]) await setBookmark(s, p, true);
+    for (const p of [5, 8]) await setBookmark(there, p, true);
+    const moved = await moveBookmarks(s, id(1), id(2));
+    expect(moved.count).toBe(2);
+    expect([await bookmarksOf(s), await bookmarksOf(there)]).toEqual([[], [2, 5, 8]]);
+    await setBookmark(there, 9, true);
+    await moved.undo();
+    expect([await bookmarksOf(s), await bookmarksOf(there)]).toEqual([[2, 5], [5, 8, 9]]);
+    // Nothing to bring, or more than one PDF can keep: all stays as it was.
+    expect((await moveBookmarks(s, id(7), id(2))).count).toBe(0);
+    at.held.set(`ws|${bookmarksKey("ana")}`, [{ id: id(1), pages: Array.from({ length: MAX_PAGES }, (_, i) => i + 1), at: 1 }, { id: id(2), pages: [999], at: 1 }]);
+    expect((await moveBookmarks(s, id(1), id(2))).count).toBe(0);
+    expect(await bookmarksOf(there)).toEqual([999]);
   });
 
   it("says so at the most one PDF can keep, and lets the oldest PDFs go", async () => {

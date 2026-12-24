@@ -20,6 +20,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   nightcrew: "Line up tasks for three helper agents to work on overnight, within a budget.",
   worktreeseed: "Links or copies a project's setup files into a chat's own folder. Linked folders are shared.",
   genui: "The Agent can ask with buttons and small forms, and your press is the answer.",
+  comparesources: "Answers your questions about several sources in one table, with quotes Mini has checked.",
   timesplit: "Shows how long a run spent thinking, using tools and waiting for you.",
   planactual: "Shows how long each planned step took and what was added on the way.",
   costsplit: "Shows what each part of a run cost, and why.",
@@ -300,6 +301,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   calmboard: "Softens the widgets that say the same as when you last looked.",
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
   // Terminal
+  sessionnote: "Keep what you ran as a note, after you have looked it over.",
   termsetups: "Save your open tabs and folders, and open them again in one press.",
   scripts: "Lists what your project can run, and runs the one you pick.",
   termsay: "A command from plain words, and plain words for a command that failed.",

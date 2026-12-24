@@ -15,6 +15,8 @@ export interface BookmarksDeps {
   label(page: number): string;
   say(text: string): void;
   problem(text: string): void;
+  /** Counts the times something was brought here from the path the PDF had before (home/useHome.ts): the list is read again. */
+  moves: number;
 }
 
 export function useBookmarks(d: BookmarksDeps) {
@@ -36,7 +38,7 @@ export function useBookmarks(d: BookmarksDeps) {
       if (live) setOpen({ generation, shelf, pages });
     }).catch(() => { /* storage is away: the PDF reads as before, and no bookmark is offered */ });
     return () => { live = false; };
-  }, [generation, status, workspace, account]);
+  }, [generation, status, workspace, account, d.moves]);
 
   const here = open?.generation === generation && status === "ready" ? open : null;
   const put = useCallback(async (page: number, on: boolean): Promise<boolean> => {
