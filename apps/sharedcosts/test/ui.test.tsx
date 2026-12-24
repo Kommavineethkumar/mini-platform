@@ -422,6 +422,19 @@ describe("settling up", () => {
     await press(/^You paid Ana/);
     expect(said()).toBe("After this you owe ₹30; Ana gets back ₹30.");
   });
+  it("goes to the box that is wrong when a payment cannot be written down", async () => {
+    await goa(["Ana"]);
+    await run("cost.add", { what: "Dinner", amount: 100, paidBy: "Ana" });
+    await open();
+    await press("More"); await press("Record a payment", "[role=menuitem]");
+    await type("Amount (₹)", "");
+    await press("Record payment");
+    expect(document.activeElement).toBe(control("Amount (₹)"));
+    await type("Amount (₹)", "20"); await type("Who got it", (control("Who paid") as HTMLSelectElement).value);
+    await press("Record payment");
+    expect(said()).toBe("Choose two different people.");
+    expect(document.activeElement).toBe(control("Who got it"));
+  });
   it("has a day to settle up by, set, changed and taken away in one dialog, until nobody owes anything", async () => {
     await goa(["Ana"]);
     await open();
@@ -538,6 +551,21 @@ describe("settling up", () => {
     expect(told()).toContain("Copied.");
     await press("Copy summary");
     expect((control("Your name in the text") as HTMLInputElement).value).toBe("Vin");
+  });
+  it("copies no summary before there is one, and drops the problem once it is read", async () => {
+    await goa(["Ana"]);
+    await run("cost.add", { what: "Dinner", amount: 100 });
+    await open();
+    const works = shell.call;
+    shell.call = (action, input) => (action === "sharedcosts.summary.v1" ? Promise.reject(new Error("Mini is locked.")) : works?.(action, input) ?? Promise.resolve());
+    await press("Copy summary");
+    const copy = (): HTMLButtonElement => inDialog("Copy") as HTMLButtonElement, problem = (): string => document.querySelector(".mini-dialog [role=alert]")?.textContent ?? "";
+    expect(copy().disabled).toBe(true);
+    expect(problem()).toContain("Mini is locked.");
+    shell.call = works;
+    await type("Your name in the text", "Vin");
+    expect(copy().disabled).toBe(false);
+    expect(problem()).toBe("");
   });
 });
 

@@ -3,7 +3,7 @@
 // stamps `kinFrom` with the app that opened the view, so only the Agent's own press adds to a note; another app's is left alone.
 // Pure: what it reads is untrusted and cut to size, and what it writes is plain Markdown with one source line for each place, as
 // every other source in a note (sources/parse.ts reads them back).
-import { parseSource, sourceKey, type SourceRef } from "@mini/sdk";
+import { parseSource, sourceKey, sourceLabel, type SourceRef } from "@mini/sdk";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
 import { appendBlock } from "../capture/capture";
 import { MAX_TEXT } from "../core";
@@ -31,7 +31,9 @@ export function readAnswer(params: unknown, now: number): AnswerRead {
   return { ok: true, answer: { id: a.id, text, sources: [...by.values()] } };
 }
 
-const VIA = { page: "Browser", document: "Reader", note: "Notes", chat: "Agent", file: "Files" } as const;
+const VIA: Record<SourceRef["kind"], string> = {
+  page: "Browser", document: "Reader", note: "Notes", chat: "Agent", task: "Board", event: "Schedule", file: "Files", board: "Canvas", session: "Creative", app: "Builder",
+};
 const fileOf = (path: string): string => path.split(/[\\/]/).pop() || path;
 
 /** One place as the line Notes keeps it in. In a note other people read a PDF or a file is its title, never its path. */
@@ -44,6 +46,7 @@ function lineOf(s: SourceRef, shared: boolean): string {
     const title = (s.title ?? "").replace(/\s+/g, " ").trim();
     return `> — Source: ${shared ? title || fileOf(s.path) : [title, s.path].filter(Boolean).join(" · ")} · via ${VIA.file}`;
   }
+  if (s.kind !== "page" && s.kind !== "document") return `> — Source: ${sourceLabel({ ...s, title: s.title?.replace(/\s+/g, " ").trim() || undefined })} · via ${VIA[s.kind]}`;
   const title = s.title ?? (s.kind === "document" ? fileOf(s.path) : "");
   return appendBlock(captureOf({ key: "", kind: "web", words: "", cut: false, title, place: s, via: VIA[s.kind], at: 0, private: false }, shared), "bookmark", "");
 }

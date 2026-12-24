@@ -493,4 +493,16 @@ describe("what moves", () => {
     expect(names).toHaveLength(2);
     expect(new Set(names).size).toBe(2);
   });
+  it("offers to try again when the list cannot be opened", async () => {
+    await run("belongings.add.v1", { name: "Drill" });
+    const real = shell.call;
+    shell.call = () => Promise.reject(new Error("Mini was busy."));
+    await mount();
+    expect(text()).toContain("Your things could not be opened");
+    expect(text()).toContain("Mini was busy.");
+    shell.call = real;
+    await press("Try again");
+    expect(text()).not.toContain("could not be opened");
+    expect(text()).toContain("Drill");
+  });
 });

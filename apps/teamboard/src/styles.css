@@ -225,7 +225,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .mine-meta > .due:is(.overdue, .today) { background: none; }
 /* My tasks everywhere (Labs): one list of every place's tasks. */
 .every:focus { outline: none; }
-/* "Here | Everywhere" beside a count and "Hand over my work" is more than a narrow panel is wide: the buttons go under it. */
+/* "Here | Everywhere" beside a count and the buttons is more than a narrow panel is wide: the buttons go under it. */
 .panel-head:has(> .mini-seg) { flex-wrap: wrap; }
 .every-dot { flex: none; display: inline-flex; justify-content: center; width: 18px; }
 .every .mine-meta { font-variant-numeric: tabular-nums; }
@@ -782,6 +782,8 @@ section.dr-work, div.dr-work { padding: 0; }
   .col.over { outline: 2px dashed Highlight; outline-offset: -2px; }
   .ms-bar { border: 1px solid CanvasText; }
   .drop-line, .tl-today, .ms-bar i, .tb-undo-bar { forced-color-adjust: none; background: Highlight; }
+  /* These draw their edge as a shadow, which the system drops. */
+  .tb-team-log, .tb-undo, .quick, .tpl-card, .dep-pick, .decision-panel, .tags:has(.tag-in) { border: 1px solid CanvasText; }
   .swatch, .bs-dots i { forced-color-adjust: none; outline: 1px solid CanvasText; }
   .col-dot { forced-color-adjust: none; }
 }
@@ -1289,9 +1291,6 @@ button.due-day:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 :root[data-motion="reduced"] :is(.t-here, .t-with) { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.t-here, .t-with) { animation: none; transition: none; } }
 @media (forced-colors: active) { .t-face { outline: 1px solid CanvasText; } }
-/* With more contrast asked for, a floating surface keeps a drawn edge round its shadow. */
-:root[data-contrast="more"] .tb-in-people { border-color: var(--hair3); }
-@media (prefers-contrast: more) { .tb-in-people { border-color: var(--hair3); } }
 /* Is it here already? (Labs): tasks with nearly the same title, under the box a new one is typed in. */
 .here { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; scroll-margin-bottom: var(--sp-12); }
 .here-cap { font-size: var(--fs-meta); color: var(--muted); }

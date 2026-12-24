@@ -33,10 +33,16 @@ async function pageOf(mini: Mini) {
 }
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("an ask to look reaches a teammate's list, is answered on the cards, and comes back to who asked", async () => {
-  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP, "dev.mini.teamboard"], project: "Launch" });
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP, "dev.mini.teamboard", "dev.mini.portal"], project: "Launch" });
   try {
     const [a, b, v] = await Promise.all(["Asha", "Ben", "Vic"].map((n) => t.of(n).mini(APP)));
     if (!a || !b || !v) throw new Error("Someone is missing");
+    /** What the bell of one of them holds from Creative. */
+    const bell = async (who: string): Promise<string[]> => {
+      const person = t.of(who), portal = await person.mini("dev.mini.portal");
+      const got = await portal.portal.request(person.account, "GET", `/orgs/${t.org}/notifications`) as { notifications: { title: string; body: string }[] };
+      return got.notifications.filter((n) => n.body.includes("app=dev.mini.creative")).map((n) => n.body.split("\n")[0] ?? "").reverse();
+    };
     const by = a.collab.scope().self ?? { id: "", name: "" }, at = Date.now() - 60_000;
     const list = await a.collab.room("sessions"), board = await a.collab.room("s.boxes");
     await list.update("boxes", { title: "Boxes", kind: "brainstorm", by, at });
@@ -51,12 +57,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an ask to look reaches a teammate's lis
       // Vic may only look, so could not answer, and is not on the list.
       const ben = await until("Ben in the list of people", () => [...(dialog()?.querySelectorAll("option") ?? [])].find((o) => o.textContent === "Ben"));
       await pa.put(() => dialog()?.querySelector("select") ?? null, ben.value, "change");
-      expect(dialog()?.textContent).toContain("Ben is told in Creative");
+      expect(dialog()?.textContent).toContain("Ben is told in their inbox and on this card");
       expect(dialog()?.textContent).not.toContain("Vic");
       await pa.press(/^Ask Ben$/, document);
       await until("the dialog to close", () => !dialog());
     }
     await pa.says("Waiting for Ben");
+    await until("two asks in Ben's inbox", async () => (await bell("Ben")).length === 2);
+    expect((await bell("Ben")).every((l) => /^@\{(user:)?[^}]+\} Please look at a card\.$/.test(l))).toBe(true);
     await pa.press(/^All sessions$/);
 
     const pb = await pageOf(b), pv = await pageOf(v);
@@ -69,6 +77,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an ask to look reaches a teammate's lis
     await pb.put(() => pb.root.querySelector(".look-mine textarea"), "Too loud");
     await pb.press(/^Send$/);
     await pb.says("You: Too loud");
+    await until("both answers in Asha's inbox", async () => (await bell("Asha")).length === 2);
+    expect((await bell("Asha")).map((l) => l.replace(/^@\{[^}]+\} /, "")).sort()).toEqual(["I looked at a card and would change something: Too loud", "I looked at a card: looks good."]);
+    expect(await bell("Vic")).toEqual([]);
 
     await pv.press(/Boxes/);
     await pv.says("Ben: looks good");

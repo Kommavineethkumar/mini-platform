@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { csvOf } from "./answerFile";
 import type { Place } from "./api";
 import type { OpenFile, SheetView } from "./desk";
+import { FindFile } from "./FindFile";
 import { fileNameOf } from "./made";
 import { bestSheet, type Choice, likeScore, openOther, type Other, pairScore } from "./others";
 import { type Compared, compareTables, CompareSentence, differenceRows, Differences, FewCells, foundWords, matchNotes, matchRows, MatchSentence, namesFor, type Older, type Pair, sharedColumns, type Steps, suggestKey, suggestPairs, unmatched } from "./parts";
@@ -63,7 +64,7 @@ function Chooser({ kind, title, sub, place, file, taken, problem, opening, onCho
   const body = () => opening ? <div class="bring bring-wait" role="status">{slow && <><Spinner size={18} label="" /><p>Opening the other table…</p>{opening.done > 0 && opening.done < 1 && <ProgressLine value={opening.done} color="var(--accent)" label="Opening the other table" style={{ width: 200 }} />}<Button onClick={onStop}>Stop</Button></>}</div> : (
     <div class="bring bring-choose" ref={box}>
       {problem && <p class="paste-error" role="alert">{problem}</p>}
-      {(files.length + open.length > FIRST || words) && <div class="start-find"><Icon name="search" size={14} /><input class="inp" type="text" value={words} placeholder="Find a file" aria-label="Find a file" spellcheck={false} onInput={(e) => setWords(e.currentTarget.value)} /></div>}
+      {(files.length + open.length > FIRST || words) && <FindFile words={words} onWords={setWords} list=".bring" />}
       {sheets.length > 0 && <section aria-label="In this workbook"><h3>In this workbook</h3><ul class="files">{sheets.map((s) => <Pick key={s.index} name={s.name} note="Sheet" onPick={() => onChoose({ is: "sheet", index: s.index })} />)}</ul></section>}
       {open.length > 0 && <section aria-label="Open now"><h3>Open now</h3><ul class="files">{open.map((f) => <Pick key={f.id} name={f.name} note={f.made ? "Not saved yet" : folderOf(f.path)} onPick={() => onChoose({ is: "open", file: f })} />)}</ul></section>}
       {shown.length > 0 && <section aria-label="In this workspace"><h3>In this workspace</h3><ul class="files">{shown.map((f) => <Row key={f.path} path={f.path} time="" note={f.unsaved ? `${count(f.unsaved, "change")} not saved` : ""} onOpen={(path) => onChoose({ is: "file", path, unsaved: f.unsaved })} />)}</ul></section>}

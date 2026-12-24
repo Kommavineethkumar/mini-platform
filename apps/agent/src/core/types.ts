@@ -63,6 +63,10 @@ export interface CompleteRequest {
   thinking?: Thinking;
   /** Groups requests of one conversation for OpenAI prompt caching (host ignores it elsewhere). */
   promptCacheKey?: string;
+  /** The host says when it waits for a busy service (`waiting` chunks), so the person can be told. */
+  tellWaits?: boolean;
+  /** The host waits at most this long at a time before it tries again: there is another model to turn to. */
+  maxWaitMs?: number;
   /** The project folder a coding agent (Claude Code, Codex) works in for this chat, and whether it may change files there without asking. */
   project?: { folder: string; edit?: boolean };
   stream: true;
@@ -89,7 +93,9 @@ export type ModelChunk =
   | { type: "tool_use"; id?: string; index?: number; name?: string; input?: unknown; inputJson?: string; partialJson?: string }
   | { type: "tool_use_delta"; id?: string; index?: number; partialJson?: string; inputJson?: string }
   | { type: "done"; stopReason?: string; usage?: Partial<Usage> & Record<string, unknown> }
-  | { type: "error"; error?: MiniError | string; message?: string }
+  | { type: "error"; error?: MiniError | string; message?: string; code?: string; detail?: Record<string, unknown> }
+  /** The host waits before it asks the service again. */
+  | { type: "waiting"; reason?: string; waitMs?: number; attempt?: number }
   /** A local agent's report on one of its own tool calls. A later report with the same id carries only what changed. */
   | { type: "agent_tool"; id: string; title?: string; kind?: string; status?: string; text?: string }
   /** A local agent's plan for the turn. Each one replaces the one before it. */
@@ -104,7 +110,20 @@ export interface ModelInfo {
   contextWindow?: number;
   default?: boolean;
   note?: string;
+  /** It answers on the person's own computer or network: what is sent to it goes to no company. */
+  local?: boolean;
+  /** It is reached through the organization's own gateway. */
+  gateway?: boolean;
 }
+
+/**
+ * What is wrong with a model that did not answer: `busy` (no room, or trouble on their side), `limit` (too many requests from
+ * this account), `spent` (no credit, or a spending limit reached), `down` (never reached), `gone` (no such model for this
+ * account), `key` (the key was not accepted).
+ */
+export type ModelTrouble = "busy" | "limit" | "spent" | "down" | "gone" | "key";
+/** A run that waits for its model: since when, and when it asks again. Clock times. */
+export interface ModelWait { model?: string; trouble?: ModelTrouble; since: number; until: number; tries: number }
 
 /** A provider the model picker groups by: one in effect (`available`), or one the person turned on
  * that cannot be used right now, shown disabled with its `reason`. */
@@ -276,7 +295,8 @@ export type Segment =
   /** The person steered the run with a new message while it was going (H2). */
   | { type: "steer"; text: string; /** The id it was sent with from outside the chat (`agent.run.steer.v1`). */ id?: string }
   /** A line Mini adds to the run, e.g. that a page tried to instruct the agent and the run went to Ask mode (H7). */
-  | { type: "notice"; kind: "guard" | "info"; text: string };
+  /** `rules`: about one of the person's rules, so the line offers the way to them. */
+  | { type: "notice"; kind: "guard" | "info"; text: string; rules?: true };
 
 export type TodoStatus = "pending" | "in_progress" | "done" | "blocked";
 export interface TodoItem {
@@ -390,6 +410,8 @@ export interface Run {
   /** It answered the person's own message (`RunOptions.asked`), so sending that message again is their ask too. */
   asked?: true;
   origin: "ui" | "worker";
+  /** A message it was given carried something private (`ContextAttachment.private`): it counts as a run that read it (`runWasPrivate`). */
+  private?: true;
   /** Someone else's work whose results the bot's rules hold for the owner (`HandoffTrust`): only the owner reads its answer and files. */
   resultsHeld?: true;
   context?: unknown;
@@ -419,6 +441,8 @@ export interface Run {
   attempts?: RunAttempt[];
   /** The model the run falls back to when its own keeps failing. */
   fallbackModel?: string;
+  /** Set while the run waits for a model that is busy or cannot be reached. */
+  modelWait?: ModelWait;
   /** Nothing is written or sent: writes are recorded as what they would have done. */
   dryRun?: boolean;
   /** What started the run when it was not a person: `trigger:<id>`, `webhook`, `heartbeat`, `handoff:<botId>`. */
@@ -496,6 +520,8 @@ export interface ContextAttachment {
    * sees it under the same notice as a web page (`userContent`), an image included.
    */
   untrusted?: true;
+  /** It holds what only the person can see, and says so itself (a private event from Schedule): a run that is given it counts as private (`runWasPrivate`). */
+  private?: true;
   /** Of a `terminal` attachment: the command that failed, to offer it again (ui/afterChanges.tsx). Not part of the prompt. */
   ran?: RanCommand;
   /** Who waits for the answer (ui/answerBack.tsx). */
@@ -511,7 +537,7 @@ export interface ContextAttachment {
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; reply?: ReplyTo; /** Of a teammate's shared chat: which one it is. */ refId?: string; askedIn?: AskedIn; part?: ContextAttachment["part"] }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; private?: true; ran?: RanCommand; reply?: ReplyTo; /** Of a teammate's shared chat: which one it is. */ refId?: string; askedIn?: AskedIn; part?: ContextAttachment["part"] }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -851,8 +877,17 @@ export interface RunAttempt {
   error?: string;
   /** The history was compacted before this attempt. */
   compacted?: boolean;
-  /** This attempt used the fallback model. */
+  /** This attempt used the backup model the person chose. */
   fallback?: boolean;
+  /** The person moved the run to this model while the one before did not answer. */
+  asked?: true;
+  /** What was wrong with the model, when that is known, and when it said to come back. */
+  trouble?: ModelTrouble;
+  until?: number;
+  /** The chosen backup was not used, and why. */
+  notUsed?: { model: string; why: import("./backup-model").BackupRefusal };
+  /** Another model took over: it read this many tokens of chat anew, for about this much. */
+  reread?: { tokens: number; usd?: number };
   /** How often this model call has waited for a model that cannot be reached or is busy, this time included. */
   waits?: number;
 }
@@ -903,6 +938,8 @@ export interface RoleSpec {
   mode?: Mode;
   thinking?: Thinking;
   model?: string;
+  /** A bot's own backup model. */
+  fallbackModel?: string;
   maxSteps?: number;
   research?: boolean;
   instructions: string;
@@ -1512,6 +1549,8 @@ export interface RunOptions {
   memoryConfig?: MemoryConfig;
   /** Minutes east of UTC on the person's device, for actions that take a time zone (routines). */
   tzOffsetMinutes?: number;
+  /** The name of the time zone on the person's device, like `Europe/Paris`: with it a day after a clock change is right too. */
+  timeZone?: string;
   origin?: "ui" | "worker";
   /**
    * Which view of the app runs this (`RunOwnerView`): kept on the run's checkpoint (`ResumePoint.options`), so another
@@ -1536,7 +1575,7 @@ export interface RunOptions {
   keepPermission?: Mode | null;
   /** The chat is a worktree thread: work in this folder and branch (the system prompt says so). */
   worktree?: Pick<WorktreeInfo, "path" | "branch" | "base">;
-  /** The model to switch to when the run's own keeps failing. */
+  /** The backup model the person chose, for when the run's own keeps failing (core/backup-model.ts). */
   fallbackModel?: string;
   /** Silence from the model stream, in ms, after which the call is retried: before its first chunk, and between chunks. */
   modelFirstChunkMs?: number;
@@ -1600,6 +1639,8 @@ export interface AgentHooks {
   inheritedProjectInstructions?: ProjectContextInfo;
   /** A line for the person at the start of the run, such as a project's commands waiting for their yes (hook-config.ts). */
   notice?: string;
+  /** The person's own rules (person-rule-run.ts). The gate asks them about every call, whatever the hooks said; a child keeps its parent's. */
+  rules?: import("./person-rule-run").RuleGuard;
   onEvent?: (event: HookEvent, payload: Record<string, unknown>) => MaybePromise<HookOutput | void>;
   beforeToolCall?: (ctx: { mode?: Mode; action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string; hookId?: string } | void>;
   afterToolResult?: (ctx: { mode?: Mode; action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
@@ -1638,6 +1679,9 @@ export interface RunControl {
   hasSteers(): boolean;
   /** A listener fires when a steer message arrives (to stop the model reply at once). Returns the off function. */
   onSteer(fn: () => void): () => void;
+  /** Take the model the person moved this run to while it waited for its own, and hear when they do. */
+  takeModel?(): { provider?: string; model: string } | undefined;
+  onModel?(fn: () => void): () => void;
 }
 
 export interface ParentLink {
@@ -2313,6 +2357,8 @@ export interface InvokeExtra {
   attended?: boolean;
   /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */
   mustAsk?: true;
+  /** The call would show others something private the task read (core/private-facts.ts): the host asks, and its card says what and to whom. */
+  private?: import("./private-facts").PrivateNote;
   /** Mini's own read of what this call is about to replace, not one the model asked for (core/shared-work.ts). Never sent to the host. */
   beforeWrite?: true;
 }
