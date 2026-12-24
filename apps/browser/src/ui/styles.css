@@ -705,6 +705,9 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .find-bar { gap: var(--sp-1); padding-inline: var(--sp-2) var(--sp-1); flex-wrap: wrap; }
   .find-inp { min-width: 60px; flex: 1; }
   .find-count { max-width: 74px; }
+  /* Why nothing was found is a sentence: it takes a line of its own under the box instead of being cut after three words. */
+  .find-bar:has(> .find-msg) { height: auto; min-height: 34px; padding-block: var(--sp-1); }
+  .find-bar > .find-msg { order: 1; box-sizing: border-box; flex: 1 0 100%; white-space: normal; padding-inline-start: var(--sp-5); }
 }
 @media (max-width: 380px) {
   .br-bar > .ib[aria-label*=reader], .br-bar > .ib[aria-label*=Reader], .br-bar > .ib[aria-label*=bookmark], .br-bar > .ib[aria-label*=Bookmark], .zoom-chip { display: none; }

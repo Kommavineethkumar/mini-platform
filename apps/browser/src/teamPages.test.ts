@@ -346,7 +346,6 @@ describe("a passage on a page", () => {
   const words = "High water is at noon on Friday";
   const bensWords = (over: object = {}): TeamPassage => ({ v: 1, quote: words, say: "Leave by ten", at: Date.now(), by: people.ben, ...over });
   const mark = async (id: string, text = words) => { await act(async () => { await askTeamPassage(id, text); await wait(); }); };
-  const passages = () => [...entries].filter(([id]) => id.startsWith("q:")).map(([, e]) => e.value);
   // What was seen stays known from one test to the next, so each test has passages of its own.
   beforeEach(() => { went.mockClear(); });
 

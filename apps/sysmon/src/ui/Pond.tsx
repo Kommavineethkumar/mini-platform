@@ -147,10 +147,10 @@ export function PondSection({ snap, hist, view, nameOf, onNumbers }: { snap: Met
       </section>
 
       {view === "pond" ? (
-        <section ref={picture} class="card pond-card" aria-label="The pond: one creature for each part of Mini. Bigger means more memory, ripples mean processor use, and a part that is heavy sinks and glows.">
+        <section ref={picture} class="card pond-card" aria-label="Picture of what is heavy: one shape for each part of Mini. Bigger means more memory, ripples mean processor use, and a part that is heavy sinks and glows.">
           <PondPicture pond={pond} open={open} onOpen={toggle} onPoint={setPointed} />
           <p class="pond-say" aria-hidden="true">
-            {said ? <><b>{said.name}.</b> {said.sentence} <span class="muted">{said.about}</span></> : <span class="muted">Point at or focus a creature to hear what it is using. Press it for its numbers.</span>}
+            {said ? <><b>{said.name}.</b> {said.sentence} <span class="muted">{said.about}</span></> : <span class="muted">Point at or focus a shape to hear what it is using. Press it for its numbers.</span>}
           </p>
           {pond.creatures.length > pond.drawn.length && <p class="muted t-meta">{plural(pond.creatures.length - pond.drawn.length, "small part")} not drawn; List has every part.</p>}
         </section>
