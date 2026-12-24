@@ -1,6 +1,6 @@
 // What a team's rules may say, when one fits, and how one is written (sdk/types/teamRules.ts, ruleDraft.ts).
 import { describe, expect, it } from "vitest";
-import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, sameId, runValue, stepsFor, undoable, wholeSet, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
+import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, lastTouched, stillNow, stillTasks, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, sameId, runValue, stepsFor, undoable, wholeSet, withNames, type RuleWords, type Run, type StepDone, type TaskDid } from "@mini/types/teamRules";
 import { dayAfter, dayFor, eachWords, isDay, parseEach, spanWords, type Each } from "@mini/types/ruleDays";
 import { appChoices, appsOf, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, withOn, withSet } from "./ruleDraft";
 
@@ -133,6 +133,13 @@ describe("what is kept", () => {
     for (const [on, step] of [["all", { do: "move", column: REVIEW }], ["all", { do: "due", days: 1 }], ["all", { do: "shelf" }], ["added", { do: "look" }], ["done", { do: "due", days: 1 }], ["late", { do: "due", days: 1 }], ["kept", { do: "due", days: 1 }], ["added", { do: "due" }]] as const)
       expect(ok(on === "all" ? { on, label: "a" } : { on }, [step]), `${on} ${step.do}`).toBeNull();
   });
+  it("waits for days with nothing on a task in one column", () => {
+    const ok = (when: object) => cleanRule({ when: { on: "still", ...when }, does: [{ do: "say", text: "Stuck?" }] });
+    expect(ok({ column: REVIEW, days: 3, label: " Client " })?.when).toEqual({ on: "still", column: REVIEW, days: 3, label: "Client" });
+    for (const when of [{}, { column: REVIEW }, { days: 3 }, { column: REVIEW, days: 0 }, { column: REVIEW, days: 15 }, { column: REVIEW, days: 1.5 }, { column: REVIEW, days: "3" }]) expect(ok(when), JSON.stringify(when)).toBeNull();
+    const words = (days: number, label?: string) => ruleWords({ when: { on: "still", column: REVIEW, days, ...(label ? { label } : {}) }, does: [{ do: "say", text: "Stuck?" }] }).split(", ")[0];
+    expect([words(1), words(3, "Client"), words(7), words(14)]).toEqual(["When nothing happens to a task in Review for a day", "When nothing happens to a task labelled Client in Review for 3 days", "When nothing happens to a task in Review for a week", "When nothing happens to a task in Review for 2 weeks"]);
+  });
   it("takes hidden characters and line breaks out of what is typed", () => {
     expect(cleanRule(rule({ does: [{ do: "say", text: " one\u202e\n two " }] }))?.does).toEqual([{ do: "say", text: "one two" }]);
   });
@@ -201,6 +208,27 @@ describe("does it fit", () => {
   });
 });
 
+describe("standing still", () => {
+  const now = new Date(2027, 2, 10, 9).getTime(), day = 864e5;
+  it("is an open task nobody changed for a day, the newest first", () => {
+    const at = (id: string, updatedAt: unknown, o: object = {}) => ({ id, column: "review", updatedAt, scope: { workspace: { id: "ws" }, project: null }, ...o });
+    expect(stillTasks({ tasks: [at("a", now - 5 * day, { commentCount: 2 }), at("b", now - 2 * day), at("new", now - day / 2), at("done", now - 5 * day, { done: true }), at("odd", "x"), at("nowhere", now - 5 * day, { scope: {} })] }, now))
+      .toEqual([{ id: "b", workspace: "ws", project: null, column: "review", at: now - 2 * day, comments: 0 }, { id: "a", workspace: "ws", project: null, column: "review", at: now - 5 * day, comments: 2 }]);
+    expect(stillTasks(null, now)).toEqual([]);
+  });
+  it("is seen to from the hour the days are over, for a week", () => {
+    expect([stillNow(now - 3 * day, 3, now), stillNow(now - 3 * day + 1, 3, now), stillNow(now - 9.9 * day, 3, now), stillNow(now - 10 * day, 3, now)]).toEqual([true, false, true, false]);
+  });
+  it("does not count what a rule did about it, but a move, a new person or an undo", () => {
+    const run = (o: Partial<Run> = {}): Run => ({ id: "x", rule: "r", words: "", item: { app: "dev.mini.teamboard", key: "t1", title: "T" }, steps: [{ words: "", ok: true, back: { kind: "label", label: "Stuck" } }], state: "done", who: BEN, at: now, seq: 1, day: "still", since: now - 3 * day, ...o });
+    const last = (r: Run, changed = now - 500) => lastTouched(changed, [r], "t1");
+    expect(last(run())).toBe(now - 3 * day);
+    expect([last(run(), now + 1), last(run(), now - 61_000), last(run({ state: "undone" })), last(run({ steps: [{ words: "", ok: true, back: { kind: "move", was: "a", to: "b" } }] })), last(run({ steps: [{ words: "", ok: true, back: { kind: "give", was: null, to: "u" } }] }))])
+      .toEqual([now + 1, now - 61_000, now - 500, now - 500, now - 500]);
+    expect(lastTouched(now - 500, [run()], "t2")).toBe(now - 500);
+  });
+});
+
 describe("late", () => {
   const now = new Date(2027, 2, 10, 9).getTime(), at = { workspace: { id: "ws" }, project: null };
   const ids = (...tasks: object[]) => dayTasks("late", { tasks }, now).map((t) => t.id);
@@ -256,6 +284,9 @@ describe("what rules did", () => {
     const soon = (days: number) => entry(`run-soon${days}`, run({ day: "soon" }), "u_ben", now - days * 864e5);
     expect(oldRuns([...many, soon(2), soon(4)], now).map((e) => e.id).filter((id) => /soon/.test(id))).toEqual(["run-soon4"]);
     expect(runsOf([soon(1)])[0]?.day).toBe("soon");
+    const still = (days: number) => entry(`run-still${days}`, run({ day: "still", since: 5 }), "u_ben", now - days * 864e5);
+    expect(oldRuns([...many, still(21), still(23)], now).map((e) => e.id).filter((id) => /still/.test(id))).toEqual(["run-still23"]);
+    expect(runsOf([still(1)])[0]).toMatchObject({ day: "still", since: 5 });
   });
 });
 

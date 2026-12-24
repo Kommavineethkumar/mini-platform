@@ -24,7 +24,7 @@ export function fitHere(r: RuleWords, here: Place, have: readonly RuleWords[], w
   };
   const who = (a: Actor): Actor => { const it = here.people.find((p) => p.id === a.id); if (!it) no(`${a.name} is not in this ${word}.`); return it ?? a; };
   const mark = (m: Milestone): Milestone => { const it = here.milestones?.find((x) => x.id === m.id || x.name.toLowerCase() === m.name.toLowerCase()); if (!it) no(`There is no milestone ${m.name} here.`); return it ?? m; }, m = whenMilestone(r.when);
-  const to = whenPerson(r.when), when = (m ? { on: "all", milestone: mark(m) } : r.when.on === "moved" ? { ...r.when, column: col(r.when.column, false) } : to ? { ...r.when, to: who(to) } : r.when) as When;
+  const to = whenPerson(r.when), when = (m ? { on: "all", milestone: mark(m) } : r.when.on === "moved" || r.when.on === "still" ? { ...r.when, column: col(r.when.column, false) } : to ? { ...r.when, to: who(to) } : r.when) as When;
   const does = r.does.map((s): Step => { const p = stepPerson(s); return s.do === "move" ? { ...s, column: col(s.column, true) } : p ? ({ ...s, to: who(p) } as Step) : s; });
   const words = cleanRule({ when, does });
   if (words && have.some((x) => sameRule(x, words))) no("It is here already.");
