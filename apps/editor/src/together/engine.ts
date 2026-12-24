@@ -57,6 +57,20 @@ export function snapshotOf(port: Pick<Port, "get">): { head: Head; base: Text } 
   return text.length === head.len ? { head, base: textOf(text) } : null;
 }
 
+/** The text as it is now: the last snapshot, and every step since that is here. */
+export function textNow(port: Pick<Port, "get">): { base: Text; v: number; seen: Record<string, number> } | null {
+  const found = snapshotOf(port);
+  if (!found) return null;
+  let { base } = found, { v } = found.head;
+  const seen = { ...found.head.seen };
+  for (;; v++) {
+    const step = readStep(port.get(placeId(v))?.value);
+    if (!step || step.n !== v || step.gone) return { base, v, seen };
+    base = changeOf(step.d, base)?.apply(base) ?? base;
+    seen[step.c] = Math.max(seen[step.c] ?? 0, step.i);
+  }
+}
+
 export class Engine {
   /** Steps of the text just passed, to move a caret that was sent for an earlier version. */
   private past: { v: number; by: string; step: ChangeDesc | null }[] = [];
@@ -94,7 +108,8 @@ export class Engine {
   wake(): void {
     if (this.stopped) return;
     if (this.busy) { this.again = true; return; }
-    void this.run();
+    // The view refused a change (another part of the Editor was in the middle of one): nothing is lost, it is tried again.
+    this.run().catch((e: unknown) => { console.error("[editor] edit together", e instanceof Error ? e.message : ""); this.at(this.clock.now() + 500); });
   }
   /** Back online: no reason to wait any longer. */
   hurry(): void { this.wait = { until: 0, tries: 0, refused: 0 }; this.wake(); }

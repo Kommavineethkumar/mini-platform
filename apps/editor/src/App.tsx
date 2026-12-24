@@ -1,6 +1,6 @@
 import { Fragment, type JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { EditorState, Text } from "@codemirror/state";
+import type { EditorState, Text, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
@@ -36,6 +36,7 @@ import { askMark, LastWorkStore } from "./lastWork";
 import { spotNow, spotOf } from "./sameLine";
 import { WelcomeFiles } from "./WelcomeFiles";
 import { COMMENT_KEY, useComments } from "./comments/useComments";
+import { useTogether } from "./together/useTogether";
 import type { FindMemory } from "./findMemory";
 import { pathWithLine, useNeighbours } from "./handOff";
 import { PathRows } from "./PathRows";
@@ -118,6 +119,9 @@ const LazyBesidePane = lazyModule(() => import("./beside/BesidePane").then((m) =
 const LazyCommentsPanel = lazyModule(() => import("./comments/Comments").then((m) => m.CommentsPanel));
 const LazyCommentCount = lazyModule(() => import("./comments/Comments").then((m) => m.CommentCount));
 const LazyCommentPeople = lazyModule(() => import("./comments/Comments").then((m) => m.CommentPeople));
+const LazyTogetherBar = lazyModule(() => import("./together/Together").then((m) => m.TogetherBar));
+const LazyTogetherDialog = lazyModule(() => import("./together/Together").then((m) => m.TogetherDialog));
+const LazyTogetherWelcome = lazyModule(() => import("./together/Together").then((m) => m.TogetherWelcome));
 /** Keep a second file in view (Labs, ./twofiles): loads the first time a file is kept beside. */
 const LazySecondFile = lazyModule(() => import("./twofiles/SecondFile").then((m) => m.SecondFile));
 /** Read JSON as an outline (Labs, ./outline): loads the first time Outline shows. */
@@ -196,7 +200,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
   </>;
 }
 
-interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string }
+interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean }
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
 type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
@@ -474,8 +478,8 @@ export function App() {
     },
     onChange: (v: EditorView) => {
       const p = activeRef.current; if (!p) return;
-      const dirty = !saved.current.has(p) || !v.state.doc.eq(saved.current.get(p)!);
       const t = tabsRef.current.find((x) => x.path === p);
+      const dirty = !t?.live && (!saved.current.has(p) || !v.state.doc.eq(saved.current.get(p)!));
       if (t && t.dirty !== dirty) patchTab(p, { dirty });
       const ws = wsRef.current;
       if (dirty) lastWork.edited(p, spotOf(p, v.state.doc, v.state.selection.main.head));
@@ -1002,6 +1006,7 @@ export function App() {
     // The folder was taken back on the map: nothing is written or read, the text stays in its buffer, and the banner says why.
     if (folderTaken()) { setHeld({ kind: "save", name: t.name }); return false; }
     if (t.unavailable) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter: false, copy: true }); return false; }
+    if (t.live) { setSaveAs({ token: Symbol(), path: p, name: t.name, closeAfter: false, copy: true }); return false; }
     if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter }); return false; }
     const ws = wsRef.current, seq = contextSeq.current;
     const previous = saves.current.get(p);
@@ -1080,7 +1085,8 @@ export function App() {
     if (!t) return undefined;
     if (activeRef.current === path) keepPlace();
     const st = stateOf(path), base = saved.current.get(path), head = st?.doc.lineAt(st.selection.main.head);
-    const file = closed.current.add({
+    together.now.current?.tabClosed(path);
+    const file = t.live ? undefined : closed.current.add({
       path, name: t.name, lang: t.lang, index: i, sourceUrl: t.sourceUrl,
       ...(st && head ? { line: head.number, column: st.selection.main.head - head.from + 1 } : {}),
       ...(st && !base?.eq(st.doc) ? { edits: { text: st.doc.toString(), base: base?.toString() } } : {}),
@@ -1316,6 +1322,7 @@ export function App() {
     moveKeys(states.current, from, to); moveKeys(saved.current, from, to);
     closed.current.moved(from, to);
     trail.renamed((p) => movedPath(p, from, to) ?? p);
+    together.now.current?.renamed((p) => movedPath(p, from, to));
     tabsRef.current = next; setTabs(next);
     const front = activeRef.current === null ? null : movedPath(activeRef.current, from, to);
     if (front !== null) {
@@ -2238,7 +2245,7 @@ export function App() {
       const dirty = () => tabsRef.current.filter((t) => t.draft || t.dirty || isEdited(t.path));
       const before = dirty().map((t) => ({ path: t.path, doc: stateOf(t.path)?.doc, draft: t.draft }));
       onHide();
-      if (saves.current.size || savingCopy.current) return { saved: false };
+      if (saves.current.size || savingCopy.current || together.now.current?.busy) return { saved: false };
       if (!before.length) return { saved: true };
       if (mini.settings?.["general.reopenWindowsAndTabs"] === false) return { saved: false };
       if (!before.every((t): t is typeof t & { doc: Text } => !t.draft && !!t.doc)) return { saved: false };
@@ -2286,7 +2293,7 @@ export function App() {
       else if (i.intent === "share.text") act.current.openDraft(i.data);
     });
     // A teammate's link to a file that has comments (mini.shared, ./comments).
-    const offShared = mini.shared?.onOpen((key) => void tabsBack.then(() => openShared(key))) ?? (() => {});
+    const offShared = mini.shared?.onOpen((key) => void tabsBack.then(() => { if (!together.openShared(key)) openShared(key); })) ?? (() => {});
     // New params for a view that is already open (the shell's search, another app's "open at line").
     const offCmd = mini.on("command", (c) => {
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO_RENAME) void act.current.undoRename();
@@ -2423,6 +2430,40 @@ export function App() {
   const showEditor = isText && shown === "edit";
   const scriptHere = moreMenu && showEditor ? scripts.atCaret() : undefined;
   const { desk: comments, open: commentsOpen, openShared } = useComments(view, isText && !tab.draft && !tab.unavailable ? tab.path : null, textShows, wsRef, openFile);
+  /** Change a buffer for Edit together (Labs, ./together), in front or not. One that is not in front is kept and marked as an edit in the view would be. */
+  const changeBuffer = (path: string, spec: TransactionSpec) => {
+    if (activeRef.current === path && view.current) {
+      const was = view.current.state.doc;
+      view.current.dispatch(spec);
+      if (modeRef.current !== "edit" && view.current.state.doc !== was) setRev((r) => r + 1);
+      return;
+    }
+    const st = states.current.get(path), t = tabsRef.current.find((x) => x.path === path);
+    if (!st || !t) return;
+    const next = st.update(spec).state;
+    states.current.set(path, next);
+    if (next.doc === st.doc || t.live) return;
+    const dirty = isEdited(path), ws = wsRef.current;
+    if (t.dirty !== dirty) patchTab(path, { dirty });
+    saver.schedule(ws, path, () => draftSource(ws, path));
+    if (autosaveOn()) autosaver.touch(path);
+    two.edited();
+  };
+  const addLiveTab = async (path: string, name: string, text: string): Promise<boolean> => {
+    const seq = contextSeq.current, core = loadedEditorCore() ?? await loadEditorCore(), lang = langOf(name, text);
+    if (!live(seq)) return false;
+    states.current.set(path, newState(core, text, lang, path));
+    if (!tabsRef.current.some((t) => t.path === path)) { tabsRef.current = [...tabsRef.current, { path, name, lang, dirty: false, mtime: 0, kind: "text", draft: true, live: true }]; setTabs(tabsRef.current); }
+    activate(path); setQuick(false); setError(null);
+    return true;
+  };
+  /** Edit together (Labs, ./together): one text several teammates type in. */
+  const together = useTogether({
+    view: () => view.current, front: () => activeRef.current, state: stateOf, change: changeBuffer, workspace: () => wsRef.current,
+    tab: () => { const t = tabsRef.current.find((x) => x.path === activeRef.current); return t?.kind === "text" ? { path: t.path, name: t.name, file: !t.draft && !t.unavailable && saved.current.has(t.path) } : null; },
+    open: (path) => openFile(path), addTab: addLiveTab, show: (path) => activate(path), closeTab: doClose,
+    saveCopy: (path) => setSaveAs({ token: Symbol(), path, name: tabsRef.current.find((t) => t.path === path)?.name ?? "", closeAfter: false, copy: true }),
+  }, active);
   /** The last commit is a choice only where there is one. */
   const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
   const picked = view.current?.state.selection.main;
@@ -2688,7 +2729,7 @@ export function App() {
             {tabs.map((t) => (
               <li key={t.path} data-tab={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} data-on={t.path === active} title={t.draft ? t.name : t.path}
                 onAuxClick={(e) => { if (e.button === 1 && platformKind() === "windows") { e.preventDefault(); closeTab(t.path); } }}>
-                <button type="button" class="name" aria-current={t.path === active ? "true" : undefined} tabIndex={tabRow.tabIndex(t.path)} title={t.path} onClick={() => activate(t.path)}><Icon name={fileIcon(t.name)} size={12} /><span class="tn"><FileName name={t.name} /></span>{hints.has(t.path) && <span class="td">{hints.get(t.path)}</span>}{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="name" aria-current={t.path === active ? "true" : undefined} tabIndex={tabRow.tabIndex(t.path)} title={t.live ? t.name : t.path} onClick={() => activate(t.path)}><Icon name={t.live ? "users" : fileIcon(t.name)} size={12} /><span class="tn"><FileName name={t.name} />{t.live && <span class="sr-only">, a teammate's, edited together</span>}</span>{hints.has(t.path) && <span class="td">{hints.get(t.path)}</span>}{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" tabIndex={tabRow.tabIndex(t.path)} aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close (or press Delete on the tab)"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </li>
             ))}
@@ -2696,6 +2737,7 @@ export function App() {
           </ul>
         )}
 
+        {together.desk && (together.desk.snap.bar || together.desk.snap.offer) && <LazyTogetherBar desk={together.desk} />}
         {/* One notice at a time above the file (SIMPLE_FIRST), most urgent first; the rest wait behind a quiet "N more notices". */}
         {noticesOpen ? notices : notices.slice(0, 1)}
         {notices.length > 1 && !noticesOpen && (
@@ -2747,6 +2789,7 @@ export function App() {
                   <WelcomeFiles recent={recentShown.files.map((f) => f.path)} onOpen={(path) => void openFile(path).catch(() => {})} />
                 )}
               </>}
+              {together.desk && together.desk.snap.others.length > 0 && <LazyTogetherWelcome desk={together.desk} />}
             </div></div>
           )}
 
@@ -2865,6 +2908,7 @@ export function App() {
           </>}
           {comments && showEditor && <MenuItem icon="chat" shortcut={formatShortcut(COMMENT_KEY)} onClick={() => { setMoreMenu(null); comments.compose(); }}>Comment on this line</MenuItem>}
           {comments && <MenuItem check={commentsOpen} onClick={() => { setMoreMenu(null); comments.togglePanel(); }}>Comments</MenuItem>}
+          {together.desk?.row && <MenuItem icon="users" onClick={() => { setMoreMenu(null); together.desk?.pressRow(); }}>{together.desk.row.words}</MenuItem>}
           {two.on && tab && two.path !== tab.path && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.keep(tab.path); view.current?.focus(); }}>Keep this file beside</MenuItem>}
           {two.path && (!two.wide || two.path === tab?.path) && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.close(); }}>Close {two.name} beside</MenuItem>}
           {!git.ready && rare.create}
@@ -2917,6 +2961,7 @@ export function App() {
           </div>
         </Dialog>
       )}
+      {together.desk?.snap.dialog && <LazyTogetherDialog desk={together.desk} />}
       {saveAs && (
         <Dialog title={saveAs.copy ? "Save a copy" : "Save draft to workspace"} sub="Choose a new file name. Existing files will not be replaced." width={420} onClose={() => closeSaveAs(saveAs.token)}
           footer={<><Button disabled={creating} onClick={() => closeSaveAs(saveAs.token)}>Cancel</Button><Button kind="primary" disabled={creating || !saveAs.name.trim()} onClick={() => void saveDraft(saveAs.token)}>{creating ? "Saving…" : saveAs.copy ? "Create copy" : "Save draft"}</Button></>}>
