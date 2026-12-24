@@ -74,6 +74,16 @@ export function pictureCards(pics: readonly { picture: SmallPicture; caption: st
   return { doc, top };
 }
 const DRAWN = /^image\/(?:png|jpeg|webp|gif|bmp|avif)$/;
+/**
+ * Whether a drag can hold picture files, asked while it is still over the board. Its files name their type then in some engines;
+ * WebKit says only "Files" and nothing else, so that drag is taken and looked at when it lands. A file with an address beside it,
+ * or one that is known to be something else, is left alone.
+ */
+export function mayHoldPictures(d: { types: readonly string[]; items?: ArrayLike<{ kind: string; type: string }> | null; files?: ArrayLike<File> | null }): boolean {
+  if (!d.types.includes("Files")) return false;
+  const known = [...Array.from(d.items ?? []).filter((i) => i.kind === "file"), ...Array.from(d.files ?? [])];
+  return known.length ? known.some((f) => DRAWN.test(f.type)) : d.types.length === 1;
+}
 /** The picture files a paste or a drop carries. */
 export const pictureFiles = (d: { files?: ArrayLike<File> | null } | null | undefined): File[] => (d?.files ? Array.from(d.files).filter((f) => DRAWN.test(f.type)) : []);
 export const picturesWords = (n: number): string => (n === 1 ? "The picture is on the board." : `${n} pictures are on the board.`);

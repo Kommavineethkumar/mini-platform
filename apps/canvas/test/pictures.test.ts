@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { pictureSource, readSentPicture, type SentPicture, type SmallPicture } from "@mini/sdk/picture";
 import { exportSvg, type SvgOptions } from "../src/exportSvg";
 import { validShape, type BoxShape, type Doc, type DocOp, type ShapeId } from "../src/model";
-import { CAPTION_H, captionOf, drawPicture, onPicture, pastedCaption, pictureCards, pictureFiles, pictureOf, pictureRect, pictureSize } from "../src/pictures";
+import { CAPTION_H, captionOf, drawPicture, mayHoldPictures, onPicture, pastedCaption, pictureCards, pictureFiles, pictureOf, pictureRect, pictureSize } from "../src/pictures";
 import { reshapable } from "../src/reshape";
 import { readSentPictureBoard, sentBoardOps, sentSentence, sentSize } from "../src/sentBoard";
 import { sourceOf, splitSources } from "../src/shapeSource";
@@ -61,6 +61,14 @@ describe("pasted and dropped pictures", () => {
     const files = [new File(["x"], "a.png", { type: "image/png" }), new File(["x"], "b.pdf", { type: "application/pdf" }), new File(["x"], "c.svg", { type: "image/svg+xml" })];
     expect(pictureFiles({ files }).map((f) => f.name)).toEqual(["a.png"]);
     expect(pictureFiles(null)).toEqual([]);
+  });
+  it("lights up for a drag that can hold a picture, and leaves any other file alone", () => {
+    const item = (type: string) => ({ kind: "file", type });
+    expect(mayHoldPictures({ types: ["Files"], items: [item("image/png")] })).toBe(true);
+    expect(mayHoldPictures({ types: ["Files"], items: [item("application/pdf")] })).toBe(false);
+    expect(mayHoldPictures({ types: ["Files"], items: [] })).toBe(true); // WebKit, which names no type until the drop
+    expect(mayHoldPictures({ types: ["Files", "text/uri-list"] })).toBe(false);
+    expect(mayHoldPictures({ types: ["text/plain"], items: [] })).toBe(false);
   });
 });
 

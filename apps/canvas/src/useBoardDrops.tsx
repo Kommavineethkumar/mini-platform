@@ -5,7 +5,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mayTake, readDrop, type Dropped } from "./linkCards";
-import { pictureFiles } from "./pictures";
+import { mayHoldPictures, pictureFiles } from "./pictures";
 import { pastePoint } from "./boardClipboard";
 import type { Pt, Viewport } from "./tools";
 import "./run.css";
@@ -25,7 +25,7 @@ export interface BoardDropsHost {
 
 /** Words dragged into a box to type in are for that box. */
 const forBox = (e: Event): boolean => e.target instanceof Element && !!e.target.closest("input, textarea, [contenteditable]");
-const takes = (d: DataTransfer): boolean => d.types.includes("Files") || mayTake([...d.types]);
+const takes = (d: DataTransfer): boolean => mayHoldPictures(d) || mayTake([...d.types]);
 /** The effect the drag allows: a copy where it may, since nothing leaves where it came from. A tab allows only a move. */
 const effectFor = (allowed: string): "copy" | "link" | "move" => (allowed === "move" ? "move" : allowed === "link" || allowed === "linkMove" ? "link" : "copy");
 
@@ -55,6 +55,7 @@ export function useBoardDrops(host: BoardDropsHost): ComponentChildren {
       const files = pictureFiles(d), at = pastePoint(stage, h.viewport(), { x: e.clientX, y: e.clientY });
       if (files.length && h.putPictures) { h.putPictures(files, at); return; }
       const dropped = readDrop({ types: [...d.types], getData: (t) => d.getData(t) });
+      if (!dropped && d.types.includes("Files")) { h.say("Of the files on your computer, a board takes pictures.", false); return; }
       if (!dropped) { h.say("There is nothing in that drag the board can hold.", false); return; }
       h.put(dropped, at);
     };
