@@ -14,6 +14,8 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { LaunchShelf } from "./LaunchShelf";
+import { useLaunchCardLab } from "./LaunchSheet";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -240,6 +242,8 @@ export interface HomeProps {
 export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
+  // Launch cards (Labs): the workspace's Launches shelf, under the sessions.
+  const launchOn = useLaunchCardLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
@@ -633,6 +637,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         {section("Coming up", next.rest)}
         {section("Earlier", earlier.rest)}
       </div>
+      {launchOn && room && <LaunchShelf onOpen={(o) => onOpen(o)} />}
       {count > 0 && searching && found === 0 && (
         <div class="no-match">
           <Empty icon="search" title="No sessions match" sub={query.trim() === "" ? "No session of that kind is on the list." : "No session title has those words."} action={<Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>} />

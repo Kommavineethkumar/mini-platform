@@ -32,6 +32,7 @@ import { OccasionLights, useOccasion, useOccasionsLab } from "./OccasionLights";
 import { deviceZone, localDay, occasionMomentsOf } from "./occasions";
 import type { Moment } from "./play";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
+import { LaunchSheet, useLaunchCardLab } from "./LaunchSheet";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { Steady, useSteadyLab } from "./SteadyLayer";
@@ -1741,12 +1742,14 @@ export const SAVE_FAILED = "Could not save a file here. Copy the summary instead
 
 const NO_AWARDS: readonly Award[] = [];
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onCopyLane, onSave, onBoard, onApp, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, canVote = false }: {
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onCopyLane, onSave, onBoard, onApp, onLaunch, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, canVote = false }: {
   recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>;
   /** Copies one lane alone, answering as `onCopy` does. */
   onCopyLane?: (lane: string) => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; offline?: boolean; veiled?: boolean;
   /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
   onBoard?: () => void; onApp?: () => void;
+  /** Launch cards (Labs): make a card for the session that credits everyone (LaunchSheet.tsx). */
+  onLaunch?: () => void;
   /** Card reactions (Labs): each reaction's clear favourite, as small awards under the votes. None while votes are hidden. */
   awards?: readonly Award[];
   /** Card stacks (Labs): the board's stacks as themes, the ones with the most votes first. */
@@ -1923,6 +1926,7 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onCopyLane
               <span class={`recap-said${said && !said.ok ? " bad" : ""}${copied ? " sr-only" : ""}`} role="status">
                 {said ? said.text : ""}
               </span>
+              {canCopy && onLaunch && <Button size="sm" icon="send" haspopup="dialog" onClick={onLaunch}>Make a launch card</Button>}
               {canCopy && onBoard && <Button size="sm" icon="note" onClick={onBoard}>Put on a board</Button>}
               {canCopy && onApp && <Button size="sm" icon="puzzle" onClick={onApp}>Make an app from this</Button>}
               {canCopy && onSave && <Button size="sm" icon="download" onClick={save}>Save as file</Button>}
@@ -2133,6 +2137,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const steadyOnRef = useRef(steadyOn);
   steadyOnRef.current = steadyOn;
   const clashQuiet = useRef(new Set<string>());
+  // Launch cards (Labs, LaunchSheet.tsx): the recap offers a card for the session, posted to the workspace's Launches shelf.
+  const launchOn = useLaunchCardLab();
+  const [launchOpen, setLaunchOpen] = useState(false);
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   const roundLive = useRoundLive(round);
   const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now()) : NO_DOWN), [roundLive, rs.entries, round, me.id]);
@@ -2994,6 +3001,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   handoffNow.current = { putOnBoard, makeApp, copy };
   const onRecapBoard = useCallback(() => { void handoffNow.current.putOnBoard(); }, []);
   const onRecapApp = useCallback(() => { void handoffNow.current.makeApp(null); }, []);
+  const onRecapLaunch = useCallback(() => setLaunchOpen(true), []);
   // Every card, lane by lane: the recap itself shows the first few of each and opens the rest in place.
   const recap = useMemo(() => recapOf(board, RECAP_TOP, Infinity), [board]);
   const copyRecapNow = useRef(copyRecap);
@@ -3728,6 +3736,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {keysOpen && <KeyboardSheet groups={commandsOn ? [...SESSION_SHORTCUTS, ...COMMAND_SHORTCUTS] : SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
       {commandsOn && room && !loading && <SessionCommands build={buildCommands} cardText={focusLabel} keys={commandKeys} asked={commandsAsked} />}
+      {launchOn && launchOpen && (() => {
+        const ran = live?.snapshot().state;
+        return <LaunchSheet session={opening.session} title={opening.title} kind={kind} entries={rs.entries} me={me} host={ran?.host ?? null}
+          hidden={veiled} day={ran?.startedAt ?? Date.now()} onClose={() => setLaunchOpen(false)} />;
+      })()}
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
           card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again.
@@ -3883,7 +3896,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && tickets.length > 0 && (
         <ParkLot tickets={tickets} lanes={LANES[kind]} canWrite={!rs.readOnly && !rewinding} ends={opening.ends} onBack={bringBack} onSurprise={surprise} opened={parkedAt} />
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onCopyLane={onRecapCopyLane} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} canVote={!rs.readOnly && !ended} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onCopyLane={onRecapCopyLane} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} onLaunch={launchOn ? onRecapLaunch : undefined} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} canVote={!rs.readOnly && !ended} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {signalRoom && live && playOn && <PlayTray live={live} room={signalRoom} me={me.id} />}
       {room && live && playOn && <PlaySayBox live={live} />}

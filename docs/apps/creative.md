@@ -224,6 +224,18 @@ Rest a finger on a card for about a third of a second. A soft ring gathers round
 
 A screen reader hears what was picked up and where it went (`Picked up “Try a shorter standup”…`, `Moved to Shortlist.`, `Shortlist is open.`, `Put back.`). Under reduced motion the copy follows without leaning, the board does not scroll by itself, and it goes when you let go, without flying. In forced colours the target tab and card are outlined in the system highlight.
 
+### Labs: Launch cards
+
+Off by default. Turn it on in Settings › Labs (`Launch cards`) or in Creative's own settings. It turns a session into a card that says what came of it and who made it, and shares it inside Mini only.
+
+In a session's recap, `Make a launch card` opens a sheet with the card already made: the session's title, a one-line pitch (the top pick, or what the session was), a small picture of the board where each lane's cards are tiles lit by their votes with the top pick marked, and the credits. Everyone who wrote, voted or reacted is on the card with one plain line each (`Hosted`, `Wrote the top pick`, `Wrote the most cards`, `2 cards, 1 vote`); the host comes first when the session ran live. A card an app wrote credits nobody. A person can rename the card, change the pitch and pick a colour; the credits are worked out and nobody can be left off. While the votes are hidden the card names no picks and lights no tiles.
+
+`Post to Launches` puts the card on the Launches shelf of this workspace, a room of the workspace, so only people who can open the workspace see it; in a personal workspace it stays on this device and the sheet says so. The card lifts off the sheet and settles back with the words saying where it went. Posting again updates the same card. `Copy as text` copies the card as plain lines. Nothing is ever posted outside Mini.
+
+Creative's Home shows the shelf above the sessions: the newest four cards, each leaning a little as if pinned up, with `Show all` for the rest. Cards that arrived since the last visit drop in and carry a `New` mark. Each card has `Open session`, and whoever posted it can `Take down`, with Undo.
+
+Under reduced motion nothing on the cards moves: they do not lift, drop or fill in, and the words still say where the card went. The idea comes from the publish flow in Vinny's live-building prototype, "Apps made together", where a finished app goes out as a launch card that credits co-builders; Creative makes the card from what people actually did in the session and keeps it inside the workspace.
+
 ### Labs: Live sessions from the Schedule
 
 Off by default. Turn it on in Settings › Labs (`Live sessions from the Schedule`) or in Creative's own settings. It reads Schedule's planned live events and nothing else. Without Schedule the row says so in a line (`Planned live sessions show here once Schedule is installed and turned on.`), and if Creative has not yet been allowed to read them, the line points to Requests. The rest of Creative is unchanged.
