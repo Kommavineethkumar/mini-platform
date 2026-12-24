@@ -55,7 +55,7 @@ const fakeTimeline = {workOrderId:fakeOrder.id,earlierEventsOmitted:0,coverage:{
   id:`event${n}`,at:1,source:"deliverable",recordId:"dlv_fixture",step:"delivery_submitted",revision:n,certainty:"recorded",
 }))};
 
-it("retires a cancelled delivery decision and submits only the current revision reason", async () => {
+it("retires a cancelled delivery decision and submits only the current version reason", async () => {
   const copy = { ...fakeRevision(2, "Chosen report"), canReview: true };
   let verdict: { decision: string; reasons: string[]; by: { name: string }; at: number } | null = null;
   fx.request.mockImplementation((_account, method, path, body) => {
@@ -77,17 +77,17 @@ it("retires a cancelled delivery decision and submits only the current revision 
   const writes = () => fx.request.mock.calls.filter(c => c[1] === "POST");
   expect(writes()).toHaveLength(0);
 
-  await click("Request delivery revision");
+  await click("Request changes");
   const reason = need(report()?.querySelector("textarea"), "reason field");
   const input = (value: string) => { reason.value = value; reason.dispatchEvent(new Event("input", { bubbles: true })); };
   await act(() => input("Earlier reason"));
   await act(async () => { input("Include the latest checked ledger."); button("Confirm delivery decision").click(); });
-  await vi.waitFor(() => expect(text()).toContain("Revision requested by Reviewer"));
+  await vi.waitFor(() => expect(text()).toContain("Changes requested by Reviewer"));
   expect(writes()).toHaveLength(1);
   expect(writes()[0]?.[3]).toEqual({ binding: copy.revision.binding, decision: "revision_requested", reasons: ["Include the latest checked ledger."] });
 });
 
-it("does not substitute the other revision or fall back to the full report on a missing route", async () => {
+it("does not substitute the other version or fall back to the full report on a missing route", async () => {
   let late!: (body:unknown) => void;
   let second: "current" | "wrong" | "old" = "current";
   fx.request.mockImplementation((_account,method,path) => {
@@ -110,12 +110,12 @@ it("does not substitute the other revision or fall back to the full report on a 
   await act(async () => { late(fakeRevision(1,"Old report")); });
   expect(text()).not.toContain("Old report");
   second="wrong";
-  await click("Refresh this revision");
-  await vi.waitFor(() => expect(text()).toContain("did not return the selected delivery revision"));
+  await click("Refresh this version");
+  await vi.waitFor(() => expect(text()).toContain("did not return the selected delivery version"));
   expect(text()).not.toContain("Wrong report");
   second="old";
   await click("Retry report");
-  await vi.waitFor(() => expect(text()).toContain("This Portal version does not open individual delivery revisions"));
+  await vi.waitFor(() => expect(text()).toContain("This Portal version does not open individual delivery versions"));
   expect(fx.request.mock.calls.some(c => String(c[2]).endsWith("/deliverable"))).toBe(false);
 });
 
@@ -159,12 +159,12 @@ if (base && !process.env.MINI_P55_REVIEW_MODE && !process.env.MINI_P55_COMPOSE_M
   expect(text()).toContain("Success reported by the providing team; not verified by Portal");
   expect(text()).toContain("Checks failed when submitted; superseded for current review");
   expect(text()).toContain("Cites the refund ledger: Failed");
-  expect(text()).toContain("Revision requested by priya");
+  expect(text()).toContain("Changes requested by priya");
   expect(text()).toContain("Please include the ledger");
   expect(text()).not.toContain("Accepted fixture report");
   const firstHash = report()?.querySelector("code[title]")?.getAttribute("title");
   await choose(2);
-  await vi.waitFor(() => expect(text()).toContain("Accepted fixture report · revision 2"));
+  await vi.waitFor(() => expect(text()).toContain("Accepted fixture report · version 2"));
   expect(text()).toContain("Accepted by priya");
   expect(text()).toContain("Cites the refund ledger: Passed");
   expect(text()).not.toContain("Please include the ledger");
@@ -223,25 +223,25 @@ if (base && process.env.MINI_P55_REVIEW_MODE) it("guards a stale review and reco
   await vi.waitFor(() => expect(text()).toContain("A failed contract check prevents acceptance"));
   const accept = () => [...(report()?.querySelectorAll("button") ?? [])].find(b => b.textContent === "Accept delivery");
   expect(accept()?.disabled).toBe(true);
-  await click("Request delivery revision");
+  await click("Request changes");
   const reason = need(report()?.querySelector("textarea"), "reason field");
   await act(async () => { reason.value = "Please include the checked ledger."; reason.dispatchEvent(new Event("input",{bubbles:true})); });
   expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(0);
   await click("Confirm delivery decision");
-  await vi.waitFor(() => expect(text()).toContain("Revision requested by priya"));
+  await vi.waitFor(() => expect(text()).toContain("Changes requested by priya"));
   expect(text()).toContain("Please include the checked ledger.");
 
-  await submit("Review fixture revision two");
+  await submit("Review fixture version two");
   await click("Refresh timeline");
   await choose(2);
   await click("Accept delivery");
-  await submit("Latest fixture revision three");
+  await submit("Latest fixture version three");
   await click("Confirm delivery decision");
-  await vi.waitFor(() => expect(text()).toContain("A different revision is current now"));
+  await vi.waitFor(() => expect(text()).toContain("A different version is current now"));
   expect((await local<{revision:{verdict:unknown}}>(portal,reviewer,path(3))).revision.verdict).toBeNull();
   await click("Check this exact decision");
   await vi.waitFor(() => expect(text()).toContain("Historical report. Latest submitted revision: 3."));
-  expect(text()).not.toContain("Latest fixture revision three");
+  expect(text()).not.toContain("Latest fixture version three");
 
   await click("Refresh timeline");
   await choose(3);
@@ -251,7 +251,7 @@ if (base && process.env.MINI_P55_REVIEW_MODE) it("guards a stale review and reco
   await vi.waitFor(() => expect(text()).toContain("Portal did not confirm the decision"));
   await click("Check this exact decision");
   await vi.waitFor(() => expect(text()).toContain("Accepted by priya"));
-  expect(text()).toContain("Portal shows the recorded decision for this exact revision.");
+  expect(text()).toContain("Portal shows the recorded decision for this exact version.");
   await showOrder("provider",to);
   await choose(3);
   await vi.waitFor(() => expect(text()).toContain("Accepted by priya"));
@@ -355,19 +355,19 @@ if (base && process.env.MINI_P55_COMPOSE_MODE) it("previews the provider draft, 
   await click("Prepare delivery report");
   fx.kv.compareExchange.mockRejectedValueOnce(new Error("Fixture could not clear this device's check"));
   await click("Check exact submission");
-  await vi.waitFor(()=>expect(composer()?.textContent).toContain("Report submitted as revision 2"));
+  await vi.waitFor(()=>expect(composer()?.textContent).toContain("Report submitted as version 2"));
   await vi.waitFor(()=>expect(composer()?.textContent).toContain("Retry local cleanup"));
   expect(fx.receipts.size).toBe(1);
   const portalCalls = fx.request.mock.calls.length;
   await click("Retry local cleanup");
   await vi.waitFor(()=>expect(fx.receipts.size).toBe(0));
   expect(fx.request.mock.calls).toHaveLength(portalCalls);
-  expect(composer()?.textContent).toContain("Report submitted as revision 2");
+  expect(composer()?.textContent).toContain("Report submitted as version 2");
   await showOrder("requester",from);
   await choose(2);
-  await vi.waitFor(()=>expect(text()).toContain("Provider reviewed report · revision 2"));
+  await vi.waitFor(()=>expect(text()).toContain("Provider reviewed report · version 2"));
   expect(text()).toContain("Fixture ledger citation");
-  expect(text()).toContain("No decision on this revision");
+  expect(text()).toContain("No decision on this version");
   expect(report()?.querySelector('[aria-label="Declared evidence references"]')?.textContent).toContain(grantId);
   expect(text()).not.toContain("Private synthetic excerpt never included in a report.");
   await click("Accept delivery");
@@ -459,7 +459,7 @@ it("keeps unfinished delivery text off Portal until a user previews and confirms
   await click("Preview delivery report");
   await click("Submit reviewed report");
   await click("Confirm report submission");
-  await vi.waitFor(() => expect(root.textContent).toContain("Report submitted as revision 1"));
+  await vi.waitFor(() => expect(root.textContent).toContain("Report submitted as version 1"));
   expect(submissions).toMatchObject([{ draft:{ sections:[{ heading:"Results",body:"確認済み" }] } }]);
 });
 
@@ -490,7 +490,7 @@ it.each([false,true])("keeps a confirmed delivery receipt visible after local cl
   await click("Submit reviewed report");
   await click("Confirm report submission");
   await vi.waitFor(() => expect(root.textContent).toContain("Retry local cleanup"));
-  expect(root.textContent).toContain("Report submitted as revision 1");
+  expect(root.textContent).toContain("Report submitted as version 1");
   expect(root.textContent).not.toContain("Portal did not confirm");
   expect(fx.receipts.size).toBe(1);
   const calls = fx.request.mock.calls.length;
@@ -502,7 +502,7 @@ it.each([false,true])("keeps a confirmed delivery receipt visible after local cl
   if (otherView) expect(fx.receipts.get(marker[0])).toEqual(newer);
   else expect(fx.receipts.size).toBe(0);
   expect(fx.request.mock.calls).toHaveLength(calls);
-  expect(root.textContent).toContain("Report submitted as revision 1");
+  expect(root.textContent).toContain("Report submitted as version 1");
   expect(root.textContent).not.toContain("Retry local cleanup");
 });
 
@@ -566,7 +566,7 @@ it.each(["cancel", "edit", "back"] as const)("keeps the delivery private when %s
   expect(root.querySelector('[aria-label="Exact submission preview"]')?.textContent).toContain("Freshly reviewed report");
   await click("Submit reviewed report");
   await click("Confirm report submission");
-  await vi.waitFor(() => expect(root.textContent).toContain("Report submitted as revision 1"));
+  await vi.waitFor(() => expect(root.textContent).toContain("Report submitted as version 1"));
   expect(submissions).toEqual([{ reviewBinding,draft:expect.objectContaining({ title:"Freshly reviewed report" }) }]);
   expect(fx.receipts.size).toBe(0);
 });
@@ -593,12 +593,12 @@ it("distinguishes an exact undecided receipt from a failed approval and checks a
   await click("Confirm delivery decision");
   await vi.waitFor(() => expect(text()).toContain("Portal did not confirm the decision"));
   await click("Check this exact decision");
-  await vi.waitFor(() => expect(text()).toContain("Portal has not recorded a decision for this exact revision. Nothing was sent again."));
+  await vi.waitFor(() => expect(text()).toContain("Portal has not recorded a decision for this exact version. Nothing was sent again."));
   expect(report()?.querySelector('[aria-label="Delivery review controls"]')).toBeNull();
   expect(exactReads).toBe(2);
   recorded = true;
   await click("Check this exact decision");
-  await vi.waitFor(() => expect(text()).toContain("Portal shows the recorded decision for this exact revision."));
+  await vi.waitFor(() => expect(text()).toContain("Portal shows the recorded decision for this exact version."));
   expect(text()).toContain("Accepted by Reviewer");
   expect(exactReads).toBe(3);
   expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
@@ -629,8 +629,8 @@ it.each([false, true])("reconciles a delivery decision after a failed exact chec
   await vi.waitFor(() => expect(text()).toContain("Fixture failed the first decision read"));
   await click("Retry report");
   await vi.waitFor(() => expect(text()).toContain("Chosen report"));
-  const message = recorded ? "Portal shows the recorded decision for this exact revision."
-    : "Portal has not recorded a decision for this exact revision. Nothing was sent again.";
+  const message = recorded ? "Portal shows the recorded decision for this exact version."
+    : "Portal has not recorded a decision for this exact version. Nothing was sent again.";
   expect(text(), "Retry must reconcile the exact delivery decision").toContain(message);
   expect(text()).not.toContain("Portal did not confirm the decision");
   expect(text().includes("Accepted by Reviewer")).toBe(recorded);
@@ -677,7 +677,7 @@ it("keeps active report composition mounted until a deliberate context refresh",
   setAccount("provider");
   await act(() => render(h(DeliverySubmission, { account:"provider", person:"fixture", workspace:"support", order:"order", onClose:vi.fn() }),root));
   const reportText = () => root.querySelector<HTMLTextAreaElement>("textarea");
-  await vi.waitFor(() => expect(root.textContent).toContain("Agreed contract revision 1."));
+  await vi.waitFor(() => expect(root.textContent).toContain("Agreed contract version 1."));
   const before = need(reportText(), "report section text");
   const refresh = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Refresh submission context"), "refresh submission context");
   clearPortalGetCache();
@@ -693,7 +693,7 @@ it("keeps active report composition mounted until a deliberate context refresh",
     before.dispatchEvent(new Event("compositionend", { bubbles:true }));
   });
   await click("Refresh submission context");
-  await vi.waitFor(() => expect(root.textContent).toContain("Agreed contract revision 2."));
+  await vi.waitFor(() => expect(root.textContent).toContain("Agreed contract version 2."));
   expect(reportText()?.value).toBe("確認済み");
   expect(fx.request.mock.calls.map(([, method]) => method)).toEqual(["GET","GET"]);
   expect(fx.receipts.size).toBe(0);
