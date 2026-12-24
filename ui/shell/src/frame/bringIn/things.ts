@@ -30,9 +30,9 @@ export function wordsForThing({ kind }: Pick<Thing, "kind">, alone?: FileWords):
   if (kind.sure) return { icon, what, places: keep?.id === "keep" ? [...hands, keep] : hands };
   // Not sure: what is safe comes first, and the apps it could be for are named.
   const names = hands.flatMap((p) => (p.app ? [APP[p.app].name] : []));
-  if (keep?.id === "keep") return { icon: alone?.icon ?? icon, what, places: [{ ...keep, will: `Mini is not sure which app this is for. ${keep.will}` }, ...hands] };
+  if (keep?.id === "keep") return { icon: alone?.icon ?? icon, what, places: [{ ...keep, unsure: true, will: `Mini is not sure which app this is for. ${keep.will}` }, ...hands] };
   const [first, ...rest] = hands;
-  return first ? { icon, what, places: [{ ...first, will: `Mini is not sure which app this is for: it could be ${either(names)}. ${first.will}` }, ...rest] } : null;
+  return first ? { icon, what, places: [{ ...first, unsure: true, will: `Mini is not sure which app this is for: it could be ${either(names)}. ${first.will}` }, ...rest] } : null;
 }
 
 /** What is left of a ZIP or a folder once each thing has its app: said, and left where it is. */

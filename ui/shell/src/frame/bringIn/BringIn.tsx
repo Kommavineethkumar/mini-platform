@@ -210,7 +210,7 @@ function FileRow({ r, need, others, busy, adding, solo, look, onAdd, onFolder }:
         <span class="bi-name"><span class="bi-n" title={title}>{title}</span>{part ? <span class="bi-size bi-from" title={r.name}>{r.name}</span> : r.file && <span class="bi-size num">{bytes(r.file.size)}</span>}</span>
         <span class="bi-will">
           {r.state === "looking" ? "Looking at it…" : settled ? r.note : r.state === "working" ? "Working on it…"
-            : <>{part ? null : p ? <b>{r.words?.what}. </b> : r.words?.what}{need ? ("app" in need ? `It goes to ${APP[need.app].name}, which is not added yet.` : "It goes in this workspace's folder, and you have not chosen one yet.") : p?.will}</>}
+            : <>{part ? null : p ? <b>{r.words?.what}. </b> : r.words?.what}{need && p?.unsure ? "Mini is not sure which app this is for. " : null}{need ? ("app" in need ? `It goes to ${APP[need.app].name}, which is not added yet.` : "It goes in this workspace's folder, and you have not chosen one yet.") : p?.will}</>}
         </span>
         {r.state === "ready" && !busy && (others.length > 0 || need || look) && <span class="bi-acts">
           {need && !solo && ("app" in need ? <LinkButton onClick={() => onAdd(need.app)}>{adding === need.app ? "Opening…" : `Add ${APP[need.app].name}`}</LinkButton> : <LinkButton onClick={onFolder}>Choose a folder</LinkButton>)}

@@ -23,6 +23,8 @@ export interface Place {
   app?: AppKey;
   /** What will happen, one or two short sentences. */
   will: string;
+  /** Its content could be for more than one app: said also while the app it goes to is not here. */
+  unsure?: true;
   /** The button that does it. */
   verb: string;
   /** The offer to switch to it, when it is not the one chosen. */

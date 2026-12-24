@@ -92,6 +92,12 @@ describe("the sheet", () => {
     expect(button("Continue in Vault")).toBeUndefined();
     expect([...(dialog()?.querySelectorAll(".btn.primary") ?? [])].map((b) => b.textContent)).toEqual(["Add Vault"]);
   });
+  it("says it is not sure also when the app it would go to is not here", async () => {
+    apps.value = [app("spending")];
+    openBringIn({ files: [file("things.csv", "Name,Price\nLamp,20\n")] });
+    await says("Mini is not sure which app this is for. It goes to Files, which is not added yet.");
+    expect(button("Add to Spending")).toBeDefined();
+  });
   it("opens with the keyboard on Choose files", async () => {
     openBringIn();
     await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Choose files"));
