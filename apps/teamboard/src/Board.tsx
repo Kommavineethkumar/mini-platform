@@ -1303,9 +1303,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   /** Takes back what a press just added: only the tasks nobody has touched since, one after another. */
   const undoAdded = async (u: UndoAdded) => {
-    const { go, stay } = addedLeft(u, latestBoard.current?.tasks ?? [], openIdNow.current);
-    let gone = 0;
+    const left = () => addedLeft(u, latestBoard.current?.tasks ?? [], openIdNow.current), { go } = left();
+    let { stay } = left(), gone = 0, skipped = 0;
     for (const id of go) {
+      // Somebody may have started on this one while the others went: what was heard meanwhile waited for the write to end.
+      if (stale.current) await load(true);
+      if (liveBoardApi.current !== api) return;
+      if (!left().go.includes(id)) { skipped++; stay++; continue; }
       let ok = false;
       await write(async () => { await api.deleteTask(id); ok = true; });
       if (liveBoardApi.current !== api) return;
@@ -1315,9 +1319,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     void sync(true);
     const words = addedBack(gone, stay);
-    if (gone < go.length && !gone) return;
+    if (gone + skipped < go.length && !gone) return;
     say(words);
-    if (stay || gone < go.length) mini.ui.toast(gone < go.length ? `${words}. The rest are still on the board.` : words);
+    if (stay || gone < go.length) mini.ui.toast(gone + skipped < go.length ? `${words}. The rest are still on the board.` : words);
   };
   /** Tasks from a list (Labs), and what another app sent: makes one task as the quick add does, and throws when it is not confirmed, so the list stops there. */
   const addListed = (item: ListItem): Promise<Task> => {

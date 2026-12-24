@@ -110,6 +110,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-bring .muted { display: block; }
 .tr-nobody { box-sizing: border-box; width: 20px; height: 20px; flex: none; border: 1.5px dashed var(--ctl-line); border-radius: var(--r-round); }
 .tr-pack > li[data-packed] .tr-bring { color: var(--muted); }
+.tr-tobook:focus { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tr-tobook .tr-note { display: block; }
 .tr-amount { padding-inline-start: var(--sp-15); color: var(--muted); }
 
 /* ---------------------------------------------------------------- forms */

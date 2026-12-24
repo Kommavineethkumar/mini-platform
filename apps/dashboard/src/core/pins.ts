@@ -122,9 +122,12 @@ const idOf = (v: unknown): string | undefined => (typeof v === "string" && v !==
 export type LiveRef = { k: "task"; id: string } | { k: "event"; id: string; day: string } | { k: "note"; id: string } | { k: "chat"; id: string };
 /** The thing a pin is about, by the way back its own app gave; null for a plain copy (a page, a selection, words from any other app). */
 export function liveRef(pin: Pin | null): LiveRef | null {
-  if (pin?.kind !== "note" || pin.part || !pin.back) return null;
-  const p = pin.back.params;
-  switch (pin.from) {
+  return pin?.kind === "note" && !pin.part && pin.back ? aboutRef(pin.from, pin.back) : null;
+}
+/** What an app's own view params are about, where the Dashboard can ask that app about it. */
+export function aboutRef(app: string | undefined, way: Back): LiveRef | null {
+  const p = way.params;
+  switch (app) {
     case BOARD_APP: { const t = idOf(p.task); return t ? { k: "task", id: t } : null; }
     case SCHEDULE_APP: { const e = idOf(p.eventId); return e && isDay(p.day) ? { k: "event", id: e, day: p.day } : null; }
     case NOTES_APP: { const n = idOf(p.noteId); return n ? { k: "note", id: n } : null; }

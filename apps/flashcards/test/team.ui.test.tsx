@@ -326,6 +326,9 @@ describe("asking if a card is still right", () => {
     expect(text()).not.toContain("still right"); await press("Show answer"); expect(text()).toContain("Asha asks if this is still right: It is un now.");
     await press("It is right"); expect(text()).toContain("You checked this today."); expect(team.entries(WAYS).map((e) => e.value)).toEqual([{ right: today, from: "me1", who: "Ben", as: as("uno") }]);
     await press("Undo"); expect(text()).toContain("Asha asks if this is still right");
+    // Undo leaves what somebody else asked since.
+    await press("It is right"); await change(() => team.put(WAYS, "q:card00", { ask: "Is it?", from: "zoe", who: "Zoe", as: as("uno") }));
+    await press("Undo"); expect(text()).toContain("Somebody else asked or answered about this card since."); expect(text()).toContain("Zoe asks if this is still right: Is it?");
     // Changing the card is an answer too.
     await press("Edit card"); await write("Back", "un back"); await inDialog("Save card"); expect(text()).not.toContain("still right"); expect(text()).not.toContain("checked this");
   });
@@ -603,6 +606,17 @@ describe("a mistake in a shared deck", () => {
     expect(team.entries(ROOM).find((e) => e.id === "c:card00")?.value).toEqual({ front: "uno", back: "uno back", who: "Ben" });
     // What it says now is not among what it said before.
     await press("More for uno"); await press("Edit card"); expect(document.querySelector(".before")).toBeNull();
+  });
+  it("keeps what the person wrote when a teammate changed the same card first, offline or at the same moment", async () => {
+    await mineToo(); await act(async () => team.setStatus("offline")); await settle(); await edit("uno", "from Ben");
+    await act(async () => { team.put(ROOM, "c:card00", { front: "uno", back: "from Asha", who: "Asha" }); team.setStatus("live"); }); await settle(); await heard();
+    expect(was()).toEqual([{ was: [expect.objectContaining({ back: "from Ben", who: "Ben", by: "Asha", from: "asha" })] }]);
+    await press("More for uno"); await press("Edit card"); expect(dialog()).toContain("What it said beforeunofrom BenUntil Asha changed it today."); await inDialog("Cancel");
+    team.state.first = () => team.put(ROOM, "c:card01", { front: "dos", back: "two, Asha", who: "Asha" });
+    await edit("dos", "two, Ben");
+    expect(team.entries(ROOM).find((e) => e.id === "c:card01")?.value).toEqual({ front: "dos", back: "two, Asha", who: "Asha" });
+    expect(team.entries(`was-${S}`).find((e) => e.id === "w:card01")?.value).toEqual({ was: [expect.objectContaining({ back: "two, Ben", by: "Asha" })] });
+    expect(text()).not.toContain("may be behind");
   });
   it("shows what somebody else changed, from the line that says so", async () => {
     await mineToo();
