@@ -355,6 +355,7 @@ export type LabId =
   | "cutout"
   | "scripts"
   | "runerrors"
+  | "seevalue"
   | "codeleftoff"
   | "noteconnections"
   | "asknotes"
@@ -3213,6 +3214,13 @@ export const LABS: readonly Lab[] = [
     sentence: "When a command in Terminal fails and names lines in your files, those lines are marked in the Editor and the status bar counts them. Go from one to the next with a key, also across files, and see what is left after the next run. It never runs a command by itself.",
     get where() { return `Editor status bar: "Last run: 2 errors", or ${formatShortcut("F8")}`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsRunErrors" },
+  },
+  {
+    id: "seevalue",
+    name: "See a value when it runs",
+    sentence: "Put the cursor on a variable and the Editor adds one line of code that prints it. Run your program in Terminal and the value stands beside that line, with how often it ran. Take the lines out one by one, or all of them in one press.",
+    get where() { return `Editor: right-click a variable, or ${formatShortcut("Shift+Alt+V")}`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsSeeValue" },
   },
   {
     id: "twofiles",

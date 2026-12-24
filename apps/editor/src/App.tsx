@@ -106,6 +106,8 @@ import { useProblems } from "./problems/useProblems";
 import { useScripts } from "./scripts/useScripts";
 import { LastRunStatus } from "./runerrors/LastRunStatus";
 import { useRunErrors } from "./runerrors/useRunErrors";
+import { SEE_KEY } from "./seevalue/key";
+import { useSeeValue } from "./seevalue/useSeeValue";
 import { PlacesStatus } from "./pasted/PlacesStatus";
 import { useCheckDone } from "./pasted/useCheckDone";
 import { placesToOpen, usePlaces } from "./pasted/usePlaces";
@@ -1760,7 +1762,7 @@ export function App() {
 
   /** Replace in every file (Labs, ./replace): the open files' half of it, given to Find in files while the switch is on. */
   const namesRef = useRef<Names | null>(null);
-  const { replace: replaceFiles, rename: renameHost } = useReplaceFiles({
+  const { replace: replaceFiles, rename: renameHost, lines: linesHost } = useReplaceFiles({
     view, front: activeRef, tabs: tabsRef, states, saved, saves, seq: contextSeq, folderTaken, patchTab,
     keepDraft: (p) => { const ws = wsRef.current; saver.schedule(ws, p, () => draftSource(ws, p)); },
     dropDraft: (p) => saver.discard(wsRef.current, p),
@@ -2196,6 +2198,8 @@ export function App() {
   const runErrors = useRunErrors({ view, active: activeRef, front: active, files: tabs, desk: run.desk, saved: (p) => saved.current.get(p), docOf: (p) => stateOf(p)?.doc, shows: textShows, open: (p, at) => openFile(p, at) });
   runSaved.current = run.saved;
   runCommand.current = run;
+  /** See a value when it runs (Labs, ./seevalue): a line that prints a value, and what it printed beside it. */
+  const seen = useSeeValue({ view, active: activeRef, tabs: tabsRef, docOf: (p) => stateOf(p)?.doc, saved: (p) => saved.current.get(p), shows: textShows, open: (p, at) => openFile(p, at), search: runSearch, host: linesHost }, active, tabs);
   /** The places a pasted error or a selection in Terminal names (./pasted). */
   const places = usePlaces({ index, loadIndex, held: folderGone, other: quick || find !== null || parts !== null || versions !== null || git.shown, taken: runErrors.errors.length > 0 || (problems.on && problems.told.now().count > 0), open: openFile, lines: (p) => stateOf(p)?.doc.lines, clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); git.close(); } });
   useCheckDone(commits.on, commits.host, places);
@@ -2203,8 +2207,8 @@ export function App() {
   useEffect(() => { if (commits.open && view.current) loadedEditorCore()?.putCardsAway(view.current); }, [commits.open]);
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, untrash, editsBack, selectedRequest });
-  act.current = { readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, untrash, editsBack, selectedRequest };
+  const act = useRef({ linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, untrash, editsBack, selectedRequest });
+  act.current = { linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, untrash, editsBack, selectedRequest };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -2510,6 +2514,7 @@ export function App() {
     // New params for a view that is already open (the shell's search, another app's "open at line").
     const offCmd = mini.on("command", (c) => {
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO_RENAME) void act.current.undoRename();
+      if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === "Put them back") void act.current.linesBack();
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === PUT_BACK) void act.current.untrash();
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === EDITS_BACK) void act.current.editsBack();
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === BRING_BACK && dropped.current !== null) void act.current.reopenClosed(dropped.current);
@@ -3140,6 +3145,7 @@ export function App() {
           <BranchMenu work={branchFiles} beside={commits.on} />
           {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ConflictStatus conflicts={conflicts} onFile={(p) => void openFile(p).then(() => conflicts.arrive(p), () => {})} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.memory.read = true; commits.show(); } : undefined} /><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" || shown === "database" ? <span class="sb">{shown === "log" ? "Log" : "Database"} · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />
+          {seen && showEditor && <seen.Views desk={seen.desk} view={view} />}
           <PlacesStatus places={places} />
           {comments && <LazyCommentCount desk={comments} />}
           <span class="grow" />
@@ -3186,6 +3192,7 @@ export function App() {
           <Rare n={14}>{showEditor && code.off && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void code.engine?.askAgain(); }}>Turn on code help</MenuItem>}</Rare>
           <Rare n={11}>{showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}</Rare>
           <Rare n={8}>{names.on && <MenuItem icon="code" shortcut={formatShortcut("Mod+T")} onClick={() => names.find()}>Find a name</MenuItem>}</Rare>
+          <Rare n={8}>{seen && showEditor && <MenuItem icon="eye" shortcut={formatShortcut(SEE_KEY)} onClick={() => { setMoreMenu(null); seen.desk.toggle(); }}>Show this value when it runs</MenuItem>}</Rare>
           <Rare n={4}>{names.on && !!renameHost.state().end?.canUndo && <MenuItem icon="rotate-left" onClick={() => { setMoreMenu(null); void renameHost.undo().then(() => { const { end } = renameHost.state(); if (end) mini.ui.toast(end.line); }); }}>Undo the last rename</MenuItem>}</Rare>
           <Rare n={5}>{lines.on && showEditor && isText && <MenuItem icon="sliders" onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}</Rare>
           {/* The status bar has it too, or the last run's list does ("Run something else…"). */}

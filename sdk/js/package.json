@@ -148,6 +148,10 @@
       "types": "./src/voiceSession.ts",
       "default": "./src/voiceSession.ts"
     },
+    "./shown-values": {
+      "types": "./src/shownValues.ts",
+      "default": "./src/shownValues.ts"
+    },
     "./last-run": {
       "types": "./src/lastRun.ts",
       "default": "./src/lastRun.ts"

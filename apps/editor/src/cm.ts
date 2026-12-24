@@ -21,6 +21,7 @@ import { rewindGhostExtension } from "./rewindGhostField";
 import { type TextMark, toggleMark } from "./textMarks";
 import { runMarksSlot } from "./run/marksSlot";
 import { runSlot } from "./run/runField";
+import { valuesSlot } from "./seevalue/slot";
 
 export const langCompartment = new Compartment();
 /** "Wrap long lines" (the Editor's `wrapLines` setting): reconfigured in place when the setting changes. */
@@ -223,6 +224,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     runSlot.of([]),
     runMarksSlot.of([]),
     namesSlot.of([]),
+    valuesSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

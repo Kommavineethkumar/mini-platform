@@ -30,7 +30,7 @@ beforeEach(() => {
 
 const TABLE: readonly (readonly [typed: string, id: string])[] = [
   ["run tests", "runandfix"], ["lint", "runandfix"], ["run lint", "runandfix"], ["npm run", "scripts"], ["makefile", "scripts"], ["run a script", "scripts"],
-  ["watch mode", "repeatrun"], ["run on save", "runandfix"], ["type errors", "runerrors"], ["next error", "runerrors"], ["failing tests", "afterfail"], ["ask about a failure", "afterfail"],
+  ["watch mode", "repeatrun"], ["run on save", "runandfix"], ["type errors", "runerrors"], ["console.log", "seevalue"], ["print a variable", "seevalue"], ["next error", "runerrors"], ["failing tests", "afterfail"], ["ask about a failure", "afterfail"],
   ["undo commit", "termsay"], ["commit message", "commitfiles"], ["stash", "commitfiles"], ["git push", "commitfiles"], ["discard changes", "commitfiles"], ["git commit", "commitfiles"],
   ["review changes", "gitchanges"], ["git diff", "gitchanges"], ["changed files", "gitchanges"], ["git status", "filesgit"], ["file history", "filesgit"], ["change branch", "branchwork"],
   ["where i stopped in the code", "codeleftoff"], ["go to definition", "findnames"], ["rename symbol", "findnames"], ["code outline", "parts"],
