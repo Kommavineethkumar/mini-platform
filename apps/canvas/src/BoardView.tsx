@@ -30,7 +30,7 @@ import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
 import type { EditConfirmation } from "./edits";
-import { frameTitle, layerName, shapeName, threadsAt } from "./review";
+import { frameTitle, layerName, layerRowName, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
   isBox, type Rect, type Shape, type ShapeId, type Tree,
@@ -680,7 +680,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
   moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
   // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
-  if (narrow && room) moreDaily.push({ label: "Comments", icon: "pin", check: feedbackOpen, sub: openThreads > 0 ? `${openThreads} open` : undefined, run: toggleFeedback });
+  if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openThreads > 0 ? `${openThreads} open` : undefined, run: toggleFeedback });
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
   if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
   if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "edit", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
@@ -777,7 +777,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />}
           {room && !narrow && (
-            <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
+            <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
               Comments{openThreads > 0 && <span ref={countRef} class="fb-count"><Badge kind="progress">{openThreads}</Badge></span>}
             </Button>
           )}
@@ -807,7 +807,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       <div class="main">
         <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
-            onPointerDown={(e) => { setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
+            onBlur={(e) => { delete e.currentTarget.dataset.pressed; }}
+            onPointerDown={(e) => { e.currentTarget.dataset.pressed = ""; setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
             onPointerUp={(e) => { onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
           {!unavailable && pour}
@@ -1048,7 +1049,8 @@ function LayersList({
   const [findFocused, setFindFocused] = useState(false);
   useEffect(() => { setQuery(""); setFindFocused(false); }, [boardKey]);
   const all = order.length ? [...order].reverse() : order;
-  const reversed = filterLayers(all, query, (id) => store.current.doc.get(id));
+  const nameOf = (id: ShapeId) => layerRowName(store.current.doc.get(id), (at) => store.current.doc.get(at));
+  const reversed = filterLayers(all, query, (id) => store.current.doc.get(id), nameOf);
   const findRef = useRef<HTMLDivElement>(null);
   const actor = room?.scope.self?.id;
   const lastBoard = useRef({ room, boardKey, actor });
@@ -1101,7 +1103,7 @@ function LayersList({
       {visible.map((id) => {
         const s = store.current.doc.get(id);
         if (!s) return null;
-        return <LayerRow key={id} id={id} shape={s} on={selectedSet.has(id)} depth={depth(store.current.tree, id)} pick={pick} />;
+        return <LayerRow key={id} id={id} shape={s} name={nameOf(id)} on={selectedSet.has(id)} depth={depth(store.current.tree, id)} pick={pick} />;
       })}
       {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
     </ul>
@@ -1110,18 +1112,24 @@ function LayersList({
 }
 
 /** The layers whose name has every word typed, in any order and any case; all of them when nothing is typed. */
-export function filterLayers<S extends { kind: string; text?: unknown }>(ids: readonly ShapeId[], query: string, get: (id: ShapeId) => S | undefined): ShapeId[] {
+export function filterLayers<S extends { kind: string; text?: unknown }>(ids: readonly ShapeId[], query: string, get: (id: ShapeId) => S | undefined, nameOf?: (id: ShapeId) => string): ShapeId[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return ids as ShapeId[];
   return ids.filter((id) => {
     const s = get(id);
     if (!s) return false;
-    const name = layerName(s).toLowerCase();
+    const name = (nameOf?.(id) ?? layerName(s)).toLowerCase();
     return words.every((w) => name.includes(w));
   });
 }
 
-interface LayerRowProps { id: ShapeId; shape: { kind: string; text?: unknown }; on: boolean; depth: number; pick: (id: ShapeId, additive: boolean) => void }
+/** A row's name: its glyph already says the kind, so a shape with words of its own shows only those. A screen reader still hears both. */
+function LayerName({ name }: { name: string }) {
+  const cut = name.indexOf(": ") + 2;
+  return cut < 2 ? <span class="layer-name">{name}</span> : <span class="layer-name"><span class="sr-only">{name.slice(0, cut)}</span>{name.slice(cut)}</span>;
+}
+
+interface LayerRowProps { id: ShapeId; shape: { kind: string; text?: unknown }; name: string; on: boolean; depth: number; pick: (id: ShapeId, additive: boolean) => void }
 /**
  * One row of Layers. With thousands of rows shown, a change of selection or one shape re-renders only the rows it
  * changed: the others keep their shape (the doc's own object), selection and depth, and are skipped.
@@ -1129,12 +1137,14 @@ interface LayerRowProps { id: ShapeId; shape: { kind: string; text?: unknown }; 
 class LayerRow extends Component<LayerRowProps> {
   override shouldComponentUpdate(next: LayerRowProps): boolean {
     const was = this.props;
-    return next.id !== was.id || next.shape !== was.shape || next.on !== was.on || next.depth !== was.depth;
+    return next.id !== was.id || next.shape !== was.shape || next.name !== was.name || next.on !== was.on || next.depth !== was.depth;
   }
-  override render({ id, shape, on, depth }: LayerRowProps) {
+  override render({ id, shape, name, on, depth }: LayerRowProps) {
     return (
       <li style={{ paddingLeft: 8 + depth * 12 }}>
-        <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => this.props.pick(id, e.shiftKey)}>{layerName(shape)}</button>
+        <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => this.props.pick(id, e.shiftKey)}>
+          <ToolIcon tool={shape.kind} /><LayerName name={name} />
+        </button>
       </li>
     );
   }

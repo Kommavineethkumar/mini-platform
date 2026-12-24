@@ -25,12 +25,12 @@ import {
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, TOOL_ENTRIES, } from "./kinds";
-import { STARTERS, starterOps, starterSize, type StarterId } from "./starters";
+import { STARTERS, clearMiddle, starterOps, starterRoom, starterSize, type StarterId } from "./starters";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { fitViewport } from "./fit";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { readPalette } from "./palette";
-import type { Palette } from "./render";
+import { selectionBounds, type Palette } from "./render";
 import { Layout } from "./spatial";
 import { useBoardRoom } from "./useBoardRoom";
 import { useDrawLoop } from "./useDrawLoop";
@@ -714,17 +714,20 @@ export function App() {
   /** The empty board's first step: a sticky note in the middle of the view, open for typing, as one undo step. */
   const firstSticky = () => {
     if (readOnly || mode.current.kind !== "idle") return;
+    // An empty board can be left far zoomed out by what was on it: the first note opens at a size that can be read.
+    if (vpRef.current.zoom < 1) zoomBy(1 / vpRef.current.zoom);
     const m = viewMiddle(), { w, h } = DEFAULT_SIZE.sticky;
     const id = create("sticky", { x: m.x - w / 2, y: m.y - h / 2, w, h });
     if (!id) return;
     fresh.current = id;
     dispatch({ type: "edit", id });
   };
-  /** A starter layout (starters.ts) in the middle of the view: one commit, so one undo step; then selected and brought into view. */
+  /** A starter layout (starters.ts) in the middle of the view, or beside what is there already: one commit, so one undo step; then selected and brought into view. */
   const startLayout = (id: StarterId) => {
     if (readOnly || mode.current.kind !== "idle" || !fits(starterSize(id))) return;
     const { doc, tree } = store.current;
-    const placed = starterOps(id, { doc, tree, anchor: viewMiddle(), nextId });
+    const taken = [...doc.keys()].flatMap((k) => { const b = isBox(doc.get(k)) ? store.current.bounds(k) : undefined; return b ? [b] : []; });
+    const placed = starterOps(id, { doc, tree, anchor: clearMiddle(viewMiddle(), starterRoom(id), taken), nextId });
     if (!commit(placed.ops)) return;
     for (const t of placed.top) arrive(t);
     setTool("select");
@@ -1466,6 +1469,12 @@ export function App() {
     viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
+    show: (ids) => {
+      const b = selectionBounds(store.current, new Map(), ids) ?? (ids[0] ? store.current.bounds(ids[0]) : undefined), s = stageRef.current, v = vpRef.current;
+      if (!b || !s?.clientWidth || !s.clientHeight) return;
+      const seen = b.x >= v.x && b.y >= v.y && b.x + b.w <= v.x + s.clientWidth / v.zoom && b.y + b.h <= v.y + s.clientHeight / v.zoom;
+      if (!seen) easeTo(viewToShow(b, s.clientWidth, s.clientHeight, v, ZOOM_MIN, ZOOM_MAX));
+    },
   });
   // Notes from a list (useListNotes.ts, Labs): a plain list pasted on the board becomes sticky notes, and notes copy out as a list.
   useListNotes({
