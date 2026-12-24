@@ -606,7 +606,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const lastRecorded = interrupted && known && recordedAt > run.startedAt ? fmtTime(recordedAt) : undefined;
   const elapsed = live ? dur((run.endedAt ?? Date.now()) - run.startedAt) : finishedAt === undefined ? "" : dur(finishedAt - run.startedAt);
   const used = [...new Set(tools.map((x) => x.action).filter(Boolean) as string[])];
-  const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: "local", appName: "", title: recordedName(tools.find((x) => x.action === id)) ?? id });
+  const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: tools.some((x) => x.action === id && x.risk !== "read") ? "local" : "none", appName: "", title: recordedName(tools.find((x) => x.action === id)) ?? id });
   const apps = [...new Set(infos.map((a) => a.appName).filter(Boolean))];
   const reply = live ? "" : replyText(run);
   // The saved reply may still be painted after a context event or a newer observation of the same run.

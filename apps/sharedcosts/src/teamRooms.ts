@@ -25,6 +25,8 @@ export interface Made { undo?: boolean; read?: { id: string; was: string | null 
 
 export interface TeamDeps {
   cap: WorkerCtx["cap"];
+  /** An action of another app: Spending's. */
+  invoke: WorkerCtx["invoke"];
   collab: MiniCollab;
   onActive: (cb: (active: boolean) => void) => () => void;
   /** What is shown has changed. */
@@ -122,7 +124,7 @@ export class TeamGroups {
   ctx(made?: Made): WorkerCtx {
     const { scope } = this, { cap } = this.deps;
     const guarded = ((capability: string, op: string, args: Value = {}) => cap(capability, op, capability === "storage.kv" && scope ? { ...args, expectedWorkspace: scope.workspaceId } : args)) as WorkerCtx["cap"];
-    return { cap: guarded, context: { project: scope?.projectId }, team: this.writer(made) } as unknown as WorkerCtx;
+    return { cap: guarded, invoke: this.deps.invoke, context: { project: scope?.projectId }, team: this.writer(made) } as unknown as WorkerCtx;
   }
 
   // ---------------------------------------------------------------- opening and closing

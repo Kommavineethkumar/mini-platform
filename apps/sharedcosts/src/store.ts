@@ -2,16 +2,20 @@
 // deleted lately, `me` the name the person goes by in a text for others. A list of groups reads the group records alone. Every
 // change to a group reads all of it, works out its sums again, and is written in one step, only if the group did not change
 // meanwhile; otherwise it starts again. A group a team shares is kept in the same way, but as a copy of what the team's rooms hold:
-// only the open app changes it, there first (`TeamWriter`), and everything that reads groups finds the copy here.
+// only the open app changes it, there first (`TeamWriter`), and everything that reads groups finds the copy here. What a person's own
+// group says about Spending stands apart for a shared one, in `mine:<id>`, and is put back in when the group is read.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { monthOf } from "./days";
-import { andWords, ENTRIES_MAX, type Entry, find, type Group, newestFirst, readEntry, readGroup, readMonth, sumsOf } from "./group";
-import { same, TEAM_ENTRIES_MAX, type Whole } from "./team";
+import { isDay, monthOf } from "./days";
+import { andWords, type Cost, ENTRIES_MAX, type Entry, find, type Group, isPayment, newestFirst, readEntry, readGroup, readMonth, readSpent, sumsOf } from "./group";
+import { changesFrom, same, TEAM_ENTRIES_MAX, type Whole } from "./team";
 
 const GROUP = "group:";
 const groupKey = (id: string): string => GROUP + id;
 const monthKey = (id: string, month: string): string => `costs:${id}:${month}`;
 const trashKey = (id: string): string => `trash:${id}`;
+/** What only this person knows about a group a team shares: which of their shares are in Spending. It never goes to the team. */
+const MINE = "mine:";
+const mineKey = (id: string): string => MINE + id;
 const ME_KEY = "me";
 
 /** Deleted groups and entries can come back this long. */
@@ -42,7 +46,11 @@ const swap = async (ctx: WorkerCtx, checks: Values, entries: Values, deleteKeys:
   (await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries, deleteKeys })).swapped === true;
 
 /** Every group that is not deleted, the ones changed last first. What a project shares is listed in that project alone. */
-export async function listGroups(ctx: WorkerCtx): Promise<Group[]> { return (await allGroups(ctx)).filter((g) => !g.deleted && (!g.team || g.team.project === (ctx.context?.project ?? ""))); }
+export async function listGroups(ctx: WorkerCtx): Promise<Group[]> {
+  const all = (await allGroups(ctx)).filter((g) => !g.deleted && (!g.team || g.team.project === (ctx.context?.project ?? ""))), shared = all.filter((g) => g.team).map((g) => mineKey(g.id));
+  const mine = shared.length ? await getMany(ctx, shared) : {};
+  return all.map((g) => (g.team ? withMine({ group: g, entries: [] }, readMine(mine[mineKey(g.id)])).group : g));
+}
 
 export async function allGroups(ctx: WorkerCtx): Promise<Group[]> {
   const { keys = [] } = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: GROUP });
@@ -65,12 +73,49 @@ export async function whichGroup(ctx: WorkerCtx, given: unknown): Promise<Group>
   return one;
 }
 
+/** The switch for Spending and what was written there, by the cost's id. */
+interface Mine { spend?: string; spent: Map<string, NonNullable<Cost["spent"]>> }
+function readMine(v: unknown): Mine {
+  const { spend, spent } = (typeof v === "object" && v ? v : {}) as { spend?: unknown; spent?: unknown };
+  return { ...(isDay(spend) ? { spend } : {}), spent: new Map(Object.entries(typeof spent === "object" && spent ? spent : {}).flatMap(([id, x]) => { const s = readSpent(x); return s ? [[id, s] as const] : []; })) };
+}
+const mineOf = ({ group, entries }: Whole): Mine => ({ ...(group.spend ? { spend: group.spend } : {}), spent: new Map(entries.flatMap((e) => (!isPayment(e) && e.spent ? [[e.id, e.spent] as const] : []))) });
+function withMine({ group, entries }: Whole, m: Mine): Whole {
+  return { group: m.spend ? { ...group, spend: m.spend } : group, entries: m.spent.size ? entries.map((e) => { const spent = m.spent.get(e.id); return spent && !isPayment(e) ? { ...e, spent } : e; }) : entries };
+}
+/** Changes what is kept in `mine:<id>`, from whatever it is by then. */
+async function changeMine(ctx: WorkerCtx, id: string, work: (m: Mine) => Mine): Promise<void> {
+  const key = mineKey(id);
+  for (let i = 0; i < TRIES; i++) {
+    const stored = (await getMany(ctx, [key]))[key], next = work(readMine(stored)), value = JSON.parse(JSON.stringify({ v: 1, spend: next.spend, spent: Object.fromEntries(next.spent) }));
+    const empty = !next.spend && !next.spent.size;
+    if (empty ? stored === undefined : same(stored, value)) return;
+    if (await swap(ctx, { [key]: stored === undefined ? { present: false } : { present: true, value: stored } }, empty ? {} : { [key]: value }, empty ? [key] : [])) return;
+  }
+  throw refuse(BUSY, "conflict");
+}
+/** Keeps what a change to a shared group did to it. */
+async function keepMine(ctx: WorkerCtx, id: string, before: Whole, after: Whole): Promise<void> {
+  const was = mineOf(before), now = mineOf(after), marks = [...new Set([...was.spent.keys(), ...now.spent.keys()])].filter((k) => !same(was.spent.get(k), now.spent.get(k)));
+  if (was.spend === now.spend && !marks.length) return;
+  await changeMine(ctx, id, (m) => {
+    const spent = new Map(m.spent);
+    for (const k of marks) { const s = now.spent.get(k); if (s) spent.set(k, s); else spent.delete(k); }
+    const spend = was.spend === now.spend ? m.spend : now.spend;
+    return { ...(spend ? { spend } : {}), spent };
+  });
+}
+/** Forgets shares of costs that a teammate deleted, once they are out of Spending. */
+export const forget = (ctx: WorkerCtx, id: string, costs: ReadonlySet<string>): Promise<void> => changeMine(ctx, id, (m) => ({ ...m, spent: new Map([...m.spent].filter(([k]) => !costs.has(k))) }));
+
 interface Trashed { at: number; entry: Entry }
 
 /** A group with all its entries, as read, and what a change makes of it. */
 export class Draft {
   group: Group;
   readonly trash: Trashed[];
+  /** Costs of a shared group that a teammate deleted while my share of them was in Spending. */
+  readonly orphans: string[] = [];
   private readonly months = new Map<string, Entry[]>();
   private readonly touched = new Set<string>();
   private readonly most: number;
@@ -79,6 +124,12 @@ export class Draft {
     this.group = group;
     this.most = group.team ? TEAM_ENTRIES_MAX : ENTRIES_MAX;
     for (const m of group.months) this.months.set(m, readMonth(before[monthKey(group.id, m)], m, group.people));
+    if (group.team) {
+      const mine = readMine(before[mineKey(group.id)]), all = new Set(this.entries.map((e) => e.id));
+      this.group = withMine({ group, entries: [] }, mine).group;
+      for (const [m, es] of this.months) this.months.set(m, withMine({ group, entries: es }, mine).entries);
+      if (!group.team.unread) this.orphans.push(...[...mine.spent.keys()].filter((id) => !all.has(id)));
+    }
     const items = (before[trashKey(group.id)] as { items?: unknown } | undefined)?.items;
     this.trash = (Array.isArray(items) ? items : []).flatMap((t: { at?: unknown; entry?: unknown } | null) => { const entry = readEntry(t?.entry, group.people); return entry && typeof t?.at === "number" && t.at > now - KEEP_MS ? [{ at: t.at, entry }] : []; });
   }
@@ -111,8 +162,8 @@ export class Draft {
     return t.entry;
   }
 
-  /** The write: the group with its new sums, and the months that changed. */
-  batch(): { entries: Values; deleteKeys: string[] } {
+  /** The write: the group with its new sums, and the months that changed. A quiet one keeps the group's place among the others. */
+  batch(quiet = false): { entries: Values; deleteKeys: string[] } {
     const { id } = this.group, entries: Values = {}, deleteKeys: string[] = [];
     for (const m of this.touched) {
       const kept = (this.months.get(m) ?? []).sort(newestFirst);
@@ -120,7 +171,7 @@ export class Draft {
       entries[monthKey(id, m)] = { v: 1, entries: kept };
       if (JSON.stringify(entries[monthKey(id, m)]).length > MONTH_BYTES) throw refuse("That month is full. Settle this group and start a new one.", "conflict");
     }
-    this.group = { ...this.group, months: [...this.months.keys()].sort(), sums: sumsOf(this.group, this.entries), changed: this.now };
+    this.group = { ...this.group, months: [...this.months.keys()].sort(), sums: sumsOf(this.group, this.entries), changed: quiet ? this.group.changed + 1 : this.now };
     entries[groupKey(id)] = { v: 1, ...this.group };
     if (this.trash.length) entries[trashKey(id)] = { v: 1, items: this.trash };
     else if (this.before[trashKey(id)] !== undefined) deleteKeys.push(trashKey(id));
@@ -132,7 +183,7 @@ export class Draft {
 async function load(ctx: WorkerCtx, id: string, deletedToo: boolean): Promise<Draft> {
   let months: string[] = [];
   for (let i = 0; i < TRIES; i++) {
-    const values = await getMany(ctx, [groupKey(id), trashKey(id), ...months.map((m) => monthKey(id, m))]);
+    const values = await getMany(ctx, [groupKey(id), trashKey(id), mineKey(id), ...months.map((m) => monthKey(id, m))]);
     const group = readGroup(values[groupKey(id)]);
     if (!group || (group.deleted && !deletedToo)) throw refuse("That group is not here any more.", "not_found");
     if (group.months.join() === months.join()) return new Draft(group, values, Date.now());
@@ -145,22 +196,26 @@ export const open = (ctx: WorkerCtx, id: string): Promise<Draft> => load(ctx, id
 
 /** Runs `work` on the group and writes the result in one step. `work` may run again, so it keeps nothing outside; what it gives
  *  back makes the answer, from the group as it was written. */
-export async function change<T>(ctx: WorkerCtx, id: string, work: (d: Draft) => () => T, deletedToo = false): Promise<T> {
+export async function change<T>(ctx: WorkerCtx, id: string, work: (d: Draft) => () => T, { deletedToo = false, quiet = false } = {}): Promise<T> {
   const { team } = ctx as Ctx;
   for (let i = 0; i < TRIES; i++) {
     await team?.fresh(id);
     const draft = await load(ctx, id, deletedToo), { stored } = draft, before: Whole = { group: draft.group, entries: draft.entries };
     if (before.group.team) {
-      // The host's worker cannot reach the team's rooms, and a change to the copy alone would be a cost nobody else sees.
-      if (!team) throw refuse(`“${before.group.name}” is shared with ${before.group.team.place}. Open Shared costs to change it.`, "conflict");
       if (before.group.team.unread) throw notRead(before.group);
       const answer = work(draft);
-      draft.batch();
-      if (!(await team.commit(before, { group: draft.group, entries: draft.entries }))) continue;
-      await keepTrash(ctx, draft);
+      draft.batch(quiet);
+      const after: Whole = { group: draft.group, entries: draft.entries };
+      if (changesFrom(before, after, before.group.team.by).length) {
+        // The host's worker cannot reach the team's rooms, and a change to the copy alone would be a cost nobody else sees.
+        if (!team) throw refuse(`“${before.group.name}” is shared with ${before.group.team.place}. Open Shared costs to change it.`, "conflict");
+        if (!(await team.commit(before, after))) continue;
+        await keepTrash(ctx, draft);
+      }
+      await keepMine(ctx, id, before, after);
       return answer();
     }
-    const answer = work(draft), { entries, deleteKeys } = draft.batch();
+    const answer = work(draft), { entries, deleteKeys } = draft.batch(quiet);
     // Every change writes the group's own record, so checking that one is checking all of it.
     if (await swap(ctx, { [groupKey(id)]: { present: true, value: stored } }, entries, deleteKeys)) return answer();
   }
@@ -195,14 +250,16 @@ export async function keepCopy(ctx: WorkerCtx, next: Whole, fresh = false): Prom
 /** Lets go of the copy of a group that is not shared with the person any more. Their own groups stay. */
 export async function dropCopy(ctx: WorkerCtx, id: string): Promise<boolean> {
   const stored = (await getMany(ctx, [groupKey(id)]))[groupKey(id)], was = readGroup(stored);
-  return !!was?.team && swap(ctx, { [groupKey(id)]: { present: true, value: stored } }, {}, [...was.months.map((m) => monthKey(id, m)), trashKey(id), groupKey(id)]);
+  return !!was?.team && swap(ctx, { [groupKey(id)]: { present: true, value: stored } }, {}, [...was.months.map((m) => monthKey(id, m)), trashKey(id), mineKey(id), groupKey(id)]);
 }
 
-/** Puts `next` in the place of the whole group `was`: a person's own by the copy of what they shared, or the other way round. False when the
- *  group changed since it was read. */
+/** Puts `next` in the place of the whole group `was`: a person's own by the copy of what they shared, or the other way round. What is
+ *  in Spending goes along, on this computer. False when the group changed since it was read. */
 export async function putInPlace(ctx: WorkerCtx, was: Draft, next: Whole): Promise<boolean> {
-  const { id } = was.group, months = monthsOf(next);
-  return swap(ctx, { [groupKey(id)]: { present: true, value: was.stored } }, { [groupKey(id)]: { v: 1, ...next.group }, ...months }, [...was.group.months.map((m) => monthKey(id, m)).filter((k) => !(k in months)), trashKey(id)]);
+  const { id } = was.group, mine = mineOf(was), { spend, spent } = mine, whole = next.group.team ? next : withMine(next, mine), months = monthsOf(whole), apart = !!next.group.team && (!!spend || spent.size > 0);
+  return swap(ctx, { [groupKey(id)]: { present: true, value: was.stored } },
+    { [groupKey(id)]: { v: 1, ...whole.group }, ...months, ...(apart ? { [mineKey(id)]: { v: 1, ...(spend ? { spend } : {}), spent: Object.fromEntries(spent) } } : {}) },
+    [...was.group.months.map((m) => monthKey(id, m)).filter((k) => !(k in months)), trashKey(id), ...(apart ? [] : [mineKey(id)])]);
 }
 
 export async function create(ctx: WorkerCtx, group: Group): Promise<void> {

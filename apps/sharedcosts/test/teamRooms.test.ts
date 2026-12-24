@@ -6,6 +6,7 @@ import manifest from "../manifest.json";
 import type { EntryOut, GroupFull, GroupRow } from "../src/answers";
 import { type Made, TeamGroups } from "../src/teamRooms";
 import worker, { type Actions, type Undo } from "../src/worker";
+import { spendingBeside } from "./neighbour";
 import { mismatch } from "./schema";
 import { later, type Person, Team } from "./teamHarness";
 
@@ -16,10 +17,11 @@ class Mini {
   readonly host: TestHost;
   readonly told: string[] = [];
   readonly groups: TeamGroups;
+  readonly spending = spendingBeside();
   private active: (on: boolean) => void = () => {};
   constructor(readonly person: Person) {
-    this.host = createTestHost({ manifest, ...(team.kind === "project" ? { context: { workspace: "local:ws_1", project: "p1" } } : {}) });
-    this.groups = new TeamGroups({ cap: this.host.ctx.cap, collab: person.collab, changed: () => {}, tell: (t) => this.told.push(t), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
+    this.host = createTestHost({ manifest, actions: this.spending.actions, ...(team.kind === "project" ? { context: { workspace: "local:ws_1", project: "p1" } } : {}) });
+    this.groups = new TeamGroups({ cap: this.host.ctx.cap, invoke: this.host.ctx.invoke, collab: person.collab, changed: () => {}, tell: (t) => this.told.push(t), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
     going.push(this.groups.start());
   }
   look(on: boolean): void { this.active(on); }
@@ -133,7 +135,7 @@ describe("changes", () => {
     expect(await said(ben.run("sharedcosts.cost.add.v1", { group: flat, what: "X", amount: 1, paidBy: "Ben" }))).toBe(why);
     expect(await said(ben.run("sharedcosts.entry.delete.v1", { id }))).toBe(why);
     expect(await said(ben.run("sharedcosts.person.save.v1", { group: flat, name: "Dan" }))).toBe(why);
-    expect(await said(ben.run("sharedcosts.group.delete.v1", { group: flat }))).toBe(why);
+    expect(await said(ben.run("sharedcosts.group.delete.v1", { group: flat }))).toContain("Stop sharing it first.");
     expect(await said(ben.here("sharedcosts.group.delete.v1", { group: flat }))).toBe("“Flat” is shared with Mini HQ. Stop sharing it first.");
     expect(await said(ben.here("sharedcosts.group.update.v1", { group: flat, currency: "EUR" }))).toContain("The currency stays as it is while a group is shared.");
     expect(JSON.stringify([...ben.host.kv])).toBe(kept);
@@ -199,6 +201,86 @@ describe("changes", () => {
     ben.person.now({ online: true });
     await until(async () => (await ben.whats(flat)).includes("Rent"));
     expect(ben.told).toEqual(["Your change to “Rent” was not kept, because a teammate changed the group first. Look at it again."]);
+  });
+});
+
+describe("my shares in Spending", () => {
+  const iAmBen = async (): Promise<void> => ben.groups.iAm(flat, { id: (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "" });
+  const on = (m: Mini, intoSpending = true) => m.here("sharedcosts.group.update.v1", { group: flat, intoSpending });
+  /** What the open app does once the group's changes pause. */
+  const write = (m: Mini) => m.run("sharedcosts.spending.write.v1", { group: flat });
+  const inTeam = (): string => JSON.stringify([...team.rooms].map(([k, v]) => [k, [...v]]));
+
+  it("stay with the person when the group is shared, and when it is theirs again", async () => {
+    await asha.run("sharedcosts.group.update.v1", { group: flat, intoSpending: true });
+    await asha.run("sharedcosts.cost.add.v1", { group: flat, what: "Milk", amount: 30, paidBy: "me" });
+    await bothHave();
+    expect(await asha.full(flat)).toMatchObject({ intoSpending: expect.any(String), entries: expect.arrayContaining([expect.objectContaining({ what: "Milk", inSpending: true })]) });
+    expect(inTeam()).not.toMatch(/spen[dt]/i);
+    expect((await ben.rows())[0]?.intoSpending).toBeUndefined();
+    expect((await asha.rows())[0]?.intoSpending).toBeTruthy();
+    // It is changed by both here, and followed.
+    await asha.here("sharedcosts.cost.update.v1", { id: (await asha.full(flat)).entries.find((e) => e.what === "Milk")?.id ?? "", amount: 60 });
+    expect((await asha.spending.rows()).map((r) => r.slice(11))).toEqual(["Milk 20"]);
+    await asha.groups.stop(flat);
+    expect((await asha.full(flat)).entries.find((e) => e.what === "Milk")).toMatchObject({ inSpending: true });
+    expect([...asha.host.kv.keys()].filter((k) => k.startsWith("mine:"))).toEqual([]);
+    await asha.run("sharedcosts.cost.add.v1", { group: flat, what: "Soap", amount: 3, paidBy: "me" });
+    expect((await asha.spending.rows()).map((r) => r.slice(11))).toEqual(["Milk 20", "Soap 1"]);
+  });
+  it("follow what a teammate adds, changes and deletes", async () => {
+    await bothHave();
+    await iAmBen();
+    await on(ben);
+    expect(inTeam()).not.toMatch(/spen[dt]/i);
+    ben.groups.show(flat);
+    expect(await write(ben)).toMatchObject({ written: 1, message: "1 share written into Spending." });
+    const { entry } = await asha.here("sharedcosts.cost.add.v1", { group: flat, what: "Taxi", amount: 90, paidBy: "Asha" });
+    await until(async () => (await ben.whats(flat)).includes("Taxi"));
+    expect(await write(ben)).toMatchObject({ written: 1, message: "1 share written into Spending." });
+    await asha.here("sharedcosts.cost.update.v1", { id: entry.id, amount: 120 });
+    await until(async () => (await ben.full(flat)).entries.some((e) => e.amount === 120));
+    await write(ben);
+    expect((await ben.spending.rows()).map((r) => r.slice(11))).toEqual(["Rent 300", "Taxi 40"]);
+    await asha.here("sharedcosts.entry.delete.v1", { id: entry.id });
+    await until(async () => !(await ben.whats(flat)).includes("Taxi"));
+    expect(await write(ben)).toMatchObject({ written: 0, more: false });
+    expect((await ben.spending.rows()).map((r) => r.slice(11))).toEqual(["Rent 300"]);
+    expect(JSON.stringify([...ben.host.kv])).not.toContain("Taxi");
+    // Nothing of it was Asha's.
+    expect(await asha.spending.rows()).toEqual([]);
+  });
+  it("wait while nobody has said who the person is, and are theirs alone to add, take out and bring back", async () => {
+    await bothHave();
+    await iAmBen();
+    const rent = only(await ben.full(flat)).id, added = await ben.run("sharedcosts.spending.set.v1", { id: rent });
+    expect((await ben.spending.rows()).map((r) => r.slice(11))).toEqual(["Rent 300"]);
+    await ben.groups.iAm(flat, null);
+    await write(ben);
+    expect(await ben.spending.rows()).toHaveLength(1);
+    await iAmBen();
+    const gone = await ben.here("sharedcosts.entry.delete.v1", { id: rent });
+    expect(gone.spending).toBe("Your share is taken out of Spending too.");
+    await ben.undo(gone.undo);
+    expect((await ben.spending.rows()).map((r) => r.slice(11))).toEqual(["Rent 300"]);
+    expect(only(await ben.full(flat)).inSpending).toBe(true);
+    await ben.run("sharedcosts.spending.set.v1", (added.undo as Undo).input as { id: string });
+    expect(await ben.spending.rows()).toEqual([]);
+    expect(inTeam()).not.toMatch(/spen[dt]/i);
+  });
+  it("take nothing a teammate wrote for them, and go with the group", async () => {
+    await bothHave();
+    await iAmBen();
+    const room = team.room(`group.${flat}`), [key, row] = [...room].find(([k]) => k.startsWith("e.")) ?? [], [cost] = row?.value.cost as object[];
+    room.set(key ?? "", { ...row, value: { ...row?.value, cost: [{ ...cost, spent: { amount: 1, date: "2026-01-01", what: "Trap" } }] } } as never);
+    ben.groups.show(flat);
+    team.tell(`group.${flat}`);
+    await later(20);
+    expect(only(await ben.full(flat)).inSpending).toBeUndefined();
+    await on(ben);
+    await asha.groups.stop(flat);
+    await until(async () => !(await ben.rows()).length);
+    expect([...ben.host.kv.keys()].filter((k) => k.includes(flat))).toEqual([]);
   });
 });
 

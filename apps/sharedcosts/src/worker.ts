@@ -8,14 +8,16 @@ import { guessCurrency, isCurrency } from "./currencies";
 import { dayInWords, dayOf } from "./days";
 import { type Cost, type Entry, type Group, GROUP_NAME_MAX, isPayment, ME, nameProblem, NO_SUMS, oneLine, PEOPLE_MAX, type Person, tally } from "./group";
 import { toDecimal } from "./money";
+import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
 import { change, create, type Draft, keepMyName, listGroups, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
 import { countWord } from "./words";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 interface InGroup { group?: string }
-export interface Saved { entry: EntryOut; group: GroupRow; message: string; undo: Undo }
-export interface GroupSaved { group: GroupRow; message: string; undo: Undo }
+/** `spending`: what became of my share in Spending, when the change touched it. */
+export interface Saved { entry: EntryOut; group: GroupRow; message: string; spending?: string; undo: Undo }
+export interface GroupSaved { group: GroupRow; message: string; spending?: string; undo: Undo }
 
 export type Actions = {
   "sharedcosts.groups.list.v1": { input: { archived?: boolean }; output: { groups: GroupRow[]; archived: number; currency: string; myName: string | null } };
@@ -31,11 +33,14 @@ export type Actions = {
   "sharedcosts.entry.delete.v1": { input: { id: string }; output: Saved };
   "sharedcosts.entry.restore.v1": { input: { id: string }; output: Saved };
   "sharedcosts.group.add.v1": { input: { name: string; people: string[]; currency?: string }; output: GroupSaved };
-  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean }; output: GroupSaved };
+  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean }; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
   "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string }; output: GroupSaved };
   "sharedcosts.person.remove.v1": { input: { group: string; person: string }; output: GroupSaved };
+  "sharedcosts.spending.state.v1": { input: InGroup; output: SpendingState };
+  "sharedcosts.spending.set.v1": { input: { id: string; there?: boolean }; output: { id: string; message: string; undo?: Undo } };
+  "sharedcosts.spending.write.v1": { input: InGroup; output: { written: number; message: string; more: boolean } };
   "sharedcosts.myname.set.v1": { input: { name: string }; output: { name: string } };
   "sharedcosts.launcher.balances.v1": { input: Record<string, never>; output: LauncherAnswer };
   "sharedcosts.widget.balances.v1": { input: Record<string, never>; output: WidgetData };
@@ -87,6 +92,12 @@ const saved = (d: Draft, e: Entry, verb: string, undo: Undo) => (): Saved => {
   const amount = say(e.amount, isPayment(e) ? d.group.currency : e.other?.currency ?? d.group.currency), day = e.date === today() ? "" : `, ${dayInWords(e.date, today())}`;
   return { entry, group: groupRow(d.group), message: `${verb} ${entry.what}, ${amount}${day}, in ${d.group.name}.`, undo: { ...undo, title: undo.title.slice(0, 80) } };
 };
+/** The same answer once Spending follows the change: a group with the switch on, or a cost whose share is there. */
+async function withSpending(ctx: WorkerCtx, r: Saved): Promise<Saved> {
+  if (r.entry.kind !== "cost" || !(r.entry.inSpending || r.group.intoSpending)) return r;
+  const { said, there } = await follow(ctx, r.group.id, r.entry.id), { inSpending: _was, ...entry } = r.entry;
+  return { ...r, entry: there ? { ...entry, inSpending: true } : entry, ...(said ? { message: `${r.message} ${said}`, spending: said } : {}) };
+}
 const groupSaved = (d: Draft, message: string, undo: Undo) => (): GroupSaved => ({ group: groupRow(d.group), message, undo: { ...undo, title: undo.title.slice(0, 80) } });
 
 const deleting = (e: Entry, what: string): Undo => ({ action: "sharedcosts.entry.delete.v1", input: { id: e.id }, title: `Take back ${what}` });
@@ -140,27 +151,27 @@ export default defineWorker<Actions>({
 
   async "sharedcosts.cost.add.v1"(input, ctx) {
     const { group, ...fields } = input ?? {}, { id } = await whichGroup(ctx, group), kept = newEntry(id);
-    return change(ctx, id, (d) => {
+    return withSpending(ctx, await change(ctx, id, (d) => {
       inUse(d);
       const cost = must(costFrom(fields, d.group, today(), kept));
       d.put(cost);
       const [first] = cost.paid;
       if (cost.paid.length === 1 && first) d.group = { ...d.group, last: first[0] };
       return saved(d, cost, "Added", deleting(cost, cost.what));
-    });
+    }));
   },
 
   async "sharedcosts.cost.update.v1"(input, ctx) {
     const { id, ...fields } = input ?? {};
-    return change(ctx, groupOfEntry(id), (d) => {
+    return withSpending(ctx, await change(ctx, groupOfEntry(id), (d) => {
       const was = d.entry(id);
       if (isPayment(was)) throw refuse("That is a payment. Change it with sharedcosts.payment.update.v1.");
       const before = fieldsOf(was, d.group.currency);
-      const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}) }));
+      const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}), ...(was.spent ? { spent: was.spent } : {}) }));
       d.take(was);
       d.put(cost);
       return saved(d, cost, "Saved", { action: "sharedcosts.cost.update.v1", input: { id, ...before }, title: `Put ${was.what} back as it was` });
-    });
+    }));
   },
 
   async "sharedcosts.payment.add.v1"(input, ctx) {
@@ -189,22 +200,28 @@ export default defineWorker<Actions>({
 
   async "sharedcosts.entry.delete.v1"(input, ctx) {
     const id = input?.id;
-    return change(ctx, groupOfEntry(id), (d) => {
+    const r = await change(ctx, groupOfEntry(id), (d) => {
       const e = d.entry(id);
       d.take(e);
       d.bin(e);
       const out = entryOut(e, d.group);
       return saved(d, e, "Deleted", { action: "sharedcosts.entry.restore.v1", input: { id }, title: `Bring back ${out.what}` });
     });
+    const spending = r.entry.inSpending ? await takeAway(ctx, id) : undefined;
+    return spending ? { ...r, spending, message: `${r.message} ${spending}` } : r;
   },
 
   async "sharedcosts.entry.restore.v1"(input, ctx) {
-    const id = input?.id;
-    return change(ctx, groupOfEntry(id), (d) => {
+    const id = input?.id, group = groupOfEntry(id);
+    const r = await change(ctx, group, (d) => {
       const e = d.unbin(id);
       d.put(e);
       return saved(d, e, "Brought back", deleting(e, entryOut(e, d.group).what));
     });
+    if (!r.entry.inSpending) return withSpending(ctx, r);
+    // Its share was taken out with it, and comes back with it.
+    const d = await open(ctx, group), e = d.entry(id);
+    try { if (!isPayment(e)) await putThere(ctx, e, d.group); return r; } catch (err) { const spending = `Your share did not come back into Spending. ${(err as Error).message}`; return { ...r, spending, message: `${r.message} ${spending}` }; }
   },
 
   async "sharedcosts.group.add.v1"(input, ctx) {
@@ -245,6 +262,12 @@ export default defineWorker<Actions>({
         d.group = input.archived ? { ...rest, archived: true } : rest;
         said = input.archived ? "Archived" : "Took out of the archive:";
       }
+      if (input.intoSpending !== undefined) {
+        const { spend, ...rest } = d.group;
+        before.intoSpending = spend !== undefined;
+        d.group = input.intoSpending ? { ...rest, spend: spend ?? today() } : rest;
+        said = input.intoSpending ? "From today, your shares go into Spending:" : "Your shares no longer go into Spending by themselves:";
+      }
       return groupSaved(d, `${said} ${d.group.name}.`, { action: "sharedcosts.group.update.v1", input: before, title: `Put ${was.name} back as it was` });
     });
   },
@@ -254,7 +277,9 @@ export default defineWorker<Actions>({
     return change(ctx, id, (d) => {
       if (d.group.team) throw refuse(`“${d.group.name}” is shared with ${d.group.team.place}. Stop sharing it first.`, "conflict");
       d.group = { ...d.group, deleted: Date.now() };
-      return groupSaved(d, `Deleted ${d.group.name}.`, { action: "sharedcosts.group.restore.v1", input: { id }, title: `Bring back ${d.group.name}` });
+      const answer = groupSaved(d, `Deleted ${d.group.name}.`, { action: "sharedcosts.group.restore.v1", input: { id }, title: `Bring back ${d.group.name}` });
+      // They are what I spent, with or without the group.
+      return d.entries.some((e) => !isPayment(e) && e.spent) ? () => ({ ...answer(), spending: "Your shares stay in Spending." }) : answer;
     });
   },
 
@@ -264,7 +289,7 @@ export default defineWorker<Actions>({
       const { deleted: _gone, ...rest } = d.group;
       d.group = rest;
       return groupSaved(d, `Brought back ${d.group.name}.`, { action: "sharedcosts.group.delete.v1", input: { group: id }, title: `Delete ${d.group.name}` });
-    }, true);
+    }, { deletedToo: true });
   },
 
   async "sharedcosts.person.save.v1"(input, ctx) {
@@ -292,6 +317,21 @@ export default defineWorker<Actions>({
       d.group = { ...d.group, people: d.group.people.filter((x) => x.id !== p.id) };
       return groupSaved(d, `Removed ${p.name} from ${d.group.name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, name: p.name }, title: `Add ${p.name} again` });
     });
+  },
+
+  async "sharedcosts.spending.state.v1"(input, ctx) { return stateOf(ctx, await whichGroup(ctx, input?.group)); },
+
+  async "sharedcosts.spending.set.v1"(input, ctx) {
+    const id = input?.id, there = input?.there !== false, d = await open(ctx, groupOfEntry(id)), e = d.entry(id);
+    if (isPayment(e)) throw refuse("A payment settles what was spent already, so it does not go into Spending. Choose a cost.");
+    const back = (title: string): { undo: Undo } => ({ undo: { action: "sharedcosts.spending.set.v1", input: { id, there: !there }, title: title.slice(0, 80) } });
+    if (there) return await putThere(ctx, e, d.group) ? { id, message: `Your share of ${e.what} is in Spending now.`, ...back(`Take ${e.what} out of Spending`) } : { id, message: `Your share of ${e.what} is in Spending already.` };
+    return await takeOut(ctx, e, d.group) ? { id, message: `Your share of ${e.what} is taken out of Spending.`, ...back(`Add ${e.what} to Spending again`) } : { id, message: `Your share of ${e.what} stays in Spending, because you changed it there.` };
+  },
+
+  async "sharedcosts.spending.write.v1"(input, ctx) {
+    const { id } = await whichGroup(ctx, input?.group), { added, more } = await follow(ctx, id);
+    return { written: added, message: added ? `${countWord(added, "share")} written into Spending.` : "", more };
   },
 
   async "sharedcosts.myname.set.v1"(input, ctx) {

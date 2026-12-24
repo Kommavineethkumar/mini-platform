@@ -23,6 +23,9 @@
 .mcp-list .tbl td:first-child { max-width: 158px; }
 .mcp-list .tbl td:first-child .muted { overflow: hidden; text-overflow: ellipsis; }
 
+/* A table row's button and its More menu, on one line at the end of the row. */
+.set-row-acts { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+
 /* Two buttons at the end of a row; they wrap together, under the words. */
 .set-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 

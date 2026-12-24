@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
 import type { GroupRow } from "../src/answers";
 
-const APP = "dev.mini.sharedcosts";
+const APP = "dev.mini.sharedcosts", SPENDING = "dev.mini.spending";
 interface Page { root: HTMLElement; shown: unknown[]; opens(key: string): Promise<void>; leave(): Promise<void>; text(): string; button(name: string | RegExp): HTMLElement | undefined; press(name: string | RegExp): Promise<void>; says(text: string): Promise<unknown> }
 const pages: Page[] = [];
 afterEach(async () => { for (const p of pages.splice(0)) await p.leave(); vi.doUnmock("@mini/sdk"); });
@@ -45,7 +45,7 @@ const type = async (at: string, value: string): Promise<void> => {
 const closed = (): Promise<unknown> => until("no dialog", () => !document.querySelector(".mini-dialog"));
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the workspace: each sees what they owe, a viewer only reads, and it leaves with the sharing", async () => {
-  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP, SPENDING] });
   try {
     const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
     const groups = async (who: typeof asha): Promise<GroupRow[]> => (await who.action("sharedcosts.groups.list.v1", { archived: true })).groups;
@@ -54,6 +54,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     await asha.action("sharedcosts.cost.add.v1", { group: flat, what: "Rent", amount: 900, paidBy: "me" });
     const secret: string = (await asha.action("sharedcosts.group.add.v1", { name: "Gift for Ben", people: ["Cara"], currency: "INR" })).group.id;
 
+    for (const who of [asha, ben]) await who.action("spending.currency.set.v1", { currency: "INR" });
+    const spent = async (who: typeof asha): Promise<string[]> => (await who.action("spending.search.v1", { query: "My share" })).entries.map((e: { what: string; amount: number }) => `${e.what} ${e.amount}`);
     const [a, b, v] = await Promise.all([asha.mini(APP), ben.mini(APP), vic.mini(APP)]);
     const pa = await pageOf(a), pb = await pageOf(b), pv = await pageOf(v);
     await pb.says("Who paid, and who owes whom?");
@@ -77,6 +79,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     expect(JSON.stringify(await ben.action("sharedcosts.widget.balances.v1"))).toContain("You owe ₹300");
     await expect(ben.action("sharedcosts.cost.add.v1", { group: flat, what: "X", amount: 5, paidBy: "Ben" })).rejects.toThrow("is shared with Studio. Open Shared costs to change it.");
 
+    // Ben writes his shares into his own Spending, from here on. It is between him and his Mini.
+    await pb.press("More");
+    await pb.press("My shares in Spending");
+    await pb.press("Write my shares into Spending");
+    await pb.press("Save");
+    await closed();
+
     // Ben pays for something, and Asha sees it come, with his name, and what it does to her balance.
     await pb.press("Add a cost");
     await type("what", "Internet");
@@ -88,6 +97,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     await pa.says("Added by Ben");
     await pa.says("You get back ₹100");
     await pb.says("You get back ₹700");
+    // Rent is from the same day, so his part of it is there too. Asha, who turned nothing on, has nothing, and the room knows nothing of it.
+    await until("Ben’s shares", async () => (await spent(ben)).sort().join() === "Internet 500,Rent 300");
+    expect(await spent(asha)).toEqual([]);
+    const seen = await a.collab.room(`group.${flat}`, { scope: "team" });
+    expect(JSON.stringify(seen.entries())).toMatch(/Internet/);
+    expect(JSON.stringify(seen.entries())).not.toMatch(/spen[dt]/i);
+    seen.close();
 
     // Both write something down in the same moment, and nothing is lost.
     const paid = [await until("Asha’s button", () => pa.button(/^Paid: Cara pays you/)), await until("Ben’s button", () => pb.button(/^Paid: Cara pays you/))];

@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.2.0",
+ "version": "0.3.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -32,6 +32,15 @@
   {
    "id": "storage.kv",
    "reason": "Keep your groups and their costs on this computer. Only a group you share goes to your workspace"
+  },
+  {
+   "id": "actions.invoke",
+   "reason": "Write your share of a cost into Spending when you ask for it",
+   "actions": [
+    "spending.add.v1",
+    "spending.linked.v1",
+    "spending.linked.update.v1"
+   ]
   }
  ],
  "launcher": {
@@ -196,6 +205,10 @@
         "mine": {
          "type": "string",
          "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+        },
+        "intoSpending": {
+         "type": "string",
+         "description": "The person's shares are written into the Spending app, for costs from this day on"
         },
         "shared": {
          "type": "object",
@@ -370,6 +383,10 @@
        ]
       },
       "description": "The fewest payments that make everyone even"
+     },
+     "intoSpending": {
+      "type": "string",
+      "description": "The person's shares are written into the Spending app, for costs from this day on"
      },
      "shared": {
       "type": "object",
@@ -622,6 +639,10 @@
         "note": {
          "type": "string"
         },
+        "inSpending": {
+         "type": "boolean",
+         "description": "True when the person's share was written into the Spending app"
+        },
         "addedBy": {
          "type": "string",
          "description": "The teammate who wrote it down, when that was not the person"
@@ -648,6 +669,10 @@
        "string",
        "null"
       ]
+     },
+     "intoSpending": {
+      "type": "string",
+      "description": "The person's shares are written into the Spending app, for costs from this day on"
      },
      "shared": {
       "type": "object",
@@ -1071,6 +1096,10 @@
        "note": {
         "type": "string"
        },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
@@ -1131,6 +1160,10 @@
        "mine": {
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
        "shared": {
         "type": "object",
@@ -1195,6 +1228,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -1427,6 +1464,10 @@
        "note": {
         "type": "string"
        },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
@@ -1487,6 +1528,10 @@
        "mine": {
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
        "shared": {
         "type": "object",
@@ -1551,6 +1596,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -1705,6 +1754,10 @@
        "note": {
         "type": "string"
        },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
@@ -1765,6 +1818,10 @@
        "mine": {
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
        "shared": {
         "type": "object",
@@ -1829,6 +1886,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -1982,6 +2043,10 @@
        "note": {
         "type": "string"
        },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
@@ -2042,6 +2107,10 @@
        "mine": {
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
        "shared": {
         "type": "object",
@@ -2106,6 +2175,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -2236,6 +2309,10 @@
        "note": {
         "type": "string"
        },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
@@ -2296,6 +2373,10 @@
        "mine": {
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
        "shared": {
         "type": "object",
@@ -2360,6 +2441,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -2490,6 +2575,10 @@
        "note": {
         "type": "string"
        },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
@@ -2550,6 +2639,10 @@
        "mine": {
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
        "shared": {
         "type": "object",
@@ -2614,6 +2707,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -2707,6 +2804,10 @@
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -2769,6 +2870,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -2804,6 +2909,10 @@
      },
      "archived": {
       "type": "boolean"
+     },
+     "intoSpending": {
+      "type": "boolean",
+      "description": "True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it."
      }
     },
     "required": [
@@ -2858,6 +2967,10 @@
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -2920,6 +3033,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -2999,6 +3116,10 @@
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -3061,6 +3182,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -3140,6 +3265,10 @@
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -3202,6 +3331,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -3291,6 +3424,10 @@
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -3353,6 +3490,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -3437,6 +3578,10 @@
         "type": "string",
         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -3499,6 +3644,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -3546,6 +3695,152 @@
    "preview": {
     "kind": "text",
     "template": "Uses the name {name} in summaries"
+   }
+  },
+  {
+   "id": "sharedcosts.spending.state.v1",
+   "title": "See which shares are in Spending",
+   "description": "Whether the person's shares of a group can be written into the Spending app, why not, and which costs' shares are there.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "ready": {
+      "type": "boolean"
+     },
+     "why": {
+      "type": "string",
+      "description": "Why not"
+     },
+     "differs": {
+      "type": "boolean",
+      "description": "True when Spending keeps another currency"
+     },
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The ids of the costs"
+     }
+    },
+    "required": [
+     "ready",
+     "ids"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.spending.set.v1",
+   "title": "Put my share into Spending",
+   "description": "Writes the person's own share of a cost into the Spending app, once, or takes it out again. Use this when they want their part counted as spending. One they changed there stays.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The cost's id, from sharedcosts.costs.list.v1"
+     },
+     "there": {
+      "type": "boolean",
+      "description": "False takes it out of Spending"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     }
+    },
+    "required": [
+     "id",
+     "message"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Writes your share of a cost into Spending, or takes it out"
+   }
+  },
+  {
+   "id": "sharedcosts.spending.write.v1",
+   "title": "Write waiting shares into Spending",
+   "description": "For a group that is set to it, writes the person's shares that are not in the Spending app yet, each once. Shared costs does this by itself when the group is opened.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "written": {
+      "type": "integer"
+     },
+     "message": {
+      "type": "string",
+      "description": "Empty when there was nothing to write"
+     },
+     "more": {
+      "type": "boolean",
+      "description": "There is more to write: call it again"
+     }
+    },
+    "required": [
+     "written",
+     "message",
+     "more"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Writes your shares into Spending for a group set to it"
    }
   },
   {

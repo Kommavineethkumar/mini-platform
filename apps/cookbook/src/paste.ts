@@ -66,8 +66,16 @@ function joinSteps(lines: readonly string[]): string[] {
 
 export interface Pasted extends DishFields { name: string; ingredients: string[]; steps: string[]; tags: string[] }
 
-export function readWhole(text: string): Pasted {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/[\t\u00a0]/g, " ").trimEnd());
+/** Whether the first line that says something about the food can be a name: not a heading, an ingredient, a step or a sentence. */
+function beginsWithName(lines: readonly string[]): boolean {
+  const first = lines.map(oneLine).find((t) => t && !servesIn(bare(t)) && !timeIn(bare(t)) && !NOISE.test(bare(t)));
+  return !!first && !headingOf(first) && !numbered(first) && !bulleted(first) && !readIngredient(first).amount && first.length <= LIMITS.name && !/[.!?:]$/.test(first);
+}
+
+/** `title`: a name known from elsewhere, for a text that does not begin with one (the part of a page with the ingredients). */
+export function readWhole(text: string, title = ""): Pasted {
+  const own = text.replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/[\t\u00a0]/g, " ").trimEnd());
+  const lines = title && !beginsWithName(own) ? [title, "", ...own] : own;
   const out: Pasted = { name: "", ingredients: [], steps: [], tags: [] };
   const steps: string[] = [], notes: string[] = [], top: string[] = [], times: { kind: string; minutes: number }[] = [];
   const headed = lines.some((l) => headingOf(l) === "ingredients"), stepsHeaded = lines.some((l) => headingOf(l) === "steps");

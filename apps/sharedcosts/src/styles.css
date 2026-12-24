@@ -9,7 +9,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :where(.page, .mini-dialog) :where(p, h1, h2, h3, ul, fieldset) { margin: 0; padding: 0; }
 :where(.page, .mini-dialog) :where(ul) { list-style: none; }
 .waiting { display: grid; gap: var(--sp-4); }
+/* A group is read in a few frames: grey bars for that long would only blink. */
+.waiting { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-slow) backwards; }
 .starters { justify-content: center; }
+.figure { white-space: nowrap; }
+.reveal { display: contents; }
 
 /* ---------------------------------------------------------------- the head */
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
@@ -29,6 +33,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- lists */
 .card-list { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+/* An entry on its way to another day (the kit's useListMotion lifts it) is not cut off by the edge of the day it goes to. */
+.card-list:has(> li[style*="z-index"]) { overflow: visible; }
 .card-list > li + li { border-top: 1px solid var(--hair-0); }
 .card-list .mini-lr, .card-list .mini-lr-main { border-radius: 0; }
 .card-list :is(.mini-lr-main, .mini-lr:not([data-actions])) { padding-block: var(--sp-2); }

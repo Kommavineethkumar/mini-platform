@@ -1,11 +1,11 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago, textPx } from "@mini/kit";
+import { Button, Checkbox, Chip, ChipGroup, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useLive, useSession } from "../session";
-import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, SNAPSHOT_KINDS, type SnapshotView } from "../collab";
+import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
 import { bare, fmtTime, plural } from "../util";
 import { PAGE_NO_EXPIRY } from "../orgPages";
 import type { Skill, SkillScope, SnapshotMeta } from "../types";
@@ -59,11 +59,16 @@ function Partners({ initial }: { initial?: string }) {
 // ---------------------------------------------------------------- snapshots
 
 const PAGE = 50;
-type KindFilter = "" | (typeof SNAPSHOT_KINDS)[number];
 
 function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
   const s = useSession();
-  const [kind, setKind] = useState<KindFilter>("");
+  const [q, setQ] = useState("");
+  const [kind, setKind] = useState("");
+  // What the list below has loaded. The chips keep their last counts while another place loads, so they do not jump away.
+  const [loaded, setLoaded] = useState<SnapshotMeta[]>([]);
+  const found = findSnapshots(loaded, q, s.org, s.nameOf);
+  const counts = snapshotKindCounts(found);
+  const kinds = kind && !counts.some((c) => c.kind === kind) ? [...counts, { kind, n: 0 }] : counts;
   const [where, setWhere] = useState("");
   const [mine, setMine] = useState(false);
   const whereOptions = [{ value: "", label: "Anywhere" }, ...s.org.workspaces.flatMap((w) => [
@@ -76,21 +81,25 @@ function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
-      <div class="portal-toolbar">
-        <Select<KindFilter> label="Kind" width={200} value={kind} onChange={setKind} options={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
-      </div>
+      {(loaded.length > 1 || q !== "") && <search class="portal-toolbar">
+        <SearchBox value={q} onInput={setQ} placeholder="Find by title or person" page />
+      </search>}
+      {(counts.length > 1 || kind !== "") && <ChipGroup label="Kind">
+        <Chip pressed={kind === ""} count={found.length} onClick={() => setKind("")}>All</Chip>
+        {kinds.map((c) => <Chip key={c.kind} pressed={kind === c.kind} count={c.n} onClick={() => setKind(c.kind)}>{snapshotLabel(c.kind)}</Chip>)}
+      </ChipGroup>}
       <Fold id="shared-snapshot-filters" title="More options" sub={selectedFilters || "Where it was shared, and only yours"} autoOpen={where !== "" || mine}>
         <div class="portal-toolbar">
           {whereOptions.length > 1 && <Select label="Where" width={200} value={where} options={whereOptions} onChange={setWhere} />}
           <Checkbox checked={mine} onChange={setMine} label="Only mine" />
         </div>
       </Fold>
-      <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} takeLaunch={takeLaunch} />
+      <SnapshotList key={JSON.stringify([where, mine])} q={q} kind={kind} where={where} mine={mine} onLoaded={setLoaded} onClear={() => { setQ(""); setKind(""); setWhere(""); setMine(false); }} takeLaunch={takeLaunch} />
     </div>
   );
 }
 
-function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; where: string; mine: boolean; takeLaunch: () => string | undefined }) {
+function SnapshotList({ q, kind, where, mine, onLoaded, onClear, takeLaunch }: { q: string; kind: string; where: string; mine: boolean; onLoaded: (items: SnapshotMeta[]) => void; onClear: () => void; takeLaunch: () => string | undefined }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [older, setOlder] = useState<SnapshotMeta[]>([]);
@@ -117,11 +126,10 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
     };
   }, []);
   const filter = useMemo(() => ({
-    kind: kind || undefined,
     workspace: where.startsWith("ws:") ? where.slice(3) : undefined,
     project: where.startsWith("p:") ? where.slice(2) : undefined,
     mine,
-  }), [kind, where, mine]);
+  }), [where, mine]);
   const res = useResource(() => api.snapshots(org, { ...filter, limit: PAGE }), [org, filter], false, ["snapshots"]);
   useLive(["snapshots"], () => {
     pending.current = undefined;
@@ -131,7 +139,10 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
     setOlderFailed(false);
     setOlderReceipt(undefined);
   });
-  const items = [...(res.data ?? []), ...older];
+  const items = useMemo(() => [...(res.data ?? []), ...older], [res.data, older]);
+  useLayoutEffect(() => { if (res.data !== undefined) onLoaded(items); }, [items]);
+  const shown = findSnapshots(items, q, s.org, s.nameOf).filter((m) => !kind || m.kind === kind);
+  const more = (res.data?.length ?? 0) >= PAGE && !end;
   const loadOlder = async () => {
     const last = items[items.length - 1];
     if (!last || res.loading || pending.current) return;
@@ -182,19 +193,20 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
   return (
     <>
       <Async res={res} rows={4} isEmpty={(d) => d.length === 0}
-        empty={<EmptyState icon="link" title={mine || kind || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || kind || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} />}>
+        empty={<EmptyState icon="link" title={mine || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} action={mine || where ? <Button onClick={onClear}>Show everything</Button> : undefined} />}>
         {() => (
           <>
-            <Rows keys={items.map((m) => m.id)} class="portal-list" aria-label="Shared snapshots">
-              {items.map((m) => (
+            {shown.length === 0 && <EmptyState icon="filter" title="Nothing matches" sub={more ? `Looked through the latest ${items.length}. Older ones may match.` : "Try another word, or look at every kind."} action={<Button onClick={onClear}>Show everything</Button>} />}
+            <Rows keys={shown.map((m) => m.id)} view={JSON.stringify([q, kind])} class="portal-list" aria-label="Shared snapshots">
+              {shown.map((m) => (
                 <li key={m.id} class="portal-row">
                   <button type="button" class="portal-rowbtn" onClick={() => openSnapshot(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
                     <Tile icon={snapshotIcon(m.kind)} size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{m.title}</span>
-                      <span class="muted ell" style={{ display: "block", fontSize: textPx(11.5) }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.updatedAt ?? m.createdAt)}</span>
+                      <span class="muted ell" style={{ display: "block", fontSize: "var(--pt-fs-sm)" }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.updatedAt ?? m.createdAt)}</span>
                     </span>
-                    {m.size ? <span class="num muted portal-hide-narrow" style={{ fontSize: textPx(11.5) }}>{fmtBytes(m.size)}</span> : null}
+                    {m.size ? <span class="num muted portal-hide-narrow" style={{ fontSize: "var(--pt-fs-sm)" }}>{fmtBytes(m.size)}</span> : null}
                   </button>
                   {canDeleteSnapshot(m, s.me.user.id, s.org) && <IconButton icon="trash" label={`Delete ${m.title}`} onClick={() => void remove(m)} />}
                 </li>
@@ -203,7 +215,7 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
             <div class="muted" role="status">
               {olderReceipt === "added" ? "Older snapshots added to this list." : olderReceipt === "none" ? "No additional snapshots to show from this check." : null}
             </div>
-            {(res.data?.length ?? 0) >= PAGE && !end && <div>
+            {more && <div>
               {olderFailed && <p role="alert">Could not load older snapshots. The snapshots already loaded are still available.</p>}
               <Button disabled={busy || res.loading} onClick={loadOlder}>{olderFailed ? "Retry older snapshots" : "Show older snapshots"}</Button>
             </div>}
@@ -358,9 +370,9 @@ export function SnapshotBody({ view, reviews, reviewsUnavailable }: { view: Snap
           {view.entries.map((e, i) => (
             <li key={i} style={{ padding: "var(--sp-15) 0", fontSize: "var(--fs-body)" }}>
               {e.href ? <a href={e.href} target="_blank" rel="noopener noreferrer">{e.title}</a> : <span>{e.title}</span>}
-              <div class="muted ell" style={{ fontSize: textPx(11.5) }}>{e.url}</div>
+              <div class="muted ell" style={{ fontSize: "var(--pt-fs-sm)" }}>{e.url}</div>
               {e.note && <div style={{ marginTop: "var(--sp-05)" }}>{e.note}</div>}
-              {e.excerpt && <blockquote class="muted" style={{ margin: "var(--sp-1) 0 0", fontSize: textPx(12.5) }}>{e.excerpt}</blockquote>}
+              {e.excerpt && <blockquote class="muted" style={{ margin: "var(--sp-1) 0 0", fontSize: "var(--pt-fs-sm)" }}>{e.excerpt}</blockquote>}
               <EvidenceLine entry={e} reviews={reviews?.get(i) ?? []} reviewsUnavailable={reviewsUnavailable} />
             </li>
           ))}

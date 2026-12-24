@@ -64,7 +64,7 @@ export function groupProblem(id: string, v: unknown): string | null {
  * and a split from the other cannot end up in the same cost.
  */
 function toRow(e: Entry, by: Teammate): Obj {
-  const { id: _id, date, at, note, by: _by, ...rest } = e, base = { v: 1, date, at, by, ...(note ? { note } : {}) };
+  const { id: _id, date, at, note, by: _by, spent: _mine, ...rest } = { spent: undefined, ...e }, base = { v: 1, date, at, by, ...(note ? { note } : {}) };
   if (isPayment(e)) return { ...base, payment: [{ from: e.from, to: e.to, amount: e.amount }] };
   const { what, ...cost } = rest as { what: string };
   return { ...base, what, cost: [cost] };
@@ -72,7 +72,7 @@ function toRow(e: Entry, by: Teammate): Obj {
 /** The entry's fields as storage has them, still unchecked. */
 function flat(id: string, v: unknown): Obj {
   const o = isObj(v) ? v : {}, money = list(o.cost ?? o.payment)[0];
-  return { ...(isObj(money) ? money : {}), id, date: o.date, at: o.at, by: teammate(o.by), what: line(o.what, WHAT_MAX), note: typeof o.note === "string" ? o.note.slice(0, NOTE_MAX) : "" };
+  return { ...(isObj(money) ? money : {}), spent: undefined, id, date: o.date, at: o.at, by: teammate(o.by), what: line(o.what, WHAT_MAX), note: typeof o.note === "string" ? o.note.slice(0, NOTE_MAX) : "" };
 }
 /** Everyone an unchecked entry names. */
 const named = (o: Obj): string[] => ("from" in o ? [o.from, o.to] : [...list(o.paid), ...list(o.of)].map((s) => list(s)[0])).filter((x): x is string => typeof x === "string" && x !== "");
@@ -153,7 +153,7 @@ export function reads(id: string, value: unknown): string | null {
   const o = flat(id.slice(2), value);
   return entryReads(readEntry(o, named(o).map((x) => ({ id: x, name: x }))));
 }
-const entryReads = (e: Entry | null | undefined): string | null => { if (!e) return null; const { by: _by, ...rest } = e; return JSON.stringify(rest); };
+const entryReads = (e: Entry | null | undefined): string | null => { if (!e) return null; const { by: _by, spent: _mine, ...rest } = { spent: undefined, ...e }; return JSON.stringify(rest); };
 
 /** What a change to a group comes to, entry by entry of its room. */
 export function changesFrom(before: Whole, after: Whole, self: Teammate): Change[] {

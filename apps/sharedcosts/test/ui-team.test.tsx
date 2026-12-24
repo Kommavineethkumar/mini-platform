@@ -7,18 +7,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { TeamGroups } from "../src/teamRooms";
 import worker from "../src/worker";
+import { spendingBeside } from "./neighbour";
 import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), cap: null as null | ((...a: unknown[]) => Promise<unknown>),
-  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], opener: null as null | ((key: string) => void),
+  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], apps: [] as { id: string }[], opener: null as null | ((key: string) => void),
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host")), off = () => () => {};
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
-      call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), ui: { setTitle: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { params: shell.params }; }, get collab() { return shell.collab; },
+      call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { params: shell.params }; }, get collab() { return shell.collab; },
       on: off, onResync: off, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
       shared: { show: (i: unknown) => { shell.shown.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
@@ -30,8 +31,8 @@ let team: Team, asha: { host: TestHost; groups: TeamGroups }, flat: string, root
 const stops: (() => void)[] = [];
 const run = (host: TestHost, action: string, input: object): Promise<{ group: { id: string } }> => host.run(worker, `sharedcosts.${action}.v1`, input);
 const settle = async (): Promise<void> => { for (let i = 0; i < 12; i++) await act(async () => { await later(2); }); };
-async function until<T>(what: string, read: () => T): Promise<NonNullable<T>> {
-  for (let i = 0; i < 150; i++) { const v = read(); if (v) return v as NonNullable<T>; await act(async () => { await later(10); }); }
+async function until<T>(what: string, read: () => T | Promise<T>): Promise<NonNullable<T>> {
+  for (let i = 0; i < 150; i++) { const v = await read(); if (v) return v as NonNullable<T>; await act(async () => { await later(10); }); }
   throw new Error(`Never: ${what}. There is: ${text()}`);
 }
 const text = (): string => (document.body.textContent ?? "").replace(/\s+/g, " ");
@@ -44,7 +45,8 @@ const press = async (name: string): Promise<void> => { const b = await until(`th
 async function open(person: Person, host = createTestHost({ manifest }), params: Record<string, unknown> = {}): Promise<TestHost> {
   shell.collab = person.collab;
   shell.cap = host.ctx.cap as never;
-  shell.call = (action, input) => host.run(worker, action, input);
+  // The page reaches a neighbour through the host, like the worker does.
+  shell.call = (action, input) => (action.startsWith("spending.") ? host.ctx.invoke(action, input) : host.run(worker, action, input));
   shell.params = params;
   await act(async () => { render(<App />, root); });
   await settle();
@@ -55,8 +57,9 @@ beforeEach(async () => {
   team = new Team();
   shell.shown = [];
   shell.opener = null;
+  shell.apps = [];
   const host = createTestHost({ manifest });
-  asha = { host, groups: new TeamGroups({ cap: host.ctx.cap, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
+  asha = { host, groups: new TeamGroups({ cap: host.ctx.cap, invoke: host.ctx.invoke, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
   flat = (await run(host, "group.add", { name: "Flat", people: ["Ben", "Cara"], currency: "INR" })).group.id;
   await run(host, "cost.add", { group: flat, what: "Rent", amount: 900, paidBy: "me" });
   root = document.createElement("div");
@@ -114,6 +117,28 @@ describe("whoever shares", () => {
 });
 
 describe("a teammate", () => {
+  it("writes their own shares into Spending, once they said who they are, and nobody else hears of it", async () => {
+    await ashaShares();
+    shell.apps = [{ id: "dev.mini.spending" }];
+    const spending = spendingBeside(), host = createTestHost({ manifest, actions: spending.actions });
+    await open(team.person("u2", "Ben"), host);
+    await says("Shared by Asha");
+    await act(async () => { document.querySelector<HTMLElement>("[data-group] button")?.click(); });
+    await says("Which one are you?");
+    await press("More");
+    expect(names("[role=menuitem]")).not.toContain("My shares in Spending");
+    await press("Ben");
+    await says("You owe ₹300");
+    if (!button("My shares in Spending")) await press("More");
+    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Save as a spreadsheet", "My shares in Spending", "Archive group"]);
+    await press("My shares in Spending");
+    expect(text()).toContain("The others in this group do not see any of this.");
+    await press("Write my shares into Spending");
+    await press("Save");
+    await until("the share", async () => (await spending.rows()).length === 1);
+    expect((await spending.rows())[0]).toContain("Rent 300");
+    expect(JSON.stringify([...team.rooms].map(([k, v]) => [k, [...v]]))).not.toMatch(/spen[dt]/i);
+  });
   it("says who they are, sees what they owe, and adds a cost that the others get", async () => {
     await run(asha.host, "group.add", { name: "Secret gift", people: ["Dan"] });
     await ashaShares();

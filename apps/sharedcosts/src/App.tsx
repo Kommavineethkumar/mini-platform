@@ -8,12 +8,15 @@ import { guessCurrency } from "./currencies";
 import { EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
 import { GroupPage, type Ask } from "./GroupPage";
 import { GroupsPage } from "./GroupsPage";
+import { useShown } from "./motion";
 import { EntryDialog, ExplainDialog, SummaryDialog } from "./InfoDialogs";
 import { PaymentForm } from "./PaymentForm";
 import { costs, type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, saveFile, type Sharing, type Undo } from "./shared";
 import { ShareDialog, StopDialog } from "./ShareDialog";
+import { SpendingDialog } from "./SpendingDialog";
 import type { Made } from "./teamRooms";
 import { useCosts } from "./useCosts";
+import { useSpending } from "./useSpending";
 import { moneyIn } from "./viewMoney";
 import { countWord, paymentWords } from "./words";
 
@@ -27,16 +30,20 @@ function firstCurrency(): string {
   try { return guessCurrency(languages, Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { return guessCurrency(languages, undefined); }
 }
 
-interface Told { id: number; text: string; bad?: boolean; undo?: Undo }
-type Open = { kind: "new"; name?: string } | { kind: "add" | "payment" | "people" | "edit" | "summary" | "share" | "stop" } | { kind: "entry"; entry: EntryOut; read?: Made["read"] } | { kind: "explain"; person: string };
+/** What a teammate changed reaches Spending this long after the last change. */
+const FOLLOW_MS = 600;
+
+interface Told { id: number; text: string; sub?: string; bad?: boolean; undo?: Undo }
+type Open = { kind: "new"; name?: string } | { kind: "add" | "payment" | "people" | "edit" | "summary" | "spending" | "share" | "stop" } | { kind: "entry"; entry: EntryOut; read?: Made["read"] } | { kind: "explain"; person: string };
 
 export function App() {
   const [dialog, setDialog] = useState<Open | null>(null), [told, setTold] = useState<Told | null>(null), [newest, setNewest] = useState<string | null>(null);
   const messages = useRef(0), root = useRef<HTMLElement>(null), focus = useRef<string[]>([]), busy = useRef(false);
-  const tell: Desk["tell"] = (text, undo) => setTold({ id: ++messages.current, text, undo });
+  const tell: Desk["tell"] = (text, undo, sub) => setTold({ id: ++messages.current, text, undo, sub });
   const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
   const { team, lists, group, openId, open, error, today, refresh } = useCosts((text) => fail(new Error(text)), (g) => { setDialog(null); tell(`“${g.name}” is no longer shared with ${g.shared?.with}.`); });
   const sharing: Sharing | null = team && !team.personal ? { place: team.place, canWrite: team.canWrite, offline: team.offline, canStop: !!group && team.canStop(group.id) } : null;
+  const spending = useSpending(group?.id);
   const say = useMemo(() => moneyIn(group?.currency ?? "USD"), [group?.currency]);
 
   const used = lists?.groups.filter((g) => !g.archived) ?? [], unsettled = used.reduce((n, g) => n + g.payments, 0);
@@ -53,7 +60,11 @@ export function App() {
     if (to) { focus.current = []; to.focus({ preventScroll: to.tagName === "H1" }); }
   });
 
-  const desk: Desk = { today, say, tell, fail, refresh };
+  // The groups, one of them, and the first cost of a group are each another page.
+  const column = useRef<HTMLDivElement>(null);
+  useShown(column, !lists || (openId && !group) ? "" : group ? `${group.id} ${group.entries.length > 0}` : used.length ? "groups" : "none");
+
+  const desk: Desk = { today, say, tell, fail, refresh, spending };
   const close = (): void => setDialog(null);
 
   // A teammate's link to a group, and which one is on screen for Mini to offer to others. A group that is not shared is never named.
@@ -73,32 +84,46 @@ export function App() {
 
   /** Runs a change made outside a dialog, and says what was done with a way back. A second press while it runs does nothing, so
    *  no payment is written down twice. */
-  async function run(work: () => Promise<{ text: string; undo?: Undo }>): Promise<void> {
+  async function run(work: () => Promise<{ text: string; undo?: Undo; sub?: string }>): Promise<void> {
     if (busy.current) return;
     busy.current = true;
-    try { const r = await work(); tell(r.text, r.undo); await refresh(); } catch (e) { fail(e); } finally { busy.current = false; }
+    try { const r = await work(); tell(r.text, r.undo, r.sub); await refresh(); } catch (e) { fail(e); } finally { busy.current = false; }
   }
   async function takeBack(undo: Undo): Promise<void> {
     setTold(null);
-    try { await costs.call(undo.action as "sharedcosts.entry.delete.v1", undo.input as { id: string }, { undo: true }); await refresh(); tell("Undone."); } catch (e) { fail(e); }
+    try { const r: { spending?: string } | undefined = await costs.call(undo.action as "sharedcosts.entry.delete.v1", undo.input as { id: string }, { undo: true }); await refresh(); tell("Undone.", undefined, r?.spending); } catch (e) { fail(e); }
   }
 
   const amountOf = (e: EntryOut): string => say(minorOf(e.amount, e.currency), e.currency);
   const wordsOf = (g: GroupFull, e: EntryOut): string => (e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what);
-  const remove = (g: GroupFull, e: EntryOut): Promise<void> => run(async () => { close(); const r = await costs.call("sharedcosts.entry.delete.v1", { id: e.id }); return { text: `Deleted ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo }; });
+  const remove = (g: GroupFull, e: EntryOut): Promise<void> => run(async () => { close(); const r = await costs.call("sharedcosts.entry.delete.v1", { id: e.id }); return { text: `Deleted ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo, sub: r.spending }; });
   /** After a dialog kept its entry: it closes, and the list shows it. */
-  async function kept(g: GroupFull, verb: string, saved: Promise<{ entry: EntryOut; undo: Undo }>): Promise<void> {
+  async function kept(g: GroupFull, verb: string, saved: Promise<{ entry: EntryOut; undo: Undo; spending?: string }>): Promise<void> {
     const r = await saved;
     close();
     setNewest(r.entry.id);
-    tell(`${verb} ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, r.undo);
+    tell(`${verb} ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, r.undo, r.spending);
     await refresh();
   }
+  const toSpending = (e: EntryOut): Promise<void> => run(async () => { const r = await costs.call("sharedcosts.spending.set.v1", { id: e.id }); return { text: r.message, undo: r.undo }; });
+  /** With the switch on, shares that waited are written when the group opens: Spending may have been away. */
+  async function writeWaiting(id: string): Promise<void> {
+    try {
+      for (let more = true; more;) { const r = await costs.call("sharedcosts.spending.write.v1", { group: id }); more = r.more; if (r.message) { tell(r.message); await refresh(); } }
+    } catch (e) { fail(e); }
+  }
+  const into = group && (group.intoSpending || group.shared) && spending.there && spending.ready ? group.id : null, heard = group?.shared ? group : null;
+  // A teammate can change a shared group at any moment, and my share with it. It is looked at once the changes pause.
+  useEffect(() => {
+    if (!into) return;
+    const timer = setTimeout(() => void writeWaiting(into), heard ? FOLLOW_MS : 0);
+    return () => clearTimeout(timer);
+  }, [into, heard]);
 
   function ask(g: GroupFull, a: Ask): void {
     if (a === "export") void run(async () => { const f = await costs.call("sharedcosts.export.v1", { group: g.id }); if (!saveFile(f.name, f.csv)) throw new Error("The file could not be saved from this window."); return { text: `Saved ${countWord(f.rows, "row")} as ${f.name}.` }; });
     else if (a === "archive" || a === "unarchive") void run(async () => { const r = await costs.call("sharedcosts.group.update.v1", { group: g.id, archived: a === "archive" }); if (a === "archive") back(true); else focus.current = ["h1[tabindex]"]; return { text: a === "archive" ? `Archived ${g.name}${g.shared ? " for everyone" : ""}. It is under Archived groups.` : `${g.name} is in use again.`, undo: r.undo }; });
-    else if (a === "delete") void run(async () => { const r = await costs.call("sharedcosts.group.delete.v1", { group: g.id }); back(true); return { text: `Deleted ${g.name} and its costs.`, undo: r.undo }; });
+    else if (a === "delete") void run(async () => { const r = await costs.call("sharedcosts.group.delete.v1", { group: g.id }); back(true); return { text: `Deleted ${g.name} and its costs.`, undo: r.undo, sub: r.spending }; });
     else setDialog({ kind: a });
   }
 
@@ -121,18 +146,19 @@ export function App() {
     : dialog.kind === "share" ? <ShareDialog group={group} place={sharing?.place ?? ""} onClose={close} onShare={async () => { await team?.share(group.id); close(); tell(`Shared ${group.name} with ${team?.place}.`); await refresh(); }} />
     : dialog.kind === "stop" ? <StopDialog group={group} onClose={close} onStop={async () => { await team?.stop(group.id); close(); tell(`${group.name} is yours alone again.`); await refresh(); }} />
     : dialog.kind === "edit" ? <EditGroupDialog group={group} onClose={close} onSave={async (v) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, ...v }); close(); tell("Group saved.", r.undo); await refresh(); }} />
+    : dialog.kind === "spending" ? <SpendingDialog desk={desk} group={group} onClose={close} onSave={async (on) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, intoSpending: on }); close(); tell(on ? "Your shares go into Spending from today." : "Your shares no longer go into Spending. What is there stays.", r.undo); await refresh(); }} />
     : <SummaryDialog desk={desk} group={group} myName={lists?.myName ?? null} onClose={close} />
   ));
 
   return (
     <main ref={root} class="page mini-root" data-page-scroll>
-      <div class="column" data-wide={group?.entries.length ? "" : undefined} aria-busy={!lists && !error}>
+      <div ref={column} class="column" data-wide={group?.entries.length ? "" : undefined} aria-busy={!lists && !error}>
         {!openId && <h1 class="sr-only">{TITLE}</h1>}
         {!lists || (openId && !group) ? (error ? <EmptyPanel kind="error" title="Your groups could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} /> : <div class="waiting"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>) : (
           <>
             <ErrorNote error={error} />
             {group ? (
-              <GroupPage key={group.id} desk={desk} group={group} sharing={sharing} onWho={(p) => iAm(group, p)} newest={newest} onBack={() => back()} onAsk={(a) => ask(group, a)} onEntry={(entry) => { const was = group.shared ? team?.readsNow(group.id, entry.id) : undefined; setDialog({ kind: "entry", entry, ...(was === undefined ? {} : { read: { id: entry.id, was } }) }); }} onRemove={(e) => void remove(group, e)} onExplain={(person) => setDialog({ kind: "explain", person })}
+              <GroupPage key={group.id} desk={desk} group={group} sharing={sharing} onWho={(p) => iAm(group, p)} newest={newest} onBack={() => back()} onAsk={(a) => ask(group, a)} onEntry={(entry) => { const was = group.shared ? team?.readsNow(group.id, entry.id) : undefined; setDialog({ kind: "entry", entry, ...(was === undefined ? {} : { read: { id: entry.id, was } }) }); }} onRemove={(e) => void remove(group, e)} onSpend={(e) => void toSpending(e)} onExplain={(person) => setDialog({ kind: "explain", person })}
                 onPaid={(p) => void run(async () => {
                   const r = await costs.call("sharedcosts.payment.add.v1", { group: group.id, ...p });
                   return { text: `Wrote down: ${wordsOf(group, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo };
@@ -143,7 +169,7 @@ export function App() {
       </div>
       {dialogs}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{
-        id: told.id, text: told.text, duration: UNDO_WINDOW_MS, ...(told.bad ? { kind: "warn" as const, icon: "warn" } : { icon: "check" }),
+        id: told.id, text: told.text, ...(told.sub ? { sub: told.sub } : {}), duration: UNDO_WINDOW_MS, ...(told.bad ? { kind: "warn" as const, icon: "warn" } : { icon: "check" }),
         ...(told.undo ? { actions: [{ label: "Undo", run: () => takeBack(told.undo as Undo) }] } : {}),
       }] : []} />
     </main>
