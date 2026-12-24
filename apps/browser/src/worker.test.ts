@@ -343,10 +343,10 @@ describe("browser.snooze.wake.v1", () => {
 describe("browser.page.snooze.v1", () => {
   const person = { actor: { kind: "user" } } as const;
   function sctx(initial: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
-    const storage = ctx(initial), calls: { cap: string; op: string; args: any }[] = [];
+    const storage = ctx(initial), calls: { cap: string; op: string; args: Record<string, unknown> }[] = [];
     return {
       ...person, ...extra, kv: storage.kv, calls,
-      cap: async (cap: string, op: string, args: any) => {
+      cap: async (cap: string, op: string, args: Record<string, unknown>) => {
         if (cap === "storage.kv") return storage.cap(cap, op, args);
         calls.push({ cap, op, args });
         return cap === "shell.sidebar" && op === "list" ? { entries: [] } : {};

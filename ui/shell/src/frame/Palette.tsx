@@ -1836,7 +1836,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       ...(times.length ? [{ id: "snooze-other", title: "Snooze until another time…", icon: "cal", keywords: ["tonight", "weekend", "next week", "later", "date"], run: () => setRowActions({ title: "Snooze until", find: "Find a time", actions: times.map((r) => ({ ...act(r), title: r.title.replace(/^Snooze until (.)/, (_m, c: string) => c.toUpperCase()) })) }) }] : []),
     ];
   };
-  const pickLinkTime = (it: PaletteItem) => {
+  const pickLinkTime = (it: PaletteItem | undefined) => {
     const r = linkOf(it);
     if (!r || r.do === "say") return;
     push({ kind: "form", title: "Snooze a link", icon: "clock", appId: r.action.appId, note: shortAddress(r.url), ...pickForm(Date.now()), submit: "Snooze it", done: (given) => {
@@ -2258,7 +2258,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     else if (e.key === "Enter") { e.preventDefault(); run(cur, { fromList: true }); }
     else if (e.key === "Tab" && !e.shiftKey && cur && quickOf(cur)) { e.preventDefault(); changeQuick(cur); }
-    else if (e.key === "Tab" && !e.shiftKey && linkCur && linkCur.do !== "say") { e.preventDefault(); pickLinkTime(cur!); }
+    else if (e.key === "Tab" && !e.shiftKey && linkCur && linkCur.do !== "say") { e.preventDefault(); pickLinkTime(cur); }
     else if (e.key === "Tab" && !e.shiftKey && fields.length) { e.preventDefault(); focusField(firstField.current); }
     else if (e.key === "Tab" && !e.shiftKey && canNarrow(cur)) { e.preventDefault(); setClue(true); }
   };
