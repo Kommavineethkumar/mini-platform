@@ -2,7 +2,7 @@
 import { Button, Checkbox, Field, IconButton, LinkButton, NumberField, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, describeSchedule, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, eventLabel, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
+import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, describeSchedule, deviceTzOffset, deviceZone, formatWhen, lastRan, newId, nextRuns, eventLabel, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
 import { UNDO } from "../recentlyDeleted";
 import { whenWords } from "../when";
 import { keepInputs, usesEvent } from "../whenFire";
@@ -14,6 +14,7 @@ import { AppTiles, type CatalogueStatus, RunResult } from "./parts";
 import { ScheduleFields, ScheduleMoreControls, tzName, useActiveSheet, useScheduleFields } from "./scheduleFields";
 import { useLab } from "./useLab";
 import { EventInputs, StartsChoice, WhenDo, WhenFields, WhenMatch, refill, useWhenFields, whenNote } from "./When";
+import { useWhenTry } from "./WhenTry";
 
 export { tzName };
 
@@ -57,6 +58,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs)));
   useHeld(busy !== null || words !== asSaved, onHeld);
   const [runNote, setRunNote] = useState<string>();
+  const trying = useWhenTry();
 
   const formError = validateSchedule(form);
   const preview = useMemo(() => byEvent ? [] : nextRuns(form, tz, runsFrom({ skipUntil: routine?.skipUntil }, Date.now()), 3), [JSON.stringify(form), tz, byEvent]);
@@ -86,6 +88,9 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     return list;
   }, [actions, recipe]);
 
+  /** The list to keep: none for all of them, "-" for nothing. */
+  const keptAllow = (): string[] => { const a = currentAllow.current; return recipe.actions.every((x) => a.includes(x)) ? [] : a.length ? a : ["-"]; };
+
   const save = async (andRun = false) => {
     if (!active.current || mutating.current || composingName.current || composingInputs.current.size > 0) return;
     setError(null);
@@ -103,7 +108,6 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       if (typeof ref === "string") { showError(`Bot: ${ref}`); return; }
       botTrigger = ref;
     }
-    const allowedActions = currentAllow.current;
     const r: Routine = {
       id: saved?.id ?? newId("rt", now),
       recipeId: recipe.id,
@@ -123,7 +127,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       ...(botTrigger ? { botTrigger } : {}),
       cooldownSec: (when ? when.on === "app" : trigger) ? Math.max(0, Number(cooldown) || 0) : undefined,
       notify,
-      allow: recipe.actions.every((a) => allowedActions.includes(a)) ? [] : allowedActions.length ? allowedActions : ["-"], // "-": nothing
+      allow: keptAllow(),
       enabled: routine?.enabled ?? true,
       createdAt: saved?.createdAt ?? now,
       updatedAt: now,
@@ -169,15 +173,20 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     } catch (e) { setError(explain(e)); } finally { mutating.current = false; setBusy(null); }
   };
 
-  const last = routine?.host?.lastAt ?? routine?.history[0]?.at;
-  const sub = routine ? (last ? `Last ran ${formatWhen(last, tz, Date.now(), form.timeZone)}${routine.history[0] ? ` · finished in ${Math.max(1, Math.round(routine.history[0].durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” ${byEvent ? "when something happens," : "on a schedule"} while Mini is open`;
+  const lastRun = lastRan(routine?.history), last = routine?.host?.lastAt ?? lastRun?.at;
+  const sub = routine ? (last ? `Last ran ${formatWhen(last, tz, Date.now(), form.timeZone)}${lastRun ? ` · finished in ${Math.max(1, Math.round(lastRun.durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” ${byEvent ? "when something happens," : "on a schedule"} while Mini is open`;
 
   const composing = (name: string, now: boolean) => { if (now) composingInputs.current.add(name); else composingInputs.current.delete(name); };
+  // Tried first: what would have started it takes the form's place, and gives it back as it was. Close goes back too, not away with what was typed.
+  if (trying.open) return <Sheet title={trying.title} sub={trying.sub} width={440} onClose={trying.back} label="Routine" footer={<Button icon="left" onClick={trying.back}>Back</Button>}>{trying.body}</Sheet>;
+  const tryIt = byEvent && typeof wait.when !== "string" ? wait.when : undefined;
   return (
-    <Sheet title={routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={() => { if (!mutating.current) close(); }} label="Routine"
+    <Sheet title={routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={() => { if (!trying.left() && !mutating.current) close(); }} label="Routine"
       footer={<>
         {routine && <IconButton icon="trash" label={busy === "remove" ? "Deleting routine…" : "Delete routine"} onClick={remove} disabled={busy !== null} />}
         <span style={{ flex: 1 }} />
+        {tryIt && <Button icon="eye" class="wt-open" title="See what would have started it, and what it would do. It only reads, and changes nothing" disabled={busy !== null}
+          onClick={() => trying.start({ recipe, when: tryIt, inputs: currentValues.current, allow: keptAllow(), id: saved?.id, tz, ...(bot.id ? { after: `After it, ${bot.title ? `“${bot.title}”` : "a bot"} would be started.` } : {}) })}>Try it</Button>}
         {!needsEvent && <Button icon="play" title="Saves, then runs once now" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>}
         <Button kind="primary" onClick={() => save(false)} disabled={busy !== null}>{busy === "save" ? "Saving…" : "Save"}</Button>
       </>}>

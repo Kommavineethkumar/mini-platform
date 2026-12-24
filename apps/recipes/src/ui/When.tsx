@@ -98,7 +98,7 @@ export function WhenMatch({ w }: { w: WhenState }) {
 const FILES_APP = "dev.mini.files";
 type Listed = { path: string; name: string }[];
 /** Why the folders can't be shown, and whether Files is where to put it right. */
-function folderProblem(e: unknown, at: string): { text: string; files?: boolean } {
+export function folderProblem(e: unknown, at: string): { text: string; files?: boolean } {
   const x = (e ?? {}) as { code?: string; message?: string; detail?: { reason?: string; detail?: { reason?: string } } };
   if ([x.detail?.reason, x.detail?.detail?.reason].includes("no_workspace_folder") || /no folder is available for this app/i.test(x.message ?? "")) return { text: "This workspace has no folder yet. Choose one in Files, then come back here.", files: true };
   if (x.code === "not_found" && !at) return { text: "Files is not installed here, so there is no folder to choose from." };
