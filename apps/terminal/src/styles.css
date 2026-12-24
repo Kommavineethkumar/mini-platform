@@ -48,10 +48,6 @@ body { overflow: hidden; }
 
 .term .acts { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .term .acts .ib { width: var(--icon-hit); height: var(--icon-hit); min-width: var(--icon-hit); min-height: var(--icon-hit); border-radius: var(--c-btn-r, var(--r-sm)); }
-/* Something new from the team waits behind ⋯. */
-.term .acts .moredot { position: relative; display: inline-flex; }
-.term .acts .moredot[data-new]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); pointer-events: none; }
-@media (forced-colors: active) { .term .acts .moredot[data-new]::after { background: Highlight; } }
 .term .acts .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 
 /* Its list is open: the button stays held. */

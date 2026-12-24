@@ -1,4 +1,4 @@
-import type { ComponentChildren, ComponentType } from "preact";
+import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Spinner, textPx } from "@mini/kit";
@@ -1553,7 +1553,7 @@ export function App() {
     session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
   });
   teamShare.current = team;
-  // What was run is remembered (in memory, here) only where the last command can be shared.
+  // The last command is known (in memory, here) only where it can be shared.
   useEffect(() => { live.current.forEach((s) => { s.keepLog(team.canShare); }); }, [team.canShare]);
   const lists = useCommandLabs({
     activeId, session: activeLive, settings: () => settingsRef.current, over: compact, snippets, openSnippet: (draft) => { snipForm.current++; openSnippets(draft); }, openFile: openFileLink, openLink,
@@ -1574,6 +1574,7 @@ export function App() {
         </button>
       )}
       {lists.button}
+      {team.button}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
       {/* Terminal or Chat: offered once a coding agent runs in this pane, and kept while Chat is showing. */}
@@ -1586,10 +1587,8 @@ export function App() {
       )}
       {activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
       {/* ⋯ is the last control: splits, history, snippets, export and the settings dialogs live behind it. */}
-      <span class="moredot" data-new={team.unseen ? "" : undefined}>
-        <IconButton icon="more" label={team.unseen ? `More. ${team.unseen} new from your team` : "More"} haspopup="menu" expanded={!!moreMenu}
-          onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu({ x: Math.max(8, r.right - menuWidth()), y: r.bottom + 4 }); }} />
-      </span>
+      <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
+        onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu({ x: Math.max(8, r.right - menuWidth()), y: r.bottom + 4 }); }} />
     </>
   );
 
@@ -1833,17 +1832,10 @@ export function App() {
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
           {setupsLab.rows(() => setMoreMenu(null), noStart)}
-          {team.on && <>
-            {(activeId || broadcastable) && <MenuSep />}
-            {activeId && team.canShare && <MenuItem icon="share" onClick={() => { setMoreMenu(null); team.shareLast(); }}>Share the last command…</MenuItem>}
-            <MenuItem icon="users" onClick={() => { setMoreMenu(null); team.toggle(); }} check={team.open} sub={team.unseen ? `${team.unseen} new` : undefined}>Shared by your team</MenuItem>
-          </>}
-          {(activeId || broadcastable || team.on) && <MenuSep />}
-          <Folded fold={team.on}>
-            <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
-              sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
-            <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
-          </Folded>
+          {(activeId || broadcastable) && <MenuSep />}
+          <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
+            sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
+          <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
         </Popover>
       )}
 
@@ -1874,7 +1866,8 @@ export function App() {
           find={() => { setMenu(null); openFind(); }}
           ask={() => { setMenu(null); askAgent(); }}
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
-          share={team.canShare ? () => { setMenu(null); team.shareText(selectionRef.current); } : undefined}
+          share={!team.canShare ? undefined : selectionRef.current.trim() ? () => { setMenu(null); team.shareText(selectionRef.current); }
+            : activeLive()?.log?.log.last ? () => { setMenu(null); team.shareLast(); } : undefined}
           copyOutput={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void copyLastOutput(); } : undefined}
           clear={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }}
           history={() => { setMenu(null); openHistory(); }}
@@ -1921,13 +1914,6 @@ function useLandAfterMore(more: boolean) {
   return mark;
 }
 
-/** Rows of a menu that wait behind More… while `fold`: the team's rows need their place. */
-function Folded({ fold, children }: { fold: boolean; children: ComponentChildren }) {
-  const [more, setMore] = useState(false);
-  const mark = useLandAfterMore(more);
-  return fold && !more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <><span ref={mark} hidden />{children}</>;
-}
-
 /** Profiles shown before More…; the rest and the Split right rows wait behind it. */
 const PROFILES_AT_REST = 7;
 
@@ -1959,7 +1945,7 @@ function TerminalMenu(p: {
   copy: () => void; paste: () => void; find: () => void; ask: () => void; saveSnippet: () => void; openCall?: () => void;
   /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
   copyOutput?: () => void;
-  /** Share the selection with the workspace; absent where that is not possible. */
+  /** Share the selection with the workspace, or the last command when nothing is selected; absent where there is nothing to share or no team. */
   share?: () => void;
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
   /** Out of the terminal to the row of tabs: Tab is the shell's, so the row shows the key that leaves. */
@@ -1975,6 +1961,7 @@ function TerminalMenu(p: {
     <Popover x={p.x} y={p.y} width={menuWidth()} onClose={p.onClose} label="Terminal menu">
       {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : OS === "win" ? "Ctrl+C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
       {!p.selected && p.copyOutput && <MenuItem icon="copy" onClick={p.copyOutput}>Copy last command's output</MenuItem>}
+      {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.selected && <>
