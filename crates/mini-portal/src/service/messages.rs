@@ -929,6 +929,15 @@ pub fn history(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, q: History
     Ok(json!({"conversation": conv.id, "head": conv.head, "messages": messages, "more": more}))
 }
 
+/// `GET …/{id}/messages/{message}`: one message as it reads now, for whoever may read it there: a link to it shows its words.
+/// One from before they joined is not found, as one that never was.
+pub fn one(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, message: &str) -> MiniResult<Value> {
+    let Open { conv, members } = open(tx, user, org_key, id)?;
+    let floor = floor(user, &members);
+    let m = tx.message_by_id(message)?.filter(|m| m.conversation_id == conv.id && m.seq > floor).ok_or_else(not_found)?;
+    Ok(json!({"message": message_json(&m)}))
+}
+
 /// Zero-allocation byte counter that short-circuits as soon as serialized JSON exceeds `limit`.
 struct LimitCounter {
     bytes: usize,

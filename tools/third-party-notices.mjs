@@ -491,6 +491,9 @@ const VENDORED_ACK = {
 const MINI_RECORDINGS = new Map([
   // Made for the Browser's player test page: one plain colour and a quiet tone, drawn by ffmpeg (test-pages/player/README.md).
   ["apps/browser/test-pages/player/film.webm", "57ad82363bd86e722849e8ef7e92e7c6899062f98a2919ded84ffef33779dc1e"],
+  // The same for its notes on a video: ffmpeg's test picture with its second on it (test-pages/video-notes/README.md).
+  ["apps/browser/test-pages/video-notes/lesson.webm", "c0de5f28a1153b31aab7fc13e24f84ca0cac896c58168676814b8f3b1a5fb241"],
+  ["apps/browser/test-pages/video-notes/second.webm", "feadfec2303f67ee5ebe8675d4aa9daf0c0d94798bf74f2b13c8bfad87d146b6"],
   ["tools/site-web/public/vendor/demo/hero.mp4", "e137b0e6251a7ec89aedaafe344b40deeb2638005d6b21af8c26ea76dd2d3b94"],
   ["tools/site-web/public/vendor/demo/hero.webm", "b03881b8417678290b3cb2542019958da31531002b062f1139e20efea5105f8a"],
 ]);
