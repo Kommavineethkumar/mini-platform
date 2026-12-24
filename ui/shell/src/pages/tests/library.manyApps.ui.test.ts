@@ -4,8 +4,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import type { InstalledApp } from "@mini/types";
 import { LibraryPage } from "../library";
 import type { RichEntry } from "../library/logic";
+import { sortInstalled } from "../library/catalogSort";
 import { apps } from "../../state";
 import { api } from "../../api/client";
 
@@ -30,9 +32,9 @@ beforeEach(() => {
 afterEach(() => { act(() => render(null, root)); root.remove(); apps.value = previous; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function must<T>(v: T | null | undefined, what = "element"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
-const show = async (entries: RichEntry[], tab = "apps") => {
+const show = async (entries: RichEntry[], tab = "apps", navigate = vi.fn()) => {
   vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries, uncheckedUpdates: [] } as never);
-  await act(async () => render(h(LibraryPage, { params: { tab }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root));
+  await act(async () => render(h(LibraryPage, { params: { tab }, navigate, openApp: vi.fn(), toast: vi.fn() }), root));
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 };
 const names = () => [...root.querySelectorAll(".lib-open-t")].map((n) => n.textContent);
@@ -125,5 +127,40 @@ describe("a search by need", () => {
     expect(root.querySelector(".lib-why mark")?.textContent).toBe("rent");
     search("bills");
     expect(root.querySelector(".lib-why")).toBeNull();
+  });
+});
+
+describe("Installed with many apps", () => {
+  const app = (name: string, o: Partial<InstalledApp> = {}) => ({ id: `dev.test.${name.toLowerCase()}`, source: "local", enabled: true, scope: { kind: "user" }, version: "1.0.0", sha256: "a".repeat(64), installedAt: 1, dir: "/x", required: false,
+    manifest: { schema: "mini.app/v1", id: `dev.test.${name.toLowerCase()}`, version: "1.0.0", entry: { ui: "index.html" }, name, publisher: { id: "t", name: "Test" }, views: [{ id: "main", title: name, slots: ["pane"] }], actions: [], capabilities: [] }, ...o }) as unknown as InstalledApp;
+  const rows = () => [...root.querySelectorAll("tbody [data-app-row] b")].map((b) => b.textContent);
+  const button = (label: string) => document.body.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+  it("lists by name, or by what was opened last, and remembers it", async () => {
+    apps.value = ["Timer", "Notes", "Bills"].map((n) => app(n)) as never;
+    await show([], "installed");
+    expect(rows()).toEqual(["Bills", "Notes", "Timer"]);
+    const sel = must(root.querySelector<HTMLSelectElement>('select[aria-label="Sort installed apps"]'));
+    act(() => { sel.value = "recent"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(localStorage.getItem("mini.library.installedSort")).toBe("recent");
+    const of = (...names: string[]) => names.map((n) => ({ app: app(n) }));
+    expect(sortInstalled(of("Timer", "Notes", "Bills", "Atlas"), "recent", ["dev.test.notes"], new Map([["dev.test.timer", 4]])).map((r) => r.app.manifest.name)).toEqual(["Notes", "Timer", "Atlas", "Bills"]);
+  });
+
+  it("opens an app from its row, not one that is off, and Remove… asks first", async () => {
+    apps.value = [app("Notes"), app("Bills", { enabled: false }), app("Timer", { required: true })] as never;
+    const navigate = vi.fn();
+    await show([], "installed", navigate);
+    expect(button("Open Notes")).not.toBeNull();
+    expect(button("Open Bills")).toBeNull();
+    act(() => { must(button("Open Notes")).click(); });
+    expect(navigate).not.toHaveBeenCalled(); // the row's own press, its settings, did not follow
+    act(() => { must(button("More for Bills")).click(); });
+    const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items().map((i) => i.textContent)).toEqual(["Settings", "Remove…"]);
+    act(() => { must(items()[1]).click(); });
+    expect(navigate).toHaveBeenCalledWith("library", expect.objectContaining({ appId: "dev.test.bills", ask: "uninstall" }));
+    act(() => { must(button("More for Timer")).click(); });
+    expect(items().map((i) => i.textContent)).toEqual(["Settings"]);
   });
 });

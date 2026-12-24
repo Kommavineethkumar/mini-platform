@@ -17,7 +17,7 @@ import { appTags, missingFor, missingLine } from "./appTags";
 import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
 import { agentInstalled, openAgentToBuild } from "../../state/builderHook";
-import { openApp } from "../../state/launcher";
+import { launcher, openApp } from "../../state/launcher";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { updateIsIn } from "../../state/updates";
 import { offerFromEntry } from "../../state/updatesModel";
@@ -38,7 +38,7 @@ import { ProbationNotes } from "./ProbationNotes";
 import { CatalogSources, CatalogSourcesDialog } from "./CatalogSources";
 import { LibraryMenu } from "./LibraryMenu";
 import { forgetViewed, readRecentViewed, rememberViewed } from "./recentViewed";
-import { SORT_OPTIONS, countLine, readSort, readView, saveSort, saveView, sortCatalog, type CatalogSort, type CatalogView } from "./catalogSort";
+import { INSTALLED_SORT_OPTIONS, SORT_OPTIONS, countLine, readInstalledSort, readSort, saveInstalledSort, sortInstalled, type InstalledSort, readView, saveSort, saveView, sortCatalog, type CatalogSort, type CatalogView } from "./catalogSort";
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
 import { activeContext, appInventoryRefresh, contexts, relaySessionId } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
@@ -53,6 +53,7 @@ import { blockLine, installedBlockNote } from "./blockLine";
 import { BlockWords } from "./BlockWords";
 import { AddsToFoot } from "./AddOnParts";
 import { ThemeShelf } from "./ThemeShelf";
+import { InstalledRowActs } from "./InstalledRowActs";
 import { InstalledUseLine } from "./InstalledUseLine";
 import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { matchesPurpose, purposeChips, type PurposeFilter } from "./purposes";
@@ -218,6 +219,8 @@ export function LibraryPage(props: PageProps) {
   const [query, setQuery] = useState("");
   const [sort, setSortState] = useState<CatalogSort>(readSort);
   const setSort = (v: CatalogSort) => { setSortState(v); saveSort(v); };
+  const [installedSort, setInstalledSortState] = useState<InstalledSort>(readInstalledSort);
+  const setInstalledSort = (v: InstalledSort) => { setInstalledSortState(v); saveInstalledSort(v); };
   const [view, setViewState] = useState<CatalogView>(readView);
   const setView = (v: CatalogView) => { setViewState(v); saveView(v); };
   const [recentViewed, setRecentViewed] = useState<string[]>(readRecentViewed);
@@ -437,7 +440,8 @@ export function LibraryPage(props: PageProps) {
     return s.text === "On" || s.text === "Disabled" ? undefined : s;
   };
   const installedAll = dedupedApps(tree.data);
-  const installedApps = installedAll.filter(({ app: a }) => findIn({ name: a.manifest.name, description: a.manifest.description, id: a.id, manifest: a.manifest }, query));
+  const removeApp = (id: string) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() });
+  const installedApps = sortInstalled(installedAll.filter(({ app: a }) => findIn({ name: a.manifest.name, description: a.manifest.description, id: a.id, manifest: a.manifest }, query)), installedSort, launcher.recent.value, opens);
   const notices = installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => ({ a, n })));
 
   // With a search typed, the one next step is clearing it; with none, getting a first app.
@@ -465,13 +469,20 @@ export function LibraryPage(props: PageProps) {
             <Button size="sm" kind={growView === "list" ? "" : "ghost"} pressed={growView === "list"} onClick={() => setGrowView("list")}>List</Button>
           </fieldset>}
           {growOn && growView === "garden" ? (installedApps.length ? <Garden list={installedApps} tiles={growTiles.value} preview={growPreview} counting={usageInfo.value?.enabled !== false}
-            onOpen={openSettings} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })}
+            onOpen={openSettings} onRemove={removeApp}
             onNotNow={snoozeGrowNudge} onStartOver={forgetGrow} /> : installedEmpty) :
-          (installedApps.length > 0 || !inventory) && <div class="lib-installed"><Table rows={installedApps}
+          (installedApps.length > 0 || !inventory) && <>
+          {/* One or two apps have no order to choose. */}
+          {installedApps.length > 2 && <div class="lib-meta">
+            <span class="lib-count muted" role="status" data-testid="installed-count">{countLine(installedApps.length, installedAll.length, !!query.trim())}</span>
+            <span style={{ flex: 1 }} />
+            <span class="lib-sort"><span class="muted" aria-hidden="true">Sort</span><Select<InstalledSort> width={140} ariaLabel="Sort installed apps" value={installedSort} onChange={setInstalledSort} options={INSTALLED_SORT_OPTIONS} /></span>
+          </div>}
+          <div class={`lib-installed${installedApps.every((x) => x.installs.length === 1) ? " is-plain" : ""}`}><Table rows={installedApps}
             empty={installedEmpty}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
-              { key: "app", title: "App", render: ({ app: a }) => <span data-app-row={a.id} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{installedOffLine(a)}</span>}<InstalledUseLine app={a} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })} /></span></span> },
+              { key: "app", title: "App", render: ({ app: a }) => <span data-app-row={a.id} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{installedOffLine(a)}</span>}<InstalledUseLine app={a} onRemove={removeApp} /></span></span> },
               { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>{e.installs.map((i) => {
                 const blocked = i.active && !!blockedHostNotice(e.app);
                 // One copy that runs here is the usual case: plain words, so a coloured pill still means something needs a look.
@@ -484,7 +495,8 @@ export function LibraryPage(props: PageProps) {
               // With nothing to say about any app, the column is not there.
               ...(installedApps.some(({ app: a }) => statusOf(a)) ? [{ key: "status", title: "Status", render: ({ app: a }: (typeof installedApps)[number]) => { const s = statusOf(a); return s && <Pill kind={s.kind}>{s.text}</Pill>; } }] : []),
               { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span class="lib-on" role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
-            ]} /></div>}
+              { key: "acts", title: <span class="sr-only">Open or remove</span>, width: 110, align: "right", render: ({ app: a }) => <InstalledRowActs app={a} onSettings={openSettings} onRemove={removeApp} /> },
+            ]} /></div></>}
           {installedAll.some((e) => e.installs.length > 1) && <details class="set-disc"><summary>Some apps are installed more than once</summary>
             <p class="muted" style={{ fontSize: "var(--fs-sm)", margin: "var(--sp-1) 0 0" }}>Mini selects the most specific copy that is turned on. An incompatible copy stays selected but cannot run. Removing one copy never removes the others.</p></details>}
         </>

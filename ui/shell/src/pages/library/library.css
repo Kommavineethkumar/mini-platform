@@ -427,6 +427,10 @@
 /* Installed: the toggle and the text sit on the row's centre line. */
 .lib-installed .tbl td { height: 48px; vertical-align: middle; } /* style-ok: two lines of text and a 28 px icon with air around them */
 .lib-on { display: inline-flex; vertical-align: middle; }
+.lib-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); vertical-align: middle; }
+/* In a narrow window, who an app is installed for gives its room to Open: when every app has one copy it says the same on each row,
+   and the app's settings say it too. */
+@media (max-width: 639px) { .lib-installed.is-plain .tbl :is(th, td):nth-child(2) { display: none; } }
 
 /* App settings, Granted: the permission's name, and its exact id under it. */
 .lib-cap { display: inline-flex; flex-direction: column; line-height: 1.35; padding: var(--sp-15) 0; }
@@ -477,7 +481,7 @@
 .lib-touch .cmap-key[data-k="dim"], [data-testid="listing-touch"] .cmap-key[data-k="dim"] { background: none; box-shadow: inset 0 0 0 var(--bw) var(--muted); }
 .lib-touch > .ac-cells { margin-top: var(--sp-3); }
 
-/* The details sheet: the version on a line of its own, then every tag with the same gap, however many there are. */
+/* Every tag with the same gap, however many there are. */
 .lib-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); }
 .lib-tags > [data-tag] { display: inline-flex; }
 /* In the sheet's column a two-line clamp may shrink to nothing: the engine's size and why it can't be used were not to be seen. */
