@@ -60,7 +60,7 @@
     }
   },
   "dev.mini.belongings": {
-    "version": "0.15.0",
+    "version": "0.16.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -399,7 +399,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.28.0",
+    "version": "1.29.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
