@@ -71,6 +71,16 @@ async function bothHave(codes = false): Promise<void> {
 beforeEach(() => begin());
 afterEach(() => { for (const stop of going.splice(0)) stop(); });
 
+it("tells each of them who has no way there yet", async () => {
+  await bothHave();
+  await ben.trips.going(lisbon, true);
+  await asha.here("trips.booking.add.v1", { trip: lisbon, type: "flight", title: "TP 551", from: "2030-09-12", toTime: "10:05", for: ["me"] });
+  for (const who of [asha, ben]) {
+    await who.trips.writer().fresh(lisbon);
+    expect((await who.full(lisbon)).coming).toMatchObject({ way: "there", none: ["u2"], ways: [{ title: "TP 551", text: "Arrives Thu 12 Sep, 10:05", who: ["u1"] }] });
+  }
+});
+
 describe("wanting an idea", () => {
   const wanted = async (who: Mini) => (await who.full(lisbon)).ideas.map((e) => [e.text, !!e.iWant, e.wants ?? []]);
   let tram: string, fado: string;

@@ -90,6 +90,7 @@ const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspe
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
+const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
 const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
 const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
@@ -938,7 +939,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
 }
 
 /**
- * The prompts offered under the hero card, for what the installed apps let the agent do. One ending in a space is for the
+ * The prompts offered under the hero card, for what the installed apps let the agent do, what most people need first. One ending in a space is for the
  * person to finish. Starters for the page being viewed (`page`) come first and take the place of the general "Sum up this
  * web page".
  */
@@ -949,12 +950,13 @@ function heroStarters(s: UiState, page: readonly PageStarter[] = []): HeroStarte
   if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarize what's in my notes" });
   if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
   if (has(/^browser\./) && !page.length) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
-  // A chore that repeats: the Agent finds the ready-made recipe. It takes the place of the terminal starter, which stays one "/" away as a skill.
+  // A chore that repeats: the Agent finds the ready-made recipe.
   if (has(/^recipes\.offer$/)) out.push({ slug: "weekly-chore", label: "Put my week in one note every Friday", prompt: "Every Friday, put my week in one note" });
-  else if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
   if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });
-  out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
   out.push({ slug: "draft-plan", label: "Make a plan", prompt: "Draft a step-by-step plan for " });
+  out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
+  // Last, so it never takes a place from what most people came for. It stays one "/" away as a skill.
+  if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
   return out;
 }
 
@@ -1263,6 +1265,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(inProject ? [playbooks] : []),
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
+    ...(c.hooks ? [{ icon: "shield", label: "Automatic checks", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
     ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
     ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
     ...(inProject ? [] : [{ ...playbooks, extra: true }]),
@@ -1433,6 +1436,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
         {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
+        {s.hooksOpen && <LazyHooksSheet c={c} s={s} />}
         {s.modelCheck && <LazyModelCheck c={c} s={s} />}
         {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
         {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}

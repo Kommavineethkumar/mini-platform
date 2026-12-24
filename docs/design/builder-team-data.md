@@ -16,6 +16,9 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - **Manage**: use only my own records again, or, for the person who shared and for admins, stop sharing for everyone.
   Stopping can keep a copy for oneself: where a
   record is there twice, the newer one stays. An owner or admin can also delete the shared records, then or later from Share.
+- Once shared records are open, the line also says who else has the app open ("Asha has it open too."), and, when teammates
+  changed something since the person was last here, **3 new changes**. That opens a list of up to eight, newest first: "Asha added
+  Acme", "Ben changed Print the flyers", with the time. A press on one opens that record in the app. **Got it** clears the list.
 
 The line is not shown in a personal workspace, or to someone who may neither share nor see anything shared.
 
@@ -53,6 +56,11 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   device. The line says so and offers **Send again** and **Let them go**. Send again leaves a record alone when someone else
   changed it since.
 - When sharing stops, the shared copy is taken off each device the next time the app is open there.
+- What is new comes from the room itself: each entry says who changed it last, and when. The app keeps, on this device, up to
+  when the person has seen the records; what is on screen for three seconds counts as seen. The list grows until **Got it**, or
+  until they come back after more than half an hour away: then it starts from what they had seen when they left. One's own
+  changes are never in it, and joining does not make every old record new.
+- Who has the app open is the room's presence, sent for one table only. Someone whose app is hidden or closed is gone from it.
 
 ## The Agent, other apps and scheduled work
 
@@ -87,6 +95,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 
 ## Limits
 
+- The list of new changes does not name a record someone removed, nor which field changed. It is kept per device.
 - A room holds 2,000 entries, 64 KB each, 4 MB together. That is per table. An app alone on one Mini can keep 20,000 records.
   Sharing with more than 2,000 in one table is refused before anything is sent.
 - Every record is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.

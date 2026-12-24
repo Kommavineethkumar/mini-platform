@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -91,7 +91,7 @@
         "properties": {
           "board": {
             "type": "object",
-            "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it",
+            "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?, finishOnBoard?}; doneColumn only on a board with a review, readOnly when you may not change it, finishOnBoard when only the person can move a task to the last column, on the board itself",
             "properties": {
               "columns": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}}}
             }
@@ -538,6 +538,10 @@
           "fields": {
             "type": "object",
             "description": "Custom field values, keyed by field id or name, e.g. {\"Priority\": \"High\", \"Story points\": 5}. Select fields take an option label or id, multi select and tags a list, person an email, name or \"me\", agent \"agent:<name>\", date YYYY-MM-DD, checkbox true or false. Use teamboard.fields.list.v1 to see the board's fields. Pass null for a field to clear it."
+          },
+          "project": {
+            "type": "string",
+            "description": "Project id (from teamboard.projects.list.v1) of the board the task is on, when it is not the current one. Organisation boards only."
           }
         },
         "required": [
@@ -798,6 +802,50 @@
         },
         "required": [
           "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.widget.boards.v1",
+      "title": "Boards a widget can show",
+      "description": "The boards of the projects in this workspace, to choose from for a Board widget. For other uses, use teamboard.projects.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.widget.labels.v1",
+      "title": "Labels a widget can show",
+      "description": "The labels on the open tasks of a board, to choose from for a Board widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
         ]
       },
       "sideEffect": "none",
@@ -1103,6 +1151,40 @@
         "sidebar",
         "dashboard"
       ],
+      "options": [
+        {
+          "id": "project",
+          "label": "Board",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "This board"
+            }
+          ],
+          "from": "teamboard.widget.boards.v1"
+        },
+        {
+          "id": "label",
+          "label": "Label",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Any label"
+            }
+          ],
+          "from": "teamboard.widget.labels.v1"
+        },
+        {
+          "id": "days",
+          "label": "Days ahead",
+          "kind": "number",
+          "default": 7,
+          "min": 1,
+          "max": 60
+        }
+      ],
       "preview": {
         "kind": "list",
         "title": "Due soon",
@@ -1177,6 +1259,32 @@
         "sidebar",
         "menubar",
         "dashboard"
+      ],
+      "options": [
+        {
+          "id": "project",
+          "label": "Board",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "This board"
+            }
+          ],
+          "from": "teamboard.widget.boards.v1"
+        },
+        {
+          "id": "label",
+          "label": "Label",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Any label"
+            }
+          ],
+          "from": "teamboard.widget.labels.v1"
+        }
       ],
       "preview": {
         "kind": "list",
