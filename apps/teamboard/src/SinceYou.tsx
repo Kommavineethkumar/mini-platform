@@ -110,7 +110,7 @@ export function useSinceYou(p: { on: boolean; store: KvStore; storeKey: string; 
 
   useEffect(() => {
     const v = visit.current, { boardId, tasks, columns } = now.current;
-    if (!v || !v.inSight || v.kept === undefined || !boardId || readAt === null || readAt < v.from) return;
+    if (!v?.inSight || v.kept === undefined || !boardId || readAt === null || readAt < v.from) return;
     if (!v.pending) { if (v.settled && Date.now() - v.savedAt >= RESAVE_MS) save(v); return; }
     v.pending = false;
     if (!v.kept || v.restart || v.kept.board !== boardId) { v.restart = false; settle(); return; }

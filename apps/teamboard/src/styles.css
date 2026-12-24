@@ -796,3 +796,23 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .task.lit:not(.sel) { box-shadow: 0 0 0 1.5px var(--info); }
 @media (max-width: 640px) { .tb-since { padding-left: var(--sp-3); padding-right: var(--sp-3); } }
 @media (forced-colors: active) { .task.lit { outline: 1px solid Highlight; } }
+
+/* Tasks from a list (Labs): the lines as rows to check, in a dialog. */
+.lst { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.lst-note { margin: 0; font-size: var(--fs-body); }
+.lst-note:empty { display: none; }
+.lst-note:focus { outline: none; }
+.lst > .lbl { margin: 0 0 calc(-1 * var(--sp-15)); }
+.lst-hint { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.lst-prog { flex: 1; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.lst-req { margin: 0; padding: var(--sp-3); min-inline-size: 0; border: 0; border-radius: var(--r-md); background: var(--wash); display: flex; flex-direction: column; gap: var(--sp-25); }
+.lst-req > legend { float: left; padding: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.lst-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.lst-row { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.lst-row > .mini-check { flex: none; padding-top: var(--sp-15); }
+.lst-row[data-off] .inp { color: var(--muted); }
+.lst-ok { flex: none; width: 16px; padding-top: var(--sp-05); color: var(--ok-ink); }
+.lst-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.lst-main > .inp { width: 100%; box-sizing: border-box; }
+.lst-t { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.lst-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); min-width: 0; }
