@@ -336,6 +336,8 @@ describe("a cost", () => {
     await open();
     await type("Search costs", "cafe");
     expect(rows()).toHaveLength(3);
+    // 10, 14 and 18, split between four.
+    expect(page()).toMatch(/3 costs found, \D*42\D* in all\. Your share is \D*10\.50\./);
     await type("Search costs", "zzz");
     expect(page()).toContain("Nothing found for “zzz”");
     await press("Show all");
@@ -599,12 +601,17 @@ describe("groups and people", () => {
     control("Name of Ana").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     await settle();
     expect(control("Name of Anna")).toBeTruthy();
-    await press("Remove Ben");
+    // The press that leaves a name comes while the name is being saved.
+    await type("Name of Anna", "Ann");
+    await act(async () => { control("Name of Anna").dispatchEvent(new FocusEvent("focusout", { bubbles: true })); (control("Remove Ben") as HTMLElement).click(); });
+    await settle();
+    expect(control("Name of Ann")).toBeTruthy();
+    expect(all('[aria-label="Remove Ben"]')).toHaveLength(0);
     await type("Add a person", "dan");
     await press("Add");
     expect(document.querySelector("#person-says")?.textContent).toContain("Dan is in the group already.");
     await press("Done");
-    expect(lines(".balance-text")).toEqual(["You get back ₹10", "Anna owes ₹10", "Dan is even"]);
+    expect(lines(".balance-text")).toEqual(["You get back ₹10", "Ann owes ₹10", "Dan is even"]);
   });
 
   it("takes the contact picked in Mini's own list: into the names of a new group, and straight into one there is", async () => {
@@ -931,6 +938,16 @@ describe("bringing in a file", () => {
     await press("Undo");
     expect(told()).toContain("Took back the group Lake house with 1 cost.");
     expect(page()).toContain("Who paid, and who owes whom?");
+  });
+  it("asks who is who of our own file too, since somebody else may have saved it", async () => {
+    await run("group.add", { name: "Lake", people: ["Ana"], currency: "EUR" });
+    await run("cost.add", { what: "Boat", amount: 10 });
+    const file = (await run("export", {}) as { csv: string }).csv;
+    await open();
+    await press("More"); await press("Import costs", "[role=menuitem],button");
+    await choose(file);
+    expect((control(/^Which one is you/) as HTMLSelectElement).value).toBe("0");
+    expect([...(control(/^Which one is you/) as HTMLSelectElement).options].map((o) => o.text)).toEqual(["Me", "Ana"]);
   });
   it("opens from a group's menu with that group chosen", async () => {
     await run("group.add", { name: "Lake", people: ["Ana", "Ben"], currency: "EUR" });

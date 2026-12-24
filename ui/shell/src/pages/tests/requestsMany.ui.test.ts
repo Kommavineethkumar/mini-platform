@@ -156,7 +156,7 @@ describe("the Requests list's rows", () => {
     const first = decidedGroups(data)[0]?.items[0];
     expect(first).toBeDefined();
     if (!first) return;
-    const hhmm = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+    const hhmm = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     const decided = hhmm(first.decidedAt ?? first.createdAt), asked = hhmm(first.createdAt);
     // Drawn again, the list and the detail write their times from kept formatters: no new one, no toLocaleTimeString.
     const make = vi.spyOn(Intl, "DateTimeFormat");

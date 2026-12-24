@@ -50,6 +50,7 @@ const itemRow = (i: TeamItem): LauncherItem | null => {
 
 /** Mini's own apps whose id does not read as their name. The rest go by the last part of their id. */
 const NAMES: Record<string, string> = { [BOARD]: "Board", "dev.mini.checkin": "Check-ins", "dev.mini.keepintouch": "Keep in touch", "dev.mini.sharedcosts": "Shared costs" };
+const nameOf = (app: string): string => NAMES[app] ?? appWords(app);
 /** What the list is narrowed to, as its filter's values are written: `by:<person>` or `app:<app>`. */
 interface Narrow { by?: Actor; app?: string; words: string }
 const EVERYTHING = "all", MOST = { people: 9, apps: 9 };
@@ -69,7 +70,7 @@ function choices(talks: readonly DiscussionEntry[], shelf: readonly ShelfEntry[]
   if (people.has(me.id)) all.set(`by:${me.id}`, { by: me, words: "By you" });
   const others = [...people.values()].filter((p) => p.who.id !== me.id).sort((a, b) => b.at - a.at).slice(0, MOST.people).map((p) => ({ by: p.who, words: line(`By ${p.who.name}`, 60) })).sort(byName);
   for (const n of others) all.set(`by:${n.by.id}`, n);
-  const places = [...apps].sort((a, b) => b[1] - a[1]).slice(0, MOST.apps).map(([app]) => ({ app, words: line(`In ${NAMES[app] ?? appWords(app)}`, 60) })).sort(byName);
+  const places = [...apps].sort((a, b) => b[1] - a[1]).slice(0, MOST.apps).map(([app]) => ({ app, words: line(`In ${nameOf(app)}`, 60) })).sort(byName);
   for (const n of places) all.set(`app:${n.app}`, n);
   return all;
 }
@@ -104,7 +105,9 @@ export async function teamScreen(ctx: WorkerCtx, input: { query?: unknown; filte
   // A message somebody marked is listed once, as the decision.
   const listed = new Set(r.decisions.map((d) => `${d.item.app}\n${d.item.key}\n${d.seq}`));
   const said = r.messages.filter((m) => !m.item || !listed.has(`${m.item.app}\n${m.item.key}\n${m.seq}`));
-  const gaps = r.gaps.join("\n\n"), why = short([r.note, ...r.gaps].filter(Boolean).join(" "));
+  const closed = r.unopened, rest = closed ? closed.total - closed.items.length : 0;
+  if (rest) r.gaps.push(`${rest} more discussion${rest === 1 ? "" : "s"} you have not opened.`);
+  const gaps = r.gaps.join("\n\n"), why = short([r.note, ...r.gaps].filter(Boolean).join(" ")), found = r.decisions.length + said.length + r.items.length + r.tasks.length > 0;
   return list([
     { title: "Decided", items: r.decisions.map(decidedRow) },
     { title: "Said", items: said.map((m) => row(`m:${m.item ? `${m.item.app}:${m.item.key}` : m.channel}:${m.seq}`, m.text, {
@@ -119,6 +122,10 @@ export async function teamScreen(ctx: WorkerCtx, input: { query?: unknown; filte
       actions: open(t.link, "Open the task", "kanban"),
     })) },
     // Found or not, what was not looked through is said: "nothing found" must not read as "nobody said it".
-    { title: "Not searched", items: gaps && (r.decisions.length || said.length || r.items.length || r.tasks.length) ? [row("gaps", "Some of it was not searched", { icon: "info", subtitle: joined(r.gaps[0]), detail: { text: gaps } })] : [] },
+    { title: found ? "Not searched, as you have not opened them" : "Nothing found. Not searched, as you have not opened them", items: (closed?.items ?? []).map((i) => row(`c:${i.app}:${i.key}`, i.title, {
+      icon: "chat", subtitle: "Open its discussion once, and what is said there is found here", detail: { text: "You have not opened its discussion yet, so the words in it were not looked through. Open it once, and they are from then on.", facts: facts([["In", nameOf(i.app)]]) },
+      actions: open(i.link, "Open the item", "grid"),
+    })) },
+    { title: "Not searched", items: gaps && (found || closed) ? [row("gaps", "Some of it was not searched", { icon: "info", subtitle: joined(r.gaps[0]), detail: { text: gaps } })] : [] },
   ], { title: only ? `Nothing found ${where}` : "Nothing found", ...(why ? { text: why } : {}), icon: "search" }, filter);
 }

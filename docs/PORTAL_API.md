@@ -88,7 +88,9 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` · `PATCH /tasks/{id}` · `POST /tasks/{id}/move` | `{task}` |
 | `POST /tasks/{id}/dependencies` · `DELETE /tasks/{id}/dependencies/{depId}` · `POST /tasks/{id}/request-approval` · `POST /tasks/{id}/approve` · `POST /tasks/{id}/reject` | `{task}` |
 | `GET /tasks/{id}` | `{task, standing: {scope, columnName, done}, comments, reviewedRevision}`; `standing` holds what `GET /orgs/{o}/tasks` adds to a task |
-| `DELETE /tasks/{id}` | `{ok: true}` |
+| `DELETE /tasks/{id}` | `{ok: true, keptUntil}` (§ Deleted tasks) |
+| `GET /workspaces/{ws}/board/deleted` · `GET /projects/{p}/board/deleted` | `{tasks, days}` |
+| `POST /tasks/{id}/restore` · `DELETE /tasks/{id}/deleted` | `{task}` · `{ok: true}` |
 | `GET /tasks/{id}/comments` · `POST /tasks/{id}/comments` | `{comments}` · `{comment}` |
 | `POST /tasks/{id}/comments/read` | `{ok}` |
 | `GET /tasks/{id}/decision` · `POST /tasks/{id}/decision/versions` · `POST /tasks/{id}/decision/versions/{n}/approve\|decline` · `POST /tasks/{id}/decision/reviews` · `GET /tasks/{id}/decisions` · `GET /orgs/{o}/snapshots/{id}/decisions` | `{decision, current, versions, reviewedWork, canSuggest}` · `{version}` · `{version}` · `{review}` · `{decisions}` · `{decisions}` |
@@ -385,6 +387,16 @@ Values are stored per app and level in `app_config`, one row per org, workspace 
 * Deleting a workspace or project deletes its configuration rows.
 * The Team board refuses a `columns` change that would leave tasks in a column the board no longer has (`409`, `detail.reason: "columns_in_use"`); every board that would inherit the value is checked.
 
+### Deleted tasks
+
+A deleted task is kept for 30 days with everything the board's people wrote on it, so that a teammate can bring it back. A board keeps its newest 200; past that the oldest goes. A board whose `can.restore` is `true` has this, and the caller may use it. An older Portal sends no `can.restore`, and there a deletion is final.
+
+* `GET …/board/deleted` answers `{tasks: [{id, title, comments, deletedAt, deletedBy, column, canForget}], days}`, newest first. It takes the right to edit the board: a guest or viewer gets `403`, and somebody who cannot see the board `404`.
+* `POST /tasks/{id}/restore` puts the task back under its old id and in its old place, with its fields, comments, replies, reactions, steps, and links to other tasks. Anyone who can edit the board may do it. What is gone since is left out rather than guessed: a link to a task that no longer exists or that would now close a circle, a parent, a milestone. A task whose column was removed goes to the first column. A bot's unfinished work comes back as stopped, so nothing starts again by itself. A full board answers `409`, and a task that somebody else brought back first `404`.
+* `DELETE /tasks/{id}/deleted` ends it for good, for the task's creator or a workspace admin, who are also the people that may delete a task.
+
+A restore is the audit action `task.restore` and reaches the live feed and webhooks as `task.created`; deleting for good is `task.forget`, in the audit log only. Notifications, reports held for an approval, and an agent's run and review records are not kept. Deleting a workspace or project deletes what was kept for its board too.
+
 ## Board templates
 
 A template is `{id, name, description, builtin, columns, fields, cardFields}`. Four ship with the portal, as data (`board_templates.json`): **Simple** (Priority), **Software team** (Type, Priority, Story points, Sprint, Component; Backlog → Done), **Support desk** (Priority, Customer, Channel, SLA due; New → Resolved) and **Marketing** (Channel, Campaign, Publish date, Owner; Ideas → Published). A new organisation uses Simple until an admin chooses; `board.onboarded` is `false` until a template is applied (or kept) and drives the one-time "Choose a template for your boards" card in the Team board and in Portal › App settings.
@@ -508,7 +520,7 @@ For each new event, the host:
 3. Stores each handled cursor; a `resync` may move it to the current head.
 4. On `resync` or an epoch change, the host re-reads `/me` and org data before moving the cursor; it then emits `portal.resync` `{account, orgId, seq, restored}` and invalidates every scope. `restored: true` means the portal's epoch differs from the one this host saved, so the portal may have lost writes it had already acknowledged (§ Restore and resend). If that refresh fails, it reconnects with the old cursor and retries.
 5. On `429` it emits `portal.rate_limited` `{account, orgId, retryAfterMs}` and waits. An unreachable portal marks the account `offline` (the cached tree keeps working) and is retried with bounded backoff and jitter, at most about 10 seconds apart while nothing answers at all. A portal that answers `404` or rejects SSE uses JSON polling and is asked about SSE again after ten minutes. When any other call reaches the portal while the host waits, it tries the stream again within about a second. A stream that says nothing for 45 seconds (three keepalives) is dead, as after sleep, and is opened again.
-6. When an open stream ends it emits `portal.feed` `{account, orgId, open: false}`, and `{…, open: true}` once it is open again. A first connection emits neither. `open: false` is not "offline": only the feed may be gone, so a team room asks the portal once. On `open: true` a room that is offline sends what waits and catches up at once.
+6. When an open stream ends it emits `portal.feed` `{account, orgId, open: false}`, and `{…, open: true}` once it is open again. A first connection emits neither. `open: false` is not "offline": only the feed may be gone, so a team room asks the portal once, and says it is offline when nothing answers within 5 s (a connection that hangs open). A save that gets no answer within 8 s shows the same; the room keeps waiting for that answer. On `open: true` a room that is offline sends what waits and catches up at once.
 
 `portal.event`, `portal.invalidate`, `portal.resync` and `portal.rate_limited` go to the shell over the host's event stream, and to the installed first-party apps that follow the org (Team Board `dev.mini.teamboard`, Portal `dev.mini.portal`, Dashboard `dev.mini.dashboard`, Check-ins `dev.mini.checkin`) as a copy tagged with that app's id, because an app token only receives events tagged with its own id. The shell, which sees every event, should use the copy that has no `app_id`. They are **not** on the third-party event allowlist (`mini_contract::events_allowlist`), because they say who did what in a team. `portal.resync` carries no team data, so every enabled app gets a tagged copy: any app may hold a shared collab room. The same goes for `portal.feed`.
 

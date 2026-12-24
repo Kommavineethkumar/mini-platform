@@ -101,6 +101,21 @@ describe("sync", () => {
     } finally { release(); room.close(); }
   });
 
+  it("dates my own entry by the portal's clock, here and in what is stored, whatever this device's clock says", async () => {
+    const portal = fakePortal(), h = fakeCollabHost(teamScope("member"), { request: portal.request });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(5); // far behind the portal, which begins at 1000
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      const said = await room.update("one", { title: "mine" }, { ifSeq: 0 });
+      expect(portal.entries.one.at).toBeGreaterThan(1000);
+      expect(said.at).toBe(portal.entries.one.at);
+      expect(room.get("one")).toMatchObject({ at: portal.entries.one.at, seq: 1 });
+      await vi.waitFor(() => expect([...h.kv.store].find(([k]) => k.endsWith("/e/one"))?.[1]).toMatchObject({ at: portal.entries.one.at }));
+      await room.remove("one", { ifSeq: 1 });
+      expect(room.removedBy?.("one")?.at).toBe(portal.entries.one.at);
+    } finally { clock.mockRestore(); room.close(); }
+  });
+
   it("keeps an offline edit local when the board is replaced before reconnection", async () => {
     const portal = fakePortal();
     portal.set("card", { title: "original" });
@@ -1220,6 +1235,61 @@ describe("presence", () => {
     h.hostEmit("portal.feed", stopped);
     await vi.advanceTimersByTimeAsync(50);
     expect(room.status).toBe("offline");
+    room.close();
+  });
+
+  it("says it is offline when the live feed stops and the portal does not answer at all", async () => {
+    vi.useFakeTimers();
+    const scope = teamScope("member"), stopped = { data: { account: scope.account, orgId: scope.orgId, open: false } };
+    const portal = fakePortal();
+    let hang = false;
+    const h = fakeCollabHost(scope, { request: (...a: Parameters<typeof portal.request>) => (hang ? new Promise<never>(() => {}) : portal.request(...a)) });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    h.hostEmit("portal.feed", stopped);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(room.status).toBe("live"); // it answered
+    hang = true;
+    h.hostEmit("portal.feed", stopped);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(room.status).toBe("live");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(room.status).toBe("offline");
+    void room.update("c", { title: "kept" }).catch(() => {});
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(h.postsOf("collab.status").at(-1)?.payload).toMatchObject({ status: "offline", waiting: 1 });
+    room.close();
+  });
+
+  it("says it is offline when a save gets no answer, and keeps a later change to the same item", async () => {
+    vi.useFakeTimers();
+    const portal = fakePortal(), waiting: (() => void)[] = [];
+    let hang = false;
+    const h = fakeCollabHost(teamScope("member"), {
+      request: async (...a: Parameters<typeof portal.request>) => {
+        if (hang) await new Promise<void>((go) => waiting.push(go));
+        return portal.request(...a);
+      },
+    });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.update("c", { title: "zero" });
+    hang = true;
+    const first = room.update("c", { title: "first" });
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(room.status).toBe("live");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(room.status).toBe("offline");
+    const second = room.update("c", { title: "second" });
+    await vi.advanceTimersByTimeAsync(6_000);
+    hang = false;
+    for (const go of waiting.splice(0)) go();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await Promise.all([first, second]);
+    expect(room.status).toBe("live");
+    expect(room.get("c")?.value.title).toBe("second");
+    expect(room.unsent()).toEqual([]);
+    const other = await createCollabRoom<Card, string[]>(fakeCollabHost(teamScope("member"), { request: portal.request }).host, "board", { presenceMs: 0 });
+    expect(other.get("c")?.value.title).toBe("second");
+    other.close();
     room.close();
   });
 

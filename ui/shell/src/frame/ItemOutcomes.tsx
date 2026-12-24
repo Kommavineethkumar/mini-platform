@@ -36,6 +36,9 @@ export async function setDecided(t: Thread, m: Message, was: Decision | undefine
   toast("No longer marked as decided.", { action: "Undo", undo: true, onAction: () => void undo() });
 }
 
+/** The first words of a comment, so that two by one person can be told apart by name. */
+const startOf = (line: string) => (line.length <= 40 ? line : `${line.slice(0, 40).replace(/\s+\S*$/, "")}…`);
+
 /** The one quiet button on a comment. Only one of them is a stop for Tab (`stop`); the arrow keys go from comment to comment. */
 export function CommentMenu({ m, t, decided, others, who, stop, nameOf, onTask }: { m: Message; t: Thread; decided: Decision | undefined; /** What else is decided about the item. */ others: readonly Decision[]; who: string; stop: boolean; nameOf: NameOf; onTask: (m: Message) => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -46,7 +49,7 @@ export function CommentMenu({ m, t, decided, others, who, stop, nameOf, onTask }
   const replace = (d: Decision) => run(() => void setDecided(t, m, undefined, nameOf, d));
   return (
     <>
-      <Button class="idisc-more" size="sm" kind="ghost" icon="more" label={`Options for ${who}'s comment`} haspopup="menu" expanded={!!at} tabIndex={stop ? 0 : -1}
+      <Button class="idisc-more" size="sm" kind="ghost" icon="more" label={`Options for ${who}'s comment: ${startOf(lineOf(m, nameOf))}`} haspopup="menu" expanded={!!at} tabIndex={stop ? 0 : -1}
         onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setWhich(false); setAt({ x: Math.max(8, b.right - MENU_W), y: b.bottom + 4 }); }} />
       {at && which && (
         <Popover key="which" x={Math.max(8, at.x + MENU_W - WHICH_W)} y={at.y} width={WHICH_W} onClose={() => setAt(null)} label="Decision to replace">

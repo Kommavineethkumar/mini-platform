@@ -10,7 +10,7 @@ import { bookId, draftOfCommands, looksLikeBook, newStep, type BookDraft } from 
 import { putAtPrompt } from "./commandLabs";
 import { copyToClipboard, type LiveSession } from "./live";
 import { newsAt, openShareRoom, type ShareRoom, type TeamShare, type TeamSnippet } from "./shareRoom";
-import { openEvent, scheduleHere, toSchedule, usePlannedEvent } from "./onSchedule";
+import { keepFollowed, openEvent, scheduleHere, toSchedule, usePlannedEvent, wasFollowed } from "./onSchedule";
 import { wayBack } from "./plan";
 import type { Planning } from "./PlanTime";
 import type { NoteDraft } from "./RunThroughs";
@@ -250,12 +250,18 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   };
   useEffect(() => sharedApi()?.onOpen(openShared), []);
   // From the event in Schedule. It carries ids only, and leads to what is shared here now, or says that it is not.
-  const openFrom = (params: unknown) => {
+  const newest = useRef<unknown>(null);
+  /** `first`: what this pane was opened with. A press is followed once, so a pane that Mini brings back later does not go there again. */
+  const openFrom = async (params: unknown, first = false) => {
+    newest.current = params;
+    const to = wayBack(params, undefined)?.key;
+    if (!to || (first && (await wasFollowed(to) || newest.current !== params))) return;
+    void keepFollowed(to);
     const at = wayBack(params, teamScope()?.projectId);
     if (at && (at.here || !teamScope())) openShared(at.key); // which says so in a personal workspace
     else if (at) mini.ui.toastError("That runbook is shared somewhere else in this workspace. Switch there, then open it again.");
   };
-  useEffect(() => openFrom(mini.view.params), []);
+  useEffect(() => { void openFrom(mini.view.params, true); return () => { newest.current = null; }; }, []);
   const myPlan = book?.plans.find((p) => p.mine && p.when > Date.now());
   const event = usePlannedEvent(canShare ? book?.key : undefined, myPlan?.when);
   const talk = named && info?.available ? { count: info.comments, open: () => sharedApi()?.discuss() } : undefined;
@@ -352,7 +358,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
 
   return {
     canShare: !!key && canShare, open: open && !!key && !!V, hide: () => setOpen(false),
-    shareLast, shareEntry, shareText: (text) => compose(draftOfText(text)), bookOfCommands: () => bookOfCommands(), openFrom, put,
+    shareLast, shareEntry, shareText: (text) => compose(draftOfText(text)), bookOfCommands: () => bookOfCommands(), openFrom: (params) => void openFrom(params), put,
     snippets: key ? {
       name, list: snippets, canShare, onStop: (s) => void takeBack(s), onRetry: failed ? retry : undefined,
       onShare: (s) => inDialog(() => setSnippet(draftOfSnippet(s))), onChange: ({ key: at, name: called, text }) => inDialog(() => setSnippet({ key: at, name: called, text, covered: 0 })),
