@@ -143,6 +143,8 @@
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .set-layout details > summary:hover, .set-disc > summary:hover { color: var(--ink); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+/* A bar that stays at the foot of the page (what was before, Save) never lies over the control the keyboard is on. */
+.set-section:has(.relay-save, .lb, .a11y-bar) :is(button, input, select, textarea, summary, a) { scroll-margin-bottom: 112px; }
 .set-layout details > summary:focus-visible, .set-disc > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* "More options" (SettingsUi MoreOptions): whole cards inside keep the page's spacing; inside a card it is one more row,
    with the card's hairline above it. */

@@ -329,6 +329,15 @@ export type FocusSettingOptions = {
 /** The first control a person would use in a setting's row or card: the "?" tip and roving radios off the Tab order are skipped. */
 const CONTROL = 'button:not(:disabled):not(.set-help-btn):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
+/** Can take the keyboard now: not disabled, by itself or by a locked setting around it, and not folded away. */
+export const canUse = (el: HTMLElement): boolean => {
+  if (el.matches(":disabled") || el.closest("fieldset[disabled], [hidden], [inert]")) return false;
+  const fold = (el.tagName === "SUMMARY" ? el.parentElement?.parentElement : el)?.closest("details:not([open])");
+  return !fold;
+};
+/** Every control inside `root` that Tab stops at, in order. */
+export const controlsIn = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(`${CONTROL}, summary, .set-help-btn`)].filter(canUse);
+
 /** The control the keyboard goes to: a row's own switch when it can be used, before a button its words carry; else the first one. */
 export const controlOf = (el: HTMLElement): HTMLElement | null =>
   (el.classList.contains("set-row") ? el.querySelector<HTMLElement>('[role="switch"]:not(:disabled)') : null) ?? el.querySelector<HTMLElement>(CONTROL);
