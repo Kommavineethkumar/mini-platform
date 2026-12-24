@@ -41,6 +41,12 @@ export function sourceLine(s: SourceRef): string {
     case "document": return by([s.title && s.title !== s.path ? label(s.title) : "", s.page ? `${s.path}, page ${s.page}` : s.path, "via Reader"]);
     case "note": return by([label(s.title ?? "") || "A note", "via Notes"]);
     case "chat": return by([label(s.title ?? "") || "A chat", "via Agent"]);
+    case "task": return by([label(s.title ?? "") || "A task", "via Board"]);
+    case "event": return by([label(s.title ?? "") || "An event", s.day, "via Schedule"]);
+    case "file": return by([s.title && s.title !== s.path ? label(s.title) : "", s.line ? `${s.path}, line ${s.line}` : s.path, "via Editor"]);
+    case "board": return by([label(s.title ?? "") || "A board", "via Canvas"]);
+    case "session": return by([label(s.title ?? "") || "A session", "via Creative"]);
+    case "app": return by([label(s.title ?? "") || "An app", "via Builder"]);
   }
 }
 
