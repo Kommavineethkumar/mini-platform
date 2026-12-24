@@ -230,6 +230,18 @@ describe("helpers that went down with the job", () => {
   });
 });
 
+it("a helper started afterwards holds to the same doubts", async () => {
+  const { back, runId } = await cutInMail([
+    [tool("d", "delegate", { task: "Send the mail to Ana", title: "Mail", mode: "full" }), done("tool_use")],
+    send("h1", "ana@example.com"), [text("Left it."), done()], [text("Done."), done()],
+  ]);
+  outcomes(back, { state: "unknown" });
+  back.answerWith(() => ({ status: "answered", choiceId: "done" }));
+  await resumeRun(back, runId);
+  expect(back.asked).toHaveLength(1);
+  expect(back.invocations).toEqual([]);
+});
+
 describe("going on by itself", () => {
   const conv = { id: "c", lastRunId: "r" } as Conversation;
   const cut = (over: Partial<Run> = {}, resume: object = {}): Run => ({ id: "r", conversationId: "c", status: "interrupted", origin: "ui", startedAt: 0, endedAt: 1_000, steps: [], segments: [], resume: { heartbeatAt: 1_000, ...resume }, ...over }) as unknown as Run;
