@@ -388,7 +388,7 @@ export default {
     const mine = seesPrivateBookmarks(ctx);
     return {
       folders: b.folders.map((f) => f.name),
-      bookmarks: b.items.filter((x) => mine || !x.private).map((x) => ({ id: x.id, url: x.url, title: x.title, folder: x.folder ? names.get(x.folder) ?? null : null, addedAt: x.addedAt })),
+      bookmarks: b.items.filter((x) => mine || !x.private).map((x) => ({ id: x.id, url: x.url, title: x.title, folder: x.folder ? names.get(x.folder) ?? null : null, addedAt: x.addedAt, ...(x.private ? { private: true } : {}) })),
     };
   },
 

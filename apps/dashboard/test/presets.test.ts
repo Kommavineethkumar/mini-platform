@@ -129,12 +129,12 @@ describe("Store: presets and the Today briefing", () => {
     const before = keys(s.doc.value!);
     s.applyPreset("minimal");
     expect(keys(s.doc.value!)).toEqual(["greeting", "needs-you", "clock"]);
-    expect(s.presetUndo.value).toBeDefined();
-    s.undoPreset();
+    expect(s.toastOffer.value).toBe("undo");
+    expect(s.undo()).toBe(true);
     expect(keys(s.doc.value!)).toEqual(before);
     expect(s.toastText.value).toBe("Back to your old layout.");
-    expect(s.presetUndo.value).toBeUndefined();
-    s.undoPreset(); // nothing left to undo
+    expect(s.canUndo.value).toBe(false);
+    expect(s.undo()).toBe(false); // nothing left to undo
     expect(keys(s.doc.value!)).toEqual(before);
     s.dispose();
   });

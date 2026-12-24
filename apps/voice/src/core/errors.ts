@@ -27,6 +27,17 @@ export function explainTranscribe(e: unknown): VoiceError {
   }
 }
 
+const STILL_HEARD = "Voice still has what you said, for 5 minutes: press Try again, no need to repeat it.";
+/** The longest message a presenter is sent (session/provider.ts). */
+const MESSAGE_MAX = 400;
+/** The error of a recording that could not be read and is still there for Try again (controller.ts RECORDING_WAITS_MS). */
+export const stillHeard = (e: VoiceError): VoiceError => {
+  const room = MESSAGE_MAX - STILL_HEARD.length - 1;
+  return { ...e, message: `${e.message.length > room ? `${e.message.slice(0, room - 1).trimEnd()}…` : e.message} ${STILL_HEARD}` };
+};
+/** That recording is still there, so Say it again is a choice of its own. */
+export const isStillHeard = (e: { message: string }): boolean => e.message.endsWith(STILL_HEARD);
+
 export const MIC_GRANT: VoiceError = { kind: "mic_grant", message: "Voice is not allowed to use your microphone yet. Allow it, then talk." };
 
 /**
