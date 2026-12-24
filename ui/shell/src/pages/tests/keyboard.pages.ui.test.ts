@@ -28,6 +28,7 @@ import { EMPTY_PREFS } from "../../state/shortcutsModel";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { LibraryPage } from "../library";
 import { EngineChoice } from "../onboarding/EngineStep";
+import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { RequestsPage } from "../requests";
 import { AgentAccess } from "../settings/AgentAccess";
 import { LassoSettings } from "../settings/Lasso";
@@ -199,6 +200,8 @@ describe("Requests", () => {
       await press(deny()); await settle();
       expect(rows().length).toBe(left);
       expect(at()).toBe(rows()[0]);
+      // The buttons of the request that took the answered one's place wait out the click-through guard.
+      await act(async () => { await new Promise((r) => setTimeout(r, CLICK_GUARD_MS + 30)); });
     }
     await press(deny()); await settle();
     expect(at().getAttribute("role")).toBe("tab");
