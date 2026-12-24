@@ -448,6 +448,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   nextSteps: "What you said you would do, over all of your meetings, in one list to tick off.",
   during: "Says which point your meeting is at, and takes a line on what came of it.",
   afterwards: "Plans a follow-up with what was left, or sends what came of a meeting to another app.",
+  eventtasks: "Puts a meeting on a Board task, which then says when it is next.",
   earliertimes: "Shows what earlier dates of a repeating meeting decided and left to do, one press from today’s list.",
   getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
   // Tests
