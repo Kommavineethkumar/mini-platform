@@ -167,9 +167,6 @@ export function readDomSelection(doc: Document): SelectionReport {
   return { text, rect: rectOf(sel.getRangeAt(0).getBoundingClientRect()), ...(editable ? { editable: true } : {}) };
 }
 
-/** A key that selects text: Shift with an arrow (or Home, End, a page), and Select all. */
-const selects = (e: KeyboardEvent) => (e.shiftKey ? /^(?:Arrow|Home$|End$|Page)/.test(e.key) : false) || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key?.toLowerCase() === "a");
-
 /** Report this document's own selection to the shell. Returns a function that removes the listeners. Does nothing without a DOM. */
 export function installSelection(bridge: Bridge, doc: Document | undefined | null): () => void {
   if (!doc || typeof doc.addEventListener !== "function") return () => {};
@@ -184,10 +181,17 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   // Text the person pressed Escape on. Keyboard focus is in this document, so the shell never sees that key: it is told the
   // selection is cleared, and the same selection is not offered again until it goes away or changes.
   let dismissed: string | null = null;
-  // The field the person last pressed in, or selected in with the keyboard. An app that opens a field with its text ready to be
-  // typed over (Rename, Find) selected that text itself: nobody chose it, and a panel about it would cover the field's own buttons.
-  let chosenIn: EventTarget | null = null;
-  const selected = () => hasNonEmptySelection(doc) && (!isTextField(doc.activeElement) || doc.activeElement === chosenIn);
+  // The one-line field the person has selected in themselves since it got the keyboard. A name an app selects when it opens for
+  // renaming (all of it, or a file's without its ending; or one Tab lands on) is there to be typed over, not text to ask about: no
+  // panel stands over it.
+  let picked: Element | null = null;
+  const selected = () => {
+    if (!hasNonEmptySelection(doc)) return false;
+    const el = doc.activeElement;
+    return !(isTextField(el) && el.tagName === "INPUT" && el !== picked);
+  };
+  const onFocusIn = () => { picked = null; };
+  const onMouseUp = () => { picked = doc.activeElement; now(); };
   const now = () => {
     try {
       if (!selected()) {
@@ -219,8 +223,9 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
     later();
   };
   const onKeyDown = (e: Event) => {
-    if (e?.target && selects(e as KeyboardEvent)) chosenIn = e.target;
-    if ((e as KeyboardEvent)?.key !== "Escape") return;
+    const k = e as KeyboardEvent;
+    if (/^(Arrow|Home$|End$|Page)/.test(k?.key ?? "") ? k.shiftKey : (k?.ctrlKey || k?.metaKey) && k.key?.toLowerCase() === "a") picked = doc.activeElement;
+    if (k?.key !== "Escape") return;
     try {
       if (!selected()) return;
       const sel = readDomSelection(doc);
@@ -229,14 +234,12 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   };
   // A double or triple click always makes a selection afresh, even when the browser reports the collapse and the new
   // selection as one change.
-  const onPress = (e: Event) => { chosenIn = e?.target ?? null; };
   const onMouseDown = (e: Event) => { if (((e as MouseEvent)?.detail ?? 0) >= 2) gone = true; };
   doc.addEventListener("selectionchange", changed);
-  // Before the page's own handlers, which may keep a press to themselves.
-  doc.addEventListener("pointerdown", onPress, true);
   doc.addEventListener("mousedown", onMouseDown);
   doc.addEventListener("keydown", onKeyDown);
-  doc.addEventListener("mouseup", now);
+  doc.addEventListener("mouseup", onMouseUp);
+  doc.addEventListener("focusin", onFocusIn);
   doc.addEventListener("keyup", now);
   // Scrolling and resizing move the box, so the rect is read again only when a selection exists.
   doc.addEventListener("scroll", laterIfActive, { capture: true, passive: true });
@@ -244,10 +247,10 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   return () => {
     clearTimeout(timer);
     doc.removeEventListener("selectionchange", changed);
-    doc.removeEventListener("pointerdown", onPress, true);
     doc.removeEventListener("mousedown", onMouseDown);
     doc.removeEventListener("keydown", onKeyDown);
-    doc.removeEventListener("mouseup", now);
+    doc.removeEventListener("mouseup", onMouseUp);
+    doc.removeEventListener("focusin", onFocusIn);
     doc.removeEventListener("keyup", now);
     doc.removeEventListener("scroll", laterIfActive, true);
     win?.removeEventListener("resize", laterIfActive);

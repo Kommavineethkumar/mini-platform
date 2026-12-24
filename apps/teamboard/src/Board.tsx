@@ -2,6 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
 import { Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
@@ -17,7 +18,7 @@ import { boardDoneColumn, reviewMoveReason } from "./core";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
-import { openTasks, shownTask, type OpenTasks } from "./openTasks";
+import { openTasks, shownTask, type OpenTasks, type RowKind } from "./openTasks";
 import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, personalKey, postPersonalHeld, startPersonalWork, type PersonalHeld } from "./personal";
 import { useBoardSurface } from "./BoardSurface";
 import { SURFACE_WRITER } from "./surface";
@@ -161,6 +162,7 @@ function ReviewChanges({ previous, current, defs, people, reference }: {
 }
 
 const FOCUS_COOLDOWN_MS = 250;
+const WHERE_MS = 4_000; // the shell waits 5 s for the answer to a pressed row
 const SEARCH_DEBOUNCE_THRESHOLD = 100;
 const SEARCH_DEBOUNCE_MS = 120;
 
@@ -615,7 +617,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // A task named in view params opens after its board loads.
   const initialTask = taskParam(mini.view.params);
-  type Wanted = { id: string; row?: "mine" | "open" | undefined; epoch: number };
+  type Wanted = { id: string; row?: RowKind | undefined; epoch: number };
   const wanted = useRef<Wanted | undefined>(initialTask ? { id: initialTask, epoch: openEpoch.current } : undefined);
   const wantNew = useRef(newTaskParam(mini.view.params));
   const queueOpen = (id: string, row?: Wanted["row"]) => {
@@ -635,6 +637,36 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else if (newTaskParam(args)) queueNew();
     else { const sent = readWork(args, (args as { redelivered?: unknown } | undefined)?.redelivered !== true); if (sent) { wantWork.current = sent; setWantTick((n) => n + 1); } }
   }), []);
+  const boardContext = (project: string | undefined) => ({ account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) });
+  const unfound = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
+  const missing = (id: string) => { unfound(); openRows.current?.forget(id); };
+  /**
+   * The project of a row's task that is not on this board: sidebar rows span the projects of this workspace. Null when it is not
+   * on any other. Only a still-assigned exact card counts for one of mine; any other open task is asked of the portal itself.
+   */
+  const projectOf = async (id: string, row: RowKind): Promise<{ project: string } | null> => {
+    const find = async () => {
+      if (row === "open") {
+        const { task } = await api.task(id);
+        return task?.id === id ? { workspace: bare(task.workspaceId), project: bare(task.projectId) } : undefined;
+      }
+      const task = (await api.orgTasks({ assignee: "me" })).find(t => t.id === id && !t.done);
+      return task && { workspace: bare(task.scope.workspace.id), project: bare(task.scope.project?.id) };
+    };
+    const at = await find();
+    return at && at.workspace === bare(ctx.workspace) && at.project !== bare(ctx.project) ? { project: at.project } : null;
+  };
+  // Beside a draft: the board to show a pressed task on, in a pane of its own.
+  const elsewhere = useRef<(id: string, row: RowKind) => Promise<Context | null>>(async () => null);
+  elsewhere.current = async (id, row) => {
+    if (personal) { missing(id); return null; }
+    try {
+      const at = await Promise.race([projectOf(id, row), new Promise<never>((_, late) => setTimeout(late, WHERE_MS))]);
+      if (at) return boardContext(at.project);
+      missing(id);
+    } catch { unfound(); } // the portal may just be out of reach: the row stays
+    return null;
+  };
   // The open task's row in Mini's sidebar, and what a press there does while its sheet is open.
   const openRows = useRef<OpenTasks | null>(null);
   const sheetHeld = () => openIdNow.current !== null && !!blockFollowing.current?.();
@@ -642,8 +674,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   useEffect(() => {
     let rows: OpenTasks | null = null;
     const offActivate = onSidebarActivate((id) => {
-      const answer = rows?.press(id);
-      if (answer) return "another" in answer ? answer : false;
+      const answer = rows?.press(id, "mine");
+      if (answer) return answer;
       queueOpen(id, "mine");
       return undefined;
     });
@@ -651,7 +683,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       rows = openTasks({ sidebar: mini.sidebar, instance: mini.view.instance }, {
         held: sheetHeld,
         here: (id) => !!latestBoard.current?.tasks.some((t) => t.id === id),
-        refuse: refuseLeave,
+        where: (id, row) => elsewhere.current(id, row),
         open: (id) => queueOpen(id, "open"),
         close: (id) => {
           if (closeSheet.current) closeSheet.current(); else setOpenId(null);
@@ -707,27 +739,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     // Showing another board changes this view too, so a draft here comes first.
     if (!mayLeave()) { refuseLeave(); return; }
-    const unfound = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
-    const missing = () => { unfound(); openRows.current?.forget(id); };
-    if (!row || personal) { missing(); return; }
-    // Sidebar entries span projects in this workspace. Only a still-assigned exact card can redirect the board; an open task
-    // need not be assigned to me, so the portal is asked where it is.
-    const find = async (): Promise<{ workspace: string; project: string } | undefined> => {
-      if (row === "open") {
-        const { task } = await api.task(id);
-        return task?.id === id ? { workspace: bare(task.workspaceId), project: bare(task.projectId) } : undefined;
-      }
-      const task = (await api.orgTasks({ assignee: "me" })).find(t => t.id === id && !t.done);
-      return task && { workspace: bare(task.scope.workspace.id), project: bare(task.scope.project?.id) };
-    };
-    void find().then(at => {
+    if (!row || personal) { missing(id); return; }
+    void projectOf(id, row).then(at => {
       if (!current()) return;
       if (!mayLeave()) { refuseLeave(); return; }
-      if (!at || at.workspace !== bare(ctx.workspace) || at.project === bare(ctx.project)) { missing(); return; }
-      mini.ui.openView({
-        view: "main", params: { task: id },
-        context: { account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(at.project ? { project: at.project } : {}) },
-      });
+      if (!at) { missing(id); return; }
+      mini.ui.openView({ view: "main", params: { task: id }, context: boardContext(at.project) });
     }).catch(() => { if (current()) unfound(); }); // the portal may just be out of reach: the row stays
   }, [data, wantTick, api, personal, ctx.account, ctx.org, ctx.workspace, ctx.project, setOpenId]);
 

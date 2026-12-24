@@ -309,6 +309,9 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
 }
 
 const rowStyle = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" };
+/** A row whose buttons are wide beside its words: they go under the words, at the end, when both don't fit on one line. */
+const wrapRowStyle = { ...rowStyle, flexWrap: "wrap", gap: "var(--sp-05) var(--sp-2)" } as const;
+const actsStyle = { display: "flex", alignItems: "center", gap: "var(--sp-1)", marginInlineStart: "auto" };
 const nameStyle = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" };
 const reqTitle = (n: number) => `${n} ${n === 1 ? "request" : "requests"}`;
 
@@ -386,9 +389,9 @@ function TrackersPart({ x, page, here, cut, everywhere, isPrivate, letThrough, o
   if (!t.sites.length) return null;
   return (
     <div class="xray-trackers" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)", paddingTop: "var(--sp-1)" }}>
-      <div style={rowStyle}>
+      <div style={wrapRowStyle}>
         <span style={nameStyle}>{trackersLine(t)}</span>
-        <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
+        <span style={actsStyle}>
           <Button size="sm" kind="ghost" expanded={open} title="The sites this would cut" onClick={() => setOpen(!open)}>Which</Button>
           <Button size="sm" kind="ghost" title={trackersTitle(t, page)} onClick={() => { const sites = t.sites; onCut(sites, true); setDone({ sites, everywhere: false }); setOpen(false); }}>{trackersButton(t)}</Button>
           <Button size="sm" kind="ghost" title={trackersEverywhereTitle(t, isPrivate)} onClick={() => { const sites = t.sites; onEverywhere(sites, true); setDone({ sites, everywhere: true }); setOpen(false); }}>{TRACKERS_EVERYWHERE}</Button>
@@ -425,7 +428,6 @@ export function letThroughNote(page: string): string {
 }
 
 const listStyle = { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" };
-const cutRowStyle = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" };
 const CutName = ({ site }: { site: string }) => <span style={nameStyle}>{site}{ownerNote(site) && <span class="muted"> · {ownerNote(site)}</span>}</span>;
 
 /** The sites cut on pages of this site, each with Uncut and Cut everywhere, then those cut on every site, each with
@@ -448,9 +450,9 @@ function CutPart({ page, stops, cut, everywhere, everywhereOutside, spared, letT
       {cut.length > 0 && (
         <ul aria-label="Cut sites" style={listStyle}>
           {cut.map((site) => (
-            <li key={site} data-flip-key={site} style={cutRowStyle}>
+            <li key={site} data-flip-key={site} style={wrapRowStyle}>
               <CutName site={site} />
-              <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
+              <span style={actsStyle}>
                 {count(site)}
                 <Button size="sm" kind="ghost" title={isPrivate ? `Cut ${site} on every site in private tabs, until the Browser closes` : `Cut ${site} on every site, not just ${page}`} onClick={() => onEverywhere(site, true)}>Cut everywhere</Button>
                 <Button size="sm" kind="ghost" title={`Let pages of ${page} load from ${site} again`} onClick={() => onUncut(site)}>Uncut</Button>
@@ -464,9 +466,9 @@ function CutPart({ page, stops, cut, everywhere, everywhereOutside, spared, letT
           <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-1) 0 var(--sp-05)" }}>Cut on every site</div>
           <ul aria-label="Sites cut on every site" class="xray-everywhere" style={listStyle}>
             {everywhere.map((site) => (
-              <li key={site} data-flip-key={site} style={cutRowStyle}>
+              <li key={site} data-flip-key={site} style={wrapRowStyle}>
                 <CutName site={site} />
-                <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
+                <span style={actsStyle}>
                   {count(site)}
                   <Button size="sm" kind="ghost" title={isPrivate ? `Let pages of ${page} load from ${site} in private tabs, until the Browser closes. It stays cut on every other site.` : `Let pages of ${page} load from ${site}. It stays cut on every other site.`} onClick={() => onLetThrough(site, true)}>Let through here</Button>
                   {everywhereOutside.includes(site)
@@ -483,7 +485,7 @@ function CutPart({ page, stops, cut, everywhere, everywhereOutside, spared, letT
           <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-1) 0 var(--sp-05)" }}>{`Let through on ${page}`}</div>
           <ul aria-label={`Let through on ${page}`} class="xray-let" style={listStyle}>
             {letThrough.map((site) => (
-              <li key={site} data-flip-key={site} style={cutRowStyle}>
+              <li key={site} data-flip-key={site} style={wrapRowStyle}>
                 <CutName site={site} />
                 {letThroughOutside.includes(site)
                   ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Cut again from a regular tab</span>
