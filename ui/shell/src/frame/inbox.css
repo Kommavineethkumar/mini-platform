@@ -82,3 +82,7 @@
 /* Waiting on others: a date that is past is said in the row's words, and stands out. */
 .inbox-late { color: var(--warn-ink); }
 .inbox-aside .inbox-say { margin: 0 var(--sp-2) var(--sp-2); }
+
+/* Without a team: the panel's name in place of the tabs, and the way to connect one, quiet under the rows. */
+.inbox-name { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.inbox-offer { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3); font-size: var(--fs-sm); }

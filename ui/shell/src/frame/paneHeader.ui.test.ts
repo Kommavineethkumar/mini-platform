@@ -16,7 +16,7 @@ it("suppresses only an identical live title, retaining distinct titles and view 
   titles.value = { t1: { title: "Terminal" } };
   act(() => render(h(PaneHeader, { item }), root));
   expect(root.querySelector(".phead")!.textContent).toBe("Terminal");
-  expect(root.querySelector('[aria-label="Pop out"]')).not.toBeNull();
+  expect(root.querySelector('[aria-label="Open in new window"]')).not.toBeNull();
   act(() => root.querySelector<HTMLButtonElement>('[aria-label="View options"]')!.click());
   expect(document.querySelector('[role="menu"][aria-label="View options"]')).not.toBeNull();
   expect(document.body.textContent).toContain("Close view");

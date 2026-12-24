@@ -337,7 +337,7 @@ export function IslandView() {
           : (
             <>
               {!tail && <button type="button" class="island" data-idle={e ? undefined : ""} aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}${e && live(e) ? pctWords(e, text) : ""}. ${open ? "Close" : "Open"} activity`} aria-describedby={cc ? "isl-cc-hint" : undefined}
-                title={cc ? `Click for every entry. ${CC_HINT}.` : undefined} {...holdProps} onClick={onIsland}>
+                title={cc ? `Click for every entry. ${CC_HINT}.` : e ? undefined : "Activity: nothing is running"} {...holdProps} onClick={onIsland}>
                 <Face a={e} now={now} />
                 {shown.length > 1 && (
                   <span class="isl-more" aria-hidden="true">

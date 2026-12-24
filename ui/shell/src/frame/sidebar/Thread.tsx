@@ -304,7 +304,7 @@ function RelatedSunk({ offer, onBrought, onNotNow }: { offer: Resurface; onBroug
   const n = offer.rows.length;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a panel of the list, not a form; a fieldset brings a form's box and disabled semantics
-    <div class="th-resurface" role="group" aria-label={`Sunk tabs related to ${offer.about}`}>
+    <div class="th-resurface" role="group" aria-label={`Tabs in Later related to ${offer.about}`}>
       <p class="th-rs-t">{resurfaceSentence(offer)}</p>
       <ul class="th-rs-list">
         {offer.rows.map((r) => (
