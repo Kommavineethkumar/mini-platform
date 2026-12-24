@@ -88,7 +88,7 @@ export function SignoffList({ signs }: { signs: SharedSigns }) {
       <div class="sign-words">
         <span class="sign-title" dir="auto">{l.title}</span>
         {l.said.map(s => <span key={s.key} class="sign-said" data-say={s.counts ? s.say : undefined}>
-          {s.counts && <Icon name={s.say === "signed" ? "check" : "flag"} size={13} />}
+          {s.counts && <Icon name={s.say === "signed" ? "check" : "flag"} size={14} />}
           <span dir="auto">{saidWords(s)}, <time dateTime={new Date(s.at).toISOString()} title={new Date(s.at).toLocaleString()}>{signedWhen(s.at, now)}</time>{s.waiting && signs.offline ? ". Not sent yet" : ""}</span>
         </span>)}
         {!l.said.some(s => s.counts) && <span class="muted sign-open">{l.said.length ? "The words have changed since, so it needs a new sign-off" : "Waiting for a sign-off"}{l.waiting && signs.offline ? ". Not sent yet" : ""}</span>}
