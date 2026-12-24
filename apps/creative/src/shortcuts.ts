@@ -22,6 +22,8 @@ export const KEYS = {
   label: "l",
   /** On a card that asks something. */
   answer: "a",
+  /** On a card, where the Board is installed: its task. */
+  task: "t",
   pick: "x",
 } as const;
 
@@ -75,6 +77,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
       { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
       { keys: [shown(KEYS.answer)], what: "Answer a question, or change your answer", writes: true },
+      { keys: [shown(KEYS.task)], what: "Make a task from the card, or open its task, with the Board installed" },
       { keys: ["1", "2", "3"], what: "Move the card to the first, second or third lane", writes: true },
       { keys: ["Alt+Up", "Alt+Down"], what: "Put the card one place up or down in its lane", writes: true },
       { keys: DELETE_KEYS, what: "Delete the card; Undo shows for a few seconds", writes: true },
