@@ -5,7 +5,7 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
-import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, answerBody, lastWords, lineKey, shortWhen, triageEmpty,
+import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
@@ -329,6 +329,8 @@ export function Messages() {
   // Labs: whose turn each conversation is on, what waits for the reader, and what was put aside.
   const triage = useTriage({ on: brief, convs, recents, names, me, scope: `${s.account}/${org}/${me}`, workspace: mini.context?.workspace ?? "",
     onLost: () => toast("This device could not keep that. It lasts only until Messages closes.", "error") });
+  // Labs: a line of the open conversation made into a task or an event, when the reader presses for it.
+  const keep = useKeep(brief && !!openId, `${s.account}/${org}/${me}`, mini.context?.workspace ?? "", openId ?? "", (words) => toast(words));
   const part = useMemo(() => (!brief ? convs : attention === "unread" && triage.place === "in" ? triage.inside.filter(c => unreadOf(c, me) > 0) : triageRows(triage, convs, attention, !!q.trim())),
     [brief, convs, attention, q, me, triage.standings, triage.place, triage.inside, triage.away]);
   const shown = useMemo(() => {
@@ -607,7 +609,7 @@ export function Messages() {
   );
 
   const thread = openId ? (
-    <Thread key={openId} brief={brief} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
+    <Thread key={openId} brief={brief} keep={keep} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
       aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={open} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])} contextOwner={confirmedReads}
       names={names} learn={learn} directory={directory} focus={focus}
       onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} onDm={dm}
@@ -646,8 +648,8 @@ interface Written { draft: string; subject: string; picked: Person[] }
 const unsent = new Map<string, Written>();
 const joined = (a: Written, b: Written): Written => ({ draft: [a.draft, b.draft].filter(x => x.trim()).join("\n\n"), subject: b.subject || a.subject, picked: [...a.picked, ...b.picked] });
 
-function Thread({ brief, turn, land, aside, box, id, summary, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
-  brief: boolean; turn: Turn | null; land?: { message: string; line?: { start: number } }; aside?: ThreadAside;
+function Thread({ brief, keep, turn, land, aside, box, id, summary, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
+  brief: boolean; keep: Keeper; turn: Turn | null; land?: { message: string; line?: { start: number } }; aside?: ThreadAside;
   /** The pane's own element: it settles when another conversation is opened. */
   box: RefObject<HTMLElement>;
   receiptTarget: string;
@@ -990,7 +992,7 @@ function Thread({ brief, turn, land, aside, box, id, summary, msgs, me, receiptT
           </div>
         )}
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
-        {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={member} onDm={onDm} onAnswer={answer} via={viaWords}
+        {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={member} onDm={onDm} onAnswer={answer} keep={keep} via={viaWords}
           extra={m => <><ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items">
           {items.map(m => {
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;

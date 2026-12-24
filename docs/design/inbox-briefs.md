@@ -44,6 +44,18 @@ conversation is read as a brief that its own messages wrote.
 - **Aside is private and stays on this device,** for this account, organisation and workspace. Nobody is told, and nothing is marked read by
   it. When it cannot be read, or what came since is not all known, the conversation is simply in the list: better seen twice than missed.
 
+## A line kept as a task or an event
+
+**Add to…** beside Reply opens a small form with one line of the message: the words selected, else the line just gone to, else one that names a day
+to come, else an open question, else the first. The day and the hour come from the line, and everything can be changed. The form says who will see
+it before anything is added.
+
+* **Board** uses Mini's own `create.task` hand-off, so the person's choice of app is asked for the way Mini always asks. The task goes on the board
+  of the workspace that is open and holds only the title and the day in the form: not who wrote, not the message, not a link back.
+* **Schedule** uses `schedule.event.create.v1`: an Only me event of 30 minutes, nobody invited.
+
+A line that was added says so, on this device. One that waits for an approval does not say so. The Agent has no part in it.
+
 ## Not yet
 
 What is put aside is kept by each app, so Board's Inbox and Portal's Messages do not know of each other's. Sharing it, and other devices, needs a

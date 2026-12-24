@@ -1,14 +1,16 @@
 // Conversations as briefs (Labs; brief.ts holds what it works out), for Board's Inbox and Portal's Messages: the list says whose turn
 // each conversation is, a conversation opens with what is still asked, the days it names and what was agreed, a mail is a
 // letter with the answers to its lines beside them, and one row of days runs along the foot. Every line it lists takes the
-// reader to the words it came from. Nothing here writes or sends by itself.
+// reader to the words it came from. Nothing here writes, sends or adds anything by itself.
 import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Icon, IconButton, Popover, MenuItem, MenuSep, Tabs, reducedMotion } from "@mini/kit";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type MailItem, type Message } from "@mini/types";
 import { addressLabel, previewText, rowKey, whoText, type KindFilter, type Names } from "@mini/sdk/conversations";
 import { momentsOf, type Aside } from "./aside";
+import { KeepButton, KeptMark } from "./KeepLine";
 import type { Held } from "./useHeldSend";
+import type { Keeper } from "./useKeep";
 import { answersOf, briefOf, dayAt, dayLabel, lineKey, linesOf, readAnswer, answeredLine, short, stopsOf, type Answer, type Answers, type Brief, type Line, type Point, type Standing, type Stop, type Turn } from "./brief";
 import { MailHistoryTime, Words, when } from "./parts";
 import "./briefs.css";
@@ -171,6 +173,8 @@ export interface BriefThread {
   /** The day being read. */
   day: string | null;
   go: Go;
+  /** The line or message last gone to. */
+  went: () => string | null;
   /** The line being answered, and what is typed for each. */
   answering: string | null;
   answer: (key: string | null) => void;
@@ -197,6 +201,7 @@ export function useBriefThread({ on, items, names, log, readSeq, ready }: {
   if (ready && mark.current === undefined) mark.current = readSeq;
 
   const target = useRef<string | null>(null);
+  const went = useCallback(() => target.current, []);
   const go = useCallback<Go>((id, line) => {
     open(id);
     const key = line ? lineKey(id, line) : id;
@@ -239,7 +244,7 @@ export function useBriefThread({ on, items, names, log, readSeq, ready }: {
     return () => { cancelAnimationFrame(frame); box.removeEventListener("scroll", soon); };
   }, [on, stops, log]);
 
-  return { brief, answers, stops, today, lit, opened, open, day, go, answering, answer, typed, newFrom: mark.current ?? 0 };
+  return { brief, answers, stops, today, lit, opened, open, day, go, went, answering, answer, typed, newFrom: mark.current ?? 0 };
 }
 
 /** What the conversation comes to, in one row: whose turn, what is still asked, the next day it names, what was agreed. */
@@ -325,6 +330,8 @@ export interface BriefItemsProps {
   onAnswer: (m: Message, line: Line, words: string) => Promise<boolean>;
   /** What an app adds under a message of its own kind (Portal's shared things); nothing for most. */
   extra?: (m: Message) => ComponentChildren;
+  /** Turns a line into a task or an event; without it nothing offers to. */
+  keep?: Keeper;
   /** How "sent through" is said; as it came when left out. */
   via?: (via: string) => string | undefined;
 }
@@ -392,7 +399,7 @@ function AnsweredRow({ m, day, quote, names, me, failed, onGo }: { m: ChatMessag
 }
 
 /** A mail as a letter: who, when, the words at a comfortable width, and the answers to its lines beside them. */
-function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, onDm, onAnswer, extra, via = (v) => v }: BriefItemsProps & { m: ChatMessage; day: string; last: boolean; subject?: string }) {
+function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, onDm, onAnswer, extra, keep, via = (v) => v }: BriefItemsProps & { m: ChatMessage; day: string; last: boolean; subject?: string }) {
   const stored = m.pending || m.notice ? null : m;
   // What was read before and asks nothing more is one line, so the letter that matters is the one on screen.
   const waits = !!stored && b.brief.open.some((q) => q.message.id === stored.id);
@@ -418,11 +425,11 @@ function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, 
           <span class="brief-who">{who}{stored?.via && via(stored.via) && <span class="brief-via">via {via(stored.via)}</span>}</span>
           {to.length > 0 && <span class="muted ell">to {to.map((a) => firstName(a, names, me)).join(", ")}</span>}
         </div>
-        {stored && canAnswer && <ReplyButton b={b} m={stored} />}
+        {stored && <LineActs b={b} m={stored} names={names} keep={keep} canAnswer={canAnswer} />}
         {m.pending ? <SendState failed={failed[m.clientId]} held={isHeld(m)} /> : <MailHistoryTime at={m.at} />}
       </div>
       {subject && <div class="brief-subject">{subject}</div>}
-      {stored ? <Noted b={b} m={stored} margin names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
+      {stored ? <Noted b={b} m={stored} keep={keep} margin names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
         : <p class="brief-body"><Words text={m.body} names={names} me={me} onDm={onDm} /></p>}
       {stored && extra?.(stored)}
     </li>
@@ -430,7 +437,7 @@ function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, 
 }
 
 /** A chat message, with the line it answers above it when it answers one. */
-function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, onAnswer, extra, via = (v) => v }: BriefItemsProps & { m: ChatMessage; day: string; follows: boolean; quote?: { text: string; words: string; go: () => void } }) {
+function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, onAnswer, extra, keep, via = (v) => v }: BriefItemsProps & { m: ChatMessage; day: string; follows: boolean; quote?: { text: string; words: string; go: () => void } }) {
   const stored = m.pending || m.notice ? null : m;
   const from = m.from ?? me;
   const host = m.from ? addressLabel(m.from, names).host : null;
@@ -445,16 +452,17 @@ function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, o
         {m.pending ? <SendState failed={failed[m.clientId]} held={isHeld(m)} /> : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
       </div>
       {quote && <button type="button" class="brief-quote" onClick={quote.go}><Icon name="up" size={11} /><span class="ell"><span class="sr-only">Answers: </span>{quote.text}</span></button>}
-      {stored && !quote ? <Noted b={b} m={stored} names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
+      {stored && !quote ? <Noted b={b} m={stored} keep={keep} names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
         : <p class="brief-body"><Words text={quote?.words ?? m.body} names={names} me={me} onDm={onDm} /></p>}
       {stored && extra?.(stored)}
-      {stored && canAnswer && !quote && <ReplyButton b={b} m={stored} />}
+      {stored && !quote && <LineActs b={b} m={stored} names={names} keep={keep} canAnswer={canAnswer} />}
     </li>
   );
 }
 
-/** Replies to the words selected in this message, else to its open question, else to its first line. */
-function ReplyButton({ b, m }: { b: BriefThread; m: Message }) {
+/** What one message offers: a reply to the words selected in it, else to its open question, else to its first line, and a task or an event made from a line. */
+function LineActs({ b, m, names, keep, canAnswer }: { b: BriefThread; m: Message; names: Names; keep?: Keeper; canAnswer: boolean }) {
+  if (!canAnswer && !keep) return null;
   const press = (e: MouseEvent) => {
     const row = (e.currentTarget as HTMLElement).closest<HTMLElement>("[data-id]");
     const at = window.getSelection?.();
@@ -466,13 +474,16 @@ function ReplyButton({ b, m }: { b: BriefThread; m: Message }) {
     if (key) b.answer(key);
   };
   // Pressing must not drop the selection it is about.
-  // biome-ignore lint/a11y/noStaticElementInteractions: it only keeps the selection; the button inside is what acts
-  return <span class="brief-reply" onMouseDown={(e) => e.preventDefault()}><Button size="sm" title="Reply to this message, or to the words you selected in it" onClick={press}>Reply</Button></span>;
+  // biome-ignore lint/a11y/noStaticElementInteractions: it only keeps the selection; the buttons inside are what act
+  return <span class="brief-reply" onMouseDown={(e) => e.preventDefault()}>
+    {keep && <KeepButton m={m} names={names} today={b.today} keep={keep} went={b.went} open={(key) => b.brief.open.some((q) => q.key === key)} />}
+    {canAnswer && <Button size="sm" title="Reply to this message, or to the words you selected in it" onClick={press}>Reply</Button>}
+  </span>;
 }
 
 /** The words of a message, line by line, with a way to answer each open question and the answers each line has. */
-function Noted({ b, m, margin, names, me, canAnswer, onDm, onAnswer }: {
-  b: BriefThread; m: Message; margin?: boolean; names: Names; me: Address; canAnswer: boolean; onDm: (a: Address) => void; onAnswer: BriefItemsProps["onAnswer"];
+function Noted({ b, m, margin, keep, names, me, canAnswer, onDm, onAnswer }: {
+  b: BriefThread; m: Message; margin?: boolean; keep?: Keeper; names: Names; me: Address; canAnswer: boolean; onDm: (a: Address) => void; onAnswer: BriefItemsProps["onAnswer"];
 }) {
   const lines = useMemo(() => linesOf(m.body), [m.body]);
   const box = useRef<HTMLDivElement>(null);
@@ -495,6 +506,8 @@ function Noted({ b, m, margin, names, me, canAnswer, onDm, onAnswer }: {
       <span key={key} data-line={key} class="brief-line" data-quoted={l.quoted ? "" : undefined} data-open={open ? "" : undefined} data-noted={(margin && got) || b.answering === key ? "" : undefined} data-lit={b.lit === key ? "" : undefined}>
         <Words text={m.body.slice(l.start, l.end)} names={names} me={me} onDm={onDm} />
       </span>);
+    const as = keep?.kept.get(key);
+    if (as) parts.push(" ", <KeptMark key={`${key}:k`} as={as} />);
     if (open && canAnswer && m.from !== me && b.answering !== key) parts.push(" ", <button key={`${key}:a`} type="button" class="brief-ask" aria-label={`Answer: ${short(previewText(l.text, names, 200), 80)}`} onClick={() => b.answer(key)}>Answer</button>);
     else if (got && !margin) {
       const first = got[0]?.message;

@@ -112,10 +112,11 @@ button.brief-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .brief-quote:hover { background: var(--fill2); color: var(--ink); }
 .brief-quote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .brief-quote > svg { flex: none; color: var(--muted); }
+.brief-kept { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--ok-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; user-select: none; }
 /* Reply shows on the message being pointed at or reached by keyboard, and always by touch. */
-.brief-reply { flex: none; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.brief-reply { flex: none; display: inline-flex; gap: var(--sp-1); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .brief-said > .brief-reply { position: absolute; top: var(--sp-1); right: var(--sp-4); }
-:is(.brief-said, .brief-letter):is(:hover, :focus-within) .brief-reply { opacity: 1; }
+:is(.brief-said, .brief-letter):is(:hover, :focus-within) .brief-reply, .brief-reply:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none) { .brief-reply { opacity: 1; } .brief-said > .brief-reply { position: static; align-self: flex-start; } }
 
 /* ---------------------------------------------------------------- letters */
@@ -156,6 +157,13 @@ button.brief-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .brief-more:focus-visible { outline: 2px solid var(--focus-ring); }
 .brief-box { display: flex; flex-direction: column; gap: var(--sp-2); }
 .brief-box textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: calc(var(--field-h) * 1.6); max-height: calc(30 * var(--dvh)); padding: var(--sp-2) var(--sp-25); resize: none; line-height: 1.45; font-size: var(--field-fs); }
+.brief-keep { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-2); }
+.brief-keep textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: calc(var(--field-h) * 1.6); max-height: calc(24 * var(--dvh)); padding: var(--sp-2) var(--sp-25); resize: none; line-height: 1.45; font-size: var(--field-fs); }
+.brief-keep-when { display: flex; gap: var(--sp-2); }
+.brief-keep-when > * { flex: 1; min-width: 0; }
+.brief-keep p { margin: 0; font-size: var(--fs-sm); line-height: 1.45; }
+.brief-keep-who { color: var(--muted); }
+.brief-keep-error { color: var(--danger-ink); }
 .brief-box-acts { display: flex; justify-content: flex-end; gap: var(--sp-15); }
 
 /* ---------------------------------------------------------------- the days along the foot */

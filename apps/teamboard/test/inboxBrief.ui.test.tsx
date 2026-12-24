@@ -72,6 +72,7 @@ const sdk = vi.hoisted(() => {
       get: async (k: string) => fake.kv.get(k), set: async (k: string, v: unknown) => { fake.kv.set(k, v); }, delete: async (k: string) => { fake.kv.delete(k); },
       list: async (p = "") => [...fake.kv.keys()].filter((k) => k.startsWith(p)),
     },
+    intents: { send: vi.fn(async (_r: unknown) => ({ ok: true, status: "ok", handler: "h" })) },
     context: { workspace: "acct/ws1", account: "acct", org: "org1" },
     view: { id: "inbox", params: undefined as unknown, slot: "full-page" },
     ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
@@ -413,5 +414,25 @@ describe("putting a conversation aside (Labs)", () => {
     await click(host.querySelector(".brief-first li button"));
     await wait(60);
     expect(host.querySelector('[data-line="c1-m3:11"]')?.hasAttribute("data-lit")).toBe(true);
+  });
+});
+
+describe("a line kept as a task (Labs)", () => {
+  beforeEach(async () => { seed(); sdk.mini.intents.send.mockClear(); await lab(true); });
+  afterEach(async () => { await lab(false); });
+
+  it("takes the line just gone to, and hands on only its words and its day", async () => {
+    await mount(TEAM);
+    await open("c1");
+    const booked = [...host.querySelectorAll<HTMLElement>(".brief-stop")].find((x) => x.getAttribute("aria-label")?.includes("ferry"));
+    await click(booked);
+    await wait(60);
+    await click([...host.querySelectorAll('[data-id="c1-m3"] button')].find((x) => x.textContent === "Add to…"));
+    const form = need(document.querySelector<HTMLFormElement>(".brief-keep"));
+    expect(form.querySelector("textarea")?.value).toBe("The ferry has to be booked by 1 January.");
+    expect(sdk.mini.intents.send).not.toHaveBeenCalled();
+    await click(form.querySelector('button[type="submit"]'));
+    expect(sdk.mini.intents.send.mock.calls).toEqual([[{ intent: "create.task", data: { title: "The ferry has to be booked by 1 January.", due: expect.stringMatching(/-01-01$/) } }]]);
+    expect(host.querySelectorAll(".brief-kept")).toHaveLength(1);
   });
 });
