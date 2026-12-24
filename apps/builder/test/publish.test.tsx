@@ -206,8 +206,8 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     await press("Add again");
     await until(() => sent.length === 2, "the second package");
     const [first, second] = sent;
-    expect(first?.manifest.version).toBe("1.5.0");
-    expect(second?.manifest.version).toBe("1.5.0");
+    expect(first?.manifest.version).toBe("1.0.1");
+    expect(second?.manifest.version).toBe("1.0.2");
     expect(first?.manifest.id).toMatch(/^com\.acme\.tally-[0-9a-f]{6}$/);
     expect(second?.manifest.id).toBe(first?.manifest.id);
     expect(first?.name).toBe("Tally");

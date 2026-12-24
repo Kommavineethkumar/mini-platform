@@ -59,7 +59,7 @@ describe("id, name and version", () => {
     expect(fixSemver("1.2")).toBe("1.2.0");
     expect(fixSemver("v3")).toBe("3.0.0");
     expect(fixSemver("nope")).toBe("0.1.0");
-    expect(applyFix({ ...draftOf("focus"), version: "2.1" }, find({ ...draftOf("focus"), version: "2.1" }, "version.semver").fix!).version).toBe("1.5.0");
+    expect(applyFix({ ...draftOf("focus"), version: "2.1" }, find({ ...draftOf("focus"), version: "2.1" }, "version.semver").fix!).version).toBe("2.1.0");
   });
   it("requires a name and a publisher, and nudges a description", () => {
     expect(codes({ ...draftOf("focus"), name: " " })).toContain("name.required");
