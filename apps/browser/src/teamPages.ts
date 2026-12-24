@@ -13,6 +13,7 @@ import { laterKey } from "./core/readLater";
 import { TEAM_PAGES_MAX, TEAM_PAGES_ROOM, cleanWhy, findTeamPage, isNew, markedReads, teamOffer, teamPageName, teamPagesProblem, teamRows, type Offer, type Person, type Refusal, type TeamEntry, type TeamPage, type TeamReads, type TeamRow } from "./core/teamPages";
 import { teamGroupProblem, teamGroupRows, type TeamGroup, type TeamGroupPage, type TeamGroupRow } from "./core/teamGroups";
 import { teamPassageProblem, teamPassageRows, type TeamPassage, type TeamPassages } from "./core/teamPassages";
+import { teamSiteProblem, teamSiteRows, type TeamSiteNote, type TeamSiteRow } from "./core/teamSites";
 import { teamPickProblem, teamPickRows, type TeamChoice, type TeamPicked, type TeamPicks } from "./core/teamPicks";
 import type { Tab } from "./core/types";
 import { mini } from "./mini";
@@ -29,6 +30,8 @@ export const teamGroups = signal<readonly TeamGroupRow[]>([]);
 export const teamPassages = signal<TeamPassages>({});
 /** Who picked which pages of the shared groups, and what was chosen (teamPicks.ts), also from that room. */
 export const teamPicks = signal<TeamPicks>({});
+/** The notes the team keeps on sites (teamSites.ts), also from that room. */
+export const teamSites = signal<readonly TeamSiteRow[]>([]);
 /** The workspace or project whose list it is, by name, and whether the person may only look. */
 export const teamPlace = signal<{ name: string; project: boolean; readOnly: boolean }>({ name: "", project: false, readOnly: true });
 /** Which list the Read later page shows. "team" counts only while there is a team. */
@@ -40,10 +43,10 @@ const hidden = signal<ReadonlySet<string>>(new Set());
 /** The page being discussed, in the tab it is in. */
 const discussed = signal<{ key: string; tab: string; url: string } | null>(null);
 
-type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice;
+type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote;
 type Room = CollabRoom<Held, never>;
 const problemOf = (id: string, value: unknown): string | null => {
-  for (const wrong of [teamGroupProblem, teamPassageProblem, teamPickProblem]) { const p = wrong(id, value); if (p !== undefined) return p; }
+  for (const wrong of [teamGroupProblem, teamPassageProblem, teamPickProblem, teamSiteProblem]) { const p = wrong(id, value); if (p !== undefined) return p; }
   return teamPagesProblem(id, value);
 };
 const listEntries = (r: Room) => r.entries().filter((e): e is CollabEntry<TeamEntry> => /^[pr]:/.test(e.id));
@@ -76,12 +79,13 @@ export function teamWhy(e: unknown, what: string, full = FULL): string {
 function look() {
   if (!room) return;
   const rows = teamRows(listEntries(room), me()?.id), was = teamPages.peek();
-  const groups = teamGroupRows(room.entries(), me()?.id), passages = teamPassageRows(room.entries(), rows, me()?.id), picks = teamPickRows(room.entries(), groups, me()?.id);
+  const groups = teamGroupRows(room.entries(), me()?.id), passages = teamPassageRows(room.entries(), rows, me()?.id), picks = teamPickRows(room.entries(), groups, me()?.id), sites = teamSiteRows(room.entries(), me()?.id);
   // Set only when something a person can see changed: a confirmed write tells the room's listeners even when it did not.
   if (JSON.stringify(rows) !== JSON.stringify(was)) teamPages.value = rows;
   if (JSON.stringify(groups) !== JSON.stringify(teamGroups.peek())) teamGroups.value = groups;
   if (JSON.stringify(passages) !== JSON.stringify(teamPassages.peek())) teamPassages.value = passages;
   if (JSON.stringify(picks) !== JSON.stringify(teamPicks.peek())) teamPicks.value = picks;
+  if (JSON.stringify(sites) !== JSON.stringify(teamSites.peek())) teamSites.value = sites;
   const { label, projectId } = room.scope;
   const place = { name: label.project ?? label.workspace, project: !!projectId, readOnly: room.readOnly }, old = teamPlace.peek();
   if (place.name !== old.name || place.project !== old.project || place.readOnly !== old.readOnly) teamPlace.value = place;
@@ -96,6 +100,7 @@ function leave() {
   teamGroups.value = [];
   teamPassages.value = {};
   teamPicks.value = {};
+  teamSites.value = [];
   teamAsk.value = null;
   discussed.value = null;
   hidden.value = new Set();
