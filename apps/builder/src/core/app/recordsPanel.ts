@@ -429,7 +429,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const match = (j: Job) => {
     const { t, cols } = j;
     const again = (change: Partial<Job>) => match(lay({ from: j.from, book: j.book, which: j.which, sheet: j.sheet, t, ...(j.named === undefined ? {} : { named: j.named }), ...change }));
-    const fields = t.fields.filter((f) => f.type !== "file");
+    const fields = t.fields.filter((f) => f.type !== "file" && !f.works);
     const joins = (f: TableField | undefined) => f?.type === "text" || f?.type === "long";
     const missing = t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && !j.map.includes(f.name));
     const rows = j.read.rows.length;

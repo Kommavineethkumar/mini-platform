@@ -66,7 +66,7 @@ export function busiestFirst(tables: readonly TableSpec[], html: string): TableS
 /** "Add a customer". A table where nothing must be given has no form of its own accord, so the command asks for what names it. */
 function addCommand(t: TableSpec, action: string): Record<string, unknown> {
   const one = line(t.one, 40) || words(t.name);
-  const asked = t.fields.some(must) ? [] : [t.title, ...t.fields.filter((f) => f.name !== t.title && ["text", "number", "email", "url", "date"].includes(f.type)).map((f) => f.name)].slice(0, 3);
+  const asked = t.fields.some(must) ? [] : [t.title, ...t.fields.filter((f) => f.name !== t.title && !f.works && ["text", "number", "email", "url", "date"].includes(f.type)).map((f) => f.name)].slice(0, 3);
   return {
     id: `add-${t.name}`,
     title: `Add ${an(one)}`,
@@ -220,7 +220,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
 
     const use = verbs(t, shared);
     const actions: Row[] = [{ do: "open", title: one(`Open ${t.one}`, 60), icon: "right", view: "main", params: { table: t.name, record: r.id } }];
-    const settable = t.fields.filter((f) => f.type !== "file");
+    const settable = t.fields.filter((f) => f.type !== "file" && !f.works);
     if (use && JSON.stringify(r).length <= cfg.limits.form) {
       const now: Row = { id: r.id };
       for (const f of settable) {
@@ -289,7 +289,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
         if (!t) return [];
         const take = (saved: unknown) => {
           const r = tools.read(t, saved);
-          return r && slim ? { id: r.id, [t.title]: r[t.title] } : r;
+          return !r ? r : slim ? { id: r.id, [t.title]: r[t.title] } : tools.work(t, r);
         };
         return ((copy ? (await copy(name)).map(take) : await store.load(name, take)) as Array<AppRecord | null>).filter((r): r is AppRecord => r !== null);
       };

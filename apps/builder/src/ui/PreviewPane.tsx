@@ -563,7 +563,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
         )}
         {!showCompare && !listing && beside?.panel}
         {listing && fields && (
-          <FieldsPanel fields={fields} {...(listing.table ? { table: listing.table } : {})} nudge={nudge} show={setTrial} dirty={(is) => { unkept.current = is; }} onClose={closeFields}
+          <FieldsPanel fields={fields} {...(listing.table ? { table: listing.table } : {})} nudge={nudge} show={setTrial} dirty={(is) => { unkept.current = is; }} onClose={closeFields} {...(data === "sample" && sample ? { sample } : {})}
             // The page with the changes stays on until it is the kept one, so the app is not drawn twice.
             onKeep={(html, ask) => { void fields.onKeep(html, ask).finally(() => setTrial(null)); }} />
         )}
