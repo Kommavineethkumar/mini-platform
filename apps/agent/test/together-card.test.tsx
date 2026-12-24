@@ -24,7 +24,7 @@ beforeEach(async () => {
   document.body.append(root);
   calls.length = 0;
   const data = new Map<string, unknown>();
-  const actions = ["trips", "bills", "notes"].flatMap((a) => ["add", "delete"].map((v) => ({ id: `${a}.${v}.v1`, appId: `dev.mini.${a}`, appName: a, title: v, sideEffect: "local", handler: "worker" })));
+  const actions = ["trips", "bills", "notes"].flatMap((a) => ["add", "create", "delete"].map((v) => ({ id: `${a}.${v}.v1`, appId: `dev.mini.${a}`, appName: a, title: v, sideEffect: "local", handler: "worker" })));
   c = new Controller({
     context: { workspace: "test" }, settings: {}, on: () => () => undefined,
     kv: { get: async (k: string) => structuredClone(data.get(k)), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },

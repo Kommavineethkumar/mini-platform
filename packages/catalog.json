@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.94.0",
+    "version": "1.95.0",
     "sha256": "1112859b0193da1fb0cafdabbfeb636de57f2275dd008719ee3d23c084bae205",
     "size": 3144686,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.94.0",
+      "version": "1.95.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12483,14 +12483,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.29.0",
+    "version": "0.29.1",
     "sha256": "cbdd8527943aa77f6fc4f357e4b7b1569d0b549a3ce33e375235bf729ec24e79",
     "size": 384511,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.29.0",
+      "version": "0.29.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -40742,14 +40742,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.36.0",
+    "version": "1.36.1",
     "sha256": "a06364bab3f4595be6d6a2c3debbe6082002e67360ca3c52d2ba9a59e5e3ac95",
     "size": 665890,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.36.0",
+      "version": "1.36.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43356,14 +43356,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.28.0",
+    "version": "1.28.1",
     "sha256": "868a87569d5a1121dddaa56811db81219276ab433be869e92d49ba1963ff659f",
     "size": 1555589,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.28.0",
+      "version": "1.28.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47447,14 +47447,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.23.0",
+    "version": "0.23.1",
     "sha256": "0ad7adad3fcaea50e0922c6d6b7c078a4d45c895d816df39ea24c6a1bc21af8a",
     "size": 360983,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.23.0",
+      "version": "0.23.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -53358,14 +53358,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.18.0",
+    "version": "0.18.1",
     "sha256": "f6d07be324be147cb7deba95079ef57eabd5b62fdadbaf49bc3ba5af5d4db355",
     "size": 325872,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.18.0",
+      "version": "0.18.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -71866,14 +71866,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.43.0",
+    "version": "1.43.1",
     "sha256": "ab69625db0d933c29c4eb7257f70ce22847e6acdf4c2a9fa45adff926053626c",
     "size": 118266,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.43.0",
+      "version": "1.43.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -87863,14 +87863,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.81.0",
+    "version": "0.81.1",
     "sha256": "9f9c0d3be876fdc781ddd813c8f6a8c0fc9f3d7fbc97b384771e5feeb057d1e8",
     "size": 582976,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.81.0",
+      "version": "0.81.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -98760,14 +98760,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.8.0",
+    "version": "0.8.1",
     "sha256": "251baf2767a4bf271d479439492bf7665d3b844093f409888426b738492e5a7b",
     "size": 326557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"

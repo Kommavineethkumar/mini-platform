@@ -84,8 +84,8 @@ export type Actions = {
   "platform.timer.change.v1": { input: Parameters<typeof changeTimer>[1]; output: Answer<typeof changeTimer> };
   "platform.stopwatch.set.v1": { input: Parameters<typeof setWatch>[1]; output: Watch };
   "platform.widget.clock.v1": { input: Empty; output: ReturnType<typeof worldClock> };
-  "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean; at?: number }; output: { cities: City[]; undo?: Undo | null } };
-  "platform.clock.remove.v1": { input: { zone: string; label?: string }; output: { cities: City[]; undo?: Undo | null } };
+  "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean; at?: number }; output: { cities: City[]; undo?: ReturnType<typeof clockBack> } };
+  "platform.clock.remove.v1": { input: { zone: string; label?: string }; output: { cities: City[]; undo?: ReturnType<typeof clockBack> } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
   "platform.items.linked.v1": { input: AskedItem; output: Linked };
   "platform.items.find.v1": { input: { query: string; app?: string; limit?: number }; output: Found };
