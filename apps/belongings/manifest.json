@@ -2677,6 +2677,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "belongings.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "find",
