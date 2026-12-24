@@ -172,6 +172,14 @@ describe("writing", () => {
     await act(async () => { must(toasts.value.at(-1)?.onAction)(); }); await flush();
     expect(notes("well")).toEqual(["One day early"]);
   });
+  it("says which agent wrote a note, until the person gives it words of their own", async () => {
+    looks("a"); put(noteKey("a", "u_me", "1"), noteValue({ part: "well", text: "On time", byName: "Ben", asked: Date.now(), via: "Claude" }), "u_me");
+    const who = () => dialog()?.querySelector(".look-who")?.textContent;
+    await enter(); await open({ at: "a" });
+    expect(who()).toBe("You via Claude");
+    await menu("On time", "Change…"); await type("textarea", "One day early"); await click(button("Save"));
+    expect([who(), notes("well")]).toEqual(["You", ["One day early"]]);
+  });
 });
 
 describe("reading", () => {

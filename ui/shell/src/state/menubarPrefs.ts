@@ -6,7 +6,7 @@ import type { Manifest } from "@mini/types";
 import { supportsPlacement } from "@mini/types";
 import { api } from "../api/client";
 import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "./glanceModel";
-import { appById, eventTaps, readSetting, failToast, toast } from "./store";
+import { appById, eventTaps, readSetting, failToast } from "./store";
 
 export const MENUBAR_KEY = "menubar.surface";
 
