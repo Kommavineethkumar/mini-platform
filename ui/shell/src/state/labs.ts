@@ -392,6 +392,7 @@ export type LabId =
   | "fittasks"
   | "plansmove"
   | "plantoday"
+  | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
   | "pdfreviewmarks"
@@ -2260,6 +2261,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsPlanToday" },
   },
   {
+    id: "taskseverywhere",
+    name: "My tasks everywhere",
+    sentence: "My tasks shows your open tasks from every workspace you have in one list, by day: each organisation's on every account, and your personal boards'. Press one to open it on its own board.",
+    where: "Board: My tasks in the sidebar, Everywhere",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsEverywhere" },
+  },
+  {
     id: "inboxbrief",
     name: "Conversations as briefs",
     sentence: "Open a conversation to see what is still asked, the dates in it and what was agreed, and answer one question beside it. You can put one aside until a day, and undo what you just sent.",
@@ -3031,7 +3039,7 @@ export const LABS: readonly Lab[] = [
     id: "door",
     name: "See an organisation before you join",
     sentence: "It shows who invited you, your role, and what the organisation can manage, can see and never sees, from the invite and Portal's rules. It also says what Mini cannot know. Nothing changes until you press Accept.",
-    where: "Settings › Accounts › Connect a portal › I have an invite, and the Join step of setup",
+    where: "Settings › Accounts › Join an organisation › I have an invite, and the Join step of setup",
     switch: { kind: "core", key: "labs.door" },
     place: "start",
   },
@@ -3767,7 +3775,7 @@ export const LABS: readonly Lab[] = [
   // fields the host does not send yet, and nothing stops or rolls back an installed copy on a block.
   {
     id: "libblocked",
-    name: "Blocked or yanked, in words",
+    name: "Why a version was blocked",
     sentence: "The app's card says whether your copy keeps working, cannot be installed again or will be moved by an update. It shows what the Library reports; nothing is stopped, removed or sent.",
     where: "Library › Apps: the card and detail sheet of a blocked or yanked app",
     switch: { kind: "core", key: "labs.libblocked" },
