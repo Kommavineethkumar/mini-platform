@@ -41,8 +41,9 @@ export class FakeRoom {
     if (this.readOnly) throw Object.assign(new Error("read only"), { collabCode: "collab_forbidden" });
     if (this.fail) throw this.fail;
   }
-  async update(id: string, value: unknown): Promise<unknown> {
+  async update(id: string, value: unknown, o: { ifSeq?: number } = {}): Promise<unknown> {
     this.guard();
+    if (o.ifSeq === 0 && this.shared.entries.has(id)) throw Object.assign(new Error("there already"), { collabCode: "collab_conflict" });
     const why = this.validate(id, value), seen = this.shared.entries.get(id)?.seq ?? 0;
     if (why) throw new Error(why);
     // As the SDK's room does: the entry shows at once as pending, and again when the portal has it.
@@ -67,6 +68,12 @@ export class FakeRoom {
     this.shared.tell([e]);
     return e;
   }
+  /** A field that somebody else changed since `base` was read is a conflict; the others go together. */
+  async patch(id: string, fields: Record<string, unknown>, base: Record<string, unknown>): Promise<unknown> {
+    const now = this.get(id)?.value as Record<string, unknown> | undefined;
+    if (!now || Object.keys(fields).some((k) => JSON.stringify(now[k]) !== JSON.stringify(base[k]))) throw Object.assign(new Error("changed by someone else"), { collabCode: "collab_conflict" });
+    return this.update(id, { ...now, ...fields });
+  }
   async remove(id: string): Promise<void> { await this.batch([{ op: "del", id }]); }
   async batch(ops: { op: string; id: string }[]): Promise<void> {
     this.guard();
@@ -75,7 +82,7 @@ export class FakeRoom {
   }
   presence(): unknown[] { return []; }
   unsent(): unknown[] { return this.kept; }
-  async discardUnsent(w: { id: string }[]): Promise<void> { this.kept = this.kept.filter((k) => !w.some((x) => x.id === k.id)); }
+  async discardUnsent(w: (string | { id: string })[]): Promise<void> { this.kept = this.kept.filter((k) => !w.some((x) => (typeof x === "string" ? x : x.id) === k.id)); }
   subscribe(kind: string, fn: Fn): () => void { const s = this.subs.get(kind) ?? new Set(); this.subs.set(kind, s.add(fn)); return () => { s.delete(fn); }; }
   emit(kind: string, payload: unknown = {}): void { for (const fn of [...(this.subs.get(kind) ?? [])]) fn(payload); }
   setStatus(status: string): void {

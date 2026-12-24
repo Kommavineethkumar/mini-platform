@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.54.0",
+  "version": "1.55.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3459,7 +3459,7 @@
       "key": "labsTemplates",
       "type": "boolean",
       "title": "Labs: Your own templates",
-      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. Worked out on this device, where your templates stay. Off by default; also in Settings › Labs.",
+      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. In a team's workspace or project you can share one, and everyone there finds it under Your team's; a copy of it can be yours. Worked out on this device, where your templates stay until you share one. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

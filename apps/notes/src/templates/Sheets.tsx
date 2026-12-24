@@ -1,36 +1,48 @@
 // "Your own templates" (labs): its two side sheets. MakeSheet turns the open note into a template; ManageSheet lists the ones
-// there are, to edit, rename or delete.
-import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, IconButton, Sheet, Spinner } from "@mini/kit";
+// there are, to edit, rename, delete or share, and under them those of the team (TeamList.tsx).
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, ErrorNote, Field, IconButton, Segmented, Sheet, Spinner } from "@mini/kit";
 import { titleOf } from "../core";
 import { BlankText } from "./BlankText";
-import { MAX_NAME, blanksIn, freeName, isToday, nameTaken, type Template } from "./model";
+import { MAX_NAME, blanksIn, blanksOf, freeName, isToday, nameTaken, type Template } from "./model";
 import { Paper } from "./Paper";
 import { nameOf, propose, templateText, type Source } from "./propose";
+import { TeamList } from "./TeamList";
+import { OFFLINE, type TeamTemplate } from "./team";
+import type { TeamTemplates } from "./useTeamTemplates";
 
-const TAKEN = "You have a template with this name. Choose another.";
+const TAKEN = "You have a template with this name. Choose another.", TEAM_TAKEN = "Your team has a template with this name. Choose another.";
 export type Outcome = string | null;
+/** The one being renamed, and its name as it is typed. */
+export interface Naming { id: string; was: string; name: string }
+/** What was just done to the team's list. */
+export interface Did { words: string; /** The row the keyboard goes back to. */ at: string; undo?: () => Promise<Outcome> }
 
-const blanksOf = (text: string): string[] => blanksIn(text).map((b) => b.name).filter((n, i, all) => !isToday(n) && all.indexOf(n) === i);
+/** The first button of a row in a list. */
+const rowOf = (id: string) => `[data-id="${CSS.escape(id)}"] button`;
 const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-export function MakeSheet({ note, others, templates, onSave, onClose }: {
+export function MakeSheet({ note, others, templates, team, onSave, onClose }: {
   note: Source; others: readonly Source[]; templates: readonly Template[];
+  /** The team it can be shared with; null where there is none, or this person may not. */
+  team: TeamTemplates | null;
   /** Why it could not be saved, or null when it was. */
-  onSave: (name: string, text: string) => Promise<Outcome>; onClose: () => void;
+  onSave: (name: string, text: string, forTeam: boolean) => Promise<Outcome>; onClose: () => void;
 }) {
+  const [forTeam, setForTeam] = useState(false);
   const [plan, setPlan] = useState(() => propose(note, others));
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   // Until the person names it, the name follows the title as that is marked.
-  const shown = name ?? freeName(nameOf(plan), templates), text = templateText(plan);
-  const taken = !busy && nameTaken(shown, templates), names = blanksOf(text), today = blanksIn(text).some((b) => isToday(b.name));
+  const sharing = forTeam && !!team, there = sharing ? team.list : templates;
+  const shown = name ?? freeName(nameOf(plan), there), text = templateText(plan);
+  const taken = !busy && nameTaken(shown, there), names = blanksOf(text), today = blanksIn(text).some((b) => isToday(b.name));
   const save = async () => {
-    if (busy || taken || !shown.trim()) return;
+    if (busy || taken || !shown.trim() || (sharing && !team.live)) return;
     setBusy(true); setError(null);
-    const why = await onSave(shown.trim(), text);
+    const why = await onSave(shown.trim(), text, sharing);
     if (why) { setError(why); setBusy(false); }
   };
   return (
@@ -38,11 +50,15 @@ export function MakeSheet({ note, others, templates, onSave, onClose }: {
       <>
         <span class="tpl-foot">{names.length ? `${count(names.length, "blank")} to fill in` : "No blanks yet"}{today ? ". Today's date is filled in for you." : ""}</span>
         <Button onClick={onClose}>Cancel</Button>
-        <Button kind="primary" busy={busy} disabled={busy || taken || !shown.trim()} onClick={() => void save()}>Save template</Button>
+        <Button kind="primary" busy={busy} disabled={busy || taken || !shown.trim() || (sharing && !team.live)} onClick={() => void save()}>{sharing ? "Share template" : "Save template"}</Button>
       </>}>
       <div class="sr-only" role="status">{said}</div>
       {error && <ErrorNote error={error} />}
-      <Field label="Name" value={shown} onInput={(v) => setName(v.slice(0, MAX_NAME))} error={taken ? TAKEN : undefined} onEnter={() => void save()} />
+      <Field label="Name" value={shown} onInput={(v) => setName(v.slice(0, MAX_NAME))} error={taken ? (sharing ? TEAM_TAKEN : TAKEN) : undefined} onEnter={() => void save()} />
+      {team && <div class="tpl-for">
+        <Segmented kind="choice" label="Who can use it" items={[{ value: "me", label: "Only you" }, { value: "team", label: `Everyone in ${team.where}` }]} value={sharing ? "team" : "me"} onChange={(v) => setForTeam(v === "team")} />
+        {sharing && !team.live && <p class="tpl-say">{OFFLINE}</p>}
+      </div>}
       <div>
         <p class="tpl-say">
           {plan.compared > 0 && <b>Compared with {count(plan.compared, "note")} like this one. </b>}
@@ -55,8 +71,10 @@ export function MakeSheet({ note, others, templates, onSave, onClose }: {
   );
 }
 
-export function ManageSheet({ templates, loading, error, retry, onSave, onDelete, onUndo, onClose }: {
-  templates: readonly Template[]; loading: boolean; error: string | null; retry: () => void;
+export function ManageSheet({ templates, team, onCopy, loading, error, retry, onSave, onDelete, onUndo, onClose }: {
+  templates: readonly Template[]; /** What the team shares here; null where there is no team. */ team: TeamTemplates | null;
+  /** Make a template of the person's own out of one of the team's: it, or why there is none. */
+  onCopy: (t: TeamTemplate) => Promise<Template | string>; loading: boolean; error: string | null; retry: () => void;
   onSave: (was: Template, name: string, text: string) => Promise<Outcome>;
   onDelete: (t: Template) => Promise<Outcome>; onUndo: (t: Template) => Promise<Outcome>; onClose: () => void;
 }) {
@@ -64,11 +82,20 @@ export function ManageSheet({ templates, loading, error, retry, onSave, onDelete
   const [gone, setGone] = useState<Template | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const list = useRef<HTMLUListElement>(null);
+  const [did, setDid] = useState<Did | null>(null);
+  const list = useRef<HTMLDivElement>(null);
   const byName = useMemo(() => [...templates].sort((a, b) => a.name.localeCompare(b.name)), [templates]);
-  /** The keyboard goes on to what is there now. */
-  const focus = (selector: string) => setTimeout(() => (list.current?.querySelector<HTMLElement>(selector) ?? list.current?.querySelector<HTMLElement>("button"))?.focus(), 0);
-  if (open) return <EditSheet key={open.id} was={open} templates={templates} onSave={onSave} onBack={() => { const { id } = open; setOpen(null); focus(`[data-id="${CSS.escape(id)}"] button`); }} />;
+  /** Where the keyboard goes on to. A row may come a moment after what was pressed, so it is looked for at each drawing; one that never comes gives way to the first button. */
+  const [to, setTo] = useState<{ selector: string } | null>(null), focus = (selector: string) => setTo({ selector });
+  const go = (selector: string) => { const el = list.current?.querySelector<HTMLElement>(selector); if (el) { el.focus(); setTo(null); } };
+  useLayoutEffect(() => { if (to) go(to.selector); });
+  useEffect(() => { if (!to) return; const t = setTimeout(() => go("button"), 250); return () => clearTimeout(t); }, [to]);
+  /** The team template being renamed. Escape and Close put its new name away first, and the sheet after that. */
+  const [naming, setNaming] = useState<Naming | null>(null), stop = () => { if (naming) focus(rowOf(naming.id)); setNaming(null); };
+  // What was done in one place cannot be undone in another.
+  useEffect(() => { setDid(null); setNaming(null); }, [team?.key]);
+  const leave = naming && team?.list.some((t) => t.id === naming.id) ? stop : onClose;
+  if (open) return <EditSheet key={open.id} was={open} templates={templates} onSave={onSave} onBack={() => { const { id } = open; setOpen(null); focus(rowOf(id)); }} />;
   const run = async (work: () => Promise<Outcome>, then: () => void) => {
     if (busy) return;
     setBusy(true); setFailed(null);
@@ -76,29 +103,44 @@ export function ManageSheet({ templates, loading, error, retry, onSave, onDelete
     setBusy(false);
     if (why) setFailed(why); else then();
   };
+  /** Something of the team's list was done: it is said over that list, with Undo where there is one. */
+  const say = (d: Did) => { setDid(d); focus(d.undo ? ".tpl-did button" : rowOf(d.at)); };
+  const share = (t: Template) => {
+    if (!team) return;
+    let made: TeamTemplate | null = null;
+    void run(async () => { const got = await team.share(t.name, t.text); if (typeof got === "string") return got; made = got; return null; },
+      () => { const { id = "", name = "" } = made ?? {}; say({ words: `Everyone in ${team.where} can use “${name}” now.`, at: t.id, undo: () => team.remove(id) }); });
+  };
   const rows = [...byName.map((t) => ({ t, deleted: false })), ...(gone && !byName.some((t) => t.id === gone.id) ? [{ t: gone, deleted: true }] : [])].sort((a, b) => a.t.name.localeCompare(b.t.name));
+  const mine = error ? <div class="tpl-none-yet"><ErrorNote error={error} /><Button size="sm" onClick={retry}>Try again</Button></div>
+    : loading ? <div class="tpl-none-yet"><Spinner /> Reading your templates…</div>
+    : !rows.length ? <p class="tpl-say">No templates yet. Open a note you write again and again, then choose Make a template… under More.</p>
+    : (
+      <ul class="tpl-list">
+        {rows.map(({ t, deleted }) => (
+          <li key={t.id} data-id={t.id}>
+            {deleted ? (
+              <><span class="tpl-gone" role="status">Deleted “{t.name}”</span>
+                <Button size="sm" class="tpl-undo" disabled={busy} onClick={() => void run(() => onUndo(t), () => { setGone(null); focus(rowOf(t.id)); })}>Undo</Button></>
+            ) : (
+              <><span class="tpl-name"><b title={t.name}>{t.name}</b><span title={blanksOf(t.text).join(", ")}>{blanksOf(t.text).length ? blanksOf(t.text).join(", ") : "No blanks"}</span></span>
+                <Button size="sm" label={`Edit ${t.name}`} onClick={() => { setFailed(null); setOpen(t); }}>Edit</Button>
+                {team?.canWrite && <Button size="sm" label={`Share ${t.name} with everyone in ${team.where}`} title={team.live ? `Share with everyone in ${team.where}` : OFFLINE} disabled={busy || !team.live} onClick={() => share(t)}>Share</Button>}
+                <IconButton icon="trash" label={`Delete ${t.name}`} disabled={busy} onClick={() => void run(() => onDelete(t), () => { setGone(t); focus(".tpl-undo"); })} /></>
+            )}
+          </li>
+        ))}
+      </ul>
+    );
   return (
-    <Sheet title="Your templates" sub="Kept on this device, apart from your notes" width={440} scrim onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+    <Sheet title="Your templates" sub={team ? "Yours stay on this device until you share one" : "Kept on this device, apart from your notes"} width={440} scrim onClose={leave} footer={<Button onClick={onClose}>Close</Button>}>
       {failed && <ErrorNote error={failed} />}
-      {error ? <div class="tpl-none-yet"><ErrorNote error={error} /><Button size="sm" onClick={retry}>Try again</Button></div>
-        : loading ? <div class="tpl-none-yet"><Spinner /> Reading your templates…</div>
-        : !rows.length ? <p class="tpl-say">No templates yet. Open a note you write again and again, then choose Make a template… under More.</p>
-        : (
-          <ul class="tpl-list" ref={list}>
-            {rows.map(({ t, deleted }) => (
-              <li key={t.id} data-id={t.id}>
-                {deleted ? (
-                  <><span class="tpl-gone" role="status">Deleted “{t.name}”</span>
-                    <Button size="sm" class="tpl-undo" disabled={busy} onClick={() => void run(() => onUndo(t), () => { setGone(null); focus(`[data-id="${CSS.escape(t.id)}"] button`); })}>Undo</Button></>
-                ) : (
-                  <><span class="tpl-name"><b title={t.name}>{t.name}</b><span title={blanksOf(t.text).join(", ")}>{blanksOf(t.text).length ? blanksOf(t.text).join(", ") : "No blanks"}</span></span>
-                    <Button size="sm" label={`Edit ${t.name}`} onClick={() => { setFailed(null); setOpen(t); }}>Edit</Button>
-                    <IconButton icon="trash" label={`Delete ${t.name}`} disabled={busy} onClick={() => void run(() => onDelete(t), () => { setGone(t); focus(".tpl-undo"); })} /></>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+      <div ref={list} class="tpl-lists">
+        {team ? <>
+          <section aria-label="Yours"><h3 class="tpl-h">Yours</h3>{mine}</section>
+          <TeamList key={team.key} team={team} busy={busy} did={did} run={run} say={say} naming={naming} setNaming={setNaming} stop={stop} focus={focus} onCopy={onCopy} />
+        </> : mine}
+      </div>
     </Sheet>
   );
 }

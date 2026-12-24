@@ -40,10 +40,11 @@ export function inUseOrder(templates: readonly Template[], now = Date.now()): Te
   return [...templates].sort((a, b) => often(b) - often(a) || last(b) - last(a) || a.name.localeCompare(b.name));
 }
 
+type Named = Pick<Template, "id" | "name">;
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-export const nameTaken = (name: string, templates: readonly Template[], but?: string): boolean => templates.some((t) => t.id !== but && same(t.name, name));
+export const nameTaken = (name: string, templates: readonly Named[], but?: string): boolean => templates.some((t) => t.id !== but && same(t.name, name));
 /** `name`, or "Name 2" and so on where there is one already. */
-export function freeName(name: string, templates: readonly Template[]): string {
+export function freeName(name: string, templates: readonly Named[]): string {
   const base = name.trim().slice(0, MAX_NAME - 4) || "Template";
   for (let n = 1; ; n++) { const tried = n === 1 ? base : `${base} ${n}`; if (!nameTaken(tried, templates)) return tried; }
 }
@@ -80,6 +81,9 @@ export function blanksIn(text: string): Blank[] {
   }
   return out;
 }
+
+/** The names of what is filled in by hand, each once. */
+export const blanksOf = (text: string): string[] => blanksIn(text).map((b) => b.name).filter((n, i, all) => !isToday(n) && all.indexOf(n) === i);
 
 const key = (name: string) => name.trim().toLowerCase();
 /** The names of the blanks a person fills in, so a "{word}" that is nobody's blank stays an ordinary word. */
