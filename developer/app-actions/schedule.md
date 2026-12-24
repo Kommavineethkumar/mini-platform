@@ -691,7 +691,7 @@ const out = await ctx.invoke("schedule.event.type.v1", { line: "…" });
 
 `schedule.event.undo.v1`
 
-Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. Also puts back an event that schedule.event.change.v1 or schedule.event.remove.v1 just changed or took off, with the id and version from their undo. An event that was moved or edited since is left alone. No other event can be named.
+Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. For an assistant: only an event it just added, changed or took off, with the id and version from that answer's undo. An event that was moved or edited since is left alone. No other event can be named.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 

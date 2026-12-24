@@ -30,7 +30,6 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 | [Turn all routines back on](#turn-all-routines-back-on) | Ends the pause of all routines now. | Changes |
 | [Run a routine now](#run-a-routine-now) | Runs a routine once now, without waiting for its schedule. | Changes |
 | [Put back a routine](#put-back-a-routine) | Puts a routine deleted in the last 30 days back as it was, with its schedule and run history, or takes back a change to one. | Changes |
-| [Register a routine again](#register-a-routine-again) | For Mini itself: registers a saved routine with Mini's scheduler again, as it is, which changes nothing about the routine. | Changes |
 | [Delete a recipe](#delete-a-recipe) | Deletes one of your recipes, or hides a built-in one. | Deletes |
 | [Delete a routine](#delete-a-routine) | Removes a routine, its schedule and its run history. | Deletes |
 
@@ -849,30 +848,6 @@ const out = await ctx.invoke("recipes.routine.restore.v1", { id: "<its id>", kep
 | --- | --- | --- |
 | `routine` | object |  |
 | `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press. |
-
-## Register a routine again
-
-`recipes.routine.arm.v1`
-
-For Mini itself: registers a saved routine with Mini's scheduler again, as it is, which changes nothing about the routine. Without an id it looks again at Schedule, Bills, Trips, Keep in touch and Spending, each only while a routine that is on waits for something there. To turn a paused routine on, use recipes.routine.resume.v1.
-
-**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
-
-```js
-const out = await ctx.invoke("recipes.routine.arm.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `id` | string | The routine's id. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `armed` | boolean |  |
 
 ## Delete a recipe
 

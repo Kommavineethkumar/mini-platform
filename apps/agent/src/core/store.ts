@@ -9,7 +9,7 @@ import { botMemoryKey, botStateKey } from "./bot-state";
 import { deepCopy } from "./copy";
 import { dropPictures } from "./liveboard/pictures";
 import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
-import { HOOK_LOG_KEY, withoutChat } from "./hook-log";
+import { HOOK_LOG_KEY, withoutChat, withoutRun } from "./hook-log";
 import type { IssueBook } from "./run-health-issues";
 import { isReference } from "./brought";
 import { scrubRuns, type HintStore } from "./skillHints";
@@ -2309,6 +2309,34 @@ export class AgentStore {
     // Advisory data: a failure here must never keep a deletion pending. A run id left behind is harmless (the draft skips missing runs).
     await updateKv<HintStore>(this.kv, K.skillHints, (cur) => scrubRuns(cur, runs)).catch(() => undefined);
     await this.removeRunHealth(runs, `bot:${id}`);
+  }
+
+  /**
+   * Deletes what one finished run's steps read, wrote and sent, its helpers' too, and what the automatic checks noted about
+   * it. The run stays in its chat with its answer, its time and its cost; the copies that undo its changes belong to the
+   * chat's checkpoints and stay as well. Answers with the run as it is now, or nothing when it is gone or still going.
+   */
+  async clearRunRecord(id: string, now = Date.now()): Promise<Run | undefined> {
+    const seen = new Set<string>();
+    const clear = async (rid: string): Promise<Run | undefined> => {
+      if (seen.has(rid)) return undefined;
+      seen.add(rid);
+      const run = await this.getRun(rid);
+      if (!run || !TERMINAL.has(run.status)) return undefined;
+      // The parts go before the record that names them: cut off halfway, the record still leads to what is left.
+      for (const child of childRunIds(run)) await clear(child);
+      await deleteRefs(this.kv, runRefs(run));
+      await this.deleteKey(K.moments(rid));
+      await dropPictures(this.kv, rid);
+      const last = run.segments.map((g) => g.type).lastIndexOf("step");
+      const answer = run.segments.slice(last + 1).filter((g) => g.type === "text");
+      const { todo: _t, plan: _p, review: _r, attempts: _a, changeSet: _c, consumedContext: _x, bgTasks: _b, childJobs: _j, deliveries: _d, guard, ...rest } = run;
+      const next: Run = { ...rest, steps: [], segments: answer.length ? answer : run.segments.filter((g) => g.type === "text").slice(-1), cleared: now, ...(guard ? { guard: { ...guard, reasons: [] } } : {}) };
+      await this.saveRun(next);
+      if (withoutRun(await this.kv.get<unknown>(HOOK_LOG_KEY), rid)) await updateKv<unknown>(this.kv, HOOK_LOG_KEY, (log) => withoutRun(log, rid));
+      return next;
+    };
+    return clear(id);
   }
 
   /**

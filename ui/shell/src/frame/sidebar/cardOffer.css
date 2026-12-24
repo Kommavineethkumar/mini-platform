@@ -10,3 +10,4 @@
 .card-offer > .btn { justify-self: start; }
 .card-offer-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 @media (forced-colors: active) { .card-offer { border: var(--bw) solid CanvasText; } }
+@media (forced-colors: active) { .card-offer-card { border: 1px solid CanvasText; } }

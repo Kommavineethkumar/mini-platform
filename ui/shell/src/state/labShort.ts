@@ -70,7 +70,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tallies: "Each frame's name shows how many things are in it.",
   sprout: "Press + beside a shape to add the next one, already connected.",
   turn: "Drag near a corner to turn a shape.",
-  borrow: "Copy another shape's colours and lines onto your selection.",
+  borrow: "Hold Alt over another shape to try its colours and lines on.",
   cursorchat: "Type a short message beside your pointer for everyone on the board.",
   laser: "Point at things with a fading trail everyone can see.",
   edgemarks: "Shows where teammates are when they are out of view.",

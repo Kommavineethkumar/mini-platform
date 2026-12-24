@@ -232,7 +232,7 @@ function Note({ note: n, shown, looks, may, run, snap, after }: Talk & { note: L
   return (
     <li class="ed-lk-comment">
       <div class="ed-lk-by"><b class="ed-lk-name">{n.mine ? "You" : nameOf(n.by)}</b><time dateTime={new Date(n.at).toISOString()}>{ago(n.at)}</time>{n.pending && <span>Not sent yet</span>}
-        {n.mine && may && <IconButton icon="trash" size={13} label="Delete" disabled={snap.busy} onClick={() => void run(looks.removeComment(n)).then((ok) => { if (ok) after(shown ? n : null); })} />}</div>
+        {n.mine && may && <IconButton icon="trash" size={14} label="Delete" disabled={snap.busy} onClick={() => void run(looks.removeComment(n)).then((ok) => { if (ok) after(shown ? n : null); })} />}</div>
       <p class="ed-lk-text">{n.text}</p>
     </li>
   );

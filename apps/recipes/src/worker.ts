@@ -30,7 +30,7 @@ import { isCutOff, keepCutOff, keepNotStarted } from "./cutOff";
 import { safeOutput, safeWords } from "./keepSafe";
 import { changeKv } from "./kvChange";
 import { EVENT_KEY, type SentEvent, eventStarts, isFresh, takeEvent, waitingEvent } from "./eventStart";
-import { DOWNLOAD_EVENT, FILE_EVENT, FINISHED, PAGE_EVENT, eventCooldown, fillFor, isOutside, knownEvent, needsEvent, startsItself } from "./events";
+import { DOWNLOAD_EVENT, FILE_EVENT, FINISHED, MEETING_EVENT, PAGE_EVENT, eventCooldown, fillFor, isOutside, knownEvent, needsEvent, startsItself } from "./events";
 import { DAY_MS, HELD_KEY, HELD_MS, OWN_KEY, PAGE_LIMIT, actedOn, pageFits, pageKey, readPageChange, readWatch } from "./pageChange";
 import {
   BOT_TRIGGER,
@@ -217,12 +217,18 @@ const store = (ctx: WorkerCtx) => ({ get: <T>(key: string) => kv.get<T>(ctx, key
 /** The most rows the host's `getPrefix` returns (crates/mini-caps/src/kv.rs). */
 const PREFIX_LIMIT = 2000;
 
+/**
+ * A recipe the person made themselves. One can have the id of a ready-made recipe that Mini only got later ("Daily log"): it stays
+ * theirs and shows in its place. Changes saved over a ready-made one always say `builtin`.
+ */
+const isOwn = (stored: Recipe | null | undefined): boolean => !!stored && stored.builtin !== true;
+
 async function allRecipes(ctx: WorkerCtx): Promise<Recipe[]> {
   const [hiddenIds, stored] = await Promise.all([kv.get<string[]>(ctx, KEY.hidden), kv.values<Recipe>(ctx, KEY.recipe)]);
   const hidden = hiddenIds ?? [];
   const byId = new Map(stored.map((r) => [r.id, r]));
-  const out: Recipe[] = BUILTIN.filter((b) => !hidden.includes(b.id)).map((b) => ({ ...b, ...(byId.get(b.id) ?? {}), builtin: true }));
-  const mine = stored.filter((r) => !BUILTIN.some((b) => b.id === r.id)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  const out: Recipe[] = BUILTIN.filter((b) => !hidden.includes(b.id) && !isOwn(byId.get(b.id))).map((b) => ({ ...b, ...(byId.get(b.id) ?? {}), builtin: true }));
+  const mine = stored.filter((r) => isOwn(r) || !BUILTIN.some((b) => b.id === r.id)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return [...out, ...mine];
 }
 
@@ -317,6 +323,11 @@ const waiting = whenHost<HostEntry>({
   routines: (ctx) => listRoutinesOnly(ctx), entries: (ctx) => hostEntries(ctx), pause: (ctx, r, reason) => pauseWithReason(ctx, r, reason),
   start: (ctx, id, event) => fireRoutine(ctx, id, { event, told: true }),
   missed: (ctx, id, facts) => noteMissed(ctx, id, "paused", facts),
+  held: async (ctx, r, due, say) => {
+    if (!holds(await pauseAll(ctx), Date.now(), due)) return false;
+    if (await say()) await keepHeld(ctx, r, { via: "manual", event: MEETING_EVENT });
+    return true;
+  },
 });
 
 /** Routines that wait for a day or a sum in another app, and the things that wait their turn (lookHost.ts). */
@@ -1157,6 +1168,10 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<{ routines: (Routine 
       // The host counted the files that came during the pause. None of them started anything, so it goes on waiting for the next.
       const { history: _h3, ...plain } = r;
       await hostSet(ctx, plain).catch(() => undefined);
+    } else if (h && !h.enabled && cur.enabled && !h.pausedReason && r.when?.on === "file") {
+      // Nobody switched it off: watching its folder again did not go through (whenHost.ts `watchAgain`).
+      const { history: _h4, ...plain } = r;
+      await hostSet(ctx, plain).catch(() => undefined);
     } else if (h && !h.enabled && cur.enabled && h.pausedReason) {
       cur = { ...r, enabled: false, pausedReason: h.pausedReason };
       // The host stopped it for starting too often: the history says so too, once.
@@ -1337,6 +1352,7 @@ async function findRecipe(ctx: WorkerCtx, id: string): Promise<Recipe | undefine
       kv.get<Recipe>(ctx, KEY.recipe + id),
       kv.get<string[]>(ctx, KEY.hidden),
     ]);
+    if (stored && isOwn(stored)) return stored;
     if (hidden?.includes(id)) return undefined;
     return { ...builtin, ...(stored ?? {}), builtin: true };
   }
@@ -1950,7 +1966,9 @@ export default withWholeText(defineWorker<RecipesActions>({
   async "recipes.save.v1"(input, ctx) {
     const raw = input?.recipe as unknown as Record<string, unknown>;
     const r = await checked(ctx, raw);
-    const isBuiltin = BUILTIN.some((b) => b.id === r.id);
+    const own = isOwn(await kv.get<Recipe>(ctx, KEY.recipe + r.id));
+    const isBuiltin = !own && BUILTIN.some((b) => b.id === r.id);
+    if (own) delete r.builtin;
     if (isBuiltin && raw?.builtin !== true) r.id = `${r.id}-copy`;
     if (isBuiltin && raw?.builtin === true) r.builtin = true;
     const now = Date.now();
@@ -1980,11 +1998,11 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (!id) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
     const stored = await kv.get<Recipe>(ctx, KEY.recipe + id);
     // An undo of a save names the recipe as saved: one changed since (or a built-in one) is left as it is.
-    const changed = recipeChangedProblem(input?.expectedUpdatedAt, BUILTIN.some((b) => b.id === id) ? null : stored);
+    const own = isOwn(stored), ready = BUILTIN.find((b) => b.id === id), builtin = own ? undefined : ready;
+    const changed = recipeChangedProblem(input?.expectedUpdatedAt, builtin ? null : stored);
     if (changed) throw Object.assign(new Error(changed), { code: "conflict", detail: { recipe: id } });
     const existed = !!stored;
-    const builtin = BUILTIN.find((b) => b.id === id);
-    const hidden = builtin ? ((await kv.get<string[]>(ctx, KEY.hidden)) ?? []) : [];
+    const hidden = ready ? ((await kv.get<string[]>(ctx, KEY.hidden)) ?? []) : [];
     // Kept first, so a way back exists for every delete that changed something (undo.ts): one's own recipe as it was, or
     // the changes saved over a built-in one that is hidden now.
     const changes = builtin ? !hidden.includes(id) : existed;
@@ -1993,8 +2011,9 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (existed) await kv.del(ctx, KEY.recipe + id);
     await dropAnswers(ctx, id);
     for (const key of [KEY.listRuns + id, KEY.listRest + id]) await kv.del(ctx, key).catch((e) => ctx.log("list runs not dropped", errText(e)));
+    // The ready-made one with the id of one's own does not take its place: a routine of the deleted recipe would run it.
+    if (ready && (builtin || existed) && !hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
     if (builtin) {
-      if (!hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
       await publishSidebar(ctx);
       return { deleted: true, ...(undo ? { undo } : {}) };
     }
@@ -2013,8 +2032,8 @@ export default withWholeText(defineWorker<RecipesActions>({
     const keptAt = input?.keptAt;
     const found = typeof keptAt === "number" ? await kv.get<KeptRecipe<Recipe>>(ctx, keptRecipeKey(id, keptAt)) : null;
     const kept = found?.id === id ? found : null;
-    const builtin = BUILTIN.some((b) => b.id === id);
     const [stored, hidden] = await Promise.all([kv.get<Recipe>(ctx, `${KEY.recipe}${id}`), kv.get<string[]>(ctx, KEY.hidden)]);
+    const builtin = BUILTIN.some((b) => b.id === id) && !isOwn(kept?.recipe) && !isOwn(stored);
     const shown = builtin ? !(hidden ?? []).includes(id) : stored !== null;
     const problem = recipeRestoreProblem(kept, keptAt, input?.expectedUpdatedAt, callerOf(ctx), { shown, ...(stored ? { updatedAt: stored.updatedAt ?? 0 } : {}) }, Date.now());
     const refuse = (p: { code: string; message: string }) => Object.assign(new Error(p.message), { code: p.code, detail: { recipe: id } });
@@ -2365,12 +2384,13 @@ export default withWholeText(defineWorker<RecipesActions>({
         }
         if (!routine.enabled && routine.pausedReason) await noteMissed(ctx, id, "paused", facts);
         const kept = routine.enabled && (await heldBack(ctx, routine, { asked: { event: FILE_EVENT } }));
-        if (kept) return kept;
+        if (kept) {
+          await waiting.watchAgain(ctx, routine).catch((e: unknown) => ctx.log("folder not watched again", errText(e)));
+          return kept;
+        }
         return fireForFiles(ctx, routine, facts);
       } else if (routine.when?.on === "meeting") {
-        // During a pause it only looks at the coming ones again, so that it knows them when the pause is over.
-        const quiet = isPaused(await pauseAll(ctx), Date.now());
-        return (await waiting.wake(ctx, routine, quiet || input.calendarRefresh === true)) ?? none("No event is about to start.");
+        return (await waiting.wake(ctx, routine, input.calendarRefresh === true)) ?? none("No event is about to start.");
       }
     }
     const rec = await fireRoutine(ctx, id, { manual: input?.manual === true, deferred: host && input?.deferred === true, ...(window !== undefined ? { window } : {}), by: callerOf(ctx), alone: input?.alone === true });
