@@ -89,7 +89,8 @@ export function BringInSheet() {
     const p = placeOf(r);
     if (p?.id === "workspace") { closeBringIn(rows.peek().length > 1); dropRow(r.id); newWorkspaceOpen.value = true; return; }
     if (p?.id === "restore") {
-      broughtBackup.value = r.file ?? null;
+      // One that lies in a folder or a ZIP is read out of it only now.
+      try { broughtBackup.value = r.file ?? (await r.give?.("restore"))?.[0]?.file ?? null; } catch (e) { setRow(r.id, { state: "failed", note: refusalWords(e) }); return; }
       dropRow(r.id);
       closeBringIn(rows.peek().length > 0);
       openCore("settings", "privacy", { row: "backup-restore" }); // the row is in a folded part, and so is the window it opens

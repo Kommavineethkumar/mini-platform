@@ -4,6 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type BackupStatus, type RestorePreview } from "../../api/client";
+import { broughtBackup } from "../../state/broughtBackup";
 import { BackupSection } from "./PrivacyBackup";
 
 let root: HTMLDivElement;
@@ -54,6 +55,12 @@ const open = async (p: RestorePreview) => {
 };
 
 describe("the rows", () => {
+  it("a backup from Bring something in opens in the restore window, once", async () => {
+    broughtBackup.value = new File(["abc"], "mine.minibackup");
+    await act(() => { render(h(BackupSection, {}), root); }); await settle();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("mine.minibackup");
+    expect(broughtBackup.value).toBeNull();
+  });
   it("say what is in a backup, what is not, and that there is none yet; no undo is offered before a restore", async () => {
     await act(() => { render(h(BackupSection, {}), root); }); await settle();
     expect(all()).toContain("Notes, tasks, chats and everything else your apps keep");
