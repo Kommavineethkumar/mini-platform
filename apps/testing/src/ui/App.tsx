@@ -46,9 +46,18 @@ export function App({ m }: { m: Tests }) {
   const turned = useRef(inside);
   useEffect(() => { if (narrow && turned.current !== inside) { const to = (sel: string) => root.current?.querySelector<HTMLElement>(sel); (inside ? to(".ts-back button") : to('.ts-side [aria-current="page"]') ?? to(".ts-side button"))?.focus(); } turned.current = inside; }, [inside, narrow]);
 
+  // The first tests take the place of the page that offered them, and the other way round: the keyboard goes along.
+  const empty = state.sets.length === 0, wasEmpty = useRef<boolean | null>(null), ready = state.ready;
+  useEffect(() => {
+    if (!ready) return;
+    const was = wasEmpty.current;
+    wasEmpty.current = empty;
+    if (was === null || was === empty || (document.activeElement && document.activeElement !== document.body)) return;
+    for (const q of empty ? ["textarea"] : ['.ts-side [aria-current="page"]', ".ts-back button", ".ts-side button"]) { const to = root.current?.querySelector<HTMLElement>(q); if (to) { to.focus(); return; } }
+  }, [empty, ready]);
+
   if (state.error) return <div class="ts ts-alone" ref={root}><EmptyPanel icon="warn" title="Your tests could not be opened" action={{ label: "Try again", onClick: () => void m.load() }}>{state.error}</EmptyPanel></div>;
   if (!state.ready) return <div class="ts ts-alone ts-loading" ref={root} role="status" aria-label="Opening your tests"><Skeleton width="100%" height={40} radius={12} /><Skeleton width="60%" height={14} /><Skeleton width="80%" height={14} /></div>;
-  const empty = state.sets.length === 0;
   const main = empty ? <Hero m={m} onOpenFile={() => setDialog({ kind: "file" })} /> : (
     <main class="ts-main">
       {narrow && <div class="ts-back"><Button kind="ghost" size="sm" icon="left" onClick={() => setInside(false)}>All tests</Button></div>}
