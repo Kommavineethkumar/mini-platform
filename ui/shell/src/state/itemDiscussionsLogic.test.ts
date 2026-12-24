@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Address, ChatMessage } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import {
-  DECISIONS_MAX, MARKS_MAX, applyChange, decidedRows, decisionsFull, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, seqIn, unreadIn, withWords, type Decision, type DiscussionEntry, afterRead, resolvedWords,
+  DECISIONS_MAX, MARKS_MAX, applyChange, decidedRows, decisionsFull, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, seqIn, unreadIn, withWords, type Decision, type DiscussionEntry, type TaskFrom, TASKS_MAX, afterRead, resolvedWords,
 } from "./itemDiscussionsLogic";
 import { continuesRun, handoverBody, lineOf, linkParts, shownDecisions, taskNotes, wireBody } from "./itemThreadLogic";
 
@@ -100,6 +100,37 @@ describe("a change on the newest entry", () => {
   it("goes back to what the Portal says when the entry claimed more, and takes the item's name now", () => {
     for (const c of [{ kind: "resolve", at: 9, by: sara }, { kind: "reopen" }, { kind: "done" }, { kind: "undecide", id: "m" }] as const) expect(applyChange(entry({}), { ...base, title: "The name before" }, c).title).toBe("Launch plan");
     expect(applyChange(entry({ lastSeq: 9999, count: 9999 }), { ...base, title: "New name" }, { kind: "heal", seq: 4, at: 7, by: sara })).toMatchObject({ count: 4, lastSeq: 4, title: "New name" });
+  });
+});
+
+describe("the tasks made from its messages", () => {
+  const x = (n: number, over: Partial<TaskFrom> = {}): TaskFrom => ({ id: `msg_${n}`, task: `tsk_${n}`, by: priya, at: n * 10, ...over });
+  const all = (...list: TaskFrom[]) => list.reduce((e, task) => applyChange(e, base, { kind: "task", task }), entry());
+
+  it("reads back what was written, newest first, and stays through all that is said and done after", () => {
+    let e = all(x(1), x(3), x(2, { id: "msg_1" }));
+    expect(e.tasks).toEqual([x(3), x(2, { id: "msg_1" }), x(1)]);
+    expect(parseEntry({ id: e.id, value: JSON.parse(JSON.stringify(entryValue(e))), seq: e.seq })).toEqual(e);
+    expect(entryValue(entry())).not.toHaveProperty("tasks");
+    for (const c of [{ kind: "said", seq: 4, at: 5, by: sara }, { kind: "hand", seq: 5, at: 6, by: sara, to: priya }, { kind: "resolve", at: 7, by: sara }, { kind: "undecide", id: "msg_1" }] as const) e = applyChange(e, base, c);
+    expect(e.tasks?.map((t) => t.task)).toEqual(["tsk_3", "tsk_2", "tsk_1"]);
+  });
+
+  it("has a task once, and only the newest of very many", () => {
+    expect(all(x(1), x(1, { by: sara, at: 99 })).tasks).toEqual([x(1)]);
+    const many = all(...Array.from({ length: TASKS_MAX + 2 }, (_, n) => x(n + 1))).tasks ?? [];
+    expect(many).toHaveLength(TASKS_MAX);
+    expect(many.at(-1)?.task).toBe("tsk_3");
+  });
+
+  it("checks each one a teammate wrote, and keeps the rest of the entry", () => {
+    const raw = { id: "msg_1", task: "tsk_1", by: "usr_p", byName: "Priya", at: 5 };
+    for (const b of [{ id: "a/../b" }, { task: "../x" }, { task: 3 }, { task: "" }, { by: "" }, { at: -1 }, { at: "now" }]) {
+      const e = kept({ tasks: [{ ...raw, ...b }, { ...raw, task: "tsk_2" }] });
+      expect(e.tasks?.map((t) => t.task), JSON.stringify(b)).toEqual(["tsk_2"]);
+    }
+    for (const b of [null, "x", {}, 3, [null, 4, "x", []]]) expect(kept({ tasks: b }).tasks).toBeUndefined();
+    expect(kept({ tasks: Array.from({ length: 5000 }, (_, i) => ({ ...raw, task: `t${i}` })) }).tasks).toHaveLength(TASKS_MAX);
   });
 });
 

@@ -2,10 +2,12 @@
 // checks, and the events of all. A check is saved in one write, only if the watch is still as it was when the check began: a watch the
 // person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
 import { readPartRef } from "../core/pagePart";
+import { mended } from "./core/cadence";
+import { fitEvents } from "./core/eventRoom";
 import { ruleOf, readRule } from "./core/rule";
 import { addPoint, readPoints } from "./core/shop";
 import type { EventDraft, Settled } from "./core/step";
-import { CHECKS_KEPT, EVENTS_KEPT, type Check, type Memory, type PricePoint, type Watch, type WatchEvent } from "./core/types";
+import { CHECKS_KEPT, MINUTE, type Check, type Memory, type PricePoint, type Watch, type WatchEvent } from "./core/types";
 
 export interface StoreCtx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any> }
 
@@ -20,6 +22,8 @@ export const WATCH_KV = {
   checks: (id: string) => `browser.watch.checks.${id}`,
   /** How the price has moved (core/shop.ts). */
   prices: (id: string) => `browser.watch.prices.${id}`,
+  /** When the person last looked at each page's news (updates.ts). */
+  seen: "browser.watch.seen",
 } as const;
 
 interface List { v: 1; watches: Watch[] }
@@ -56,19 +60,37 @@ export async function changeWatches<T>(ctx: StoreCtx, plan: (watches: Watch[]) =
     const raw = await get<List>(ctx, WATCH_KV.list), next = plan(listOf(raw));
     if (!next) return null;
     const checks: Record<string, unknown> = { [WATCH_KV.list]: wrap(raw) }, entries: Record<string, unknown> = { [WATCH_KV.list]: { v: 1, watches: next.watches } satisfies List };
-    if (next.events?.length) await addEvents(ctx, next.events, checks, entries);
+    if (next.events?.length) await addEvents(ctx, next.watches, next.events, checks, entries);
     const deleteKeys = (next.drop ?? []).flatMap((id) => [WATCH_KV.page(id), WATCH_KV.checks(id), WATCH_KV.prices(id)]);
     if ((await ctx.cap("storage.kv", "compareExchangeMany", { checks, entries, ...(deleteKeys.length ? { deleteKeys } : {}) }))?.swapped) return next.result;
   }
   throw Object.assign(new Error("The list of watched pages kept changing. Try again."), { code: "conflict" });
 }
 
-async function addEvents(ctx: StoreCtx, drafts: readonly EventDraft[], checks: Record<string, unknown>, entries: Record<string, unknown>): Promise<WatchEvent[]> {
+async function addEvents(ctx: StoreCtx, watches: readonly Watch[], drafts: readonly EventDraft[], checks: Record<string, unknown>, entries: Record<string, unknown>): Promise<WatchEvent[]> {
   const raw = await get<Events>(ctx, WATCH_KV.events), had = eventsOf(raw);
   const added = drafts.map((d, i) => ({ ...d, seq: had.next + i }));
   checks[WATCH_KV.events] = wrap(raw);
-  entries[WATCH_KV.events] = { v: 1, next: had.next + added.length, events: [...had.events, ...added].slice(-EVENTS_KEPT) } satisfies Events;
+  entries[WATCH_KV.events] = { v: 1, next: had.next + added.length, events: fitEvents([...had.events, ...added], new Set(watches.map((w) => w.id))) } satisfies Events;
   return added;
+}
+
+/** Puts right what a clock that was wrong left behind (`mended`): in the watches, in what they had to say, and in what the person looked at. */
+export async function mendTimes(ctx: StoreCtx, now: number): Promise<void> {
+  const late = now + 2 * MINUTE, was = await readWatches(ctx);
+  if (was.some((w) => mended(w, now) !== w)) await changeWatches(ctx, (watches) => ({ watches: watches.map((w) => mended(w, now)), result: true }));
+  const seen = await get<{ v: 1; pages: Record<string, number> }>(ctx, WATCH_KV.seen), looked = Object.values(seen?.pages ?? {});
+  if (!looked.some((t) => t > late) && !was.some((w) => (w.lastMatch?.at ?? 0) > late)) return;
+  for (let i = 0; i < TRIES; i++) {
+    const [pages, raw] = await Promise.all([get<typeof seen>(ctx, WATCH_KV.seen), get<Events>(ctx, WATCH_KV.events)]), { events, ...rest } = eventsOf(raw);
+    // What was found before the person looked stays looked at, and what came after it stays new.
+    const entries = {
+      ...(raw ? { [WATCH_KV.events]: { ...rest, events: events.map((e) => (e.at > late ? { ...e, at: e.at > (pages?.pages?.[e.watch.id] ?? 0) ? now : now - 1 } : e)) } } : {}),
+      ...(pages ? { [WATCH_KV.seen]: { ...pages, pages: Object.fromEntries(Object.entries(pages.pages ?? {}).map(([id, t]) => [id, t > late ? now - 1 : t])) } } : {}),
+    };
+    const checks = { [WATCH_KV.events]: wrap(raw), [WATCH_KV.seen]: wrap(pages) };
+    if ((await ctx.cap("storage.kv", "compareExchangeMany", { checks, entries }))?.swapped) return;
+  }
 }
 
 /** Save one check. Null when the watch changed or was checked by another call meanwhile: this one then never was. */
@@ -85,7 +107,7 @@ export async function saveCheck(ctx: StoreCtx, before: Watch, s: Settled): Promi
       ...(s.memory ? { [WATCH_KV.page(before.id)]: s.memory } : {}),
       ...(prices ? { [WATCH_KV.prices(before.id)]: prices } : {}),
     };
-    const events = s.events.length ? await addEvents(ctx, s.events, checks, entries) : [];
+    const events = s.events.length ? await addEvents(ctx, watches, s.events, checks, entries) : [];
     if ((await ctx.cap("storage.kv", "compareExchangeMany", { checks, entries }))?.swapped) return { watch: s.watch, events };
   }
   return null;

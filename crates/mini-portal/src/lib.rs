@@ -26,8 +26,6 @@ mod collaboration_tests;
 #[cfg(test)]
 mod perf_bench;
 #[cfg(test)]
-mod scale_bench;
-#[cfg(test)]
 mod stream_load;
 
 pub mod app_servers;
@@ -41,6 +39,7 @@ pub mod events;
 pub mod health;
 pub mod federation;
 pub mod gateway_proxy;
+mod guest_view;
 pub mod http;
 pub mod joint_run;
 pub mod knowledge;

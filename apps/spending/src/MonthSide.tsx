@@ -7,7 +7,7 @@ import { monthName } from "./days";
 import { compareWords, limitShort, limitWords } from "./month";
 import { Sum, useChanged } from "./motion";
 import { type Desk, minorOf } from "./shared";
-import { columnDecimals } from "./viewMoney";
+import { columnDecimals } from "@mini/sdk/view-money";
 
 /** Bars that show in a narrow window before "All categories" (styles.css hides the rest there), so the entries stay near. */
 const NARROW_BARS = 4;

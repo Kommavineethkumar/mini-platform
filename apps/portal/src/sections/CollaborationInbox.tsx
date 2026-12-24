@@ -23,7 +23,7 @@ import { isAssignedPlanNotice, notifications, openAssignedPlanNotice, readNotifi
 import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
 import { bare, workspaceDisplayNames } from "../util";
-import { Async, toast, useResource, type Resource } from "../kitx";
+import { Async, Failed, toast, type Resource, useResource } from "../kitx";
 import { mentionToast, newMentions, noticePill, noticeTitle } from "../inboxFilter";
 import { NEEDS_LIMIT, NEED_FILTERS, NEED_FILTER_LABEL, applyNeedFilter, needCounts, needFilters, whatNeedsMe, type NeedFilter, type NeedItem } from "../whatNeedsMe";
 import { isoDay } from "../projects";
@@ -299,7 +299,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         </div>
       )}
       <BlockedEscalation org={org} routedToMe hideEmpty onSummary={setDecisions} />
-      {readError && <p role="alert">{readError}</p>}
+      <Failed error={readError} />
       {(!loaded || rows.error) && <Async res={rows} rows={3}>{() => null}</Async>}
       {!filtered && loaded && !rows.loading && !rows.error && merged.items.length === 0 && decisions.count === 0 &&
         (extra?.dueTaskCheck === "checking" ? <p class="muted pt-need-empty" role="status">Checking for due tasks…</p>
@@ -377,7 +377,7 @@ function AssignedPlanPreview({ account, person, org, row }: {
   return <section aria-label={outcome ? `Decision on ${plan}` : revision ? `Agent plan preview: ${plan}` : "Feedback on the agent plan"}>
     {!view || view.kind === "error" ? <Button size="sm" onClick={() => void open()}>{outcome ? `Read ${what}` : revision ? `Preview ${plan}` : "Read feedback"}</Button> : null}
     {view?.kind === "loading" && <p role="status">Opening the {what}…</p>}
-    {view?.kind === "error" && <p role="alert">Mini could not open the {what}. The review may have changed. Try again, or open the task on the board.</p>}
+    {view?.kind === "error" && <Failed error={`Mini could not open the ${what}. The review may have changed. Try again, or open the task on the board.`} />}
     {view?.kind === "feedback" && revision && <p>Version {version} · Read-only preview. Open the review in Board to record a decision.</p>}
     {view?.kind === "feedback" && <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{view.text}</p>}
     {view && <Button size="sm" onClick={close}>{outcome ? "Close decision" : revision ? "Close preview" : "Close feedback"}</Button>}
@@ -450,7 +450,7 @@ function ExternalReviewLine({ account, review, onRefreshed }: { account: string;
           </Button>
         )}
       </div>
-      {failed && <p role="alert">Could not confirm the linked review check. The last saved status is still shown.</p>}
+      {failed && <Failed error="Could not confirm the linked review check. The last saved status is still shown." />}
       <div>{w.mirrored}. {w.miniOwned}.</div>
     </section>
   );

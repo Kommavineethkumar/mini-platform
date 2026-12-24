@@ -3,10 +3,10 @@ import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, M
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, runFailed, runFailure } from "../core";
+import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, runFailed, runFailure, slugify } from "../core";
 import { followersOf, goneWords } from "../chain";
 import { FINISHED, eventPast, fillFor, needsEvent, suggestedFill } from "../events";
-import { eventOf, waitWords } from "../when";
+import { waitWords, waitsOn } from "../when";
 import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain, openLibrary } from "./api";
 import { Detail } from "./Detail";
 import { type DeletedItem, UNDO } from "../recentlyDeleted";
@@ -45,8 +45,10 @@ import { showHere } from "./showHere";
 import { useLab } from "./useLab";
 import type { IdeaNote } from "../ideas";
 import { Ideas } from "./Ideas";
+import { MadeIdeas } from "./MadeIdeas";
+import type { MadeIdea } from "../madeIdeas";
 import { RoutineViewSwitch, Week, useRoutineWeek } from "./Week";
-import { isSlashToFocus } from "./slash";
+import { escapeClears, isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
 import { waitingIn } from "../question";
 import { ended, nextRunOf, skipping } from "../skip";
@@ -99,6 +101,8 @@ type Panel =
   | { kind: "answer"; runId: string; routineId?: string }
   /** `start`: what a link filled in (../offer.ts); `at` tells one such link from the next. */
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number; /** Opened to change the answer its last run stopped at. */ fixing?: Fixing }
+  /** A ready idea for an app the person made, filled in and not kept yet. */
+  | { kind: "made"; idea: MadeIdea }
   /** A ready-made automation, not saved yet (../ready/starts.ts). */
   | { kind: "start"; start: Start }
   /** A teammate's ask for cover, looked over before the person says yes to it. */
@@ -405,7 +409,9 @@ export function App() {
   const head = `rc-head${tab === "recipes" && !compact ? " rc-stay" : ""}`;
   const search = tab === "recipes" && (
     <div ref={barRef} class={`rc-bar${compact ? " rc-stay" : ""}`}>
-      <div class="rc-search" title="Press / to search. Enter opens the recipe when only one matches.">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the key is pressed in the field inside */}
+      <div class="rc-search" title="Press / to search. Enter opens the recipe when only one matches, and Escape clears the search."
+        onKeyDown={escapeClears(q, clearSearch)}>
         <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220}
           onEnter={() => { const one = shown.length === 1 ? shown[0] : undefined, start = !shown.length && shownStarts.length === 1 ? shownStarts[0] : undefined; if (searching && one) setPanel({ kind: "detail", id: one.id }); else if (start) pickStart(start); }}
           trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clearSearch} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
@@ -477,7 +483,7 @@ export function App() {
                   {shownStarts.length > 0 && <StartsFound starts={shownStarts} onStart={pickStart} />}
                   {near.length > 0 && cards(near, "No matches, but these come close")}
                 </NoMatch>
-              ) : <>{cards(shown)}{shownStarts.length > 0 && <StartsFound starts={shownStarts} onStart={pickStart} />}</>}
+              ) : <>{!searching && <MadeIdeas recipes={d.recipes} actions={d.actions} onOpen={(idea) => setPanel({ kind: "made", idea: { ...idea, recipe: { ...idea.recipe, id: `${slugify(idea.recipe.title).slice(0, 34)}-${Date.now().toString(36).slice(-6)}` } } })} />}{cards(shown)}{shownStarts.length > 0 && <StartsFound starts={shownStarts} onStart={pickStart} />}</>}
             </>
           ) : (<>
             {d.routines && <PausedLine p={pauseAll} rows={d.routines} />}
@@ -574,6 +580,10 @@ export function App() {
         <RoutineSheet key={`start ${panel.start.id}`} recipe={find(panel.start.recipe.id) ?? panel.start.recipe} ready={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} onKeep={find(panel.start.recipe.id) ? undefined : () => api.keepNew(panel.start.recipe)}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
+      {panel.kind === "made" && (
+        <RoutineSheet key={`made ${panel.idea.key}`} recipe={panel.idea.recipe} start={panel.idea.start} idea recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} team={team} onKeep={() => api.keepNew(panel.idea.recipe)}
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+      )}
       {panel.kind === "week" && d.recipes && d.routines && (d.actions.length > 0 || d.catalogue !== "pending") && (
         <SetUpWeek recipes={d.recipes} routines={d.routines} actions={d.actions} starts={starts} onHeld={onHeld} onChanged={() => void d.refresh()} onClose={close} onOther={() => setPanel({ kind: "choose" })} onDone={() => { close(); setTab("routines"); }} />
       )}
@@ -650,7 +660,8 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
     if (focusFell()) list.current?.querySelector<HTMLElement>(`.rc-row-open[aria-describedby="routine-${CSS.escape(id)}-when"]`)?.focus({ preventScroll: true });
   }, [runningRows]);
   // A deleted routine leaves and the rest close up; opening one's history slides the ones under it down instead of dropping them.
-  useListMotion(list, (rows ?? []).map((r) => r.id), { selector: ":scope > .card", layout: open ?? "" });
+  // So does what ran while nobody watched, once it is dismissed.
+  useListMotion(list, [...(rows && away.news ? ["away"] : []), ...(rows ?? []).map((r) => r.id)], { selector: ":scope > :is(.rc-away, .card)", layout: open ?? "" });
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
   if (error && !rows.length) return <ErrorNote error={error} />;
   if (!rows.length) return <RoutineOffers recipes={recipes} actions={actions} starts={starts} onOffer={onOffer} onStart={onStart} onBrowse={onNew} />;
@@ -727,7 +738,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
     /** The last run did not finish, and what it was for is still there to run on. */
     const on = last?.again ? last : undefined;
     // it takes an answer from what happens, so there is nothing to run it with by hand
-    const waits = !on && !!recipe && needsEvent(eventOf(r), recipe.inputs, r.inputs, fillFor(eventOf(r), recipe.inputs, r.eventInputs)) !== null;
+    const waits = !on && !!recipe && needsEvent(waitsOn(r), recipe.inputs, r.inputs, fillFor(waitsOn(r), recipe.inputs, r.eventInputs)) !== null;
     const doFix = () => { if (fix) goFix(fix, { edit: (input) => onEdit(r, input ? { input, was: failed?.fail?.value ?? "", at: Date.now() } : undefined), deleted: onLookDeleted }); };
     return { recipe, editable, failed, fix, stuck, last, on, waits, doFix };
   };
@@ -758,7 +769,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
         const expanded = open === r.id;
         const lastStatus = (last && howItWent(last)) ?? r.host?.lastStatus;
         // Files that arrive together are one start for the host and a run each here.
-        const kept = r.history.filter((h) => !h.missed).length, runs = r.when ? Math.max(r.host?.runs ?? 0, kept) : r.host?.runs ?? kept;
+        const kept = r.history.filter((h) => !h.missed).length, runs = r.when || r.triggerOnEvent ? Math.max(r.host?.runs ?? 0, kept) : r.host?.runs ?? kept;
         const createdBy = r.createdBy === "agent" ? "Created by the agent" : r.createdBy?.startsWith("app:") ? `Created by ${appInfo(r.createdBy.slice(4)).name}` : "";
         const asks = waitingIn(r.history, Date.now());
         // it ran by itself with nobody there, so its row says why it stopped and offers the one step that puts it right

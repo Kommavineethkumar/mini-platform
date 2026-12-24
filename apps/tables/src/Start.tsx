@@ -7,7 +7,7 @@ import { FindFile } from "./FindFile";
 import type { Recent } from "./keep";
 import type { Made } from "./made";
 import { basename, folderOf } from "./policy";
-import { moveRows, useRowStops } from "./rowStops";
+import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import type { Listed } from "./teamTables";
 import type { TeamTables } from "./useTeamTables";
 import { findTables, type Found, type Walked } from "./walk";

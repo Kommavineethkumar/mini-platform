@@ -581,7 +581,7 @@ async fn pages_stream_frames_take_input_and_stay_owned() {
     assert!(frames >= 5, "frames should keep coming while acked (got {frames})");
     assert_eq!(run["store"], "personal");
     let pid = run["pid"].as_u64().unwrap();
-    // Without acks the stream pauses after the window (2 frames), and an ack resumes it.
+    // Without acks the stream pauses after the window (4 frames), and an ack resumes it.
     tokio::time::sleep(Duration::from_millis(300)).await;
     while ev.try_recv().is_ok() {}
     t.wv(&tok, "show", json!({ "id": id })).await;
@@ -596,11 +596,11 @@ async fn pages_stream_frames_take_input_and_stay_owned() {
             }
         }
     }
-    // `show` starts a fresh stream: the host's window (2) plus the frames Chrome itself keeps in
-    // flight (up to 3 in current Chrome) bound what arrives before the app acks; then the stream must pause.
+    // `show` starts a fresh stream: the host's window (4, RAW_FRAME_WINDOW) plus the frames Chrome itself keeps in
+    // flight (2 more here) bound what arrives before the app acks; then the stream must pause.
     // The window is already 1500 ms long, far past the host's 220 ms resting-frame delay: the page is stalled by
     // flow control, not at rest, so the host must not add a resting (PNG) frame of its own to an app that is behind.
-    assert!(!unacked.is_empty() && unacked.len() <= 4, "flow control: {unacked:?} {mimes:?}");
+    assert!(!unacked.is_empty() && unacked.len() <= 6, "flow control: {unacked:?} {mimes:?}");
     assert!(mimes.iter().all(|m| m == "image/jpeg"), "no resting frame while the app is behind: {unacked:?} {mimes:?}");
     t.wv(&tok, "frameAck", json!({ "id": id, "seq": unacked.last().unwrap() })).await;
     let idc = id.clone();
@@ -862,6 +862,7 @@ async fn stale_engines_are_flagged_and_not_started() {
     assert_eq!(old["features"]["drmProbed"], false);
     let fresh = t.engine("dev.test.cr.fresh").await;
     assert_eq!(fresh["stale"], "ok", "{fresh}");
+    assert_eq!(old["startsUntil"], "2020-02-12", "the last day it was started: {old}");
     assert!(fresh.get("warning").is_none_or(|w| w.is_null()), "{fresh}");
     let tok = t.app_token(BROWSER).await;
     let r = t.wv(&tok, "create", json!({ "engine": "dev.test.cr.old", "url": "about:blank", "bounds": {"x":0,"y":0,"w":300,"h":200}, "viewInstance": "v1" })).await;
@@ -1219,6 +1220,33 @@ async fn chromium_presenter_edit_hit_test_history_and_live_developer_toggle() {
     assert_eq!(popup["store"],"personal");
     assert_eq!(t.wv(&tok,"close",json!({"id":id,"viewInstance":"new"})).await.status,403,"the old view's token cannot close the adopted page");
     assert_eq!(t.wv(&fresh,"close",json!({"id":id})).await.status,200);
+    t.host.shutdown.shutdown();
+}
+
+/// A site that takes its time does not hold up the page that opens it, and when it fails after all the page still says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_slow_site_does_not_hold_up_its_page_and_its_late_failure_is_told() {
+    if !have_chrome() { return; }
+    let t=start().await;
+    t.install(pack_manifest(PACK_A,&"0".repeat(64),1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok=t.view_token(BROWSER,Some("pane-1")).await;
+    let mut events=t.events(&tok).await;
+    // Start the engine first, so that only the site is timed below.
+    assert_eq!(t.wv(&tok,"create",json!({"engine":PACK_A,"url":"about:blank","bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"pane-1"})).await.status,200);
+    // It takes the connection, says nothing for three seconds, and hangs up.
+    let slow=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url=format!("http://127.0.0.1:{}/",slow.local_addr().unwrap().port());
+    tokio::spawn(async move { while let Ok((socket,_))=slow.accept().await { tokio::spawn(async move { tokio::time::sleep(Duration::from_secs(3)).await; drop(socket); }); } });
+    let at=Instant::now();
+    let made=t.wv(&tok,"create",json!({"engine":PACK_A,"url":url,"bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"pane-1"})).await;
+    assert_eq!(made.status,200,"{}",made.body);
+    assert!(at.elapsed()<Duration::from_secs(2),"create waited for the site: {:?}",at.elapsed());
+    assert_eq!(made.body.get("navigationError"),None,"{}",made.body);
+    let id=made.body["id"].as_str().unwrap();
+    let error=wait_for(&mut events,"late navigation error",20,|e|e["event"]=="loadError"&&e["id"]==id).await;
+    assert_eq!(error["url"],url);
+    assert!(error["error"].as_str().unwrap().contains("net::ERR_"),"{error}");
     t.host.shutdown.shutdown();
 }
 

@@ -38,7 +38,8 @@ export function explain(e: unknown): string {
       case "request_expired": return "The request expired before anyone answered it.";
       case "capability_not_granted": case "capability_not_declared": return e.message || "This app is not allowed to do that.";
       case "timeout": return "That took too long and was stopped.";
-      case "upstream_error": return e.message || "The service on the other end did not answer properly.";
+      // What the network library said comes after the colon; it says nothing to a person.
+      case "upstream_error": return e.message.replace(/^(Could not reach the portal): .*$/s, "$1. Check your connection, then try again.") || "The service on the other end did not answer properly.";
       case "worker_error": return e.message ? `The app failed: ${e.message}` : "The app failed while running that.";
       default: return e.message || "Something went wrong.";
     }
@@ -362,6 +363,8 @@ export interface EngineInfo {
   staleDays?: number | null;
   warning?: string | null;
   minUpstream?: string | null;
+  /** The last day (`YYYY-MM-DD`) the host starts this version. */
+  startsUntil?: string | null;
 }
 /** Event `engine.progress`. */
 export interface EngineProgress { id: string; phase: "downloading" | "verifying" | "unpacking" | "warming" | "cancelled" | "ready" | "error"; received?: number; total?: number; error?: string }

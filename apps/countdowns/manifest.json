@@ -810,18 +810,18 @@
         "subtitle": "coming up",
         "items": [
           {
-            "title": "Exam",
-            "subtitle": "12 days · Friday 14 March",
+            "title": "12 days · Exam",
+            "subtitle": "Friday 14 March",
             "icon": "cal"
           },
           {
-            "title": "Lisbon",
-            "subtitle": "40 days · Friday 11 April",
+            "title": "40 days · Lisbon",
+            "subtitle": "Friday 11 April",
             "icon": "cal"
           },
           {
-            "title": "Wedding",
-            "subtitle": "96 days · Friday 6 June, 5 pm",
+            "title": "96 days · Wedding",
+            "subtitle": "Friday 6 June, 5 pm",
             "icon": "cal"
           }
         ]

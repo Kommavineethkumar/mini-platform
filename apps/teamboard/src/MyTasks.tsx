@@ -6,6 +6,7 @@ import { bare, dayString, dueInfo, explain, isAssignedTo, isBotTask } from "./co
 import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { AssigneeMark, BotRun } from "./parts";
+import { openElsewhere } from "./openElsewhere";
 import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
 import { dueGroups } from "./dueGroups";
 import { DueRead, useDueRead } from "./DueRead";
@@ -154,23 +155,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
 
   const openTask = useCallback((t: MyTask) => {
     if (!scope.active) return false;
-    const workspace = bare(t.scope.workspace.id);
-    const project = bare(t.scope.project?.id);
-    if (!workspace) {
-      mini.ui.toastError("Mini could not tell which board this task belongs to.");
-      return false;
-    }
-    const sameBoard = workspace === bare(ctx.workspace) && project === bare(ctx.project);
-    // My Tasks spans the organisation; a task id alone would open the current board, not the assigned task's board. That board
-    // comes beside this one, so looking at one task does not move the reader away (an older Mini goes there).
-    mini.ui.openView({
-      view: "main", params: { task: t.id },
-      ...(!sameBoard ? { context: {
-        account: ctx.account, org: bare(ctx.org), workspace: ctx.account ? `${ctx.account}/${workspace}` : workspace,
-        ...(project ? { project } : {}),
-      }, beside: true } : {}),
-    });
-    return true;
+    return openElsewhere(ctx, t);
   }, [scope, ctx.account, ctx.org, ctx.workspace, ctx.project]);
 
   const openShownTask = (shown: MyTask) => {
