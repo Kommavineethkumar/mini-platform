@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.portal",
   "name": "Portal",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.",
   "icon": "icon.svg",
