@@ -218,6 +218,8 @@ export interface Step {
   unsettled?: boolean;
   /** What speaks against a change its app answered with "ok" (core/change-held.ts). Taken off once it was put right. */
   check?: import("./change-held").ChangeCheck;
+  /** The call was refused for its input (a wrong date, a missing field), so it never ran. */
+  malformed?: true;
   /** The app's answer, or the file read back, shows what this change saved. */
   shown?: true;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
@@ -1510,6 +1512,8 @@ export interface RunOptions {
   memoryConfig?: MemoryConfig;
   /** Minutes east of UTC on the person's device, for actions that take a time zone (routines). */
   tzOffsetMinutes?: number;
+  /** The name of the time zone on the person's device, like `Europe/Paris`: with it a day after a clock change is right too. */
+  timeZone?: string;
   origin?: "ui" | "worker";
   /**
    * Which view of the app runs this (`RunOwnerView`): kept on the run's checkpoint (`ResumePoint.options`), so another
@@ -2412,3 +2416,6 @@ export interface Run {
 
 /** What was said in a chat the person brought in from another assistant (core/brought.ts). It is never part of `items`. */
 export interface Conversation { brought?: import("./brought").BroughtChat }
+
+/** When the person deleted what this run's steps read, wrote and sent (`AgentStore.clearRunRecord`). Its answer, time and cost stay. */
+export interface Run { cleared?: number }

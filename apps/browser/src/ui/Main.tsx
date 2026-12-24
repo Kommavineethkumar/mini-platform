@@ -192,6 +192,7 @@ const LazyPageTablesDialog = lazyModule(() => import("./PageTablesDialog").then(
 const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => m.DownloadsPopover));
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
 import { askWhereOn } from "../askWhere";
+import { permissionName } from "../core/askAnchor";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { BlockedNote, EngineAskNote, FailedNote, LinkWarnNote, PageNote, SlowNote, StartingNote } from "./PageNotes";
 import { allowWarned, warnedTabs } from "../linkWarn";
@@ -2266,7 +2267,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               </MenuGroup>
             </>}
             {!standalone && <MenuGroup {...MENU_GROUPS.share} groups={menuGroups}>
-              {canAskTeamPage(tab) && <MenuItem icon="users" onClick={() => { setMenu(null); if (tab) sendPage(tab); }}>Send to a teammate…</MenuItem>}
+              {canAskTeamPage(tab) && <MenuItem icon="send" onClick={() => { setMenu(null); if (tab) sendPage(tab); }}>Send to a teammate…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="share" onClick={() => { setMenu(null); if (tab) askTeamPage(tab); }}>Add to team reading list…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); if (tab) askTeamWatch(tab); }}>Watch with the team…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="link" onClick={() => { setMenu(null); if (tab) askTeamLink(tab); }}>Short link for this page…</MenuItem>}
@@ -2329,7 +2330,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               {settings.value.labsPageChecks && <LazyPageCheckItems tab={tab} onDone={() => setMenu(null)} />}
               {settings.value.labsPageCalls && web && <LazyPageCallsItem onDone={() => setMenu(null)} />}
             </MenuGroup>}
-            {snoozed.length > 0 && <MenuGroup id="g:snoozed" label={`Snoozed (${snoozed.length})`} icon="history" groups={menuGroups}><SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} /></MenuGroup>}
+            {snoozed.length > 0 && <MenuGroup id="g:snoozed" label={`Snoozed (${snoozed.length})`} icon="clock" groups={menuGroups}><SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} /></MenuGroup>}
           </>}
           {/* It cannot be undone, so it never waits inside a group. */}
           {summary.hasPrivate && <MenuSep />}
@@ -2526,11 +2527,6 @@ function demoFromQuery() {
     if (want.includes("auth")) queuePrompt({ kind: "auth", requestId: "demo2", wvId: "demo", tabId: id, host: "intranet.example.com", realm: "Staging", scheme: "basic", isProxy: false, at: Date.now() });
   }, 200);
 }
-
-const permissionName = (p: string) => {
-  const names: Record<string, string> = { geolocation: "Location", camera: "Camera", microphone: "Microphone", notifications: "Notifications", "clipboard-read": "Clipboard", midi: "MIDI devices", screen: "Screen sharing" };
-  return names[p] ?? p.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
-};
 
 function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: string; title: string; private: boolean; agent: boolean; profile?: string }; x: number; y: number; onClose(): void; onEngine(): void }) {
   const host = hostOf(tab.url);

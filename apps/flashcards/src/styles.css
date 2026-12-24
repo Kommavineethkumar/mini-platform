@@ -205,3 +205,12 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .suggested blockquote { margin: 0; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--hair2); font-size: var(--fs-sm); color: var(--muted); }
 .suggested .says > .warn { justify-self: start; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--warn-wash); }
 .times { display: grid; gap: var(--sp-3); }
+
+/* Forced colours drop shadows and fills: a card and an answer keep their edge, and one's own choice stands out from the others. */
+@media (forced-colors: active) {
+  .due-now, .stage, .try, .answers button { border: 1px solid CanvasText; }
+  .choices button { border-color: CanvasText; }
+  .choices button[data-own] { border-color: Highlight; }
+  .meter { outline: 1px solid CanvasText; }
+  .meter span { background: CanvasText; forced-color-adjust: none; }
+}

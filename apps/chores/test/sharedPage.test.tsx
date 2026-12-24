@@ -321,6 +321,10 @@ describe("a chore with parts", () => {
   const flip = async (label: string) => { await act(async () => { box(label).click(); }); await settle(); };
   const asha = (...parts: string[]) => put("asha", partsId("bins1", "asha"), { name: "Asha", round: "2026-12-10", parts });
   const open = async (more = {}) => { await put("asha", factsId("bins1"), kitchen(more)); await mount(); await press("Clean the kitchen"); };
+  it("asks before typed parts are lost", async () => {
+    await mount(); await press("Add shared chore"); await press("More details"); await type("Parts, one on each line", "Counters");
+    await press("Close"); expect(document.body.textContent).toContain("Leave without saving?");
+  });
   it("gets them when it is added, one on each line, and changes them later without losing what else it is", async () => {
     await mount();
     await press("Add shared chore"); await type("What needs doing", "Clean the kitchen"); await press("More details");

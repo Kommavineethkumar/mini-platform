@@ -569,15 +569,22 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 :where(button, a[href], [role="button"]):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 @media (prefers-contrast: more) {
-  .w, .sg-card, .fc { box-shadow: 0 0 0 1px var(--hair3); }
-  .w:hover { box-shadow: 0 0 0 1.5px var(--ink); }
+  .sg-card, .fc { box-shadow: 0 0 0 1px var(--hair3); }
+  .w:not(.bare) > .wg::after { box-shadow: inset 0 0 0 1px var(--hair3); }
+  .w:not(.bare):hover > .wg::after { box-shadow: inset 0 0 0 1.5px var(--ink); }
   .inbox-selected { box-shadow: inset 0 0 0 1.5px var(--ink); }
   .fc-goal, .lk:not(.lk-add) { box-shadow: inset 0 0 0 1px var(--hair); }
 }
 :root[data-contrast="more"] :is(.fc-goal, .lk:not(.lk-add)) { box-shadow: inset 0 0 0 1px var(--hair); }
+/* A widget theme brings its own soft shadow, so the kit's stronger card edge does not reach a tile: its rim is the edge here. */
+:root[data-contrast="more"] .w:not(.bare) > .wg::after { box-shadow: inset 0 0 0 1px var(--hair3); }
+:root[data-contrast="more"] .w:not(.bare):hover > .wg::after { box-shadow: inset 0 0 0 1.5px var(--ink); }
+:root[data-contrast="more"] .inbox-selected { box-shadow: inset 0 0 0 1.5px var(--ink); }
 @media (forced-colors: active) {
   .grid.editing .w.bare > .wg { background: Canvas; }
-  .w, .composer, .sg-card, .lk, .modal, .cat-card { border: 1px solid CanvasText; }
+  .w, .composer, .sg-card, .lk, .modal, .cat-card, .cat-side, .wc, .acts, .pp { border: 1px solid CanvasText; }
+  .sz[aria-pressed="true"], .ga[aria-current="true"], :is(.gc, .acts button, .pp button, .io-tabs button)[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .drop-slot { outline: 2px dashed Highlight; outline-offset: -2px; }
   .inbox-selected { outline: 2px solid Highlight; outline-offset: -2px; }
   .c-send { background: Highlight; color: HighlightText; }
 }
@@ -1000,6 +1007,8 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .tt-all { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-15)); }
 .tt-next { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .tt-quiet { color: var(--muted); }
+.tt-event { flex: 1; min-width: 0; }
+.tt-late { display: block; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 /* The card turned to the team's week (ui/TeamWeek.tsx): the days in a rail, each with one line that may wrap. */
 .tt-head { flex-wrap: wrap; }
 .tt-head > .tt-title { flex: 1 1 5em; }

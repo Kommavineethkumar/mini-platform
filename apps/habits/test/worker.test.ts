@@ -28,6 +28,13 @@ const refused = (action: keyof Actions & string, input: unknown) => expect(worke
 const back = (days: number) => dateText(localDay() - days);
 const add = async (input: Actions["habits.add.v1"]["input"]) => (await run("habits.add.v1", input)).habit;
 
+it("leaves a year of ticks it cannot read as it is, and says so", async () => {
+  const h = await add({ name: "Read" }), key = `ticks:${h.id}:2026`, year = { v: 2, marks: [["2026-01-05", 1]] };
+  host.kv.set(key, structuredClone(year));
+  await expect(worker["habits.tick.v1"]({ id: h.id }, host.ctx)).rejects.toThrow("The ticks of this year could not be read. Nothing was changed, and what was kept is still there. An update of Habits, or a backup, may bring them back.");
+  expect(host.kv.get(key)).toEqual(year);
+});
+
 describe("adding a habit", () => {
   it("needs only a name, and is due every day from today", async () => {
     expect(await add({ name: "  Read  " })).toMatchObject({ name: "Read", every: "day", from: "2026-12-24", howOften: "Every day", status: "active", today: { due: true, state: "open", amount: 0 }, note: "Every day" });

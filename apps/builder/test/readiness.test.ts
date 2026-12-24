@@ -38,7 +38,7 @@ describe("least privilege", () => {
   it("flags a capability the code never uses, with a one-click removal", () => {
     const d = toggleCapability(draftOf("live"), "host.fs", true);
     const c = check(d, "caps.unused");
-    expect(c).toMatchObject({ status: "warn", detail: "host.fs is asked for, but the code never uses it.", fix: { kind: "removeCapability", id: "host.fs" } });
+    expect(c).toMatchObject({ status: "warn", detail: "Files (read) is asked for, but the code never uses it.", fix: { kind: "removeCapability", id: "host.fs" } });
     expect(check(applyFix(d, c.fix!), "caps.unused").status).toBe("pass");
   });
   it("lists each one when several are unused", () => {
@@ -48,7 +48,7 @@ describe("least privilege", () => {
   });
   it("does not count the view's code when the view is off", () => {
     const d = toggleSurface(draftOf("focus"), "main", false); // notify is only used by the view
-    expect(check(d, "caps.unused").detail).toContain("notify");
+    expect(check(d, "caps.unused").detail).toContain("Notifications");
   });
   it("fails a wildcard host, a missing host list and the whole home folder; warns on unused write access", () => {
     const watch = draftOf("watch");

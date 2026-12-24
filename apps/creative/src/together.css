@@ -332,6 +332,6 @@
 :root[data-motion="reduced"] .creative-app :is(.tg-part.fresh.changed, .tg-part.pointed.changed) { animation: none; box-shadow: 0 0 0 var(--tg-edge) color-mix(in srgb, var(--ok) 60%, transparent); }
 :root[data-motion="reduced"] .creative-app :is(.tg-leave, .tg-slot.gone, .tg-doing-words.was), :root[data-motion="reduced"] .creative-app .tg-phase:is(.rung-built, .rung-stopped)::after { display: none; }
 @media (forced-colors: active) {
-  .creative-app .tg { border: 1px solid CanvasText; } .creative-app .tg-ring { border-color: Highlight; } .creative-app .tg-part.button { border: 1px solid CanvasText; }
+  .creative-app .tg, .creative-app .tg-sheet { border: 1px solid CanvasText; } .creative-app .tg-ring { border-color: Highlight; } .creative-app .tg-part.button { border: 1px solid CanvasText; }
   .creative-app .tg-pin { border-color: CanvasText; } .creative-app .tg-finished-mark, .creative-app .tg-finish-sketch { border: 1px solid CanvasText; } .creative-app .tg-part.pointed { outline-color: Highlight; } .creative-app .tg-part.now { outline: 2px solid Highlight; }
 }

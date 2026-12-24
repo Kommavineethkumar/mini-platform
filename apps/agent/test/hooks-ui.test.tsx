@@ -10,7 +10,8 @@ import { READY_HOOKS } from "../src/core/ready-hooks";
 import { MemoryKv } from "../src/core/store";
 import { filterCommands, paletteCommands } from "../src/ui/CommandPalette";
 import { HookActions, readHooks } from "../src/ui/controllerHooks";
-import { HooksSheet, stepWords } from "../src/ui/Hooks";
+import { HooksSheet } from "../src/ui/Hooks";
+import { stepWords } from "../src/ui/hookWords";
 import { ThreadNote } from "../src/ui/parts";
 
 const root = document.createElement("div");
