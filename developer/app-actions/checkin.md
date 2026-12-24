@@ -8,7 +8,7 @@ Agree on check-in days and on questions of your team’s own, share project chec
 | --- | --- | --- |
 | [Draft a check-in](#draft-a-check-in) | Writes the words of a check-in from the person’s tasks, without posting: finished since their last check-in (or in the last 7 days), up to 7 likely next, and blocked. | Reads |
 | [Read earlier check-ins](#read-earlier-check-ins) | Lists check-ins of the project or workspace in front, newest first: id, who wrote it, day, health and text. | Reads |
-| [Who has what while somebody is away](#who-has-what-while-somebody-is-away) | What teammates who are away handed over in this project, the day each is back, who has or was asked to take each thing, and what is with nobody. | Reads |
+| [Show who has what while somebody is away](#show-who-has-what-while-somebody-is-away) | What teammates who are away handed over in this project, the day each is back, who has or was asked to take each thing, and what is with nobody. | Reads |
 | [Preview a weekly project check](#preview-a-weekly-project-check) | Shows what a weekly check of a team project would gather (overdue test tasks and reviews left waiting), who would read it and when it runs. | Reads |
 | [List weekly project checks](#list-weekly-project-checks) | Lists the weekly project checks with their ids: when each runs next, what each run gathered, what failed and who saw the result. | Reads |
 | [Change one of my check-ins](#change-one-of-my-check-ins) | In the person’s own workspace only. | Changes |
