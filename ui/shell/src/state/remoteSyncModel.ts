@@ -6,6 +6,7 @@ import { handItem, type HandDigest } from "../../../../apps/remote/src/remotehan
 import { runCardItem, type RunCardDigest } from "../../../../apps/remote/src/runcard";
 import { toPhoneItem, type ToPhone } from "../../../../apps/remote/src/tophone";
 import { padItem, type PadDigest } from "../../../../apps/remote/src/phonepad";
+import { statusItem, type StatusDigest } from "../../../../apps/remote/src/mystatus";
 import { teamItem, type TeamDigest } from "../../../../apps/remote/src/teamcard";
 import { CORE, type ViewItem } from "./layout";
 import type { SharedView } from "./sharedItems";
@@ -37,6 +38,8 @@ export interface RemoteSyncInput {
   phonepad?: PadDigest | null;
   /** What teammates handed to the person and ask of them, one more status item; only how many while locked. */
   team?: TeamDigest | null;
+  /** What the person says of how things are with them, for the paired phone (state/phoneStatus.ts). */
+  mystatus?: StatusDigest | null;
 }
 
 const realApp = (id: string) => id !== CORE && id !== REMOTE_APP_ID;
@@ -82,7 +85,7 @@ export function buildRemoteState(input: RemoteSyncInput, lastActiveAppId: string
       tooltip: s.tooltip, progress: s.progress, tint: s.tint,
       menu: s.menu?.map(({ id, label }) => ({ id, label })),
     }))), ...(input.sayland ? [digestItem(input.sayland)] : []), ...(input.remotehand ? [handItem(input.remotehand)] : []),
-      ...(input.runcard ? [runCardItem(input.runcard)] : []), ...(input.phonepad ? [padItem(input.phonepad)] : []), ...(input.team ? [teamItem(input.team)] : []),
+      ...(input.runcard ? [runCardItem(input.runcard)] : []), ...(input.phonepad ? [padItem(input.phonepad)] : []), ...(input.team ? [teamItem(input.team)] : []), ...(input.mystatus ? [statusItem(input.mystatus)] : []),
       ...(input.tophone ? [toPhoneItem(input.tophone)] : [])],
     presenting: input.presenting,
     ...(input.shared?.length && !input.locked ? { shared: input.shared } : {}),

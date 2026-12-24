@@ -61,7 +61,8 @@ import { LOST, useTurns } from "./useTurns";
 import { cut, type Meeting } from "./talk";
 import { takesTimeOf } from "./freeTime";
 import { addThing, bringTo, broughtTo, sameKey } from "./bring";
-import { gather, hasReady, leftLastTime, readyFor, whoSaid } from "./getReady";
+import { gather, hasReady, readyFor, whoSaid } from "./getReady";
+import { EarlierTimes } from "./EarlierTimes";
 import { GetReady } from "./GetReadyCard";
 import { BringList } from "./BringList";
 import { useBring } from "./useBring";
@@ -1892,6 +1893,15 @@ export function App() {
   // Who leads it, between the two.
   const whoLeads = whoIsComing && meeting && theirs && editing && talk.state === "ready" ? <TurnsAbout key={`${meeting.event}@${meeting.day}`} turns={turns} id={meeting.event} event={theirs} day={meeting.day} over={meeting.end <= now} /> : undefined;
 
+  // "Earlier times of a meeting" (Labs, earlier.ts): the thread of a repeating event, under what to talk about now.
+  const earlier = labs.earlier && meeting && toTalkAbout && talk.me ? talk.earlier(meeting) : [];
+  const threadOf = earlier.length > 0 && meeting && talk.me ? <EarlierTimes key={`${meeting.event}@${meeting.day}`} times={earlier} me={talk.me} points={talk.points(meeting)}
+    onAgain={talk.readOnly || meeting.end <= now ? undefined : async (what) => {
+      const done = "text" in what ? await talk.add(meeting, [what.text]) : (await talk.bring(meeting, { start: what.start, points: [what.point] })).count;
+      if (done === 0) throw new Error("This is as many points as one meeting holds, or somebody was first.");
+    }}
+    openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }} /> : null;
+
   // Ask which time suits (WhichTimeView.tsx).
   const openQuestion = (id: string) => { setNotice(null); offerOnly(null); setOpen({ mode: "which", id }); };
   const busyThen = (people: Person[], span: Span) => inTheWay({ stored, people, me, span, shared: busy.shared });
@@ -1909,16 +1919,15 @@ export function App() {
   const readyNow = labs.getReady ? readyFor(next, now, isMine) : null;
   const readyOf = (o: Occurrence) => {
     if (o.id !== readyNow?.id || hiddenReady.has(`${o.private} ${o.id}`)) return null;
-    const event = stored.find((s) => s.private === o.private && s.id === o.eventId), kept = labs.bring ? bring.of(bringTo(o.eventId, o.private, o.repeating, o.day).event) : undefined;
-    if (!event) return null;
+    const kept = labs.bring ? bring.of(bringTo(o.eventId, o.private, o.repeating, o.day).event) : undefined;
     const on: Meeting = { event: o.eventId, day: o.day, start: o.value.start, end: o.value.end };
     const brought = kept ? broughtTo(kept, bringTo(o.eventId, o.private, o.repeating, o.day)) : [];
     // An event made from a note or a page has that ready from the start.
-    const made = labs.bring ? thingSent(withFrom(event).from) : null;
+    const event = stored.find((s) => s.private === o.private && s.id === o.eventId), made = labs.bring && event ? thingSent(withFrom(event).from) : null;
     const all = made && !brought.some((b) => sameKey(b.what) === sameKey(made.what)) ? [{ ...made, id: "from", at: 0 }, ...brought] : brought;
     const ready = gather({
       who: whoSaid(whoOf(o), o, me), things: all, me, points: o.private ? [] : talk.points(on), open: o.private ? null : talk.last(on),
-      left: o.private ? null : leftLastTime(event, o.value.start, (day) => talk.left({ event: o.eventId, day })),
+      left: o.private || !o.repeating ? null : talk.earlier(on).find((e) => e.steps.length > 0) ?? null,
     });
     return { ready, all };
   };
@@ -2287,7 +2296,7 @@ export function App() {
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
           replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
-          talk={whoLeads || toTalkAbout ? <>{whoLeads}{toTalkAbout}</> : undefined}
+          talk={whoLeads || toTalkAbout ? <>{whoLeads}{toTalkAbout}{threadOf}</> : undefined}
           bring={bringFor(editing, open.day)}
           onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id)}
