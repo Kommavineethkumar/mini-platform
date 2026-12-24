@@ -30,3 +30,5 @@
 .ntf-open[data-open] svg { transform: rotate(180deg); }
 :root[data-motion="reduced"] .ntf-open svg { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ntf-open svg { transition: none; } }
+/* "Play it" beside the switch for the sound (AgentSound.tsx). */
+.ntf-sound { display: inline-flex; align-items: center; gap: var(--sp-2); }
