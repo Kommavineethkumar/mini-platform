@@ -26,9 +26,7 @@ import { MutedGroup } from "./InboxMuted";
 import { GivenGroup } from "./InboxGiven";
 import { SnoozedGroup } from "./InboxSnoozed";
 import { BAND_ICON } from "./PaneCount";
-import { FramePeopleHere, PresenceStack } from "./PresenceStack";
-import { wireJoinMe } from "../state/joinMe";
-import { wirePeopleHere } from "../state/peopleHere";
+import { FramePeopleHere, PresenceStack, wireTeamHere } from "./PresenceStack";
 import "./inbox.css";
 import "./toastRow.css";
 
@@ -322,6 +320,6 @@ function LoneInbox() {
 
 /** The one mount point in the top bar. */
 export function TopbarInbox() {
-  useEffect(() => { wireInbox(); wireCatchUp(); wireAgentAttention(); wirePeopleHere(); wireJoinMe(); }, []);
+  useEffect(() => { wireInbox(); wireCatchUp(); wireAgentAttention(); wireTeamHere(); }, []);
   return <span class="tb-inbox-wrap nodrag" data-rest-scope=""><PresenceStack /><InboxButton quiet /></span>;
 }

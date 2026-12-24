@@ -1,25 +1,27 @@
 // Shared chats: the page with what the team shared, newest first, and the one that is picked beside it (narrow, one or the
 // other), and the dialog that shares or updates one. Both stand on one open room. docs/design/agent-shared-chats.md
-import { ago, Avatar, Banner, Button, Dialog, EmptyPanel, Field, Icon, IconButton, inShell, LinkButton, SettingRow, Spinner, Toggle, useListMotion } from "@mini/kit";
+import { ago, Avatar, Banner, Button, Dialog, EmptyPanel, Field, Icon, IconButton, IconSwapButton, inShell, LinkButton, SettingRow, Spinner, Toggle, useListMotion } from "@mini/kit";
 import { NO_SHARED_INFO, type SharedInfo } from "@mini/types/sharedItem";
 import { Fragment } from "preact";
 import { memo } from "preact/compat";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isAskKey } from "../../core/team/asks";
 import { shareWords } from "../../core/team/jobs";
 import type { Hit } from "../../core/team/search";
-import { filterChats, messages, type SharedChat, type SharedCopy, type SharedTurn } from "../../core/team/shared";
+import { filterChats, isOver, messages, type SharedChat, type SharedCopy, type SharedTurn } from "../../core/team/shared";
 import type { Tip } from "../../core/team/tips";
 import type { Controller } from "../controller";
+import { copyText } from "../copy";
 import { messageBox } from "../keyFocus";
 import { Markdown } from "../markdown";
+import { quoteText } from "../MessageMenu";
 import { AskPane, AskRow } from "./Asks";
 import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
 import { CatchUp } from "./CatchUp";
 import type { Door, DoorState } from "./door";
 import { useInside } from "./inside";
 import { PartLine } from "./Parts";
-import { ShareChat } from "./ShareChat";
+import { endDay, ShareChat } from "./ShareChat";
 import { Stands } from "./Stands";
 import { SuggestDialog, TipList } from "./Tips";
 import { type OwnState, type TeamHost, useTeamChats } from "./useTeamChats";
@@ -91,12 +93,13 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
   const ask = asks.find((a) => a.id === pick), asked = pick !== undefined && isAskKey(pick);
   const chat = rows.find((r) => r.id === pick);
   // What was picked, kept so its going away can be said instead of the pane just emptying.
-  const was = useRef<{ id: string; title: string }>();
+  const was = useRef<{ id: string; title: string; until?: number }>();
   if (chat) was.current = chat;
   else if (ask) was.current = { id: ask.id, title: askTitle(ask) };
   const busy = rows.filter((r) => host.doing(r)?.is === "working").length;
   const known = state === "live" || state === "offline";
   const some = rows.length + asks.length > 0, asksKnown = desk.state === "live" || desk.state === "offline" || desk.state === "failed";
+  const over = !chat && was.current?.id === pick && isOver(was.current ?? {}, Date.now());
   const gone = known && pick !== undefined && (asked ? asksKnown && !ask : !chat);
   const list = useRef<HTMLUListElement>(null);
   const pane = useRef<HTMLElement>(null);
@@ -188,7 +191,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
                   {chat ? <Reader key={chat.id} c={c} host={host} chat={chat} found={inside.hits.get(chat.id)?.at} now={now} back={back} onUpdate={onUpdate} onOpenChat={onOpenChat} onTold={onTold} onPick={(id) => { jump.current = "pane"; onPick(id); }} />
                     : ask ? <AskPane key={ask.id} c={c} door={door} desk={desk} ask={ask} when={(at) => when(at, now)} back={back} onOpenChat={onOpenChat} />
                     : gone && asked ? <EmptyPanel fill icon="chat" announce title="This question is no longer there" body={was.current?.id === pick ? "It was taken off the list." : "It was taken off the list, or it was asked somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
-                    : gone ? <EmptyPanel fill icon="chat" announce title="This chat is no longer shared" body={was.current?.id === pick ? `${was.current?.title} was taken off the list.` : "The person who shared it took it off the list, or it was shared somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
+                    : gone ? <EmptyPanel fill icon="chat" announce title="This chat is no longer shared" body={over ? `${was.current?.title} was shared for a while, and that time is over.` : was.current?.id === pick ? `${was.current?.title} was taken off the list.` : "The person who shared it took it off the list, or it was shared somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
                       : asked ? <EmptyPanel fill kind="loading" title="Opening the question" /> : <EmptyPanel fill icon="chat" title={asks.length ? "Choose something to read" : "Choose a chat to read"} body={asks.length ? "Pick any question or chat in the list." : "Pick any chat in the list."} />}
                 </section>}
               </div>}
@@ -254,6 +257,10 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     await ready;
     if (then) c.usePrompt(then);
   };
+  // One answer as a quote to write under. The whole chat goes along, so their agent knows the rest.
+  const goOnNow = useRef(goOn);
+  goOnNow.current = goOn;
+  const about = useCallback((words: string) => void goOnNow.current(quoteText(words)), []);
   // One line of its checklist, in a chat of this person's own.
   const startPart = (text: string) => void goOn(`Do only this part of the checklist: “${text}”.`);
 
@@ -312,7 +319,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
       {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
       <div>
         <h2>{chat.title}</h2>
-        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? ` · updated ${when(chat.updatedAt, now)}` : ""} · {messages(chat.turns)}{top ? ` · kept at the top by ${top.by.id === host.me?.id ? "you" : top.by.name}` : ""}</p>
+        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? ` · updated ${when(chat.updatedAt, now)}` : ""} · {messages(chat.turns)}{chat.until ? ` · until ${endDay(chat.until, now)}` : ""}{top ? ` · kept at the top by ${top.by.id === host.me?.id ? "you" : top.by.name}` : ""}</p>
       </div>
       {may && <IconButton icon="pin" pressed={!!top} active={!!top} label={`Keep at the top for ${host.team}`} title={top ? "Take it off the top" : `Keep at the top for everyone in ${host.team}`} disabled={!host.topLive} onClick={() => void keep()} />}
     </header>
@@ -348,7 +355,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     {opened.kind === "ready" ? <>
       {opened.copy.stands && <section class="tc-stood" aria-label="Where it stands"><h3>Where it stood {when(chat.updatedAt, now)}</h3><Stands items={opened.copy.stands} under={(item) => item.state === "done" ? null : <PartLine host={host} chat={chat} item={item} mine={mine} now={now} onStart={startPart} onError={setError} />} /></section>}
       {since !== undefined && <p class="tc-note"><Icon name="chat" size={13} /><span>{fewer(opened.copy.turns.length - since)} since you read it. <LinkButton size="sm" onClick={() => setJump((n) => n + 1)}>Show what's new</LinkButton></span></p>}
-      <Turns turns={opened.copy.turns} by={mine ? "You" : chat.by.name} found={found} since={since} jump={jump} />
+      <Turns turns={opened.copy.turns} by={mine ? "You" : chat.by.name} found={found} since={since} jump={jump} onAsk={mine ? undefined : about} />
     </>
       : opened.kind === "reading" ? <div class="tc-wait" role="status"><Spinner /><p>Opening the chat…</p></div>
         : <EmptyPanel size="compact" kind="error" title="This chat can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}
@@ -363,7 +370,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
 /** The messages. What a person typed is shown as typed; an answer keeps its headings, lists and code, and can act on nothing here. */
 const fewer = (n: number) => n === 1 ? "1 new message" : `${n.toLocaleString("en-US")} new messages`;
 
-const Turns = memo(function Turns({ turns, by, found, since, jump }: { turns: SharedTurn[]; by: string; found: number | undefined; /** The first message that is new to the reader. */ since: number | undefined; /** Counts the presses that ask to see it. */ jump: number }) {
+const Turns = memo(function Turns({ turns, by, found, since, jump, onAsk }: { turns: SharedTurn[]; by: string; found: number | undefined; /** The first message that is new to the reader. */ since: number | undefined; /** Counts the presses that ask to see it. */ jump: number; /** Ask their own agent about these words. */ onAsk: ((words: string) => void) | undefined }) {
   const fresh = useRef<HTMLLIElement>(null);
   useEffect(() => {
     const it = fresh.current, side = it?.closest(".tc-pane");
@@ -381,6 +388,12 @@ const Turns = memo(function Turns({ turns, by, found, since, jump }: { turns: Sh
   }, [found]);
   return <ol class="tc-turns">{turns.map((t, i) => <Fragment key={i}>{i === since && <li ref={fresh} tabIndex={-1} class="tc-since"><span>New since you read it</span></li>}<li ref={i === found ? at : undefined} class={`tc-turn ${t.who}${i === found ? " found" : ""}`}>
     <p class="tc-who"><strong>{t.who === "person" ? by : "Agent"}</strong>{i === found && <small class="tc-mark"><i aria-hidden="true" />Found here</small>}</p>
-    {t.who === "person" ? <p class="tc-plain">{t.text}</p> : <Markdown text={t.text} inert />}
+    {t.who === "person" ? <p class="tc-plain">{t.text}</p> : <><Markdown text={t.text} inert /><AnswerActs text={t.text} onAsk={onAsk} /></>}
   </li></Fragment>)}</ol>;
 });
+
+/** For a part of an answer there is Mini's own menu, which stands by any words that are selected. */
+const AnswerActs = ({ text, onAsk }: { text: string; onAsk: ((words: string) => void) | undefined }) => <div class="tc-answer">
+  <IconSwapButton class="sm" icon="copy" activeIcon="check" label="Copy" activeLabel="Copied" size={14} onClick={() => copyText(text)} />
+  {onAsk && <LinkButton size="sm" tone="muted" title="Starts a new chat with this chat and this answer in it. Nothing is sent until you write." onClick={() => onAsk(text)}>Ask about this</LinkButton>}
+</div>;

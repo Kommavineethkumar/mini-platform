@@ -4,12 +4,16 @@
 // library.ts.
 import { SAMPLE_PATH } from "../sample/start";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ProjectHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { hostPath } from "../policy";
 import type { ReaderSession } from "../session";
 import { loadStudies, pickKey, pickedFrom, searchStudies, withOpen, type PdfExcerpts } from "./library";
 import type { Excerpt } from "./model";
 import type { StudyApi } from "./useStudy";
+import { inOrder, projectChoice } from "../shelf/marks";
+import { booksOf, shelfPaths } from "../shelf/model";
+import { readRecords } from "../shelf/useShelf";
 
 export interface AllDeps {
   session: ReaderSession;
@@ -19,10 +23,14 @@ export interface AllDeps {
   find(path: string): void;
 }
 
-export type Scope = "this" | "all";
+export type Scope = "this" | "project" | "all";
 export interface AllApi {
   /** More than one PDF of this workspace has excerpts, so there is something to choose between. */
   offered: boolean;
+  /** The choices, "In Trip" among them while the person is in a project (Labs: Projects) with marks in other PDFs than this one. */
+  scopes: { value: Scope; label: string }[];
+  /** The project the list is of, and all that is marked in it, whatever is searched for; none under the other choices. */
+  project?: { name: string; label: string; docs: PdfExcerpts[] };
   scope: Scope;
   setScope(s: Scope): void;
   query: string;
@@ -55,7 +63,7 @@ async function look(path: string): Promise<"there" | "gone" | "unknown"> {
   catch (e) { return (e as { code?: unknown } | null)?.code === "not_found" ? "gone" : "unknown"; }
 }
 
-export function useAllStudies(study: StudyApi, s: { path: string; title: string; name: string }, workspace: string | undefined, deps: AllDeps, moves = 0): AllApi {
+export function useAllStudies(study: StudyApi, s: { path: string; title: string; name: string; status: string }, workspace: string | undefined, deps: AllDeps, moves = 0, project: ProjectHere | null = null): AllApi {
   const [read, setRead] = useState<{ workspace: string; list: PdfExcerpts[] } | null>(null);
   const [chosenScope, setChosenScope] = useState<Scope>("this");
   const [query, setQuery] = useState("");
@@ -63,7 +71,7 @@ export function useAllStudies(study: StudyApi, s: { path: string; title: string;
   const [missing, setMissing] = useState<ReadonlySet<string>>(NO_KEYS);
   const now = useRef(deps);
   now.current = deps;
-  const showing = study.on && study.open && chosenScope === "all";
+  const showing = study.on && study.open && chosenScope !== "this";
 
   // Read when the panel opens, when All PDFs is chosen, and for another PDF or workspace; never with the lab off.
   useEffect(() => {
@@ -81,17 +89,43 @@ export function useAllStudies(study: StudyApi, s: { path: string; title: string;
 
   const { excerpts } = study.study;
   const list = useMemo(() => withOpen(read && read.workspace === workspace ? read.list : [], study.loaded ? { path: s.path, title: s.title || s.name, excerpts } : null), [read, workspace, study.loaded, s.path, s.title, s.name, excerpts]);
-  const offered = study.on && list.length > 1;
-  const scope: Scope = offered ? chosenScope : "this";
-  const found = useMemo(() => (scope === "all" ? searchStudies(list, query) : []), [list, query, scope]);
-  const chosen = useMemo(() => pickedFrom(list, picked), [list, picked]);
+  // The project's own, by book as they stand on its shelf (shelf/): in the project's order, the finished ones last.
+  const [order, setOrder] = useState<readonly string[]>([]);
+  const paths = useMemo(() => (project ? shelfPaths(project.ids) : []), [project]);
+  const mine = useMemo(() => inOrder(list, [...new Set([...order.filter((p) => paths.includes(p)), ...paths])]), [list, paths, order]);
+  const marked = showing ? mine.map((d) => d.path).join("\n") : "";
+  useEffect(() => {
+    let kv: typeof mini.kv | undefined;
+    try { kv = mini.kv; } catch { return; }
+    if (!marked || !kv) return;
+    let live = true;
+    const inside = paths.filter((p) => mine.some((d) => d.path === p));
+    void readRecords(kv, inside, workspace).then((r) => { if (live && r) setOrder(booksOf(inside, r).map((b) => b.path)); });
+    return () => { live = false; };
+  }, [[...marked.split("\n")].sort().join("\n"), workspace]);
+
+  const reading = s.status !== "idle";
+  // Choices that would show the same are one: a project whose only marks are in the open PDF, or that has every PDF with marks.
+  const inProject = !!project && (mine.length > 1 || (mine.length === 1 && mine[0]?.path !== s.path));
+  const scopes: AllApi["scopes"] = !study.on ? [] : [
+    ...(reading ? [{ value: "this" as const, label: "This PDF" }] : []),
+    ...(project && inProject ? [{ value: "project" as const, label: projectChoice(project) }] : []),
+    ...(list.length > (inProject ? mine.length : 1) ? [{ value: "all" as const, label: "All PDFs" }] : []),
+  ];
+  const offered = scopes.length > 1;
+  const has = (v: Scope) => scopes.some((x) => x.value === v);
+  const scope: Scope = has(chosenScope) ? chosenScope : chosenScope === "all" && inProject ? "project" : "this";
+  const base = scope === "project" ? mine : list;
+  const found = useMemo(() => (scope === "this" ? [] : searchStudies(base, query)), [base, query, scope]);
+  // Only what the list holds is sent on: a tick made under All PDFs waits there.
+  const chosen = useMemo(() => pickedFrom(base, picked), [base, picked]);
 
   // Which of the PDFs are still where they were. Asked once per showing, a few at a time, and not while the folder is taken back.
-  const paths = scope === "all" ? list.map((d) => d.path).join("\n") : "";
+  const listed = scope === "this" ? "" : base.map((d) => d.path).join("\n");
   useEffect(() => {
-    if (!paths || now.current.session.folder.closed) return;
+    if (!listed || now.current.session.folder.closed) return;
     let live = true;
-    const waiting = paths.split("\n").slice(0, LOOK_MOST);
+    const waiting = listed.split("\n").slice(0, LOOK_MOST);
     const worker = async () => {
       for (let p = waiting.shift(); p !== undefined && live; p = waiting.shift()) {
         const is = await look(p), path = p;
@@ -100,7 +134,7 @@ export function useAllStudies(study: StudyApi, s: { path: string; title: string;
     };
     for (let i = 0; i < LOOK_AT_ONCE; i++) void worker();
     return () => { live = false; };
-  }, [paths]);
+  }, [listed]);
 
   const pick = useCallback((keys: readonly string[], on: boolean) => setPicked((p) => keys.reduce<ReadonlySet<string>>((m, k) => with_(m, k, on), p)), []);
   const go = useCallback(async (path: string, e: Excerpt) => {
@@ -116,7 +150,7 @@ export function useAllStudies(study: StudyApi, s: { path: string; title: string;
 
   const countOf = (path: string) => list.find((d) => d.path === path)?.excerpts.length ?? 0;
   const find = useCallback((path: string) => now.current.find(path), []);
-  return { offered, scope, setScope: setChosenScope, query, setQuery, found, missing, at: { path: s.path, id: study.focus }, picked, pick, chosen, go, countOf, find };
+  return { offered, scopes, ...(project && scope === "project" ? { project: { name: project.name, label: projectChoice(project), docs: mine } } : {}), scope, setScope: setChosenScope, query, setQuery, found, missing, at: { path: s.path, id: study.focus }, picked, pick, chosen, go, countOf, find };
 }
 
 /** The set with `key` in it or not, as a new set only when that changes it. */

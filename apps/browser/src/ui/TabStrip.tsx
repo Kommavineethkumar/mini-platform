@@ -3,10 +3,11 @@ import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
-import { Icon, IconButton, MenuGroup, MenuItem, MenuSep, formatShortcut, isApplePlatform, useListMotion, useMenuGroups, useScrollEdges } from "@mini/kit";
+import { Icon, IconButton, MenuGroup, MenuItem, MenuSep, formatShortcut, isApplePlatform, useListMotion, useMenuGroups, useScrollEdges, useStripRoom } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
-import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
+import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, SNOOZE_PICK, tabActions, type SidebarAction } from "../core/sidebar";
+import { SNOOZE_PRESETS } from "../core/snooze";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { tabMenuKey } from "../core/tabMenuKeys";
 import { isWebUrl } from "../core/url";
@@ -27,7 +28,6 @@ import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
-import { useStripRoom } from "./rowMotion";
 import { groupTabRows } from "../core/tabMenuGroups";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
@@ -35,8 +35,15 @@ type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElemen
 /** Option on a Mac, Alt elsewhere: the key that makes the + button open its tab in a split. */
 const ALT = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
 const TAB_MENU_WIDTH = 220;
+/** The widest a tab gets in the strip, with the gap beside it (styles.css, .br-chip). */
+const TAB_ROOM = 192;
 /** Tab menu rows shown at rest; every other row waits behind "More…", by itself or in a group (core/tabMenuGroups.ts), and Close stays last. */
 const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "readLater", "unsnooze"]);
+/** The Browser's own picker of a time comes right after its short choices, only here: the sidebar's menus open the shell's. */
+function withSnoozePick(list: SidebarAction[]): SidebarAction[] {
+  const last = SNOOZE_PRESETS.at(-1)?.id;
+  return list.flatMap((a) => (a.id === `snooze:${last}` ? [a, { id: SNOOZE_PICK, label: "Pick a time or repeat…" }] : [a]));
+}
 /** Mute or Unmute is a daily row only when the tab is making sound or already muted. */
 const dailyTabRow = (id: string, t: Tab, sounding: boolean) =>
   DAILY_TAB_IDS.has(id) || ((id === "mute" || id === "unmute") && (sounding || !!t.muted));
@@ -278,7 +285,7 @@ export const TabStrip = memo(function TabStrip() {
   // scrolled (above), so every tab goes to where it will really be. The plus button comes last and follows them. Not while only a
   // window of the tabs is drawn.
   const rowRef = useRef<HTMLDivElement>(null);
-  useStripRoom(stripRef, shown.length);
+  useStripRoom(stripRef, shown.length, TAB_ROOM);
   useListMotion(rowRef, [...shown.map((t) => t.id), "plus"], { ready: !virtualized, selector: "[data-flip-key], :scope > .ib" });
   // The strip has no scrollbar, so a side with more tabs past it fades out (styles.css, .br-strip[data-more-x]).
   useScrollEdges(stripRef, shown.length, "x");
@@ -334,7 +341,7 @@ export const TabStrip = memo(function TabStrip() {
         <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => closeMenu(menu)}>
           {/* "Reset name" is left out of the menu, as in the sidebar's: the rename prompt offers it for a tab that has a name. "Rename group…" is the sidebar's alone for now: it needs a name. */}
           {(() => {
-            const listed = tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true).filter((a) => a.id !== RENAME_RESET_ACTION && a.id !== RENAME_GROUP_ACTION);
+            const listed = withSnoozePick(tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true).filter((a) => a.id !== RENAME_RESET_ACTION && a.id !== RENAME_GROUP_ACTION));
             const close = listed.find((a) => a.id === "close");
             const all = listed.filter((a) => a.id !== "close");
             const sounding = audible.value.has(mt.id);

@@ -4,6 +4,7 @@ import type { Booking, Contents, Trip } from "./core";
 import { daysBetween, dayTitle } from "./days";
 import { capital } from "./core";
 import { byStart, momentsOf } from "./plan";
+import { driverOf, freeSeats } from "./seats";
 
 export interface Way {
   /** The booking that says it: the last one on the way there, the first one on the way home. */
@@ -12,6 +13,8 @@ export interface Way {
   text: string;
   /** Who comes this way, by their ids among the trip's people. */
   who: string[];
+  /** For a car with seats left: how many. `driver`: whose it is, by their id. `fits`: who has no way of their own, and would have one with a seat in it. */
+  free?: number; driver?: string; fits?: string[];
 }
 export interface Coming {
   way: "there" | "home";
@@ -49,10 +52,13 @@ function soon(end: Point, next: Point): boolean {
   return wait === null ? daysBetween(end.day, next.day) <= 0 : wait < NIGHT;
 }
 
-/** The journeys of one person, in the order they are made. Their own car is one when they have nothing else: the one they come with. */
-function journeysOf(bookings: readonly Booking[], id: string, days: Days): Journey[] {
+/** The bookings of one person that take them somewhere: what they ride in, and cars that are for some only. */
+function movesOf(bookings: readonly Booking[], id: string): { rides: Booking[]; cars: Booking[] } {
   const theirs = bookings.filter((b) => b.from && !b.open && (!b.for || b.for.some((p) => p.id === id)));
-  const rides = theirs.filter((b) => RIDES.includes(b.type)), all = rides.length ? rides : theirs.filter((b) => b.type === "car" && b.for);
+  return { rides: theirs.filter((b) => RIDES.includes(b.type)), cars: theirs.filter((b) => b.type === "car" && b.for) };
+}
+/** The journeys of one person, in the order they are made. */
+function journeysOf(all: readonly Booking[], days: Days): Journey[] {
   const out: Journey[] = [], sorted = [...all].sort(byStart);
   // There and back on one day: the last one goes back, however soon that is.
   const back = days.from === days.to && sorted.length > 1 ? sorted.at(-1) : undefined;
@@ -63,19 +69,29 @@ function journeysOf(bookings: readonly Booking[], id: string, days: Days): Journ
   return out;
 }
 
+/** How one person gets there and home. */
+interface Trails { id: string; there?: Journey; home?: Journey; /** Nothing says whether that is their way home. */ unsure: boolean }
+function waysOf(id: string, bookings: readonly Booking[], days: Days, today: string): Trails {
+  const { from, to } = days, { rides, cars } = movesOf(bookings, id);
+  // Their own car is a journey when they have nothing else: the one they come with.
+  const its = journeysOf(rides.length ? rides : cars, days), first = its[0], last = its.at(-1);
+  // Beside a flight, a car is the one they rent there. One that offers seats still brings along whoever has nothing else for that way.
+  const lifts = rides.length ? journeysOf(cars.filter((b) => b.seats), days) : [];
+  // One that everyone takes in the middle of the trip brings nobody there, and nobody home. One of their own does, until half of the
+  // trip is over: from then on it is rather the way home of someone who has nothing for the way there.
+  const comes = first && (first.start.day <= from || (first.own && first.start.day < to && daysBetween(from, first.start.day) * 2 <= daysBetween(from, to))) ? first : undefined;
+  const there = comes ?? lifts.find((j) => j.start.day <= from);
+  // A car stays with them until they are home.
+  const drives = comes?.legs[0]?.type === "car" && its.length === 1;
+  const goes = last && last !== comes && (last.start.day >= to || (last.own && !(comes && soon(comes.end, last.start)))) ? last : undefined;
+  const home = drives ? comes : (goes ?? lifts.find((j) => j !== there && j.start.day >= to));
+  // One of their own that left before today and before the end: they are home, or went somewhere for a day. Nothing says which.
+  return { id, there, home, unsure: !drives && !!home && home.start.day < to && home.start.day < today };
+}
+
 export function comingOf({ team, from, to }: Pick<Trip, "team" | "from" | "to">, { bookings }: Pick<Contents, "bookings">, today: string): Coming | null {
   if (!team || !from || !to || today > to || team.going.length < 2) return null;
-  const all = team.going.map(({ id }) => {
-    const its = journeysOf(bookings, id, { from, to }), first = its[0], last = its.at(-1);
-    // One that everyone takes in the middle of the trip brings nobody there, and nobody home. One of their own does, until half of the
-    // trip is over: from then on it is rather the way home of someone who has nothing for the way there.
-    const there = first && (first.start.day <= from || (first.own && first.start.day < to && daysBetween(from, first.start.day) * 2 <= daysBetween(from, to))) ? first : undefined;
-    // A car stays with them until they are home.
-    const drives = there?.legs[0]?.type === "car" && its.length === 1;
-    const home = drives ? there : last && last !== there && (last.start.day >= to || (last.own && !(there && soon(there.end, last.start)))) ? last : undefined;
-    // One of their own that left before today and before the end: they are home, or went somewhere for a day. Nothing says which.
-    return { id, there, home, unsure: !drives && !!home && home.start.day < to && home.start.day < today };
-  });
+  const gets = (id: string, all: readonly Booking[] = bookings) => waysOf(id, all, { from, to }, today), all = team.going.map(({ id }) => gets(id));
   const arrived = all.every((p) => !p.there || p.there.legs[0]?.type === "car" || p.there.end.day < today);
   const way = today > from && arrived ? "home" as const : "there" as const, ways = new Map<string, Way & { sort: string }>(), none: string[] = [];
   let latest: Point | null = null, known = true;
@@ -89,8 +105,16 @@ export function comingOf({ team, from, to }: Pick<Trip, "team" | "from" | "to">,
     const tellsEnd = ends && (!!end.time || !start.time), point = tellsEnd ? end : start;
     if (way === "there" && (!ends || !end.time)) known = false; else if (!latest || at(end) > at(latest)) latest = end;
     const one = ways.get(leg.id) ?? { booking: leg.id, title: leg.title, type: leg.type, text: `${capital(tellsEnd ? words.end : words.start)} ${said(point)}`, who: [], sort: at(point) };
+    const free = leg.type === "car" ? freeSeats(leg) : 0;
+    if (free) { one.free = free; one.driver = driverOf(leg)?.id; }
     one.who.push(p.id);
     ways.set(leg.id, one);
+  }
+  // Whether a seat in it would be their way: tried out, since a flight to somewhere else or a car for the way home changes what counts.
+  for (const w of ways.values()) {
+    if (!w.free) continue;
+    const fits = none.filter((id) => gets(id, bookings.map((b) => (b.id === w.booking ? { ...b, for: [...(b.for ?? []), { id, name: "" }] } : b)))[way]?.legs.some((b) => b.id === w.booking));
+    if (fits.length) w.fits = fits;
   }
   // When everyone comes together, or nobody has anything yet, the bookings themselves say it all.
   if (!ways.size || (ways.size === 1 && !none.length)) return null;

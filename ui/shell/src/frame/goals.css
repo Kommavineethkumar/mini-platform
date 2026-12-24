@@ -32,6 +32,7 @@
 .goals-group { display: flex; flex-direction: column; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .goals-group > h4 { font-weight: var(--fw-medium); }
 .goals-group .mini-check { min-height: var(--hit); padding: var(--sp-1) 0; box-sizing: border-box; line-height: var(--lh); overflow-wrap: anywhere; }
+.goals-aside { margin-inline-end: auto; }
 .goals-out { align-self: flex-start; }
 @media (max-width: 560px) { .goals-words { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .goal-bar > span { transition: none; } }
