@@ -205,17 +205,25 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
       left: {
         all: leftOvers(dinners, meId, today),
         async say(m, portions) {
-          const d = now(m.id), key = leftKey(m.id), was = valueAt(key) as LeftValue | undefined, back = backTo([key]), what = `${d.name}, ${dayInWords(d.date, today)}`;
+          const d = now(m.id), key = leftKey(m.id), was = valueAt(key) as LeftValue | undefined, ifSeq = room?.get(key)?.seq ?? 0, what = `${d.name}, ${dayInWords(d.date, today)}`;
           if (!Number.isInteger(portions) || portions < 0 || portions > LEFT_MAX) throw problem(`Choose a whole number from 1 to ${LEFT_MAX}.`);
           // Changed, it is still the same food, so who said they have some keeps it.
-          await send([portions ? { op: "set", id: key, value: { portions, date: d.date, said: d.left && was ? was.said : newId() } } : { op: "del", id: key }]);
+          const made: LeftValue | undefined = portions ? { portions, date: d.date, said: d.left && was ? was.said : newId() } : undefined;
+          await send(made ? [{ op: "set", id: key, value: made, ifSeq }] : was ? [{ op: "del", id: key, ifSeq }] : []);
           told({ dinners: portions ? "said that some of a dinner is left over" : "said that nothing is left over any more" });
-          return { message: portions ? `${what}: ${counted(portions, "portion")} left over.` : `${what}: nothing left over.`, undo: () => send(back) };
+          return { message: portions ? `${what}: ${counted(portions, "portion")} left over.` : `${what}: nothing left over.`, undo: async () => {
+            const cur = valueAt(key), since = room?.get(key)?.seq ?? 0;
+            if (made ? !cur || !same(cur, made) : cur) throw problem(CHANGED, "conflict");
+            await send(was ? [{ op: "set", id: key, value: was, ifSeq: since }] : cur ? [{ op: "del", id: key, ifSeq: since }] : []);
+          } };
         },
         async have(m, on) {
           const d = now(m.id), key = haveKey(m.id, meId), back = backTo([key]), had = d.left?.have.some((p) => p.id === meId);
           if (on && !had && (!d.left || d.left.have.length >= d.left.portions)) throw problem("Someone else has the last of it.", "conflict");
           if (on !== !!had) await send([on && d.left ? { op: "set", id: key, value: { name: me.name, said: d.left.said } } : { op: "del", id: key }]);
+          // Two may ask for the last of it in the same moment: whoever was later leaves it to the other.
+          const { left } = now(m.id);
+          if (on && !had && left && left.have.findIndex((p) => p.id === meId) >= left.portions) { await send(back); throw problem("Someone else has the last of it.", "conflict"); }
           told({ dinners: on ? "has some of what was left over" : "left some of a dinner for others" });
           return { message: on ? `You have a portion of ${d.name}.` : `The portion of ${d.name} is for someone else.`, undo: () => send(back) };
         },
