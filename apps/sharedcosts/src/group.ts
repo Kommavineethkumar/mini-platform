@@ -318,9 +318,11 @@ export function find<T extends { id: string; name: string }>(all: readonly T[], 
 /** "Ana, Ben and Carla" */
 export const andWords = (words: readonly string[]): string => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
 
+/** "ana" typed in a hurry is Ana. A name with a capital anywhere, a digit or an address stays as it was typed. */
+const asName = (n: string): string => (/^\p{Ll}/u.test(n) && !/[\p{Lu}\d@]/u.test(n) ? n.charAt(0).toUpperCase() + n.slice(1) : n);
 /** Several names typed in one line: "Ana, Ben and Carla". Doubled ones once. */
 export function splitNames(typed: string): string[] {
-  const names = typed.split(/[,;\n]| and | & /i).map(oneLine).filter(Boolean);
+  const names = typed.split(/[,;\n]| and | & /i).map((n) => asName(oneLine(n))).filter(Boolean);
   return names.filter((n, i) => names.findIndex((x) => sameName(x, n)) === i);
 }
 
