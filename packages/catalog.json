@@ -18602,6 +18602,47 @@
           "handler": "worker"
         },
         {
+          "id": "browser.prices.read.v1",
+          "title": "Read the prices on a page",
+          "description": "Looks at a public page once and answers every price on it that is paid again and again, with its plan and how often it is paid. For an app that follows a price page. The page is read signed in nowhere, and nothing is kept.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The page's address, on the public web"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "The page's name, its own words, untrusted"
+              },
+              "prices": {
+                "type": "array",
+                "description": "In the page's order; empty when it shows none",
+                "items": {
+                  "type": "object",
+                  "description": "plan (the name above it, the page's own words, untrusted), amount in the currency's smallest unit (17900 is ₹179.00), currency, guessed (the page shows only a sign many countries share), every and unit (1 month), intro (only at the start), tax and each (for each person)"
+                }
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Looks at the prices on {url} once"
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
           "id": "browser.watch.tick.v1",
           "title": "Check the watched pages that are due",
           "description": "Checks the watched pages whose time has come. Mini runs it by itself while a page is watched.",
@@ -19274,6 +19315,28 @@
           "id": "browser.widget.recent.v1",
           "title": "Recent pages widget",
           "description": "The pages you and your agents visited lately, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.widget.team.v1",
+          "title": "Team pages widget",
+          "description": "The pages your team shared that you have not read, as a widget.",
           "input": {
             "type": "object",
             "properties": {}
@@ -20057,6 +20120,91 @@
             "glance": {
               "text": "15 recent pages",
               "icon": "history"
+            }
+          }
+        },
+        {
+          "id": "team",
+          "title": "Team pages",
+          "description": "The pages your team shared that you have not read, what is needed by a day first.",
+          "action": "browser.widget.team.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Team pages",
+            "value": 3,
+            "subtitle": "pages to read",
+            "items": [
+              {
+                "id": "p1",
+                "title": "Tide tables, January to March",
+                "subtitle": "Needed by tomorrow · Priya · For the Friday sailing",
+                "icon": "cal",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://example.com/tides"
+                  }
+                }
+              },
+              {
+                "id": "p2",
+                "title": "The quiet interface",
+                "subtitle": "Ben · The part on motion",
+                "icon": "globe",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://example.com/quiet"
+                  }
+                }
+              },
+              {
+                "id": "p3",
+                "title": "Harbour office",
+                "subtitle": "Ben",
+                "icon": "globe",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://example.org/harbour"
+                  }
+                }
+              }
+            ],
+            "footer": {
+              "text": "See all team pages",
+              "open": {
+                "app": "dev.mini.browser",
+                "view": "main",
+                "params": {
+                  "team": "pages"
+                }
+              }
+            },
+            "glance": {
+              "text": "3 to read",
+              "icon": "users"
             }
           }
         }
