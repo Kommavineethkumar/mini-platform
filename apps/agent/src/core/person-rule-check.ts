@@ -7,6 +7,8 @@
 import { classifyActionRisk } from "./permissions";
 import { commandsOf, deletes, installs, sends } from "./ready-hooks";
 import type { PersonRule, RuleCheck, RuleKind, RuleOutcome, RuleWhen } from "./person-rules";
+import { amountOf } from "./stain-amount";
+import { sameCurrency } from "@mini/sdk/stain-amount";
 import type { ActionInfo, RiskClass } from "./types";
 
 export interface RuledCall { action: string; input: unknown; risk?: RiskClass; info?: Partial<Pick<ActionInfo, "appId" | "appName" | "sideEffect">>; /** The site a browser step is on. */ host?: string }
@@ -303,30 +305,35 @@ function siteHit(sites: readonly string[], c: RuledCall): boolean {
   return !said.length && /^browser\./.test(c.action) && onSite(c.host?.toLowerCase().replace(/^www\./, ""), sites);
 }
 
-/** An amount as it is written here or there: "1,200.50", "1.200,50", "$ 40". */
-function amountOf(v: string): number | undefined {
-  const s = v.replace(/[^\d.,]/g, "").replace(/[.,]$/, "");
-  if (!/\d/.test(s)) return undefined;
-  const n = Number(/,\d{1,2}$/.test(s) || /\.\d{3},/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, ""));
-  return Number.isFinite(n) ? n : undefined;
-}
-/** Whether a call costs more than `over`. Several prices or a number of pieces with no total leave it unclear. */
-function costHit(input: unknown, over: number): boolean | "unclear" {
-  const found: number[] = [];
+const NAMED_COST = /(?:amount|total|price|cost|sum|value)$/i;
+/**
+ * Whether a call costs more than the rule's amount. It is unclear when the money is another one (nothing here knows today's
+ * rates), when the call does not say which it is, and when there are several prices or pieces and no total.
+ */
+function costHit(input: unknown, over: number, cur = ""): boolean | "unclear" {
+  const found: { n: number; cur: string }[] = [];
   let total = false, many = false;
-  const walk = (v: unknown, key: string, depth: number) => {
-    const named = /(?:amount|total|price|cost|sum|value)$/i.test(key);
+  const walk = (v: unknown, key: string, money: string, depth: number) => {
     if (depth > 5) return;
-    const n = typeof v === "number" ? Math.abs(v) : typeof v === "string" && named ? amountOf(v) : undefined;
-    if (n !== undefined && Number.isFinite(n)) {
-      if (named) { found.push(n); if (/total$/i.test(key)) total = true; }
+    const named = NAMED_COST.test(key);
+    if (typeof v === "number" || typeof v === "string") {
+      const said = typeof v === "string" ? amountOf(v.trim().replace(/^-\s*/, ""), true) : Number.isFinite(v) ? { num: String(Math.abs(v)), cur: "" } : undefined;
+      if (!said) { if (named && typeof v === "string" && /\d/.test(v)) found.push({ n: NaN, cur: "" }); return; }
+      const n = Number(said.num) / (/cents?$|_?minor/i.test(key) ? 100 : 1);
+      if (named) { found.push({ n, cur: said.cur || money }); if (/total$/i.test(key)) total = true; }
       else if (/^(?:quantity|qty|count|units|pieces|nights|seats|tickets)$/i.test(key) && n > 1) many = true;
-    } else if (Array.isArray(v)) for (const x of v) walk(x, "", depth + 1);
-    else if (isRecord(v)) for (const [k, x] of Object.entries(v)) walk(x, named && !/quantity|qty/i.test(k) ? `${k}_value` : k, depth + 1);
+    } else if (Array.isArray(v)) for (const x of v) walk(x, "", money, depth + 1);
+    else if (isRecord(v)) {
+      const said = Object.entries(v).find(([k, x]) => /^(?:currency|currency_?code|cur)$/i.test(k) && typeof x === "string" && x.trim())?.[1] as string | undefined;
+      const mine = said ? amountOf(/^[A-Za-z]{3}$/.test(said.trim()) ? `1 ${said.trim().toUpperCase()}` : `${said.trim()}1`)?.cur ?? "?" : money;
+      for (const [k, x] of Object.entries(v)) walk(x, named && !/quantity|qty/i.test(k) ? `${k}_value` : k, mine, depth + 1);
+    }
   };
-  walk(input, "", 0);
-  if (found.some((n) => n > over)) return true;
-  return !found.length || (!total && (many || found.length > 1)) ? "unclear" : false;
+  walk(input, "", "", 0);
+  const same = (c: string) => !cur || (!!c && sameCurrency(c, cur));
+  if (found.some((x) => x.n > over && same(x.cur))) return true;
+  if (!found.length || found.some((x) => Number.isNaN(x.n) || !same(x.cur))) return "unclear";
+  return !total && (many || found.length > 1) ? "unclear" : false;
 }
 
 // ---------------------------------------------------------------- one rule, one call
@@ -339,7 +346,7 @@ export function checkHits(check: RuleCheck, c: RuledCall, clock: RuleClock): boo
   let unclear = false;
   const part = (hit: boolean | "unclear"): boolean => { if (hit === "unclear") unclear = true; return hit !== false; };
   if (check.people?.length && !part(peopleHit(check, c))) return false;
-  if (check.over !== undefined) { if (!part(costHit(c.input, check.over))) return false; }
+  if (check.over !== undefined) { if (!part(costHit(c.input, check.over, check.cur))) return false; }
   if (check.when) {
     let spans: SpanRead[];
     if (check.kind === "book") {

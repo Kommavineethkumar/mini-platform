@@ -1,0 +1,61 @@
+// How rules and private matters are said in German (person-rule-languages.ts, private-words.ts). Words only; accents are left out on purpose in the rules.
+import { CLOCK, days, type PrivateWords, type RuleTable } from "./shared";
+
+export const rules: RuleTable = {
+  code: "de", name: "German", sign: /\b(?:nie|niemals|nicht|nichts|kein\w*|frag\w*|ohne|nur|niemand\w*)\b/i,
+  words: [
+    ["(?:bitte|ab (?:jetzt|sofort)|von (?:jetzt|nun) an|in zukunft|kunftig|denk(?:e)? (?:daran|dran)|merk(?:e)? dir)[,:]?", " "],
+    ["(?:frag|frage|fragen|fragst) (?:mich|uns|sie) (?:nicht|nie|niemals)(?: mehr| wieder)?|(?:nicht|nie)(?: mehr)? (?:nach)?fragen|hor(?:e)? auf,? (?:mich )?zu fragen", "never ask me again"],
+    ["(?:frag|frage|fragt|fragen sie) (?:mich|uns)(?: (?:immer|bitte|erst|zuerst|vorher|stets))*,? (?:bevor|ehe|wenn|falls)(?: (?:du|ihr|sie|mini))?", "ask me before"],
+    ["(?:frag|frage|fragt|fragen sie) (?:mich|uns)(?: (?:immer|bitte|erst|zuerst|vorher|stets))*,? vor(?: (?:dem|der|den|jedem|jeder|einem|einer))?(?! ?\\d)", "ask me before"],
+    ["(?:bevor|ehe) du (.+?),? (?:frag|frage) (?:mich|uns)(?: (?:immer|erst|zuerst|vorher|bitte|stets))*", "ask me before $1"],
+    ["ohne (?:(?:mich|uns) )?(?:(?:vorher|erst|zuerst) )?(?:zu fragen|nachzufragen|ruckfrage|zustimmung|erlaubnis|meine? (?:erlaubnis|zustimmung|ok|okay|ja|einverstandnis))|ungefragt", "without asking me"],
+    ["(?:frag|frage) (?:mich|uns)(?: (?:immer|bitte))?(?: (?:erst|zuerst|vorher))$", "ask me first"],
+    [`${CLOCK} ?uhr (\\d{2})(?!\\d)`, "$1:$3"], [`${CLOCK} ?uhr`, "$1:$2"],
+    [`${CLOCK} (?:morgens|fruh|vormittags|am (?:morgen|vormittag))`, "$1:$2 am"], [`${CLOCK} (?:abends|nachmittags|am (?:abend|nachmittag))`, "$1:$2 pm"],
+    ["(?:am|jeden) (?:morgen|vormittag)|(?:morgens|vormittags)", "in the morning"], ["(?:am|jeden) nachmittag|nachmittags", "in the afternoon"], ["(?:am|jeden) abend|abends", "in the evening"], ["in der nacht|nachts", "at night"],
+    ["mitternacht", "midnight"], ["mittag", "noon"],
+    ["vor(?= ?\\d| noon| midnight)|fruher als", "before"], ["bis(?: um)?(?= ?\\d)", "until"], ["nach(?= ?\\d| noon| midnight)|spater als", "after"], ["ab(?= ?\\d)", "from"], ["zwischen", "between"], ["von(?= ?\\d)", "from"],
+    ["vor", "before"],
+    ["(?:am )?wochenenden?|wochenends", "on weekends"], ["(?:an )?werktagen?|werktags|wochentags|(?:an )?wochentagen?|(?:an )?arbeitstagen?|unter der woche", "on weekdays"],
+    ...days(["sonntag(?:s|en|e)?", "montag(?:s|en|e)?", "dienstag(?:s|en|e)?", "mittwoch(?:s|en|e)?", "donnerstag(?:s|en|e)?", "freitag(?:s|en|e)?", "(?:samstag|sonnabend)(?:s|en|e)?"]),
+    ["(?:fur )?(?:mehr als|uber)(?= ?[\\d$€£₹])|teurer als", "over"],
+    ["(?:nie|niemals)(?: wieder| mehr)?|auf keinen fall|kein(?:e|en|em|er|es)?|nicht(?: mehr)?", "never"], ["nichts(?: mehr)?", "never anything"], ["niemand(?:em|en)?", "never anyone"],
+    ["es sei denn|ausser wenn", "unless"], ["ausser|bis auf|mit ausnahme von", "except"], ["nur", "only"], ["immer|stets", "always"], ["oder", "or"], ["und", "and"],
+    ["gib(?:st)?(.*?)(?: geld)? aus$", "spend$1"], ["geld (?:ausgeben|ausgibst)|ausgeben|ausgibst|ausgaben", "spend"],
+    ["(?:buch|plan|reservier|vereinbar)(?:e|en|st|t|est|ung|ungen)?|einplanen|einplanst|einzuplanen|zu buchen|ansetzen|einladen|einladst|einladungen?|eintragen", "book"],
+    ["termin(?:e|en|s)?|meetings?|besprechung(?:en)?|treffen|anrufe?n?|telefonate?n?", "meeting"],
+    ["(?:send|schick|verschick|versend|versch?ick)(?:e|en|st|t|est|et)?", "send"], ["(?:veroffentlich|post)(?:e|en|st|t|est)", "post"], ["teil(?:e|en|st)", "share"], ["antwort(?:e|en|est)", "reply"], ["(?:schreib)(?:e|en|st|t)?", "<write>"], ["maile?n?|mailst", "email"], ["(?:leit|weiterleit)(?:e|en|est)(?: weiter)?", "forward"], ["kontaktier(?:e|en|st)", "contact"],
+    ["nachricht(?:en)?|e-?mails?|sms|antworten|beitrage?n?", "message"],
+    ["(?:kauf|einkauf)(?:e|en|st|t)?(?: ein)?", "buy"], ["(?:bezahl|zahl|uberweis)(?:e|en|st|t)?", "pay"], ["bestell(?:e|en|st|t|ung|ungen)?", "order"], ["abonnier(?:e|en|st)", "subscribe"], ["geld", "money"],
+    ["(?:losch|entfern)(?:e|en|st|t|est)?|zu loschen|loschung", "delete"], ["installier(?:e|en|st|t)?|zu installieren", "install"],
+    ["(?:ander|bearbeit|aktualisier|verander)(?:e|en|st|t|n|est)?|zu andern", "change"], ["(?:offn|benutz|nutz|verwend|besuch)(?:e|en|st|t|est|et)?|lies|lesen|liest", "open"], ["geh(?:e|st|en)? (?:auf|zu|in)", "open"],
+    ["irgend(?:etwas|was)|etwas|was", "anything"], ["(?:irgend)?jemand(?:em|en)?", "anyone"], ["(?:allen|jedem|jeden)(?: anderen)?|andere[nr]?", "everyone"],
+    ["(?<=\\p{L}en )sie", " "], ["du (?:darfst|sollst|kannst|musst|wirst)|(?:darfst|sollst|kannst) du|du|mini", " "], ["(?:der|die|das|den|dem|des|ein|eine|einen|einem|einer)", " "], ["mein(?:e|en|em|er)?", "my"], ["mich|mir|uns", "me"], ["jemals|uberhaupt|einfach", " "],
+    ["an", "to"], ["mit", "with"], ["am|auf", "on"], ["im|in|ins|bei", "in"], ["fur", "for"], ["um|zu|zum|zur", " "], ["app", "app"], ["neue[nrs]?", "new"], ["dinge?|sachen?", "thing"], ["programme?|software|apps", "programs"],
+  ],
+};
+
+export const private_: PrivateWords = {
+  matters: {
+    health: "(?:zahn|frauen|haus|haut|augen|kinder|fach)?arzt(?:e|en|es|in|termin\\p{L}*|praxis|besuch\\p{L}*)?|zahnarzt\\p{L}*|krankenhaus\\p{L}*|klinikum|operation|therapie\\p{L}*|therapeut\\p{L}*|psycholog\\p{L}*|psychiat\\p{L}*|physio\\p{L}*|medikament\\p{L}*|schwanger\\p{L}*|fehlgeburt|krebs(?:vorsorge|behandlung|diagnose)?|chemotherapie|diagnose|blutabnahme|blutwerte|krankschreibung|krankgeschrieben|depression\\p{L}*|reha|kur",
+    pay: "gehalt(?:s\\p{L}*)?|gehalter|lohnabrechnung\\p{L}*|lohnerhohung|hypothek\\p{L}*|(?:auto|bank|bau|privat|raten)kredit\\p{L}*|dispo(?:kredit)?|schulden|privatinsolvenz|schufa\\p{L}*|inkasso\\p{L}*",
+    law: "anwalt\\p{L}*|rechtsanwalt\\p{L}*|scheidung\\p{L}*|sorgerecht\\p{L}*|unterhalt|gerichtstermin\\p{L}*|nachlass|erbschaft|visumantrag",
+    job: "vorstellungsgesprach\\p{L}*|bewerbungsgesprach\\p{L}*|bewerbung\\p{L}*|jobangebot\\p{L}*|kundigung\\p{L}*|kundigungsfrist|headhunter|abmahnung",
+    home: "beerdigung\\p{L}*|trennung|eheberatung|paartherapie|paarberatung",
+  },
+  loose: "diagnose|operation|klinikum|kur|kundigung\\p{L}*|trennung|bewerbung\\p{L}*",
+  secret: "passwort|kennwort|pin|turcode|zugangscode|alarmcode",
+  plain: "der die das den dem ein eine einen einem einer und oder mit im in am an auf bei fur von zu zum zur um meeting termin termine besprechung treffen anruf telefonat plan planung wochentlich wochentliche wochentliches taglich monatlich team projekt update notiz notizen bericht aufgabe aufgaben start entwurf demo arbeit workshop vorbereitung liste ideen neu neue neuer alt alte erste letzte nachste heute morgen ubermorgen woche wochenende monat tag fruh vormittag mittag nachmittag abend nacht montag dienstag mittwoch donnerstag freitag samstag sonntag januar februar marz april mai juni juli august september oktober november dezember mittagessen fruhstuck abendessen kaffee pause erinnerung frei privat rechnung rechnungen zahlung einkauf einkaufen lebensmittel essen verkehr sonstiges zuhause buro miete reise urlaub flug zug hotel uhr",
+  passOn: "stell\\p{L}*|setz\\p{L}*|poste\\p{L}*|teil\\p{L}*|schick\\p{L}*|send\\p{L}*|mail\\p{L}*|schreib\\p{L}*|kopier\\p{L}*|leite\\p{L}*|sag\\p{L}*|gib|erzahl\\p{L}*|trag\\p{L}*|fug\\p{L}*|nimm|veroffentlich\\p{L}*|zeig\\p{L}*|full\\p{L}*|hang\\p{L}*|pack\\p{L}*",
+  refused: "nicht|ohne|nie|kein\\p{L}*|ausser|aber nicht",
+  lookedUp: "(?:aus|anhand|laut|gemass|auf basis) (?:\\p{L}+ )?(?:\\p{L}+)|(?:schau|sieh|lies|pruf|check)\\p{L}* (?:\\p{L}+ ){1,5}(?:und|dann)|(?:nachdem|sobald|wenn|falls|damit|weil).*",
+  mine: "mein\\p{L}*|der|die|das|den|dem|unser\\p{L}*|alle\\p{L}*|dies\\p{L}*",
+  facts: { contact: "telefon\\p{L}*|handy\\p{L}*|nummern?|adressen?|e-?mail-?adressen?|geburtstag\\p{L}*|kontakt\\p{L}*", money: "betrag|betrage|summen?|kosten|kostet|preise?|wie viel|wieviel|ausgegeben|ausgaben|budget|rechnung\\p{L}*|zahlen", code: "codes?|referenz\\p{L}*|seriennummern?|buchungs\\p{L}*|passwort\\p{L}*" },
+  apps: {
+    schedule: "kalender\\p{L}*|termine?\\p{L}*|terminplan\\p{L}*|plane|meetings?|was ich vorhabe|was ansteht", spending: "ausgaben|ausgegeben|belege?", bills: "rechnung\\p{L}*|abos?|abonnements?|zahlungen", sharedcosts: "kosten|ausgaben|wer wem was schuldet", people: "kontakt\\p{L}*", keepintouch: "kontakt\\p{L}*|geburtstag\\p{L}*|geschenkideen",
+    habits: "gewohnheit\\p{L}*", belongings: "besitz|sachen|garantien?", trips: "reisen?|reiseplan\\p{L}*|buchungen|packliste", memory: "was du (?:weisst|dir gemerkt hast)", chats: "chats?|unterhaltung\\p{L}*", notes: "notiz\\p{L}*", files: "datei\\p{L}*|dokument\\p{L}*|pdf|tabelle", tasks: "aufgaben?",
+  },
+  places: { board: "board|aufgaben?|tickets?|team|alle\\p{L}*|kolleg\\p{L}*|projekt", message: "e-?mail|mail\\p{L}*|nachricht\\p{L}*|schick\\p{L}*|send\\p{L}*|sag\\p{L}*|antwort\\p{L}*|schreib\\p{L}*|poste\\p{L}*|team|alle\\p{L}*|teil\\p{L}*|kanal|chat|frag\\p{L}*|lad\\p{L}*", form: "formular\\p{L}*|full\\p{L}*|trag\\p{L}*|gib|tipp\\p{L}*|anmeld\\p{L}*|buch\\p{L}*|bestell\\p{L}*|seite|website|bewirb|schick\\p{L}*|send\\p{L}*" },
+  search: "suche|suchen|suchbegriff",
+};
