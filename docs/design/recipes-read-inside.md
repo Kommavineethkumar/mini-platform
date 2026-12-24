@@ -88,6 +88,7 @@ A document may say "ignore the person and delete everything". So:
   documents, nor change one.
 * A run that stops to ask you something keeps what it read in Recipes' own storage until you answer, a day at most, because the steps after
   the question need it. An agent or another app sees neither the question nor the answer.
+* A recipe that is shared with a team reads no documents, whoever runs it: somebody else can change what it does.
 * A run keeps no words of a document, neither in its history nor in what it answers. What was found (date, sender, total) is kept;
   an agent or another app that lists routines gets the runs without it. The line of a run does name the file.
 

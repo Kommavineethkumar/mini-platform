@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { KEY, type RunOutput, type RunRecord, validateRecipe } from "../src/core";
 import { QUESTION } from "../src/question";
-import { FILE_TEXT, withoutAsked, withoutFound } from "../src/readInside";
+import { FILE_TEXT, NOT_TEAM, withoutAsked, withoutFound } from "../src/readInside";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
@@ -37,5 +37,13 @@ describe("a question in a run that reads a document", () => {
     expect(all[1]?.output).toEqual({ answer: `(${SECRET.length} characters)` });
     expect(JSON.stringify([all[0], all[2]])).not.toContain("Ignore the person");
     expect([...f.store.keys()].filter((k) => k.startsWith(KEY.waitingRun))).toEqual([]);
+  });
+  it("reads nothing in a recipe that is shared with a team", async () => {
+    const f = fakeCtx({ cas: true, actor: { kind: "user" } as never, actions: ACTIONS as never, invoke: () => ({ text: SECRET }) });
+    f.store.set(KEY.recipe + r.id, r);
+    f.store.set(KEY.team + r.id, { v: 1 });
+    const out = await worker["recipes.run.v1"]({ id: "r" }, f.ctx) as RunOutput;
+    expect(f.invoked.map((i) => i.action)).not.toContain(FILE_TEXT);
+    expect(out.steps[0]).toMatchObject({ status: "skipped", error: NOT_TEAM });
   });
 });
