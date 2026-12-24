@@ -5,7 +5,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 type Args = { account?: string; method: string; path: string; body?: any };
 type Refusal = { status: number; code: string; message: string; reason?: string };
 type Entry = { value: unknown; seq: number; by: string; at: number };
-export interface Channel { /** Not said: the project. */ scope?: Record<string, string>; id: string; /** A channel when left out. */ kind?: "dm" | "mail"; /** What Asha has read of it. */ read?: number; /** What is pinned, as the Portal lists it. */ pins?: unknown[]; /** Members from outside the organisation. */ outside?: string[]; title: string; members: string[]; messages: Record<string, unknown>[] }
+export interface Channel { /** Not said: the project. */ scope?: Record<string, string>; id: string; /** A channel when left out. */ kind?: "dm" | "mail"; /** What Asha has read of it. */ read?: number; /** What is pinned, as the Portal lists it. */ pins?: unknown[]; /** What is marked, as the Portal lists it. */ marks?: unknown[]; /** Members from outside the organisation. */ outside?: string[]; title: string; members: string[]; messages: Record<string, unknown>[] }
 export type FakePortal = ReturnType<typeof fakePortal>;
 
 const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
@@ -90,7 +90,8 @@ export function fakePortal(init: { /** Was added to the project alone. */ projec
       if (!c) return no({ status: 404, code: "not_found", message: "There is no such conversation." });
       if (!c.members.includes("u_asha")) return no({ status: 403, code: "forbidden", message: "You are not in this conversation.", reason: "not_a_member" });
       if (what === "pins" && !init.oldPortal) return ok({ conversation: c.id, canPin: true, pins: c.pins ?? [] });
-      if (what === "pins" || (message && init.oldPortal)) return no({ status: 404, code: "not_found", message: "Not found." });
+      if (what === "reactions" && !init.oldPortal) return ok({ conversation: c.id, canReact: true, reactions: c.marks ?? [] });
+      if (what === "reactions" || what === "pins" || (message && init.oldPortal)) return no({ status: 404, code: "not_found", message: "Not found." });
       if (message) {
         const m = c.messages.find((x) => x.id === message);
         if (!m || m.from !== "user:u_asha") return no({ status: 403, code: "forbidden", message: "Only the person who wrote a message can change it." });
@@ -106,7 +107,7 @@ export function fakePortal(init: { /** Was added to the project alone. */ projec
       const twice = c.messages.find((m) => m.clientId === body.clientId);
       if (twice) return ok({ message: twice });
       for (const m of String(body.body).matchAll(/@\{user:([^}]+)\}/g)) if (PEOPLE[m[1]] && m[1] !== "u_vic" && !c.members.includes(m[1])) c.members.push(m[1]);
-      return ok({ message: say(c, "u_asha", body.body, { clientId: body.clientId, ...(body.subject ? { subject: body.subject } : {}), ...(body.subject === "question" ? { at: Date.now() } : {}) }) });
+      return ok({ message: say(c, "u_asha", body.body, { clientId: body.clientId, ...(body.replyTo ? { replyTo: body.replyTo } : {}), ...(body.subject ? { subject: body.subject } : {}), ...(body.subject === "question" ? { at: Date.now() } : {}) }) });
     }
     return no({ status: 404, code: "not_found", message: `No ${path} here.` });
   };

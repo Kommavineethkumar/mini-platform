@@ -2,12 +2,16 @@
 // line before it goes, the offer under Routines when that line no longer fits, and a quiet word beside a new routine.
 import { Button, Dialog, Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, Fragment } from "preact";
 import { useState } from "preact/hooks";
 import type { Recipe, Routine } from "../core";
+import { type Cover, timesWords } from "../teamCover";
 import type { TeamRecipe } from "../teamRecipes";
+import { namesOf } from "../runDid";
 import { type TeamRunner, inside, myWhen } from "../teamRuns";
 import type { ReadyResult } from "../teamReady";
+import type { RoutineRow } from "./api";
+import { Offline, RunsNow, coverOf, useCovering } from "./Cover";
 import { useFocusStays } from "./focus";
 import { ReadyLines, type ShareRun } from "./Ready";
 import { useTrying } from "./Suggest";
@@ -20,7 +24,11 @@ const NAMED = 4;
 /** Tell the team, say that it is over, or take back what still holds. */
 type Press = "tell" | "stop" | "hide";
 
-const others = (team: Team, item: TeamRecipe): TeamRunner[] => team.runners.filter((r) => r.item === item.key && !r.mine);
+/** Teammates who run it; one who asks for cover does, also once their own line is taken away. */
+const others = (team: Team, item: TeamRecipe): TeamRunner[] => {
+  const rows = team.runners.filter((r) => r.item === item.key && !r.mine);
+  return [...rows, ...team.covers.filter((c) => c.item === item.key && !c.mine && !rows.some((r) => r.person === c.person)).map((c) => ({ item: c.item, person: c.person, by: c.by, when: timesWords(c), mine: false, at: 0 }))];
+};
 const own = (team: Team, item: TeamRecipe): TeamRunner | undefined => team.runners.find((r) => r.item === item.key && r.mine);
 
 /** This person's own line beside their routines: what to say of it, and what they could press. Null when there is nothing to say. */
@@ -85,39 +93,48 @@ function TellDialog({ team, item, when, onDone }: { team: Team; item: TeamRecipe
   );
 }
 
-/** On a shared recipe: everyone who runs it, this person's own line, and the result of theirs that is ready to share. */
-export function WhoRuns({ team, item, recipes, routines, ready, onShareRun }: { team: Team; item: TeamRecipe; recipes: readonly Recipe[]; /** Null until they are read. */ routines: readonly Routine[] | null; ready: readonly ReadyResult[]; onShareRun: ShareRun }) {
-  const rows = others(team, item);
+/** On a shared recipe: everyone who runs it, who covers for them, this person's own line, and the result of theirs that is ready to share. */
+export function WhoRuns({ team, item, recipes, routines, ready, onShareRun, onChanged, onCover }: { team: Team; item: TeamRecipe; recipes: readonly Recipe[]; /** Null until they are read. */ routines: readonly RoutineRow[] | null; ready: readonly ReadyResult[]; onShareRun: ShareRun; onChanged: () => unknown; /** Look over what covering would run here. */ onCover: (copy: Recipe, c: Cover) => void }) {
+  // Whoever asks for cover, or has it from this person, is in sight however many run it.
+  const rows = others(team, item).sort((a, b) => Number(!!coverOf(team, item.key, b.person)) - Number(!!coverOf(team, item.key, a.person)));
   const when = routines ? myWhen(item, recipes, team.links, routines) : "";
   const mine = routines && team.linked ? standingOf(team, item, when) : null;
-  const line = useOwnLine(team);
-  useFocusStays(mine?.press ?? "", ".mini-sheet button");
-  return <>{line.dialog}{(rows.length > 0 || mine || line.error || ready.length > 0) && (
+  const line = useOwnLine(team), cover = useCovering({ team, recipes, routines, onChanged, onYes: onCover });
+  const asked = cover.mine(item), left = cover.leftOn(item), offers = cover.offers(item);
+  useFocusStays(`${mine?.press ?? ""} ${asked?.key ?? ""} ${left.length} ${offers.length}`, ".mini-sheet button");
+  return <>{line.dialog}{cover.dialog}{(rows.length > 0 || mine || asked || left.length > 0 || line.error || cover.error || ready.length > 0) && (
     <section class="rc-group" aria-label="Who runs this">
       <div class="lbl rf-lbl">Who runs this</div>
-      {rows.slice(0, NAMED).map((r) => <div key={r.person} class="rt-line"><span class="rt-say"><bdi>{r.by}</bdi> runs this {inside(r.when)}.</span></div>)}
+      {rows.slice(0, NAMED).map((r) => {
+        const { say, acts } = cover.beside(item, r);
+        return <div key={r.person} class="rt-line"><span class="rt-say"><RunsNow r={r} c={coverOf(team, item.key, r.person)} />{say && <> {say}</>}</span>{acts}</div>;
+      })}
       {rows.length > NAMED && <div class="rc-sub">{rows.length - NAMED} more {rows.length - NAMED === 1 ? "teammate runs" : "teammates run"} this.</div>}
       {mine && (
         <div class="rt-line">
-          <span class="rt-say">{mine.say}</span>
-          {mine.press && team.canWrite && line.button(item, when, mine.press)}
+          <span class="rt-say">{mine.say}{mine.press === "hide" && offers.length > 0 && <> <bdi>{namesOf(offers)}</bdi> {offers.length === 1 ? "offers" : "offer"} to cover for you.</>}</span>
+          {mine.press === "hide" && cover.ask(item, when)}
+          {mine.press && team.canWrite && !(asked && mine.press === "hide") && line.button(item, when, mine.press)}
         </div>
       )}
-      {line.error}
+      {[...(asked ? [asked] : []), ...left].map((r) => <div key={r.key} class="rt-line" role="status"><span class="rt-say">{r.say}</span>{r.acts}</div>)}
+      {team.canWrite && (rows.length > 0 || mine) && <Offline team={team} />}
+      {line.error}{cover.error}
       <ReadyLines team={team} ready={ready} onShare={onShareRun} />
     </section>
   )}</>;
 }
 
 /** Under Routines: what this person told the team from this computer and what no longer fits their routines. */
-export function RunsToTell({ team, recipes, routines }: { team: Team; recipes: readonly Recipe[]; routines: readonly Routine[] }) {
+export function RunsToTell({ team, recipes, routines, onChanged }: { team: Team; recipes: readonly Recipe[]; routines: readonly RoutineRow[]; onChanged: () => unknown }) {
   const rows = !team.canWrite ? [] : team.items.flatMap((item) => {
     const line = team.told.has(item.key) ? own(team, item) : undefined, when = line ? myWhen(item, recipes, team.links, routines) : "";
     return line && line.when !== when ? [{ item, line, when }] : [];
   });
-  const tell = useOwnLine(team);
-  useFocusStays(rows.map((r) => r.item.key).join(" "), ".rc-tab button");
-  return <>{tell.dialog}{(rows.length > 0 || tell.error) && (
+  const tell = useOwnLine(team), cover = useCovering({ team, recipes, routines, onChanged });
+  const wrong = team.linked ? team.items.flatMap(cover.wrong) : [];
+  useFocusStays([...rows.map((r) => r.item.key), ...wrong.map((r) => r.key)].join(" "), ".rc-tab button");
+  return <>{tell.dialog}{cover.dialog}{(rows.length + wrong.length > 0 || tell.error || cover.error) && (
     <section class="rc-group" aria-label="What the team sees">
       {rows.map(({ item, line, when }) => (
         <div key={item.key} class="rt-line" role="status">
@@ -126,7 +143,8 @@ export function RunsToTell({ team, recipes, routines }: { team: Team; recipes: r
           {tell.button(item, when, when ? "tell" : "stop", item.opened.recipe.title)}
         </div>
       ))}
-      {tell.error}
+      {wrong.map((r) => <div key={r.key} class="rt-line" role="status"><Icon name="users" size={13} /><span class="rt-say">{r.say}</span>{r.acts}</div>)}
+      {tell.error}{cover.error}
     </section>
   )}</>;
 }
@@ -136,6 +154,6 @@ export function RunBeside({ team, recipe }: { team?: Team | null; recipe: Recipe
   const item = team && !recipe.builtin ? team.own(recipe.id) ?? team.origin(recipe.id) : undefined;
   const rows = team && item ? others(team, item) : [];
   return rows.length === 0 ? null : (
-    <div class="rf-note quiet" role="note"><Icon name="users" size={13} /><span class="rt-say">{rows.slice(0, 2).map((r) => runsLine(r)).join(" ")}{rows.length > 2 ? ` ${rows.length - 2} more ${rows.length === 3 ? "teammate runs" : "teammates run"} it too.` : ""}</span></div>
+    <div class="rf-note quiet" role="note"><Icon name="users" size={13} /><span class="rt-say">{rows.slice(0, 2).map((r, i) => <Fragment key={r.person}>{i > 0 && " "}<RunsNow r={r} c={coverOf(team as Team, r.item, r.person)} /></Fragment>)}{rows.length > 2 ? ` ${rows.length - 2} more ${rows.length === 3 ? "teammate runs" : "teammates run"} it too.` : ""}</span></div>
   );
 }

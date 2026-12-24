@@ -27,6 +27,17 @@ export const DETAILS_ITEM = "details";
 export const DETAILS_ROW = "menu:details";
 /** The `toolbar.item` id of the count of things in Mini that link to this page (Labs, pageLinks.ts): a press opens the list. */
 export const PAGE_LINKS_ITEM = "pageLinks";
+/** The `toolbar.item` id of Keep what you type (Labs): shown while words typed on this page before are not in their box; a press opens them. */
+export const TYPED_ITEM = "typed";
+/** Everything kept, from the menu. */
+export const TYPED_LIST_ROW = "menu:typed";
+/** The `toolbar.item` id of the mark that says parts of this page are hidden (Labs, hidePartsLab.ts); a press opens the list. */
+export const HIDDEN_ITEM = "hiddenParts";
+/** The `toolbar.item` id of Notes on a video (Labs): shown while the page in front has a long video; a press opens the panel beside it. */
+export const VIDEO_NOTES_ITEM = "videoNotes";
+/** The same, from the menu. */
+export const VIDEO_NOTES_ROW = "menu:videoNotes";
+export const VIDEO_NOTES_LABEL = "Notes on this video";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 export const TAKE_NOTES_ITEM = "menu:takeNotes";
@@ -140,6 +151,14 @@ export interface ToolbarInput {
   /** Labs, Fill in your details: the words of the menu row (detailsGate.ts `detailsRow`), and the site a field on the page asks for a detail for. */
   detailsRow?: string;
   detailsOffer?: { host: string };
+  /** Labs, Keep what you type: the words of the menu row, and the site whose page has words to bring back (typedGate.ts). */
+  typedRow?: string;
+  typedOffer?: { host: string };
+  /** Labs, Hide parts of a site: parts of this page may be hidden, and what the mark says while some are (hidePartsLab.ts). */
+  hideParts?: boolean;
+  hiddenParts?: { title: string; text: string };
+  /** Labs, Notes on a video (videoNotesGate.ts): the page in front has a long video. `framed`: in another site's frame, so only the menu says so. */
+  videoNotes?: { chip: string; open: boolean; framed?: true };
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
   /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
@@ -162,6 +181,8 @@ export interface ToolbarInput {
   addCard?: boolean;
   /** Its files can be listed and saved together (pageFiles.ts `canTakeFiles`). */
   files?: boolean;
+  /** One part of the tab's page can be watched (watchPart.ts): the menu offers it. */
+  watchPart?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
   siteSearch?: string;
   /** This site's layout can be changed, or already was (ui/PageActions.tsx `layoutLabel`): the words of the menu row. */
@@ -230,8 +251,10 @@ const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
 const MENU_USE_PART: ToolbarMenuEntry = { ...MENU_POP_ELEMENT, label: "Use part of this page…" };
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
+const MENU_WATCH_PART: ToolbarMenuEntry = { id: "menu:watchPart", label: "Watch a part of this page…", icon: "eye" };
 const MENU_CARD_PARTS: ToolbarMenuEntry = { id: "menu:cardParts", label: "Make a live card from parts of this page…", icon: "plus" };
 const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
+const MENU_HIDE_PARTS: ToolbarMenuEntry = { id: "menu:hideParts", label: "Hide parts of this page…", icon: "eyeoff" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "copy" };
 const MENU_PAGE_CHECKS: ToolbarMenuEntry = { id: "menu:pageChecks", label: "Page checks", icon: "list" };
 const MENU_PAGE_CALLS: ToolbarMenuEntry = { id: "menu:pageCalls", label: "Calls this page makes", icon: "server" };
@@ -333,11 +356,18 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   list.push({ id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `Zoom ${pct}%`, live: i.web && i.zoom !== 1 });
   list.push({ id: "engine", name: "How Mini browses", title: "How Mini browses", icon: "cpu", default: "menu", rare: true, text: i.engineName.slice(0, 16) });
   if (i.saidNo && i.web) list.push({ id: NOTICE_ITEM, name: "Cookie notices", title: "Mini said no to cookies here", icon: "hand", default: "band" });
+  if (i.hiddenParts && i.web) list.push({ id: HIDDEN_ITEM, name: "Hidden parts", title: i.hiddenParts.title, icon: "eyeoff", default: "band", text: i.hiddenParts.text });
   if (i.loginOffer) {
     list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host}`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" });
   }
   if (i.detailsOffer && !i.loginOffer) {
     list.push({ id: DETAILS_ITEM, name: "Your details", title: `Fill in your details on ${i.detailsOffer.host}`.slice(0, 120), icon: "user", default: "band", text: "Fill in details" });
+  }
+  if (i.typedOffer && !i.loginOffer && !i.detailsOffer) {
+    list.push({ id: TYPED_ITEM, name: "What you typed", title: `Bring back what you typed on ${i.typedOffer.host}`.slice(0, 120), icon: "edit", default: "band", text: "Bring back text" });
+  }
+  if (i.videoNotes && !i.videoNotes.framed) {
+    list.push({ id: VIDEO_NOTES_ITEM, name: VIDEO_NOTES_LABEL, title: VIDEO_NOTES_LABEL, icon: "note", default: "band", text: i.videoNotes.chip.slice(0, 16), ...(i.videoNotes.open ? { active: true } : {}) });
   }
   if (i.loginSave) {
     // The band's text holds 16 characters (sdk/types/toolbar.ts), so the update reads shorter here than on the pane's chip.
@@ -381,6 +411,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
     read: [
       ...when(i.web && !i.isPrivate, MENU_READ_ALOUD), ...when(i.web && i.translate, MENU_TRANSLATE),
       ...when(i.web && i.darkPage !== undefined, { id: "menu:darkPage", label: "Dark page", icon: "moon", ...(i.darkPage ? { check: true } : {}) }),
+      ...when(i.videoNotes, { id: VIDEO_NOTES_ROW, label: VIDEO_NOTES_LABEL, icon: "note" }),
     ],
     share: [
       ...when(!i.standalone && i.teamPage, MENU_SEND_PAGE, MENU_TEAM_PAGE, MENU_TEAM_WATCH, MENU_TEAM_LINK, MENU_SITE_NOTE),
@@ -388,7 +419,8 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(!i.standalone, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON, MENU_PACK, MENU_PACK_CHECKS),
     ],
     page: [
-      ...when(i.web, MENU_OPEN_SYSTEM), ...when(own, i.pieces ? MENU_USE_PART : MENU_POP_ELEMENT),
+      ...when(i.web, MENU_OPEN_SYSTEM), ...when(own, i.pieces ? MENU_USE_PART : MENU_POP_ELEMENT), ...when(own && i.watchPart, MENU_WATCH_PART),
+      ...when(i.web && i.hideParts, MENU_HIDE_PARTS), ...when(i.typedRow, { id: TYPED_LIST_ROW, label: i.typedRow, icon: "edit" }),
       ...when(i.detailsRow, { id: DETAILS_ROW, label: i.detailsRow, icon: "user" }),
       ...when(i.web && i.siteSearch, { id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" }),
       ...when(i.web && i.followSite, MENU_FOLLOW_SITE), ...when(own && i.liveCard, MENU_CARD_PARTS, MENU_LIVE_CARD),
