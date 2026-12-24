@@ -23,6 +23,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ch-import { margin: 0; font-size: var(--fs-sm); text-align: center; }
 .ch-starters { justify-content: center; }
 
+/* The line for the first chores. What it was read as, and the question, stand under it. */
+.ch-first, .chores .mini-empty-panel-extra { width: 100%; }
+.ch-start { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ch-start[data-first] { align-items: center; width: min(460px, 100%); }
+.ch-start-head { margin-bottom: calc(-1 * var(--sp-15)); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ch-line-own { display: flex; align-items: center; gap: var(--sp-2); width: 100%; }
+.ch-line-own > :first-child { flex: 1; min-width: 0; }
+.ch-reads { color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ch-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.ch-start[data-first] .ch-ask { justify-content: center; }
+.ch-start:not([data-first]) .ch-starters { justify-content: flex-start; }
+
 /* ---------------------------------------------------------------- list */
 .ch-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
 .ch-group { display: flex; align-items: center; padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }

@@ -123,8 +123,8 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       : <IconButton icon="right" label={`Details of ${auditWords(l.first.action)} at ${fmtTime(l.first.at)}`} onClick={(e) => { e.stopPropagation(); press(l); }} />;
   };
   const columns: { key: string; title: ComponentChildren; width?: number; render: (l: Line) => ComponentChildren }[] = [
-    ...(slim ? [] : [{ key: "t", title: "Time", width: narrow ? 92 : 130, render: (l: Line) => when(l, "") }]),
-    { key: "a", title: slim ? "Who and when" : "Who", width: slim ? Math.round(logWidth * 0.36) : narrow ? Math.round(logWidth * 0.32) : 190, render: (l) => {
+    ...(slim ? [] : [{ key: "t", title: "Time", width: narrow ? 92 : 110, render: (l: Line) => when(l, "") }]),
+    { key: "a", title: slim ? "Who and when" : "Who", width: slim ? Math.round(logWidth * 0.36) : narrow ? Math.round(logWidth * 0.32) : 176, render: (l) => {
       const r = l.first;
       const under = slim && when(l, "adm-when");
       // Under an open run the person is on its line; the name stays for a screen reader.

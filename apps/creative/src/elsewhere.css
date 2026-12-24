@@ -13,7 +13,7 @@
 .creative-app .elsewhere-head .btn[aria-busy="true"] { opacity: .6; }
 .creative-app :is(.elsewhere-hint, .elsewhere-line, .elsewhere-foot) { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; }
 .creative-app .elsewhere-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); margin: var(--sp-2) 0 0; }
-.creative-app .elsewhere-wait { display: grid; gap: var(--sp-15); }
+.creative-app .elsewhere-wait { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-15); }
 
 /* A place: its name, where that is, and at the end what is happening there. Quiet until it is pointed at or holds the
    keyboard; where nothing can point (touch), and for screen readers, the words are always there. */

@@ -56,6 +56,8 @@ export const ID = /^[A-Za-z0-9_.-]{1,128}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const count = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= COUNT_MAX ? v : null);
 export const time = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 8.64e15 ? v : null);
+/** As `time`, for what a list is ordered by: a time more than a day ahead is no clock that is a little off, and would stay on top for good. */
+const past = (v: unknown): number | null => { const at = time(v), now = Date.now(); return at !== null && at > now + 86_400_000 ? now : at; };
 /** A name a teammate's Mini wrote: one line, no hidden characters, not endless. */
 const cleanName = (v: unknown): string => parseSharedItem({ key: "n", title: v })?.title.slice(0, NAME_MAX) ?? "A teammate";
 /** The agent or app that did something for a person, or undefined: they did it themselves. */
@@ -81,7 +83,7 @@ export function parseEntry(e: Pick<CoreEntry, "id" | "value" | "seq">): Discussi
   const item = parseSharedItem(v);
   // Under another id it would be a second entry for one item, or one that hides another's.
   if (!item || e.id !== discussionEntryId(v.app, item.key)) return null;
-  const lastSeq = count(v.lastSeq), n = count(v.count), lastAt = time(v.lastAt), last = actor(v.lastBy, v.lastByName);
+  const lastSeq = count(v.lastSeq), n = count(v.count), lastAt = past(v.lastAt), last = actor(v.lastBy, v.lastByName);
   if (lastSeq === null || n === null || lastAt === null || !last) return null;
   const r = isObj(v.resolved) ? v.resolved : null, w = isObj(v.with) ? v.with : null;
   const rBy = r && actor(r.by, r.byName), rAt = r && time(r.at), rVia = r ? viaName(r.via) : undefined;
