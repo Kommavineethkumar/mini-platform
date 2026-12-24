@@ -1,4 +1,4 @@
-// What an organisation's published policy says about an address (CONTRACT § 4 "Org policy"), with nothing live in it: the Browser's view
+// What an organization's published policy says about an address (CONTRACT § 4 "Org policy"), with nothing live in it: the Browser's view
 // (../orgPolicy.ts) and its worker (../watch/worker.ts, which opens pages nobody is looking at) ask the same question. Pure.
 import { isLocalHost } from "./url";
 
