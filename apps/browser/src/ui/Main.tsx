@@ -2,7 +2,7 @@ import { computed, effect, signal, untracked, useComputed } from "@preact/signal
 import type { ReaderLinks } from "./ReaderLink";
 import { readerFinder } from "../typesetFind";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, useListMotion } from "@mini/kit";
+import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, useListMotion, useMakeApp } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
 import { bookmarkAddressTaken, findBookmark } from "../core/bookmarks";
@@ -536,6 +536,7 @@ export function Main() {
   const stopped = !!blockedInfo || !!warnedInfo;
   const covered = !!internal || !!rd || !!waits;
   const engInfo = activeEngine.value;
+  const makeApp = useMakeApp();
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
   const canTake = !stopped && canCollect(tab, info, engInfo);
   // With the Labs switch for Save what's on this page on, that row does this job (into a folder of its own), so only one of the two shows.
@@ -1450,6 +1451,7 @@ export function Main() {
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
     lassoRegion: !!tab && canLassoRegion(tab),
     followSite: canFollow(tab),
+    makeApp,
     openPdf: !!pdfInTab(tab),
     markPage: markupOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
     makeGuide: guideOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),

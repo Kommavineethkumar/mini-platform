@@ -523,6 +523,40 @@ words as a Markdown file, and shares nothing until the person presses **Share fi
 shown as text. Which app they came from stays on this device. With the switch off, in a personal workspace, or for someone who may only look, it says why
 and offers to save the words as a file. See [Shared files](shared-files.md), "Words from other apps".
 
+### Make an app from this
+
+Behind `labs.makeapp` (Labs, "Make an app from this", off). One row, "Make an app from this…", in an app's own menu hands what is open to
+Builder as the `make.app` intent. `sdk/js/src/makeApp.ts` is the whole agreement: `makeAppRequest` builds it, `readAppSeed` reads it, both
+cut to `SEED_LIMITS`. The shell tells Mini's own apps whether to offer the row (`ui/shell/src/frame/makeApp.ts`, the `labs.makeapp`
+command): only with the lab on and Builder installed and turned on. An app asks `makeAppSwitch` or `useMakeApp` in the kit.
+
+What is sent, exact keys: `{ v: 1, id, at, kind, title, text?, cut?, list?, table?, back? }`. `kind` is `note`, `table`, `task`, `tasks`,
+`event`, `file`, `page`, `passage` or `chat`; `text` at most 6,000 characters (`cut` says there was more); `list` at most 80 items of
+`{ text, done? }`; `table` `{ columns: [{ name, type?, choices? }], rows, count }`, the first 5 rows only; `back` the `{ view, params }` that
+opens the thing again, ids only. Who sent it is the `from` the host stamps.
+
+Builder shows it on Start (`apps/builder/src/ui/SeedCard.tsx`) with up to four things it could become (`seedOffers`, named after the table's
+own columns) and the first one's words in the box. Nothing is made or sent to a model before the person presses Make it. The model then
+gets what the card shows, marked as data and not instructions (`materialOf`), for the plan and the first writing; the rows of a table show
+what values look like and are never to be put in the app, which may be shared. The app remembers what it came from in Builder's own `mini.kv`
+(`mini.builder.origins.v1`: app, kind, title and `back`; the words are dropped once the app is built) and opens it again from "Made from
+your note …" and from More. The record stays on this computer and never travels with the app.
+
+| Exit (file) | Entry points | What is sent | What is left out | Tests |
+|---|---|---|---|---|
+| Notes `apps/notes/src/makeAppFrom.ts`, `makeAppThis.ts` | a note's More menu | `note`: its name, words, and its to-dos or points as `list`; `back` `{ noteId }` | tags, dates, where it came from, who else has it | `apps/notes/test/makeAppFrom.test.ts`, `makeAppThis.ui.test.tsx` |
+| Tables `apps/tables/src/makeAppFrom.ts` | the table's More menu | `table`: column names, kinds and choices, the first 5 rows, how many there are; `back` `{ path }` | every other row, filters, where the file is outside `back` | `apps/tables/test/makeAppFrom.test.ts`, `ui.test.tsx` |
+| Files `apps/files/src/makeAppFrom.ts`, `makeAppRow.ts` | a file's More menu | `file`: its name and words, or `table` for a table file on screen; `back` `{ path, show: true }` | code and settings files; a file Files keeps closed (keys and other credentials) is never offered. Words being edited go as they are on screen | `apps/files/test/makeAppFrom.test.ts`, `makeApp.ui.test.tsx` |
+| Board `apps/teamboard/src/makeAppFrom.ts`, `makeAppThis.ts` | an open task's More menu; the board's More menu | `task`: its title, notes and steps, `back` `{ task }`. `tasks`: the open tasks as a `table` (name, status with the board's columns as choices, due, visible fields, labels), or as a `list` when they have only names; `back` `{}` for the personal board, none for a team's (no params name one) | who has a task or made it, comments, approvals, hidden fields, any field or label that is a person's name | `apps/teamboard/test/makeAppFrom.test.ts`, `makeAppThis.ui.test.tsx` |
+| Schedule `apps/schedule/src/makeAppFrom.ts`, `useMakeAppThis.ts` | an open event's More menu | `event`: its title, when it is and how it repeats, how many are invited, its notes and the agenda in them as `list`; `back` `{ eventId, day }` | names, addresses, answers, join links, codes and phone numbers, every other link. An event only the person can see is refused, in words, by the same setting as for a recipe | `apps/schedule/test/make-app-from.test.ts`, `make-app-this.ui.test.tsx` |
+| Browser `apps/browser/src/makeAppFrom.ts`, `makeAppThis.ts`, through `sharePageAction` | the page menus | `page`: the selected words, or the page's one clear table, or its words as "Save page to Notes" reads them; `back` `{ url }` without session fields | a private tab is refused before its address is read, a page still loading or changed meanwhile too | `apps/browser/src/makeAppFrom.test.ts`, `integrations.test.ts`, `integrations.private.test.ts` |
+| Reader `apps/reader/src/makeAppFrom.ts` | More: on a selection, else behind "More…" | `passage`: the selected words, `back` `{ path, page, quote }`; `file`: the PDF's words, `back` `{ path, page }` | the person's notes and review comments; no `back` for a PDF picked from the computer | `apps/reader/test/makeAppFrom.test.ts`, `makeApp.ui.test.tsx` |
+| Agent `apps/agent/src/ui/makeAppFrom.ts`, `MessageMenu.tsx` | an answer's More menu | `chat`: the chat's title, the answer or the part selected; its one table as `table`, or its one list as `list`; `back` `{ conversationId }` | the person's messages, attachments, sources, what steps found and the thinking | `apps/agent/test/make-app-from-answer.test.tsx` |
+| Articles `apps/articles/src/ui/makeAppFrom.ts` | an open article's More menu | `page`: its title and words; `back` `{ site, post }` or `{ saved }` | highlights and the person's notes | `apps/articles/test/ui.makeApp.test.tsx` |
+
+Builder's own tests: `apps/builder/test/seed.test.ts`, `seed.ui.test.tsx`; the shell's: `ui/shell/src/frame/makeApp.ui.test.ts`; the
+agreement's: `sdk/js/test/make-app.test.ts`.
+
 ### Send a contacts file
 
 | Exit (file) | What is sent | To whom | What is left out | Test |
@@ -1147,6 +1181,21 @@ A teammate's Schedule reads its own copy of the shared schedule, so a mark is as
 
 Two people at two computers go through all of it in `tools/e2e/canvas-team-event.e2e.mjs`.
 
+## Canvas and Schedule: the days on a timeline
+
+A timeline on a board (Labs, Canvas setting `labsBoardTime`, off) is a frame that knows the days it covers: the frame shape's one
+optional field `timeline: { v: 1, from, by: "day" | "week" | "month", count }`, read strictly (`timelineOf`,
+`apps/canvas/src/timeline.ts`). A thing on it is dated by the columns it stands in and nothing else says when it is, so a move, Undo and a
+teammate's drag are the new date. A plain text, a line, a node of a mind map and what stands in the ruler have none. The ruler is
+board content: everyone who opens the board sees it, whatever their own switch says. Canvas offers those days as `dates.items`
+([developer/dates-items.md](../../developer/dates-items.md)); Schedule asks for them once the person picked Canvas under "Dates from
+your apps…" (Schedule's Labs setting `labsAppDates`), shows them to that person alone, and keeps nothing.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/worker.ts` `canvas.dates.list.v1`, `timelineDates.ts` | Schedule asks, for a month back and a year on | `{ icon, dates: [{ id, title, day, until?, detail, open }] }`: `title` the thing's first line, `detail` the timeline's name, both cut to 120; `open` the params of the thing's link (`{ go, board?, ws?, prj? }`). Read from this device's copy of the board of the workspace or project in front, and of the person's own boards there (the 12 opened last) | Schedule itself, or the person; any other app and every assistant is refused, also one that works for either | every other line of a thing, who made or moved it, things without words, hidden ones, boards of other places and one the person may no longer open. With the switch off the list is empty and no board is read | `apps/canvas/test/timelineDates.test.ts` |
+| `apps/schedule/src/appDates.ts` | a press on the date in Schedule | the `open` it was given, always to Canvas | Canvas, which follows it as any link | the event list | `timelineDates.test.ts`, `tools/e2e/canvas-timeline.e2e.mjs` |
+
 ## Focus, Schedule and Board
 
 Focus reads today's schedule so that a block ends before the next event, and can mark the Board task a block came from as done.
@@ -1231,25 +1280,34 @@ An event planned as a follow-up keeps the first one the same way ("Follow-up to 
 
 ## Linked work on a Board task
 
-**Add to a task…** (Board's icon, `kanban`) is the same menu entry in every app that has it. Notes, Canvas and Creative open Board
+**Add to a task…** (Board's icon, `kanban`) is the same menu entry in every app that has it, and a button in an open event of
+Schedule (Labs, `labsEventTasks`, off by default; Board needs no switch, it only shows links that exist). Notes, Canvas, Creative and Schedule open Board
 with the thing under one key, `addWork`; any other app sends the `task.link` intent (below). Board asks which task it belongs to, and the task then shows it under **Linked work**, with a way to
 open it again. Nothing is written until the person presses a task or makes a new one. A sender checks first that Board is
 installed and on, as for the hand-offs above, and so does Board before it opens a link.
 
 | Exit | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
-| Notes, Canvas, Creative: "Add to a task…" | `params.addWork`, exactly `v: 1, id, at, from, title, back` - `id` 16 random letters and digits, `from` one of `"notes"`, `"canvas"`, `"creative"`, `title` one line of at most 120, `back` the view params that open it: Notes `{ noteId }`, Canvas `{ go?, board? }` (`{}` is the whole shared board), Creative `{ session, title, kind }`, and `card` (one card's id) when the link is about that card | Board, view `main` | body text, cards, votes, names and ids of people | each sender's own; `apps/teamboard/test/linked-work.test.ts`, `linked-work.ui.test.tsx` |
+| Notes, Canvas, Creative, Schedule: "Add to a task…" | `params.addWork`, exactly `v: 1, id, at, from, title, back` - `id` 16 random letters and digits, `from` one of `"notes"`, `"canvas"`, `"creative"`, `"schedule"`, `title` one line of at most 120, `back` the view params that open it: Notes `{ noteId }`, Canvas `{ go?, board? }` (`{}` is the whole shared board), Creative `{ session, title, kind }`, and `card` (one card's id) when the link is about that card, Schedule `{ eventId, day }` | Board, view `main` | body text, cards, votes, names and ids of people, an event's time, notes and link | each sender's own; `apps/teamboard/test/linked-work.test.ts`, `linked-work.ui.test.tsx` |
 | Any app: "Add to a task…", built with `taskLink` (`sdk/js/src/taskLink.ts`) | the `task.link` intent (CONTRACT § 3.8), `{ title, back: { view, params } }` - `title` one line, cut to 120; which app it is from is only the host-told `from` (`apps/teamboard/src/taskLinks.ts` `readTaskLink`) | the app that takes it; Board, view `main`, which asks which task and writes nothing before that | the thing itself; any other key is not read. Where the link is kept, and who sees it, is below | `sdk/js/test/taskLink.test.ts`; `apps/teamboard/test/private-work.test.ts`, `linked-any-app.ui.test.tsx` |
 | Any app: what came as a new task (`share.url`, `share.text`, "Into Board" above), "Add to a task" in that form (`taskLinks.ts` `thingSent`) | a page: its address and title; words: the sender's `back` and its title, when there is one. The words themselves are left behind | the same | user name, password, session and tracking fields, and what is after `#`, are taken out of the address (`sourceUrl`) | the same |
-| Board: "Open" on a link (`apps/teamboard/src/linkedWork.ts` `openWork`, `privateWork.ts` `openAny`) | that `back`, as it came | the app it came from, view `main` | the task and the board | the same two |
-| Any of the three: `teamboard.task.create.v1` with `work` (`apps/teamboard/src/workTasks.ts` `workGiven`, `worker.ts` `linkStore`), a task made from an item without Board opening | beside the task's own fields, `work`, exactly `{ from, title, back }` as above; an app may name only an item of its own | Board, which makes the task and keeps the link in the same step, in the room of the board the task goes to (`project` too) | as above | `apps/teamboard/test/work-tasks.test.ts` |
-| Board answers "which tasks is this on": `teamboard.work.tasks.v1` (`apps/teamboard/src/workTasks.ts`), asked with exactly `{ from, back }` for a note, a canvas or a session, or with `{ back: { view, params } }` by an app about a thing of its own (which app is the host-told caller; a person, an agent or a run is refused) | `{ tasks[], total }`, each task `id`, `title`, `column` (its name), `done`, `assignee?` (a name); open tasks first, at most 20 | the app that has the thing open, or an agent | the board and the room are read as the person asking, in the scope they are in, so nothing they could not open on Board; no notes, dates, ids of people or other links; a deleted task and a link that was taken off are not in it | `apps/teamboard/test/work-tasks.test.ts` |
+| Board: "Open" on a link (`apps/teamboard/src/linkedWork.ts` `openWork`, `privateWork.ts` `openAny`) | that `back`, as it came; for an event, `day` is the day Schedule said it is on now | the app it came from, view `main` | the task and the board | the same two |
+| Notes, Canvas or Creative: `teamboard.task.create.v1` with `work` (`apps/teamboard/src/workTasks.ts` `workGiven`, `worker.ts` `linkStore`), a task made from an item without Board opening | beside the task's own fields, `work`, exactly `{ from, title, back }` as above; an app may name only an item of its own, and an event is refused | Board, which makes the task and keeps the link in the same step, in the room of the board the task goes to (`project` too) | as above | `apps/teamboard/test/work-tasks.test.ts` |
+| Board answers "which tasks is this on": `teamboard.work.tasks.v1` (`apps/teamboard/src/workTasks.ts`), asked with exactly `{ from, back }` for a note, a canvas, a session or an event (an event only by Schedule and the person: an agent, a run and every other app are refused), or with `{ back: { view, params } }` by an app about a thing of its own (which app is the host-told caller; a person, an agent or a run is refused) | `{ tasks[], total }`, each task `id`, `title`, `column` (its name), `done`, `assignee?` (a name); open tasks first, at most 20 | the app that has the thing open, or an agent | the board and the room are read as the person asking, in the scope they are in, so nothing they could not open on Board; no notes, dates, ids of people or other links; a deleted task and a link that was taken off are not in it | `apps/teamboard/test/work-tasks.test.ts` |
 | Notes and Creative ask it: `apps/notes/src/ui/OnTasks.tsx`, `apps/creative/src/OnTasks.tsx` | the open item's `{ from, back }`, when it opens and when the person comes back to the view, never on a timer; then `params.task`, a task's id, on the press | Board | nothing is asked for a note or a session that cannot be added to a task, or while Board does not offer the action; an answer for an item no longer open is dropped; no answer shows nothing | `apps/notes/test/onTasks.ui.test.tsx`, `apps/creative/test/on-tasks.test.tsx` |
+| Schedule: `apps/schedule/src/addToTask.ts` `canAddEvent`, `addEvent`, `OnTasks.tsx` ("Add to a task…", or "On the Board: …" with the tasks and "Add to another task…" behind it; Labs, `labsEventTasks`) | the same `addWork` with the saved event's title and `{ eventId, day }`, and the same question as Notes and Creative ask, when the event opens and when the person comes back | Board | only for an event of the schedule that this workspace or project shares, or any event of a personal workspace: an Only me event in a team is never offered or asked about, so its title and id stay here. Not offered on time set aside for a task. While this line is there the event's More menu leaves out its own "Add to a task…", the `task.link` intent below, whose link only the person sees Nothing goes while the event's last change waits for a connection | `apps/schedule/test/event-tasks.test.ts`, `event-tasks.ui.test.tsx` |
+| Board asks Schedule when its meetings are: `apps/teamboard/src/MeetingDue.tsx` `useMeetings`, `schedule.task.events.v1` (`apps/schedule/src/taskEvents.ts`), when a task with a meeting opens and when the person comes back to it; never on a timer | `{ ids }`, at most 50; the answer is `{ events: [{ id, title, start, end, repeats } or { id, gone: true }], asOf }`: the date that is on or next, else the last. Nothing of it is kept on Board | Schedule | answered to Board and to the person, refused to every other app and to an agent. Only the schedule everyone here sees is read: an Only me event in a team is `gone`, exactly like one that never was. No notes, links or people | `apps/schedule/test/task-events.test.ts`, `apps/teamboard/test/meeting-times.test.ts`, `meetings.ui.test.tsx` |
 | Board: "Talk about these in a session" (`apps/teamboard/src/sessionTalk.tsx` `talkInSession`), in a column's "More" menu for the open tasks it shows, and in the bar under selected tasks | `params.handoff`, exactly `{ v: 1, id, at, from: "board", title, kind: "meeting", cards[] }` (`sendToSession`), `title` the column's name, or the project's when the selected tasks stand in several columns, each card `{ text, back: { view: "main", params: { task } } }` with `text` the task's title; the first 40 in the order on screen, and Board says when there were more | Creative, view `main`, which asks which cards and which session before it adds any; offered only while Creative is installed and on | notes, comments, people, dates, labels, fields and links of the tasks; finished tasks are not offered from their column | `apps/teamboard/test/sessionTalk.ui.test.tsx` |
 
 Board reads it strictly (`readAddWork`): an unknown version, app, `back` key or shape, a title that is not one line, and what was
 sent more than 10 minutes ago or offered before are refused in plain words that name the app to try again from. The last 20 ids
 offered are kept on the device (`mini.teamboard.addwork.v1`), so a layout that comes back does not ask again.
+
+A meeting shows when it is next ("Thu 2 – 3 PM", "Was Tue, Dec 22"), and a task that is due before its soonest meeting, or on that day,
+says so in one line by the due date (`apps/teamboard/src/meetingTimes.ts` `dueSaid`), worked out again as the date is changed in the
+sheet. A team's schedule is read from the copy on this device,
+which only moves on while Schedule is open: `asOf` is its last change, and Board says "No longer on the schedule" only for a shared
+link made before then. Until then, and for a link only this person sees, it shows as any other does, without a time.
 
 With `work`, a `work` Board cannot read is refused before a task is made. After that the task counts for more than its link: when the
 link cannot be kept (the room is full, or could not be reached) the task is there all the same and the answer says
@@ -1262,18 +1320,20 @@ layout that comes back opens the session without going to the card again (`apps/
 
 A link is one entry, `{ t: "work", v: 1, task, from, title, back, at }`, in Board's own room `board.work`, in the same scope as the
 board: shared with the team for a shared board, on this device for a personal one. Tasks in the portal do not change. The key is
-`w:<task>:<hash>`, the hash made from what the link points to (the note, the session whatever its title, or the shapes in any
-order and their board; one card of a session is a thing of its own), so the same thing is one link however often and by whomever it is added; an entry whose key does not fit
+`w:<task>:<hash>`, the hash made from what the link points to (the note, the session whatever its title, the event whichever of its
+dates, or the shapes in any order and their board; one card of a session is a thing of its own), so the same thing is one link however often and by whomever it is added; an entry whose key does not fit
 its value is ignored. A task holds 20 links and a room 2,000 entries, and both limits are said in words. People who can only view
 the board see and open links but cannot add or remove them. The links of a deleted task are never shown; they go with the task
 when it is deleted here, and otherwise when someone who can write opens the board a day or more later and the portal confirms
 that the task is gone. A task moved to another project's board leaves its links behind.
 
-**Who sees a link.** The room takes four kinds, which a team can open: a note, a board, a session and a web page (`from: "browser"`,
-`back: { url }`; words picked on the page are left out on a team's board). `readLink` accepts nothing else, so nobody who can
+**Who sees a link.** The room takes five kinds, which a team can open: a note, a board, a session, a web page (`from: "browser"`,
+`back: { url }`; words picked on the page are left out on a team's board) and an event that Schedule itself put there with `addWork`,
+which it offers only for an event everyone on that board sees. An event sent with "Send to…" may be an Only me event, so it is never
+put in the room (`taskLinks.ts` `SHARED`); when the same event is on a task both ways, only the shared link is shown. `readLink` accepts nothing else, so nobody who can
 write to the room can make a link that opens another app. The dialog says of a page that everyone on the board will see its title
-and address. Everything else (a file or folder, a PDF, a chat, an app made in Builder, an event, a thing of an app Board does not
-know), a note that is the person's own on a team's board, and anything linked by someone who can only view the board, is a link only this person sees (`apps/teamboard/src/privateWork.ts`): it is kept in Board's own `storage.kv` on this device
+and address. Everything else (a file or folder, a PDF, a chat, an app made in Builder, an event sent by the intent, a thing of an app
+Board does not know), a note that is the person's own on a team's board, and anything linked by someone who can only view the board, is a link only this person sees (`apps/teamboard/src/privateWork.ts`): it is kept in Board's own `storage.kv` on this device
 under `teamboard.links.v1:<account>:<workspace>:<project>`, at most 20 a task and 200 a board, and is never put in the room or in a
 request to the portal. The dialog says "Only you will see this link", a new task made for one does not start with its name, and the
 task lists it with the others, marked "Only you". Someone who can only view the board can keep such links too. They go with the
@@ -1288,7 +1348,7 @@ task, and come back when a delete on a personal board is undone.
 | Reader | `{ path, page? }`, a `.pdf` | only here |
 | Agent | `{ conversationId }` | only here |
 | Builder | `{ project }` | only here |
-| Schedule | `{ eventId, day }` | only here |
+| Schedule | `{ eventId, day }` | only here; with the board when it was added in Schedule with `addWork` |
 | any other app | its own view, and at most 1 KB of plain JSON | only here, under the name Mini lists the app by when it is shown |
 
 A path is one inside the workspace folder, written from it, with no `..`. An intent has no id or time, so the shell is what keeps
