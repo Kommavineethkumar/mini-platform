@@ -6,7 +6,7 @@
 // not belong there should not have to be ticked off as if it had been talked about.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, CollabError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Button, Checkbox, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Popover, TextArea, useCollabRoom, useListMotion } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Popover, TextArea, formatShortcut, useCollabRoom, useListMotion } from "@mini/kit";
 import type { Person, ScheduleEvent, Stored } from "./model";
 import {
   AGENDA_MAX, BATCH_MAX, PASTE_MAX, POINT_MAX, TALK_ROOM, addOps, cut, lastTime, linesOf, linesProblem, linkId, moveOps, newsOf, placeId, pointsSaid, readTalk,
@@ -204,7 +204,7 @@ function PointMenu({ point, at, count, mine, host, onEdit, onMove, onRemove }: {
 }) {
   const [open, setOpen] = useState<{ x: number; y: number } | null>(null);
   if (!mine && !host && count < 2) return null;
-  const item = (icon: string, words: string, run: () => void, shortcut?: string) => <MenuItem icon={icon} shortcut={shortcut} onClick={() => { setOpen(null); run(); }}>{words}</MenuItem>;
+  const item = (icon: string, words: string, run: () => void, shortcut?: string) => <MenuItem icon={icon} shortcut={shortcut && formatShortcut(shortcut)} onClick={() => { setOpen(null); run(); }}>{words}</MenuItem>;
   return (
     <>
       <IconButton icon="more" label={`More for “${cut(point.text, 60)}”`} title="More" haspopup="menu" expanded={!!open} onClick={(e) => {
