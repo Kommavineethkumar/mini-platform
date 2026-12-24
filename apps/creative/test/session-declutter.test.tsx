@@ -101,7 +101,7 @@ function fakeRoom(entries: FixtureEntry[]) {
 }
 
 let root: HTMLDivElement;
-beforeEach(() => { root = document.body.appendChild(document.createElement("div")); fx.snap = idle(); fx.realLive = false; });
+beforeEach(() => { localStorage.clear(); root = document.body.appendChild(document.createElement("div")); fx.snap = idle(); fx.realLive = false; });
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();

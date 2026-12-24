@@ -111,6 +111,14 @@ export const EDIT_MOVED = "This card moved to";
 /** The lines over the words of a card edit made offline that did not survive reconnecting: someone else's change, or a delete, came first. */
 export const EDIT_OVERTAKEN = "Someone changed this card while you were offline, so your edit was not saved. Copy your words if you still need them.";
 export const EDIT_GONE_OFFLINE = "This card was deleted while you were offline, so your edit was not saved. Copy your words if you still need them.";
+/** Where this device keeps that a session's cards are shown with the most votes first; nothing is kept for the usual order. */
+export const orderKey = (session: string): string => `creative.order.${session}`;
+function keptOrder(session: string): Order {
+  try { return localStorage.getItem(orderKey(session)) === "votes" ? "votes" : "written"; } catch { return "written"; }
+}
+function keepOrder(session: string, order: Order) {
+  try { if (order === "votes") localStorage.setItem(orderKey(session), order); else localStorage.removeItem(orderKey(session)); } catch { /* no storage: the choice lasts this visit */ }
+}
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
 
 /** Where a ⋯ menu opens: under its button, right edges lined up. */
@@ -1955,7 +1963,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const peers = useMemo(() => sessionPeople(rs.peers), [rs.peers]);
   const [live, setLive] = useState<LiveSession | null>(null);
   const [, repaintSpotlight] = useState(0);
-  const [order, setOrder] = useState<Order>("written");
+  const [order, setOrder] = useState<Order>(() => keptOrder(opening.session));
   // The person's own choice; until they make one, people show while the session runs or someone else is here.
   const [people, setPeople] = useState<boolean | null>(null);
   // "+N" and the raised-hands count show the list and take the keyboard to it (it can be below the board on a phone);
@@ -3210,7 +3218,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
-            <MenuItem key={o.value} check={order === o.value} onClick={() => { setMenu(null); setOrder(o.value); }}>{o.label}</MenuItem>
+            <MenuItem key={o.value} check={order === o.value} onClick={() => { setMenu(null); setOrder(o.value); keepOrder(opening.session, o.value); }}>{o.label}</MenuItem>
           ))}
           {dimmable && <MenuSep />}
           {dimmable && (
