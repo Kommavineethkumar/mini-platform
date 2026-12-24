@@ -43,6 +43,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pagecalls: "Find the call that failed, and see what one press on a page sends.",
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
+  pagelinks: "See which of your notes, tasks and events link to the page you are on.",
   cookienotices: "Presses a site's own \"Reject all\" for you, and never says yes.",
   darkpages: "While Mini is dark, websites with no dark look are shown dark too.",
   filldetails: "Fill in a form with your name, address, phone and email in one press.",
@@ -108,6 +109,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   askabout: "Ask a question about your app without changing it.",
   appsends: "Apps you make can add a task or a note to your other apps. Mini asks you each time.",
   appopens: "Press a note, task, event or file in an app you made, and it opens in its own app.",
+  appsources: "Choose what an app you made may read from your notes, tasks, files and events.",
   allsizes: "See your app on a phone, a tablet and a wide screen at once.",
   lineup: "Type your next changes while one is being made. They run in order.",
   wherechanged: "Points out each part of your app that just changed.",
@@ -249,6 +251,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   addonperf: "Tells you when an app's add-ons may slow Mini down.",
   librollback: "Go back to an app's earlier version while the new one is on trial.",
   wentto: "Mini remembers which app you sent a note, task or event to.",
+  sendplace: "Send a text, a link or an event to an app in another project.",
   typedfields: "App settings check number ranges and structured text before you save.",
   molt: "An open app updates in place, with no blank screen.",
   // Privacy and what apps can reach
@@ -385,7 +388,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
-  tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
   filesgit: "The list says which files changed since your last commit, and shows what.",

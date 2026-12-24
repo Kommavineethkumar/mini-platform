@@ -394,8 +394,9 @@ textarea { resize: vertical; min-height: 64px; }
 .timer-h { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .timer-moments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--sp-2); }
 .timer-moments .tb-btn { justify-content: center; }
-.timer-pick { display: flex; gap: var(--sp-2); }
+.timer-pick { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .timer-pick .inp { flex: 1; min-width: 0; }
+.timer-pick .inp[type="datetime-local"] { flex-basis: 100%; }
 .kept { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .kept li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; }
 .kept li + li { border-top: 1px solid var(--hair); }
@@ -565,6 +566,8 @@ textarea { resize: vertical; min-height: 64px; }
 .mt-list li + li .mt-one { border-top: 1px solid var(--line); }
 .mt-one > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .ms :is(.tb-btn, .btn, .chip) { min-height: 44px; /* style-ok: a thumb's size */ }
+.ci .mini-seg { display: flex; }
+.ci .mini-seg > button { flex: 1; justify-content: center; min-height: 44px; /* style-ok: a thumb's size */ }
 
 /* The run on the phone (Labs: labs.runcard): a pinned card for each running Agent run on the Mac, with its plan, progress, Steer
    chips and a two-press Stop. The bar is the agent's own colour; Stop's second press is the only danger-filled control. */

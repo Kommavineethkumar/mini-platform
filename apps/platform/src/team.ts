@@ -129,6 +129,21 @@ export async function personNamed(ctx: WorkerCtx, at: Place, who: unknown): Prom
 export const askedPerson = async (ctx: WorkerCtx, at: Place, who: unknown): Promise<Actor | null> =>
   who === undefined ? null : typeof who === "string" && who.trim().toLowerCase() === "me" ? at.me : personNamed(ctx, at, who);
 
+/** The most people a question is narrowed to: a meeting of more is not between them and the person any more. */
+export const PEOPLE_MAX = 12;
+/** The teammates several names mean, as an event names whoever is on it. A guest is not in the team, and two can have one name: those are told, and the others still found. */
+export async function peopleNamed(ctx: WorkerCtx, at: Place, who: unknown): Promise<{ people: Actor[]; notHere: string[]; unsure: string[] }> {
+  if (!Array.isArray(who) || !who.length || who.length > PEOPLE_MAX || !who.every((n) => typeof n === "string" && n.trim() && n.trim().length <= 200)) throw coded("invalid_input", `people must be 1 to ${PEOPLE_MAX} teammates' names or email addresses.`);
+  const people = new Map<string, Actor>(), notHere: string[] = [], unsure: string[] = [];
+  const found = await Promise.all([...new Set(who.map((n: string) => n.trim()))].map((n) => askedPerson(ctx, at, n).catch((e: Failed) => {
+    if (e.code !== "not_found" && e.code !== "invalid_input") throw e;
+    if (e.code === "not_found") notHere.push(n); else unsure.push(e.message);
+    return null;
+  })));
+  for (const p of found) if (p && p.id !== at.me.id) people.set(p.id, p);
+  return { people: [...people.values()], notHere, unsure };
+}
+
 export const kept = <T extends { id: string }>(doc: CoreDoc, parse: (e: CoreDoc["entries"][number]) => T | null): T[] => doc.entries.map(parse).filter((e): e is T => e !== null);
 
 // ---------------------------------------------------------------- what the team has here
