@@ -358,7 +358,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     const own = ["id", "createdAt", "updatedAt", "addedById", "addedBy", "mine", "demo"];
     return Object.entries(v)
       .filter(([k]) => !own.includes(k))
-      .map(([k, x]) => [k.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase(), lines(x, depth + 1)] as const)
+      .map(([k, x]) => [k.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase(), lines(x, depth + 1)] as const)
       .filter(([, text]) => text !== "")
       .map(([k, text]) => `${k}: ${text}`)
       .join("\n");

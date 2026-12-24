@@ -15,7 +15,7 @@ import type { Js, ListView, ReadySpec, ReadyView } from "./spec";
 const isJs = (v: unknown): v is Js => typeof v === "object" && v !== null && typeof (v as Js).js === "string";
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "dueBack" as a person reads it: "Due back". */
-const words = (field: string) => capital(field.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
+const words = (field: string) => capital(field.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase());
 const text = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Data as script: keys without quotes, one entry to a line where it is long, pieces of script as they are. */

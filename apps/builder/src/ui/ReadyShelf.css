@@ -1,0 +1,22 @@
+/* The list of all ready-made apps (ReadyShelf.tsx): pictures in a grid, and one app beside its large picture. */
+.bd-shelf-page { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.bd-shelf-find { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.bd-shelf-all { display: flex; flex-direction: column; gap: var(--sp-6); }
+.bd-shelf-all > section { display: flex; flex-direction: column; gap: var(--sp-3); }
+.bd-shelf-group { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.bd .bd-shelf-list, .bd-shelf-list { display: grid; grid-template-columns: repeat(auto-fill, var(--bd-shelf-card)); gap: var(--sp-5) var(--bd-shelf-gap); margin: 0; padding: 0; list-style: none; }
+.bd-shelf-card { display: flex; flex-direction: column; gap: var(--sp-05); width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: start; }
+.bd-shelf-name { display: flex; align-items: center; gap: var(--sp-15); margin-top: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.bd-shelf-name > svg { flex: none; color: var(--muted); }
+.bd-shelf-look { position: relative; display: block; }
+.bd-shelf-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); }
+.bd-shelf-card:hover .bd-shot { box-shadow: var(--card-lift); }
+.bd-shelf-card:focus-visible { outline: none; }
+.bd-shelf-card:focus-visible .bd-shot { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
+.bd-shelf-back { align-self: flex-start; }
+.bd-shelf-one { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-5); }
+.bd-shelf-about { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-5); }
+.bd-shelf-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.bd-shelf-none { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); padding: var(--sp-8) 0; text-align: center; }
+.bd-shelf-none > p { margin: 0; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .bd-shelf-look { border: 1px solid CanvasText; } }

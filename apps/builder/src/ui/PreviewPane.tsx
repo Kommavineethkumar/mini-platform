@@ -14,6 +14,7 @@ import { readViews, type Views } from "../core/screens";
 import type { PreviewAnswer } from "../core/app/reach";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
 import { AllSizes } from "./AllSizes";
+import { drawFrame } from "./repaint";
 
 /** Try it: the app works as it will in Mini. Edit: a press on the app picks what to change. Map: every screen of the app at once. */
 type StageMode = "try" | "edit" | "map";
@@ -698,7 +699,7 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
   return (
     <div class="bd-compare">
       <div class="bd-compare-box" ref={box}>
-        <iframe title="Your app before the last change" sandbox={sandbox} srcDoc={doc} class="bd-stage-frame bd-compare-before" tabIndex={-1}
+        <iframe title="Your app before the last change" sandbox={sandbox} srcDoc={doc} class="bd-stage-frame bd-compare-before" tabIndex={-1} onLoad={(e) => drawFrame(e.currentTarget)}
           style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }} />
         {/* The whole app is the handle while comparing, so neither copy is pressed by a stray click. */}
         <div class="bd-compare-surface" onPointerDown={down} onPointerMove={move} aria-hidden="true" />

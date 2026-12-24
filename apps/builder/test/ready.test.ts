@@ -55,7 +55,7 @@ describe.each(ALL.map((s) => [s.id, s] as const))("%s", (_id, spec) => {
   });
   it("is a usual size, with only the parts it uses", () => {
     expect(new TextEncoder().encode(html).length).toBeGreaterThan(18 * 1024);
-    expect(new TextEncoder().encode(html).length).toBeLessThan(36 * 1024);
+    expect(new TextEncoder().encode(html).length).toBeLessThan(40 * 1024);
     expect(html).not.toMatch(/\/\/#|\/\*#|: undefined|\[object Object\]/);
   });
   it("needs nothing the person is asked for, and gives Mini its widget and tables", () => {

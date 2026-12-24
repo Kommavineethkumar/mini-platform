@@ -36,7 +36,8 @@ li.row:hover { background: none; } /* Mini's own .row has a fill too: one is eno
 .photo { display: block; max-width: 100%; max-height: 420px; border-radius: 10px; }
 //#end
 //#money
-#currency { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+#currency { display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
+#currency .field { width: auto; }
 //#end
 .rows { padding-block: 6px; }
 .part-name { display: flex; align-items: baseline; gap: 8px; padding: 14px 0 2px; font-size: 13px; }
@@ -71,6 +72,7 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 .button.link { min-height: 28px; padding: 0; color: var(--accent); text-decoration: underline; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .small { font-size: 13px; }
 .long { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.record-body > #record-lists:not(:empty) + #notes { grid-column: 1 / -1; }
 #note-form { display: grid; gap: 8px; }
 #note-form .button { justify-self: end; }
 #editor { width: min(560px, calc(100vw - 32px)); }

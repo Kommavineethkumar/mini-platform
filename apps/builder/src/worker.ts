@@ -5,13 +5,16 @@
 //     same keys so Builder opens on it. It writes a draft and nothing else: it does not install, export or publish.
 //   * `builder.apps.list.v1` and `builder.app.change.v1`: the apps Builder keeps, and a change left with one of them for the person
 //     to read and send (core/appChange.ts). Neither changes an app.
+//   * `builder.launcher.make.v1`: the ready-made apps as a screen of Mini's launcher (core/ready/launcher.ts). Reads nothing.
 //   * `builder.drawing.look.v1`: a picture of a drawing the Agent made, and what is wrong with it (core/draw/lookAction.ts). Keeps nothing.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import type { LauncherAnswer } from "@mini/sdk";
 import { type AppChangeOutput, type AppRow, keepChange, listApps } from "./core/appChange";
 import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from "./core/draftCreate";
 import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
 import { addDraft, type KvLike } from "./core/persist";
+import { type MakeInput, makeScreen } from "./core/ready/launcher";
 import { uniqueId } from "./core/visual";
 import { MAX_ROWS, PROJECTS_KEY, draftsWidget, projectKey, projectRows, type BuilderWidget } from "./widgets";
 
@@ -20,6 +23,7 @@ export type BuilderActions = {
   "builder.drawing.look.v1": { input: DrawingLookInput; output: DrawingLookOutput };
   "builder.draft.create.v1": { input: DraftCreateInput; output: DraftCreateOutput };
   "builder.apps.list.v1": { input: { find?: string } | undefined; output: { apps: AppRow[]; more: number } };
+  "builder.launcher.make.v1": { input: MakeInput | undefined; output: LauncherAnswer };
   "builder.app.change.v1": { input: { app: string; change: string }; output: AppChangeOutput };
 };
 
@@ -50,6 +54,9 @@ export default defineWorker<BuilderActions>({
     const { draft, output } = draftFromRequest(input, uniqueId());
     await addDraft(kvOf(ctx), draft);
     return output;
+  },
+  async "builder.launcher.make.v1"(input) {
+    return makeScreen(input);
   },
   async "builder.apps.list.v1"(input, ctx) {
     return listApps(kvOf(ctx), input);

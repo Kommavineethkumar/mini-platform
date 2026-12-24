@@ -94,6 +94,7 @@
 .bd-rail > .btn { flex: none; align-self: center; }
 .bd-shot { flex: none; position: relative; display: block; overflow: hidden; border-radius: var(--r-md); background: var(--ground); box-shadow: var(--card-shadow); }
 .bd-shot > iframe { position: absolute; inset: 0 auto auto 0; border: 0; transform-origin: 0 0; pointer-events: none; background: var(--ground); }
+.bd-shot > iframe:not([data-shown]) { visibility: hidden; }
 :is(.bd-rail-item, .bd-map-open):hover > .bd-shot { box-shadow: var(--card-lift); }
 :is(.bd-rail-item, .bd-map-open)[aria-current] > .bd-shot { outline: 2px solid var(--accent); outline-offset: 1px; }
 :is(.bd-rail-item, .bd-map-open):focus-visible { outline: none; }

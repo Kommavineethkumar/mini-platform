@@ -140,6 +140,21 @@
       "handler": "worker"
     },
     {
+      "id": "builder.launcher.make.v1",
+      "title": "Ready-made apps in the launcher",
+      "description": "The ready-made apps as a screen of Mini's launcher. To start an app from a person's own words, use builder.draft.create.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "maxLength": 200, "description": "What the person typed." },
+          "command": { "type": "boolean", "description": "Set by the launcher command, which also offers to describe an app." }
+        }
+      },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "builder.apps.list.v1",
       "title": "List the apps made in Builder",
       "description": "The apps the person makes in Builder in this workspace, last changed first: which version each is on, whether it is published (in their Mini, shared or given as a file), whether it has changes people do not have yet, and a change that already waits for them. Use it to find the app before builder.app.change.v1.",
@@ -482,6 +497,16 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
+  "launcher": {
+    "search": { "action": "builder.launcher.make.v1", "title": "Ready-made apps" },
+    "commands": [
+      {
+        "id": "make", "title": "Make an app", "subtitle": "Start from a ready-made one, or describe your own", "icon": "plus",
+        "keywords": ["build", "new app", "create", "ready-made", "template", "tracker", "tool"],
+        "mode": "screen", "action": "builder.launcher.make.v1", "input": { "command": true }
+      }
+    ]
+  },
   "provides": [
     { "id": "work.together.builder", "version": "1.1.0", "features": ["build", "stop", "credit"] }
   ],

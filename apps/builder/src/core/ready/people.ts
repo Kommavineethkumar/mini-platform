@@ -29,7 +29,7 @@ const jobsearch: ReadySpec = {
   headline: js(`() => {
   const open = rows("applications").filter((r) => !["Interested", "Closed"].includes(r.stage)).length;
   const talks = rows("applications").filter((r) => r.stage === "Interview").length;
-  return line(\`\${open} waiting for an answer\`, talks > 0 && count(talks, "interview", "interviews"));
+  return line(\`\${open} in progress\`, talks > 0 && count(talks, "interview", "interviews"));
 }`),
   helpers: js('const isWaiting = (r) => r.stage !== "Closed" && !!(r.nextDate || r.nextStep);'),
   after: { applications: js('(v, was) => (v.stage && !["Interested", "Closed"].includes(v.stage) && !v.appliedOn && !was.appliedOn ? { appliedOn: today() } : {})') },

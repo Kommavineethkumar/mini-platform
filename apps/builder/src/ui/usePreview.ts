@@ -5,6 +5,7 @@ import { buildAppDoc, buildFixtureDoc, buildPreviewDoc } from "../core/preview";
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
 import type { Fixture } from "../core/workshop";
+import { drawFrame } from "./repaint";
 
 export interface Call { n: number; kind: string; what: string; detail?: unknown }
 export interface RunResult { ok: boolean; output?: unknown; error?: { code: string; message: string } }
@@ -194,6 +195,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const swapSaves = useRef<number | null>(null);
   const [saveReload, setSaveReload] = useState<{ saves: number; ms: number } | null>(null);
   const loaded = useCallback(() => {
+    drawFrame(frame.current);
     if (!swappedAt.current) return;
     const ms = Math.max(1, Math.round(performance.now() - swappedAt.current));
     setReloadMs(ms);

@@ -78,7 +78,7 @@ const orders: ReadySpec = {
       filters: { Status: js("(r) => r.status"), Payment: js("(r) => r.paid") }, order: { Status: ["New", "Getting ready", "On its way", "Delivered"] }, sort: js('newestFirst("deliverOn")'), empty: ["No orders yet", "Add the first order, then what is in it."] },
   },
   show: {
-    orders: { sub: js('(r) => line(itemsOf(r).map((l) => `${l.amount} ${l.item}`).join(", ") || "Nothing in it yet", r.paid === "Not paid" && "not paid")'), tag: js("(r) => r.status"), due: js("(r) => r.deliverOn"), side: js("(r) => money(costOf(r))"), done: js("(r) => !isOpen(r)") },
+    orders: { sub: js('(r) => line(itemsOf(r).map((l) => `${l.amount} × ${l.item}`).join(", ") || "Nothing in it yet", r.paid === "Not paid" && "not paid")'), tag: js("(r) => r.status"), due: js("(r) => r.deliverOn"), side: js("(r) => money(costOf(r))"), done: js("(r) => !isOpen(r)") },
     lines: { sub: js("(r) => (r.price === null ? String(r.amount) : `${r.amount} at ${money(r.price)}`)"), side: js("(r) => (r.price === null ? \"\" : money(r.amount * r.price))") },
   },
   pages: {
@@ -112,11 +112,11 @@ const costOf = (order) => total(itemsOf(order), (l) => l.amount * (l.price || 0)
       { id: "o5", customer: "Greenfield School", status: "Delivered", deliverOn: on(-3), paid: "Not paid", address: "School lane", phone: "555 0156", notes: "They pay at the end of the month." },
     ],
     lines: [
-      { order: "o1", item: "Flour, 25 kg", amount: 4, price: 22 },
-      { order: "o1", item: "Rye flour, 10 kg", amount: 2, price: 14.5 },
+      { order: "o1", item: "Flour 25 kg", amount: 4, price: 22 },
+      { order: "o1", item: "Rye flour 10 kg", amount: 2, price: 14.5 },
       { order: "o2", item: "Birthday cake", amount: 1, price: 48 },
       { order: "o3", item: "Bread rolls", amount: 120, price: 0.6 },
-      { order: "o3", item: "Butter, 5 kg", amount: 2, price: 41 },
+      { order: "o3", item: "Butter 5 kg", amount: 2, price: 41 },
       { order: "o4", item: "Gift box", amount: 1, price: 35 },
       { order: "o5", item: "Sandwich tray", amount: 6, price: 27.5 },
     ],
@@ -134,7 +134,7 @@ const hours: ReadySpec = {
   description: "The hours you work for each client, and how much there is to invoice.",
   tables: {
     clients: { one: "client", many: "clients", title: "name", fields: { name: "text!", hourlyRate: "number", contact: "text", notes: "long" } },
-    work: { one: "piece of work", many: "work", title: "what", fields: { what: "text!", client: "link!: clients", date: "date!", hours: "number!", invoiced: "yesno" } },
+    work: { one: "entry", many: "entries", title: "what", fields: { what: "text!", client: "link!: clients", date: "date!", hours: "number!", invoiced: "yesno" } },
   },
   main: "work",
   views: {
@@ -203,7 +203,7 @@ const contracts: ReadySpec = {
   description: "Who you buy from, what each contract costs, and the last day to cancel it.",
   tables: {
     suppliers: { one: "supplier", many: "suppliers", title: "name", fields: { name: "text!", whatFor: "text", contact: "text", email: "email", phone: "text", notes: "long" } },
-    contracts: { one: "contract", many: "contracts", title: "contract", fields: { contract: "text!", supplier: "link!: suppliers", costAYear: "number", renewsOn: "date!", daysOfNotice: "number", plan: "choice: Not decided | Keep | Cancel", paper: "file", notes: "long" } },
+    contracts: { one: "contract", many: "contracts", title: "contract", fields: { contract: "text!", supplier: "link!: suppliers", yearlyCost: "number", renewsOn: "date!", daysOfNotice: "number", plan: "choice: Not decided | Keep | Cancel", signedPaper: "file", notes: "long" } },
   },
   main: "contracts",
   views: {
@@ -214,18 +214,18 @@ const contracts: ReadySpec = {
     suppliers: { kind: "list", label: "Suppliers", about: "everyone you buy from and what they cost a year", table: "suppliers", search: js("(r) => [r.name, r.whatFor, r.contact, r.email, r.notes]"), sort: js('byName("name")'), empty: ["No suppliers yet", "Add who you buy from, then their contract."] },
   },
   show: {
-    suppliers: { sub: js("(r) => line(r.whatFor, r.contact)"), side: js('(r) => { const cost = total(linked("contracts", "supplier", r.id), (c) => c.costAYear); return cost ? `${money(cost)} a year` : ""; }') },
+    suppliers: { sub: js("(r) => line(r.whatFor, r.contact)"), side: js('(r) => { const cost = total(linked("contracts", "supplier", r.id), (c) => c.yearlyCost); return cost ? `${money(cost)} a year` : ""; }') },
     contracts: { sub: js('(r, from) => line(from !== "suppliers" && nameOf("suppliers", r.supplier), daysTo(r.renewsOn) < 0 ? `renewed ${dateWords(r.renewsOn)}` : r.plan === "Cancel" ? `ends ${dateWords(r.renewsOn)}` : r.plan === "Keep" ? `renews ${dateWords(r.renewsOn)}` : `cancel by ${dateWords(cancelBy(r))}`)'),
-      tag: js('(r) => (daysTo(r.renewsOn) < 0 ? "Date has passed" : r.plan)'), side: js('(r) => (r.costAYear === null ? "" : `${money(r.costAYear)} a year`)') },
+      tag: js('(r) => (daysTo(r.renewsOn) < 0 ? "Date has passed" : r.plan)'), side: js('(r) => (r.yearlyCost === null ? "" : `${money(r.yearlyCost)} a year`)') },
   },
   pages: {
     suppliers: { sub: js("(r) => r.whatFor"), facts: ["contact", "email", "phone"], texts: ["notes"], lists: [{ table: "contracts", by: "supplier", sort: js('byDate("renewsOn")'), empty: "No contract yet." }] },
-    contracts: { sub: js('(r) => nameOf("suppliers", r.supplier)'), quick: ["plan"], figures: js('(r) => [["Last day to cancel", dateWords(cancelBy(r)), daysTo(cancelBy(r)) < 0 ? "has passed" : count(daysTo(cancelBy(r)), "day left", "days left")], ["Renews", dateWords(r.renewsOn), r.daysOfNotice ? `${count(r.daysOfNotice, "day", "days")} of notice` : "no notice needed"], ...(r.costAYear === null ? [] : [["Costs", money(r.costAYear), "a year"]])]'),
-      facts: ["paper"], texts: ["notes"] },
+    contracts: { sub: js('(r) => nameOf("suppliers", r.supplier)'), quick: ["plan"], figures: js('(r) => [["Last day to cancel", dateWords(cancelBy(r)), daysTo(cancelBy(r)) < 0 ? "has passed" : count(daysTo(cancelBy(r)), "day left", "days left")], ["Renews", dateWords(r.renewsOn), r.daysOfNotice ? `${count(r.daysOfNotice, "day", "days")} of notice` : "no notice needed"], ...(r.yearlyCost === null ? [] : [["Costs", money(r.yearlyCost), "a year"]])]'),
+      facts: ["signedPaper"], texts: ["notes"] },
   },
   tones: { Keep: "calm", "Not decided": "wait", "Date has passed": "hot", Cancel: "hot" },
   headline: js(`() => {
-  const cost = total(rows("contracts").filter((r) => r.plan !== "Cancel"), (r) => r.costAYear);
+  const cost = total(rows("contracts").filter((r) => r.plan !== "Cancel"), (r) => r.yearlyCost);
   return line(count(rows("contracts").length, "contract", "contracts"), cost > 0 && \`\${money(cost)} a year\`);
 }`),
   helpers: js(`/** The last day to say no: the day it renews less the days of notice. */
@@ -255,11 +255,11 @@ function cancelBy(r) {
       { id: "u4", name: "Oak Insurance", whatFor: "Insurance", contact: "Fatima Haddad", email: "fatima@oakinsurance.example", phone: "", notes: "" },
     ],
     contracts: [
-      { contract: "Internet for the shop", supplier: "u3", costAYear: 720, renewsOn: on(44), daysOfNotice: 30, plan: "Not decided", notes: "A faster line costs the same with the other company on our street." },
-      { contract: "Office cleaning", supplier: "u2", costAYear: 4680, renewsOn: on(118), daysOfNotice: 60, plan: "Not decided", notes: "Twice a week. The price went up last year." },
-      { contract: "Weekly delivery", supplier: "u1", costAYear: 9100, renewsOn: on(200), daysOfNotice: 30, plan: "Keep", notes: "" },
-      { contract: "Shop insurance", supplier: "u4", costAYear: 1340, renewsOn: on(81), daysOfNotice: 30, plan: "Not decided", notes: "" },
-      { contract: "Mobile phones", supplier: "u3", costAYear: 960, renewsOn: on(23), daysOfNotice: 14, plan: "Cancel", notes: "Letter sent. They confirmed it." },
+      { contract: "Internet for the shop", supplier: "u3", yearlyCost: 720, renewsOn: on(44), daysOfNotice: 30, plan: "Not decided", notes: "A faster line costs the same with the other company on our street." },
+      { contract: "Office cleaning", supplier: "u2", yearlyCost: 4680, renewsOn: on(118), daysOfNotice: 60, plan: "Not decided", notes: "Twice a week. The price went up last year." },
+      { contract: "Weekly delivery", supplier: "u1", yearlyCost: 9100, renewsOn: on(200), daysOfNotice: 30, plan: "Keep", notes: "" },
+      { contract: "Shop insurance", supplier: "u4", yearlyCost: 1340, renewsOn: on(81), daysOfNotice: 30, plan: "Not decided", notes: "" },
+      { contract: "Mobile phones", supplier: "u3", yearlyCost: 960, renewsOn: on(23), daysOfNotice: 14, plan: "Cancel", notes: "Letter sent. They confirmed it." },
     ],
   },
   plan: {

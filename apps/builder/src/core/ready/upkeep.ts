@@ -6,7 +6,7 @@ const feedback: ReadySpec = {
   id: "feedback", name: "Bugs and feedback", icon: "chat", style: STYLES.feedback,
   description: "What people tell you is broken or missing, and how many asked for it.",
   tables: {
-    reports: { one: "report", many: "reports", title: "title", fields: { title: "text!", kind: "choice: Something is broken | Idea | Question", status: "choice: New | Looking at it | Planned | Done | Not now", timesAsked: "number", part: "text", from: "text", details: "long", photo: "file" } },
+    reports: { one: "report", many: "reports", title: "title", fields: { title: "text!", kind: "choice: Problem | Idea | Question", status: "choice: New | Looking at it | Planned | Done | Not now", timesAsked: "number", part: "text", from: "text", details: "long", photo: "file" } },
     notes: NOTES("report"),
   },
   main: "reports",
@@ -26,8 +26,8 @@ const feedback: ReadySpec = {
   tones: { "Looking at it": "wait", Planned: "wait", Done: "calm", "Not now": "calm" },
   headline: js(`() => {
   const open = rows("reports").filter(isOpen);
-  const broken = open.filter((r) => r.kind === "Something is broken").length;
-  return line(\`\${open.length} open\`, broken > 0 && count(broken, "thing is broken", "things are broken"));
+  const broken = open.filter((r) => r.kind === "Problem").length;
+  return line(\`\${open.length} open\`, broken > 0 && count(broken, "problem", "problems"));
 }`),
   helpers: js(`const isOpen = (r) => r.status !== "Done" && r.status !== "Not now";
 const mostAsked = (a, b) => (b.timesAsked || 0) - (a.timesAsked || 0) || b.createdAt - a.createdAt;`),
@@ -40,11 +40,11 @@ const mostAsked = (a, b) => (b.timesAsked || 0) - (a.timesAsked || 0) || b.creat
 }`),
   examples: {
     reports: [
-      { id: "f1", title: "The booking page forgets the date when I go back", kind: "Something is broken", status: "Looking at it", timesAsked: 7, part: "Booking", from: "Priya Nair", details: "On a phone. Pick a date, go on, go back: the date is empty again.", photo: null },
+      { id: "f1", title: "The booking page forgets the date when I go back", kind: "Problem", status: "Looking at it", timesAsked: 7, part: "Booking", from: "Priya Nair", details: "On a phone. Pick a date, go on, go back: the date is empty again.", photo: null },
       { id: "f2", title: "Pay by bank transfer", kind: "Idea", status: "Planned", timesAsked: 12, part: "Paying", from: "", details: "Mostly from people who book for a group.", photo: null },
       { id: "f3", title: "A larger map with the bus stops", kind: "Idea", status: "New", timesAsked: 3, part: "How to find us", from: "Tomasz Nowak", details: "", photo: null },
       { id: "f4", title: "Can I bring my own food?", kind: "Question", status: "New", timesAsked: 5, part: "House rules", from: "Several guests", details: "Put the answer on the page about the house.", photo: null },
-      { id: "f5", title: "The door code did not come by text", kind: "Something is broken", status: "Done", timesAsked: 2, part: "Booking", from: "Elif Yilmaz", details: "", photo: null },
+      { id: "f5", title: "The door code did not come by text", kind: "Problem", status: "Done", timesAsked: 2, part: "Booking", from: "Elif Yilmaz", details: "", photo: null },
       { id: "f6", title: "A page in every language", kind: "Idea", status: "Not now", timesAsked: 1, part: "", from: "", details: "", photo: null },
     ],
     notes: [{ report: "f1", date: on(-1), text: "It happens only when the page is opened from the email." }],
@@ -63,7 +63,7 @@ const visits: ReadySpec = {
   tables: {
     places: { one: "place", many: "places", title: "place", fields: { place: "text!", address: "text", contact: "text", checkEvery: "number", notes: "long" } },
     visits: { one: "visit", many: "visits", title: "result", fields: { place: "link!: places", date: "date!", by: "text", result: "choice: All fine | Something to fix | Not safe", whatISaw: "long", photo: "file", secondPhoto: "file" } },
-    fixes: { one: "thing to fix", many: "to fix", title: "what", fields: { what: "text!", place: "link!: places", who: "text", due: "date", fixed: "yesno" } },
+    fixes: { one: "repair", many: "repairs", title: "what", fields: { what: "text!", place: "link!: places", who: "text", due: "date", fixed: "yesno" } },
   },
   main: "visits",
   views: {
@@ -151,7 +151,7 @@ const plants: ReadySpec = {
       sort: js('(a, b) => (a.where || "~").localeCompare(b.where || "~") || byName("name")(a, b)'), group: js('(r) => r.where || "No place yet"'), empty: ["No plants yet", "Add one, with how many days it can wait for water."] },
   },
   show: {
-    plants: { sub: js('(r) => line(r.where, r.lastWatered ? `watered ${nearWords(r.lastWatered).toLowerCase()}` : "not watered yet")'), due: js("waterOn"), done: js("() => false"), tick: js("() => ({ lastWatered: today() })"), tickWord: "Watered" },
+    plants: { sub: js('(r) => line(r.where, !r.lastWatered ? "not watered yet" : daysTo(r.lastWatered) >= -1 ? `watered ${nearWords(r.lastWatered).toLowerCase()}` : `watered ${dateWords(r.lastWatered)}`)'), due: js("waterOn"), done: js("() => false"), tick: js("() => ({ lastWatered: today() })"), tickWord: "Watered" },
     notes: NOTE_LOOK,
   },
   pages: {
