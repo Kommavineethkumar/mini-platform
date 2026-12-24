@@ -39,17 +39,19 @@ const OPS = new Set<string>(WINDOW_OPS);
 
 /**
  * Ask the window's owner for a window op, or tell it the appearance (macOS: the glass and the traffic lights follow it).
+ * `unsaved` says whether an app in this window holds changes that are not saved: the window's own close button then asks the shell first.
  * Goes to Mini's desktop in its windows and to the satellite in a standalone window; nowhere else. True when it was sent.
  */
 export function postWindowOp(op: WindowOp): boolean;
 export function postWindowOp(op: "appearance", value: WindowAppearance): boolean;
-export function postWindowOp(op: WindowOp | "appearance", value?: WindowAppearance): boolean {
+export function postWindowOp(op: "unsaved", value: boolean): boolean;
+export function postWindowOp(op: WindowOp | "appearance" | "unsaved", value?: WindowAppearance | boolean): boolean {
   const w = win();
   const ipc = w?.ipc;
   if (!ipc || !(desktopWindow(w) || isStandaloneSatellite(w))) return false;
-  if (op === "appearance" ? !value || !APPEARANCES.has(value) : !OPS.has(op)) return false;
+  if (op === "appearance" ? typeof value !== "string" || !APPEARANCES.has(value) : op === "unsaved" ? typeof value !== "boolean" : !OPS.has(op)) return false;
   try {
-    ipc.postMessage(JSON.stringify(op === "appearance" ? { type: "window", op, value } : { type: "window", op }));
+    ipc.postMessage(JSON.stringify(op === "appearance" || op === "unsaved" ? { type: "window", op, value } : { type: "window", op }));
     return true;
   } catch { return false; /* the window is closing */ }
 }
