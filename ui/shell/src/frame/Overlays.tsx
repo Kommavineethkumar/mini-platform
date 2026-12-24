@@ -668,9 +668,10 @@ export function MoveDialog({ id }: { id: string }) {
   return (
     <Dialog title="Move to workspace" sub={item ? `${appById.value.get(item.appId)?.manifest.name ?? "This view"} moves to the workspace you choose. It leaves this one.` : undefined} width={420} onClose={close}>
       {others.length > 0
-        ? <div role="list" aria-label={from ? `Workspaces, now in ${from.name}` : "Workspaces"} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
-          {others.map((x) => <div key={x.id} role="listitem"><MenuItem plain icon="layers" sub={x.sub} onClick={() => { close(); void moveToWorkspace(id, x.id, x.name); }}>{x.name}</MenuItem></div>)}
-        </div>
+        // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+        ? <ul role="list" aria-label={from ? `Workspaces, now in ${from.name}` : "Workspaces"} style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+          {others.map((x) => <li key={x.id}><MenuItem plain icon="layers" sub={x.sub} onClick={() => { close(); void moveToWorkspace(id, x.id, x.name); }}>{x.name}</MenuItem></li>)}
+        </ul>
         : <div class="muted" style={{ padding: "var(--sp-2)" }}>There is no other workspace yet. Create one from the sidebar.</div>}
     </Dialog>
   );

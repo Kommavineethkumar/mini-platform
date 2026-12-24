@@ -1393,11 +1393,12 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
         <fieldset class="onb-list" aria-label="Starter apps">
           {busy && <ProgressLine value={total ? settled / total : undefined} label="Installing apps" color="var(--sys-accent)" style={{ marginBottom: "var(--sp-15)" }} />}
           <div class="sr-only" role="status" aria-live="polite">{busy ? `${settled} of ${total} apps ready` : `You’re all set. ${ready === total ? "" : `${ready} of `}${total} apps set up`}</div>
-          <div class="onb-rows" role="list">
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul class="onb-rows" role="list">
             {sortFirstParty((cat.data ?? []).filter((e) => rows[e.packageId])).map((e) => {
               const st = rows[e.packageId]!;
               return (
-                <div class="onb-row" role="listitem" data-state={st} data-app={e.packageId}>
+                <li class="onb-row" data-state={st} data-app={e.packageId}>
                   <AppIcon icon={e.icon} name={e.name} category={e.category} size={44} />
                   <span class="onb-row-nm" title={e.name}>{e.name}</span>
                   <span class="onb-st">
@@ -1407,10 +1408,10 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
                     {/* Once every app is in, twelve "Ready" words say nothing the check marks do not, and they cut long names short: the word stays for screen readers. */}
                     <span class={st === "waiting" || st === "skipped" ? "faint" : st === "review" ? "onb-st-review" : st === "failed" ? "onb-st-fail" : st === "installed" && !busy ? "sr-only" : undefined}>{ROW_TEXT[st]}</span>
                   </span>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </fieldset>
       )}
       {inventory === "failed" && <div class="onb-note" role="status">

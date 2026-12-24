@@ -31,7 +31,7 @@ afterEach(() => {
 function chooseDestination(...ids: string[]) {
   act(() => {
     render(h("div", {}, ids.map((id) => h(MoveDialog, { id, key: id }))), root);
-    for (const button of root.querySelectorAll<HTMLButtonElement>("[role=listitem] button")) button.click();
+    for (const button of root.querySelectorAll<HTMLButtonElement>("li > button")) button.click();
   });
 }
 
@@ -118,5 +118,5 @@ it("lists the other workspaces as buttons and says which one the view is in, wit
   expect(document.querySelector('[role="menu"], [role="menuitem"]')).toBeNull();
   const list = document.querySelector('[role="dialog"] [role="list"]');
   expect(list?.getAttribute("aria-label")).toMatch(/^Workspaces, now in /);
-  expect(list?.querySelectorAll('[role="listitem"] > button').length).toBeGreaterThan(0);
+  expect(list?.querySelectorAll("li > button").length).toBeGreaterThan(0);
 });

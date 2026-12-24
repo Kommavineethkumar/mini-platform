@@ -75,7 +75,7 @@ describe("the band's arrange picker", () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(p.querySelector('[role^="menuitem"]')).toBeNull();
     expect([...p.querySelectorAll("h3")].map((x) => x.textContent)).toEqual(["Panes", "Split & pane arrangements", "Saved layouts"]);
-    expect(p.querySelectorAll('[role="list"][aria-label="Saved layouts"] > [role="listitem"]')).toHaveLength(1);
+    expect(p.querySelectorAll('ul[aria-label="Saved layouts"] > li')).toHaveLength(1);
     // The name is said once: no `title` repeats it.
     expect($('.tb-layouts [aria-label="Arrange and saved layouts"]').hasAttribute("title")).toBe(false);
     expect(p.querySelector('[aria-label="Single stage"]')?.hasAttribute("title")).toBe(false);
@@ -90,7 +90,7 @@ describe("the band's arrange picker", () => {
     key("ArrowDown"); expect(at()).toBe("2 panes");
     key("End"); expect(at()).toBe("Save layout");
     key("ArrowDown"); expect(at()).toBe("1 pane");
-    picker()!.querySelector<HTMLInputElement>('[aria-label="Layout name"]')!.focus();
+    act(() => { document.querySelector<HTMLInputElement>('.lp-save [aria-label="Layout name"]')?.focus(); });
     key("Home"); expect(at()).toBe("Layout name");
     key("Escape"); expect(picker()).toBeNull();
   });

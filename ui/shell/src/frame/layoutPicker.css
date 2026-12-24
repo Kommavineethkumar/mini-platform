@@ -27,6 +27,7 @@
 .lp-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* saved layouts */
+.lp-saved, .lp-shared { margin: 0; padding: 0; list-style: none; }
 .lp-saved { display: flex; flex-direction: column; gap: 1px; max-height: 220px; overflow-y: auto; }
 .lp-row { display: flex; align-items: center; gap: 1px; border-radius: var(--c-row-r, var(--r-md)); }
 .lp-row:hover, .lp-row:focus-within { background: var(--ns-row-active, var(--hover)); }

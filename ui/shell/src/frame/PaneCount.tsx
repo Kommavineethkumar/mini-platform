@@ -17,6 +17,7 @@ export function PaneCountButton({ m, on, autoFocus }: { m: 1 | 2 | 3; on: boolea
   const picked = layout.value.mode === m;
   return (
     <>
+      {/* biome-ignore lint/a11y/noAutofocus: the first button of the layout dialog, which a press opened: focus belongs inside it, and not in its name field */}
       <button type="button" class="ib" aria-label={label} aria-pressed={picked} autoFocus={autoFocus} {...anchor}
         disabled={disabled} onClick={(e) => { const was = layout.value.mode; setMode(m); if (m > 1 && m !== was) slowUse("split", anchorOf(e.currentTarget)); }} data-on={on ? "1" : undefined}>
         <svg width={BAND_ICON} height={BAND_ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

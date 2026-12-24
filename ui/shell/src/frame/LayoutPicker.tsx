@@ -39,7 +39,7 @@ function ReceivedRow({ r, run, manager }: { r: Received; run: (f: () => void) =>
   const [open, setOpen] = useState(false);
   const name = r.decoded.ok ? r.decoded.bundle.name : "Layout";
   return (
-    <div role="listitem">
+    <li>
       <div class="lp-row">
         <span class="lp-apply" title={r.decoded.ok ? partList(r) : r.decoded.message}><Icon name={manager ? "users" : "user"} size={13} /><span class="lp-name">{name}</span><span class="lp-from">{r.sender}</span></span>
         <button type="button" class="lp-ib" style={{ opacity: 1 }} aria-label={`Preview ${name}`} aria-expanded={open} title="Preview" onClick={() => setOpen(!open)}><Icon name="eye" size={13} /></button>
@@ -51,7 +51,7 @@ function ReceivedRow({ r, run, manager }: { r: Received; run: (f: () => void) =>
       {open && (r.decoded.ok
         ? <div class="lp-preview">{partList(r)}{r.decoded.bundle.parts.arrangement ? ` · ${layoutHint({ ...r.decoded.bundle.parts.arrangement, id: "p", pinned: false, createdAt: 0, updatedAt: 0 })}` : ""}{r.decoded.dropped.length ? ` · ${r.decoded.dropped.join(". ")}` : ""}</div>
         : <div class="lp-preview warn">{r.decoded.message}</div>)}
-    </div>
+    </li>
   );
 }
 
@@ -172,7 +172,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
   const [pin, setPin] = useState(false);
   const [name, setName] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   // Leaving a rename puts focus back on that row's Rename button, so the keyboard keeps its place in the picker.
   const endRename = (id: string) => () => {
     setRenaming(null);
@@ -254,9 +254,10 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
         <h3 class="lp-h">Saved layouts</h3>
         {saved.length === 0 && <div class="lp-empty">Save the arrangement on screen to bring it back in one click, or pin it to the sidebar.</div>}
         {saved.length > 0 && (
-          <div ref={list} class="lp-saved" role="list" aria-label="Saved layouts">
-            {shownSaved.map((s) => { const on = isLayoutActive(s); if (renaming === s.id) return <div key={s.id} role="listitem"><RenameField s={s} onDone={endRename(s.id)} /></div>; return (
-              <div key={s.id} role="listitem" class={`lp-row${on ? " on" : ""}`}>
+          // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+          <ul ref={list} class="lp-saved" role="list" aria-label="Saved layouts">
+            {shownSaved.map((s) => { const on = isLayoutActive(s); if (renaming === s.id) return <li key={s.id}><RenameField s={s} onDone={endRename(s.id)} /></li>; return (
+              <li key={s.id} class={`lp-row${on ? " on" : ""}`}>
                 <button type="button" class="lp-apply" aria-current={on ? "true" : undefined} aria-label={`${s.kind === "recipe" ? "Launch" : "Apply"} ${s.name}`} title={layoutHint(s)} onClick={run(() => applySavedLayout(s.id))}>
                   <SavedGlyph s={s} w={26} h={18} />
                   <span class="lp-name">{s.name}</span>
@@ -289,9 +290,9 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
                 <button type="button" class="lp-ib danger" aria-label={`Delete ${s.name}`} title="Delete (with Undo)" onClick={() => deleteSavedLayoutUndoable(s.id)}>
                   <Icon name="trash" size={13} />
                 </button>
-              </div>
+              </li>
             ); })}
-          </div>
+          </ul>
         )}
 
         {folded && <MenuItem plain icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem>}
@@ -299,13 +300,15 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
         {!folded && portal && shared.length > 0 && (
           <>
             <h3 class="lp-h">Shared with me</h3>
-            <div class="lp-shared" role="list" aria-label="Shared with me">{shared.map((r) => <ReceivedRow key={r.id} r={r} run={run} />)}</div>
+            {/* biome-ignore lint/a11y/noRedundantRoles: as above */}
+            <ul class="lp-shared" role="list" aria-label="Shared with me">{shared.map((r) => <ReceivedRow key={r.id} r={r} run={run} />)}</ul>
           </>
         )}
         {!folded && portal && props.length > 0 && (
           <>
             <h3 class="lp-h">Proposed changes</h3>
-            <div class="lp-shared" role="list" aria-label="Proposed changes">{props.map((r) => <ReceivedRow key={r.id} r={r} run={run} manager />)}</div>
+            {/* biome-ignore lint/a11y/noRedundantRoles: as above */}
+            <ul class="lp-shared" role="list" aria-label="Proposed changes">{props.map((r) => <ReceivedRow key={r.id} r={r} run={run} manager />)}</ul>
           </>
         )}
         <div class="lp-quick">
