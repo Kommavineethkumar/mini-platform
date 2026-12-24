@@ -344,7 +344,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Select all` (`Mod+A`) | The board has shapes. |
 | `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Retro`, `Add layout: Flow`, `Add layout: User journey` | You can edit the board. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
-| `Make an app from this`, `Start a session about this` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
+| `Make an app from this`, `Start a session about this`, `Send to…` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
 | `Open Layers`, `Open Comments`, `Open Inspect`, `Open Workshop`, `Open Chat` | The panel exists for this board and is not already open. `Inspect`, `Workshop` and `Chat` are offered only where those features are on. |
 | `Present frames as slides` | The board has at least one top-level frame. |
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
@@ -387,6 +387,13 @@ same words and icons those apps use ([cross-app flow](../design/cross-app-flow.m
   with them in its prompt box and Creative offers a new Brainstorm with them as starting cards; neither makes anything until the
   person presses the button there. A selection with no words says `Select a frame or shapes with words on them, then try
   again.`; an app that is not installed or is turned off is said in words.
+- `Send to…` (in `More`, after those two, and in the command menu) sends the selection's words in reading order, one list item
+  each, to an app picked in Mini's chooser; for one page's card, it sends the page. It leads back to the shapes.
+- `Put on a board` from any other app (its `Send to…`, words or a page): words land as a heading, `From Notes · <day>` under it, a
+  sticky note per list item or paragraph, a text box per long paragraph, and a frame per heading inside them (at most 8 frames and
+  100 notes and boxes; the notice says how many more did not fit). A page lands as one card with its title, site and excerpt, and
+  while the card is selected `Open page` under it opens the address. The notice says `From Notes: <title>`, with `Undo` and
+  `Open in Notes` or `Open page`. On a board other people see, nothing lands until `Put on this board` is pressed in that notice.
 - `Put on a board` in Creative (a session's lanes and cards) or Builder (an app's name, first ask, headings, buttons and fields)
   opens the Canvas and puts it on the open board as one step of Undo: a heading (the title on a line of its own, then one text
   box with `From Creative · 16 December 2026` and, under it, what it is), and a frame per lane or group that has items, side by

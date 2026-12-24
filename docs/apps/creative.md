@@ -90,17 +90,38 @@ While it runs, the live bar shows `Live`, the title, the kind and the running cl
 
 ### Recap
 
-Once the board has cards, a folded `Recap` sits under it. Open, it shows `Most votes` (the three cards with the most votes, with their labels, lanes and counts), then `By lane`: each lane with its card count and its cards, most votes first, with labels and counts (five a lane, then `Show N more`, which opens the rest in place, and `Show fewer`), and the total. The small copy button beside a lane's count (`Copy Actions`) copies that lane alone, as it reads in the summary, and says `Copied Actions`. `Copy summary` (the recap's main button) copies a Markdown outline (title, kind and day, then each lane with its cards, most votes first, each with its label as `Risk: …`) and reads `Copied`. If the clipboard is refused, it says `Could not copy. Select the text instead.` and selects the recap. `Save as file` hands the same outline to the downloads as `<title>.md` (`Sent to your downloads`), or says `Could not save a file here. Copy the summary instead.` `Copy summary` in `More` copies the same outline. While votes are hidden, the recap and both outputs leave the counts out. When a session ends, the recap opens by itself once per session in each tab.
+Once the board has cards, a folded `Recap` sits under it. Open, it shows `Most votes` (the three cards with the most votes, with their labels, lanes and counts), then `By lane`: each lane with its card count and its cards, most votes first, with labels and counts (five a lane, then `Show N more`, which opens the rest in place, and `Show fewer`), and the total. The small copy button beside a lane's count (`Copy Actions`) copies that lane alone, as it reads in the summary, and says `Copied Actions`. `Copy summary` copies a Markdown outline (title, kind and day, then each lane with its cards, most votes first, each with its label as `Risk: …`) and reads `Copied`. If the clipboard is refused, it says `Could not copy. Select the text instead.` and selects the recap. `What next`, the recap's main button, opens one menu with what usually follows a session (see [What next](#what-next)). Its `Save as file` hands the same outline to the downloads as `<title>.md` (`Sent to your downloads`), or says `Could not save a file here. Copy the summary instead.` `Copy summary` in `More` copies the same outline. While votes are hidden, the recap and both outputs leave the counts out. When a session ends, the recap opens by itself once per session in each tab.
+
+### What next
+
+`What next`, at the recap's foot, holds the jobs that usually follow a session, in one menu. Nothing is made in Creative: each row
+hands words to another app, and what it carries follows the recap's own rules (nobody's name; no count and no order made from votes
+while they are hidden). What is sent leads back to the session, by its id alone.
+
+- `Send to…` sends the recap as Markdown (kind, day and tally, then each lane that has cards) to an app picked in Mini's chooser:
+  keep it as a note, ask the Agent, put it in a document.
+- `Make tasks…` shows when a card asks for something: the cards of `Actions` (meeting), `Decided` (brainstorm), `To build` (build
+  session) or `To change` (review), then cards labelled `Action` elsewhere. A sheet ticks them all; `Send to…` sends the ticked
+  ones. One card goes as one task; several go together as a list of tasks, so the chooser asks once.
+- `Plan a follow-up` sends a new event, `Follow-up: <title>`, with what is still open as its notes. Schedule asks when.
+- `Put on a board`, `Make an app from this` and `Save as file` are here too.
+
+### Words and pages from any app
+
+Creative is one of the apps `Send to…` offers for words and for a page, as `Start a session about this`. It opens the same sheet
+as below, over the list: `From Notes: <title>` with the way back (`Open in Notes`, or `Open page` for a page), and a starting card
+for each list item or paragraph (at most 30; the sheet says how many more there were), or for a page its title with its address and
+what it says. Nothing starts until `Start session`. Anything but a web page's address is refused in words.
 
 ### Hand-offs to Canvas and Builder, and from them
 
 One press hands a session's work to another app, with the same words and icons Canvas and Builder use
 ([cross-app flow](../design/cross-app-flow.md#canvas-creative-and-builder)). Nothing of who wrote or voted leaves Creative.
 
-- `Put on a board` (`More`, and the recap's foot, once the board has cards) opens Canvas and puts the session there: the title,
+- `Put on a board` (`More`, and the recap's `What next`, once the board has cards) opens Canvas and puts the session there: the title,
   a frame per lane named for it, and a sticky note per card with its label word first (`Risk: …`), most votes first and
   `3 votes` on the note. While votes are hidden, no count goes and the cards keep the order they were written in.
-- `Make an app from this` (`More`, the recap's foot, and each card's own `More`) opens Builder's Start screen with the prompt
+- `Make an app from this` (`More`, the recap's `What next`, and each card's own `More`) opens Builder's Start screen with the prompt
   box filled in: for the session, a sentence and the cards as an outline, the lanes that say what to build first (Decided, To
   build, To change, Actions); for a card, its words. Builder makes nothing until the person presses `Make it` there.
 - When Canvas or Builder is not installed or is turned off, the session says so in its message line, with what to do. Where

@@ -29,7 +29,7 @@ const ID = /^[a-z0-9]{8,40}$/;
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
 const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
-const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+export const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
 /** A new hand-off id: random, letters and digits only. */
 export function handoffId(random: () => number = Math.random): string {
@@ -41,8 +41,8 @@ export function handoffId(random: () => number = Math.random): string {
 /** The view params that open this session again, as Creative takes them (`parseParams`). */
 export interface SessionBack { session: string; title: string; kind: Kind }
 
-const byVotes = (a: CardView, b: CardView) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-const byWritten = (a: CardView, b: CardView) => a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+export const byVotes = (a: CardView, b: CardView) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+export const byWritten = (a: CardView, b: CardView) => a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** A card as a sticky note says it: its label word first, its words, and its votes in plain words when they show. */
 export function noteText(c: CardView, veiled: boolean): string {

@@ -5,7 +5,7 @@
 // What came is untrusted words (the kit's sentIn.ts reads them); this file only lays them out.
 import { sentOutline, webAddress, type SentIn } from "@mini/kit";
 import {
-  arrivalCount, cut, FRAME_GAP, GAP, HEAD_GAP, HEAD_MIN_W, META_MAX_W, NOTE_MIN, NOTE_W, placeParts, sentLine, textHeight, TITLE_GAP, type ArrivalPart, type ArrivalResult, type ArrivalTarget, type CanvasBack, type Outline,
+  cut, FRAME_GAP, GAP, HEAD_GAP, HEAD_MIN_W, META_MAX_W, NOTE_MIN, NOTE_W, placeParts, sentLine, textHeight, TITLE_GAP, type ArrivalPart, type ArrivalResult, type ArrivalTarget, type CanvasBack, type Outline,
 } from "./handoff";
 import type { Doc, Shape, ShapeId } from "./model";
 import { quoteStickyHeight } from "./seams";
@@ -132,8 +132,9 @@ export function sentBoardOps(b: SentBoard, t: Omit<ArrivalTarget, "source">, nam
 /** The notice's second line: what is on the board now, and what did not fit. */
 export function sentSentence(b: SentBoard, r: SentResult): string {
   if (b.page) return "A card for this page is on the board.";
-  const boxes = r.texts === 0 ? "" : r.texts === 1 ? "1 text box" : `${r.texts} text boxes`;
-  const what = [arrivalCount(r.frames, r.notes), boxes].filter(Boolean).join(" and ");
+  const many = (n: number, one: string, more = `${one}s`) => (n === 0 ? [] : [n === 1 ? `1 ${one}` : `${n} ${more}`]);
+  const all = [...many(r.frames, "frame"), ...many(r.notes, "sticky note"), ...many(r.texts, "text box", "text boxes")], last = all.pop();
+  const what = all.length ? `${all.join(", ")} and ${last}` : (last ?? "");
   if (!what) return "Its title is on the board. Nothing else was sent.";
   const one = r.frames + r.notes + r.texts === 1;
   return `${what} ${one ? "is" : "are"} on the board.${b.left ? ` ${b.left} more did not fit.` : ""}`;

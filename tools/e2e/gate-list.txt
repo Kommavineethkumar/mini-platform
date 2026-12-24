@@ -218,6 +218,10 @@ canvas-features.e2e.mjs
 # in the page. 10 of 10 checks, three runs in a row against a debug binary built from the same tree. About a minute.
 handoffs.e2e.mjs
 
+# Added 2026-12-24: words and pages from any app into Canvas and Creative, a selection sent on, and What next in a session's recap
+# (Send to…, Make tasks…, Plan a follow-up), through the shell's own chooser. 8 checks, about a minute; no network.
+send-to-canvas.e2e.mjs
+
 # Added 2026-12-17: Platform tools (dev.mini.platform) called by an outside agent on the real host, and through `mini mcp`.
 # No browser; a local mock model, so nothing reaches a real provider. 16 of 16 checks, six runs in a row against a debug
 # binary built from the same tree. About 10 seconds. The one public GET prints "skipped" where the machine has no way out.
