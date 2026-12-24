@@ -1,4 +1,4 @@
-// Tidy a folder (Labs): which loose files go together, and what would happen to each one. Pure; nothing here touches the disk.
+// Tidy a folder: which loose files go together, and what would happen to each one. Pure; nothing here touches the disk.
 import { joinPath, requireLeafName } from "../policy";
 import { splitEnding } from "../pick/names";
 
@@ -176,15 +176,6 @@ export function planTidy(groups: readonly Group[], folder: string, entries: read
     });
     return { id: group.id, name: typed, to, exists, ...(problem ? { problem } : {}), files, moving: problem ? 0 : files.filter((file) => !file.out && !file.clash).length };
   });
-}
-
-/** Files worth a word under the list: fewer than this are quicker to move by hand. */
-const WORTH = 8;
-/** How many files a tidy by kind would move, when that is worth offering: enough files, of more than one kind, and no project. */
-export function worthTidying(entries: readonly Entry[]): number {
-  if (looksLikeCode(entries)) return 0;
-  const groups = groupFiles(looseFiles(entries), "kind"), files = groups.reduce((n, group) => n + group.files.length, 0);
-  return groups.length > 1 && files >= WORTH ? files : 0;
 }
 
 /** Every move, in the order shown. */

@@ -1,15 +1,13 @@
-// Tidy a folder (Labs, `labsTidy`): one row in Files' More menu, a quiet line under a folder with enough loose files, and the
-// sheet both open. With the switch off neither shows; a link from another app (link.ts) opens the sheet all the same.
+// Tidy a folder: one row in Files' More menu and the sheet it opens. It came from Labs and keeps that switch's key, `labsTidy`: on for
+// everyone, off for whoever turned it off. The row goes then; a link from another app (link.ts) opens the sheet all the same.
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { api } from "../api";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
 import type { Jobs } from "../pick/useJobs";
 import { lastTidy, runTidy, undoTidy, type TidyDisk } from "./run";
-import { plural, worthTidying, type Entry } from "./plan";
 import { TidySheet } from "./TidySheet";
 import { useWeekly, type WeeklySend } from "./weekly";
 
@@ -17,8 +15,6 @@ export const TIDY_KEY = "labsTidy";
 
 export interface TidyNeeds {
   folder: string;
-  /** What is in it, as listed. */
-  entries: readonly Entry[];
   workspace: string | undefined;
   /** The one job over many items that Files runs at a time, with its progress and its Undo under the list. */
   jobs: Jobs;
@@ -46,7 +42,7 @@ const BUSY = "Files is busy with another change. Try again in a moment.";
 export interface Tidy {
   rows: MoreRow[];
   layer: ComponentChildren;
-  /** The quiet line under a folder: that it has enough loose files, or that it can be tidied every week. Or nothing. */
+  /** The quiet line under a folder that was just tidied: that it can be done every week. Or nothing. */
   offer: ComponentChildren;
   /** Another app asked for this folder's sheet, and the folder is on screen now. */
   openFor: (folder: string) => void;
@@ -57,7 +53,6 @@ export function useTidy(needs: TidyNeeds): Tidy {
   const [open, setOpen] = useState<{ folder: string; workspace: string | undefined; asked?: boolean }>();
   const workspace = useRef(needs.workspace);
   workspace.current = needs.workspace;
-  const loose = useMemo(() => on ? worthTidying(needs.entries) : 0, [on, needs.entries]);
   // The sheet speaks of one folder: another one on screen, or another workspace, closes it.
   const mine = open && (on || open.asked) && open.workspace === needs.workspace && open.folder === needs.folder ? open : undefined;
   useEffect(() => { if (open && !mine) setOpen(undefined); }, [open, mine]);
@@ -67,7 +62,7 @@ export function useTidy(needs: TidyNeeds): Tidy {
   return {
     openFor: (folder) => setOpen({ folder, workspace: workspace.current, asked: true }),
     rows: on ? [{ key: "tidy", label: "Tidy this folder…", icon: "layers", disabled: busy, onSelect: show }] : [],
-    offer: weekly.line ?? (loose > 0 && !busy && !needs.jobs.ended && <p class="tidy-offer">{plural(loose, "file")} here can go into folders. <Button size="sm" kind="ghost" onClick={show}>Tidy…</Button></p>),
+    offer: weekly.line,
     layer: mine && <TidySheet folder={mine.folder} onClose={() => setOpen(undefined)} last={() => lastTidy(mine.folder, { list: (prefix) => mini.kv.list(prefix, mine.workspace), get: (key) => mini.kv.get(key, mine.workspace) })}
       onBack={(it) => {
         if (!needs.available()) return BUSY;

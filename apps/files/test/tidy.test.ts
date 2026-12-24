@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { existingFolders, groupFiles, kindOf, looksLikeCode, looseFiles, monthOf, movesOf, moveWords, packageOf, planTidy, worthTidying, type Entry } from "../src/tidy/plan";
+import { existingFolders, groupFiles, kindOf, looksLikeCode, looseFiles, monthOf, movesOf, moveWords, packageOf, planTidy, type Entry } from "../src/tidy/plan";
 import { MOVE_PART } from "../src/tidy/move";
 import { lastTidy, runTidy, undoTidy, type TidyDisk } from "../src/tidy/run";
 import { TIDY_KEPT_MS } from "../src/tidyActions";
@@ -175,12 +175,4 @@ it("leaves a file in the folder it is named after, and knows a folder that is on
   expect(packageOf("Tool.app")).toBe("Tool.app");
   expect(packageOf("Desk/my app")).toBeUndefined();
   expect(looksLikeCode([dir("Shop.xcodeproj")])).toBe(true);
-});
-
-it("offers itself only for enough loose files of more than one kind, and never in a project", () => {
-  const many = ["a.png", "b.png", "c.png", "d.md", "e.md", "f.md", "g.csv", "h.csv"].map((name) => file(name));
-  expect(worthTidying(many)).toBe(8);
-  expect(worthTidying(many.slice(1))).toBe(0);
-  expect(worthTidying([...many, dir(".git", { hidden: true })])).toBe(0);
-  expect(worthTidying(Array.from({ length: 20 }, (_, i) => file(`${i}.md`)))).toBe(0);
 });

@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-// Tidy a folder (Labs), as a person meets it: the view runs against the real worker on a fake disk.
+// Tidy a folder, as a person meets it: the view runs against the real worker on a fake disk.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
 import { App } from "../src/App";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
@@ -78,7 +79,7 @@ afterEach(async () => {
 });
 
 async function mount(files: Record<string, string>, on = true) {
-  sdk.settings = on ? { labsTidy: true } : {};
+  sdk.settings = on ? {} : { labsTidy: false };
   disk.fake = fakeCtx(files);
   await act(() => render(<App />, root));
   await vi.waitFor(() => expect(root.querySelector('[role="listbox"][aria-label="Files and folders"]')).not.toBeNull());
@@ -98,22 +99,36 @@ const FILES = { "Old/plan.md": "o", "Pictures/taken.png": "t", "agenda.md": "a",
 const line = () => root.querySelector<HTMLElement>('[data-mini-region="file-column/job-result"]');
 const on = (path: string) => disk.fake.files.has(path);
 const sheet = () => modal("Tidy Workspace");
-const open = async () => { await openMore(root); await press(menuItem("Tidy this folder…")); await settle(); return sheet(); };
+/** The rarer rows wait behind "More…" in the same menu. */
+const openAll = async () => { await openMore(root); await press(menuItem("More…")); };
+const open = async () => { await openAll(); await press(menuItem("Tidy this folder…")); await settle(); return sheet(); };
 const box = (label: string) => [...(sheet()?.querySelectorAll<HTMLLabelElement>("label.mini-check") ?? [])].find((l) => l.textContent?.startsWith(label))?.querySelector("input") ?? null;
 const go = () => sheet()?.querySelector<HTMLButtonElement>(".btn.primary") ?? null;
 const files = () => [...disk.fake.files.keys()].sort();
 
-it("shows nothing new while the switch is off, and follows it while Files is open", async () => {
-  await mount(FILES, false);
-  await openMore(root);
+it("is one row behind the menu's More… for everyone, and for no one who turned it off", async () => {
+  await mount(FILES);
+  await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click(); });
+  const shown = [...document.body.querySelectorAll('[role="menu"] [role="menuitem"]')].map((el) => el.textContent ?? "");
+  // What the menu shows first is as it was: about ten rows, none of them new.
+  expect(shown.some((label) => label.includes("Tidy"))).toBe(false);
+  expect(shown.length).toBeLessThanOrEqual(11);
+  await closeMore(root);
+  expect(await open()).not.toBeNull();
+  expect(root.textContent).not.toContain("can go into folders");
+  await flip(false);
+  expect(sheet()).toBeNull();
+  await openAll();
   expect(menuItem("Open Trash")).not.toBeNull();
   expect(menuItem("Tidy this folder…")).toBeNull();
   await closeMore(root);
+  // On again, as it was for someone who had it on in Labs.
   await flip(true);
   expect(await open()).not.toBeNull();
-  await flip(false);
-  expect(sheet()).toBeNull();
   expect(files()).toEqual(Object.keys(FILES).sort());
+  const setting = manifest.settings.find((s) => s.key === "labsTidy");
+  expect(setting).toMatchObject({ title: "Tidy this folder", default: true });
+  expect(setting?.description).not.toContain("Labs");
 });
 
 it("shows every folder and file first, leaves out what is unticked or taken, moves the rest, and one Undo takes it back", async () => {
@@ -172,18 +187,6 @@ it("asks about unsaved edits before their file moves, and can be stopped", async
 const DOWNLOADS = Object.fromEntries(["a.png", "b.png", "c.png", "d.md", "e.md", "f.csv", "g.csv", "h.zip"].map((name) => [`Downloads/${name}`, name]));
 const command = async (args: unknown) => { await act(() => { for (const fn of sdk.listeners.get("command") ?? []) fn({ name: "view.params", args }); }); await settle(); };
 
-it("offers itself under a folder with enough loose files, and not otherwise", async () => {
-  await mount({ ...DOWNLOADS, "a.md": "a" });
-  expect(root.querySelector(".tidy-offer")).toBeNull();
-  await command({ folder: "Downloads" });
-  expect(root.querySelector(".tidy-offer")?.textContent).toContain("8 files here can go into folders.");
-  await press(buttonIn(root.querySelector(".tidy-offer"), "Tidy…"));
-  await settle();
-  expect(buttonIn(modal("Tidy Downloads"), "Move 8 files into 4 folders")).not.toBeNull();
-  await flip(false);
-  expect(root.querySelector(".tidy-offer")).toBeNull();
-});
-
 it("opens one folder's sheet for another app, with the switch off too, and its Undo still shows", async () => {
   sdk.params = { tidy: "Downloads" };
   await mount({ ...DOWNLOADS, "a.md": "a" }, false);
@@ -198,7 +201,7 @@ it("opens one folder's sheet for another app, with the switch off too, and its U
   await settle(); await settle();
   expect(on("Downloads/a.png") && !on("Downloads/Pictures/a.png")).toBe(true);
   // The menu still follows the switch.
-  await openMore(root);
+  await openAll();
   expect(menuItem("Tidy this folder…")).toBeNull();
 });
 
@@ -252,7 +255,7 @@ describe("Do this every week?", () => {
   const RECIPES = [{ id: "dev.mini.recipes", enabled: true }];
   const tidyDownloads = async (before?: () => Promise<void>) => {
     await command({ folder: "Downloads" });
-    await openMore(root); await press(menuItem("Tidy this folder…")); await settle();
+    await openAll(); await press(menuItem("Tidy this folder…")); await settle();
     await before?.();
     await press(modal("Tidy Downloads")?.querySelector<HTMLButtonElement>(".btn.primary") ?? null);
     await settle(); await settle(); await settle();

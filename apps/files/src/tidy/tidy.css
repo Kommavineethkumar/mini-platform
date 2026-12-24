@@ -1,4 +1,4 @@
-/* Tidy a folder (Labs, labsTidy). Each group reads as a folder with its files under it; what stays behind is quieter. */
+/* Tidy a folder (labsTidy). Each group reads as a folder with its files under it; what stays behind is quieter. */
 .tidy-way { align-self: flex-start; }
 .tidy-wait, .tidy-say { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
 /* What was done here before, and its way back. */
@@ -39,5 +39,3 @@
 .tidy-stay > summary:hover { color: var(--ink); }
 .tidy-stay ul { margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-4); list-style: none; line-height: 1.6; }
 .tidy-stay li { overflow-wrap: anywhere; }
-/* The one quiet line under a folder that has enough loose files to be worth it. */
-.tidy-offer { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0; padding: 0 var(--sp-3) var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }

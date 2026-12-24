@@ -55,11 +55,13 @@ describe("Run a recipe on this…", () => {
     await press(menuItem(RUN_ON_LABEL.folder));
     expect(sdk.send).toHaveBeenCalledWith({ intent: "recipe.run", data: { kind: "folder", path: `${WORKSPACE}/research`, title: "research" } });
   });
-  it("shows at once at the workspace itself, where it would be alone behind More…", async () => {
+  it("waits behind More… at the workspace itself too, beside “Tidy this folder…”", async () => {
     await mount();
     await openMore(root);
-    expect(menuItem("More…")).toBeNull();
+    expect(menuItem(RUN_ON_LABEL.folder)).toBeNull();
     expect(rowCount()).toBeLessThanOrEqual(10);
+    await press(menuItem("More…"));
+    expect(menuItem("Tidy this folder…")).not.toBeNull();
     await press(menuItem(RUN_ON_LABEL.folder));
     expect(sdk.send).toHaveBeenCalledWith({ intent: "recipe.run", data: { kind: "folder", path: WORKSPACE, title: "Workspace" } });
   });

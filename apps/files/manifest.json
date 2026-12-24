@@ -165,9 +165,9 @@
     {
       "key": "labsTidy",
       "type": "boolean",
-      "title": "Labs: Tidy a folder",
-      "description": "Adds “Tidy this folder…” to the More menu in Files. It groups the loose files by kind, by month or by name, shows every folder and file before anything moves, and lets you leave out or rename any of them. One Undo puts everything back. Off by default; also in Settings › Labs.",
-      "default": false
+      "title": "Tidy this folder",
+      "description": "Adds “Tidy this folder…” to a folder’s More menu in Files. It puts the loose files into folders by kind, by month or by name. You see every folder and file before anything moves, can leave out or rename any of them, and can put it all back for 30 days. A code project is left alone.",
+      "default": true
     },
     {
       "key": "labsNames",
