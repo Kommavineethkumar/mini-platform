@@ -74,7 +74,6 @@ const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, r
 const idle = async (c: Controller) => { await act(async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 5)); await c.session.idle(); } }); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const menuItems = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"] .l')].map((x) => x.textContent?.trim());
-const menuRow = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.querySelector(".l")?.textContent?.trim() === name);
 
 const user = (id: string, text: string, attachments?: Extract<ConvItem, { kind: "user" }>["attachments"]): ConvItem => ({ kind: "user", id, text, at: 1, ...(attachments ? { attachments } : {}) });
 const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });

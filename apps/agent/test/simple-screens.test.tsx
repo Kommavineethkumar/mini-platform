@@ -52,7 +52,7 @@ describe("a list of changes made together", () => {
 describe("under a reply", () => {
   it("is one line: the reply's buttons, the time, the apps and See steps", async () => {
     await show({ ...base, steps: [step("a", { action: "notes.create.v1", appId: "dev.mini.notes", risk: "write_local" } as never)] }, { actions: [{ id: "notes.create.v1", appId: "dev.mini.notes", appName: "Notes", title: "Create a note" }] });
-    const foot = root.querySelector(".run-foot")!;
+    const foot = root.querySelector(".run-foot") as HTMLElement;
     expect(foot.querySelector(".msg-actions [aria-label='Copy reply']")).not.toBeNull();
     expect(root.querySelectorAll(".msg-actions")).toHaveLength(1);
     const words = [...foot.querySelectorAll(".run-summary, .run-apps, .run-trace")].map((e) => e.textContent);
@@ -69,7 +69,7 @@ describe("a failure", () => {
   it("is its reason, then one row with everything that can be done about it", async () => {
     const run = { ...base, status: "error", error: "401 invalid api key", segments: [] } as unknown as Run;
     await show(run, { conv: { id: "c1", lastRunId: "r1", lastStatus: "error", items: [] } }, { retryRun: async () => true });
-    const failed = root.querySelector(".run-failed")!;
+    const failed = root.querySelector(".run-failed") as HTMLElement;
     expect([...failed.children].map((e) => e.className)).toHaveLength(2);
     expect([...failed.querySelectorAll(".run-failed-acts button")].map((b) => b.textContent)).toEqual(["Open AI settings", "Retry"]);
   });

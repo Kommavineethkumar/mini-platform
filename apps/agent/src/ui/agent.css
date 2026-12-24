@@ -168,8 +168,7 @@ body { background: var(--ground); overflow: hidden; }
 .req-agent-id { display: block; overflow-wrap: anywhere; }
 .req-agent-id[data-outside] { color: var(--warn-ink); }
 /* What the call would show others that only the person sees now: said here as well, before the review says it again. */
-.req-private { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.req-private > svg { flex: none; margin-top: 2px; }
+.req-private { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 .chips { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 a.chip { text-decoration: none; }
@@ -1515,10 +1514,6 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 /* What a run made and Undo for it, on one line (MadeRow.tsx, RunReceipt.tsx). */
 .run-result { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; }
 .run-result:empty { display: none; }
-.run-result > .ag-rewind-row { margin-top: 0; }
-/* The chips just before it say what was changed, so its first dot would part nothing. */
-.ag-rewind-row[data-listed] > .ag-receipt + .ag-receipt-dot { display: none; }
-.run-result > .ag-check-again { flex: 1 0 100%; margin-top: 0; }
 /* Under an answer, the line about its run is the last of it: near the words, not a whole turn's gap below. */
 .msg-agent + .run-foot { margin-top: -8px; }
 .run-foot > .msg-actions { align-self: center; margin-block: 0; }
@@ -2703,6 +2698,11 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rewind-row > .ag-receipt-act.btn:focus-visible { text-decoration-color: currentColor; }
 /* After a run that changed files (afterChanges.tsx): run the command that failed again. The command gives way before the words do. */
 .ag-check-again { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
+/* Beside the chips of what was made (`.run-result`). */
+.run-result > .ag-rewind-row { margin-top: 0; }
+.run-result > .ag-check-again { flex: 1 0 100%; margin-top: 0; }
+/* The chips just before it say what was changed, so its first dot would part nothing. */
+.ag-rewind-row[data-listed] > .ag-receipt + .ag-receipt-dot { display: none; }
 .ag-check-words { min-width: 0; }
 .ag-check-words.ok > svg { color: var(--ok-ink); }
 .ag-check-words.bad > svg { color: var(--danger-ink); }

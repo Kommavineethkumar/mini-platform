@@ -402,7 +402,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     ? (sameAsTitle(card.what.text, title) ? about || card.what.text : named && !card.what.text.includes(named) ? `${card.what.text}: “${named}”` : card.what.text)
     : sameAsTitle(stepTitle, title) ? about || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
   // The box under the card: every field the call carries, unless the title or the What line already shows the only one whole.
-  const only = fields.length === 1 ? fields[0]!.text : "";
+  const only = fields.length === 1 ? fields[0]?.text ?? "" : "";
   const inTitle = only.length > 0 && !only.includes("\n") && (title.includes(`“${only}”`) || title.endsWith(` ${only}`));
   const whole = fields.length === 1 && !fields[0]?.text.includes("\n") && (onlyId || inTitle || (!!words && !words.endsWith("…”") && whatCell === about));
   // A row that only starts what the box under the card shows in full is left out: the words are read there.
@@ -450,7 +450,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           </span>}
         </div>
       )}
-      {card?.private && <div class="req-private" role="note"><Icon name="warn" size={14} />{card.private}</div>}
+      {card?.private && <div class="req-private" role="note"><Icon name="warn" size={14} /><span>{card.private}</span></div>}
       {fields.length > 0 && !whole && <div class="req-what">
         <div class="muted">{PREVIEW_LABEL}</div>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, and the keyboard must reach what is past its edge */}

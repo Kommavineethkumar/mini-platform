@@ -61,7 +61,7 @@ export function McpServers(props: PageProps) {
     <>
       <SectionHead title="Tools for the agent" sub="Let the agent use other services and programs. You choose which, and what they may do." />
       <SettingGroup id="mcp-servers-list" title="Services and programs">
-        <Setting id="add-server" title="Add tools" sub="Nothing starts before you allow it." help={"Many services offer tools for AI assistants (MCP servers). Mini starts one only when it is needed, and asks again if it changes." + (list.data?.path ? ` The list is kept in ${tildePath(tidyPath(list.data.path))}.` : "")}
+        <Setting id="add-server" title="Add tools" sub="Nothing starts before you allow it." help={`Many services offer tools for AI assistants (MCP servers). Mini starts one only when it is needed, and asks again if it changes.${list.data?.path ? ` The list is kept in ${tildePath(tidyPath(list.data.path))}.` : ""}`}
           control={<Button icon="plus" onClick={() => setEditing({ editing: false, draft: { ...emptyMcpDraft(), sandbox: canLimit } })}>Add tools</Button>} />
         <div ref={table} class="set-list mcp-list">
         {labPremended.value && serverFix && <ErrorState title="One of them cannot start" error={serverFix.message} fix={serverFix} />}
