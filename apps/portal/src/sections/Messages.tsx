@@ -9,7 +9,7 @@ import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import * as api from "../portal";
 import { mini, plainText, toPortalError } from "../host";
-import { confirmDialog, toast, useWidth } from "../kitx";
+import { Avatar, confirmDialog, toast, useWidth } from "../kitx";
 import { useSession, type Session } from "../session";
 import { bare, workspaceDisplayNames } from "../util";
 import { findReference } from "../partnerShare";
@@ -46,6 +46,21 @@ function when(at: number, now = Date.now()): string {
 }
 
 const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "user", mail: "mail" };
+/** What stands for a conversation: the person's face in a direct message, as everywhere else in the Portal; else its kind. */
+function ConversationFace({ c, kind, title, me }: { c?: Conversation | undefined; kind: ConversationKind; title: string; me: Address }) {
+  const other = kind === "dm" ? c?.members.find((a) => a !== me) : undefined;
+  if (other && title && addressParts(other)?.kind === "user") return <Avatar name={title} size={26} />;
+  return <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[kind]} size={14} /></span>;
+}
+
+/** The bot, agent or app that wrote a message for the person, in words. Portal is where people write their own messages,
+ *  so it is not named; another of Mini's apps goes by its name ("Agent"), never by its id. */
+export function viaWords(via: string | undefined): string | undefined {
+  if (!via || via === "dev.mini.portal") return undefined;
+  const app = /^dev\.mini\.([a-z0-9-]+)$/.exec(via)?.[1]?.replace(/-/g, " ");
+  return app ? app.charAt(0).toUpperCase() + app.slice(1) : via;
+}
+
 const conversationFocusKey = (c: Conversation) => JSON.stringify([
   c.org, c.id, c.kind, c.scope.kind, c.scope.id, c.scope.kind === "project" ? c.scope.workspaceId : undefined,
 ]);
@@ -470,8 +485,8 @@ export function Messages() {
       </div>
       <div class="msg-list-tools" role="search">
         <div class="msg-search-row">
-          <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-          <Button size="sm" kind="ghost" pressed={unreadOnly}
+          <span class="msg-search"><Icon name="search" size={14} /><input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" title="Search by title or member" placeholder="Title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} /></span>
+          <Button size="sm" pressed={unreadOnly}
             onClick={() => setUnreadScope(scope => scope === confirmedReads ? undefined : confirmedReads)}>Unread</Button>
         </div>
         <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />
@@ -512,7 +527,7 @@ export function Messages() {
               <li key={c.id}>
                 <button type="button" class="msg-row" data-conversation={c.id} tabIndex={c.id === tabStop ? 0 : -1} onFocus={() => setRowStop(c.id)} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={e => pick(c.id, c, e)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${place ? `, ${place}` : ""}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
-                  <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
+                  <ConversationFace c={c} kind={c.kind} title={title} me={me} />
                   <span class="msg-row-main">
                     <span class="msg-row-top">
                       <span class="msg-row-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
@@ -538,7 +553,9 @@ export function Messages() {
       onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} onDm={dm}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
   ) : (
-    <div class="msg-thread msg-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Or start one: a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} /></div>
+    <div class="msg-thread msg-thread-empty">{state === "ready" && !error && !convs.length
+      ? <p class="muted msg-none">Conversations you start or are added to open here.</p>
+      : <Empty icon="mail" title="Pick a conversation" sub="Choose one from the list, or start a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} />}</div>
   );
 
   return (
@@ -827,7 +844,7 @@ function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, lea
     <section class="msg-thread" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>
       <header class="msg-thread-head">
         {onBack && <IconButton icon="left" label="All conversations" onClick={onBack} />}
-        <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[kind ?? "channel"]} size={14} /></span>
+        <ConversationFace c={conv ?? undefined} kind={kind ?? "channel"} title={title} me={me} />
         <div class="msg-thread-title">
           <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
           {conv && <span class="muted ell" title={place} id={historyScope && place ? `${historyId}-where` : undefined}>{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${place ?? conv.scope.kind}` : ""}</span>}
@@ -907,13 +924,14 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, onSh
   const who = m.from ? whoText(m.from, names, me) : "You";
   const author = m.from && !mine ? addressLabel(m.from, names) : null;
   const id = m.pending ? undefined : m.id;
+  const via = m.pending ? undefined : viaWords(m.via);
   return (
     <li class="msg-item" data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-highlight={highlight ? "" : undefined} data-id={id} tabIndex={-1}>
       <div class="msg-meta">
         <span class="msg-who">{author?.host
           ? <>{author.name}<span class="msg-host" title="On another portal">@{author.host}</span>{author.bot && ` (${author.owner ? `${author.owner}'s` : "a"} bot)`}</>
           : who}</span>
-        {!m.pending && m.via && <span class="msg-via">via {m.via}</span>}
+        {!m.pending && via && <span class="msg-via">via {via}</span>}
         {m.pending
           ? <span class="msg-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
           : <MessageTime at={m.at} />}

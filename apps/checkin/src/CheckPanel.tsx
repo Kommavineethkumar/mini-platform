@@ -2,7 +2,7 @@
 // it, and inspect each run: when it ran, what it gathered, what failed, whether it waits for approval, and who saw it.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Disclosure, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select } from "@mini/kit";
+import { Button, Disclosure, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, useListMotion } from "@mini/kit";
 import { useKeepFocus } from "./keepFocus";
 import { explain, personal, type Context } from "./core";
 import type { CheckRun, Digest, GatheredInputs, Member, ProjectCheck } from "./projectcheck";
@@ -144,9 +144,10 @@ function ScopedCheckPanel({ project }: { project: string }) {
   const renderedRevision = edits.current;
   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
   const mine = schedules.state === "ready" ? schedules.checks.filter(l => l.check.scope.project === project.split("/").pop()) : [];
+  useListMotion(panel, mine.map((l) => l.check.id), { view: project });
   return <section ref={panel} class="stack" aria-label="Recurring project check">
     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
-    {mine.map(({ check: c, when, runs, seen }) => <article class="entry stack" key={c.id} aria-label={c.title}>
+    {mine.map(({ check: c, when, runs, seen }) => <article class="entry stack" key={c.id} data-flip-key={c.id} aria-label={c.title}>
       <div class="entry-head"><strong>{c.title}</strong>{c.status !== "active" && <Pill kind="warn">{PAUSED[c.pausedReason ?? "owner"]}</Pill>}</div>
       <p>{when.rule}. {when.next ? <>Next run: <span class="num" title={when.next.split(" · ").slice(1).join(" · ") || undefined}>{when.next.split(" · ")[0]}</span>.</> : "Not scheduled while paused."}</p>
       <p class="muted">Owner: {c.owner.name}. Publishes to the project's updates for <span title={c.scope.audience.map(m => m.name).join(", ")}>{c.scope.audience.length} members</span>. {c.approval ? "" : "The first digest waits for your approval."}</p>

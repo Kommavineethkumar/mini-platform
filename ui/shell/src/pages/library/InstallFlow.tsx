@@ -474,18 +474,29 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
   );
 }
 
-/** BLD-10: a local build is in. It names where it lives and that it is not signed, and points to Publish for sharing it. */
+/**
+ * BLD-10: a local build is in. It opens from here, which is what a person who just made an app wants next; it also names where
+ * the app lives and that it is not signed, and points to Publish for sharing it.
+ */
 export function LocalDoneDialog(props: { app: InstalledApp; name: string; onDone: () => void }) {
   const name = props.app?.manifest?.name || props.name;
   const version = props.app?.version;
+  const shell = props.app?.id ? appById.value.get(props.app.id) : undefined;
+  const openable = Boolean(shell?.enabled && shell.manifest.views?.length);
   return (
-    <Dialog title={`${name}${version ? ` ${version}` : ""}`} sub="Installed locally" width={460} onClose={props.onDone}
-      footer={<Button kind="primary" onClick={props.onDone}>Done</Button>}>
-      <div data-testid="install-local" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
-        <span style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind="progress">Installed locally</Pill><Pill kind="warn">Not signed</Pill></span>
-        <span>{LOCAL_BUILD.note}</span>
-        <span class="muted">{LOCAL_BUILD.next}</span>
-        {props.app?.id && <TurnOnBackground appId={props.app.id} />}
+    <Dialog title={`${name} is ready`} sub={version ? `Version ${version}` : undefined} width={460} onClose={props.onDone}
+      footer={<>
+        <Button kind={openable ? undefined : "primary"} onClick={props.onDone}>Done</Button>
+        {openable && shell && <Button kind="primary" onClick={() => { openApp(shell); props.onDone(); }}>Open {name}</Button>}
+      </>}>
+      <div data-testid="install-local" style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)", fontSize: textPx(12.5) }}>
+        <AppIcon appId={props.app?.id} name={name} category={props.app?.manifest?.category} size={44} />
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          <span style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind="progress">Installed locally</Pill><Pill kind="warn">Not signed</Pill></span>
+          <span>{LOCAL_BUILD.note}</span>
+          <span class="muted">{LOCAL_BUILD.next}</span>
+          {props.app?.id && <TurnOnBackground appId={props.app.id} />}
+        </div>
       </div>
     </Dialog>
   );

@@ -285,7 +285,7 @@ fn defs_of_manifest(manifest: &Value) -> Vec<OrgSettingDef> {
 
 /// The declared settings of `app_id` as the caller's org sees it: the portal's own definition for apps it
 /// validates itself (Team board), else the `orgSettings` of the latest approved listing visible to the org.
-pub fn app_schema(tx: &mut dyn Tx, user: &User, org_id: &str, app_id: &str) -> MiniResult<AppSchema> {
+pub fn app_schema(tx: &mut Tx<'_>, user: &User, org_id: &str, app_id: &str) -> MiniResult<AppSchema> {
     if let Some((name, defs)) = builtin_schema(app_id) {
         return Ok(AppSchema { app_id: app_id.into(), name: name.into(), version: String::new(), defs });
     }
@@ -346,11 +346,11 @@ pub fn merge(defs: &[OrgSettingDef], layers: &Layers) -> Effective {
     e
 }
 
-pub fn load_layer(tx: &mut dyn Tx, org_id: &str, app_id: &str, level: Level, scope_id: &str) -> MiniResult<Option<Map<String, Value>>> {
+pub fn load_layer(tx: &mut Tx<'_>, org_id: &str, app_id: &str, level: Level, scope_id: &str) -> MiniResult<Option<Map<String, Value>>> {
     Ok(tx.app_config(org_id, app_id, level.as_str(), scope_id)?.map(|r| r.values))
 }
 
-pub fn load_layers(tx: &mut dyn Tx, org_id: &str, app_id: &str, workspace_id: Option<&str>, project_id: Option<&str>) -> MiniResult<Layers> {
+pub fn load_layers(tx: &mut Tx<'_>, org_id: &str, app_id: &str, workspace_id: Option<&str>, project_id: Option<&str>) -> MiniResult<Layers> {
     Ok(Layers {
         org: load_layer(tx, org_id, app_id, Level::Org, org_id)?.unwrap_or_default(),
         workspace: match workspace_id {
@@ -367,12 +367,12 @@ pub fn load_layers(tx: &mut dyn Tx, org_id: &str, app_id: &str, workspace_id: Op
 // ---------------------------------------------------------------- read
 
 /// The effective configuration of a scope, in the shape `GET …/config` returns.
-pub fn config_for_scope(tx: &mut dyn Tx, user: &User, schema: &AppSchema, scope: &ScopeIds) -> MiniResult<Value> {
+pub fn config_for_scope(tx: &mut Tx<'_>, user: &User, schema: &AppSchema, scope: &ScopeIds) -> MiniResult<Value> {
     config_json(tx, user, schema, &scope.org_id, scope.workspace_id.as_deref(), scope.project_id.as_deref())
 }
 
 fn config_json(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     schema: &AppSchema,
     org_id: &str,
@@ -402,7 +402,7 @@ fn config_json(
 }
 
 /// `GET /orgs/{org}/apps/{appId}/config?workspace=&project=`: anyone who can see the org, workspace or project.
-pub fn get_config(tx: &mut dyn Tx, user: &User, org_key: &str, app_id: &str, workspace: Option<&str>, project: Option<&str>) -> MiniResult<Value> {
+pub fn get_config(tx: &mut Tx<'_>, user: &User, org_key: &str, app_id: &str, workspace: Option<&str>, project: Option<&str>) -> MiniResult<Value> {
     let (org, ws, pr) = packages::resolve_context(tx, user, Some(org_key), workspace, project)?;
     let org_id = org.ok_or_else(|| MiniError::not_found("Organization not found."))?;
     let schema = app_schema(tx, user, &org_id, app_id)?;
@@ -410,7 +410,7 @@ pub fn get_config(tx: &mut dyn Tx, user: &User, org_key: &str, app_id: &str, wor
 }
 
 /// `GET /orgs/{org}/apps`: apps visible to the org that declare `orgSettings`, with how much is configured.
-pub fn list_apps(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list_apps(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let items = packages::catalog_items(tx, user, Some(&org.id), None, None, None)?;
@@ -465,7 +465,7 @@ impl ScopeIds {
 
 /// Resolves the scope of a write at `level` (`id` is the org key, workspace id or project id) and checks the
 /// permission: org admin, workspace admin or project manager.
-pub fn resolve_level(tx: &mut dyn Tx, user: &User, level: Level, id: &str) -> MiniResult<ScopeIds> {
+pub fn resolve_level(tx: &mut Tx<'_>, user: &User, level: Level, id: &str) -> MiniResult<ScopeIds> {
     match level {
         Level::Org => {
             let org = find_org(tx, id)?;
@@ -487,7 +487,7 @@ pub fn resolve_level(tx: &mut dyn Tx, user: &User, level: Level, id: &str) -> Mi
 
 /// Sets and clears keys at one level. Validates every value, applies the app's own rules, writes one audit row.
 /// Returns the new effective configuration for that scope.
-pub fn put_config(tx: &mut dyn Tx, user: &User, app_id: &str, level: Level, id: &str, input: PutIn) -> MiniResult<Value> {
+pub fn put_config(tx: &mut Tx<'_>, user: &User, app_id: &str, level: Level, id: &str, input: PutIn) -> MiniResult<Value> {
     let scope = resolve_level(tx, user, level, id)?;
     let schema = app_schema(tx, user, &scope.org_id, app_id)?;
     let (_changed, _) = write_level(tx, user, &schema, &scope, level, input.values, true)?;
@@ -497,7 +497,7 @@ pub fn put_config(tx: &mut dyn Tx, user: &User, app_id: &str, level: Level, id: 
 /// Validates and stores `patch` at `level`. Returns the keys that changed and the stored row.
 /// `check_impact` runs the app's guard (the Team board refuses a column change that would orphan tasks).
 pub fn write_level(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     schema: &AppSchema,
     scope: &ScopeIds,
@@ -555,7 +555,7 @@ pub fn write_level(
 }
 
 /// Upserts the level's row, or deletes it when nothing is left.
-pub fn store_level(tx: &mut dyn Tx, user: &User, app_id: &str, scope: &ScopeIds, level: Level, values: &Map<String, Value>) -> MiniResult<()> {
+pub fn store_level(tx: &mut Tx<'_>, user: &User, app_id: &str, scope: &ScopeIds, level: Level, values: &Map<String, Value>) -> MiniResult<()> {
     let level_id = scope.level_id(level);
     if values.is_empty() {
         return tx.delete_app_config(&scope.org_id, app_id, level.as_str(), &level_id);
@@ -586,7 +586,7 @@ fn normalize_setting(app_id: &str, key: &str, v: Value, previous: Option<&Value>
 }
 
 /// App-specific check of what a change at `level` would do to existing data.
-fn guard(tx: &mut dyn Tx, scope: &ScopeIds, app_id: &str, level: Level, next: &Map<String, Value>) -> MiniResult<()> {
+fn guard(tx: &mut Tx<'_>, scope: &ScopeIds, app_id: &str, level: Level, next: &Map<String, Value>) -> MiniResult<()> {
     if app_id == boardcfg::TEAMBOARD_ID {
         let impacts = boardcfg::column_impacts(tx, scope, level, Some(next), &[])?;
         if let Some(bad) = impacts.iter().find(|i| !i.orphans.is_empty()) {

@@ -10,7 +10,8 @@ interface Was { el: HTMLElement; name: string; row: string | null; at: number; k
 
 const nameOf = (el: Element): string => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "";
 const rowName = (row: Element): string => row.getAttribute("aria-label") ?? row.querySelector("button[aria-label]")?.getAttribute("aria-label") ?? "";
-const rowsOf = (root: Element, kind: string): Element[] => [...root.querySelectorAll(ROW)].filter((r) => r.tagName === kind);
+/** An inert row is the picture of one that has just left (useListMotion). */
+const rowsOf = (root: Element, kind: string): Element[] => [...root.querySelectorAll(ROW)].filter((r) => r.tagName === kind && !r.closest("[inert]"));
 
 function landing(root: HTMLElement, was: Was): HTMLElement | null | undefined {
   if (was.row !== null) {

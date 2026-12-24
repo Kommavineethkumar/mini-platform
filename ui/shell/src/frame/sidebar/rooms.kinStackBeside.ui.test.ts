@@ -78,11 +78,11 @@ describe("Stack a thread with its notes and chats beside it", () => {
   it("names what it gathers, on the thread's button and in the palette", () => {
     draw();
     press(must(rowOf("t2").querySelector(".sb-r"), "row button"), "k");
-    expect(must(stackBtn(), "stack button").textContent).toBe("Stack 3 tabs, a note and a chat");
-    expect(must(stackBtn(), "stack button").getAttribute("aria-label")).toBe("Stack 3 tabs, a note and a chat from this thread: the tabs in one stack, with a note and a chat beside them");
-    expect(paletteRow().title).toBe("Stack 3 tabs, a note and a chat from this thread");
+    expect(must(stackBtn(), "group button").textContent).toBe("Group 3 tabs, a note and a chat");
+    expect(must(stackBtn(), "group button").getAttribute("aria-label")).toBe("Group 3 tabs, a note and a chat from this thread: the tabs in one group, with a note and a chat beside them");
+    expect(paletteRow().title).toBe("Group 3 tabs, a note and a chat from this thread");
     sidebarEntries.value = ROWS.filter((e) => e !== CHAT);
-    expect(paletteRow().title).toBe("Stack 3 tabs and a note from this thread");
+    expect(paletteRow().title).toBe("Group 3 tabs and a note from this thread");
     // Nothing is sent or moved before the press.
     expect(calls()).toEqual([]);
     expect(layout.value).toEqual(START);
@@ -91,7 +91,7 @@ describe("Stack a thread with its notes and chats beside it", () => {
   it("after the Browser made the stack, opens the chat and the note beside it, each pane asked for its own row", async () => {
     act(() => must(ROOMS_COMMANDS["rooms.kinStack"], "handler")());
     await flush();
-    const [e, cmd, extra] = must(calls()[0], "stack call");
+    const [e, cmd, extra] = must(calls()[0], "group call");
     expect([e.id, cmd, extra]).toEqual(["t1", "action", { action: KIN_STACK_ACTION, with: ["t2", "t3"] }]);
     // The stack's Browser pane on the left, then the chat's own Agent pane, then a new Notes pane, in the thread's order.
     const [b, aa, nn] = cols();
@@ -102,7 +102,7 @@ describe("Stack a thread with its notes and chats beside it", () => {
     expect(focusedId.value).toBe("b");
     const shown = calls().filter((c) => c[1] === "activate").map((c) => [c[0].id, c[3]]);
     expect(shown).toEqual([["c1", "aa"], ["n1", nn]]);
-    expect(politeText.value).toBe("Stacked 3 tabs from this thread, with a note and a chat beside them.");
+    expect(politeText.value).toBe("Grouped 3 tabs from this thread, with a note and a chat beside them.");
     expect(lastToast()).toMatchObject({ action: "Undo", icon: "layers", ttl: 10_000 });
 
     // Undo: the stack is taken apart and the layout is as it was, so only the Notes pane it opened is closed.
@@ -127,13 +127,13 @@ describe("Stack a thread with its notes and chats beside it", () => {
     act(() => must(lastToast().onAction, "undo")());
     await flush();
     expect(layout.value).toEqual(changed);
-    expect(politeText.value).toBe("The stack was taken apart. Its tabs are loose again.");
+    expect(politeText.value).toBe("The tabs are ungrouped.");
   });
 
   it("never brings a private note or a chat walled in another Room, and takes one only when two columns fit", () => {
     sidebarEntries.value = ROWS.map((e) => (e === NOTE ? { ...e, private: true } : e));
     expect(must(kinStackTarget(), "plan").beside?.map((e) => e.id)).toEqual(["c1"]);
-    expect(paletteRow().title).toBe("Stack 3 tabs and a chat from this thread");
+    expect(paletteRow().title).toBe("Group 3 tabs and a chat from this thread");
 
     // With Customs on, a chat kept in a Room is walled from this window (the hallway).
     sidebarEntries.value = ROWS;
@@ -149,7 +149,7 @@ describe("Stack a thread with its notes and chats beside it", () => {
     expect(must(kinStackTarget(), "plan").beside?.map((e) => e.id)).toEqual(["c1"]);
     winW.value = 900;
     expect(must(kinStackTarget(), "plan").beside).toBeUndefined();
-    expect(paletteRow().title).toBe("Stack 3 tabs from this thread");
+    expect(paletteRow().title).toBe("Group 3 tabs from this thread");
   });
 
   it("does nothing with Kin off: no offer, nothing sent, no pane opened", async () => {

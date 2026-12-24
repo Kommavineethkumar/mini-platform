@@ -40,8 +40,8 @@ function LazyLayoutLab(props: PageProps) {
 
 const mods: { PAGES?: unknown }[] = [pagesIndex];
 
-const DEFAULT_ICON: Record<string, string> = { settings: "gear", library: "grid", onboarding: "star", requests: "bell", activity: "history", vault: "key", models: "cpu" };
-const BUILTIN_TITLES: Record<string, string> = { settings: "Settings", library: "Library", onboarding: "Welcome to Mini", requests: "Requests", activity: "Activity" };
+const DEFAULT_ICON: Record<string, string> = { settings: "gear", library: "grid", onboarding: "star", requests: "bell", activity: "history", vault: "key", models: "cpu", "other-workspace": "layers" };
+const BUILTIN_TITLES: Record<string, string> = { settings: "Settings", library: "Library", onboarding: "Welcome to Mini", requests: "Requests", activity: "Activity", "other-workspace": "Another workspace" };
 
 function normalise(id: string, v: unknown): PageDef | null {
   const spec: PageSpec = typeof v === "function" ? { component: v as ComponentType<PageProps> } : v && typeof v === "object" ? (v as PageSpec) : {};

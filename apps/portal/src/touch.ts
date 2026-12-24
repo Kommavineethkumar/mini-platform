@@ -8,45 +8,18 @@
 // shell's install review reads (`capabilityInfo`). When an earlier version of the same app was approved for the same scope,
 // tiles that version did not ask for are marked New, ones that reach further Wider, and ones it asked for and this one does
 // not No longer asks. It only shows: no tile can be pressed, and approving or sending back stays where it was.
-import { useEffect, useState } from "preact/hooks";
+import { createLabSwitch } from "@mini/kit";
 import { capabilityInfo, type CapInfo } from "@mini/types";
 import { TOUCH_AREAS } from "@mini/types/touchAreas";
 
 /** The command the shell sends (the same name as `TOUCH_COMMAND` in the shell). */
 export const TOUCH_COMMAND = "labs.touch";
 
-let on = false;
-const subs = new Set<(v: boolean) => void>();
-
-/** Whether the shell said What it can touch is on. */
-export const touchOn = (): boolean => on;
-
-/** Set the lab's state (the shell's word; tests). */
-export function setTouch(v: boolean): void {
-  if (v === on) return;
-  on = v;
-  for (const f of subs) f(v);
-}
-
-/** Listen for the shell's word on the lab. Returns the unsubscribe. Safe to call before the handshake. */
-export function watchTouch(m: { on(ev: "command", fn: (cmd: { name: string; args?: unknown }) => void): () => void }): () => void {
-  return m.on("command", (cmd) => {
-    if (cmd?.name !== TOUCH_COMMAND) return;
-    const args = cmd.args as { on?: unknown } | undefined;
-    setTouch(args?.on === true);
-  });
-}
-
-/** The lab's state in a component, redrawn when the shell changes it. */
-export function useTouch(): boolean {
-  const [v, set] = useState(on);
-  useEffect(() => {
-    set(on);
-    subs.add(set);
-    return () => { subs.delete(set); };
-  }, []);
-  return v;
-}
+const touchLab = createLabSwitch(TOUCH_COMMAND);
+export const touchOn = touchLab.isOn;
+export const setTouch = touchLab.set;
+export const watchTouch = touchLab.watch;
+export const useTouch = touchLab.use;
 
 // ---------------------------------------------------------------- the map's model
 
@@ -140,7 +113,10 @@ export const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.jo
 const inSentence = (name: string): string => (/^Its own /.test(name) ? `i${name.slice(1)}` : name);
 const lower = (s: string) => (s && !/^[A-Z]{2}/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 
-/** One line of "In plain words" for a lit tile: "Terminal Buddy could open terminal sessions on this Mac." and its notes. */
+/** The shared sentences say "this Mac" (the reader's own). Here the reader decides for the people who will install it. */
+const theirs = (sentence: string): string => sentence.replace(/\bthis Mac\b/g, "the person's computer");
+
+/** One line of "In plain words" for a lit tile: "Terminal Buddy could open terminal sessions on the person's computer." and its notes. */
 export interface PlainLine { id: string; text: string; notes: string[]; amber: boolean; isNew: boolean }
 
 export function plainLines(appName: string, areas: readonly PortalArea[]): PlainLine[] {
@@ -153,7 +129,7 @@ export function plainLines(appName: string, areas: readonly PortalArea[]): Plain
     else if (t.isNew) notes.push("New since the version approved before");
     if (t.automatic) notes.push("Mini allows this without asking");
     if (t.reason) notes.push(`Why: ${t.reason.replace(/[.\s]+$/, "")}`);
-    out.push({ id: t.id, text: `${appName} could ${lower(t.info.sentence).replace(/[.\s]+$/, "")}.`, notes, amber: t.amber, isNew: t.isNew || t.wider });
+    out.push({ id: t.id, text: `${appName} could ${lower(theirs(t.info.sentence)).replace(/[.\s]+$/, "")}.`, notes, amber: t.amber, isNew: t.isNew || t.wider });
   }
   return out;
 }
@@ -161,7 +137,7 @@ export function plainLines(appName: string, areas: readonly PortalArea[]): Plain
 /** The words a screen reader hears for a tile after its name. */
 export function tileWords(t: PortalTile): string {
   if (t.state === "dim") return t.dropped ? "Out of reach. The version approved before asked for it." : "Out of reach.";
-  const parts = [`${t.info.sentence.replace(/[.\s]+$/, "")}.`];
+  const parts = [`${theirs(t.info.sentence).replace(/[.\s]+$/, "")}.`];
   if (t.amber) parts.push("Sensitive.");
   if (t.wider) parts.push("Reaches further than before.");
   else if (t.isNew) parts.push("New.");

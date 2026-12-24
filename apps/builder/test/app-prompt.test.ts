@@ -1,3 +1,4 @@
+import { tableProblems } from "../src/core/app/records";
 import { ICONS } from "@mini/kit/src/icons";
 import { describe, expect, it } from "vitest";
 import { applyEdits } from "../src/core/app/edits";
@@ -48,14 +49,19 @@ describe("systemPrompt", () => {
     expect(prompt).toContain("never a fixed colour");
     // No fixed sizes that contradict the compact density, and no load and save for the model to write itself.
     expect(prompt).not.toContain("inputs keep min-height 40px");
-    expect(prompt).toContain("state read with load()");
+    expect(prompt).toContain("tables and settings, one render function per view");
     expect(prompt).toContain("Check the worked example before returning the file.");
     for (const gone of ["data-mini-look", "THE LOOK", "art director", "PATTERNS", "Build everything the brief asks for", "20-35 KB"]) expect(prompt).not.toContain(gone);
   });
 
-  it("keeps examples apart from the person's records: ids from uid(), saves under app: keys", () => {
+  it("keeps records in tables, examples apart from them, and only settings under app: keys", () => {
     const prompt = systemPrompt();
-    expect(prompt).toContain("Use uid() for local record IDs. Save real edits under app: keys inside try/catch. Keep examples in demo state.");
+    expect(prompt).toContain('mini.table("leads")');
+    expect(prompt).toContain("shows examples until the person has a record of their own");
+    expect(prompt).toContain("Keep settings and single values under app: keys with load() and save().");
+    // The declaration it is shown is one the checks take.
+    const shown = /<script type="application\/json" data-mini-tables>[\s\S]*?<\/script>/.exec(prompt)?.[0] ?? "";
+    expect(tableProblems(shown, 'mini.table("leads"); mini.table("contacts");')).toEqual([]);
   });
 
   it("never offers schedule, which html apps cannot use", () => {
@@ -155,8 +161,9 @@ describe("repairMessages", () => {
 });
 
 describe("budgets", () => {
-  it("maxTokens follows min(28000, max(22000, round(bytes/3*1.3) + 3000))", () => {
-    expect(maxTokens("")).toBe(22000);
+  it("maxTokens follows min(28000, max(22000, round(bytes/3*1.3) + 3000)), and all of it for a new app", () => {
+    expect(maxTokens("")).toBe(28000);
+    expect(maxTokens(sized(1 * KB))).toBe(22000);
     expect(maxTokens(sized(40 * KB))).toBe(22000);
     expect(maxTokens(sized(50 * KB))).toBe(25187);
     expect(maxTokens(sized(60 * KB))).toBe(28000);

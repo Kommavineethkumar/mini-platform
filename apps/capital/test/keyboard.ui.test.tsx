@@ -3,6 +3,7 @@
 // opener when a dialog closes.
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { applyMotion } from "@mini/kit";
 import { afterEach, expect, it, vi } from "vitest";
 
 const today = vi.hoisted(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
@@ -40,6 +41,22 @@ it("goes to the row that took its place when a backlog item is marked complete, 
   await press(button(`More for ${other}`));
   await press(button("Mark complete"));
   expect(document.activeElement).toBe(host.querySelector("form input"));
+});
+
+it("never goes to the picture of the row that is fading out", async () => {
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+  proto.animate = () => ({ cancel() {} });
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 10, right: 100, bottom: 50, width: 100, height: 40, x: 0, y: 10, toJSON: () => ({}) } as DOMRect);
+  applyMotion("full");
+  try {
+    db.backlog = [item("one"), item("two")];
+    await open("Backlog");
+    const last = [...host.querySelectorAll("article strong")].at(-1)?.textContent ?? "";
+    await press(button(`More for ${last}`));
+    await press(button("Mark complete"));
+    expect(host.querySelector("article[inert]")).not.toBeNull();
+    expect(document.activeElement?.closest("article")?.textContent).toContain(last === "one" ? "two" : "one");
+  } finally { applyMotion("system"); box.mockRestore(); delete proto.animate; }
 });
 
 it("goes to the intention when an item is planned, and to the next hour to close after a close-out", async () => {

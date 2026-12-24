@@ -34,3 +34,10 @@
 .pt-today .pt-day { color: var(--ink); font-weight: var(--fw-semibold); }
 .pt-today .pt-col > span { background: var(--accent); }
 .cat.cw-lit .pt-bar > span { background: var(--accent); }
+
+/* The week's bars are fills, which Windows contrast themes take away; they are the chart, so they keep a system colour. */
+@media (forced-colors: active) {
+  .pt-bar { border: 1px solid CanvasText; }
+  .pt-bar > span, .pt-col > span, .pt-none .pt-col::after { forced-color-adjust: none; background: CanvasText; }
+  .pt-today .pt-col > span, .cat.cw-lit .pt-bar > span { background: Highlight; }
+}

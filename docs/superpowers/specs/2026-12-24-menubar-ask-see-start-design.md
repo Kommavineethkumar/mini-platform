@@ -1,0 +1,43 @@
+# The menu bar window: ask, see, start
+
+Date: 2026-12-24
+Status: the owner chose the direction from a clickable design; details marked "my call" were chosen by the builder.
+Builds on: `2026-11-21-menubar-island-design.md` (the glance model, approach B). That relay is unchanged; this replaces the popover's layout and adds to the model.
+
+## Why
+
+The window had one fixed size, so a single pinned action hid the calm message and left an empty middle. It said "Up to date" while the Agent worked, because the Agent posts no island activity for a chat's run. Every tile opened the main window: it was a launcher.
+
+## What it is
+
+Three views of one window.
+
+- **Home.** The box on top (Chat, Build, Note; ⌘1 to ⌘3), then Needs you, Working now with Stop, Pick up where you left off, status, pinned actions and Find anything in Mini. With nothing to show, three starters that only fill the box.
+- **Conversation.** Sending in Chat opens it: Mini's face on top, the turns, the step the run is on, an approval in place, the box at the bottom. Open Mini opens the same chat in the Agent. The window opens on it when it is going or moved in the last 10 minutes (my call).
+  A recent Agent chat under Pick up where you left off goes on here too (`agent.conversations.read.v1` with `turns`); one that has to stay in the Agent, such as a bot's, opens there. A message written while Mini works is held and sent when the answer is in.
+  With bots, the name on top is a button: Mini, or a bot that can answer now (`agent.bots.list.v1`, read when the window opens). A bot is written to in its own chat, and the window shows what was said since it was picked.
+- **Control panel.** Switches first (Pause work, Do Not Disturb, Presenting), then Chat, New app, New note, Talk, Search, Background tasks and the pinned actions. The window opens on home or on the panel, whichever was used last (my call).
+
+Pause, Background tasks, Customize this window…, Settings and Quit are under More. Escape goes one step back, then closes. Typing anywhere writes in the box. Unsent words and the view used last stay when the window closes, also after the desktop lets the hidden window go (the main shell holds them in memory; a lock forgets the words).
+
+## How it works
+
+- `state/glanceModel.ts`: optional fields `work`, `recent`, `ask`, `voice`, `chat`, `made`, `switches`; acts `ask`, `chat`, `made`, `stop`, `switch`. `glanceAllows` checks each press against the published model.
+- `state/glanceAsk.ts` runs `agent.ask.v1` (with a run id, so `agent.run.get.v1` can say the step and `agent.run.cancel.v1` can stop it), `builder.draft.create.v1` and `notes.create.v1`. It passes no mode: the person's own default applies.
+- `state/glanceRows.ts` reads runs, chats and sessions from the sidebar's rows.
+- The desktop fits the window to `menubar.size` (200 to 600 points, `native/auxiliary.rs` `size_menubar`), keeping it on the tray icon, so with a tray at the bottom it grows upwards. A `glance` message may be up to 33 KB; the conversation takes at most 20 KB of it.
+- `pause` and `resume` no longer close the window.
+
+## Opening it
+
+A click on the icon, or its key from any app (D130). The key is the person's binding for the `openMenubar` command: `state/menubarKey.ts` asks the desktop to register it (`shortcut.register`, name `menubar`), and the desktop opens and closes the window itself (`native/auxiliary.rs` `toggle_menubar`), so it answers while the main window is hidden. With no icon on screen the window opens in the corner the system keeps its icons in, on the screen with the pointer. The command bar runs the same command (`menubar.toggle`).
+
+A press can take the keyboard from the window before it is reported (a click on the Windows icon, a held key on X11). The window has then just closed, so that press does not open it again.
+
+## Privacy
+
+Locked: counts only, and what was asked and made is forgotten. Presenting: no titles, chats, notes or box; the switches stay, so Presenting can be turned off. A private sidebar row is never named. An answer's links are shown as words. The island can neither ask nor switch.
+
+## Not in this change
+
+Files or pictures with a message, the window on Linux, tearing it off, and calls with bots.

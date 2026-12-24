@@ -57,3 +57,19 @@ it("gives focus back to Pause once the pause is confirmed", async () => {
   await settle();
   expect(document.activeElement).toBe(button("Resume"));
 });
+
+it("leaves focus to the other parts of the page once it has gone there", async () => {
+  mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 0 };
+  await act(async () => { render(<App />, host); });
+  await settle();
+  act(() => button("Start 25m").focus());
+  const other = document.body.appendChild(document.createElement("button"));
+  other.focus();
+  other.remove();
+  expect(document.activeElement).toBe(document.body);
+  const title = host.querySelector<HTMLInputElement>("input");
+  if (!title) throw new Error("Missing the intention");
+  await act(async () => { title.value = "Read"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  await settle();
+  expect(document.activeElement).toBe(document.body);
+});

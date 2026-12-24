@@ -563,6 +563,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   };
 
   const currentYear = new Date().getFullYear();
+  // With no conversation at all there is nothing to pick on the left or search for: the one empty state has the window to itself.
+  const nothingYet = state === "ready" && !convs.length && !error && !openId && !draftsOnly && !unreadOnly;
   const list = (
     <section ref={listRef} class="tb-in-list" aria-label="Conversations">
       <div class="tb-in-list-head">
@@ -571,7 +573,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
         <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>
       </div>
-      <search class="tb-in-tools">
+      <search class="tb-in-tools" hidden={nothingYet && !q}>
         <div class="tb-in-search-row">
           <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
           {(convs.length > 0 || unreadOnly) && <Button size="sm" kind="ghost" pressed={unreadOnly} onClick={() => toggleAttention("unread")}>Unread</Button>}
@@ -645,8 +647,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   );
 
   return (
-    <div ref={rootRef} class="tb mini-root tb-in" data-narrow={narrow ? "" : undefined}>
-      {narrow ? (openId ? thread : list) : <>{list}{thread}</>}
+    <div ref={rootRef} class="tb mini-root tb-in" data-narrow={narrow || nothingYet ? "" : undefined}>
+      {narrow ? (openId ? thread : list) : <>{list}{nothingYet ? null : thread}</>}
       {creating && <NewConversation initial={creating} ctx={ctx} msgs={msgs} me={me} directory={dir} onClose={() => setCreating(null)}
         onOpened={(c) => { setCreating(null); opened(c); }} onQueued={() => { setCreating(null); mini.ui.toast("Your mail waits to be sent. It goes out once the portal can be reached."); }} />}
     </div>

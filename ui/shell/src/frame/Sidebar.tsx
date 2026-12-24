@@ -20,7 +20,7 @@ import { sidePanelOf } from "../state/layout";
 import { toolsPlace } from "../state/toolsPanel";
 import {
   activeLabel, activeWorkspaceId, badges, sidebarFocused, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
-  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, setSidebarCollapsed, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
+  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, dockSidebar, setSidebarCollapsed, sidebarCanDock, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
 import { sidebarApps } from "../state/launcherModel";
@@ -45,7 +45,7 @@ import { BROWSER_APP, labJournal, labTape } from "../state/labs";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
-import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
+import { appName, sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
 import { horizontalTabApps, sidebarTabsFor, toolbarStates } from "../state/toolbar";
 import { tabDrag } from "../state/tabDrag";
 import { currentPeekEdge } from "../state/sidebarPeek";
@@ -55,6 +55,9 @@ import { askingOf } from "../state/askPulse";
 import { keyFor } from "../state/shortcuts";
 import { RailLanes } from "./sidebar/Lanes";
 import { CurrentTabChip } from "./sidebar/CurrentTabChip";
+import { OpenAppsAbove } from "./sidebar/OpenApps";
+import { openRows, wireOpenApps } from "../state/openApps";
+import { useFrontReveal } from "./sidebar/useFrontReveal";
 import { useNewTabReveal } from "./sidebar/useNewTabReveal";
 import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
@@ -77,6 +80,7 @@ import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, s
 import { CairnChip } from "./Cairn";
 import { RehearseChip } from "./Rehearse";
 import { CueSheetChip } from "./CueSheet";
+import { tideRoom } from "../state/tideRoom";
 
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
@@ -254,6 +258,9 @@ function SheetTrap({ root }: { root: RefObject<HTMLElement> }) {
   return null;
 }
 
+/** Open apps the rail adds to its pinned icons, at most. */
+const RAIL_OPEN = 5;
+
 /** The list layouts whose rows the arrows walk (rows.tsx onListKey); the others keep their own keys. */
 const ARROW_LISTS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["browser", "day", "stacks", "zero", "sites"]);
 
@@ -268,12 +275,20 @@ function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: Mous
   );
 }
 
+/** The footer's free space. The missed notices count sits here when a page covers every other spot on the window's bottom edge
+ *  (frame/TideLine.tsx), so it grows to that count's width and the account's name gives way. */
+function FootRoom() {
+  return <span class="grow sb-foot-room" style={tideRoom.value ? { minWidth: `${tideRoom.value}px` } : undefined} />;
+}
+
 /** The resize grip at the width it shows. A component of its own: a drag sets one width per frame, and that renders this, not the sidebar. */
 function WidthGrip(props: Omit<GripProps, "width">) {
   return <Grip width={sidebarWidth.value} {...props} />;
 }
 export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
   useEffect(() => { wireSidebar(); wireGravity(); wireAttention(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
+  // Before the first draw, so the rows do not move from their sections to their apps a moment later.
+  useState(wireOpenApps);
   const detached = detachedAppIds !== undefined;
   const mode = sheet || detached || locked || sidebarGlidingOut.value ? "full" : stagedSidebarMode.value;
   const rail = mode === "rail";
@@ -338,6 +353,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // The list is cut by the widgets below it: the row at a cut edge fades, so the list reads as longer than it shows.
   const listRef = useRef<HTMLElement>(null);
   // A tab that opens in the background scrolls into view; what the list shows (workspace, window scope, tab scope) re-takes the baseline.
+  useFrontReveal(listRef);
   useNewTabReveal(listRef, `${activeWorkspaceId.value}\n${scopeKey}\n${tabScope ?? ""}`);
   useScrollEdges(listRef, entries.value.length);
   // What needs you, first (lab): the order holds while the pointer, the focus or a drag is on the list, whichever layout draws it.
@@ -402,6 +418,14 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // frames the webview draws above the native glass, so it keeps its own painted material.
   // The rail lists the tabs as icons; with the room you are in shown as lanes (labs.lanes), in its lanes first (RailLanes).
   const railTabs = rail ? present(entries.value, now.value).filter((e) => e.kind === "tab") : [];
+  // An open app that is not among the pinned icons has one of its own there, so it can be switched back to.
+  const railOpen = rail ? openRows.value.filter((r) => !rail_.shown.some((a) => a.id === r.appId)).slice(-RAIL_OPEN).flatMap((r) => apps_.find((a) => a.id === r.appId) ?? []) : [];
+  const keepOpen = () => {
+    const hadFocus = !!root.current?.contains(document.activeElement);
+    dockSidebar();
+    // The floating copy goes with this press: the keyboard stays on the button that took its place.
+    if (hadFocus) requestAnimationFrame(() => document.querySelector<HTMLElement>(".sidebar:not(.sheet) .sb-hide button")?.focus({ preventScroll: true }));
+  };
   const railLanes = rail && !!currentLanes.value;
   const show = rowShow.value;
   const railBtn = (e: SbEntry) => (
@@ -422,7 +446,9 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
             <span class="grow window-drag-space" />
             <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
             {/* The kit's IconButton takes no data attributes: a box of its own rests it until the header is reached. */}
-            {(sidebarMode.value === "full" || sidebarGlidingOut.value) && <span data-rest="hover" style={{ display: "inline-flex" }}><IconButton icon="sidebar" size={18} label="Hide sidebar" shortcut={keyFor("toggleSidebar") ?? undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} /></span>}
+            {(sidebarMode.value === "full" || sidebarGlidingOut.value) && <span class="sb-hide" data-rest="hover" style={{ display: "inline-flex" }}><IconButton icon="sidebar" size={18} label="Hide sidebar" shortcut={keyFor("toggleSidebar") ?? undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} /></span>}
+            {/* Floating over the page: the same place gives it back its own room beside the page. */}
+            {sheet && sidebarCanDock.value && shellStageMode.value === "full-shell" && <IconButton icon="sidebar" size={18} label="Keep sidebar open" shortcut={sidebarHidden.value ? keyFor("focusMode") ?? undefined : undefined} onClick={keepOpen} />}
           </>
         )}
       </div>
@@ -481,9 +507,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       )}
 
       {!rail && !tabScope && <PinnedLayouts />}
+      {/* Going back to an open app is one press in every layout; the Browser layout has the same rows in its list, with their items. */}
+      {!rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
       <div class="sb-listwrap">
-        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
+          {railOpen.map((a) => <AppButton key={`open/${a.id}`} a={a} rail />)}
           {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>
         <CurrentTabChip list={listRef} rail={rail} />
@@ -495,8 +524,9 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </RovingStrip>
       ) : canFocusTabs && (
         <div class="th-workspace">
-          <button type="button" class="sb-allapps" onClick={() => setWorkspaceApp(tabScope)}>
-            <Icon name={tabScope ? "layers" : "list"} size={15} /><span class="t">{tabScope ? "Workspace" : "Back to tabs"}</span>
+          {/* Not "Workspace": the workspace is the switcher at the top, and this only shows more, or less, of the sidebar. */}
+          <button type="button" class="sb-allapps" title={tabScope ? "Show apps, tabs and items from every app" : `Show only the tabs of ${appName(appId ?? "")}`} onClick={() => setWorkspaceApp(tabScope)}>
+            <Icon name={tabScope ? "layers" : "list"} size={15} /><span class="t">{tabScope ? "Show everything" : "Show only tabs"}</span>
           </button>
           {tabScope && <>
             <IconButton icon="search" label={shortcutTitle("Search, open or ask", "Mod+K")} onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} />
@@ -519,14 +549,14 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       )}
 
       {/* What is live sits in one stack above the footer (SidebarStatus folds its lines); a detached window's scope is a row of
-          the sidebar menu. Status chips share one row, so a few of them read as one line of status rather than a stack. */}
+          the sidebar menu. Status chips and the time ribbon share one row, so they read as one line of status rather than a stack. */}
       <div class="sb-status-stack">
         <div class="sb-chips">
           <CairnChip rail={rail} />
           <RehearseChip rail={rail} />
           <CueSheetChip rail={rail} />
+          {!rail && lay !== "tape" && <TimeRibbon />}
         </div>
-        {!rail && lay !== "tape" && <TimeRibbon />}
         <SidebarStatus rail={rail} />
       </div>
       <div class="sb-foot-sep" aria-hidden="true" />
@@ -536,7 +566,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         {(strip || detached) && <IconButton icon="agent" label="Agent" onClick={() => openOnStage(toAgent)} />}
         <IconButton icon="gear" label="Settings" onClick={() => openOnStage(() => openCore("settings"))} />
         {strip && <IconButton icon="sidebar" label="Open workspace" onClick={attachStage} />}
-        {!rail && <span class="grow" />}
+        {!rail && <FootRoom />}
         <button type="button" class="acct-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "acct"} aria-label={`Account and organisation: ${acctLabel}`} title={t?.active?.account ? undefined : "You"} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
           <Avatar name={userName} size={20} />
           {/* The workspace is named at the top: with no organisation the avatar alone stands for the person, never a second "Personal". */}

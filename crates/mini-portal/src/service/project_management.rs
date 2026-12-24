@@ -63,7 +63,7 @@ fn milestone_manager_perm(m: &Milestone) -> Perm {
 use tasks::clean_due as clean_date;
 
 fn task_last_columns<'a>(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     rows: impl IntoIterator<Item = &'a TaskRow>,
 ) -> MiniResult<HashMap<String, String>> {
     let mut last = HashMap::new();
@@ -115,7 +115,7 @@ fn milestone_json(m: &Milestone, counts: &HashMap<String, (i64, i64)>) -> Value 
 }
 
 pub fn list_workspace_milestones(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     workspace_id: &str,
 ) -> MiniResult<Value> {
@@ -136,7 +136,7 @@ pub fn list_workspace_milestones(
 }
 
 pub fn create_workspace_milestone(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     workspace_id: &str,
     input: MilestoneIn,
@@ -193,7 +193,7 @@ pub fn create_workspace_milestone(
 }
 
 pub fn list_project_milestones(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
 ) -> MiniResult<Value> {
@@ -214,7 +214,7 @@ pub fn list_project_milestones(
 }
 
 pub fn create_project_milestone(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
     input: MilestoneIn,
@@ -267,7 +267,7 @@ pub fn create_project_milestone(
 }
 
 pub fn patch_milestone(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     id: &str,
     patch: MilestonePatch,
@@ -314,7 +314,7 @@ pub fn patch_milestone(
     Ok(json!({"milestone": milestone_json(&milestone, &progress(&rows, &columns))}))
 }
 
-pub fn delete_milestone(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn delete_milestone(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let milestone = tx
         .milestone_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Milestone not found."))?;
@@ -337,14 +337,14 @@ pub fn delete_milestone(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Va
     Ok(json!({"ok": true}))
 }
 
-fn author_json(tx: &mut dyn Tx, author_id: &str) -> MiniResult<Value> {
+fn author_json(tx: &mut Tx<'_>, author_id: &str) -> MiniResult<Value> {
     Ok(match tx.user_by_id(author_id)? {
         Some(u) => json!({"id": u.id, "name": u.name, "email": u.email}),
         None => json!({"id": author_id, "name": "Unknown", "email": ""}),
     })
 }
 
-pub(crate) fn update_json(tx: &mut dyn Tx, update: &ProjectUpdate) -> MiniResult<Value> {
+pub(crate) fn update_json(tx: &mut Tx<'_>, update: &ProjectUpdate) -> MiniResult<Value> {
     Ok(
         json!({"id": update.id, "projectId": update.project_id, "health": update.health, "title": update.title,
         "body": update.body, "author": author_json(tx, &update.author_id)?, "createdAt": update.created_at}),
@@ -368,7 +368,7 @@ fn secret_error(title_hits: &[redact::Finding], body_hits: &[redact::Finding]) -
 }
 
 pub fn list_project_updates(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
     limit: Option<i64>,
@@ -389,7 +389,7 @@ pub fn list_project_updates(
 }
 
 pub fn create_project_update(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
     input: ProjectUpdateIn,
@@ -405,7 +405,7 @@ pub fn create_project_update(
     Ok(json!({"update": update_json(tx, &update)?}))
 }
 
-fn insert_project_update(tx: &mut dyn Tx, user: &User, project: Project, input: ProjectUpdateIn) -> MiniResult<ProjectUpdate> {
+fn insert_project_update(tx: &mut Tx<'_>, user: &User, project: Project, input: ProjectUpdateIn) -> MiniResult<ProjectUpdate> {
     let health = ProjectHealth::parse(&input.health)?;
     let title = input
         .title
@@ -472,7 +472,7 @@ pub struct CheckinOperationIn {
     pub expected_workspace_id: String,
 }
 
-fn checkin_project(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str) -> MiniResult<Project> {
+fn checkin_project(tx: &mut Tx<'_>, user: &User, project_id: &str, operation: &str) -> MiniResult<Project> {
     if !(16..=128).contains(&operation.len())
         || !operation.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
     {
@@ -485,7 +485,7 @@ fn checkin_project(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &s
     Ok(project)
 }
 
-fn checkin_receipt(tx: &mut dyn Tx, project: &Project, operation: &str, state: &str, update: Option<&ProjectUpdate>) -> MiniResult<Value> {
+fn checkin_receipt(tx: &mut Tx<'_>, project: &Project, operation: &str, state: &str, update: Option<&ProjectUpdate>) -> MiniResult<Value> {
     let mut receipt = json!({
         "state": state, "operationId": operation, "orgId": project.org_id, "workspaceId": project.workspace_id, "projectId": project.id
     });
@@ -495,13 +495,13 @@ fn checkin_receipt(tx: &mut dyn Tx, project: &Project, operation: &str, state: &
     Ok(receipt)
 }
 
-fn recorded_checkin(tx: &mut dyn Tx, project: &Project, author: &str, update_id: &str) -> MiniResult<ProjectUpdate> {
+fn recorded_checkin(tx: &mut Tx<'_>, project: &Project, author: &str, update_id: &str) -> MiniResult<ProjectUpdate> {
     tx.project_update_by_id(update_id)?
         .filter(|u| u.org_id == project.org_id && u.project_id == project.id && u.author_id == author)
         .ok_or_else(|| MiniError::not_found("Recorded check-in is unavailable."))
 }
 
-pub fn read_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str) -> MiniResult<Value> {
+pub fn read_checkin_operation(tx: &mut Tx<'_>, user: &User, project_id: &str, operation: &str) -> MiniResult<Value> {
     let project = checkin_project(tx, user, project_id, operation)?;
     match tx.checkin_operation(&project.org_id, &project.id, &user.id, operation)? {
         None => checkin_receipt(tx, &project, operation, "not_recorded", None),
@@ -513,7 +513,7 @@ pub fn read_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, op
     }
 }
 
-pub fn write_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str, input: CheckinOperationIn) -> MiniResult<Value> {
+pub fn write_checkin_operation(tx: &mut Tx<'_>, user: &User, project_id: &str, operation: &str, input: CheckinOperationIn) -> MiniResult<Value> {
     let project = checkin_project(tx, user, project_id, operation)?;
     if input.expected_author_id != user.id {
         return Err(MiniError::forbidden("The signed-in author changed. Review the check-in again."));
@@ -540,7 +540,7 @@ pub fn write_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, o
     }
 }
 
-pub fn delete_project_update(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn delete_project_update(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let update = tx
         .project_update_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Project update not found."))?;
@@ -592,7 +592,7 @@ struct RollupData {
 }
 
 fn rollup_tasks(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     workspace_id: &str,
     project_id: Option<&str>,
 ) -> MiniResult<RollupData> {
@@ -638,7 +638,7 @@ fn rollup_tasks(
     Ok(data)
 }
 
-fn rollup_data(tx: &mut dyn Tx, workspace: &Workspace) -> MiniResult<RollupData> {
+fn rollup_data(tx: &mut Tx<'_>, workspace: &Workspace) -> MiniResult<RollupData> {
     let mut data = rollup_tasks(tx, &workspace.id, None)?;
     data.member_counts = tx
         .project_member_counts_for_workspace(&workspace.id)?
@@ -665,7 +665,7 @@ fn rollup_data(tx: &mut dyn Tx, workspace: &Workspace) -> MiniResult<RollupData>
 }
 
 fn project_summary(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project: &Project,
     data: &RollupData,
@@ -743,7 +743,7 @@ fn project_summary(
 }
 
 pub fn workspace_project_summaries(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     workspace_id: &str,
 ) -> MiniResult<Value> {
@@ -771,7 +771,7 @@ pub fn workspace_project_summaries(
     Ok(json!({"projects": summaries}))
 }
 
-fn rollup_data_for_project(tx: &mut dyn Tx, project: &Project) -> MiniResult<RollupData> {
+fn rollup_data_for_project(tx: &mut Tx<'_>, project: &Project) -> MiniResult<RollupData> {
     let mut data = rollup_tasks(tx, &project.workspace_id, Some(&project.id))?;
     data.member_counts = tx
         .project_member_counts_for_workspace(&project.workspace_id)?
@@ -789,7 +789,7 @@ fn rollup_data_for_project(tx: &mut dyn Tx, project: &Project) -> MiniResult<Rol
     Ok(data)
 }
 
-pub fn project_summary_by_id(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Value> {
+pub fn project_summary_by_id(tx: &mut Tx<'_>, user: &User, project_id: &str) -> MiniResult<Value> {
     let project = find_project(tx, project_id)?;
     perm::require(
         tx,

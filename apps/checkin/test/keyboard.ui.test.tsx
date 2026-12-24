@@ -12,6 +12,7 @@ vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (
     if (op === "compareExchange") { mocks.store.set(a.key, a.replacement?.value); return { swapped: true }; }
     return { value: mocks.store.get(a.key) };
   } } }));
+import { applyMotion } from "@mini/kit";
 import { App } from "../src/App";
 import { CheckPanel } from "../src/CheckPanel";
 import { key } from "../src/service";
@@ -78,4 +79,28 @@ it("keeps focus on a check while the list is read again, and asks before removin
   await press(button("Remove check"));
   expect(host.querySelector("article")).toBeNull();
   expect(host.querySelector('[aria-label="New recurring check"]')?.contains(document.activeElement)).toBe(true);
+});
+
+it("goes to the check that is left, never to the picture of the one that is fading out", async () => {
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+  proto.animate = () => ({ cancel() {} });
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 10, right: 100, bottom: 50, width: 100, height: 40, x: 0, y: 10, toJSON: () => ({}) } as DOMRect);
+  applyMotion("full");
+  try {
+    let checks = [check, { ...check, id: "chk2", title: "Second check" }].map((c) => ({ check: c, when: { rule: "Every Monday", next: "Mon 30 Nov" }, seen: {}, runs: [] }));
+    mocks.call.mockImplementation(async (action: string) => {
+      if (action === "checkin.check.list.v1") return { checks };
+      if (action === "checkin.check.remove.v1") checks = checks.slice(0, 1);
+      return {};
+    });
+    await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+    await flush();
+    const more = [...host.querySelectorAll<HTMLButtonElement>("article button")].filter((b) => name(b) === "More").at(-1);
+    if (!more) throw new Error("Missing More");
+    await press(more);
+    await press(button("Remove"));
+    await press(button("Remove check"));
+    expect(host.querySelectorAll("article:not([inert])")).toHaveLength(1);
+    expect(document.activeElement?.closest("article:not([inert])")?.getAttribute("aria-label")).toBe("Weekly check");
+  } finally { applyMotion("system"); box.mockRestore(); delete proto.animate; }
 });

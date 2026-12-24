@@ -34,7 +34,7 @@ const WORKS_ON_MAX: usize = 4;
 const RECENT_MAX: usize = 5;
 
 /// `GET /orgs/{o}/network`.
-pub fn network(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
+pub fn network(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     let target = Target::Org(org.id.clone());
     perm::require(tx, user, Perm::ReadOrg, &target)?;
@@ -87,7 +87,7 @@ pub fn network(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
 }
 
 /// The active members as `list_people` gives them, whole (no paging): teams are the workspaces the caller can see.
-fn people_json(tx: &mut dyn Tx, user: &User, org_id: &str) -> MiniResult<Vec<Value>> {
+fn people_json(tx: &mut Tx<'_>, user: &User, org_id: &str) -> MiniResult<Vec<Value>> {
     let mut active: Vec<(OrgMember, User)> =
         tx.org_members(org_id)?.into_iter().filter(|(m, _)| m.status == MemberStatus::Active).collect();
     active.sort_by(|a, b| a.1.id.cmp(&b.1.id));
@@ -133,7 +133,7 @@ impl Place {
             Place::Workspace(id) => Target::Workspace(id.clone()),
         }
     }
-    fn name(&self, tx: &mut dyn Tx) -> MiniResult<Option<String>> {
+    fn name(&self, tx: &mut Tx<'_>) -> MiniResult<Option<String>> {
         Ok(match self {
             Place::Project(id) => tx.project_by_id(id)?.map(|p| p.name),
             Place::Workspace(id) => tx.workspace_by_id(id)?.map(|w| w.name),

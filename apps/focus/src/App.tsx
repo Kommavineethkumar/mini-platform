@@ -2,9 +2,16 @@ import { Chip, Icon, inShell } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
+import { BestHours } from "./BestHoursView";
 import { Durations } from "./Durations";
+import { FocusTasks, OpenTaskButton, useTaskLink } from "./FocusTasksView";
+import { BEST_HOURS_LAB, FOCUS_TASKS_LAB, PARK_LAB } from "./labs";
+import { ParkedList, ParkField } from "./ParkThought";
+import { useLabs } from "./useLab";
+import { useParked } from "./useParked";
 
 export const APP_NAME = "Focus";
+const LABS = [FOCUS_TASKS_LAB, PARK_LAB, BEST_HOURS_LAB] as const;
 const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 /** What the person reads for a failed call: the message alone, never the error's class name (`String(e)` gives "MiniApiError: ..."). */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -294,13 +301,14 @@ export function App() {
       if (alive.current && version === generation.current) setSavingPresetAt(undefined);
     }
   }
-  async function act(name: string, input: object = {}) {
+  async function act(name: string, input: object = {}, done?: (answer: unknown) => void) {
     const version = generation.current;
     const at = workspace.current;
     try {
       if (at !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
-      await mini.call(`focus.session.${name}.v1`, { ...input, expectedWorkspace: at });
+      const answer = await mini.call<unknown>(`focus.session.${name}.v1`, { ...input, expectedWorkspace: at });
       if (!alive.current || version !== generation.current || at !== mini.context?.workspace) return;
+      done?.(answer);
       // Recipes by doing (labs): the person started a block from this screen, so a recipe being recorded may keep it as a step,
       // with the same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
       if (name === "start") mini.actions?.did?.("focus.session.start.v1", { ...input });
@@ -385,6 +393,10 @@ export function App() {
     armMidnight(); request();
     return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; refreshStatus.current = () => {}; refreshDigests.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
+  // Labs, each off by default and followed live (labs.ts).
+  const [tasksLab = false, parkLab = false, hoursLab = false] = useLabs(LABS);
+  const taskLink = useTaskLink(tasksLab, draftWorkspace, state?.session);
+  const parked = useParked(parkLab, draftWorkspace);
   const heading = focusTitle(state);
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
   // Starting or ending a block swaps the whole card, and a button is off while its request runs: both take focus away. It
@@ -393,8 +405,11 @@ export function App() {
   const had = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const letGo = () => { had.current = null; };
+    // Focus in another part of the page (parked thoughts, recent blocks) is that part's own to look after.
+    const elsewhere = (e: FocusEvent) => { if (e.target instanceof Node && !card.current?.contains(e.target)) letGo(); };
     document.addEventListener("pointerdown", letGo, true);
-    return () => document.removeEventListener("pointerdown", letGo, true);
+    document.addEventListener("focusin", elsewhere);
+    return () => { document.removeEventListener("pointerdown", letGo, true); document.removeEventListener("focusin", elsewhere); };
   }, []);
   useLayoutEffect(() => {
     const was = had.current, now = document.activeElement;
@@ -425,7 +440,8 @@ export function App() {
     setStartingAt(version);
     const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
     const selectedPreset = presets[indexFor(current.chosen)];
-    void act("start", { title: current.title.trim() || selectedPreset?.title || "", minutes: selectedPreset?.minutes ?? 25 }).finally(() => {
+    const fromTask = taskLink.fromPick(current.title.trim());
+    void act("start", { title: current.title.trim() || selectedPreset?.title || "", minutes: selectedPreset?.minutes ?? 25 }, answer => taskLink.started(answer, fromTask)).finally(() => {
       if (startInFlight.current !== version) return;
       startInFlight.current = undefined;
       if (alive.current && generation.current === version) setStartingAt(undefined);
@@ -526,6 +542,7 @@ export function App() {
         <button type="button" class="sec-btn" title="End now and count the time focused so far" onClick={() => controlTimer("complete")} disabled={controlling || timerUnavailable}><Icon name="check" size={13} />Finish early</button>
         <button type="button" class="sec-btn quiet" title="Stop without saving this block" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={13} />Cancel</button>
       </div>
+      {parkLab && <ParkField key={draftWorkspace} parked={parked} />}
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
     </section> : <section ref={card} onFocusIn={e => { had.current = e.target as HTMLElement; }} class={`stage-card setup${dryStart ? " dry-mark" : ""}`} aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
       <h2 id="focus-setup-h" class="sr-only">Start a block</h2>
@@ -549,6 +566,8 @@ export function App() {
       </label>
       {presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }} />}
       <button type="button" class="cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>
+      {tasksLab && state && <FocusTasks key={draftWorkspace} pickedId={taskLink.fromPick(title.trim())?.taskId} disabled={starting}
+        onPick={(task, place) => { taskLink.pick(task, place); updateDraft({ title: task.title }); setAnnouncement(`${task.title} is the intention. Press Start when you are ready.`); }} />}
       <details class="custom" open={customOpen} onToggle={e => setCustomOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
@@ -584,7 +603,9 @@ export function App() {
           <button type="button" class="sec-btn" onClick={startBreak} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>
         </div>}
       {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
+      {taskLink.finished && <OpenTaskButton link={taskLink.finished} disabled={starting} />}
     </section>}
+    {parkLab && !active && state && draftWorkspace && <ParkedList key={draftWorkspace} parked={parked} workspace={draftWorkspace} project={mini.context?.project} shared={!!mini.context?.org} />}
     {(today > 0 || dayStats.streak > 1) && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       {today > 0 && <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}
@@ -604,6 +625,7 @@ export function App() {
           {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}</li>)}
       </ul>}
     </section>}
+    {hoursLab && !active && state && draftWorkspace && <BestHours key={draftWorkspace} workspace={draftWorkspace} changed={recent.map(d => d.id).join()} ready={!checkingDigest} say={minutesShort} />}
     {dryRun && <BarDryRunView run={dryRun} timeOf={timeOfDay} />}
   </main>;
 }

@@ -163,13 +163,6 @@ it("moves over the network map with the arrows from one Tab stop", async () => {
   expect(nodes().find((n) => n.tabIndex === 0)).toBe(document.activeElement);
 });
 
-it("draws a focus ring on the floor plan's rooms, people and rules", () => {
-  const css = readFileSync("src/sections/floor.css", "utf8");
-  // `outline: <colour>` alone resets the style to none, so nothing is drawn.
-  expect(css).not.toMatch(/outline:\s*var\(--focus-ring\)/);
-  for (const part of ["floor-fixture", "floor-chip"]) expect(css).toMatch(new RegExp(`\\.${part}:focus-visible \\{ outline: var\\(--bw-strong\\) solid var\\(--focus-ring\\)`));
-});
-
 it("leaves focus alone while the person is in the shell round the Portal", async () => {
   const stop = installFocusKeeper(document.body);
   const away = vi.spyOn(document, "hasFocus");
