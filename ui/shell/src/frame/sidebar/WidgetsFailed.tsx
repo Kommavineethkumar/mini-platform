@@ -2,7 +2,7 @@
 // that is offline): one line for the block with one Retry. Each card then only says how old it is. The line goes by itself.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { readWidget, widgetNow, widgetStates } from "../../state/widgets";
-import { instanceKey, oldWords, type SidebarWidget, type StatusLine } from "../../state/widgetsModel";
+import { instanceKey, oldWords, plainError, type SidebarWidget, type StatusLine } from "../../state/widgetsModel";
 import { widgetTakenBy } from "../../state/widgetsTaken";
 import type { WidgetState } from "@mini/types";
 
@@ -12,10 +12,18 @@ const stateOf = (w: SidebarWidget) => widgetStates.value[instanceKey(w.app, w.wi
 /** One that stopped for an area the person took back says that itself. */
 const failed = (w: SidebarWidget): boolean => stateOf(w)?.status === "error" && !widgetTakenBy(w);
 
-/** The widgets that are said together; none while only one could not be refreshed. Read in a component. */
+/** Why, in words a person can read; "" when only the program knows. */
+const reasonOf = (w: SidebarWidget): string => { const st = stateOf(w); return st?.status === "error" ? plainError(st.error) ?? "" : ""; };
+
+/**
+ * The widgets that are said together: the most that failed for one and the same reason. None while only one could not be refreshed, and
+ * one with a reason of its own ("... has not been allowed to use ...") keeps saying it on its card. Read in a component.
+ */
 export function failedTogether(list: readonly SidebarWidget[]): SidebarWidget[] {
-  const all = list.filter(failed);
-  return all.length >= TOGETHER ? all : [];
+  const by = new Map<string, SidebarWidget[]>();
+  for (const w of list.filter(failed)) by.set(reasonOf(w), [...(by.get(reasonOf(w)) ?? []), w]);
+  const most = [...by.values()].reduce<SidebarWidget[]>((a, b) => (b.length > a.length ? b : a), []);
+  return most.length >= TOGETHER ? most : [];
 }
 /** What the card of one of them still says: how old it is. */
 export function ageLine(st: WidgetState | undefined): StatusLine | null {

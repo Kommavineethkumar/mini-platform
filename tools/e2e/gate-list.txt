@@ -297,6 +297,5 @@ canvas-timeline.e2e.mjs
 # Added 2026-12-24 with widgets in a team: one Portal, three people at three hosts, one organisation and two projects. A task given and
 # ticked, two ticks in one moment, another project, shared and own events, a release, the team's chores, subscriptions and belongings,
 # someone who may only look, the Portal gone and back, signed out, and someone taken out. No browser, about 30 seconds. Needs packed apps
-# and the binary built with them (`pnpm build`, then the binary): waits here for a first full run on such a pair. With the Board the binary
-# was built with, 12 of 13 checks, three runs in a row; the 13th is about words that only the new Board has.
-# widgets-team.e2e.mjs
+# and the binary built with them (`pnpm build`, then the binary).
+widgets-team.e2e.mjs
