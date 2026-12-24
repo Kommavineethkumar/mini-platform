@@ -59,6 +59,16 @@ it("keeps it through an edit, and a press opens the task on Board", async () => 
   expect(lab.mine.update).toHaveBeenCalledExactlyOnceWith("p1", expect.objectContaining({ title: "Launch post, draft", about }), { ifSeq: 1 });
 });
 
+it("says an event is for words in Reader, and a press opens Reader at them", async () => {
+  const words = { app: "dev.mini.reader", task: "pass:p0123456789", title: "Send the report" };
+  lab.mine.rows = [row("p1", { title: "Send the report", kind: "build", start: on(8, 14), end: on(8, 15), about: words })];
+  await start();
+  await click(body("Send the report"), "the event");
+  expect(line()?.textContent).toBe("For words in Reader: Send the report");
+  await click(line()?.querySelector("button"), "the words");
+  expect(lab.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.reader", view: "main", params: { task: "pass:p0123456789" } });
+});
+
 it("shows nothing for an event of the shared schedule that claims to be for a task", async () => {
   lab.shared.rows = [row("s1", { title: "Planning", host: asha, start: on(8, 10), end: on(8, 11), about })];
   await start();

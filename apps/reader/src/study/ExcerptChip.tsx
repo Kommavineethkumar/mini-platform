@@ -20,7 +20,7 @@ const editable = (t: EventTarget | null): boolean => {
 };
 
 /** The floating bar's own height and the gap under it, which the chip never goes behind. */
-const BAR = 54;
+export const BAR = 54;
 
 /** The chip's place inside the Reader's box: above the selection's start, or below its end when there is no room above. Mini's own
  *  menu for selected words opens under them, so a chip there would be covered. */
@@ -31,7 +31,10 @@ export function chipPlace(end: { x: number; y: number; top: number }, root: { le
   return { x, y };
 }
 
-export function ExcerptChip({ where, root, stage, onExcerpt }: { where: SelectionEnd; root: { current: HTMLElement | null }; stage: { current: HTMLElement | null }; onExcerpt(): void }) {
+type Ref<T> = { current: T | null };
+/** The chip's place while words are selected on the pages, following them as the pages scroll; null with none. `size` is asked
+ *  each time, for a chip whose width is not known before it is drawn. */
+export function useBySelection(where: SelectionEnd, root: Ref<HTMLElement>, stage: Ref<HTMLElement>, size?: () => { w: number; h: number } | undefined): { x: number; y: number } | null {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const raf = useRef(0);
   const measure = () => {
@@ -42,8 +45,8 @@ export function ExcerptChip({ where, root, stage, onExcerpt }: { where: Selectio
       const live = !!sel && !sel.isCollapsed && !!sel.anchorNode && !!stage.current?.contains(sel.anchorNode);
       const end = live ? where() : null;
       if (!r || !end) { setAt(null); return; }
-      const b = r.getBoundingClientRect();
-      setAt(chipPlace(end, { left: b.left, top: b.top, width: b.width, height: b.height }));
+      const b = r.getBoundingClientRect(), to = chipPlace(end, { left: b.left, top: b.top, width: b.width, height: b.height }, size?.());
+      setAt((was) => (was && was.x === to.x && was.y === to.y ? was : to));
     });
   };
   useLayoutEffect(() => { measure(); });
@@ -53,6 +56,20 @@ export function ExcerptChip({ where, root, stage, onExcerpt }: { where: Selectio
     s?.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
     document.addEventListener("selectionchange", onScroll);
+    return () => {
+      cancelAnimationFrame(raf.current);
+      s?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      document.removeEventListener("selectionchange", onScroll);
+    };
+  }, []);
+  return at;
+}
+
+/** The E key, which excerpts the words selected on the pages while the chip shows. */
+export function useExcerptKey(stage: Ref<HTMLElement>, onExcerpt: (() => void) | undefined) {
+  useEffect(() => {
+    if (!onExcerpt) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "e" && e.key !== "E") || editable(e.target)) return;
       const sel = window.getSelection?.();
@@ -61,14 +78,13 @@ export function ExcerptChip({ where, root, stage, onExcerpt }: { where: Selectio
       onExcerpt();
     };
     window.addEventListener("keydown", onKey);
-    return () => {
-      cancelAnimationFrame(raf.current);
-      s?.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      document.removeEventListener("selectionchange", onScroll);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [onExcerpt]);
+}
+
+export function ExcerptChip({ where, root, stage, onExcerpt }: { where: SelectionEnd; root: Ref<HTMLElement>; stage: Ref<HTMLElement>; onExcerpt(): void }) {
+  const at = useBySelection(where, root, stage);
+  useExcerptKey(stage, onExcerpt);
   if (!at) return null;
   return (
     <button type="button" class="excerpt-chip" style={{ left: `${at.x}px`, top: `${at.y}px` }} title="Keep these words as a card in Study (E)"

@@ -432,6 +432,18 @@
   "dev.mini.reader": {
     "version": "1.8.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "teamboard.task.create.v1",
+          "teamboard.tasks.list.v1",
+          "schedule.event.create.v1",
+          "schedule.event.undo.v1",
+          "schedule.time.open.v1",
+          "schedule.about.list.v1",
+          "flashcards.cards.add.v1",
+          "flashcards.cards.delete.v1"
+        ]
+      },
       "host.fs": {
         "mode": "r",
         "roots": [

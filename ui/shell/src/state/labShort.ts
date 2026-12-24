@@ -319,6 +319,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pdfreviewmarks: "See on the page where a review's comments are.",
   teammarks: "Share your PDF highlights with teammates who have the same file.",
   phonepresent: "Turn a PDF's pages from your phone, with your own notes on it.",
+  passon: "Make a task, an event or a flashcard from words in a PDF, and see on the page what came of it.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",

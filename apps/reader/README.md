@@ -19,7 +19,7 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews)
+manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews) + actions.invoke (eight exact ids, `labsPassOn`)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
@@ -31,6 +31,8 @@ src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
+src/passon/          words turned into a task, event or card (Labs), and the pen marks that show what came of them
+src/neighbours/      which of Mini's other apps' actions are here, and one time-boxed read of one
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/stage/           present from your phone (Labs): the pad on the paired phone, and the black screen
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
@@ -98,6 +100,17 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   next page's heading. The minutes since the start are read when the page changes; nothing ticks. None of it is drawn on the computer,
   except the black itself, which B also turns on; any key or a click brings the page back, and Escape ends. The pad goes with the
   presentation, and while the view is hidden. With no phone paired, only B is new.
+* **Turn words into a task, event or card** (`labsPassOn`, `src/passon/`). Words selected in a workspace PDF, on the pages or in the
+  reading view, rise to a pill with Task, Event and Card, for whichever of Board, Schedule and Flashcards is here (Study's
+  Excerpt joins it). One turns into a slip in the pill's place: a title from the words, the one thing its kind needs, and a
+  button that says where it goes and, on a team's board, that everyone there can see it. The page then shows what came of the
+  words: a pen loop round them (`pen.ts`; a loose line under each line of a longer passage), and a margin note such as
+  "Task · To do" that is asked of Board or Schedule when the PDF opens and when the Reader comes back into sight, never on a
+  timer. A note or its words open a card: go to it in its app, or take the mark off the page. More › Made from this PDF goes
+  from one to the next. The marks stay on this device, 200 a PDF (`model.ts`), and are found again by their words
+  (`passageSeek.ts`); one whose words are gone keeps its note at the top of the page. A day is filled in only when the words
+  name one certain date (`facts.ts`). `switch.ts` is all that is loaded with the switch off. View params `{ task: "pass:<id>" }`,
+  which Schedule sends from such an event, open the PDF at the words; `openTask` there takes one entry for each kind of id.
 
 ## Open at a passage
 
