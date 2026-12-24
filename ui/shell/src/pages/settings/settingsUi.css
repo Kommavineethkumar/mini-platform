@@ -51,6 +51,10 @@
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .lab-rows { padding-inline-start: var(--sp-4); border-top: 1px solid var(--hair); }
+/* A long group's named parts (state/labShelves.ts). */
+.lab-shelf { margin: 0; padding: var(--sp-4) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.set-row + .lab-shelf { border-top: 1px solid var(--hair); }
+.lab-shelf + .set-row { border-top: 0; }
 /* A row reached by the keyboard scrolls clear of the group's name above it. */
 .lab-rows button { scroll-margin-top: 56px; }
 .lab-found { display: inline-flex; align-items: center; gap: var(--sp-2); }
