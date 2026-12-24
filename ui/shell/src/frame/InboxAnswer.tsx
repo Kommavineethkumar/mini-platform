@@ -38,8 +38,19 @@ export function InboxSaid({ it, said, fresh }: { it: InboxItem; said: string | u
 }
 const askedIn = (it: InboxItem): string | undefined => { const p = picksIn(it); return p ? plainWords(p.q.text, p.scope.self?.id).replace(/^@you\b[,:]?\s*/, "") : undefined; };
 
+const teamOf = (label: { project?: string | null | undefined; workspace: string }): string => label.project ?? label.workspace;
+/** The rows that say who sees a pick: the first question of each team. Under every question the same words would only be noise. */
+export function saysWhoSees(rows: readonly { item: InboxItem; unread: boolean }[]): Set<string> {
+  const said = new Map<string, string>();
+  for (const { item, unread } of rows) {
+    const a = answerAt(item.key), at = unread && !a.open && !a.over && a.phase !== "done" ? picksIn(item) : null;
+    if (at && !said.has(teamOf(at.scope.label))) said.set(teamOf(at.scope.label), item.key);
+  }
+  return new Set(said.values());
+}
+
 /** The answers of a teammate's question, to pick where it is. Where several may be picked they are chosen first and sent together. */
-export function InboxPicks({ it, who, fresh, follow, back }: { it: InboxItem; who: string; fresh: boolean; follow: () => () => void; back: () => void }) {
+export function InboxPicks({ it, who, fresh, says, follow, back }: { it: InboxItem; who: string; fresh: boolean; /** Shows who sees a pick (`saysWhoSees`). */ says: boolean; follow: () => () => void; back: () => void }) {
   const [chosen, choose] = useState<readonly number[]>([]);
   const a = answerAt(it.key), at = fresh && !a.open && a.phase !== "done" ? picksIn(it) : null, id = useId();
   if (!at) return null;
@@ -54,7 +65,7 @@ export function InboxPicks({ it, who, fresh, follow, back }: { it: InboxItem; wh
           onClick={() => (q.several ? choose(pressed(q, chosen, i)) : void go([i]))}>{answer}</Button>
       ))}
       {q.several && <Button size="sm" kind="primary" disabled={busy || !chosen.length} busy={a.phase === "picking"} onClick={() => void go(chosen)}>Send</Button>}
-      <p class="inbox-reads" id={id}>{q.several ? "Pick one or several. " : ""}{`Everyone in ${scope.label.project ?? scope.label.workspace} sees who picked what.`}</p>
+      <p class={says || q.several ? "inbox-reads" : "sr-only"} id={id}>{q.several && "Pick one or several. "}<span class={says ? undefined : "sr-only"}>{`Everyone in ${teamOf(scope.label)} sees who picked what.`}</span></p>
     </div>
   );
 }
