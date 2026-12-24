@@ -42,7 +42,7 @@ function stages(writes: CanvasWrite[], before: Doc, after: Doc): CanvasWrite[][]
   return deleting ? groups.reverse() : groups;
 }
 
-/** A step that both adds a frame with contents and changes other shapes (Trail's board update) would
+/** A step that both adds or removes a frame and changes other shapes (Trail's board update, a frame put round shapes) would
  * otherwise go as one batch, which can't restore a child with its new frame or remove a frame before
  * its child. Only those steps are split: parents first, then changes, then children before frames. */
 function mixedStages(writes: CanvasWrite[], before: Doc, after: Doc): CanvasWrite[][] {
@@ -52,7 +52,13 @@ function mixedStages(writes: CanvasWrite[], before: Doc, after: Doc): CanvasWrit
     const parent = doc.get(id as ShapeId)?.parent.id;
     return parent !== undefined && ids.has(parent);
   });
-  if (!nested(made, after) && !nested(gone, before)) return [writes];
+  // A shape moved out of a frame that goes in the same step (Undo of a frame put round shapes, framing.ts, or taking
+  // one off) has to have left it first, or the frame is refused as one whose contents changed.
+  const leaving = writes.some((op) => {
+    const parent = made.has(op.id) || gone.has(op.id) ? undefined : before.get(op.id as ShapeId)?.parent.id;
+    return parent !== undefined && parent !== "root" && gone.has(parent);
+  });
+  if (!leaving && !nested(made, after) && !nested(gone, before)) return [writes];
   const levels = (ids: Set<string>, doc: Doc) => {
     const tree = buildTree(doc), depth = new Map<string, number>();
     for (const id of tree.order) {

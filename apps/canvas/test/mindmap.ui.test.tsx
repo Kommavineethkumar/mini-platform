@@ -391,10 +391,17 @@ describe("Escape in the text field keeps the text", () => {
     expect([...(await stored()).values()].filter(isConnector).map((c) => c.text)).toEqual(["leads to"]);
   });
 
-  it("a frame has no text to type: double-clicking one opens no field", async () => {
+  it("a frame has no text of its own: a double-click on its name names it, and one inside it starts a text box there", async () => {
     await key("f");
     await drag([0, 0], [200, 150]);
     expect([...(await stored()).values()].some((v) => v.kind === "frame")).toBe(true);
-    for (const [x, y] of [[100, 0], [100, 75], [4, -8]]) { await dbl(x, y); expect(field()).toBeNull(); }
+    await dbl(4, -8);
+    expect(field()).toBeNull();
+    const name = el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Frame name"]');
+    expect(name).not.toBeNull();
+    await act(async () => { name?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await dbl(100, 75);
+    expect(field()?.value).toBe("");
+    expect([...(await stored()).values()].filter((v) => v.kind === "frame")).toHaveLength(1);
   });
 });

@@ -17,6 +17,7 @@ import { dirOfRoot, mindForest, subtreeOf } from "./mindTree";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
+import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { Handle, Viewport } from "./tools";
 import { boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
@@ -563,7 +564,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     layout(g, s.text, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
     g.restore();
   }
-  if (s.kind === "frame" && zoom >= 0.15) {
+  // While a frame is being named, the field stands where its name is drawn.
+  if (s.kind === "frame" && zoom >= FRAME_NAME_ZOOM && !editing) {
     g.fillStyle = pal.muted;
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
@@ -1293,7 +1295,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     // A sticky leaning in hand: its outline leans with it.
     const m = placedAt && s && at && !isConnector(at) && !isOpaque(at) ? leaning(placedAt, at, scene.lift?.get(id), scene.sway) : placedAt;
     // A placeholder is selected, moved and deleted, never resized: its size is its own build's to set.
-    const resizable = scene.handles && scene.selection.length === 1 && !isOpaque(at);
+    const resizable = scene.handles && scene.selection.length === 1 && !isOpaque(at) && id !== editing;
     if (s && m && !isTranslation(m)) {
       // A turned shape (or one in a turned frame): its own outline and handles, turned with it, so each handle is on the side or corner it resizes.
       g.save();
@@ -1310,7 +1312,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   for (const id of scene.selection) {
     const b = boundsOf(id), line = lineOf(id);
     // A shape being typed into has the text field's own ring; a second outline and handles behind it would only crowd the words.
-    if (!b || layout.hidden.has(id) || (id === editing && !line)) continue;
+    // A frame's name is typed above it, so the frame keeps its outline, which says whose name it is.
+    if (!b || layout.hidden.has(id) || (id === editing && !line && doc.get(id)?.kind !== "frame")) continue;
     const alpha = fading?.get(id);
     if (alpha !== undefined) { g.save(); g.globalAlpha = alpha; }
     drawSelected(id, b, line, alpha ?? 1);

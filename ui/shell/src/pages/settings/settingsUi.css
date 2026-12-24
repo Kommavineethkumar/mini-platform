@@ -107,6 +107,7 @@
 .set-layout > nav[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); }
 /* The search field's edge lines up with the "Settings" heading and the section icons (the kit's SubNav insets both by
    --sp-35), and keeps the same inset on the right, in every pack (PEARL-6). */
+.set-search { position: relative; }
 .set-layout > nav .set-search { padding-left: var(--sp-35); padding-right: var(--sp-35); }
 /* A titled part of a section (SettingsSubsection): title over its line, then the cards. */
 .set-sub { display: flex; flex-direction: column; gap: var(--sp-25); }
@@ -191,6 +192,17 @@
 .set-app-ic { order: -1; display: flex; flex: none; margin: 0 -1px; } /* style-ok: a 16px picture where the glyph is 14px, centred on it */
 /* A search result names its place in full (two lines rather than a cut), and the letters typed stand out in it. */
 .set-hit .tl .a { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+/* The "/" that jumps to Search settings, at the end of the empty field; a finger has no such key. */
+.set-search-k { position: absolute; right: var(--sp-15); display: inline-flex; pointer-events: none; color: var(--faint); }
+:root[data-pointer="coarse"] .set-search-k { display: none; }
+/* Settings opened lately, under the empty field: over the section list, so nothing under the pointer moves. */
+.set-recent { position: absolute; z-index: 5; /* style-ok: over the section list below it, under menus and dialogs */ top: calc(100% - var(--sp-1)); left: var(--sp-2); right: var(--sp-2); padding: var(--sp-15); border-radius: var(--r-lg); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+.set-layout > nav .set-recent { left: var(--sp-35); right: var(--sp-35); } /* as wide as the field above it */
+.set-recent-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-left: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.set-recent-l { display: flex; flex-direction: column; gap: 1px; }
+@media (forced-colors: active) { .set-recent { border: 1px solid CanvasText; } }
+/* Nothing matched: one line over the closest settings says so. */
+.set-near { flex: none; margin-top: var(--sp-2); padding: 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .set-hit mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }
 /* A row that opens with a picture (an app's icon, a shortcut's glyph): in a narrow Settings the picture stays beside the words
    and the controls go under the words, not the picture alone on a line of its own. --lead is the picture's drawn width. */

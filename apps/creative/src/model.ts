@@ -564,6 +564,37 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
   return result;
 }
 
+/** A session offers to find a card only when its board holds more cards than this. */
+export const FIND_FROM = 12;
+/** What someone is looking for on a board: words, and one label or any. */
+export interface CardFind { words: string; label: Label | null }
+export const NO_FIND: CardFind = { words: "", label: null };
+export const finding = (f: CardFind): boolean => f.label !== null || f.words.trim() !== "";
+
+/** Whether a card has the label asked for and every word, in any order, in its text or its writer's name. */
+export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label">, f: CardFind): boolean {
+  if (f.label !== null && card.label !== f.label) return false;
+  const words = fold(f.words).split(" ").filter(Boolean);
+  if (words.length === 0) return true;
+  const text = fold(`${card.text} ${writerOf(card)}`);
+  return words.every((w) => text.includes(w));
+}
+
+/** The ids of the cards that match, or null while nothing is being looked for. */
+export function findCards(board: Board, f: CardFind): ReadonlySet<string> | null {
+  if (!finding(f)) return null;
+  const out = new Set<string>();
+  for (const l of board.lanes) for (const c of l.cards) if (cardMatches(c.card, f)) out.add(c.id);
+  return out;
+}
+
+/** How many cards on the board carry each label. */
+export function labelCounts(board: Board): Record<Label, number> {
+  const out: Record<Label, number> = { idea: 0, question: 0, risk: 0, action: 0 };
+  for (const l of board.lanes) for (const c of l.cards) if (isLabel(c.card.label)) out[c.card.label]++;
+  return out;
+}
+
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
@@ -794,15 +825,26 @@ export function recapText(title: string, kind: Kind, board: Board, day: string):
   const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards"].filter((s) => s !== "").join(" · ");
   const out = [`# ${oneLine(title, LIMITS.title)}`, "", head];
   for (const { lane, cards } of board.lanes) {
-    out.push("", `## ${lane.title}`, "");
-    if (cards.length === 0) { out.push("No cards."); continue; }
-    const sorted = [...cards].sort(byVotesThenWritten);
-    for (const c of sorted) {
-      const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
-      out.push(`- ${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`);
-    }
+    out.push("", ...laneLines(lane, cards));
   }
   return `${out.join("\n")}\n`;
+}
+
+/** One lane of the outline: its heading, then its cards, most votes first, each with its label and votes. */
+function laneLines(lane: Lane, cards: readonly CardView[]): string[] {
+  const head = [`## ${lane.title}`, ""];
+  if (cards.length === 0) return [...head, "No cards."];
+  return [...head, ...[...cards].sort(byVotesThenWritten).map((c) => {
+    const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
+    return `- ${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`;
+  })];
+}
+
+/** One lane alone, as it reads in the whole outline: a meeting's actions to paste into a message. Null when the lane is not
+ *  on this board or has no cards. */
+export function laneText(board: Board, lane: string): string | null {
+  const view = board.lanes.find((l) => l.lane.id === lane);
+  return view && view.cards.length > 0 ? `${laneLines(view.lane, view.cards).join("\n")}\n` : null;
 }
 
 /**

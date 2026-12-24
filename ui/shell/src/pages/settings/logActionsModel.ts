@@ -17,6 +17,9 @@ export function copyText(r: LogsReply, version = ""): string {
   return `${head}\n${r.lines.join("\n")}\n`;
 }
 
+/** The system refused the copy: the same lines are in the folder the button beside it opens. */
+export const NOT_COPIED = "Mini could not copy the log. Your system did not allow it. The log folder has the same lines.";
+
 export function copiedMessage(r: LogsReply): string {
   return r.lines.length === 0 ? "There are no log lines yet." : `Copied the last ${r.lines.length} ${r.lines.length === 1 ? "line" : "lines"}.`;
 }

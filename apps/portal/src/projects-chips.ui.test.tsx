@@ -1,0 +1,62 @@
+// @vitest-environment happy-dom
+// The Projects page: chips with counts instead of a folded filter, and closed projects that no longer ask for attention.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import type { Project } from "./types";
+
+const world = vi.hoisted(() => ({ tasks: [] as unknown[], projects: [] as unknown[] }));
+vi.mock("./portal", async (orig) => ({
+  ...(await orig<typeof import("./portal")>()),
+  orgTasks: async () => world.tasks, projects: async () => world.projects, projectSummaries: async () => null,
+}));
+vi.mock("./session", () => ({ useSession: () => session }));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { context: {}, portal: { request: async () => ({}) } } }));
+const session = {
+  account: "acct", people: [], isAdmin: false, role: "member", nav: { section: "projects", params: {} }, me: { user: { id: "u1", name: "Uma", email: "u@x.test" } },
+  org: { id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Engineering", role: "member", projects: [{ id: "p1", name: "Payments", role: "member" }, { id: "p2", name: "Search", role: "" }, { id: "p3", name: "Old site", role: "" }] }] },
+  badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 }, go: () => {}, reloadMe: async () => {},
+} as never;
+
+const { Projects } = await import("./sections/Projects");
+const root = document.body.appendChild(document.createElement("div"));
+afterEach(() => { render(null, root); });
+
+const project = (id: string, name: string, o: Partial<Project> = {}): Project => ({ id, slug: id, name, ...o });
+const late = (id: string, projectId: string) => ({ id, workspaceId: "ws_1", projectId, title: id, due: "2020-01-01" });
+const chips = () => [...root.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Show"] button')];
+const cards = () => [...root.querySelectorAll('ul[aria-label="Projects"] article')].map((a) => a.getAttribute("aria-label"));
+const open = async () => {
+  await act(async () => { render(<Projects />, root); });
+  await vi.waitFor(() => expect(root.querySelector('article[aria-label="Payments"]')?.textContent).toContain("Off track"));
+};
+
+it("filters from chips that say how many projects each one shows", async () => {
+  world.tasks = [late("t1", "p1"), late("t2", "p3")];
+  world.projects = [project("p1", "Payments"), project("p2", "Search"), project("p3", "Old site", { status: "archived", targetDate: "2020-01-01" })];
+  await open();
+  expect(chips().map((c) => c.textContent)).toEqual(["All3", "Yours1", "Needs attention1", "With overdue tasks1"]);
+  await act(async () => { chips()[2]?.click(); });
+  expect(chips()[2]?.getAttribute("aria-pressed")).toBe("true");
+  expect(cards()).toEqual(["Payments"]);
+  await act(async () => { chips()[0]?.click(); });
+  expect(cards()).toEqual(["Payments", "Search"]);
+});
+
+it("does not count an archived project's old work, or call the project off track", async () => {
+  world.tasks = [late("t1", "p1"), late("t2", "p3")];
+  world.projects = [project("p1", "Payments"), project("p3", "Old site", { status: "archived", targetDate: "2020-01-01" })];
+  await open();
+  await vi.waitFor(() => expect(root.querySelector('article[aria-label="Old site"]')?.textContent).toContain("Archived"));
+  expect(root.querySelector('article[aria-label="Old site"]')?.textContent).not.toContain("Off track");
+  expect([...root.querySelectorAll(".portal-stats > .card")].map((c) => c.textContent)).toEqual(["1Open tasks", "1Overdue"]);
+});
+
+it("offers no chips when there is nothing to choose between", async () => {
+  world.tasks = [];
+  world.projects = [];
+  await act(async () => { render(<Projects />, root); });
+  await vi.waitFor(() => expect(root.querySelector('article[aria-label="Search"]')?.textContent).toContain("No tasks yet"));
+  // One of three is this person's, so "Yours" is worth a chip; nothing is late or at risk.
+  expect(chips().map((c) => c.textContent)).toEqual(["All3", "Yours1"]);
+});

@@ -2,10 +2,11 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who, textPx } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, MoreMenu, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, MoreMenu, Page, SearchBox, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can, WS_ROLES } from "../perms";
 import { useSession } from "../session";
 import { bare, plural, workspaceDisplayNames } from "../util";
+import { FIND_FROM, findWorkspaces, projectNames } from "../workspaceFind";
 import { NameDialog } from "./dialogs";
 import { AgentServicesDirectory } from "./AgentServicesDirectory";
 import { GoalReviews } from "./GoalReviews";
@@ -29,6 +30,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const s = useSession();
   const org = bare(s.org.id);
   const list = useResource(() => api.workspaces(org), [org]);
+  const [q, setQ] = useState("");
   const [sel, setSel] = useState<string>(s.nav.params.workspace ?? "");
   const scope = JSON.stringify([s.account, s.me.user.id, org]);
   const currentScope = useRef(scope);
@@ -64,6 +66,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
     try { await list.reload(); } finally { if (checkingCreated.current === created) checkingCreated.current = undefined; }
   };
 
+  const found = useMemo(() => findWorkspaces(list.data ?? [], q, projectNames(s.org.workspaces ?? [])), [list.data, q, s.org.workspaces]);
   const ws = list.data?.find((w) => bare(w.id) === sel);
   const displayNames = useMemo(() => workspaceDisplayNames(list.data ?? []), [list.data]);
   const workspaceName = ws ? displayNames.get(ws.id) ?? ws.name : "";
@@ -120,18 +123,24 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
       <Async res={list} isEmpty={(d) => d.length === 0} empty={awaitingCreated ? null : missingLinkedWorkspace ? linkedWorkspaceNotice : <EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
         {(items) => (
           <div class="adm-list-detail">
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
+            {(items.length >= FIND_FROM || q !== "") && <search class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Find a workspace or project" /></search>}
+            {found.length === 0 && <p class="muted" aria-live="polite" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>No workspace or project matches “{q.trim()}”.</p>}
             {/* One real button per workspace inside a list item: no clickable wrapper around it. */}
-            <Rows keys={items.map((w) => w.id)} class="portal-list gap" aria-label="Workspaces">
-              {items.map((w) => (
+            <Rows keys={found.map((h) => h.ws.id)} class="portal-list gap" aria-label="Workspaces">
+              {found.map(({ ws: w, project }) => (
                 <li key={w.id}>
                   <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => { setMenu(null); setCreated(undefined); setSel(bare(w.id)); }}
                     style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                     <Tile icon="layers" size={28} />
-                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{w.name}</span><span class="muted ell" title="Short name used in links" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.slug}</span></span>
+                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{w.name}</span>{project
+                      ? <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>Project: {project}</span>
+                      : <span class="muted ell" title="Short name used in links" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.slug}</span>}</span>
                   </button>
                 </li>
               ))}
             </Rows>
+            </div>
 
             {missingLinkedWorkspace && linkedWorkspaceNotice}
             {ws && (
