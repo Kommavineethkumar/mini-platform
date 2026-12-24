@@ -98,6 +98,7 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     turns,
     head: turns.length - 1,
     snapshots: { ...app?.snapshots, [sha]: input.html },
+    ...(app?.kept?.length ? { kept: app.kept } : {}),
     ...(reply !== undefined ? { lastReply: reply } : {}),
   });
 }
@@ -135,8 +136,8 @@ export const goForwardTo = (app: AppDraft, i: number): AppDraft => (canGoForward
 /**
  * Keep the history inside its limits: at most MAX_TURNS turns (the first and the newest), only the
  * sources a turn still names, at most MAX_SNAPSHOTS of them, and APP_BUDGET_BYTES in all. The
- * least recently used sources go first; the first and the current one always stay. Past that,
- * `lastReply` is dropped.
+ * least recently used sources go first; the first, the current and the newest published one always stay, and
+ * other published ones (`kept`) go last. Past that, `lastReply` is dropped.
  */
 export function prune(app: AppDraft): AppDraft {
   let turns = app.turns;
@@ -156,14 +157,15 @@ export function prune(app: AppDraft): AppDraft {
   turns.forEach((t, i) => {
     if (app.snapshots[t.sha] !== undefined) lastUse.set(t.sha, i);
   });
-  const droppable = [...lastUse.entries()]
-    .filter(([sha]) => sha !== first && sha !== current)
-    .sort((a, b) => a[1] - b[1])
-    .map(([sha]) => sha);
+  const kept = (app.kept ?? []).filter((sha) => app.snapshots[sha] !== undefined);
+  const droppable = [
+    ...[...lastUse.entries()].sort((a, b) => a[1] - b[1]).map(([sha]) => sha).filter((sha) => !kept.includes(sha)),
+    ...kept.slice(1).reverse(),
+  ].filter((sha) => sha !== first && sha !== current);
   const snapshots: Record<string, string> = {};
-  for (const sha of lastUse.keys()) snapshots[sha] = app.snapshots[sha];
+  for (const sha of new Set([...lastUse.keys(), ...kept])) snapshots[sha] = app.snapshots[sha];
   let next: AppDraft = { ...app, turns, head, snapshots };
-  let count = lastUse.size;
+  let count = Object.keys(snapshots).length;
   while (droppable.length && (count > MAX_SNAPSHOTS || appBytes(next) > APP_BUDGET_BYTES)) {
     delete snapshots[droppable.shift() as string];
     count -= 1;
@@ -173,6 +175,12 @@ export function prune(app: AppDraft): AppDraft {
     next = rest;
   }
   return next;
+}
+
+/** The app with the source of a published version kept: `shas` are the published ones, newest first, and `html` the newest one's page. */
+export function keepSource(app: AppDraft, shas: readonly string[], html: string): AppDraft {
+  const kept = [...new Set(shas)];
+  return prune({ ...app, kept, snapshots: { ...app.snapshots, ...(kept[0] ? { [kept[0]]: html } : {}) } });
 }
 
 /** Put an html app on a draft. A draft is either a visual project or an html app, never both. */
@@ -186,7 +194,7 @@ const STATUSES: ReadonlySet<string> = new Set<TurnStatus>(["done", "failed", "st
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isString = (v: unknown): v is string => typeof v === "string";
 
-function reviveHeader(raw: unknown): AppHeader | undefined {
+export function reviveHeader(raw: unknown): AppHeader | undefined {
   if (!isRecord(raw) || !isString(raw.name) || !isString(raw.description) || !isString(raw.icon)) return undefined;
   const permissions = Array.isArray(raw.permissions) ? raw.permissions.filter((p): p is AppPermission => isString(p) && PERMISSIONS.has(p)) : [];
   const uses = reviveUses(raw.uses);
@@ -194,13 +202,16 @@ function reviveHeader(raw: unknown): AppHeader | undefined {
   return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)], ...(uses.length ? { uses } : {}), ...(drawn?.ok ? { drawn: drawn.art } : {}) };
 }
 
+/** A name and an icon choice from storage. */
+export function reviveNamed(v: unknown): { name: string; icon?: NonNullable<ReturnType<typeof reviveIcon>> } | undefined {
+  if (!isRecord(v) || !isString(v.name)) return undefined;
+  const icon = reviveIcon(v.icon);
+  return { name: v.name, ...(icon ? { icon } : {}) };
+}
+
 /** A name change from storage; dropped whole when either side cannot be read, so an undo never sets half of it. */
 function reviveNaming(raw: unknown): Turn["naming"] {
-  const side = (v: unknown) => {
-    if (!isRecord(v) || !isString(v.name)) return undefined;
-    const icon = reviveIcon(v.icon);
-    return { name: v.name, ...(icon ? { icon } : {}) };
-  };
+  const side = reviveNamed;
   if (!isRecord(raw)) return undefined;
   const from = side(raw.from), to = side(raw.to);
   return from && to ? { from, to } : undefined;
@@ -235,5 +246,6 @@ export function reviveApp(raw: unknown): AppDraft | undefined {
     ? Object.fromEntries(Object.entries(raw.snapshots).filter((e): e is [string, string] => isString(e[1])))
     : {};
   const head = typeof raw.head === "number" && Number.isInteger(raw.head) ? Math.min(Math.max(raw.head, 0), turns.length - 1) : turns.length - 1;
-  return { html: raw.html, header, turns, head, snapshots, ...(isString(raw.lastReply) ? { lastReply: raw.lastReply } : {}) };
+  const kept = Array.isArray(raw.kept) ? raw.kept.filter((s): s is string => isString(s) && snapshots[s] !== undefined) : [];
+  return { html: raw.html, header, turns, head, snapshots, ...(kept.length ? { kept } : {}), ...(isString(raw.lastReply) ? { lastReply: raw.lastReply } : {}) };
 }

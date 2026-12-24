@@ -144,5 +144,7 @@ export function errorCard(e: { kind: string; message: string; steps?: readonly s
 
 /** A failed hand-off to the Agent. */
 export const explainSend = (e: unknown): VoiceError => ({ kind: "send", message: `Could not hand that to the Agent: ${said(e)}` });
+/** Ask more, about a request whose chat was deleted since. */
+export const CHAT_GONE: VoiceError = { kind: "send", message: "That chat was deleted in Agent. Send again to ask in a new one." };
 /** A voice message that could not be kept. */
 export const explainKeep = (e: unknown): VoiceError => ({ kind: "send", message: `Could not keep that message: ${said(e)}` });
