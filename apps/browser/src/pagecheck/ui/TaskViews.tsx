@@ -2,7 +2,7 @@
 // saying there that the check passes again). What a press does is ../task.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isTeamWorkspace } from "@mini/types/workspace";
-import { Banner, Button, BusyButton, Checkbox, Dialog, Disclosure, ErrorNote, Field, TextArea } from "@mini/kit";
+import { Banner, Button, BusyButton, Checkbox, Dialog, Disclosure, ErrorNote, Field, mayWriteHere, TextArea } from "@mini/kit";
 import { TITLE_MAX, typedTitle, WORDS_MAX, placeOf } from "../core/task";
 import type { LastRun } from "../core/store";
 import { checks, runs, tasks } from "../checks";
@@ -14,7 +14,7 @@ const failed = (r: LastRun | undefined): r is LastRun => !!r && !r.ok && !r.stop
 /** Whether "Add another task…" belongs in the check's More menu: it has a task, and fails at another place now. */
 export const canAddAnother = (id: string): boolean => {
   const last = runs.value[id]?.last, t = tasks.value[id];
-  return failed(last) && (t ? t.failedAt !== placeOf(last) : false);
+  return failed(last) && mayWriteHere(mini) && (t ? t.failedAt !== placeOf(last) : false);
 };
 
 /** Under a result. The offer to say that it passes again waits while a better way to find a step is offered: one notice at a time. */
@@ -28,10 +28,10 @@ export function TaskLine({ id, last }: { id: string; last: LastRun }) {
         {t.id && <Button size="sm" kind="ghost" label={`Open the task ${t.title}`} onClick={() => { if (t.id) openTask(t.id); }}>Open</Button>}
       </div>
     )}
-    {!t && failed(last) && (waiting.value[id] === last.at
+    {!t && failed(last) && mayWriteHere(mini) && (waiting.value[id] === last.at
       ? <p class="pc-note">The task is waiting for your answer in Requests.</p>
       : <div><Button size="sm" icon="kanban" haspopup="dialog" onClick={() => void askTask(id)}>Add a task…</Button></div>)}
-    {t?.id && last.ok && !offered && (
+    {t?.id && last.ok && !offered && mayWriteHere(mini) && (
       <Banner tone="ok" title="This passes again." onDismiss={s?.busy ? undefined : () => leaveUnsaid(id)} dismissLabel="Leave the task as it is"
         action={<BusyButton size="sm" busy={!!s?.busy} onClick={() => void sayPasses(id)}>Say so on the task</BusyButton>} />
     )}

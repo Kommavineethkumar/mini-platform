@@ -1,7 +1,7 @@
 // X-ray, hold to see (Labs): with the switch on, each page the engine draws in place is armed so holding Option (Alt) on
 // it shows the outlines; each new document is armed again on load; off, every page is disarmed.
 import { describe, expect, it, vi } from "vitest";
-import { signal } from "@preact/signals";
+import type { signal } from "@preact/signals";
 
 const h = vi.hoisted(() => ({ overlay: [] as [string, unknown][], listeners: [] as ((e: unknown) => void)[] }));
 vi.mock("./state", async () => ({ settings: (await import("@preact/signals")).signal({ labsXray: false }) }));

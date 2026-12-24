@@ -28,8 +28,8 @@ export function movePanes(was: Laid, now: Laid, pane: (id: string) => HTMLElemen
   for (const id of came) { const el = pane(id); if (el) settle(el, SETTLE_SM); }
 }
 
-/** Tabs that open, close or change place, and the buttons after them. */
-export function useTabMotion(bar: RefObject<HTMLElement | null>, strip: RefObject<HTMLElement | null>, keys: readonly string[], buttons: number): void {
-  useStripRoom(strip, keys.length, TAB_ROOM);
-  useListMotion(bar, [...keys, ...Array.from({ length: buttons }, (_, i) => `after:${i}`)], { selector: ".tab-cell, .tab-strip ~ .ib" });
+/** Tabs that open, close or change place, and the buttons after them. `still`: these are other tabs now, those of another project, and none of them opened or closed. */
+export function useTabMotion(bar: RefObject<HTMLElement | null>, strip: RefObject<HTMLElement | null>, keys: readonly string[], buttons: number, still = false): void {
+  useStripRoom(strip, keys.length, TAB_ROOM, still);
+  useListMotion(bar, [...keys, ...Array.from({ length: buttons }, (_, i) => `after:${i}`)], { selector: ".tab-cell, .tab-strip ~ .ib", still });
 }
