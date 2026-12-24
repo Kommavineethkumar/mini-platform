@@ -348,6 +348,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .bar > .grow { display: none; }
   .canvas-app .bar > .ib[aria-label="More"] { margin-inline-start: auto; }
 }
+/* The narrowest pane keeps its toolbar on one row. The board's name is in the pane's own title there, and Rename… in the sidebar. */
+@media (max-width: 400px) {
+  .canvas-app .bar { column-gap: var(--sp-05); }
+  .canvas-app .bar > .board-name:not(input) { display: none; }
+}
 /* A narrow board: the notice at the bottom (Undo after a delete, an export note) would sit on the overview in the corner,
    so the overview steps aside, fading, while a notice is up. */
 @media (max-width: 760px) {
