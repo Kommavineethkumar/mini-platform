@@ -20,6 +20,7 @@ import { ItemPeople } from "./ItemPeople";
 import { discussable, shareable } from "./discussionCommands";
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { keepForTeam, keptEntry, takeOffShelf } from "../state/teamShelf";
+import { openWhoSees } from "../state/whoCanSeeStore";
 import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
@@ -72,6 +73,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const kept = talk && keptEntry(talk);
   const shown = shareable(item.id);
   const copy = shown && linkOf(shown) ? <MenuItem key="link" icon="link" onClick={run(() => { void copyItemLink(shown); })}>Copy link</MenuItem> : null;
+  const sees = shown ? <MenuItem key="sees" icon="eye" onClick={run(() => openWhoSees(shown.scope, { item: shown.title }))}>Who can see this…</MenuItem> : null;
   // What it belongs with in other apps, for this person alone: also for something nobody else can open.
   const linkable = linkableOf(item.id);
   const linkRow = linkable ? [<MenuItem key="linked" icon="link" onClick={run(() => openLinkedSheet(linkable))}>{LINKED_ITEMS}</MenuItem>] : [];
@@ -82,12 +84,13 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
       <MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>,
     ] : []),
     ...(copy ? [copy] : []),
+    ...(sees ? [sees] : []),
   ] : [])];
   // Someone who may only look has nothing to discuss yet, but can still pass the item on.
-  const lone = talk ? null : copy;
+  const lone = talk ? [] : [copy, sees].filter((r) => r !== null);
   const talkShown = Math.min(talkRows.length, Math.max(0, MENU_BUDGET - 1 - fixed));
   const core = fixed + talkShown;
-  const rest = talkRows.length - talkShown + (lone ? 1 : 0) + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + (elsewhere ? 1 : 0);
+  const rest = talkRows.length - talkShown + lone.length + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + (elsewhere ? 1 : 0);
   const [more, setMore] = useState(false);
   const folded = !more && folds(core, rest);
   // After More…, the keyboard lands on the first row it showed, never on the page (the More… row itself is gone).

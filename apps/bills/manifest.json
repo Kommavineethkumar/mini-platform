@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.20.0",
+  "version": "0.22.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1428,6 +1428,110 @@
         "required": [
           "currency",
           "months"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.payments.v1",
+      "title": "See payments between two days",
+      "description": "Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. A payment made by hand counts on the day it was paid. Use this when they ask which bills they paid in a month. For what is left of the month's money, use spending.overview.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, like 2026-12-01"
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, included. At most 400 days in all"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code"
+          },
+          "today": {
+            "type": "string"
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The bill's id"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The payment's own day"
+                },
+                "day": {
+                  "type": "string",
+                  "description": "The day it counts on: the one it was paid on, else its own"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "estimated": {
+                  "type": "boolean",
+                  "description": "The amount is an estimate, because the bill changes each time"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "paid",
+                    "waiting",
+                    "coming"
+                  ],
+                  "description": "waiting: its day has come, and it is not marked as paid"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "date",
+                "day",
+                "amount",
+                "estimated",
+                "state"
+              ]
+            }
+          },
+          "paid": {
+            "type": "number",
+            "description": "Sum"
+          },
+          "waiting": {
+            "type": "number",
+            "description": "Sum"
+          },
+          "coming": {
+            "type": "number",
+            "description": "Sum"
+          }
+        },
+        "required": [
+          "currency",
+          "today",
+          "payments",
+          "paid",
+          "waiting",
+          "coming"
         ]
       },
       "sideEffect": "none",

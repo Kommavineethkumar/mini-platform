@@ -4,6 +4,7 @@
 //
 // A digest's text is always rebuilt from its `parts`, never written by hand or by a model, so removing a part
 // removes its words: forgetting a task, or deleting the chat it came from, also takes it out of every digest.
+import { deepCopy } from "../copy";
 import { DAY, type MemoryConfig } from "./config";
 import type { Digest, DigestPart, MemoryItem, Shard } from "./types";
 
@@ -78,7 +79,7 @@ function digestItem(d: Digest, src: MemoryItem[], expiresAt: number, id: string,
     author: "agent",
     source: { kind: "run", at: now },
     chats: chatsOf(d.parts),
-    origin: structuredClone(first.origin ?? {}),
+    origin: deepCopy(first.origin ?? {}),
     createdAt: d.to,
     updatedAt: d.to,
     validFrom: d.from,
