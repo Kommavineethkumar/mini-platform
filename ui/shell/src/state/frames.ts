@@ -9,7 +9,7 @@ import { CORE, type ViewItem } from "./layout";
 import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, checkpointDecision, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
 import { activeContext, appById, contexts, eventTaps, hiddenFrames, hooks, layout, readSetting, titles, toast, windowMode } from "./store";
 import { resolveContext, sameContext } from "./contextSwitch";
-import { otherFrames, type OtherFrame } from "./otherWorkspace";
+import { connectOtherWorkspace, otherFrames, type OtherFrame } from "./otherWorkspace";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { postDesktop } from "./occlusion";
 import { bandDock, bandDockItem, type BandDock } from "./bandDock";
@@ -173,6 +173,7 @@ let started = false;
 export function startFrameLifecycle() {
   if (started) return;
   started = true;
+  connectOtherWorkspace();
   hooks.framesClosed = (items, appId) => {
     for (const i of items) {
       const id = isOtherItem(i) ? innerIdOf(i.id) : i.id;

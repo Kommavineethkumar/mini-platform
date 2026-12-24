@@ -136,15 +136,18 @@ export function openFromOther(frameId: string, req: { appId: string; viewId?: st
   return openView({ appId: CORE, viewId: OTHER_PAGE, slot: "pane", placement: "beside", newInstance: true, params: next });
 }
 
-hooks.openFromOther = openFromOther;
-// Named wherever panes are listed: "Notes in Design team", then what the app calls the thing it shows.
-hooks.otherTitle = (item) => {
-  const other = parseOther(item.params);
-  const where = workspaceNameOf(other?.context);
-  const inv = other && otherApps(other.context);
-  const app = inv?.state === "ready" ? inv.apps.find((a) => a.id === other?.app)?.manifest.name : undefined;
-  return { app: app && where ? `${app} in ${where}` : where ?? "Another workspace", title: titles.value[innerIdOf(item.id)]?.title ?? "", icon: "layers" };
-};
+/** Tell the store how such panes open things and what they are called. Called once, with the frames (`startFrameLifecycle`). */
+export function connectOtherWorkspace() {
+  hooks.openFromOther = openFromOther;
+  // Named wherever panes are listed: "Notes in Design team", then what the app calls the thing it shows.
+  hooks.otherTitle = (item) => {
+    const other = parseOther(item.params);
+    const where = workspaceNameOf(other?.context);
+    const inv = other && otherApps(other.context);
+    const app = inv?.state === "ready" ? inv.apps.find((a) => a.id === other?.app)?.manifest.name : undefined;
+    return { app: app && where ? `${app} in ${where}` : where ?? "Another workspace", title: titles.value[innerIdOf(item.id)]?.title ?? "", icon: "layers" };
+  };
+}
 
 /** Tests only. */
 export function resetOtherWorkspaceForTests() { inventories.value = {}; asked.clear(); last = new Map(); }
