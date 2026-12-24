@@ -1,5 +1,5 @@
 // One shared file: what it is, what changed in it, and what this person can do with it.
-import { Banner, Button, Dialog, EmptyPanel, Icon, IconButton, ProgressLine, Spinner } from "@mini/kit";
+import { Banner, Button, Dialog, EmptyPanel, Icon, IconButton, ProgressLine, Spinner, useMakesRoom, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, relativeTime } from "../core";
@@ -169,6 +169,10 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
     return { now, next: { name: `version ${before.version}`, bytes, path: "", mtime: null, at: before.at } };
   };
 
+  // What a press answers with, "Saved as…" or what went wrong, comes in over the file, which makes room for it.
+  const answers = useRef<HTMLElement | null>(null);
+  useMakesRoom(answers, [done?.words, note, error].filter(Boolean).join("\n"), ":scope > [data-said]");
+
   const mark = host.mark(file) === SAVED_MARK ? SAVED_MARK : undefined, updated = file.version > 1;
   const canUpdate = !host.readOnly && mine && own?.kind === "changed", canReplace = !!old && host.canSave && kept?.version !== file.version;
   const ready = opened.kind === "ready", group = groupOf(groups.groups, file.id);
@@ -183,7 +187,7 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
     ...(!host.readOnly && host.mayStop(file) ? [{ key: "stop", label: "Stop sharing…", icon: "x", disabled: !online || !!busy, onSelect: () => setAsking("stop") }] : []),
   ];
   return <>
-    <header class="shelf-head">
+    <header ref={(el) => { answers.current = el?.parentElement ?? null; }} class="shelf-head">
       {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
       <div class="shelf-title"><h3>{file.name}</h3>
         <p>{mine ? "You shared this" : `Shared by ${file.by.name}`} {relativeTime(file.at, now)}{updated ? ` · updated ${relativeTime(file.updatedAt, now)}` : ""} · {formatBytes(file.size)}{mark && <> <MarkWord mark={mark} /></>}</p></div>
@@ -211,15 +215,15 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
       <div class="shelf-actions"><Button size="sm" disabled={!ready || !!busy} onClick={() => void beside()}>Keep both</Button>{kept.why === "draft" && <Button size="sm" kind="ghost" onClick={() => setKept(undefined)}>Try again</Button>}</div>
     </div>}
     <div class="sr-only" role="status">{done ? `${done.words} You can undo it.` : note}</div>
-    {done && <p class="shelf-note"><Icon name="check" size={13} /><span>{done.words} <button type="button" class="shelf-link" disabled={!!busy} onClick={() => void undo()}>Undo</button></span></p>}
-    {note && <p class="shelf-note"><Icon name="check" size={13} />{note}</p>}
+    {done && <p class="shelf-note" data-said><Icon name="check" size={13} /><span>{done.words} <button type="button" class="shelf-link" disabled={!!busy} onClick={() => void undo()}>Undo</button></span></p>}
+    {note && <p class="shelf-note" data-said><Icon name="check" size={13} />{note}</p>}
     {error && <Banner tone="danger" role="alert" onDismiss={() => setError("")}>{error}</Banner>}
     <div ref={inside} tabIndex={-1} class={shown === "changes" ? "shelf-compare" : "shelf-view"}>
       {shown === "before" && before ? <Earlier key={before.copy} host={host} file={file} before={before} busy={!!busy} onSave={(bytes) => void saveBefore(bytes, before.version)}
         onBack={mine && !host.readOnly ? () => setAsking("back") : undefined} onClose={() => setView("file")} />
         : shown === "changes" && ready ? <WhatChanged key={file.copy} host={host} file={file} bytes={opened.bytes} yours={old} before={before} />
           : <div class="shelf-inside">{ready ? <SharedView key={file.copy} file={file} bytes={opened.bytes} />
-            : opened.kind === "reading" ? <div class="shelf-wait" role="status"><Spinner /><p>Opening the copy…</p></div>
+            : opened.kind === "reading" ? <Waiting class="shelf-wait" role="status"><Spinner /><p>Opening the copy…</p></Waiting>
               : <EmptyPanel size="compact" kind="error" title="This copy can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}</div>}
     </div>
     <Comments key={file.id} file={file} scopeKey={host.scopeKey} me={host.me} mayWrite={{ role: !host.readOnly, online }} talk={talk} now={now} />

@@ -46,7 +46,7 @@ export interface TasksApi {
 }
 
 /** Draws nothing: it keeps the room open, and gives App what the panel and an agent are told. */
-export function ReviewTasks({ view, say, resolves = true, life = null, onApi }: { view: ReviewView; /** Comments can be resolved: `labsReviewMarks` is on. With `labsReviewWork` alone there are only the tasks. */ resolves?: boolean; say(words: string): void; /** How each task stands now (Labs; reviewwork/). */ life?: TaskLife | null; onApi(api: TasksApi | null): void }) {
+export function ReviewTasks({ view, drafts, say, resolves = true, life = null, onApi }: { view: ReviewView; /** What was typed for a task, by comment. Kept by App: the rows and this go while another revision opens. */ drafts: Map<string, TaskDraft>; /** Comments can be resolved: `labsReviewMarks` is on. With `labsReviewWork` alone there are only the tasks. */ resolves?: boolean; say(words: string): void; /** How each task stands now (Labs; reviewwork/). */ life?: TaskLife | null; onApi(api: TasksApi | null): void }) {
   const tasks = useReviewTasks(view);
   const [show, setShow] = useState<Show>("open");
   const [unfolded, setUnfolded] = useState(false);
@@ -90,9 +90,9 @@ export function ReviewTasks({ view, say, resolves = true, life = null, onApi }: 
       stamp, progress,
       known: tasks.known ? { mark: markOf, done: tasks.done, resolved: resolvedOf } : undefined,
       marks: tasks.known ? markOf : undefined,
-      row: (note) => !resolves ? <TaskRow view={view} note={note} tasks={tasks} life={life} say={say} /> : <div class="note-foot">
+      row: (note) => !resolves ? <TaskRow view={view} note={note} tasks={tasks} life={life} drafts={drafts} say={say} /> : <div class="note-foot">
         {tasks.known && <StateLine note={note} tasks={tasks} />}
-        <TaskRow view={view} note={note} tasks={tasks} life={life} say={say} />
+        <TaskRow view={view} note={note} tasks={tasks} life={life} drafts={drafts} say={say} />
         {tasks.mayMake && <Settle note={note} resolved={resolved(note.id)} why={trouble?.id === note.id ? trouble.why : ""} onPress={(row) => void settle(note, !resolved(note.id), row)} />}
       </div>,
       bar: (revision, onNote) => progress && view.comments.length > 0 && <OpenBar progress={progress} notes={view.comments} listed={listed(revision)} revision={revision} onNote={onNote} />,
@@ -139,10 +139,13 @@ function OpenBar({ progress: p, notes, listed, revision, onNote }: { progress: P
   );
 }
 
-interface Draft { title: string; to: Person | null }
+export interface TaskDraft { title: string; to: Person | null }
 
-function TaskRow({ view, note, tasks, life, say }: { view: ReviewView; note: Note; tasks: Tasks; life: TaskLife | null; say(words: string): void }) {
-  const [draft, setDraft] = useState<Draft | null>(null);
+function TaskRow({ view, note, tasks, life, drafts, say }: { view: ReviewView; note: Note; tasks: Tasks; life: TaskLife | null; drafts: Map<string, TaskDraft>; say(words: string): void }) {
+  const [draft, showDraft] = useState<TaskDraft | null>(() => drafts.get(note.id) ?? null);
+  const setDraft = (d: TaskDraft | null) => { if (d) drafts.set(note.id, d); else drafts.delete(note.id); showDraft(d); };
+  /** The form was asked for just now: only then does it take the keyboard. */
+  const asked = useRef(false);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
   const [opening, setOpening] = useState(false);
@@ -168,7 +171,7 @@ function TaskRow({ view, note, tasks, life, say }: { view: ReviewView; note: Not
     setWhy("");
     const done = await tasks.make(note, title, draft.to);
     // The panel was closed, or another revision opened: that there is no task still has to be said.
-    if (!live.current) { if (done.is === "refused") mini.ui.toastError(done.why); return; }
+    if (!live.current) { if (done.is === "refused") mini.ui.toastError(done.why); else drafts.delete(note.id); return; }
     setBusy(false);
     if (done.is === "refused") { setWhy(done.why); return; }
     setDraft(null);
@@ -190,18 +193,18 @@ function TaskRow({ view, note, tasks, life, say }: { view: ReviewView; note: Not
   if (!form && !mark && !gone && (!mayMake || !commentLink(view, note))) return null;
   return (
     <div class="note-task" ref={root}>
-      {form && draft ? <TaskForm note={note} tasks={tasks} draft={draft} busy={busy} why={why} onDraft={setDraft} onGo={() => void go()} onCancel={() => { setDraft(null); setWhy(""); }} />
+      {form && draft ? <TaskForm asked={asked} note={note} tasks={tasks} draft={draft} busy={busy} why={why} onDraft={setDraft} onGo={() => void go()} onCancel={() => { setDraft(null); setWhy(""); }} />
         : mark?.is === "made" ? <p class="note-task-made">{life?.of(mark.task) ?? <><Icon name="check" size={13} /><span>{tasks.done(note.id) ? "Task done" : "Task made"}</span></>}<Button size="sm" kind="ghost" busy={opening} label={`Open the task made from ${note.author.name}’s comment`} onClick={() => void open()}>Open</Button></p>
           : mark ? <p class="note-status">{by(mark.by)} making a task</p>
             : <>
               {gone && <p class="note-status">{NOT_THERE}</p>}
-              {mayMake && <LinkButton size="inline" label={`Make a task from ${note.author.name}’s comment`} onClick={() => { setWhy(""); setDraft({ title: titleOf(note), to: null }); }}>Make a task…</LinkButton>}
+              {mayMake && <LinkButton size="inline" label={`Make a task from ${note.author.name}’s comment`} onClick={() => { asked.current = true; setWhy(""); setDraft({ title: titleOf(note), to: null }); }}>Make a task…</LinkButton>}
             </>}
     </div>
   );
 }
 
-function TaskForm({ note, tasks, draft, busy, why, onDraft, onGo, onCancel }: { note: Note; tasks: Tasks; draft: Draft; busy: boolean; why: string; onDraft(d: Draft): void; onGo(): void; onCancel(): void }) {
+function TaskForm({ asked, note, tasks, draft, busy, why, onDraft, onGo, onCancel }: { asked: { current: boolean }; note: Note; tasks: Tasks; draft: TaskDraft; busy: boolean; why: string; onDraft(d: TaskDraft): void; onGo(): void; onCancel(): void }) {
   const id = useId(), box = useRef<HTMLFormElement>(null);
   const [people, setPeople] = useState<Person[] | "busy" | "failed" | "look">("busy");
   const [turn, setTurn] = useState(0);
@@ -211,9 +214,10 @@ function TaskForm({ note, tasks, draft, busy, why, onDraft, onGo, onCancel }: { 
     tasks.people().then((b) => { if (live) setPeople(b.mayAdd ? b.people : "look"); }, () => { if (live) setPeople("failed"); });
     return () => { live = false; };
   }, [turn]);
-  useEffect(() => { const field = box.current?.querySelector("input"); field?.focus(); field?.select(); }, []);
+  const [mine] = useState(() => asked.current);
+  useEffect(() => { asked.current = false; if (!mine) return; const field = box.current?.querySelector("input"); field?.focus(); field?.select(); }, []);
   // The whole form is in view, its button too: the panel is often short.
-  useEffect(() => { box.current?.scrollIntoView?.({ block: "nearest" }); }, [people]);
+  useEffect(() => { if (mine) box.current?.scrollIntoView?.({ block: "nearest" }); }, [people]);
   // Two people with one name are told apart by a number, as the list shows names alone.
   const list = Array.isArray(people) ? people : [];
   const nameIn = (p: Person, i: number) => { const same = list.slice(0, i).filter((o) => o.name === p.name).length; return `${p.name}${same ? ` (${same + 1})` : ""}${p.id === tasks.me.id ? " (you)" : ""}`; };

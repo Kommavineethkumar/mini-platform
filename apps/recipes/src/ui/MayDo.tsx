@@ -8,9 +8,9 @@ import type { ActionInfo } from "./api";
 /** The most lines of one kind; the steps above name them all. */
 const MOST = 6;
 
-export function MayDo({ recipe, actions, values, allow }: { recipe: Recipe; actions: readonly ActionInfo[]; values?: Readonly<Record<string, string>>; /** As a routine: its list of allowed steps (none: all of them). */ allow?: readonly string[] }) {
+export function MayDo({ recipe, actions, values, allow, waits = false }: { recipe: Recipe; actions: readonly ActionInfo[]; values?: Readonly<Record<string, string>>; /** As a routine: its list of allowed steps (none: all of them). */ allow?: readonly string[]; /** As a routine that something starts: a step that asks waits for a yes, it is not left out. */ waits?: boolean }) {
   const id = useId();
-  const may = useMemo(() => mayDo(recipe, actions, { ...(allow ? { routine: { allow } } : {}), ...(values ? { values } : {}) }), [recipe, actions, JSON.stringify([values, allow])]);
+  const may = useMemo(() => mayDo(recipe, actions, { ...(allow ? { routine: { allow, waits } } : {}), ...(values ? { values } : {}) }), [recipe, actions, JSON.stringify([values, allow, waits])]);
   if (!may) return null;
   // With a step nobody can tell of, "nothing" would be a promise.
   const or = (lines: string[], none: string) => (lines.length || may.unknown.length ? lines : [none]);
