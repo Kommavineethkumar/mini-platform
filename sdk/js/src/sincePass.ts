@@ -31,6 +31,8 @@ export interface SincePass {
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const id = (v: unknown): string | null => (typeof v === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v) ? v : null);
+const whole = (v: unknown, min: number, max: number): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max ? v : null);
+const MAX = Number.MAX_SAFE_INTEGER;
 /** A path inside the workspace folder, never out of it. */
 const inside = (v: unknown, top = false): string | null =>
   (typeof v === "string" && (top || v) && v.length <= SINCE_LIMITS.path && !/\p{Cc}|\\/u.test(v) && !v.startsWith("/") && (!v || v.split("/").every((p) => p && p !== "." && p !== "..")) ? v : null);
@@ -63,6 +65,23 @@ export function parseSincePass(v: unknown): SincePass | undefined {
     command: s.command, passedAt: s.passedAt, top, commit: id(s.commit), files, ...(more ? { more } : {}),
     ...(typeof f?.text === "string" && f.text ? { failed: { title: typeof f.title === "string" && f.title ? f.title.slice(0, SINCE_LIMITS.title) : "Terminal", text: f.text.slice(0, SINCE_LIMITS.failed), ...(f.ran === undefined ? {} : { ran: f.ran }) } } : {}),
   };
+}
+
+// ------------------------------------------------------------------ a run of the Editor's own (`coding.lastrun`, `ended`)
+
+export interface RunEnded { command: string; cwd: string; exit: number; endedAt: number }
+/** `passedAt`: when it last passed. `changed`: how many files are different since, null when that is not known. `since`: those files, when there are some. */
+export interface RunSince { passedAt: number; changed: number | null; since?: SincePass }
+/** What the Editor tells, as Terminal reads it; null when any of it is malformed. */
+export function parseRunEnded(v: unknown): RunEnded | null {
+  const r = rec(v), exit = whole(r?.exit, 0, 255), endedAt = whole(r?.endedAt, 1, MAX);
+  return exit !== null && endedAt !== null && typeof r?.command === "string" && !!r.command.trim() && r.command.length <= 2000 && !/\p{Cc}/u.test(r.command) && typeof r.cwd === "string" && r.cwd.length <= 4096 && !/\p{Cc}/u.test(r.cwd)
+    ? { command: r.command, cwd: r.cwd, exit, endedAt } : null;
+}
+/** What `ended` answers, as the Editor reads it: null when there is nothing to say. */
+export function parseRunSince(v: unknown): RunSince | null {
+  const r = rec(v), passedAt = whole(r?.passedAt, 1, MAX), since = parseSincePass(r?.since);
+  return passedAt === null ? null : { passedAt, changed: whole(r?.changed, 0, MAX), ...(since ? { since } : {}) };
 }
 
 /** "20 minutes ago", for a time that is known to the minute. */

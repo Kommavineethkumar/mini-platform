@@ -57,6 +57,9 @@ export function checksSomething(command: string): boolean {
   return parts.some((p) => partChecks(wordsOf(p)));
 }
 
+/** One spelling for a command: the Editor runs "npm run test" where a person types "npm test" or "npm t". */
+export const spelled = (command: string): string => command.trim().replace(/^(npm|pnpm|yarn)\s+(?:run\s+|run-script\s+)?(?:test|t)(?=\s|$)/, "$1 test");
+
 const UPWARDS: Readonly<Record<string, readonly string[]>> = {
   npm: ["package.json"], pnpm: ["package.json"], yarn: ["package.json"], bun: ["package.json"], cargo: ["Cargo.toml"], just: ["justfile", "Justfile", ".justfile"],
 };

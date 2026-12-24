@@ -13,7 +13,6 @@
 // brings that session forward with the command at its empty prompt, and the person's own Enter runs it. It takes nothing but the
 // id of the run the state names. The provider covers what looks like a secret before anything is published.
 import { LINK_LIMITS } from "./link";
-import { parseSincePass, type SincePass } from "./sincePass";
 
 export const LAST_RUN_LINK = "coding.lastrun";
 export const LAST_RUN_VERSION = "1.3.0";
@@ -26,12 +25,9 @@ export const LAST_RUN_READ_RANGE = "^1.1.0";
 /**
  * Since 1.3.0, from the Editor: a command it ran itself ended (`{ command, cwd, exit, endedAt }`). After a pass Terminal remembers how
  * the project's files are; after a failure it answers with what changed since the command last passed there or in a terminal
- * (`RunSince`). Nothing is said while "What to do after a command fails" is off in Terminal.
+ * (`RunSince`, @mini/sdk/since-pass). Nothing is said while "What to do after a command fails" is off in Terminal.
  */
 export const LAST_RUN_ENDED = "ended";
-export interface RunEnded { command: string; cwd: string; exit: number; endedAt: number }
-/** `passedAt`: when it last passed. `changed`: how many files are different since, null when that is not known. `since`: those files, when there are some. */
-export interface RunSince { passedAt: number; changed: number | null; since?: SincePass }
 export const LAST_RUN_LIMITS = { problems: 40, tests: 40, files: 20, words: 160, command: 300, path: 1000, count: 9999 } as const;
 /** Room for the frame around it, below the link's own limit. */
 const ROOM = LINK_LIMITS.stateChars - 200;
@@ -163,16 +159,4 @@ export function parseLastRunWords(v: unknown): LastRunWords {
   return a?.ok === true && typeof a.text === "string" && a.text.trim()
     ? { ok: true, title: text(a.title, 80)?.trim() || "Terminal", text: a.text.slice(0, LAST_RUN_TEXT), ...(a.ran === undefined ? {} : { ran: a.ran }) }
     : { ok: false, say: text(a?.say, 300) || "Terminal could not read that command" };
-}
-
-/** What the Editor tells, as Terminal reads it; null when any of it is malformed. */
-export function parseRunEnded(v: unknown): RunEnded | null {
-  const r = rec(v), exit = whole(r?.exit, 0, 255), endedAt = whole(r?.endedAt, 1, MAX);
-  return exit !== null && endedAt !== null && typeof r?.command === "string" && !!r.command.trim() && r.command.length <= 2000 && !/\p{Cc}/u.test(r.command) && typeof r.cwd === "string" && r.cwd.length <= 4096 && !/\p{Cc}/u.test(r.cwd)
-    ? { command: r.command, cwd: r.cwd, exit, endedAt } : null;
-}
-/** What `ended` answers, as the Editor reads it: null when there is nothing to say. */
-export function parseRunSince(v: unknown): RunSince | null {
-  const r = rec(v), passedAt = whole(r?.passedAt, 1, MAX), since = parseSincePass(r?.since);
-  return passedAt === null ? null : { passedAt, changed: whole(r?.changed, 0, MAX), ...(since ? { since } : {}) };
 }

@@ -31,6 +31,13 @@ export function SincePane({ since, unsaved, onEdit, changed }: { since: Since; u
   const seen = shown && shown.path === listed?.path ? shown.is : null, there = seen && "text" in seen.past ? seen : null;
   const file: ChangedFile | undefined = listed && there ? { ...listed, kind: there.now === null ? "deleted" : there.past && "text" in there.past && there.past.text === null ? "new" : "changed" } : listed;
   const back = usePutToPassed({ command: short(pass?.command ?? ""), file, shown: seen, unsaved: !!file && unsaved.has(file.path), changed, call: (action, input) => mini.call(action, input) });
+  // It opens with the hand-off, often before the Editor is on screen, where nothing can take the keyboard: once it can, J and K work at once.
+  useEffect(() => {
+    const take = () => { if (document.activeElement === document.body) document.querySelector<HTMLElement>(".rv .rv-body")?.focus({ preventScroll: true }); };
+    const off = mini.on("visibility", (v) => { if (v) requestAnimationFrame(take); });
+    window.addEventListener("focus", take);
+    return () => { off(); window.removeEventListener("focus", take); };
+  }, []);
   if (!pass) return null;
 
   const ask = async () => {

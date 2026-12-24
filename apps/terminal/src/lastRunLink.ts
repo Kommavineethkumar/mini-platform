@@ -11,7 +11,8 @@
 // `read` is for the Agent, on the person's press there: the run as "Ask the Agent about it" hands it over (askLast.ts), so what
 // looks like a secret is covered. Nothing is sent by it.
 import { mini } from "@mini/sdk";
-import { LAST_RUN_AGAIN, LAST_RUN_ENDED, LAST_RUN_LINK, LAST_RUN_READ, LAST_RUN_VERSION, type LastRunAnswer, type LastRunWords, parseRunEnded, type RunSince } from "@mini/sdk/last-run";
+import { LAST_RUN_AGAIN, LAST_RUN_ENDED, LAST_RUN_LINK, LAST_RUN_READ, LAST_RUN_VERSION, type LastRunAnswer, type LastRunWords } from "@mini/sdk/last-run";
+import type { RunSince } from "@mini/sdk/since-pass";
 import type { LastRuns } from "./lastRun";
 import type { LiveSession } from "./live";
 import { projectFiles } from "./projectFiles";
@@ -67,9 +68,10 @@ export function lastRunLink(d: LastRunLinkDeps): LastRunLink {
 
   /** A command the Editor ran itself: no session of this view need show it (since/passes.ts). */
   const ended = async (args: unknown): Promise<RunSince | null> => {
-    const e = d.remembers() ? parseRunEnded(args) : null;
+    if (!d.remembers()) return null;
+    const [{ endedNow, sinceData }, { parseRunEnded }] = await Promise.all([import("./since/passes"), import("@mini/sdk/since-pass")]), e = parseRunEnded(args);
     if (!e) return null;
-    const { endedNow, sinceData } = await import("./since/passes"), s = await endedNow(e)?.catch(() => null), since = s && sinceData(e.command, s);
+    const s = await endedNow(e)?.catch(() => null), since = s && sinceData(e.command, s);
     return s ? { passedAt: s.passedAt, changed: s.changed ? s.changed.length : null, ...(since ? { since } : {}) } : null;
   };
 

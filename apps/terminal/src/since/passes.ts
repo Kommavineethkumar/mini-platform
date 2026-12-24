@@ -9,7 +9,7 @@ import { insideWorkspace, type FolderStat } from "@mini/kit/src/workspacePath";
 import { foldersUp, PROJECT_FILES } from "@mini/kit/src/projectNames";
 import { mini } from "@mini/sdk";
 import { SINCE_LIMITS, sinceWords, type SincePass } from "@mini/sdk/since-pass";
-import { checksSomething, looksUpFor } from "./commands";
+import { checksSomething, looksUpFor, spelled } from "./commands";
 import { type Changed, hostPath, type Tree, type TreeIo, Trees } from "./tree";
 
 /** Commands remembered in one project, and projects. */
@@ -42,7 +42,7 @@ export class Passes {
   }
 
   private async take(e: Ended): Promise<Since | null> {
-    const at = await this.place(e.command.trim(), e.cwd);
+    const at = await this.place(spelled(e.command), e.cwd);
     if (!at) return null;
     const { top, key } = at;
     if (e.exit !== 0) {

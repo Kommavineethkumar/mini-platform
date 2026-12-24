@@ -118,6 +118,7 @@ it("is about the same command in the same project, and only once it passed", asy
   expect(await run(p, 1, "npm run build")).toBeNull();
   expect(await run(p, 1, "npm test", join(dir, "src"))).not.toBeNull(); // npm finds the same package.json from there
   expect(await run(p, 1, "npm test", join(dir, "web", "src"))).toBeNull(); // another project's tests
+  expect(await run(p, 1, "npm run test")).not.toBeNull(); // the same script by its long name
   await run(p, 0, "node --test");
   expect(await run(p, 1, "node --test", join(dir, "src"))).toBeNull();
   for (let i = 0; i < COMMANDS_MAX; i++) await run(p, 0, `npm run s${i}`);
