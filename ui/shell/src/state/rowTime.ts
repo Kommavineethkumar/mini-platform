@@ -37,3 +37,14 @@ export function rowWhen(e: Pick<SbEntry, "time">, now: number): RowWhen | null {
   if (wait < 60 * 60_000) return { phase: wait <= SOON_MS ? "soon" : "next", words: `In ${Math.ceil(wait / 60_000)} min` };
   return { phase: "next", words: whenWords(t.start, now) };
 }
+
+/**
+ * A row's second line: when it takes place, then the app's own words ("On now · 12 min left · Meeting"; once over, "Meeting").
+ * `clock` is the sidebar's `now` signal, read only for a row that has a time, so the others are not drawn again as it ticks.
+ */
+export function rowSubtitle(e: Pick<SbEntry, "time" | "subtitle" | "redacted">, clock: { readonly value: number }): string {
+  const own = e.subtitle ?? "";
+  if (e.redacted || !timesOf(e)) return own;
+  const when = rowWhen(e, clock.value);
+  return [when?.words, when?.left, own].filter(Boolean).join(" · ");
+}

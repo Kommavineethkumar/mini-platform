@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
+import { rowSubtitle } from "../../state/rowTime";
 import { isSynthetic, now, sidebarLayoutEntries } from "../../state/sidebar";
 import { buildInbox, domainOf, keyOf, snoozeLabel, type SbEntry } from "../../state/sidebarModel";
 import { AskMark, EntryIcon, Moon, type MenuAt } from "./rows";
@@ -24,7 +25,7 @@ export function InboxList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
 }
 
 function InboxRow({ e, later, onMenu }: { e: SbEntry; later: boolean; onMenu: (m: MenuAt) => void }) {
-  const detail = later && e.snoozedUntil ? snoozeLabel(e.snoozedUntil, now.value) : e.subtitle || domainOf(e.url);
+  const detail = later && e.snoozedUntil ? snoozeLabel(e.snoozedUntil, now.value) : rowSubtitle(e, now) || domainOf(e.url);
   return <div class={`sb-inbox-row${e.selected ? " sel" : ""}`} data-entry={keyOf(e)} data-redacted={e.redacted ? "true" : undefined}
     onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }}>
     <span class={`sb-inbox-dot${e.state?.unread ? " unread" : ""}`} aria-label={e.state?.unread ? "Unread" : undefined} />

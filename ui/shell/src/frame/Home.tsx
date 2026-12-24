@@ -154,7 +154,7 @@ function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
         <span class="home-row-icon"><EntryIcon e={e} size={18} agentMark={false} /></span>
         <span class="home-row-text">
           <span class="home-row-title">{entryTitle(e)}</span>
-          <span class="home-row-sub">{[appName(e.appId), row.kind === "done" ? row.at && ago(row.at, now.value) : entryDoing(e)].filter(Boolean).join(" · ")}</span>
+          <span class="home-row-sub">{[appName(e.appId), row.kind === "done" ? row.at && ago(row.at, now.value) : entryDoing(e, now)].filter(Boolean).join(" · ")}</span>
         </span>
         <span class="home-state">{STATE_WORDS[row.kind]}</span>
       </button>
