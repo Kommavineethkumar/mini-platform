@@ -39,6 +39,8 @@ export interface OpenItemsOptions {
   close(key: string): unknown;
   /** May this view take another item though it shows one? Default: no. */
   free?(): boolean;
+  /** Is this view taken by something that has no row (a form being filled, say)? Default: no. */
+  held?(): boolean;
   /** Answer the plus on the app's row (`create` in the capability): go to where a new item starts, in this view with nothing open. */
   create?(): unknown;
   /** The params of a new, empty view, for the plus while this one shows something. */
@@ -62,6 +64,8 @@ export interface OpenItems {
   show(item: OpenItem | null, how?: { instead?: boolean }): void;
   /** The item is gone (deleted): take its row away. */
   forget(key: string): void;
+  /** This view shows nothing any more and says nothing of it: the workspace changed, so its rows are another list now. */
+  leave(): void;
   /** Say the row again, for a view that is back on screen. */
   again(): void;
   shown(): string | null;
@@ -123,9 +127,15 @@ export function openItems(host: OpenItemsHost, o: OpenItemsOptions): OpenItems {
   };
   const soon = () => { clearTimeout(timer); timer = setTimeout(send, host.settleMs ?? SETTLE_MS); };
   const take = (item: OpenItem | null) => { mine = item; said = ""; clearTimeout(timer); timer = undefined; };
-  const drop = (key: string) => {
+  const taken = () => (!!mine && !o.free?.()) || !!o.held?.();
+  /** `ours`: only when no other view shows it. */
+  const drop = (key: string, ours = false) => {
     const id = idOf(key);
-    if (id) inTurn(() => sidebar.remove([id]));
+    if (!id) return;
+    inTurn(async () => {
+      const owner = ours ? (await sidebar.list()).find((r) => r.id === id)?.ownerInstance : undefined;
+      if (!owner || owner === host.instance) await sidebar.remove([id]);
+    });
   };
 
   const show: OpenItems["show"] = (item, how) => {
@@ -135,7 +145,7 @@ export function openItems(host: OpenItemsHost, o: OpenItemsOptions): OpenItems {
     if (timer) send();
     take(item);
     if (before) {
-      if (how?.instead) drop(before.key);
+      if (how?.instead) drop(before.key, true);
       else { const id = idOf(before.key); if (id) release(id); }
     }
     if (!item) return;
@@ -148,7 +158,7 @@ export function openItems(host: OpenItemsHost, o: OpenItemsOptions): OpenItems {
       const key = keyOf(id);
       if (key === null) return undefined;
       if (mine?.key === key) return { opened: true };
-      if (mine && !o.free?.()) return { another: o.params(key) };
+      if (taken()) return { another: o.params(key) };
       const opened = (await o.open(key)) !== false;
       if (!opened) drop(key);
       return { opened };
@@ -164,7 +174,7 @@ export function openItems(host: OpenItemsHost, o: OpenItemsOptions): OpenItems {
       return { closed: true };
     }),
     ...(o.create ? [(sidebar.on as (c: string, fn: () => unknown) => () => void)("create", async () => {
-      if (mine && !o.free?.()) return { another: o.createParams ?? {} };
+      if (taken()) return { another: o.createParams ?? {} };
       await o.create?.();
       return { ok: true };
     })] : []),
@@ -173,6 +183,7 @@ export function openItems(host: OpenItemsHost, o: OpenItemsOptions): OpenItems {
   return {
     show,
     forget(key) { if (mine?.key === key) take(null); drop(key); },
+    leave() { take(null); },
     again() { said = ""; if (mine) soon(); },
     shown: () => mine?.key ?? null,
     async settled() { if (timer) { clearTimeout(timer); send(); } await line; },

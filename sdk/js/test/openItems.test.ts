@@ -104,6 +104,32 @@ describe("open items", () => {
     expect(b.store.get("pdf:a.pdf")?.ownerInstance).toBe("v2");
   });
 
+  it("does not take that row away either when its own place goes on under another name", async () => {
+    const b = bar(), one = make(b, "v1"), two = make(b, "v2");
+    one.items.show({ key: "docs", title: "docs" });
+    await one.items.settled();
+    two.items.show({ key: "docs", title: "docs" });
+    await two.items.settled();
+    one.items.show({ key: "src", title: "src" }, { instead: true });
+    await one.items.settled();
+    expect(b.ids()).toEqual(["pdf:docs", "pdf:src"]);
+  });
+
+  it("is taken while something with no row holds the view", async () => {
+    const b = bar(), create = vi.fn(), a = make(b, "v1", { held: () => true, create });
+    expect(await a.ask("activate", "pdf:b.pdf")).toEqual({ another: { path: "b.pdf" } });
+    expect(await a.ask("create")).toEqual({ another: {} });
+  });
+
+  it("says nothing when it leaves", async () => {
+    const b = bar(), a = make(b, "v1");
+    a.items.show({ key: "a.pdf", title: "A" });
+    a.items.leave();
+    await a.items.settled();
+    expect(b.ids()).toEqual([]);
+    expect(a.items.shown()).toBeNull();
+  });
+
   it("opens a new one here when nothing is open, else in a view of its own", async () => {
     const create = vi.fn(), b = bar(), a = make(b, "v1", { create, createParams: { fresh: true } });
     expect(await a.ask("create")).toEqual({ ok: true });
