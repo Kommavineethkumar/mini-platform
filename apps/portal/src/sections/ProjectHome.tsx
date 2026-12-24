@@ -24,6 +24,7 @@ import { mayDecideTask, mayWriteTasks } from "../answerHere";
 import { meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
 import { ProjectItems } from "./TeamItems";
+import { ProjectApps } from "./ProjectApps";
 
 export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
   const s = useSession();
@@ -64,6 +65,8 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
       {home.missing.length > 0 && (
         <Note icon="info">{home.missing.map((m) => <div key={m}>{m}</div>)}</Note>
       )}
+
+      <ProjectApps row={row} />
 
       <Section title="Next up" sub={more(home.nextTotal)} right={<Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
