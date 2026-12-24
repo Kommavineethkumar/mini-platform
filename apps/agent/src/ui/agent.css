@@ -855,9 +855,6 @@ button.bot-working-open:hover { background: var(--wash); }
 /* The underline under the tabs is drawn by the whole head (tabs and the close button), so it runs the inspector's full
    width to its edges, not only under the tab list, and whether or not a tab is cut (the mask below clears the list). */
 .ag-insp-head { box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--hair); }
-/* Off a Mac the kit gives every scrolling box a thin bar (`:root:not([data-platform="mac"]) *`), which outranks one class: a strip
-   of tabs or segments then drew a grey bar under its words. These strips say what is past their edge in their own way. */
-:root:not([data-platform="mac"]) :is(.mini-tabs, .ag-insp-tabs, .ag-seg-fit) { scrollbar-width: none; }
 .ag-insp-tabs { scrollbar-width: none; }
 .ag-insp-tabs::-webkit-scrollbar { display: none; }
 .ag-insp-tabs .mini-tabs { gap: var(--sp-25); scroll-padding-inline: var(--sp-8); box-shadow: none; }

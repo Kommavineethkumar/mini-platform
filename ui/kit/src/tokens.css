@@ -577,7 +577,8 @@ select.inp { cursor: default; }
 /* Scrollbars: macOS keeps the system's overlay scrollbars (any scrollbar-width or scrollbar-color in WebKit swaps them
    for always-drawn custom ones), so the thin themed bar is for the other platforms and the browser dev host only. */
 :root:not([data-platform="mac"]) { scrollbar-width: thin; scrollbar-color: var(--hair3) transparent; }
-:root:not([data-platform="mac"]) * { scrollbar-width: thin; }
+/* No weight of its own (:where), so a strip that hides its bar with one class (tabs, a pane switch) keeps it hidden here too. */
+:where(:root:not([data-platform="mac"])) * { scrollbar-width: thin; }
 input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--sys-accent); }
 
 /* Controls: arrow cursor, no text selection, the system's quick press without overshoot. */
