@@ -1227,7 +1227,7 @@ export async function refreshSessions() {
   try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }
 }
 export function setMode(mode: Mode) {
-  const r = lSetMode(layout.value, mode);
+  const r = lSetMode(layout.value, mode, focusedId.peek());
   commit(r.layout, r.closed);
 }
 /** A swap must not put the displaced view in a slot it does not declare. */

@@ -675,7 +675,9 @@ describe("webview events", () => {
     // A reload, and a page made again after sleep, are not new visits.
     await load(id);
     await P.closePage("a");
-    await P.ensurePage(S.tabs.value.tabs[0]!);
+    const tab = S.tabs.value.tabs[0];
+    if (!tab) throw new Error("the tab is gone");
+    await P.ensurePage(tab);
     expect(P.pages.value.a?.wvId).not.toBe(id);
     await load(P.pages.value.a?.wvId);
     expect(S.history.value).toHaveLength(1);
