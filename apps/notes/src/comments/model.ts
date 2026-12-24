@@ -1,0 +1,159 @@
+// Comments on the text (labs, `labsNoteComments`): what is shared, what a value from a teammate must look like to be read,
+// and what the panel makes of it. No view here. docs/design/note-text-comments.md.
+//
+//   t.<id>          a comment: which note, which words (anchor.ts), what was said, by whom and when
+//   r.<id>.<reply>  a reply to it: one entry each, so two people answering at once never write over each other
+//   s.<id>          whether it is resolved, by whom and when
+//
+// They are kept in a room of their own beside the team's notes (the room "notes" holds notes and nothing else), so the text
+// of a note, its merging and every older version of Notes know nothing of them. Each entry is only ever written by the
+// person it names, so one whose last writer (stamped by the portal) is somebody else is not shown.
+import { encodeMentions, segments, type Person } from "@mini/sdk/conversations";
+import { MAX_QUOTE, NEAR, type Anchor, type Place } from "./anchor";
+
+export const COMMENTS_ROOM = "note-comments";
+export const MAX_TEXT = 4_000;
+/** Teammates one comment can name. */
+const MAX_TO = 20;
+/** A thread that has been resolved this long may be cleared away. */
+export const OLD_MS = 30 * 86_400_000;
+
+export interface Author { id: string; name: string }
+export interface ThreadValue { t: "thread"; v: 1; note: string; /** The words of the note it is about. */ about: Anchor; text: string; /** The teammates `text` names. */ to?: Author[]; by: Author; at: number; /** Its writer took the words back while there were replies. */ gone?: true }
+export interface ReplyValue { t: "reply"; on: string; text: string; to?: Author[]; by: Author; at: number }
+export interface StateValue { t: "state"; on: string; resolved: boolean; by: Author; at: number }
+export type Value = ThreadValue | ReplyValue | StateValue;
+/** An entry of the room, as the SDK hands it out. */
+export interface Entry { id: string; value: unknown; by: string; at: number; pending?: true }
+
+const ID = /^[a-z0-9]{8,24}$/;
+export const threadKey = (id: string): string => `t.${id}`;
+export const replyKey = (id: string, reply: string): string => `r.${id}.${reply}`;
+export const stateKey = (id: string): string => `s.${id}`;
+export const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+// ---------------------------------------------------------------- reading what somebody else may have written
+
+const isRec = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const isTime = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x > 0 && x < 8.64e15;
+const isAuthor = (x: unknown): x is Author => isRec(x) && typeof x.id === "string" && x.id.length > 0 && x.id.length <= 256 && typeof x.name === "string" && x.name.length <= 400;
+const isWords = (x: unknown): x is string => typeof x === "string" && x.length <= MAX_TEXT && x.trim().length > 0;
+const isNear = (x: unknown): x is string => typeof x === "string" && x.length <= NEAR;
+
+/** Why this value cannot be read as the entry `id`, or null. The room's own check, for what goes out as for what comes in. */
+export function problemWith(id: string, value: unknown): string | null {
+  if (!isRec(value)) return "not a comment";
+  const [kind, on, reply, ...more] = id.split(".");
+  if (!on || !ID.test(on) || more.length || (kind === "r") !== (reply !== undefined) || (reply !== undefined && !ID.test(reply))) return "not a comment's name";
+  if (!isAuthor(value.by) || !isTime(value.at)) return "no author or time";
+  if (value.to !== undefined && !(Array.isArray(value.to) && value.to.length <= MAX_TO && value.to.every(isAuthor))) return "not the people it names";
+  if (kind === "s") return value.t === "state" && value.on === on && typeof value.resolved === "boolean" ? null : "not a state";
+  if (kind === "r") return value.t === "reply" && value.on === on && isWords(value.text) ? null : "not a reply";
+  if (kind !== "t" || value.t !== "thread" || value.v !== 1) return "not a comment";
+  if (value.gone === true ? value.text !== "" : value.gone !== undefined || !isWords(value.text)) return "no words";
+  if (typeof value.note !== "string" || !value.note || value.note.length > 256) return "no note";
+  const a = value.about;
+  if (!isRec(a) || typeof a.quote !== "string" || !a.quote.trim() || a.quote.length > MAX_QUOTE) return "no words it is about";
+  return isNear(a.before) && isNear(a.after) && typeof a.alone === "boolean" && typeof a.at === "number" && Number.isInteger(a.at) && a.at >= 0 ? null : "not where it is";
+}
+
+// Written as escapes: letters that turn the reading direction round, or show nothing, could make words or a name read as another.
+const HIDDEN = /(?![\t\n])[\p{Cc}\p{Zl}\p{Zp}\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu;
+/** Words as they are drawn: nothing in them can turn the text around them or hide. */
+export const drawn = (text: string): string => text.replace(HIDDEN, "");
+export const nameOf = (a: { name: string }): string => { const n = drawn(a.name).replace(/\s+/g, " ").trim(); return n ? (n.length > 60 ? `${n.slice(0, 59)}…` : n) : "A teammate"; };
+/** The words a comment is about on one line, short. */
+export const shortQuote = (quote: string, most = 90): string => { const q = drawn(quote).replace(/\s+/g, " ").trim(); return q.length > most ? `${q.slice(0, most - 1).trimEnd()}…` : q; };
+
+// ---------------------------------------------------------------- threads
+
+export interface Note { /** The entry it is kept in. */ key: string; text: string; to: Author[]; by: Author; at: number; mine: boolean; /** Written here and not sent yet. */ pending: boolean }
+export interface Thread {
+  id: string;
+  note: string;
+  about: Anchor;
+  /** Its first words; null once their writer has deleted them. */
+  first: Note | null;
+  by: Author;
+  replies: Note[];
+  resolved: { by: Author; at: number } | null;
+  at: number;
+  last: number;
+}
+
+/** When it was written, by the portal's clock once it is there, so a wrong clock here does not put it out of order. */
+const timeOf = (value: { at: number }, e: Entry): number => (e.pending || !isTime(e.at) ? value.at : e.at);
+
+/** The threads in `entries`, oldest first; `me` is the person here. What cannot be read, or is not by whom it says, is left out. */
+export function threadsOf(entries: readonly Entry[], me: string): Thread[] {
+  const threads = new Map<string, Thread>(), replies: [string, Note][] = [];
+  const read = entries.flatMap((e) => (problemWith(e.id, e.value) === null && (!e.by || e.by === (e.value as Value).by.id) ? [{ e, v: e.value as Value }] : []));
+  const note = (e: Entry, v: ThreadValue | ReplyValue): Note => ({ key: e.id, text: v.text, to: v.to ?? [], by: v.by, at: timeOf(v, e), mine: v.by.id === me, pending: !!e.pending });
+  for (const { e, v } of read) {
+    if (v.t === "thread") {
+      // Once its words are gone the entry's own time is when that was done.
+      const first = v.gone ? null : note(e, v), at = first?.at ?? v.at;
+      threads.set(e.id.slice(2), { id: e.id.slice(2), note: v.note, about: v.about, first, by: v.by, replies: [], resolved: null, at, last: at });
+    } else if (v.t === "reply") replies.push([v.on, note(e, v)]);
+  }
+  for (const [on, n] of replies) { const t = threads.get(on); if (t) { t.replies.push(n); t.last = Math.max(t.last, n.at); } }
+  for (const { e, v } of read) if (v.t === "state" && v.resolved) { const t = threads.get(v.on); if (t) t.resolved = { by: v.by, at: timeOf(v, e) }; }
+  const out = [...threads.values()].filter((t) => t.first || t.replies.length);
+  for (const t of out) t.replies.sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
+  return out.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+}
+
+export const notesOf = (t: Thread): Note[] => (t.first ? [t.first, ...t.replies] : t.replies);
+/** A teammate named me in it, and I have not answered since. */
+export function forMe(t: Thread, me: string): boolean {
+  if (t.resolved) return false;
+  const all = notesOf(t);
+  for (let i = all.length - 1; i >= 0 && !all[i]?.mine; i--) if (all[i]?.to.some((p) => p.id === me)) return true;
+  return false;
+}
+
+/** A thread and where its words are in the note as it is on screen; null when they are not there any more. */
+export interface Here { thread: Thread; at: Place | null }
+/** In the order of the note, and what is about words that were removed after it, oldest first. */
+export const inOrder = (list: readonly Here[]): Here[] => [...list].sort((a, b) => (a.at && b.at ? a.at.from - b.at.from || a.thread.at - b.thread.at : a.at ? -1 : b.at ? 1 : a.thread.at - b.thread.at));
+
+// ---------------------------------------------------------------- naming a teammate
+
+/** What is being written: the words as they show ("@Asha"), and the people picked from the list. */
+export interface Draft { text: string; picked: Person[] }
+export const EMPTY: Draft = { text: "", picked: [] };
+/** The words and the people as they are sent. A name that was typed and not picked, or changed since, names nobody. */
+export function toSend(d: Draft): { text: string; to?: Author[] } {
+  const text = encodeMentions(d.text.trim(), d.picked), named = new Set(segments(text).flatMap((s) => ("mention" in s ? [s.mention as string] : [])));
+  const to = d.picked.filter((p, i) => named.has(p.address) && d.picked.findIndex((x) => x.address === p.address) === i).slice(0, MAX_TO).map((p) => ({ id: p.address.slice("user:".length), name: p.name }));
+  return { text, ...(to.length ? { to } : {}) };
+}
+/** Letters left before it is too long to send; the way a person is named counts, not only what shows. */
+export const roomLeft = (d: Draft): number => MAX_TEXT - toSend(d).text.length;
+export type Piece = { text: string } | { name: string; me: boolean };
+/** The words as they are drawn, each person by name. */
+export const piecesOf = (n: Pick<Note, "text" | "to">, me: string): Piece[] => segments(n.text).map((s): Piece => {
+  if ("text" in s) return { text: drawn(s.text) };
+  const id = (s.mention as string).slice(s.mention.indexOf(":") + 1);
+  return { name: nameOf(n.to.find((p) => p.id === id) ?? { name: "" }), me: id === me };
+});
+export const wordsOf = (n: Pick<Note, "text" | "to">, me: string): string => piecesOf(n, me).map((p) => ("text" in p ? p.text : `@${p.name}`)).join("");
+
+// ---------------------------------------------------------------- room for more
+
+export interface Space { /** Close enough to full that something should be cleared. */ near: boolean; full: boolean }
+export function spaceOf(entries: readonly Entry[], limits: { entries: number; bytes: number }): Space {
+  let bytes = 0;
+  for (const e of entries) { const s = JSON.stringify(e.value) ?? ""; let wide = 0; for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 127) wide++; bytes += s.length + wide * 2 + e.id.length; }
+  return { near: Math.max(entries.length / limits.entries, bytes / limits.bytes) >= 0.9, full: entries.length > limits.entries - 5 || bytes > limits.bytes - 64 * 1024 };
+}
+/** What may be cleared: threads resolved for over a month with nothing said since, and what is left of notes and threads that are gone. */
+export function clearable(entries: readonly Entry[], threads: readonly Thread[], hasNote: (id: string) => boolean, now: number): string[] {
+  const old = now - OLD_MS, done = new Set(threads.filter((t) => (t.resolved ? Math.max(t.resolved.at, t.last) : hasNote(t.note) ? now : t.last) < old).map((t) => t.id));
+  const known = new Set(entries.filter((e) => e.id.startsWith("t.")).map((e) => e.id.slice(2)));
+  return entries.filter((e) => { const on = e.id.split(".")[1] ?? ""; return done.has(on) || (!known.has(on) && isTime(e.at) && e.at < old); }).map((e) => e.id);
+}
+
+export const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+/** "3 comments, 1 for you". */
+export const countWords = (open: number, mine: number): string => `${count(open, "comment")}${mine ? `, ${mine} for you` : ""}`;

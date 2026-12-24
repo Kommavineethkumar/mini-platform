@@ -39,13 +39,16 @@ It is there where Builder is open in a workspace or project, and nothing about i
    with a tick at those that were asked for in their own words. Once the version is shown, the ticked ones read "done in version 5" to
    everyone. A teammate who has the older one open is told and presses **Show it**, so
    the app does not change under their hands. A comment keeps the number of the version that it was written on.
+   Undo and another ask give a number out again: a version is known by its page, and a comment on the one before says "on an earlier
+   version 5".
 6. **Looks good** and **Needs changes** are a teammate's answer to the version they see. Each person has one; pressing it again takes
    it back. The maker sees who said what in the same window and as one line where they publish, "Ben wants changes in this version".
    It never stops them. An answer is for its own version: once the maker shows another, it is said to be about the older one.
    **Ask which version they prefer**, with the maker's question, puts an earlier version beside the one on screen, or one that was undone.
    Teammates go between the two with the switch in the header, comment on either, and press **I prefer version 3** in place of the two
    answers above. The maker reads "Ben and Chen prefer version 3" there and where they publish, and **Go to version 3** takes the app
-   to it, with Undo and Redo as for any version. What was said counts for those two versions only.
+   to it, with Undo and Redo as for any version. What was said counts for those two versions only, and
+   isn't brought up where the maker publishes another one.
    **Show what changed**, under the app, is there wherever two versions can be compared: the two to choose from, a suggested version and
    the maker's own, a copy and the maker's newer version, and the version that was open before the maker showed another. A pointer goes
    to each part that is new or changed and rings it, as in [Show where it changed](builder-where.md), and a line counts them.
@@ -56,21 +59,25 @@ It is there where Builder is open in a workspace or project, and nothing about i
    maker's own chat, under the app's own name and icon, and Undo goes back. If the maker changed the app after the copy was made, the
    switch also has **Both**: the app with what each of them changed, to try and then to use with **Use both**. When they changed the
    same part there is no such version; the screen says so, and that the maker's changes are not in the suggested one. The teammate reads "Asha used the version you suggested", and what they suggest next
-   starts from there. A copy can also be shown as an app of its own.
+   starts from there. Until Asha shows the version with it, the copy is ahead of what the team has, and nothing older is offered to it.
+   When Asha goes back to before it and shows that, the suggested version is there to use again. A copy can also be shown as an app of
+   its own.
 9. A copy hears of the maker's newer version: "Asha shows version 5 of Habits, which you copied", with what is new in it. **See it**
    opens that version beside the copy, with the same switch. **Use both** puts what the maker changed into the copy and keeps what was
    changed there; **Use this version** takes the maker's as it is. Either is the next version in the copy's own chat, Undo takes it out
    again, and what is suggested after it starts from there. The line shows once; **Suggest to Asha…** goes on saying which version the
    copy has and which one Asha shows.
 10. **Stop showing it** says first that the comments go too, then removes the page, the comments, the answers and the card.
+    An app that is deleted in Builder is still shown, and the line that offers Undo says so. Its maker opens it on Start as the team has it,
+    and stops it there.
 
 ### Trying it together
 
 An app that keeps records for a team can't be judged by one person alone: does the board fill up, does the other one see who took a job?
 
-1. **Try it together** is under any app that keeps records in tables ([records](builder-app-records.md)), and in the maker's window.
-   The app starts again, and what anyone adds to it this way is there for everyone who does the same, at once. The line under it says
-   who is here: "Ben is here too. You see what each other adds."
+1. **Try it together** is under the app, and in the maker's window. An app that keeps records in tables
+   ([records](builder-app-records.md)) starts again, and what anyone adds to it this way is there for everyone who does the same, at once. The line under it says
+   who is here: "Ben is here too. You see what each other adds and selects."
 2. The app's own code runs as it will when it is finished and its records are shared ([shared records](builder-team-data.md)): it reads
    who added a record, and `mini.people()` gives the names of those who are trying it.
 3. They are records to try with. Nobody's own records are read, and none of these go into an app that someone copies or adds. They stay
@@ -78,19 +85,47 @@ An app that keeps records for a team can't be judged by one person alone: does t
    everyone, and asks first. They also go when the maker stops showing the app.
 4. Without that press the app is tried alone, as before: what is typed in it stays in its frame and is not kept.
 
+5. **Select a part**, which is how a comment gets its place, also shows it to whoever tries the same version at that moment: a dashed ring
+   in the app, in the colour that this person has all over Mini, with their name on it, and "Ben points at Button: Add" under the app.
+   **Go to it** brings it into view. It lasts as long as the part is selected, and is never stored. This works in every app, with
+   records or without.
+
 ### Handing an app over
 
 For when someone goes on leave, changes teams or has done their part.
 
 1. **Hand it over…** in the maker's window asks everyone there whether they can carry on with the app, with a note for whoever does. The
-   card on Start says "Can you carry on with this app?". **Ask a teammate** tells one person. **Keep it yourself** takes it back.
+   card on Start says "Can you carry on with this app?", or to someone who may only look that Asha is looking for someone. **Ask a teammate** tells one person. **Keep it yourself** takes it back.
 2. A teammate opens the app, reads the note and presses **Carry on with it**. They get an app of their own that starts from the version
    the team has, with the open comments in the box as one change to ask for. The first one to press has it; the maker reads "Ben carries
-   on with this app". Until Ben's is shown, **Give it back** is there.
+   on with this app". Until Ben's is shown, **Give it back** is there, and **Keep it yourself** in Asha's window; Ben keeps the app they
+   started.
 3. Once Ben's is shown, it takes the place of Asha's in the list. The comments that were open there stand under Ben's, as said "on Asha's
    version 4", and are Ben's to tick off. In Asha's window, **See theirs** opens it.
 4. Asha's app and the chat with Builder behind it stay where they are. When the app keeps records, its key for shared ones goes along
    ([shared records](builder-team-data.md)): what the workspace shares in it opens in Ben's too.
+
+### Rules for the team's apps
+
+What all the apps made in one place should have in common, like how dates are written or what a customer is called, is said once.
+
+1. Start has **Rules for Garden's apps** once someone there showed an app. Its window lists the rules, each with who wrote it, and
+   anyone who may write in the workspace adds or removes one. There are eight at most, each one line. **Put it back** undoes a removal.
+2. Builder keeps to them in every app someone makes there: they go to the model with each ask, plan and question, next to the person's
+   own [notes for the app](builder-notes.md). A line over the box, "Keeps to the 3 rules for Garden's apps", says so and opens them.
+3. **Keep to them in …** in the same window turns them off for one app. **Bring this app in line…** puts an ask in the box for an app that
+   was made before a rule.
+
+A rule is written by someone else than the person who asks, so the model is told what it is: how the team's apps look, read and work.
+The person's own words come first, and a rule is no reason for a permission or a web address. Whatever a rule says, Builder checks the
+page and asks for each permission as before.
+
+### Hearing of it without opening Builder
+
+The team's **What changed**, on the home page and in the command bar, has a line for an app that someone did something to: "Asha showed
+version 3", "Ben thinks version 3 looks good", "Chen commented". A press opens the app. It says what was done, never what was written, and
+nothing is said of what someone took back, or of the maker's ticks on comments that a new version answers. It follows Mini's own
+rules ([What changed](collaboration-framework.md)): someone who keeps what they have open to themselves is not in it.
 
 ### Asking for an app
 
@@ -106,6 +141,22 @@ Under the apps shown, **Asked for in Garden** has what someone needs an app for 
    waits for it.
 5. **Take back**, or **Remove** once there is an app, is for the person who asked, and takes along what the others said to it.
 
+### Before two people make the same app
+
+While someone describes an app on Start, one line under the box says when the team already has one like it:
+
+- "Asha already shows Meeting room keys, which may be what you need.", with **Try Meeting room keys**. The words in the box stay.
+- "Asha asked the team for an app: “…”", with **Make it for Asha**. That makes the app from the person's own words, and Asha reads that
+  they are making it once they press **Make it**.
+- "Chen is making an app that Asha asked for: “…”", with **I want this too**.
+
+It comes once the typing rests for half a second, names one thing at a time, and never holds anyone up. The cross puts that one away
+while Start is open. The same line is there where someone asks the team for an app.
+
+What is alike goes by plain words, on the person's own computer: the app's name, what it is about and the ask it was made for, without
+the words that every description has. One word in common is enough only when it is about all that both say, because a line that is wrong
+half the time is not read. It does not find two descriptions that say the same in different words.
+
 The open app is one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open, keep its discussion and hand it
 to a teammate. Only an app that its maker shows is ever named there.
 
@@ -115,11 +166,14 @@ to a teammate. Only an app that its maker shows is ever named there.
 | --- | --- |
 | The rooms, and what is taken from them | `apps/builder/src/core/teamApps.ts` |
 | What is asked for, who wants it and who makes it | `src/core/teamAsks.ts`, `src/ui/TeamAsks.tsx` |
+| Saying that the team has one like it | `src/core/teamSame.ts`, `src/ui/TeamSame.tsx` |
 | The marks on the parts that were commented on | `src/core/teamSpots.ts` |
 | Handing an app over, and who carries on | `src/core/teamHand.ts` |
 | What people add while they try it together | `src/core/teamTry.ts`, `src/ui/TeamTogether.tsx` |
 | What the answers say, in words | `src/core/teamAnswers.ts` |
+| Rules for the team's apps | `src/core/teamRules.ts`, `src/ui/TeamRules.tsx`, `src/core/appnotes.ts` (what the model gets) |
 | Two versions to choose from, and who prefers which | `src/core/teamPicks.ts` |
+| What the team's "What changed" says of an app | `src/core/teamDid.ts` |
 | Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |
 | Start's list, the teammate's screen, the maker's window | `src/ui/TeamShelf.tsx`, `TeamAppView.tsx`, `TeamDialog.tsx` |
 | The app in its frame, and what changed in it | `src/ui/TeamPreview.tsx`, `src/core/whereChanged.ts` |
@@ -150,6 +204,8 @@ to a teammate. Only an app that its maker shows is ever named there.
 
 ## Limits
 
+- Rules count from when the team's room has opened, a moment after Builder. Whether an app keeps to them is up to the model; nothing
+  checks it.
 - An ask says that someone is making it until they say otherwise or show the app. That they stopped is not noticed by itself.
 - What a person has read is kept on each device, so an app can be new again on another one.
 - **Show what changed** compares what each version shows when it starts. A change further in, behind a press, is not found, and what the

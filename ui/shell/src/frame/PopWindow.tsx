@@ -15,8 +15,9 @@ import { api } from "../api/client";
 import { CORE, columns } from "../state/layout";
 import { openLauncher } from "../state/launcher";
 import { pageIcon, pageTitle } from "../state/pages";
+import { closeMainWindow } from "./closeMain";
 import { bindWebPopSelf, closeThisWindow, desktopWindowId, moveBackToMain, popFrameId, requestWindows, setNativeTitle, setWindowFloat, showMainWindow, windowFloats, windowTitleText } from "../state/popWindows";
-import { appById, closeRuntimeWindow, closeView, declaresSidebarPanel, dockInMainSidebar, dockInMainTopBar, dockPopInMain, dragging, focused, hiddenFrames, itemTitle, layout, mergeAllInto, peerWindows, popFrameHandoff, popParamsOverride, receivePopParams, sidebarResizing, sidebarTint, titles, windowMode } from "../state/store";
+import { appById, closeRuntimeWindow, closeView, declaresSidebarPanel, dockInMainSidebar, dockInMainTopBar, dockPopInMain, dragging, focused, hiddenFrames, itemTitle, layout, mergeAllInto, peerWindows, popFrameHandoff, popParamsOverride, popStays, receivePopParams, sidebarResizing, sidebarTint, titles, windowMode } from "../state/store";
 import { urlPopParams } from "../state/popHandoff";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
@@ -196,7 +197,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   // Ctrl/Cmd+W closes this window, like closing a view in the main one.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((isMac ? e.metaKey : e.ctrlKey) && !e.altKey && (e.key === "w" || e.key === "W")) { e.preventDefault(); e.stopPropagation(); closeThisWindow(); }
+      if ((isMac ? e.metaKey : e.ctrlKey) && !e.altKey && (e.key === "w" || e.key === "W")) { e.preventDefault(); e.stopPropagation(); closeMainWindow(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -208,7 +209,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
     return () => clearTimeout(t);
   }, [gone]);
 
-  const back = () => { setMenu(null); moveBackToMain({ appId, viewId, params }); };
+  const back = () => { setMenu(null); if (popStays()) return; moveBackToMain({ appId, viewId, params }); };
   const dock = (edge: "side" | "top") => { setMenu(null); void dockPopInMain({ appId, viewId, ...(params !== undefined ? { params } : {}) }, edge); };
   return (
     <div class="pop shell nosb" data-tint={sidebarTint.value}>
@@ -225,7 +226,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
             {!isCore && <MenuItem icon="pin" onClick={() => dock("top")}>Dock under main window's top bar</MenuItem>}
             {desktopWindowId() && <MenuItem icon="layers" check={floats} onClick={() => { setMenu(null); toggleFloat(); }}>Keep on top</MenuItem>}
             <MenuSep />
-            <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={() => { setMenu(null); closeThisWindow(); }}>Close window</MenuItem>
+            <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={() => { setMenu(null); closeMainWindow(); }}>Close window</MenuItem>
           </Popover>
         )}
         <WindowCaption />

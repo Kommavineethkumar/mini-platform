@@ -27,6 +27,7 @@
     "visual-gate": "node tools/visual-gate/run.mjs",
     "visual-gate:selftest": "node tools/visual-gate/selftest.mjs --engine both",
     "visual-gate:report": "node tools/visual-gate/report.mjs",
+    "eval:agent": "node tools/eval-agent.mjs",
     "test:lint-style": "node --test tools/lint-style.test.mjs",
     "shots:capture": "node tools/shots/capture.mjs",
     "shots:vs": "node tools/shots/run.mjs vs",

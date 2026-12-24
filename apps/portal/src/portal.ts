@@ -1,3 +1,4 @@
+import type { Mark, Marked } from "./marks";
 import type { rehearsalReviewProjection } from "./strategyRehearsal";
 import { handoffResult, type HandoffInbox, type RunHandoff, type RunHandoffAction } from "./runHandoffs";
 import { packetHistoryOf, packetLineageOf } from "./packetHistory";
@@ -20,6 +21,7 @@ import { impactApi } from "./policyImpact";
 import { answersApi } from "./answerHere";
 import { savedRequiredTemplates } from "./templatepreview";
 import type { LinkData, LinkListing } from "./portfolioLinks";
+import type { FeedPage } from "./projectChanges";
 import type { ConnectedSource, LinkedReview, ReviewItemKind, ReviewSource } from "./externalReview";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
 import { entryUrlPath, normEntry, normHits, normStamp, normStatus, normTree, type Entry, type RepoStatus, type SearchHit, type Stamp, type Tree } from "./knowledge";
@@ -1683,6 +1685,14 @@ export const discussedItems = (targetAccount: string, o: string, scope: { kind: 
 export const shelvedItems = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
   mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/shelf`);
 
+/** What people did to the items of a workspace or project, from the shell too: projectChanges.ts checks each. */
+export const changedInScope = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
+  mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/activity`);
+
+/** One page of the organisation's feed of changes after `since`: only what the caller may see, and only what this Portal still holds. */
+export const changeFeed = (targetAccount: string, o: string, since: number, limit: number) =>
+  mini.portal.request<FeedPage>(targetAccount, "GET", `/orgs/${enc(o)}/events?since=${since}&limit=${limit}`);
+
 export const orgApps = async (o: string) => asList<AppWithSettings>(await req("GET", `/orgs/${enc(o)}/apps`), "apps");
 /** Effective settings of an app at an organisation, a workspace (`workspace`) or a project (`project`). */
 export const appConfig = (o: string, appId: string, scope: { workspace?: string; project?: string } = {}) =>
@@ -2204,6 +2214,16 @@ function normAccess(r: any): { access: OrgAccess; canEdit: boolean } {
   const a = r?.access ?? {};
   return { canEdit: !!r?.canEdit, access: { joinMode: ["domain_auto_join", "domain_request"].includes(a.joinMode) ? a.joinMode : "invite_only", allowedDomains: Array.isArray(a.allowedDomains) ? a.allowedDomains : [], ssoProvider: a.ssoProvider ?? null, updatedAt: a.updatedAt ?? null, updatedBy: a.updatedBy ?? null } };
 }
+
+const marksOf = (raw: unknown): Mark[] => (Array.isArray(raw) ? raw : []).flatMap((m) => (typeof m?.emoji === "string" && Array.isArray(m.by) && m.by.length ? [{ emoji: m.emoji, by: m.by.map(String) }] : []));
+/** The marks on up to `limit` messages after `since`, asked now and never from the cache; `null` on a portal without them. */
+export const messageMarks = async (targetAccount: string, o: string, conversation: string, since: number, limit: number): Promise<{ canReact: boolean; reactions: Marked[] } | null> => {
+  const r: any = await orMissing(readForExplicitCheck(targetAccount, `/orgs/${enc(o)}/conversations/${enc(conversation)}/reactions${qs({ since, limit })}`));
+  return r ? { canReact: r.canReact === true, reactions: asList(r, "reactions").map((x: any) => ({ message: String(x.message), seq: Number(x.seq), marks: marksOf(x.marks) })) } : null;
+};
+/** Puts one's own mark on a message or takes it off; the message's marks as they are then. */
+export const markMessage = async (targetAccount: string, o: string, conversation: string, message: string, emoji: string, on: boolean): Promise<Mark[]> =>
+  marksOf((await req<any>("POST", `/orgs/${enc(o)}/conversations/${enc(conversation)}/messages/${enc(message)}/reactions`, { emoji, on }, targetAccount))?.marks);
 
 /** Whom the org exchanges mail with (docs/PORTAL_API.md § Federation); `null` on a portal without federation routes. */
 export const orgFederation = async (o: string) => {

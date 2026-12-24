@@ -3,6 +3,8 @@ import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Library, Tell } from "./App";
 import { call, words } from "./api";
+import { AskCheck, CheckLine, sharedCard } from "./CheckView";
+import { isAsked } from "./checks";
 import { counted } from "./days";
 import { at, CARD_ANSWERED, CARD_GONE, MORE_NEW } from "./decks";
 import { EditCard } from "./dialogs";
@@ -22,14 +24,19 @@ const NEXT_CARD = { opacity: 0.2 };
 /** Short text is read from further away than a paragraph, and one long word must not break. */
 const sizeOf = (text: string) => (text.length <= 28 && !/\S{17}/.test(text) ? "l" : text.length <= 120 ? "m" : "s");
 
+/** "in 6 min" as it is said. */
+const spoken = (when: string) => when.replace(/^in 1 min$/, "in 1 minute").replace(/ min$/, " minutes");
+
 /** One sitting. Each answer is saved as it is given, so leaving at any point keeps everything done so far. */
 export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, onAgain }: {
   deck?: string; /** Every card of the deck, due or not. Nothing is saved: when the cards come back stays as it was. */ all?: boolean; library: Library | null; team?: TeamDecks; tell: Tell; refresh: () => Promise<void>; onLeave: () => void; onAgain: () => void;
 }) {
   const [sitting, setSitting] = useState<Sitting | null>(null);
   const [shown, setShown] = useState(false);
-  const [editing, setEditing] = useState(false), [leaving, setLeaving] = useState(false);
+  const [editing, setEditing] = useState(false), [leaving, setLeaving] = useState(false), [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
+  /** For a screen reader only: a card saved here is seen on the card. */
+  const [saved, setSaved] = useState("");
   const busy = useRef(false);
   const reveal = useRef<HTMLDivElement>(null);
   const answerText = useRef<HTMLDivElement>(null);
@@ -49,7 +56,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
   const item: Item | undefined = sitting?.queue[0];
   const ways = useWays(team, library?.decks.find((d) => d.id === item?.deck)?.team), there = item?.card.shared?.id;
   const left = there && ways ? ways.of(there) : [], own = left.find((w) => w.by === ways?.me)?.text;
-  const mayLeave = !!there && !!ways?.mayWrite;
+  const mayLeave = !!there && !!ways?.mayWrite, theirs = sharedCard(item?.card);
   const done = sitting !== null && !item && sitting.steps.length > 0;
   const steps = sitting?.steps.length ?? 0;
   // The heart of it: the answer drops in under the question, which makes room for it, and the next card settles where the last one
@@ -61,7 +68,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
   useSettled(finish, done);
   // The focus follows the card: to Show answer, then to the answer itself (so it is read out), then to the end.
   useEffect(() => {
-    if (editing || leaving) return;
+    if (editing || leaving || asking) return;
     if (done) end.current?.focus();
     else if (shown) answerText.current?.focus({ preventScroll: true });
     else reveal.current?.querySelector("button")?.focus({ preventScroll: true });
@@ -112,7 +119,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     const target = e.target as HTMLElement | null;
-    if (editing || leaving || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || target?.closest("input, textarea, select, .mini-menu, [role=dialog]")) return;
+    if (editing || leaving || asking || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || target?.closest("input, textarea, select, .mini-menu, [role=dialog]")) return;
     const nth = /^[1-4]$/.test(e.key) ? Number(e.key) : Number(/^(?:Digit|Numpad)([1-4])$/.exec(e.code)?.[1] ?? 0);
     const a = ANSWERS[nth - 1], way = KNEW[nth - 1];
     if (e.key === "u" || e.key === "U") void undo();
@@ -150,7 +157,8 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
         <ErrorNote error={error} />
         <p>{[sum.hard.length ? `${counted(sum.hard.length, "card")} needed another look.` : "No card needed another look.", all ? "This did not change when your cards come back." : next && !ready ? `Next: ${next}.` : ""].filter(Boolean).join(" ")}</p>
         {sum.hard.length > 0 && (
-          <ul class="pairs" aria-label="Cards that needed another look">
+          // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+          <ul role="list" class="pairs" aria-label="Cards that needed another look">
             {sum.hard.slice(0, SHOWN_HARD).map((i) => <li key={`${i.deck}/${i.card.id}`}><Words lines>{i.card.front}</Words><Words lines class="muted">{i.card.back}</Words></li>)}
             {sum.hard.length > SHOWN_HARD && <li class="muted">{`And ${sum.hard.length - SHOWN_HARD} more.`}</li>}
           </ul>
@@ -167,25 +175,31 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
   const { card } = item;
   return (
     <div class="review">
+      <h1 class="sr-only">{deck ? `Reviewing ${item.deckName}` : "Reviewing"}</h1>
+      {/* The digits on screen roll one by one, so the words for a screen reader stand here, whole. */}
+      <p class="sr-only" id="card-at">{`Card ${where}.`}</p>
       <header class="review-top">
         <IconButton icon="x" label="Stop reviewing" shortcut="Esc" onClick={onLeave} />
         <div class="progress">
           <div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${p?.part ?? 0})` }} /></div>
-          <span class="num"><Counted text={where} /></span>
+          <span class="num" aria-hidden="true"><Counted text={where} /></span>
           {!!p?.again && <span class="muted num">{`${p.again} to see again`}</span>}
         </div>
         <IconButton icon="rotate-left" label="Undo the last answer" shortcut="U" disabled={!steps} onClick={undo} />
         <More label="More" items={[
           { label: "Edit card", icon: "edit", shortcut: "E", onSelect: () => setEditing(true) },
           ...(shown && mayLeave ? [{ label: own ? "Change your way to remember it" : "Add a way to remember it", icon: "chat" as const, shortcut: "W", onSelect: () => setLeaving(true) }] : []),
+          ...(shown && mayLeave && theirs && !isAsked(ways?.check(theirs)) ? [{ label: "Ask if it is still right", icon: "flag" as const, onSelect: () => setAsking(true) }] : []),
           { label: "Pause card", icon: "pause", onSelect: pause },
         ]} />
       </header>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: a press on the card is a larger target for Show answer below it, which has the keys */}
       <section ref={stage} class="stage" onClick={shown ? undefined : () => setShown(true)} aria-label="Card" key={onStage}>
         {!deck && <p class="muted from"><Words>{item.deckName}</Words></p>}
-        <div class="side" data-size={sizeOf(card.front)}><Words lines>{card.front}</Words></div>
-        {shown && <div class="side answer" data-flip-key="answer" data-size={sizeOf(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
+        <div class="side" id="card-front" data-size={sizeOf(card.front)}><span class="sr-only">Front: </span><Words lines>{card.front}</Words></div>
+        {/* biome-ignore lint/a11y/useSemanticElements: one text that is read as it takes the focus, not a set of fields */}
+        {shown && <div class="side answer" role="group" aria-label={`Back: ${card.back}`} data-flip-key="answer" data-size={sizeOf(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
+        {shown && theirs && ways && <CheckLine ways={ways} card={theirs} tell={tell} onEdit={() => setEditing(true)} />}
         {shown && (left.length > 0 || mayLeave) && (
           <div class="ways-in">
             <WayList ways={left} me={ways?.me ?? ""} />
@@ -204,20 +218,23 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
             {ANSWERS.map((a, i) => (
               <button type="button" key={a} data-answer={a} onClick={() => answer(a)}>
                 <span class="answer-word">{ANSWER_WORDS[a]}<Kbd silent>{i + 1}</Kbd></span>
-                <span class="sr-only">, comes back </span><span class="muted num">{comesBack(answered(card.plan, a, card.id, now), now)}</span>
+                <span class="sr-only">{`, comes back ${spoken(comesBack(answered(card.plan, a, card.id, now), now))}`}</span><span class="muted num" aria-hidden="true">{comesBack(answered(card.plan, a, card.id, now), now)}</span>
               </button>
             ))}
           </fieldset>
         ) : (
-          <div class="reveal" ref={reveal}><Button kind="primary" size="lg" onClick={() => setShown(true)}>Show answer</Button></div>
+          <div class="reveal" ref={reveal}><Button kind="primary" size="lg" describedBy="card-at card-front" onClick={() => setShown(true)}>Show answer</Button></div>
         )}
       </footer>
       {leaving && there && ways && <LeaveWay card={there} front={card.front} ways={ways} onClose={() => setLeaving(false)} onLeft={() => setLeaving(false)} />}
+      {asking && theirs && ways && <AskCheck card={theirs} ways={ways} onClose={() => setAsking(false)} onAsked={(undo) => { setAsking(false); tell("Asked. Others see it with the answer.", undo); }} />}
       {editing && <EditCard card={card} onClose={() => setEditing(false)} onSave={async (sides) => {
         const r = await call("flashcards.cards.update.v1", { deck: item.deck, card: card.id, ...sides });
         setSitting(change(sitting, r.card));
         setEditing(false);
+        setSaved(`Saved: ${sides.front}`);
       }} />}
+      <p class="sr-only" role="status">{saved}</p>
     </div>
   );
 }

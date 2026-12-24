@@ -14,7 +14,7 @@ import { dismissedRequests, focusedId, islandEntries, islands, layout, pendingRe
 import { inboxItems } from "./inbox";
 import type { InboxItem } from "./inboxLogic";
 import {
-  endFocus, focusDigest, focusDigestOpen, focusLog, focusPrefs, focusRun, focusWaiting, lightPane, resetFocusDimForTest, setFocusPrefs, startFocus, wireFocusDim,
+  endFocus, focusDigest, focusDigestOpen, focusDigestShown, focusLog, focusPrefs, focusRun, focusWaiting, lightPane, resetFocusDimForTest, setFocusPrefs, startFocus, wireFocusDim,
 } from "./focusDim";
 import { focusDimActive, focusDimmed, focusHeldRequests, focusLit, focusOnePane, paneDimmed } from "./focusDimSignals";
 import { ANSWER_WINDOW_MS } from "./quietHourModel";
@@ -137,6 +137,20 @@ describe("focus dims the world", () => {
     expect(focusLog.value.map((e) => [e.kind, e.outcome])).toEqual([["mention", "dot"], ["inbox", "held"], ["approval", "dot"]]);
     expect(focusWaiting.value).toHaveLength(2);
     expect(focusLog.value[0]).toMatchObject({ from: "Tomas", inboxKey: "acct\u0000org\u0000m1" });
+  });
+
+  it("lets go of an inbox row in the digest once it is not there any more", async () => {
+    startFocus();
+    inboxItems.value = [note("m1"), note("m2")];
+    await flush();
+    toast("Build finished");
+    await endFocus("you");
+    expect(focusDigestShown.value?.entries).toHaveLength(3);
+    // Taken out of the workspace m1 is in: the inbox was read again without it.
+    inboxItems.value = [note("m2")];
+    expect(focusDigestShown.value?.entries.map((e) => e.kind).sort()).toEqual(["mention", "notice"]);
+    inboxItems.value = [];
+    expect(focusDigestShown.value?.entries.map((e) => e.kind)).toEqual(["notice"]);
   });
 
   it("ends with a digest that says what became of each request, and releases the hold", async () => {

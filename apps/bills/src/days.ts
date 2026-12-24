@@ -49,6 +49,8 @@ export function dateText(day: string, today: string): string {
   const text = `${dayOfMonth(day)} ${nameOf(monthOf(day)).slice(0, 3)}`;
   return Math.abs(daysBetween(day, today)) > 300 ? `${text} ${day.slice(0, 4)}` : text;
 }
+/** A sentence with its short dates written out, for a screen reader: "was due 22 December". */
+export const spokenDates = (text: string): string => text.replace(/\b(\d{1,2} )([A-Z][a-z]{2})\b/g, (all, day: string, short: string) => { const m = MONTHS.find((x) => x.startsWith(short)); return m ? day + m : all; });
 /** "2 November 2026". */
 export const fullDate = (day: string): string => `${dayOfMonth(day)} ${nameOf(monthOf(day))} ${day.slice(0, 4)}`;
 

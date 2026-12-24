@@ -1,15 +1,16 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Dialog, Field, IconButton, KV, LinkButton, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, Dialog, Field, IconButton, KV, LinkButton, MenuItem, MenuSep, Pill, Popover, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
+import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, confirmDialog, run, copyText, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { PageText } from "../pageText";
 import { useLive, useSession } from "../session";
-import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
+import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
 import { bare, fmtTime, plural } from "../util";
 import { PAGE_NO_EXPIRY } from "../orgPages";
-import type { Skill, SkillScope, SnapshotMeta } from "../types";
+import type { Skill, SkillScope, Snapshot, SnapshotMeta } from "../types";
 import { packetOf, type PacketView, type ReviewView } from "../collab";
 import type { Session } from "../session";
 import { PacketHistory } from "./PacketHistory";
@@ -19,6 +20,7 @@ import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerRevi
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
 import { SendTo, maySend } from "./SendTo";
 import { answered, Panel, Rows } from "../moves";
+import { SECRET_WORDS, heldBack, linkFor, linkedWords, mayLinkTask, readable, taskPlace, requestFor, usedWords, type Use } from "../useShared";
 
 type Tab = "snapshots" | "partners" | "skills";
 const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "partners" || t === "skills";
@@ -261,33 +263,26 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
   const closing = useRef(false);
   const close = () => { closing.current = true; onClose(); };
 
+  const using = useSharedIn(() => !closing.current);
   const [sharing, setSharing] = useState(false);
   const [sending, setSending] = useState(false);
   const item = snap ? { kind: "shared" as const, id: snap.id, title: snap.title, workspaceId: snap.workspaceId, projectId: snap.projectId } : undefined;
   const maySendIt = !!item && maySend(s, item);
-  const bodyText = typeof snap?.body === "string" ? snap.body : JSON.stringify(snap?.body, null, 2);
-  const copyContents = async () => {
-    const ok = await copyText(bodyText);
-    toast(ok ? "Copied" : "Could not copy. Select the text and copy it by hand.", ok ? "ok" : "error");
-  };
   // Partner review is for project snapshots, by whoever made one or an org admin; the portal checks again.
   const canShare = !!snap?.projectId && canDeleteSnapshot(snap, s.me.user.id, s.org);
   return (
     <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={close}
       footer={snap ? <>
-        {/* With somebody to send it to, that is the main thing here, and the rarer two sit under More. */}
-        {maySendIt && <MoreMenu label={`More for ${snap.title}`} up items={[
-          ...(canShare ? [{ label: "Share with a partner", icon: "link", onClick: () => setSharing(true) }] : []),
-          { label: "Copy contents", icon: "copy", onClick: () => void copyContents() },
-        ]} />}
+        {/* With somebody to send it to, that is the main thing here, and the rarest sits under More. */}
+        {maySendIt && canShare && <MoreMenu label={`More for ${snap.title}`} up items={[{ label: "Share with a partner", icon: "link", onClick: () => setSharing(true) }]} />}
         {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>{snap.kind === "page" ? "Take down" : "Delete"}</Button>}
         <span style={{ flex: 1 }} />
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
-        {maySendIt ? <Button kind="primary" icon="send" onClick={() => setSending(true)}>Send to a teammate…</Button> : <>
-          {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
-          <CopyButton text={bodyText} label="Copy contents" />
-        </>}
+        <UseMenu snap={snap} use={using} main={!maySendIt} />
+        {maySendIt ? <Button kind="primary" icon="send" onClick={() => setSending(true)}>Send to a teammate…</Button>
+          : canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
         {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
+        {using.said && <p role={using.said.bad ? "alert" : "status"} class="muted" style={{ flexBasis: "100%", order: -1, margin: 0, fontSize: "var(--pt-fs-sm)" }}>{using.said.text}</p>}
       </> : undefined}>
       {res.error && !snap ? <div ref={readError}
         onClickCapture={event => { retryClick.current = event; }}>
@@ -324,6 +319,84 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
         )}
     </Sheet>
   );
+}
+
+/** Where this view works now, or nothing before Mini has said. */
+function here() {
+  try { return { at: mini.context, instance: mini.view?.instance }; } catch { return { at: undefined, instance: undefined }; }
+}
+const placeKey = (h: ReturnType<typeof here>) => JSON.stringify([h.at?.account, h.at?.org, h.at?.workspace, h.at?.project, h.instance]);
+
+/** Hands a shared item to another app, one at a time. It lives as long as the sheet, so a refresh of the item cannot allow a second send. */
+function useSharedIn(open: () => boolean) {
+  const s = useSession();
+  const flight = useRef<AbortController>();
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ text: string; bad?: boolean }>();
+  useLayoutEffect(() => () => { flight.current?.abort(); flight.current = undefined; }, []);
+  const send = async (use: Use | "link", snap: Snapshot) => {
+    if (flight.current || !open() || api.getAccount() !== s.account) return;
+    const mine = new AbortController();
+    flight.current = mine;
+    const current = () => flight.current === mine && open() && api.getAccount() === s.account;
+    setBusy(true);
+    setSaid(undefined);
+    let board: string | undefined;
+    try {
+      const request = use === "link" ? linkFor(snap) : requestFor(use, snap, snap.authorName ?? s.nameOf(snap.authorId));
+      if (!request) { setSaid({ text: SECRET_WORDS, bad: true }); return; }
+      const from = here(), moved = () => placeKey(here()) !== placeKey(from);
+      const held = heldBack(from.instance);
+      if (held) { setSaid({ text: held, bad: true }); return; }
+      if (use === "link" && !mayLinkTask(snap, from.at, s)) { setSaid({ text: "To add it to a task, open a workspace of this organisation first.", bad: true }); return; }
+      if (use === "task") {
+        const place = taskPlace(snap, from.at, s);
+        if ("why" in place) { setSaid({ text: place.why, bad: true }); return; }
+        board = place.board;
+        if (place.wider && !(await confirmDialog({ signal: mine.signal, danger: false, title: `Add this to the ${board} board?`, body: `Everyone on the ${board} board will see it.`, confirmLabel: "Add task" }))) return;
+        if (!current()) return;
+        if (moved()) { setSaid({ text: "You are in another workspace or project now, so nothing was sent. Try again.", bad: true }); return; }
+      }
+      const sent = await mini.intents.send(request).catch(() => undefined);
+      if (current()) setSaid(use === "link" ? linkedWords(sent) : usedWords(use, sent, board));
+    } finally {
+      if (flight.current === mine) { flight.current = undefined; setBusy(false); }
+    }
+  };
+  return { busy, said, send };
+}
+
+/** What a shared item can be used for: a new task, a link on one that is there, a note, a question to the Agent, or a copy. */
+function UseMenu({ snap, use, main }: { snap: Snapshot; use: ReturnType<typeof useSharedIn>; main: boolean }) {
+  const s = useSession();
+  const [at, setAt] = useState<{ x: number; y: number }>();
+  const pick = (act: () => unknown) => () => { setAt(undefined); void act(); };
+  const copy = async (text: string) => {
+    const ok = await copyText(text);
+    toast(ok ? "Copied" : "Could not copy. Select the text and copy it by hand.", ok ? "ok" : "error");
+  };
+  const menu = () => {
+    const now = here(), held = heldBack(now.instance), place = taskPlace(snap, now.at, s), { text, raw } = readable(snap.body);
+    const why = held ?? ("why" in place ? place.why : undefined);
+    return <>
+      {!held && "board" in place && <MenuItem icon="kanban" sub={`On the ${place.board} board`} onClick={pick(() => use.send("task", snap))}>Add as a task</MenuItem>}
+      {!held && mayLinkTask(snap, now.at, s) && <MenuItem icon={TASK_LINK_ICON} sub="A link only you will see" onClick={pick(() => use.send("link", snap))}>{TASK_LINK_LABEL}</MenuItem>}
+      {!held && <MenuItem icon="note" onClick={pick(() => use.send("note", snap))}>Save to my notes</MenuItem>}
+      {!held && <MenuItem icon="agent" onClick={pick(() => use.send("agent", snap))}>Ask the Agent about it</MenuItem>}
+      {!held && <MenuSep />}
+      <MenuItem icon="copy" onClick={pick(() => copy(text))}>Copy as text</MenuItem>
+      {raw !== undefined && <MenuItem icon="code" onClick={pick(() => copy(raw))}>Copy raw data</MenuItem>}
+      {why && <p class="muted" style={{ margin: "var(--sp-1) var(--sp-25)", fontSize: "var(--pt-fs-sm)" }}>{why}</p>}
+    </>;
+  };
+  return <>
+    <Button kind={main ? "primary" : ""} haspopup="menu" expanded={!!at} busy={use.busy} onClick={(e) => {
+      if (use.busy) return;
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      setAt(at ? undefined : { x: r.right - 300, y: r.top - 4 });
+    }}>Use in…</Button>
+    {at && <Popover x={Math.max(8, at.x)} y={at.y} up width={300} label="Use in…" onClose={() => setAt(undefined)}>{menu()}</Popover>}
+  </>;
 }
 
 function PacketReviewBody({ account, org, project, id, packet, current }: {

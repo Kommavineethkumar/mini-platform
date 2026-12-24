@@ -81,6 +81,7 @@ export function FilteredList({ rows, places, added, above, held, openId, ...on }
         {search && <Field ariaLabel="Search chores" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
         {places.length > 1 && <Select ariaLabel="Place" width={140} value={here} onChange={setPlace} options={[{ value: "", label: "All places" }, ...places.map((p) => ({ value: p, label: p }))]} />}
       </div>}
+      <p class="sr-only" role="status">{(query.trim() || here) && shown.length ? `${shown.length} ${shown.length === 1 ? "chore fits" : "chores fit"}` : ""}</p>
       {shown.length === 0
         ? <EmptyPanel size="compact" icon="search" announce title="No chores fit" action={{ label: "Show all", onClick: () => { setQuery(""); setPlace(""); } }} />
         : <ChoreList rows={shown} view={here} above={above} held={held} openId={openId} showPlace={!here} {...on} />}
@@ -111,6 +112,7 @@ export function Frame({ wide, view, open, page, onClose, children, rest }: { wid
           {page}</Beside>
         </aside>
       )}
+      <p class="sr-only" role="status">{wide && open ? `${open.name} is open beside the list` : ""}</p>
       {!wide && open && <Sheet title={open.name} width={420} scrim onClose={onClose}>{page}</Sheet>}
       {rest}
     </main>

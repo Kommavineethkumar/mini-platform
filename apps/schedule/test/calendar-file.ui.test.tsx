@@ -20,6 +20,7 @@ const mock = vi.hoisted(() => ({
   toast: undefined as undefined | ((text: string, action?: string) => void),
   command: undefined as undefined | ((c: { name: string; args?: unknown }) => void),
   shared: [] as { id: string; value: unknown; seq: number }[],
+  handled: {} as Record<string, (input: unknown) => unknown>,
 }));
 vi.mock("@mini/sdk", async (load) => ({
   ...await load<typeof import("@mini/sdk")>(),
@@ -29,6 +30,7 @@ vi.mock("@mini/sdk", async (load) => ({
     onActive: (fn: (active: boolean) => void) => { fn(true); return () => {}; },
     get settings() { return mock.settings; },
     on: (name: string, fn: (c: { name: string; args?: unknown }) => void) => { if (name === "command") mock.command = fn; return () => {}; },
+    handle: (name: string, fn: (input: unknown) => unknown) => { mock.handled[name] = fn; return () => {}; },
     kv: {
       get: async (key: string) => { const v = mock.kv.get(key); return v === undefined ? undefined : JSON.parse(v) as unknown; },
       set: async (key: string, value: unknown) => { mock.kv.set(key, JSON.stringify(value)); },
@@ -176,6 +178,20 @@ it("offers no export while there is nothing to export, and no import where this 
   expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file"]);
 });
 
+it("shows the same review for a calendar file the person brought into Mini, and adds nothing by itself", async () => {
+  mock.kind = "personal";
+  const shared = fakeRoom("first", "personal");
+  useRooms(shared, fakeRoom("private", "personal"));
+  await start();
+  await vi.waitFor(async () => {
+    let answer: unknown;
+    await act(async () => { answer = mock.handled["file.bring"]?.({ id: "1", file: file("family.ics", sample()) }); });
+    expect(answer).toEqual({ taken: true });
+  });
+  await vi.waitFor(() => expect(said()).toContain("2 events can be added to your schedule on this device."));
+  expect(shared.batch).not.toHaveBeenCalled();
+});
+
 it("imports a calendar file into a personal schedule after showing what it would add", async () => {
   mock.kind = "personal";
   const shared = fakeRoom("first", "personal");
@@ -248,7 +264,8 @@ it("says what it skipped and why before importing the rest", async () => {
   expect(said()).toContain("1 was skipped: It repeats in a way Schedule cannot show.");
   await act(async () => { need(anyButton("Add 1 event"), "Import").click(); });
   await vi.waitFor(() => expect(dialog()).toBeNull());
-  expect(root.querySelector(".notice")?.textContent).toContain("Added 1 event. 1 was left out.");
+  // The words come a moment after the dialog is gone.
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("Added 1 event. 1 was left out."));
 });
 
 it("refuses a file that is not a calendar or is too large, and writes nothing", async () => {

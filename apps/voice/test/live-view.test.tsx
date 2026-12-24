@@ -142,6 +142,20 @@ describe("an error", () => {
     expect(buttonByText(el, "Copy words")).toBeDefined();
     expect(buttonByText(el, "Say it again")).toBeDefined();
   });
+
+  it("without a model for the Agent leads to one, offers the words as something else, and the box to type in stays while words go out", async () => {
+    const el = await error({ kind: "send", message: "The Agent has no AI model to answer with yet. Add one in Settings › Models, or keep your words as something else." }, "Is the lift booked?");
+    expect([...el.querySelectorAll("button.primary")].map((b) => b.textContent)).toEqual(["Add a model"]);
+    expect(buttonByText(el, "Say it again")).toBeUndefined();
+    expect([...el.querySelectorAll(".wd-keep button")].map((b) => b.textContent)).toEqual(["Note", "Task", "Event"]);
+    // The box is the same one through the whole of a send, so the keyboard stays in it for the next line.
+    const box = must(el.querySelector<HTMLElement>('[aria-label="Type it"]')), host = fakeHost(true), current = readSettings({}); box.focus();
+    for (const phase of ["starting", "thinking", "answering", "off"] as const) {
+      voice.state = { ...emptyVoiceSession(), engineLabel: "On this device", phase, face: phase, heard: "Is the lift booked?" };
+      await act(() => render(<Main host={host} settings={{ current }} />, el)); await flush();
+      expect(document.activeElement).toBe(box);
+    }
+  });
 });
 
 describe("the talk card", () => {
@@ -235,7 +249,7 @@ describe("a first look", () => {
   });
   it("offers the same once it can listen, and steps back when something was said", async () => {
     const el = await mount({});
-    expect(el.querySelector(".lead")?.textContent).toContain("your words go to the Agent");
+    expect(el.querySelector(".lead")?.textContent).toContain("It goes to the Agent");
     expect(el.querySelectorAll(".starter")).toHaveLength(2);
     await act(() => render(null, el)); el.remove();
     const later = await mount({ history: [{ id: "h1", text: "Hello", at: Date.now(), agent: "done", reply: "" }] });

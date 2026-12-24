@@ -34,6 +34,11 @@ import { tellRead } from "../waiting";
 import { SentCard } from "./SendTo";
 import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem, type PickedItem } from "./MessageItems";
 import { AddFromMessage, moveBetweenAdds, type AddTools } from "./FromMessage";
+import { Answering, Answers, ReplyButton } from "./AnswerTo";
+import { MarkChips, ReactButton } from "./MessageMarks";
+import { canAnswer } from "../answering";
+import type { Mark } from "../marks";
+import { useMarks } from "../useMarks";
 import { newestOf } from "../fromMessage";
 
 /** Words for a failure; a missing grant says which one, since Portal reaches messages through its own capability. */
@@ -657,7 +662,7 @@ export function Messages() {
     <ItemLinks.Provider value={drawLink}><Thread key={openId} brief={brief} keep={keep} {...(desk ? { botLines: bots.lines(openId) } : {})} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
       aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={stored.find((c) => c.id === openId)} describe={describe} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])} contextOwner={confirmedReads}
       names={names} learn={learn} directory={directory} focus={focus}
-      onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} onDm={dm}
+      onFind={setFocus} onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} onDm={dm}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} /></ItemLinks.Provider>
   ) : (
     <div class="msg-thread msg-thread-empty">{brief && state === "ready" && convs.length
@@ -694,7 +699,7 @@ const unsent = new Map<string, Written>();
 const joined = (a: Written, b: Written): Written => ({ draft: [a.draft, b.draft].filter(x => x.trim()).join("\n\n"), subject: b.subject || a.subject, picked: [...a.picked, ...b.picked],
   items: [...a.items, ...b.items.filter(x => !a.items.some(y => sameItem(x, y)))].slice(0, MAX_ITEMS) });
 
-function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, describe, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
+function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, describe, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFind, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
   brief: boolean; keep: Keeper; botLines?: BotLines; turn: Turn | null; land?: { message: string; line?: { start: number } }; aside?: ThreadAside;
   /** The pane's own element: it settles when another conversation is opened. */
   box: RefObject<HTMLElement>;
@@ -703,7 +708,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   /** What a channel is about, when Mini keeps it for an item. */
   describe: (c: Conversation) => About | null;
   id: string; summary?: MailItem; msgs: MiniMessages; me: Address; names: Names; learn: (n?: Names) => void; directory: Person[];
-  focus: string | null; onFocused: () => void; onRead: (id: string, seq: number) => void; onBack?: (event: MouseEvent) => void; onDm: (a: Address) => void;
+  focus: string | null; /** Goes to one message of this conversation, loading back to it. */ onFind: (id: string) => void; onFocused: () => void; onRead: (id: string, seq: number) => void; onBack?: (event: MouseEvent) => void; onDm: (a: Address) => void;
   onLeft: () => void; onChanged: () => void;
 }) {
   const s = useSession();
@@ -868,11 +873,15 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     return () => { current = false; retryableLink.current = undefined; };
   }, [focus, status, linkAttempt]);
 
+  // Brief lines (Labs) carry no marks of their own.
+  const { of: marksOn, press: pressMark } = useMarks({ account: s.account, org: bare(s.org.id), conversation: id, me: bare(me.replace(/^user:/, "")), items, ready: status === "ready" && !brief });
+  const marks = useMemo(() => items.reduce((n, m) => n + (m.pending || !marksOn(m.id).length ? 0 : 1), 0), [items, marksOn]);
+
   // Keep the newest in view while the reader is at the bottom.
   useEffect(() => {
     const el = log.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items.length, status]);
+  }, [items.length, status, marks]);
   const onScroll = () => {
     scrollVersion.current++;
     const el = log.current;
@@ -965,21 +974,23 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   }, [status, items.length]);
   useEffect(() => { if (brief && highlight) b.go(highlight); }, [brief, highlight]);
 
-  const send = async (body: string, subject?: string, written?: Written): Promise<ComposeSendOutcome> => {
+  // The message the next one answers. The portal tells whoever wrote it, also where they are not named.
+  const [replying, setReplying] = useState<Message | null>(null);
+  const send = async (body: string, subject?: string, written?: Written, to?: Message | null): Promise<ComposeSendOutcome> => {
     const h = handle.current;
     if (!h) return "failed";
     stick.current = true;
     if (brief && written) {
-      const m = { body, ...(subject ? { subject } : {}) };
+      const m = { body, ...(subject ? { subject } : {}), ...(to ? { replyTo: to.id } : {}) };
       later.hold({ conversation: id, from: me, ...m }, () => deliver(h, m), () => giveBack(h, written));
       return "accepted";
     }
     try {
-      const m = await h.send({ body, ...(subject ? { subject } : {}) });
+      const m = await h.send({ body, ...(subject ? { subject } : {}), ...(to ? { replyTo: to.id } : {}) });
       if (handle.current !== h) return "failed";
       setItems((l) => upsert(l, m));
       // Accepted includes the existing outbox path. Only a stored reply from this sender for this exact draft can announce completion.
-      return !m.pending && m.conversation === id && m.from === me && m.body === body && m.subject === subject &&
+      return !m.pending && m.conversation === id && m.from === me && m.body === body && m.subject === subject && m.replyTo === to?.id &&
         m.id.length > 0 && Number.isSafeInteger(m.seq) && m.seq > 0 ? "confirmed" : "accepted";
     } catch (e) {
       if (handle.current === h) toast(explain(e), "error");
@@ -1062,6 +1073,8 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
             return <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
               highlight={!m.pending && m.id === highlight} onDm={onDm} sent={sentCard(m)} add={addTools} addStop={!m.pending && m.id === newest}
+              marks={m.pending ? [] : marksOn(m.id)} {...(pressMark ? { onMark: pressMark } : {})}
+              answers={<Answers m={m} items={items} names={names} me={me} onFind={onFind} />} {...(member && canAnswer(m) ? { onReply: (to: Message) => setReplying({ ...to }) } : {})}
               onShowOriginal={original ? event => showOriginal(event, m, original) : undefined} />;
           })}
         </ol>}
@@ -1076,7 +1089,9 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
       {status === "ready" && conv && member && conv.kind !== "channel" && <OutsideRoute hosts={outsideHosts(conv.members)} compact />}
       {status === "ready" && conv && (member
-        ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} canAdd={!outsideHosts(conv.members).length} onSend={send} brief={brief} returned={returned} unsentKey={`${receiptTarget}/${id}`}
+        ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} canAdd={!outsideHosts(conv.members).length} brief={brief}
+          replying={replying} answering={replying && <Answering m={replying} names={names} me={me} onStop={() => setReplying(null)} />} onStopReply={() => setReplying(null)}
+          onSend={async (body, subject, written) => { const to = replying, r = await send(body, subject, written, to); if (r !== "failed") setReplying(now => (now === to ? null : now)); return r; }} returned={returned} unsentKey={`${receiptTarget}/${id}`}
           receiptScope={JSON.stringify([receiptTarget, conv.org, conv.id, conv.scope.kind, conv.scope.id, conv.scope.kind === "project" ? conv.scope.workspaceId : undefined])} />
         : <p class="msg-note msg-readonly" role="note" id={historyScope ? `${historyId}-read-only` : undefined}>{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
       {membersOpen && conv && <MembersPanel conv={conv} item={!!about} msgs={msgs} me={me} names={names} directory={directory}
@@ -1100,9 +1115,9 @@ function MessageTime({ at }: { at: number }) {
 /** How old an own message may be to still be the one just sent. */
 const JUST_SENT_MS = 10_000;
 
-function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent, add, addStop, onShowOriginal }: {
+function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent, add, addStop, answers, marks, onMark, onReply, onShowOriginal }: {
   m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean;
-  onDm: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; onShowOriginal?: (event: MouseEvent) => void;
+  onDm: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; /** What it answers, over its words. */ answers?: ComponentChildren; marks: readonly Mark[]; onMark?: (m: Message, emoji: string) => void; onReply?: (m: Message) => void; onShowOriginal?: (event: MouseEvent) => void;
 }) {
   // The message this person just sent settles into the log; one that comes in by itself does not move.
   const item = useRef<HTMLLIElement>(null);
@@ -1132,14 +1147,18 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent
         {m.pending
           ? <span class="msg-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
           : <MessageTime at={m.at} />}
+        {!m.pending && onMark && <ReactButton m={m} marks={marks} names={names} me={me} stop={addStop} onPress={onMark} />}
+        {!m.pending && onReply && <ReplyButton m={m} names={names} me={me} stop={addStop} onReply={onReply} />}
         {!m.pending && add && <AddFromMessage m={asRead(m)} tools={add} stop={addStop} />}
       </div>
+      {answers}
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
       {(text || !cards.length) && <p class="msg-body"><Words text={cards.length ? text : asRead(m).body} names={names} me={me} onDm={onDm} mention="msg-mention" /></p>}
       <MessageCards items={cards} />
       {sent}
       {!m.pending && <ShareRef text={m.body} />}
       <ReceivedPartnerProposal message={m} conversationId={conversationId} kind={kind} me={me} />
+      {!m.pending && <MarkChips m={m} marks={marks} names={names} me={me} {...(onMark ? { onPress: onMark } : {})} />}
     </li>
   );
 }
@@ -1164,8 +1183,10 @@ function ShareRef({ text }: { text: string }) {
 
 type ComposeSendOutcome = "accepted" | "confirmed" | "failed";
 
-function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope, brief, returned, unsentKey }: {
+function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope, brief, returned, unsentKey, replying, answering, onStopReply }: {
   brief: boolean; returned: Written | null; unsentKey: string;
+  /** The message the next one answers, its line over the box, and Escape taking it off. */
+  replying: Message | null; answering: ComponentChildren; onStopReply: () => void;
   kind: ConversationKind; subject?: string; people: Person[]; /** Tasks and projects can be added: not where someone reads on another portal, whose own has neither. */ canAdd: boolean; onSend: (body: string, subject?: string, written?: Written) => Promise<ComposeSendOutcome>; receiptScope: string;
 }) {
   // A return to an identically named/accounted conversation is still a new presentation lifetime.
@@ -1186,6 +1207,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
   // Labs: what Undo took back, or could not be sent, stands before what has been written since.
   useEffect(() => { unsent.delete(unsentKey); }, []);
   useEffect(() => { if (returned) { edit(joined(returned, currentDraft.current)); input.current?.focus(); } }, [returned]);
+  useEffect(() => { if (replying) input.current?.focus(); }, [replying]);
   // A reply keeps the thread's subject, so in a brief the field waits behind a button.
   const [withSubject, setWithSubject] = useState(!brief || !!subject);
   useEffect(() => { if (!brief) setWithSubject(true); }, [brief]);
@@ -1278,6 +1300,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
       }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
+    if (e.key === "Escape" && replying) { e.preventDefault(); e.stopPropagation(); onStopReply(); return; }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
   };
   return (
@@ -1307,6 +1330,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
           const doc = e.currentTarget.ownerDocument;
           if (!e.repeat && doc.hasFocus() && doc.activeElement === e.currentTarget) input.current?.focus();
         }} />}
+      {answering}
       <DraftItems items={items} onRemove={(i) => { edit({ items: currentDraft.current.items.filter((x) => !sameItem(x, i)) }); input.current?.focus(); }} />
       <div class="msg-compose-row">
         <div class="msg-input">

@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
+import { suggestDates } from "../src/dates";
 import { TeamTrips } from "../src/teamRooms";
 import worker from "../src/worker";
 import { later, type Person, Team } from "./teamHarness";
@@ -184,6 +185,46 @@ describe("a teammate", () => {
     await says("Asha wants this");
     expect((await star("Fado")).getAttribute("aria-pressed")).toBe("false");
   });
+  it("suggests dates, says which suit them, and sets the ones that suit everyone", async () => {
+    await run(asha.host, "update", { trip: lisbon, from: "", to: "" });
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("I’m going");
+    await says("Suggest dates, and everyone can say which suit them.");
+    await press("Suggest dates");
+    await type("First day", "2030-05-14");
+    await type("Last day", "2030-05-21");
+    await press("Suggest");
+    await says("Which dates suit you?");
+    // Whoever suggests dates can make them, so there is nothing more to press.
+    const can = () => until("the button", () => button("I can: 14 to 21 May 2030"));
+    expect((await can()).getAttribute("aria-pressed")).toBe("true");
+    expect(names()).not.toContain("Use these dates");
+    const id = [...team.room(`trip.${lisbon}`).keys()].find((k) => k.startsWith("d."))?.slice(2) ?? "";
+    await asha.trips.can(lisbon, id, true);
+    await says("14 to 21 May 2030 suits everyone who is going.");
+    await press("I can: 14 to 21 May 2030");
+    await until("no best one", () => !button("Use these dates"));
+    expect((await can()).getAttribute("aria-pressed")).toBe("false");
+    await press("I can: 14 to 21 May 2030");
+    await press("Use these dates");
+    await says("Tue 14 May");
+    await until("the keyboard on the page", () => document.activeElement !== document.body);
+    expect(text()).not.toContain("Which dates suit you?");
+    expect(shell.did).toEqual(["is going", "suggested dates", "said which dates suit them", "set the dates"]);
+    await press("Undo");
+    await says("Which dates suit you?");
+    // The next suggestion is as long as the one before it.
+    await press("Suggest dates");
+    await type("First day", "2030-06-01");
+    expect((await until("the last day", () => [...document.querySelectorAll<HTMLInputElement>(".mini-dialog input")][1])).value).toBe("2030-06-08");
+    await press("Cancel");
+    await press("More for 14 to 21 May 2030");
+    await press("Delete");
+    await says("Suggest dates, and everyone can say which suit them.");
+  });
   it("sees who has a code, and keeps their own to themselves unless they say otherwise", async () => {
     await ashaShares();
     await open(team.person("u2", "Ben"), undefined, {});
@@ -220,6 +261,41 @@ describe("a teammate", () => {
     await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
     await says("You booked it");
     expect(text()).not.toContain("Not booked yet");
+  });
+  it("says whom a booking is for, leaves out what is not theirs, and joins in with one press", async () => {
+    await ashaShares();
+    shell.apps = [{ id: "dev.mini.sharedcosts" }];
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("I’m going");
+    await press("Bookings");
+    await press("Add booking");
+    await type("Title", "Ferry");
+    const chips = (): string[] => [...document.querySelectorAll(".tr-for button[aria-pressed=true]")].map((b) => b.textContent ?? "");
+    expect(chips()).toEqual(["Everyone"]);
+    await press("Asha");
+    expect(chips()).toEqual(["Asha"]);
+    await says("Nobody else is reminded of it, or sees it as what comes next.");
+    await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
+    await says("For Asha");
+    expect(shell.did.at(-1)).toBe("added a booking");
+    const cards = (): string[] => [...document.querySelectorAll(".tr-booking h2")].map((h) => h.textContent ?? "");
+    expect(cards()).toEqual(["Hotel Alma", "Ferry"]);
+    const mine = await until("the filter", () => [...document.querySelectorAll<HTMLElement>(".tr-bookings-bar button")].find((b) => b.textContent?.startsWith("For me")));
+    await act(async () => { mine.click(); });
+    await until("only his", () => cards().join() === "Hotel Alma");
+    await act(async () => { mine.click(); });
+    await press("More for Ferry");
+    await press("It is for me too");
+    await says("For you and Asha");
+    // Whom it is for is whom its cost is split between.
+    await press("More for Ferry");
+    await press("Add its cost…");
+    expect(shell.opened.at(-1)).toMatchObject({ params: { forTrip: { cost: { what: "Ferry", paidBy: "me", splitBetween: ["me", "Asha"] } } } });
+    await press("More for Ferry");
+    await press("It is not for me");
+    await until("Asha alone again", () => text().includes("For Asha"));
   });
   it("starts the costs with those who go, and is told how everyone gets to add to them", async () => {
     await ashaShares();
@@ -263,6 +339,7 @@ describe("a teammate", () => {
     await press("I’ll bring it: First-aid kit");
     await says("You bring it");
     await says("All taken care of");
+    expect(document.querySelector("ul")?.getAttribute("role")).toBe("list");
     await says("0 of 1 packed");
     const box = await until("its box", () => document.querySelector<HTMLInputElement>('.tr-pack input[type="checkbox"]'));
     await act(async () => { box.click(); });
@@ -293,6 +370,17 @@ describe("a teammate", () => {
     expect(shell.shown.at(-1)).toBeNull();
     await act(async () => { shell.opener?.(lisbon); });
     await says("That trip is not shared with you here, or not any more.");
+  });
+  it("who may only look reads which dates suit whom", async () => {
+    await run(asha.host, "update", { trip: lisbon, from: "", to: "" });
+    await ashaShares();
+    const { id } = await suggestDates(asha.trips.ctx(), lisbon, "2030-05-14", "2030-05-21");
+    await asha.trips.can(lisbon, id, true);
+    await open(team.person("u3", "Vic", "viewer"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("Asha can");
+    expect(names().filter((n) => /^(Suggest|I can|Use|More for|Set)/.test(n))).toEqual([]);
   });
   it("who may only look is offered nothing that would fail, and still packs", async () => {
     await ashaShares();

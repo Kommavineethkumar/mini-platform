@@ -24,7 +24,8 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
-  useListMotion(page, row.users.map((u) => u.id));
+  const prices = row.past.length ? [{ amount: sub.amount, currency: sub.currency, until: "" }, ...row.past] : [];
+  useListMotion(page, [...row.users.map((u) => u.id), ...prices.map((p) => `price ${p.until}`)]);
   const pick = (what: (row: Row) => void) => () => { setMenu(null); what(row); };
   const days = sub.cancelDays, uses = row.users.find((u) => u.id === me.id)?.uses;
   const facts = [
@@ -50,13 +51,18 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
       {!mine && where === "decide" && <p class="hint">{`${sub.owner.name} decides. Say below whether you use it.`}</p>}
       {(!over || row.users.length > 0) && <section>
         <h3 class="bi-group">Who uses it</h3>
-        {row.users.length > 0 ? <ul class="bi-users">{row.users.map((u) => <li key={u.id} data-flip-key={u.id}><span>{u.id === me.id ? "You" : u.name}</span><span class="muted">{u.uses ? (u.id === me.id ? "use it" : "uses it") : u.id === me.id ? "don't need it" : "doesn't need it"}</span></li>)}</ul>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        {row.users.length > 0 ? <ul class="bi-users" role="list">{row.users.map((u) => <li key={u.id} data-flip-key={u.id}><span>{u.id === me.id ? "You" : u.name}</span><span class="muted">{u.uses ? (u.id === me.id ? "use it" : "uses it") : u.id === me.id ? "don't need it" : "doesn't need it"}</span></li>)}</ul>
           : <p class="muted">Nobody has said yet.</p>}
         {can && !over && <fieldset class="bi-use"><legend class="sr-only">Do you use it</legend>
           <Button size="sm" pressed={uses === true} onClick={() => onUse(row, uses === true ? undefined : true)}>I use it</Button>
           <Button size="sm" pressed={uses === false} onClick={() => onUse(row, uses === false ? undefined : false)}>I don't need it</Button></fieldset>}
       </section>}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {prices.length > 0 && <section>
+        <h3 class="bi-group">Prices</h3>
+        <ul class="bi-prices">{prices.map((p, i) => <li key={p.until} data-flip-key={`price ${p.until}`}><span>{p.until ? `Until ${fullDate(p.until)}` : `Since ${fullDate(row.past[0]?.until ?? "")}`}</span><span class="num">{sayPrice(p.amount, p.currency, i === 0 && sub.varies)}</span></li>)}</ul>
+      </section>}
       {sub.about && <section><h3 class="bi-group">Good to know</h3><p class="bi-note">{sub.about}</p></section>}
       <p class="hint">{`Everyone in ${team} sees this page. Bills never pays or cancels anything itself${isLong(sub) || over ? "." : ", and does not ask about one that is paid this often."}`}</p>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${sub.name}`} onClose={() => setMenu(null)}>
