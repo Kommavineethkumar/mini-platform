@@ -36,9 +36,10 @@ import { CANT, askWords, hasOthers, type Turnout } from "./replies";
 import { countedKeys, placeSig } from "./gridMotion";
 import { copyDraft } from "./copyEvent";
 import { oneOf, splitDate } from "./oneDate";
+import { endBefore, fromDate } from "./laterDates";
 import { ElsewhereLine } from "./ElsewhereLine";
 import { foundElsewhere, searchSaid } from "./elsewhere";
-import { UndoStack, backSaid, deletedSaid, movedSaid, oneChangedSaid, takeBack, type Undoable } from "./undo";
+import { UndoStack, backSaid, deletedSaid, laterChangedSaid, movedSaid, oneChangedSaid, takeBack, type Undoable } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
@@ -995,11 +996,11 @@ export function App() {
   const onlyThisNow = onlyThis && roomFor(onlyThis.private) === onlyThis.room && !onlyThis.room.readOnly &&
     (onlyThis.private ? ps : rs).entries.some((e) => e.id === onlyThis.id && e.seq === onlyThis.seq) ? onlyThis : null;
   /** One date of a series becomes an event by itself, and the message about it can take both back. */
-  const changeOne = async (o: { room: Room; private: boolean; id: string; series: ScheduleEvent; before: number; seq: number; at: number; value: ScheduleEvent }) => {
+  const changeOne = async (o: { room: Room; private: boolean; id: string; series: ScheduleEvent; before: number; seq: number; at: number; value: ScheduleEvent; /** Set when every later date goes along: the series without them. */ rest?: ScheduleEvent }) => {
     const newId = crypto.randomUUID();
-    const done = await splitDate(o.room, { id: o.id, seq: o.seq, series: o.series, day: dayKey(o.at), value: o.value, newId });
-    if (done.queued) throw new Error("The change to this date is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
-    const said = oneChangedSaid(o.at, Date.now());
+    const done = await splitDate(o.room, { id: o.id, seq: o.seq, series: o.series, day: dayKey(o.at), value: o.value, newId, ...(o.rest ? { rest: o.rest } : {}) });
+    if (done.queued) throw new Error("The change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
+    const said = (o.rest ? laterChangedSaid : oneChangedSaid)(o.at, Date.now());
     offerUndo({ room: o.room, private: o.private, id: o.id, value: o.series, before: o.before, after: done.seq, made: { id: newId, seq: done.made }, day: o.at }, said, `${said}.`);
   };
   /** "Change only Tue, Feb 6", after a drag moved every time: the series goes back, without that date. */
@@ -1015,6 +1016,14 @@ export function App() {
     // Nothing was changed: the date stays part of the series.
     if (eventFingerprint(value) === eventFingerprint(oneOf(s.value, at))) return;
     await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value });
+  };
+  /** Save in the form with "This and later" chosen: the series ends before this date, and another goes on from it. */
+  const saveLater = async (s: Stored, seq: number, at: Span, value: ScheduleEvent) => {
+    const source = reviewedRoom(s, seq);
+    const [rest, from] = [endBefore(s.value, dayKey(at.start)), fromDate(s.value, at)];
+    if (!rest || !from) throw new Error("This date cannot be changed together with the later ones. Change every time instead.");
+    if (eventFingerprint(value) === eventFingerprint(from)) return;
+    await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value, rest });
   };
   /** A new form like the one that is open, which closes without saving. */
   const duplicate = (s: Stored, at: Span) => (draft: Draft) => setOpen({
@@ -1099,7 +1108,7 @@ export function App() {
     setSpoken(`Saved “${value.title}”.`);
   };
 
-  const removeEvent = async (s: Stored, seq: number, which: "one" | "all", day: string) => {
+  const removeEvent = async (s: Stored, seq: number, which: "one" | "later" | "all", day: string) => {
     const source = reviewedRoom(s, seq);
     const series = !oneOff(s.value), shared = !s.private && scope.kind !== "personal";
     const was = { room: source, private: s.private, id: s.id, value: s.value, before: seq, day: dayFromKey(day) ?? s.value.start };
@@ -1109,6 +1118,13 @@ export function App() {
       const saved = await source.update(s.id, skipped, { ifSeq: seq });
       if (saved?.pending) throw new Error("This date’s deletion is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
       offerUndo({ ...was, after: saved?.seq ?? 0 }, deletedSaid({ series, shared, day: was.day }, Date.now()), "Event deleted on this date.");
+      return;
+    }
+    const rest = which === "later" && series ? endBefore(s.value, day) : null;
+    if (rest) {
+      const saved = await source.update(s.id, rest, { ifSeq: seq });
+      if (saved?.pending) throw new Error("The deletion of these dates is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
+      offerUndo({ ...was, after: saved?.seq ?? 0 }, deletedSaid({ series, shared, day: was.day, later: true }, Date.now()), "Event deleted from this date on.");
       return;
     }
     let removed = false;
@@ -1760,6 +1776,7 @@ export function App() {
           preserveProjectClockDates={!editing.private && scope.kind === "project"}
           occurrenceAt={open.at}
           onSaveOne={(value) => saveOne(editing, open.seq, open.at, value)}
+          onSaveLater={(value) => saveLater(editing, open.seq, open.at, value)}
           onDuplicate={canCreate ? duplicate(editing, open.at) : undefined}
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}

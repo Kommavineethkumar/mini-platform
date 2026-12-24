@@ -160,6 +160,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .audience { display: inline-flex; align-items: center; gap: 5px; }
 .mini-dialog .confirm { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
 .mini-dialog .grow { flex: 1; }
+/* Which dates of a series: the question has a line of its own, with the answers under it. */
+.mini-dialog .df:has(> .confirm.which) { flex-wrap: wrap; }
+.mini-dialog .confirm.which { flex: 1 0 100%; }
 
 /* ---------------------------------------------------------------- marks: repeat, only me, live in Mini */
 .schedule-app .marks { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-left: auto; opacity: 0.85; }
