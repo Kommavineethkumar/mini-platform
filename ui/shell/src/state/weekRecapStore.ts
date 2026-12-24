@@ -25,10 +25,10 @@ const MEETINGS = "what meetings decided";
 export async function readWeek(scope: CollabScope, at = Date.now()): Promise<WeekRead> {
   const get = (p: string) => api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/${p}`), missing: string[] = [];
   const theirs = (name: string) => readTeamRoom(scope, STARTER_APPS.event.id, name).catch((e: unknown) => { if (!roomClosed(e) && !missing.includes(MEETINGS)) missing.push(MEETINGS); return []; });
-  const [room, board, milestones, , events, talk] = await Promise.all([readCoreRoom(scope, "goals"), get("board"), get("milestones").catch(() => { missing.push("the milestones"); return null; }), loadIndex(scope), theirs("schedule"), theirs(TALK_ROOM)]);
+  const [room, board, milestones, , events, talk, asked] = await Promise.all([readCoreRoom(scope, "goals"), get("board"), get("milestones").catch(() => { missing.push("the milestones"); return null; }), loadIndex(scope), theirs("schedule"), theirs(TALK_ROOM), readCoreRoom(scope, "asked").catch(() => { missing.push("what polls came to"); return null; })]);
   const entries = room?.entries ?? [], index = indexOf(scope);
   if (index?.status !== "ready") missing.push("what was decided in comments");
-  const offered = { board, milestones, work: workOf(board, milestones), goals: goalsOf(entries, at), items: index ? [...index.entries.values()] : [], events, talk };
+  const offered = { board, milestones, work: workOf(board, milestones), goals: goalsOf(entries, at), items: index ? [...index.entries.values()] : [], events, talk, asked: asked?.entries };
   return { recaps: recapsOf(entries), offer: (week) => linesFor(offered, week, at), missing };
 }
 

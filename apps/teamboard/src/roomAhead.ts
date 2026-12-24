@@ -143,6 +143,12 @@ export function awayWhenDue(id: string, due: string | null, ahead: Ahead | null,
   return s ? (on === today ? awayWords(s, today) : "Away when it is due") : awayLine(id, ahead, today);
 }
 
+/** Away on the very day a task is due, or today while it has none, in full and with who covers. "" for anyone who is there. */
+export function awayThen(id: string, due: string | null, ahead: Ahead | null, today: string): string {
+  const on = due && (daysUntil(due, today) ?? -1) >= 0 ? due : today, s = ahead?.by.get(id)?.away.find((x) => x.from <= on && on <= x.to);
+  return s ? [awayWords(s, today), coverWords(s)].filter(Boolean).join(". ") : "";
+}
+
 const tasksDue = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"} due`;
 export const busyTimes = (spans: readonly Span[], locale?: string): string => spans.map((s) => `${clockWords(s.from, locale)} to ${s.to >= DAY ? "midnight" : clockWords(s.to, locale)}`).join(", ");
 export const dayName = (day: string, today: string): string => `${dayLabel(day, { weekday: "long", month: "long", day: "numeric" })}${day === today ? ", today" : ""}`;

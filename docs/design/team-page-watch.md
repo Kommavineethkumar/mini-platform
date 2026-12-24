@@ -93,5 +93,5 @@ round, several computers), `teamWatches.test.ts` (menu, dialog and list), `teamW
 ## Not done
 
 - Telling people without Mini open. Nothing runs outside their computers.
-- Watching a page behind a sign-in for a team.
+- Watching a page behind a sign-in for a team. [watch-signed-in.md](watch-signed-in.md) is for one person, on purpose.
 - Finding out by itself that somebody left, to take their name off the row.

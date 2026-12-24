@@ -8,6 +8,8 @@ import * as api from "../portal";
 import { Avatar, CopyButton, toast } from "../kitx";
 import { chainAbove, managerChoices } from "../orgchart";
 import { ROLE_LABEL, canOpenSection } from "../perms";
+import { mayStart } from "../answerHere";
+import { meOf } from "./answerParts";
 import { useSession } from "../session";
 import { bare } from "../util";
 import type { OrgTask, Person } from "../types";
@@ -91,7 +93,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
     setError(null);
   };
   const close = () => leave(onClose);
-  const canMessage = !self && canOpenSection("messages", s.role, s.isOperator);
+  const canMessage = !self && canOpenSection("messages", s.role, s.isOperator) && mayStart(meOf(s));
   /** Opens a new message to this person in Messages. An address names one person where a name may not; nothing is sent until it is written. */
   const message = () => leave(() => { onClose(); s.go("messages", { to: person.email || person.name }); });
   /** The board opens and the sheet stays, so a title being written is still there on the way back. */

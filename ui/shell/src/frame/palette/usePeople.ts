@@ -20,6 +20,7 @@ import { appById, contexts } from "../../state/store";
 import { PEOPLE_PREFIX, runPeopleCommand } from "../peopleCommands";
 import type { RowAction } from "../picker/Actions";
 import { teamKnown } from "../../state/teamFindLive";
+import { mayRun } from "../../state/teamWrites";
 import { holdFloating } from "./floating";
 import type { PaletteGroup } from "./bar";
 import { CONTACTS_APP, KEPT_APP, canList, personItem, personOf, personVerbs, placePeople, taskFor, type PeopleHave, type PersonRow, type PersonVerb } from "./people";
@@ -167,7 +168,7 @@ export function usePeople({ on, standalone, q, actions, context, session, before
 
   const all = known.value;
   const togetherWith = (p: FoundPerson): Together | null => { const t = all.get(keyOf(p)), too = inKept(p), k = too && all.get(keyOf(too)); return t ? { ...k, ...t } : null; };
-  const portal = on && team && portalHere();
+  const portal = on && team && portalHere() && mayRun({ id: "platform.team.message.send.v1" });
   const have = (): PeopleHave => ({ actions, portal, standalone, now: Date.now(), did: (id) => !!teamKnown.peek()?.did.has(id), about });
   const items = useMemo(() => (meant && !tasks.length ? meant.people.flatMap(({ p }) => personItem(rowFor(p, meant.ask.want, !!only, togetherWith(p)), togetherWith(p), have()) ?? []) : []), [meant, tasks, all, actions, portal, abouts.value]);
   const theirs = only && meant?.ask.want === "tasks" ? togetherWith(only)?.tasks ?? null : null;

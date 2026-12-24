@@ -1853,6 +1853,7 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
         permit,
     } = job;
     let deadline = Instant::now() + timeout;
+    tz::follow_system();
     // The context first: a call that compiles the worker then holds the compile lock only while it compiles.
     // (Taken in its own statement: the pool's borrow must end before the `await` below.)
     let pooled = rt_pool.take();

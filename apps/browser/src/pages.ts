@@ -1634,8 +1634,8 @@ export async function loadUnseen(tabId: string, url: string, again: boolean, ms:
   if (mode.peek() === "unknown") await resolveMode();
   const get = () => findTab(tabs.peek().tabs, tabId);
   const tab = get();
-  // Frames (no desktop) load only what is shown.
-  if (!tab || mode.peek() === "iframe" || activeTab.peek()?.id === tabId || pages.peek()[tabId]?.elsewhere) return "left";
+  // Frames (no desktop) load only what is shown. A page that an engine draws for this tab already can load anywhere.
+  if (!tab || (mode.peek() === "iframe" && !pages.peek()[tabId]?.wvId) || activeTab.peek()?.id === tabId || pages.peek()[tabId]?.elsewhere) return "left";
   const had = !!pages.peek()[tabId]?.wvId;
   if (had && !again) return "left";
   if (had && (await Promise.race([evalIn<boolean>(tabId, FORM_DIRTY_SCRIPT).catch(() => undefined), sleep(FORM_CHECK_MS).then(() => undefined)])) !== false) return "left";
