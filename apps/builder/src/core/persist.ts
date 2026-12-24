@@ -28,6 +28,8 @@ export interface ProjectInfo {
 const PROJECTS = "builder:projects:v2";
 /** A change an agent wrote for an app that is made already (core/appChange.ts): beside the app, so an open Builder never saves over it. */
 export const changeKey = (projectId: string) => `builder:change:${projectId}`;
+/** The rows of the spreadsheet an app was made from (core/keptRows.ts): beside the app, never in it. */
+export const ROWS_KEY = "builder:rows:";
 const CURRENT = "builder:current";
 /** How old a project's `updatedAt` may get before a save refreshes it in the list. */
 const PROJECT_TOUCH_MS = 60_000;

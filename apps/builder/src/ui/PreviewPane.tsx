@@ -114,6 +114,8 @@ export interface AppStageProps {
   onWidth: (w: StageWidth) => void;
   /** The "With sample data" records, keyed as the app names them. Undefined until a smoke run has seen the app save. */
   sample?: Record<string, string>;
+  /** What that data is, when it is the person's own ("With your rows"). */
+  dataName?: string;
   /** Shown over the app while a change to it runs (BuildProgress.tsx StageBusy). */
   busy?: ComponentChildren;
   /** Point at your app (Labs `labsPointAt`). Absent: no Point button and no pointer in the frame. */
@@ -226,7 +228,7 @@ export interface StagePoint {
  * builder-no-code.md, Part 4): Edit puts those ways on the bar in place of what only matters while trying. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer, where, watch, pointAt, beside, views, map, slots }: AppStageProps) {
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, dataName = "With sample data", busy, point, compare, words, look, sizes, answer, where, watch, pointAt, beside, views, map, slots }: AppStageProps) {
   // Answered only while the app as it stands uses the model (which the person allowed when that was added), not by what its header remembers.
   const answers = answer && draft.app && deriveCaps(draft.app.html, [], []).caps.includes("model") ? answer : undefined;
   const [comparing, setComparing] = useState(false);
@@ -475,7 +477,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         {(!inEdit || beside?.panel) && beside?.toggle}
         {!inEdit && (
           <Segmented label="Data" value={data} onChange={onData}
-            items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
+            items={[{ value: "empty", label: "Empty" }, { value: "sample", label: dataName }]} />
         )}
         {compare && before && !inEdit && (
           <Button size="sm" icon="split" pressed={showCompare} onClick={toggleCompare}
@@ -500,7 +502,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
       </div>}
       {slots?.mode && createPortal(grouped || map ? modes : null, slots.mode)}
       {slots?.tools && createPortal(inEdit ? editTools : showMap ? null : (
-        <StageTools data={data} onData={onData} width={showAll ? "all" : width} sizes={Boolean(sizes)} toggle={beside?.toggle}
+        <StageTools dataName={dataName} data={data} onData={onData} width={showAll ? "all" : width} sizes={Boolean(sizes)} toggle={beside?.toggle}
           onWidth={(v) => { if (v === "all") { take(null); setAllSizes(true); } else { setAllSizes(false); onWidth(v); } }}
           {...(compare && before ? { comparing: showCompare, onCompare: toggleCompare } : {})} onReload={p.reload} narrow={slots.narrow} />
       ), slots.tools)}
@@ -542,8 +544,8 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
 const VIEW_MENU_WIDTH = 230;
 
 /** App first: how the app is tried, in the row under it. The two sizes used most are here; the rest is in the View menu. */
-function StageTools({ data, onData, width, onWidth, sizes, comparing, onCompare, onReload, toggle, narrow = false }: {
-  data: StageData; onData: (d: StageData) => void; width: StageWidth | "all"; onWidth: (w: StageWidth | "all") => void; sizes: boolean;
+function StageTools({ dataName, data, onData, width, onWidth, sizes, comparing, onCompare, onReload, toggle, narrow = false }: {
+  dataName: string; data: StageData; onData: (d: StageData) => void; width: StageWidth | "all"; onWidth: (w: StageWidth | "all") => void; sizes: boolean;
   comparing?: boolean; onCompare?: () => void; onReload: () => void; toggle?: ComponentChildren; narrow?: boolean;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -558,14 +560,14 @@ function StageTools({ data, onData, width, onWidth, sizes, comparing, onCompare,
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           setMenu(menu ? null : { x: Math.max(8, r.right - VIEW_MENU_WIDTH), y: narrow ? r.bottom + 4 : r.top - 6 });
-        }}>View{width !== "wide" ? `: ${WIDTH_WORD[width]}` : data === "sample" ? ": sample data" : ""}</Button>
+        }}>View{width !== "wide" ? `: ${WIDTH_WORD[width]}` : data === "sample" ? `: ${dataName.replace(/^With /, "")}` : ""}</Button>
       {menu && (
         <Popover x={menu.x} y={menu.y} up={!narrow} width={VIEW_MENU_WIDTH} label="View" onClose={() => setMenu(null)}>
           {widths.map((w) => (
             <MenuItem key={w} icon={WIDTH_ICON[w]} check={width === w} onClick={pick(() => onWidth(w))}>{WIDTH_WORD[w]}</MenuItem>
           ))}
           {widths.length > 0 && <MenuSep />}
-          <MenuItem icon="db" check={data === "sample"} onClick={pick(() => onData(data === "sample" ? "empty" : "sample"))}>With sample data</MenuItem>
+          <MenuItem icon="db" check={data === "sample"} onClick={pick(() => onData(data === "sample" ? "empty" : "sample"))}>{dataName}</MenuItem>
           {onCompare && <MenuItem icon="split" check={comparing === true} onClick={pick(onCompare)}>Compare versions</MenuItem>}
           <MenuItem icon="refresh" onClick={pick(onReload)}>Reload the app</MenuItem>
         </Popover>

@@ -1165,6 +1165,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
             // The worker checks every record and says which do not fit, so one wrong value does not refuse the whole list here.
             records: { type: "array", minItems: 1, maxItems: IMPORT_ROWS, items: { type: "object", properties: Object.fromEntries(given(t).map((f) => [f.name, { description: fieldHint(tables, f) }])) }, description: `The ${t.many}` },
             match: { type: "string", enum: given(t).filter((f) => f.type !== "list" && f.type !== "long").map((f) => f.name), description: `The field that says a ${t.one} is here already. Such a one is changed, not added again. Without it, all are added` },
+            once: { type: "string", pattern: "^[A-Za-z0-9_-]{8,60}$", description: "A name for this list. The same list sent again under it is not added twice" },
           },
           required: ["records"],
           additionalProperties: false,
@@ -1232,6 +1233,8 @@ export interface RecordWorkerConfig {
   pageMax: number;
   preview: number;
   importRows: number;
+  /** kv prefix of the lists that came in with "once". Outside `prefix`: it is no record. */
+  once: string;
   /** The app's name, for what a refusal says. */
   app: string;
 }
@@ -1246,6 +1249,7 @@ export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app
     pageMax: RECORD_LIMITS.pageMax,
     preview: RECORD_LIMITS.preview,
     importRows: IMPORT_ROWS,
+    once: "tb-once:",
     app,
   };
 }
@@ -1421,12 +1425,22 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       if (list.length === 0) throw new Error(`Give the ${t.many} to bring in, as "records".`);
       if (list.length > cfg.importRows) throw new Error(`Give at most ${cfg.importRows} ${t.many} at a time, and call again for the rest.`);
       if (q.match !== undefined && !t.fields.some((f) => f.name === q.match && f.type !== "file")) throw new Error(`"match" must be a field of the ${t.many}.`);
+      const once = typeof q.once === "string" && /^[\w-]{8,60}$/.test(q.once) ? q.once : "";
+      if (q.once !== undefined && !once) throw new Error('"once" is 8 to 60 letters, digits, - or _.');
       await mayChange(ctx, t, "change");
+      const seen = `${cfg.once}${t.name}:${once}`;
+      const had = once ? ((await ctx.cap("storage.kv", "get", { key: seen })) as { value?: unknown } | null) : null;
+      if (had?.value) return { added: 0, updated: 0, skipped: list.length, problems: [] };
       const rows = reader(ctx);
       const linked = await rows.linked(linkedTo.filter((name) => name !== t.name));
       const own = await rows.whole(t.name);
-      const taker = takeRows(tools, cfg.tables, t, (name) => (name === t.name ? own : Array.from((linked.get(name) ?? none).values())), { limit: cfg.rows, each: true, ...(q.match === undefined ? {} : { match: String(q.match) }) });
-      list.forEach((item, i) => taker.take(i + 1, item));
+      // With "once" a row always gets the same id: a call that broke off halfway writes over what it had written.
+      let row = 0;
+      const taker = takeRows(once ? { ...tools, id: () => `${once}-${row}` } : tools, cfg.tables, t, (name) => (name === t.name ? own : Array.from((linked.get(name) ?? none).values())), { limit: cfg.rows, each: true, ...(q.match === undefined ? {} : { match: String(q.match) }) });
+      list.forEach((item, i) => {
+        row = i + 1;
+        taker.take(row, item);
+      });
       const { added, updated, skipped, problems } = taker.done();
       const save = [...updated.map((u) => u.to), ...added];
       // A part at a time: one write takes 4 MB.
@@ -1445,6 +1459,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
           throw new Error(from === 0 ? `Nothing was saved. ${why}` : `Only ${from} of ${save.length} ${t.many} were saved. ${why}`);
         }
       }
+      if (once) await ctx.cap("storage.kv", "set", { key: seen, value: Date.now() });
       return { added: added.length, updated: updated.length, skipped, problems };
     };
   }
