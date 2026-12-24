@@ -24,7 +24,7 @@ Notes has no private API. The view calls `notes.create.v1`, `notes.list.v1` and 
 ```ts file=../apps/notes/src/api.ts lines=1-12
 // The UI talks to the same actions an agent would: one code path (src/worker.ts) for both.
 import { mini } from "@mini/sdk";
-import type { NoteKind, NotesActions } from "./core";
+import type { AgentAccess, NoteKind, NotesActions } from "./core";
 import type { ImportFile } from "./portable";
 
 const notes = mini.typed<NotesActions>();
@@ -133,12 +133,12 @@ Publishing the pinned notes is a courtesy to the person, so a failure is logged 
 ### 6. Autosave and being a good frame
 
 ```ts file=../apps/notes/src/App.tsx lines=80-85
+  }
+  return count;
 }
 export const APP_NAME = "Notes";
 
 /** The shell title band: the open note (the app name as its subtitle), or the app and its note count when nothing is open. */
-export function notesTitle(sel: Sel["kind"], draft: string, count: number | undefined): [title: string, subtitle: string | undefined] {
-  if (sel === "none") return [APP_NAME, count === undefined ? undefined : `${count} ${count === 1 ? "note" : "notes"}`];
 ```
 
 The editor saves 700 ms after typing stops. When the view is hidden or the workspace changes it **flushes at once**, so switching away never loses text; when it becomes visible again it reloads, because an action may have changed the data in the meantime. It also opens the note named by `mini.view.params` when it is opened from the sidebar or a Dashboard card.
@@ -146,8 +146,8 @@ The editor saves 700 ms after typing stops. When the view is hidden or the works
 The same component reacts to the workspace changing and to visibility:
 
 ```ts file=../apps/notes/src/App.tsx lines=93-94
-}
-
+  ta.select();
+  return document.execCommand("copy") ? Promise.resolve() : Promise.reject(new Error("copy blocked"));
 ```
 
 ### 7. Errors in plain words
@@ -158,7 +158,7 @@ The same component reacts to the workspace changing and to visibility:
     text, pinned, expectedWorkspace, ...(forkOf ? { forkOf } : {}), ...(kind ? { kind } : {}),
   }),
   /** `expectedUpdatedAt`: refuse the write when the note changed after that time (a change made from a text read earlier). */
-  update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind }, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace, ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}) }).then((r) => r.note),
+  update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess }, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace, ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}) }).then((r) => r.note),
   /** Moves the note to Trash; `permanent` deletes it for good. */
   remove: (id: string, expectedWorkspace?: string, permanent = false, expectedTrashedAt?: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true, expectedTrashedAt } : {}) }).then((r) => r.deleted),
   restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
@@ -177,6 +177,25 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
 ### 8. Being a good citizen of Mini
 
 ```json file=../apps/notes/manifest.json lines=231-283
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "text": {"type": "string"},
+                "kind": {"type": "string"},
+                "pinned": {"type": "boolean"},
+                "createdAt": {"type": "number", "description": "ms time"},
+                "updatedAt": {"type": "number", "description": "ms time"},
+                "snippet": {"type": "string", "description": "the words around the match"}
+              }
+            }
+          }
+        },
         "required": [
           "notes"
         ]
@@ -191,7 +210,7 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
     {
       "id": "notes.get.v1",
       "title": "Read a note",
-      "description": "Reads one note by its id: its text and when it last changed. A note in Trash is not read.",
+      "description": "Reads one note by its id: its text and when it last changed. A note in Trash is not read. agentAccess read means agents may read this note but not change it.",
       "input": {
         "type": "object",
         "properties": {
@@ -211,25 +230,6 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
-          }
-        },
-        "required": [
-          "note"
-        ]
-      },
-      "sideEffect": "none",
-      "handler": "worker"
-    },
-    {
-      "id": "notes.update.v1",
-      "title": "Update a note",
-      "description": "Changes a note's text, pinned state and/or kind.",
-      "input": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
 ```
 
 Three intents make Notes a target of "send to": a link, some text or "new note" from any other app lands in a note, with `map` shaping the incoming data into the action's input. The widget declaration makes a "Pinned notes" card on the Dashboard whose rows open the note. See [Integrating with Mini](integrating.md).

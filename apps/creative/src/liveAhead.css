@@ -50,7 +50,9 @@
 .creative-app .ticket-mine { display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); animation: ticket-in var(--dur-base) var(--ease-pop) both; }
 .creative-app .ticket-mine.out { background: transparent; color: var(--muted); }
 .creative-app .ticket-problem { display: flex; align-items: center; gap: var(--sp-05); margin: 0; font-size: var(--fs-micro); color: var(--danger-ink, var(--danger)); }
-.creative-app .ticket[data-mine="out"] { opacity: .72; }
+/* Not going: the stub loses its colour and the title goes quiet; the words stay readable. */
+.creative-app .ticket[data-mine="out"] { --k-wash: transparent; --k-ink: var(--muted); }
+.creative-app .ticket[data-mine="out"] .ticket-title { color: var(--muted); }
 
 /* ---------------------------------------------------------------- warmth */
 
@@ -64,12 +66,12 @@
 .creative-app .ticket::before { content: ""; position: absolute; inset: -1px; z-index: -1; border: 1px solid var(--k); border-radius: inherit; opacity: 0; pointer-events: none; } /* style-ok: local stacking, the glow sits under the ticket's own content */
 .creative-app .ticket[data-warmth="soon"] { border-color: color-mix(in oklab, var(--k) 45%, var(--hair)); }
 .creative-app .ticket[data-warmth="soon"]::before { animation: ticket-breathe var(--dur-loop-slow) var(--ease-in-out) infinite; }
-.creative-app .ticket[data-warmth="soon"] .ticket-near { background: var(--k); color: var(--on-accent, var(--ground)); }
+.creative-app .ticket[data-warmth="soon"] .ticket-near { background: var(--k-ink); color: var(--ground-solid); } /* the kind's ink as the fill: white on the fills themselves was 1.6:1 in dark */
 
 /* Starting now, and on: lit in the kind's colour, with a live dot. */
 .creative-app .ticket[data-warmth="now"], .creative-app .ticket[data-warmth="on"] { border-color: var(--k); background: linear-gradient(135deg, var(--k-wash), var(--raised) 70%); }
 .creative-app .ticket[data-warmth="now"] { animation: ticket-in var(--dur-enter) var(--ease-pop) both, ticket-lit var(--dur-slow) var(--ease-pop); }
-.creative-app .ticket[data-warmth="now"] .ticket-near, .creative-app .ticket[data-warmth="on"] .ticket-near { background: var(--k); color: var(--on-accent, var(--ground)); }
+.creative-app .ticket[data-warmth="now"] .ticket-near, .creative-app .ticket[data-warmth="on"] .ticket-near { background: var(--k-ink); color: var(--ground-solid); }
 .creative-app .ticket-live-dot { position: relative; display: inline-block; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--k, var(--danger)); }
 .creative-app .ticket-live-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; animation: ticket-ping var(--dur-loop) var(--ease-exit) infinite; }
 .creative-app .ticket-go { flex: 1; justify-content: center; }
