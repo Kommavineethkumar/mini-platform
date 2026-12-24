@@ -219,3 +219,70 @@ describe("putting one off", () => {
     expect(calls.at(-1)?.input).toEqual({ id: "sam", text: "Call Sam", at: new Date(was).toISOString(), about });
   });
 });
+describe("finding one", () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `r${i}`, text: ["Call Sam about rent", "Pay the rent", "Water plants"][i] ?? `Task ${i}`, when: "Once", nextAt: Date.now() + (i + 2) * 3_600_000 }));
+  const find = () => root.querySelector<HTMLInputElement>('input[aria-label="Find a reminder"]');
+  it("has no field for a short list, and one once there are many", async () => {
+    list = many(8);
+    await mount();
+    expect(find()).toBeNull();
+    invalidateLoadCache(); act(() => { render(null, root); });
+    list = many(9);
+    await mount();
+    expect(find()).not.toBeNull();
+  });
+  it("keeps those with every word typed, says how many, and Escape shows them all", async () => {
+    list = many(10);
+    await mount();
+    type("Find a reminder", "rent");
+    expect(names()).toEqual(["Call Sam about rent", "Pay the rent"]);
+    expect(root.querySelector(".rem-find [role=status]")!.textContent).toBe("2 reminders shown");
+    type("Find a reminder", "rent sam");
+    expect(names()).toEqual(["Call Sam about rent"]);
+    expect(root.querySelector(".rem-count")!.textContent).toContain("1 of 10 reminders");
+    act(() => { find()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(names()).toHaveLength(10);
+  });
+  it("says when none match, and one press shows them all with the keyboard in the field", async () => {
+    list = many(10);
+    await mount();
+    type("Find a reminder", "zebra");
+    expect(names()).toEqual([]);
+    expect(root.textContent).toContain("No reminders match");
+    await press("Show all reminders");
+    expect(names()).toHaveLength(10);
+    expect(document.activeElement).toBe(find());
+  });
+  it("keeps the one being changed while it is looked for another", async () => {
+    list = many(10);
+    await mount();
+    await press("Change Water plants");
+    type("Find a reminder", "sam");
+    expect(root.querySelectorAll(".rem-edit")).toHaveLength(1);
+    expect(names()).toEqual(["Call Sam about rent"]);
+  });
+  it("asked for from the launcher, one shows whatever is looked for, and later searches keep the keyboard", async () => {
+    list = many(10);
+    await mount();
+    const open = async (at: number) => { act(() => { render(h(RemindersPage, { params: { sub: "r2", at }, navigate, openApp: () => {}, toast: () => {} } as unknown as PageProps), root); }); await settle(); };
+    type("Find a reminder", "rent");
+    await open(1);
+    expect((document.activeElement as HTMLElement).dataset.row).toBe("r2");
+    find()!.focus();
+    type("Find a reminder", "rent"); await settle();
+    type("Find a reminder", ""); await settle();
+    expect(document.activeElement).toBe(find());
+    type("Find a reminder", "rent");
+    await open(2);
+    expect((document.activeElement as HTMLElement).dataset.row).toBe("r2");
+  });
+  it("shows a new one that would not match", async () => {
+    list = many(10);
+    await mount();
+    type("Find a reminder", "rent");
+    type("New reminder", "timer 20 min for laundry");
+    await submit();
+    expect(find()!.value).toBe("");
+    expect(names()).toContain("Laundry");
+  });
+});

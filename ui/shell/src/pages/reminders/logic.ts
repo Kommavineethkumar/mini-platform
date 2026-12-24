@@ -5,7 +5,8 @@ import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { readDays, readRepeats, type Repeats } from "@mini/types/reminderDays";
 import { quickOf, quickRow, type QuickRow } from "../../frame/palette/quickAdd";
 import { addDays, atMinute, parseQuickAdd, startOfDay, type DateOrder } from "../../state/quickAdd";
-import { HOUR_MS, NEAR_MS, REMINDER_SET } from "../../state/reminderTimersModel";
+import { HOUR_MS, NEAR_MS, REMINDER_SET, timerName } from "../../state/reminderTimersModel";
+import { hasWords } from "../../state/words";
 
 export interface Reminder { id: string; text: string; /** One-time, or the host's words for how it repeats. */ repeat: string | null; at: number | null; /** How it repeats, as setting it again takes it. Absent on one set before Mini kept it: that one can only be taken off. */ every?: string; daily?: string; /** With `daily`: only on these days of the week, 0 is Sunday. */ days?: number[]; /** From `at` on, every month or year, on this day of the month. */ repeats?: Repeats; day?: number; about?: ReminderAbout }
 export type Group = "Now" | "Today" | "Tomorrow" | "Later" | "Repeating";
@@ -45,6 +46,10 @@ const ORDER: readonly Group[] = ["Now", "Today", "Tomorrow", "Later", "Repeating
 /** The groups that hold something, in the order of time. */
 export const grouped = (all: readonly Reminder[], now: number): { name: Group; rows: Reminder[] }[] =>
   ORDER.map((name) => ({ name, rows: all.filter((r) => groupOf(r, now) === name) })).filter((g) => g.rows.length > 0);
+
+/** Those whose own words hold every word typed, in any order. The one being changed stays, so typing never takes its fields away. */
+export const findIn = (all: readonly Reminder[], typed: string, editing: string | null): readonly Reminder[] =>
+  typed.trim() ? all.filter((r) => r.id === editing || hasWords(typed, [timerName(r.text)])) : all;
 
 /** True while its last hour runs, so the row shows a clock that moves. */
 export const counting = (r: Reminder, now: number): boolean => !r.repeat && r.at !== null && r.at > now && r.at - now <= NEAR_MS;

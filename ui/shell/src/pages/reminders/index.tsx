@@ -1,7 +1,7 @@
 // Reminders: every reminder and timer Mini keeps, soonest first, with a field that takes a plain sentence. A row counts down in its
 // last hour. Taking one off or putting it off can be undone; changing one keeps its id, so its timer moves with it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, IconButton, MenuItem, PageHead, Popover, Select } from "@mini/kit";
+import { Button, Empty, Field, Icon, IconButton, MenuItem, PageHead, Popover, Select } from "@mini/kit";
 import { formatRemaining } from "@mini/sdk/activities";
 import { dayKept, readDays, repeatSaid, wallAt } from "@mini/types/reminderDays";
 import { api, explain } from "../../api/client";
@@ -17,7 +17,7 @@ import { useLoad, useNow, useRowMotion } from "../common/hooks";
 import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
-import { EVERY, EXAMPLES, counting, groupOf, grouped, previewOf, putOffTimes, readReminders, readTyped, setInput, type Reminder } from "./logic";
+import { EVERY, EXAMPLES, counting, findIn, groupOf, grouped, previewOf, putOffTimes, readReminders, readTyped, setInput, type Reminder } from "./logic";
 import { StopwatchCard, TimerStarts } from "./Timers";
 import "./reminders.css";
 
@@ -58,6 +58,8 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
   }, [list.reload]);
 
   const [typed, setTyped] = useState("");
+  const [find, setFind] = useState("");
+  const finder = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const order = useMemo(() => dateOrder(), []);
   const field = useRef<HTMLInputElement>(null);
@@ -67,7 +69,7 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
     const made = readTyped(typed, Date.now(), order);
     if (!made || made.ask || busy) { field.current?.focus(); return; }
     setBusy(true);
-    try { await call(REMINDER_SET, made.input); setTyped(""); await list.reload(); } catch (e) { failed(e); } finally { setBusy(false); field.current?.focus(); }
+    try { await call(REMINDER_SET, made.input); setTyped(""); setFind(""); await list.reload(); } catch (e) { failed(e); } finally { setBusy(false); field.current?.focus(); }
   };
 
   const [editing, setEditing] = useState<string | null>(null);
@@ -89,15 +91,25 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
     try { await call(REMINDER_SET, next); void list.reload(); said(`Put off until ${nextSaid(at, Date.now())}`, "clock", r); } catch (e) { failed(e); }
   };
 
-  const groups = grouped(all, now);
+  // A list that got short again while it is looked through keeps the field until it is cleared.
+  const long = all.length > STOPS_FROM || !!find, shown = findIn(all, find, editing);
+  const clear = () => { setFind(""); finder.current?.querySelector("input")?.focus(); };
+  const groups = grouped(shown, now);
   const rows = useRef<HTMLDivElement>(null);
-  useRowStops(() => rows.current, ".rem-row", all.length > STOPS_FROM);
+  useRowStops(() => rows.current, ".rem-row", shown.length > STOPS_FROM);
   useRowMotion(rows, groups.flatMap((g) => g.rows.map((r) => r.id)));
-  const found = !!at && all.some((r) => r.id === at);
+  const found = !!at && shown.some((r) => r.id === at);
+  /** Which asking has had its row: one that comes back as a search is cleared does not take the keyboard again. */
+  const went = useRef("");
+  // Asked for by name from the launcher: it shows, whatever was being looked for here.
+  useEffect(() => { if (at) setFind(""); }, [at, asked]);
   useEffect(() => {
-    const row = found ? rows.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(at)}"]`) : null;
-    row?.scrollIntoView?.({ block: "nearest" });
-    row?.focus({ preventScroll: true });
+    const asking = `${at} ${String(asked)}`;
+    const row = found && went.current !== asking ? rows.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(at)}"]`) : null;
+    if (!row) return;
+    went.current = asking;
+    row.scrollIntoView?.({ block: "nearest" });
+    row.focus({ preventScroll: true });
   }, [found, at, asked]);
 
   return (
@@ -119,6 +131,14 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
           : all.length === 0 ? <Empty icon="bell" title="No reminders" sub="Try one of these, then change the words."
               action={<div class="rem-examples">{EXAMPLES.map((x) => <Button key={x} size="sm" onClick={() => { setTyped(x); field.current?.focus(); }}>{x}</Button>)}</div>} />
           : <div ref={rows} class="rem-groups">
+              {long && <div ref={finder} class="rem-find">
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape in the field inside clears it, as in Settings search; the box itself is not a control */}
+                <div onKeyDown={(e) => { if (e.key === "Escape" && find) { e.preventDefault(); e.stopPropagation(); setFind(""); } }}>
+                  <Field ariaLabel="Find a reminder" placeholder="Find a reminder" icon="search" type="search" value={find} onInput={setFind} />
+                </div>
+                <span class="sr-only" role="status">{find.trim() ? (shown.length ? `${plural(shown.length, "reminder")} shown` : "No reminders match") : ""}</span>
+              </div>}
+              {!shown.length && <Empty icon="search" title="No reminders match" sub="Try fewer or other words." action={<Button onClick={clear}>Show all reminders</Button>} />}
               {groups.map((g) => (
                 <section key={g.name} aria-label={g.name}>
                   <h2 class="cap">{g.name}</h2>
@@ -133,7 +153,7 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
                   </ul>
                 </section>
               ))}
-              <p class="muted rem-count">{plural(all.length, "reminder")}. One-time reminders also count down in the top bar in their last hour.</p>
+              <p class="muted rem-count">{find.trim() ? `${shown.length} of ${plural(all.length, "reminder")}` : plural(all.length, "reminder")}. One-time reminders also count down in the top bar in their last hour.</p>
             </div>}
       </Body>
     </Page>
