@@ -978,10 +978,15 @@ describe("App keys act on the state the previous key left", () => {
       expect(host.querySelector(".side")).not.toBeNull();
       await close();
       expect(host.querySelector(".side")).toBeNull();
+      // Opened again, or never closed, the panel shows what it did before: the results of no search are an empty tab.
+      const front = () => host.querySelector('.side [role="tab"][aria-selected="true"]')?.textContent;
       await pressAll("s");
+      expect(front()).toBe("Contents");
+      await act(() => { must([...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')].find((t) => t.textContent === "Pages")).click(); });
       await act(() => { key("f", { ctrlKey: true }); });
+      expect(front()).toBe("Results");
       await close();
-      expect(host.querySelector(".side")).not.toBeNull();
+      expect(front()).toBe("Pages");
     } finally { globalThis.ResizeObserver = real; }
   });
 
