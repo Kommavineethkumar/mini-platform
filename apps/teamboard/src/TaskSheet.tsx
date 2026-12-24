@@ -7,7 +7,7 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, modKey, modPressed, useCollabRoom } from "@mini/kit";
+import { Avatar, BotAvatar, Button, DateField, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, modKey, modPressed } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, isEmptyValue, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
@@ -22,6 +22,7 @@ import { ReviewedTaskEdits } from "./ReviewedTaskEdits";
 import { ReviewCoverage } from "./ReviewCoverage";
 import { coveragePending } from "./coveragePending";
 import { onTaskChanges } from "./taskRefresh";
+import { CommentWriters, TaskPeople, useSayWriting } from "./presence";
 import { TaskProposals } from "./TaskProposals";
 import { usePlanTime } from "./PlanTime";
 import { proposalPending } from "./proposalPending";
@@ -75,7 +76,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   // what the portal last said, for the patch and its conflict check
   const base = useRef(task);
   const baseTask = base.current;
-  const presence = useCollabRoom(presenceRoom);
+  const writing = useSayWriting(presenceRoom, task.id);
   useEffect(() => () => presenceRoom?.setPresence({editing:null}), [presenceRoom]);
   const { account, org, workspace, project } = mini.context ?? {};
   const sheet = useMemo(() => ({ open: true }), [account, workspace, task.id, task.projectId]);
@@ -284,6 +285,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [replyTo, renderReplyTo] = useState<string | null>(null);
   const [text, renderText] = useState("");
   const commentDraft = useRef<{ text: string; parent: string | null }>({ text: "", parent: null });
+  const commentBox = useRef<HTMLInputElement>(null);
   const setText = (value: string) => { commentDraft.current.text = value; renderText(value); };
   const setReplyTo = (value: string | null) => { commentDraft.current.parent = value; renderReplyTo(value); };
   const [posting, setPosting] = useState(false);
@@ -622,6 +624,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     stopCommentReveal.current = stop;
     viewport?.addEventListener("scroll", onScroll, { passive: true });
     postingComment.current = true;
+    writing.stop();
     setPosting(true);
     setPostError(null);
     try {
@@ -820,11 +823,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}{moreButton}<Button onClick={close}>Close</Button></>
           )
         }>
-        <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
+        <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:el===commentBox.current?null:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>{ writing.stop(); presenceRoom?.setPresence({editing:null}); }}>
           {linked}
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
-          <CollabAvatarStack peers={presence.peers.filter(p=>p.selection?.includes(task.id))}/>
-          <CollabFieldLock peers={presence.peers} field={`${task.id}:ts-notes`} />
+          <TaskPeople room={presenceRoom} taskId={task.id} meId={meId} />
           {(task.labels.length > 0 || blockedByServer(task)) && (
             <div class="t-labels">
               <BlockedPill task={task} />
@@ -1013,8 +1015,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <ErrorNote error={postError} />
             {canEdit && (
               <div><div class="cm-new">
-                <input class="inp" aria-label="Write a comment" aria-describedby={replyTo ? "ts-reply-context" : undefined} placeholder="Write a comment" value={text} maxLength={4000} disabled={posting} readOnly={!!discard}
-                  onInput={(e) => { if (!postingComment.current && !currentDiscard.current) setText(e.currentTarget.value); }}
+                <input class="inp" ref={commentBox} aria-label="Write a comment" aria-describedby={[replyTo && "ts-reply-context", presenceRoom && "ts-writing"].filter(Boolean).join(" ") || undefined} placeholder="Write a comment" value={text} maxLength={4000} disabled={posting} readOnly={!!discard}
+                  onInput={(e) => { if (!postingComment.current && !currentDiscard.current) { setText(e.currentTarget.value); writing.typed(e.currentTarget.value); } }}
                   onCompositionStart={() => composeComment(true)}
                   onCompositionEnd={e => { if (!postingComment.current) setText(e.currentTarget.value); composeComment(false); }}
                   onKeyDown={(e) => {
@@ -1023,7 +1025,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                     if (!e.repeat) void post();
                   }} />
                 <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting || unfinishedComment || !!discard} />
-              </div>{replyTo && <p><span id="ts-reply-context" role="status">Replying to a comment{typeof parentAuthor === "string" && parentAuthor.trim() && parentExcerpt
+              </div><CommentWriters id="ts-writing" room={presenceRoom} taskId={task.id} meId={meId} />{replyTo && <p><span id="ts-reply-context" role="status">Replying to a comment{typeof parentAuthor === "string" && parentAuthor.trim() && parentExcerpt
                 ? ` by ${parentAuthor} · “${parentExcerpt}”` : ". Parent context isn’t confirmed."}</span>{" "}
                 <button type="button" class="btn ghost sm" disabled={posting || !!discard} onClick={() => { if (!postingComment.current && !currentDiscard.current) setReplyTo(null); }}>Cancel reply</button>
               </p>}{!personal && <details class="set-disc"><summary>Mention someone</summary><label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value=""
