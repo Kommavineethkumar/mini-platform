@@ -3,13 +3,13 @@
    pace line once a slide runs over its notes. */
 
 /* Writing: docked at the bottom right of the board, over the stage, under the toasts. */
-.canvas-app .notes-panel { position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 7; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-1); width: min(320px, calc(100% - var(--sp-6))); padding: var(--sp-15) var(--sp-2) var(--sp-2); border: 1px solid var(--hair); border-radius: min(var(--c-pop-r, var(--r-md)), 12px); background: var(--c-pop-c, var(--pop)); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--c-pop-sh, var(--pop-shadow)); animation: canvas-msg var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 matches the other board notes: over the bubbles (6), under the toasts (10); popover radius clamp (12px) */
+.canvas-app .notes-panel { position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 7; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-1); width: min(320px, calc(100% - var(--sp-6))); padding: calc(var(--sp-15) + 1px) calc(var(--sp-2) + 1px) calc(var(--sp-2) + 1px); border: 0; border-radius: min(var(--c-pop-r, var(--r-md)), 12px); background: var(--c-pop-c, var(--pop)); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--c-pop-sh, var(--pop-shadow)); animation: canvas-msg var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 matches the other board notes: over the bubbles (6), under the toasts (10); popover radius clamp (12px) */
 /* It takes the overview's corner, so the overview steps aside, fading, until the panel is closed. */
 .canvas-app:has(.notes-panel) .canvas-overview[data-shown] { opacity: 0; pointer-events: none; }
 .canvas-app .notes-panel-head { display: flex; align-items: center; gap: var(--sp-1); }
 .canvas-app .notes-panel-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-weight: 600; }
 .canvas-app .notes-panel-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.canvas-app .notes-panel-field { box-sizing: border-box; width: 100%; min-height: 6em; max-height: 40vh; padding: var(--sp-15) var(--sp-2); border: 1px solid var(--hair); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: 16px clamp, so a look with round fields cannot turn a tall box into a stadium */ background: var(--ground); color: var(--ink); font: inherit; line-height: 1.5; resize: vertical; }
+.canvas-app .notes-panel-field { box-sizing: border-box; width: 100%; min-height: 6em; max-height: 40vh; padding: var(--sp-15) var(--sp-2); border: 1px solid transparent; box-shadow: var(--c-field-sh, var(--field-ring)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: 16px clamp, so a look with round fields cannot turn a tall box into a stadium */ background: var(--ground); color: var(--ink); font: inherit; line-height: 1.5; resize: vertical; }
 .canvas-app .notes-panel-field:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .notes-panel-field::placeholder { color: var(--muted); }
 .canvas-app .notes-panel-empty { margin: var(--sp-1) 0; color: var(--muted); }
@@ -25,7 +25,7 @@
 @media (forced-colors: active) { .canvas-app .notes-panel { border: 1px solid CanvasText; } }
 
 /* Presenting: a strip above the presenter's bar, wide enough to read at a glance, short enough to leave the slide. */
-.canvas-app .canvas-notes-strip { position: relative; box-sizing: border-box; width: min(640px, calc(100% - var(--sp-6))); margin: 0 0 var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: min(var(--c-pop-r, var(--r-md)), 12px); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); } /* style-ok: popover radius clamp (12px) so a short panel never becomes a stadium */
+.canvas-app .canvas-notes-strip { position: relative; box-sizing: border-box; width: min(640px, calc(100% - var(--sp-6))); margin: 0 0 var(--sp-1); padding: calc(var(--sp-2) + 1px) calc(var(--sp-3) + 1px); border: 0; border-radius: min(var(--c-pop-r, var(--r-md)), 12px); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); } /* style-ok: popover radius clamp (12px) so a short panel never becomes a stadium */
 .canvas-app .canvas-notes-say { max-height: 24vh; overflow-y: auto; font-size: var(--fs-lead); line-height: 1.55; }
 .canvas-app .canvas-notes-say p { margin: 0 0 var(--sp-05); }
 .canvas-app .canvas-notes-none { color: var(--muted); }
