@@ -46,7 +46,7 @@
 .creative-app .live-faces { display: inline-flex; flex: none; }
 .creative-app .live-face {
   display: inline-grid; place-items: center; width: 22px; height: 22px; margin-inline-start: -6px; /* style-ok: faces overlap by a third */
-  border: 2px solid var(--c-card-c, var(--raised)); border-radius: var(--r-round); background: var(--peer, var(--fill2)); color: var(--on-peer);
+  border: 2px solid var(--raised); border-radius: var(--r-round); background: var(--peer, var(--fill2)); color: var(--on-peer);
   font-size: var(--fs-micro); font-weight: var(--fw-semibold); animation: live-face-in var(--dur-slow) var(--ease, ease-out) both;
 }
 .creative-app .live-face:first-child { margin-inline-start: 0; }

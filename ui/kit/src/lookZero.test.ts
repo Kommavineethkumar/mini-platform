@@ -34,7 +34,6 @@ const ADDED_RULES: readonly string[] = [
   // An offer stands on the ground it is on: a Banner without its wash (offerLine.css).
   ".mini-banner.mini-offer{background: transparent;}",
   ".mini-banner.mini-offer .mini-banner-glyph{color: var(--muted);}",
-<<<<<<< /tmp/rs-0
   // The "Plan time" panel Board and Canvas share: a length, the open times as menu rows and one muted line (planTime.css).
   ".plan-pop{display: flex;flex-direction: column;gap: var(--sp-2);padding: var(--sp-15);}",
   ".plan-pop .mini-seg{display: flex;}",
@@ -45,10 +44,8 @@ const ADDED_RULES: readonly string[] = [
   ".plan-times p:not(:first-child){padding-top: var(--sp-15);}",
   ".plan-times p{padding-bottom: var(--sp-1);}",
   ".plan-wait{height: var(--menu-row);display: flex;align-items: center;padding: 0 var(--sp-2);}",
-=======
   // Time set aside in Schedule (Labs): one button on a line of its own, whose words may take two lines (asideTime.css).
   ".btn.mini-aside{align-self: flex-start;justify-self: start;max-width: 100%;white-space: normal;text-align: start;font-variant-numeric: tabular-nums;}",
->>>>>>> /tmp/rs-2
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).

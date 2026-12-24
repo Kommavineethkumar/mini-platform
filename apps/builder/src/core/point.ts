@@ -29,6 +29,8 @@ export interface Pointed {
   path: string;
   /** The start of its markup, so the model can find it in the file. */
   html: string;
+  /** All of the words in it, where it has one piece of text and no more. */
+  words?: string;
 }
 
 const MAX_TEXT = 40;
@@ -36,7 +38,7 @@ const MAX_HTML = 160;
 
 /** Reads a `pointed` message from the frame; anything malformed is dropped. */
 export function readPointed(data: Record<string, unknown>): Pointed | null {
-  const { kind, text, path, html } = data;
+  const { kind, text, path, html, words } = data;
   if (typeof kind !== "string" || typeof path !== "string" || !kind || !path) return null;
   if (path.length > 600 || kind.length > 20) return null;
   return {
@@ -44,6 +46,7 @@ export function readPointed(data: Record<string, unknown>): Pointed | null {
     text: typeof text === "string" ? clip(text.replace(/\s+/g, " ").trim(), MAX_TEXT) : "",
     path,
     html: typeof html === "string" ? clip(html.replace(/\s+/g, " ").trim(), MAX_HTML) : "",
+    ...(typeof words === "string" && words && words.length <= 300 ? { words } : {}),
   };
 }
 
@@ -304,7 +307,10 @@ export function bootPointer(win: Window, cfg: { channel: string }) {
     const el = pick(e.target);
     if (!el) return;
     const html = el.outerHTML.slice(0, 200);
-    post({ type: "pointed", kind: kindOf(el), text: wordsOf(el), path: pathOf(el), html, add: e.shiftKey });
+    // Its one piece of text; in a row with several, the one that was pressed.
+    const texts = (n: Element) => { const w = doc.createTreeWalker(n, 4), all: string[] = []; for (let t = w.nextNode(); t; t = w.nextNode()) { const s = (t.nodeValue || "").replace(/\s+/g, " ").trim(); if (s) all.push(s); } return all; };
+    const inEl = texts(el), inAt = inEl.length > 1 && e.target instanceof Element ? texts(e.target) : inEl;
+    post({ type: "pointed", kind: kindOf(el), text: wordsOf(el), path: pathOf(el), html, add: e.shiftKey, ...(inAt.length === 1 ? { words: inAt[0] } : {}) });
   };
   const key = (e: KeyboardEvent) => {
     if (on && e.key === "Escape") { e.preventDefault(); post({ type: "point-off" }); }
