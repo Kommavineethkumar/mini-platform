@@ -1,5 +1,5 @@
 // The live card dialog: what it shows before and after a part is picked, saving, and asking before picked parts are lost.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -13,13 +13,14 @@ const saveSiteCard = vi.fn(async (_: unknown) => true), setReadyCard = vi.fn(asy
 const pickElement = vi.fn(async () => ({ state: "picked", selector: "#p", url: "https://shop.example/orders/1234" }));
 let n = 0;
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
+const setAwakeSite = vi.fn(async (host: string, on: boolean) => { siteCards.value = { ...siteCards.value, awake: on ? [host] : [] }; return true; });
 vi.mock("../live", () => ({ quietToast }));
 const send = vi.fn(async (_: unknown) => ({}));
 vi.mock("../mini", () => ({ mini: { ui: { toastError: vi.fn() }, intents: { send } } }));
 vi.mock("../state", () => ({ tabs, uid: (p: string) => `${p}-${++n}` }));
 vi.mock("../pages", () => ({ evalIn: async () => ({ text: "Paid", rows: [], label: "Status", mark: null }) }));
 vi.mock("../elementPop", () => ({ pickElement }));
-vi.mock("../siteCards", () => ({ cardShown: signal(false), siteCards, siteCardsOn, readPage, copyPage, saveSiteCard, setReadyCard, removeSiteCard: vi.fn(async () => true), loadSiteCards: async () => {}, mayHaveCard: () => true }));
+vi.mock("../siteCards", () => ({ cardShown: signal(false), siteCards, siteCardsOn, readPage, copyPage, saveSiteCard, setAwakeSite, setReadyCard, removeSiteCard: vi.fn(async () => true), loadSiteCards: async () => {}, mayHaveCard: () => true }));
 const { SiteCardDialog } = await import("./SiteCardDialog");
 const { cardDraft, closeCardDraft, openCardDraft } = await import("../siteCardEdit");
 
@@ -86,4 +87,28 @@ it("says when the agent suggested the card, and waits while another tab is in fr
   await act(async () => { render(h(SiteCardDialog, { front: "other" }), root); });
   expect(text()).not.toContain("Live card for");
   expect(cardDraft.value).not.toBeNull();
+});
+
+describe("refreshing a card while its tab is asleep", () => {
+  const toggle = () => document.querySelector<HTMLElement>('[role="switch"][aria-label="Refresh while the tab is asleep"]');
+  it("is off, and asks for the site before it is on", async () => {
+    await press("Pick a part of the page");
+    expect(toggle()?.getAttribute("aria-checked")).toBe("false");
+    await act(async () => { toggle()?.click(); });
+    expect(text()).toContain("Let cards open shop.example in the background?");
+    expect(text()).toContain("signed in as you are there");
+    await press("Not now");
+    expect(setAwakeSite).not.toHaveBeenCalled();
+    await act(async () => { toggle()?.click(); });
+    await press("Allow shop.example");
+    expect(setAwakeSite).toHaveBeenCalledExactlyOnceWith("shop.example", true);
+    expect(toggle()?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => { toggle()?.click(); });
+    expect(setAwakeSite).toHaveBeenLastCalledWith("shop.example", false);
+  });
+  it("lists the other sites that were allowed, to take back", async () => {
+    await act(async () => { siteCards.value = { ...siteCards.value, awake: ["mail.example"] }; });
+    await act(async () => { document.querySelector<HTMLElement>('button[aria-label="Stop opening mail.example in the background"]')?.click(); });
+    expect(setAwakeSite).toHaveBeenCalledWith("mail.example", false);
+  });
 });

@@ -59,7 +59,7 @@ function Review({ card, front }: { card: SiteCard; front: string | undefined }) 
           <dt>Reads</dt><dd>{card.parts.map((p, i) => p.label || `Part ${i + 1}`).join(", ")}</dd>
           {old && <><dt>Instead of</dt><dd>Your card {old.name}, which stays in your list</dd></>}
         </dl>
-        <p class="sc-note"><Icon name="shield" size={13} /> It reads only these parts, only on this site, and only while you have the page open. What it reads stays on this device, and whoever made the card never sees it. It can't press anything or read what you type.</p>
+        <p class="sc-note"><Icon name="shield" size={13} /> It reads only these parts, only on this site, and only {(siteCards.value.awake ?? []).includes(card.match.host) ? `while you look at the card. You allowed ${card.match.host} to be opened in the background, and that holds for this card too` : "while you have the page open"}. What it reads stays on this device, and whoever made the card never sees it. It can't press anything or read what you type.</p>
         <ErrorNote error={error} />
       </div>
     </Dialog>

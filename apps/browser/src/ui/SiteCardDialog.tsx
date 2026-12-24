@@ -10,7 +10,7 @@ import {
   type AddOutcome, type CardDraft, type Where,
 } from "../siteCardEdit";
 import { cardIncoming, openCardFile, saveCardFile } from "../siteCardFile";
-import { copyPage, readPage, removeSiteCard, setReadyCard, siteCards } from "../siteCards";
+import { copyPage, readPage, removeSiteCard, setAwakeSite, setReadyCard, siteCards } from "../siteCards";
 import { useOcclusion } from "../tabActions";
 import { SiteCardFileDialog } from "./SiteCardFileDialog";
 import "./SiteCardDialog.css";
@@ -95,8 +95,10 @@ function Editor({ draft }: { draft: CardDraft }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dropping, setDropping] = useState(false);
+  const [allowing, setAllowing] = useState(false);
   const [want, setWant] = useState(draft.want ?? "");
   const saved = siteCards.value, others = saved.cards.filter((c) => c.id !== draft.id);
+  const awake = saved.awake ?? [], elsewhere = awake.filter((h) => h !== draft.host);
   const choices = whereChoices(draft.url);
   const words: Record<Where, string> = { similar: "Pages like this one", page: "Only this page", site: `All of ${draft.host}` };
   const full = draft.parts.length >= MAX_PARTS;
@@ -170,6 +172,15 @@ function Editor({ draft }: { draft: CardDraft }) {
           {choices.length > 1 && <Select label="Show it on" value={draft.where} onChange={placeCard} disabled={busy}
             options={choices.map((c) => ({ value: c.value, label: c.value === "similar" && c.path ? `${words.similar} (${c.path})` : words[c.value] }))} />}
         </>}
+        {(draft.parts.length > 0 || awake.includes(draft.host)) && <div class="sc-awake">
+          <div class="sc-row"><span class="sc-line"><strong>Refresh while the tab is asleep</strong><span>{awake.includes(draft.host) ? `Allowed for ${draft.host}` : "Off. The card shows what the page said last."}</span></span>
+            <Toggle on={awake.includes(draft.host)} label="Refresh while the tab is asleep" onChange={(on) => { if (on) setAllowing(true); else { setAllowing(false); void quietly(setAwakeSite(draft.host, false)); } }} /></div>
+          {allowing && !awake.includes(draft.host) && <div class="sc-allow" role="group" aria-label={`Let cards open ${draft.host} in the background?`}>
+            <strong>Let cards open {draft.host} in the background?</strong>
+            <p>While you look at its card, Mini opens this tab's page for a moment, without sound, signed in as you are there. The site sees a visit, as if you had opened the tab. It opens no other page, and closes it again after about half a minute.</p>
+            <div class="sc-row"><span style={{ flex: 1 }} /><Button onClick={() => setAllowing(false)}>Not now</Button><Button onClick={() => { setAllowing(false); void quietly(setAwakeSite(draft.host, true)); }}>Allow {draft.host}</Button></div>
+          </div>}
+        </div>}
         {draft.parts.length === 0 && !draft.id && <div class="sc-want">
           <Field label="Or say what you want on it" placeholder="Order status and delivery day" value={want} onInput={setWant} disabled={busy} />
           <Button icon="agent" onClick={ask} disabled={busy || !want.trim()}>Ask the agent</Button>
@@ -184,6 +195,9 @@ function Editor({ draft }: { draft: CardDraft }) {
             <Button size="sm" onClick={() => picker.current?.click()}>Add a card from a file…</Button>
             <input ref={picker} class="sc-file" type="file" accept=".json,application/json" tabIndex={-1} aria-hidden="true" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void take(f); }} />
           </div>
+          {elsewhere.length > 0 && <ul class="sc-list" aria-label="Sites that cards may open in the background">
+            {elsewhere.map((h) => <li key={h}><span class="sc-line"><strong>{h}</strong><span>Cards may open it while its tab is asleep</span></span><IconButton icon="x" label={`Stop opening ${h} in the background`} onClick={() => void quietly(setAwakeSite(h, false))} /></li>)}
+          </ul>}
           <ul class="sc-list" aria-label="Ready-made cards">
             {READY_KINDS.map((k) => <li key={k}><span class="sc-line"><strong>{READY_WORDS[k].name}</strong><span>{READY_WORDS[k].on}</span></span><Toggle on={!saved.off.includes(k)} label={`${READY_WORDS[k].name} card`} onChange={(on) => void quietly(setReadyCard(k, on))} /></li>)}
           </ul>

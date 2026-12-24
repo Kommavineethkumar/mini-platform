@@ -12,9 +12,10 @@
 import { effect, signal } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
 import {
-  MAX_PARTS, NO_CARDS, SAY, answerFor, ownCardFor, parseRead, parseSiteCards, readyKindByUrl, READY_WORDS, withCard, withReady, withoutCard,
+  MAX_PARTS, NO_CARDS, SAY, answerFor, ownCardFor, parseRead, parseSiteCards, readyKindByUrl, READY_WORDS, withAwake, withCard, withReady, withoutCard,
   type CardAnswer, type CardFacts, type CardPart, type PageRead, type ReadyKind, type SiteCard, type SiteCards,
 } from "./core/siteCards";
+import { cardTabShown, lookAtAsleep, stopCardRefresh } from "./cardRefresh";
 import { copyShows, readPageCopy, type PageCopy } from "@mini/types/pageCopy";
 import { readCardScript } from "./core/siteCardScript";
 import { copyPartsScript } from "./core/siteCopyScript";
@@ -96,6 +97,8 @@ function change(fn: (s: SiteCards) => SiteCards): Promise<boolean> {
 }
 export const saveSiteCard = (card: SiteCard): Promise<boolean> => change((s) => withCard(s, card));
 export const removeSiteCard = (id: string): Promise<boolean> => change((s) => withoutCard(s, id));
+/** Allow, or no longer allow, a site to be opened in the background for its card while the tab is asleep. Only the dialog calls this. */
+export const setAwakeSite = (host: string, on: boolean): Promise<boolean> => change((s) => withAwake(s, host, on));
 export const setReadyCard = (kind: ReadyKind, on: boolean): Promise<boolean> => change((s) => withReady(s, kind, on));
 
 // ---------------------------------------------------------------- reading a page
@@ -154,10 +157,16 @@ export async function siteCardAnswer(tabId: string): Promise<CardAnswer | null> 
   const older = (note?: string): CardAnswer | null => {
     if (before) return { ...before.answer, state: "kept", ...(note ? { note } : {}) };
     const name = own?.name ?? (() => { const k = readyKindByUrl(url, saved.off); return k && READY_WORDS[k].name; })();
-    return name ? { state: "say", name, note: note === SAY.loading ? SAY.loading : SAY.open } : null;
+    return name ? { state: "say", name, note: note === SAY.loading || note === SAY.refreshing ? SAY.loading : SAY.open } : null;
   };
   const open = !!page && !page.failed && (!!page.wvId || !page.elsewhere);
-  if (!open || tab.sleeping) return older(SAY.asleep);
+  if (!open || tab.sleeping) {
+    const was = older(SAY.asleep);
+    // A site the person allowed is opened in the background for the look; what it said last stays on the card until it has loaded.
+    return was && !page?.elsewhere && !page?.failed && lookAtAsleep(tabId, saved.awake ?? []) ? older(SAY.refreshing) : was;
+  }
+  // Open only for this card: this look keeps it open a little longer.
+  lookAtAsleep(tabId, []);
   if (page.loading) return older(SAY.loading);
   const [read, copies] = await Promise.all([readPage(tabId, own?.parts ?? []), own?.look === "page" ? copyPage(tabId, own.parts) : []]);
   if (!siteCardsOn.peek()) return null;
@@ -179,7 +188,7 @@ export async function siteCardAnswer(tabId: string): Promise<CardAnswer | null> 
 export function startSiteCards(): () => void {
   let front: string | null = null;
   const stops = [
-    effect(() => { if (siteCardsOn.value) void loadSiteCards(true); else { kept.clear(); front = null; } }),
+    effect(() => { if (siteCardsOn.value) void loadSiteCards(true); else { kept.clear(); front = null; void stopCardRefresh(); } }),
     effect(() => {
       const { tabs: list, activeId } = tabs.value;
       if (!siteCardsOn.value) return;
@@ -187,6 +196,7 @@ export function startSiteCards(): () => void {
       for (const id of [...kept.keys()]) if (!ids.has(id)) kept.delete(id);
       const left = front;
       front = activeId;
+      if (activeId) cardTabShown(activeId);
       if (left && left !== activeId && ids.has(left)) void siteCardAnswer(left).catch(() => {});
     }),
     mini.on("context", () => { if (siteCardsOn.peek() && loadedFor?.workspace !== workspaceNow()) { kept.clear(); siteCards.value = NO_CARDS; void loadSiteCards(true); } }),

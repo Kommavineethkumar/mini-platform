@@ -24,3 +24,7 @@
 .sc-facts dd { margin: 0; overflow-wrap: anywhere; }
 .sc-file { display: none; }
 .sc-take { margin-top: var(--sp-2); }
+.sc-row { display: flex; align-items: center; gap: var(--sp-2); }
+.sc-row > .sc-line { flex: 1; min-width: 0; }
+.sc-allow { margin-top: var(--sp-2); padding: var(--sp-3); border: var(--bw) solid var(--hair); border-radius: var(--r-md); font-size: var(--fs-sm); }
+.sc-allow p { margin: var(--sp-1) 0 var(--sp-2); color: var(--muted); }
