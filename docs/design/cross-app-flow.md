@@ -557,6 +557,7 @@ shared layout. It is in a dashboard the person exports, and the export says so.
 Most apps are searched through their own read-only actions (`ui/shell/src/state/crossSearch.ts`, `crossSources.ts`). Creative's
 sessions are found among the rows it shows in the sidebar (`liveSessions.ts`): the shell has those already, so Creative is not asked
 and offers no action for it, which the agent could then use too. Private rows are left out, and nothing is found while Mini is locked.
+A phrase about when ("sessions from yesterday", `state/byTime.ts`) finds them among the same rows.
 
 Search in the launcher (⌘K) and press ⌘K again on what it found: the Actions menu does things with it without opening its app
 (`ui/shell/src/frame/palette/hitActions.ts` is the table, `hitRun.ts` runs it as the person, on their press only). Most rows
