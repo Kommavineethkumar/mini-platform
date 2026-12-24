@@ -8929,6 +8929,11 @@ export class Controller {
     this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
   }
 
+  /** Put a prompt the team shares in the open chat's message box, after what is typed there. It is never sent from here. */
+  usePrompt(text: string): void {
+    this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
+  }
+
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */
   attachBotMention(botId: string) {
     const bot = this.state.convs.find((c) => c.id === botId && c.bot);
