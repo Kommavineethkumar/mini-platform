@@ -234,6 +234,7 @@ One moment every hand-off by intent passes through: the shell's chooser (`ui/she
 
 | Browser `apps/browser/src/recipeThis.ts` `forPage`, through `sharePageAction` ("Run a recipe on this page…" in the page menus) | `params.forThing`, exactly `{ kind: "page", url, title }`, the title cut to 200 characters | `dev.mini.recipes`, view `main` | the page's text and selection are never read; the tab's own state never travels; a private tab is refused before its address is read, with the same toast as every other hand-off. A Recipes from before `forThing` opens on its list | `integrations.test.ts`, `integrations.private.test.ts` |
 | Files `apps/files/src/runOn.ts` `runOnRows` ("Run a recipe on this…" in a file's More menu, "Run a recipe on this folder…" in the folder's) | the `recipe.run` intent (CONTRACT § 3.8), exactly `{ kind: "file" \| "folder", path, title }`, `path` in the `${workspace}/…` form. Files has no `shell.views`, so it cannot open Recipes itself: Mini shows its chooser, with what goes and who gets it, before anything is handed over | the app the person picks; Recipes declares it (view `main`) and turns it into the same `forThing` (`apps/recipes/src/ui/intentThing.ts`, which takes only a path inside the workspace) | what is in the file or folder never travels. Not offered on a file Files keeps closed (keys and other credentials) | `apps/files/test/runOn.ui.test.tsx`, `apps/recipes/test/intentThing.test.ts` |
+| Files `apps/files/src/toTask.ts` `toTaskRows` ("Add to a task…" in a file's and a folder's More menu) | the `task.link` intent, exactly `{ title, back: { view: "main", params } }`, `title` the name, `params` `{ path }` for a file or `{ folder }` for a folder, from the workspace folder | the app that takes it; Board (view `main`), see "Linked work on a Board task" | what is in the file or folder never travels. Not offered for the workspace itself or a file Files keeps closed | `apps/files/test/toTask.ui.test.tsx` |
 | Board `apps/teamboard/src/recipeThis.ts` `openRecipesFor` ("Run a recipe on this…" in a task's More menu) | `params.forThing`, exactly `{ kind: "task", id, title }`, the title cut to 200 characters | `dev.mini.recipes` main; offered while Recipes is here, for a task of the board that is open (not for one of another project shown beside it). A recipe reads it with `teamboard.task.get.v1`, which knows only the tasks `teamboard.tasks.list.v1` lists |
 | Schedule `apps/schedule/src/RecipeThis.tsx` `forEvent` ("Run a recipe on this…" beside Take notes in an event) | `params.forThing`, exactly `{ kind: "event", id, title }`, `id` with `@day` for one time of a series and `me:` for an Only me event | `dev.mini.recipes` main; for an event only the person can see nothing leaves until "Let Chat read my Only me events" is on, and the press says so. A recipe reads it with `schedule.event.get.v1`, which refuses such an event under the same setting |
 | Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
@@ -695,17 +696,19 @@ and tells only its own screen, never another app or an agent that asks for the t
 
 ## Linked work on a Board task
 
-**Add to a task…** (Board's icon, `kanban`) is the same menu entry in Notes, Canvas and Creative. It opens Board with the thing
-under one key, `addWork`; Board asks which task it belongs to, and the task then shows it under **Linked work**, with a way to
+**Add to a task…** (Board's icon, `kanban`) is the same menu entry in every app that has it. Notes, Canvas and Creative open Board
+with the thing under one key, `addWork`; any other app sends the `task.link` intent (below). Board asks which task it belongs to, and the task then shows it under **Linked work**, with a way to
 open it again. Nothing is written until the person presses a task or makes a new one. A sender checks first that Board is
 installed and on, as for the hand-offs above, and so does Board before it opens a link.
 
 | Exit | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
 | Notes, Canvas, Creative: "Add to a task…" | `params.addWork`, exactly `v: 1, id, at, from, title, back` - `id` 16 random letters and digits, `from` one of `"notes"`, `"canvas"`, `"creative"`, `title` one line of at most 120, `back` the view params that open it: Notes `{ noteId }`, Canvas `{ go?, board? }` (`{}` is the whole shared board), Creative `{ session, title, kind }`, and `card` (one card's id) when the link is about that card | Board, view `main` | body text, cards, votes, names and ids of people | each sender's own; `apps/teamboard/test/linked-work.test.ts`, `linked-work.ui.test.tsx` |
-| Board: "Open" on a link (`apps/teamboard/src/linkedWork.ts` `openWork`) | that `back`, as it came | the app it came from, view `main` | the task and the board | the same two |
+| Any app: "Add to a task…", built with `taskLink` (`sdk/js/src/taskLink.ts`) | the `task.link` intent (CONTRACT § 3.8), `{ title, back: { view, params } }` - `title` one line, cut to 120; which app it is from is only the host-told `from` (`apps/teamboard/src/taskLinks.ts` `readTaskLink`) | the app that takes it; Board, view `main`, which asks which task and writes nothing before that | the thing itself; any other key is not read. Where the link is kept, and who sees it, is below | `sdk/js/test/taskLink.test.ts`; `apps/teamboard/test/private-work.test.ts`, `linked-any-app.ui.test.tsx` |
+| Any app: what came as a new task (`share.url`, `share.text`, "Into Board" above), "Add to a task" in that form (`taskLinks.ts` `thingSent`) | a page: its address and title; words: the sender's `back` and its title, when there is one. The words themselves are left behind | the same | user name, password, session and tracking fields, and what is after `#`, are taken out of the address (`sourceUrl`) | the same |
+| Board: "Open" on a link (`apps/teamboard/src/linkedWork.ts` `openWork`, `privateWork.ts` `openAny`) | that `back`, as it came | the app it came from, view `main` | the task and the board | the same two |
 | Any of the three: `teamboard.task.create.v1` with `work` (`apps/teamboard/src/workTasks.ts` `workGiven`, `worker.ts` `linkStore`), a task made from an item without Board opening | beside the task's own fields, `work`, exactly `{ from, title, back }` as above; an app may name only an item of its own | Board, which makes the task and keeps the link in the same step, in the room of the board the task goes to (`project` too) | as above | `apps/teamboard/test/work-tasks.test.ts` |
-| Board answers "which tasks is this on": `teamboard.work.tasks.v1` (`apps/teamboard/src/workTasks.ts`), asked with exactly `{ from, back }` | `{ tasks[], total }`, each task `id`, `title`, `column` (its name), `done`, `assignee?` (a name); open tasks first, at most 20 | the app that has the thing open, or an agent | the board and the room are read as the person asking, in the scope they are in, so nothing they could not open on Board; no notes, dates, ids of people or other links; a deleted task and a link that was taken off are not in it. Asked with a `card`, it answers for that card; asked for the session, not for its cards | `apps/teamboard/test/work-tasks.test.ts` |
+| Board answers "which tasks is this on": `teamboard.work.tasks.v1` (`apps/teamboard/src/workTasks.ts`), asked with exactly `{ from, back }` for a note, a canvas or a session, or with `{ back: { view, params } }` by an app about a thing of its own (which app is the host-told caller; a person, an agent or a run is refused) | `{ tasks[], total }`, each task `id`, `title`, `column` (its name), `done`, `assignee?` (a name); open tasks first, at most 20 | the app that has the thing open, or an agent | the board and the room are read as the person asking, in the scope they are in, so nothing they could not open on Board; no notes, dates, ids of people or other links; a deleted task and a link that was taken off are not in it | `apps/teamboard/test/work-tasks.test.ts` |
 | Notes and Creative ask it: `apps/notes/src/ui/OnTasks.tsx`, `apps/creative/src/OnTasks.tsx` | the open item's `{ from, back }`, when it opens and when the person comes back to the view, never on a timer; then `params.task`, a task's id, on the press | Board | nothing is asked for a note or a session that cannot be added to a task, or while Board does not offer the action; an answer for an item no longer open is dropped; no answer shows nothing | `apps/notes/test/onTasks.ui.test.tsx`, `apps/creative/test/on-tasks.test.tsx` |
 
 Board reads it strictly (`readAddWork`): an unknown version, app, `back` key or shape, a title that is not one line, and what was
@@ -729,6 +732,32 @@ its value is ignored. A task holds 20 links and a room 2,000 entries, and both l
 the board see and open links but cannot add or remove them. The links of a deleted task are never shown; they go with the task
 when it is deleted here, and otherwise when someone who can write opens the board a day or more later and the portal confirms
 that the task is gone. A task moved to another project's board leaves its links behind.
+
+**Who sees a link.** The room takes four kinds, which a team can open: a note, a board, a session and a web page (`from: "browser"`,
+`back: { url }`; words picked on the page are left out on a team's board). `readLink` accepts nothing else, so nobody who can
+write to the room can make a link that opens another app. The dialog says of a page that everyone on the board will see its title
+and address. Everything else (a file or folder, a PDF, a chat, an app made in Builder, an event, a thing of an app Board does not
+know) is a link only this person sees (`apps/teamboard/src/privateWork.ts`): it is kept in Board's own `storage.kv` on this device
+under `teamboard.links.v1:<account>:<workspace>:<project>`, at most 20 a task and 200 a board, and is never put in the room or in a
+request to the portal. The dialog says "Only you will see this link", a new task made for one does not start with its name, and the
+task lists it with the others, marked "Only you". Someone who can only view the board can keep such links too. They go with the
+task, and come back when a delete on a personal board is undone.
+
+| App | `back.params`, exactly | Kept |
+|---|---|---|
+| Notes, Canvas, Creative | as in `addWork` | with the board |
+| Browser | `{ url, quote? }` | with the board |
+| Files | `{ path }` or `{ folder }` | only here |
+| Editor | `{ path, line? }` | only here |
+| Reader | `{ path, page? }`, a `.pdf` | only here |
+| Agent | `{ conversationId }` | only here |
+| Builder | `{ project }` | only here |
+| Schedule | `{ eventId, day }` | only here |
+| any other app | its own view, and at most 1 KB of plain JSON | only here, under the name Mini lists the app by when it is shown |
+
+A path is one inside the workspace folder, written from it, with no `..`. An intent has no id or time, so the shell is what keeps
+one from being asked about twice: once the view has it the pane keeps nothing of it, and a layout that is restored leaves it out
+(`ui/shell/src/state/agentHandoff.ts`, `agentHandoff.test.ts`). In the same window Board acts on the same view params once.
 
 ## Closing the day
 
