@@ -330,7 +330,7 @@ describe("showing an app to the team", () => {
     expect(asha.root.querySelector(".bd-team")).toBeNull();
     ben.close();
   });
-  it("lets the maker and a teammate try it on the same records, and only an app that keeps some", async () => {
+  it("lets the maker and a teammate try it on the same records, and see which part the other selects", async () => {
     const table = '<script type="application/json" data-mini-tables>{"tasks":{"one":"task","title":"title","fields":{"title":"text!"}}}</script>';
     const team = fakeTeam(), asha = await builder(team, "ua", "Asha"), fresh = await asha.store.create("Habits");
     const draft = { ...withApp(fresh, await commit(undefined, { html: page("One").replace("</main>", `</main>${table}`), header, ask: "Tasks", status: "done", at: 1 })), name: "Habits" };
@@ -355,6 +355,9 @@ describe("showing an app to the team", () => {
     expect(line(asha)).toBe("What you add here is there for your team too, when they try it together.");
     await press(ben.button("Try it together"));
     await until("it at Ben's", () => ben.button("Try it together")?.getAttribute("aria-pressed") === "true");
+    // Which part one of them selects is ringed in the other's app, under their name, until they let go of it.
+    const ringed = vi.spyOn((asha.root.querySelector(".bd-team-frame iframe") as HTMLIFrameElement).contentWindow as Window, "postMessage");
+    const rings = () => (ringed.mock.calls.map(([m]) => m as unknown as { type: string; people: { path: string; name: string }[] }).filter((m) => m.type === "people").pop()?.people ?? []).map((p) => p.name.slice(2));
     const say = async (who: typeof ben, body: object) => {
       const frame = who.root.querySelector(".bd-team-frame iframe") as HTMLIFrameElement, channel = /"channel":"([^"]+)"/.exec(frame.getAttribute("srcdoc") ?? "")?.[1];
       await act(async () => { window.dispatchEvent(new MessageEvent("message", { data: { miniPreview: 1, channel, payload: JSON.stringify(body) }, source: frame.contentWindow, origin: "null" })); });
@@ -366,6 +369,14 @@ describe("showing an app to the team", () => {
     const got = () => JSON.stringify(sent.mock.calls.map(([m]) => m).filter((m) => (m as unknown as { type: string }).type === "try-changes"));
     await until("Asha's record in Ben's app", () => got().includes("Water the plants"));
     expect(got()).toContain('"addedBy":"Asha"');
+    await say(ben, { type: "pointed", kind: "heading", text: "One", path: "body > main > h1", html: "" });
+    await until("what Ben points at", () => line(asha) === "Ben points at Heading: One.");
+    expect(rings()).toEqual(["Ben"]);
+    await press(asha.button("Go to it"));
+    expect(ringed.mock.calls.map(([m]) => (m as unknown as { type: string }).type).slice(-2)).toEqual(["reach", "glow"]);
+    await press(ben.button("Not about this part"));
+    await until("Ben to have let go", () => line(asha)?.startsWith("Ben is here too."));
+    expect(rings()).toEqual([]);
     // Taking it away is asked about first, and is for everyone.
     expect(asha.button("Clear…")).toBeDefined();
     await press(ben.button("Clear…"));

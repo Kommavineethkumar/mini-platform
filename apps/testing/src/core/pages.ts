@@ -91,7 +91,7 @@ export function fillBlanks(p: PageRef, look: Lookup): { values: Record<string, s
   const values: Record<string, string> = {}, missing: string[] = [], secret: string[] = [];
   for (const b of p.blanks) {
     const v = b.value ? fill(b.value, look, missing) : look(b.name);
-    if (v) { if (secretValue(b.name, v)) secret.push(b.name); else values[b.name] = v; } else if (!b.value && !b.has) missing.push(b.name);
+    if (!b.value && !v && look.empty?.(b.name)) values[b.name] = ""; else if (v) { if (secretValue(b.name, v)) secret.push(b.name); else values[b.name] = v; } else if (!b.value && !b.has) missing.push(b.name);
   }
   return { values, missing: [...new Set(missing)], secret };
 }
