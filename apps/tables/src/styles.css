@@ -40,7 +40,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .center-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .drop { position: absolute; inset: var(--sp-2); z-index: var(--z-drop, 1); display: grid; place-items: center; border: 1.5px dashed var(--a-drop-edge); border-radius: var(--r-lg); background: linear-gradient(var(--a-drop), var(--a-drop)), color-mix(in srgb, var(--ground) 82%, transparent); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-medium); pointer-events: none; }
 
-.start { flex: 1; min-width: 0; overflow-y: auto; box-sizing: border-box; padding: var(--sp-8) max(var(--sp-4), calc((100% - 640px) / 2)) var(--sp-8); }
+.start { flex: 1; min-width: 0; overflow-y: auto; box-sizing: border-box; padding: var(--sp-8) max(var(--sp-4), calc((100% - 640px) / 2)) var(--sp-8); } /* style-ok: centres a 640px column whose scrollbar stays at the edge */
 .start-none { display: grid; place-items: center; }
 .start-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-5); }
 .start-head h1 { margin: 0; font-family: var(--font-display, var(--font)); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: -.015em; }

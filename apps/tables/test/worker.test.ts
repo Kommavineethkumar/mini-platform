@@ -31,9 +31,9 @@ describe("Tables in the launcher", () => {
     const { ctx } = make({ ...recent("gone/x.csv", 5), ...recent("old.csv", 9, { unsaved: 3 }) });
     const s = await screen(ctx);
     expect(s.sections.map((x) => [x.title, x.items.map((i) => i.title)])).toEqual([["Opened lately", ["old.csv", "x.csv"]], ["In this workspace", ["Budget.xlsx"]]]);
-    const [old, x] = s.sections[0]!.items;
+    const [old, x] = s.sections[0].items;
     expect([old?.tags, old?.actions?.map((a) => a.title), x?.actions?.map((a) => a.title)]).toEqual([[{ text: "3 changes not saved" }], ["Open table", "Copy path"], ["Open table", "Copy path", "Remove from this list"]]);
-    expect(s.sections[1]!.items[0]?.actions?.[0]).toMatchObject({ do: "open", view: "main", params: { path: "money/Budget.xlsx" } });
+    expect(s.sections[1].items[0]?.actions?.[0]).toMatchObject({ do: "open", view: "main", params: { path: "money/Budget.xlsx" } });
   });
 
   it("answers an agent, a run and another app with an empty list", async () => {

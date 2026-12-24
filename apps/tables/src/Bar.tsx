@@ -24,7 +24,7 @@ export function Bar(p: BarProps) {
       <FileButton {...p} />
       <span class="grow" />
       {ready && <>
-        <div class="find" role="search" data-open={p.finding || p.words ? "" : undefined}>
+        <div class="find" data-open={p.finding || p.words ? "" : undefined}>
           <Icon name="search" size={14} />
           <input ref={p.findRef} class="inp" type="text" value={p.words} placeholder="Find" aria-label="Find in this table" autoComplete="off" spellcheck={false}
             onInput={(e) => p.onWords(e.currentTarget.value)}

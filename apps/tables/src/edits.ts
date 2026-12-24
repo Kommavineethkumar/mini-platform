@@ -109,4 +109,4 @@ export class Edits {
   }
 }
 
-const where = (step: readonly Step[]): { sheet: number; row: number; col: number } => ({ sheet: step[0]!.sheet, ...cellAt(step[0]!.key) });
+const where = (step: readonly Step[]): { sheet: number; row: number; col: number } => ({ sheet: step[0].sheet, ...cellAt(step[0].key) });

@@ -20,6 +20,7 @@ let desk: DeskT, act: (() => void) | undefined;
 const fresh = () => { act = undefined; return new Desk({ disk: hostDisk("ws-a"), keep: new Keep(host.mini.kv, "ws-a"), settleMs: 0, toast: (text, _label, fn) => { host.toasts.push({ text }); act = fn; }, toastError: (text) => { host.toasts.push({ text, error: true }); } }); };
 const settle = () => new Promise((r) => setTimeout(r, 5));
 const cell = (r: number, c: number) => desk.view()?.shown.text(r, c);
+const left = () => (desk.front ? desk.unsaved(desk.front) : -1);
 const said = () => host.toasts.at(-1)?.text;
 const CSV = "Item,Cost\npear,10\nfig,9\napple,100\n";
 beforeEach(() => { host.reset(); host.put("a.csv", CSV); host.put("b.xlsx", book({ One: [["x", "y"], ["1", "2"]], Two: [["p", "total"], ["5", "=SUM(A1)"]] })); desk = fresh(); });
@@ -30,10 +31,10 @@ describe("saving", () => {
     await desk.open("a.csv");
     desk.type(1, 1, "12");
     expect(await desk.save()).toBe(true);
-    expect([host.text("a.csv"), said(), desk.unsaved(desk.front!)]).toEqual([CSV.replace("fig,9", "fig,12"), "Saved a.csv", 0]);
+    expect([host.text("a.csv"), said(), left()]).toEqual([CSV.replace("fig,9", "fig,12"), "Saved a.csv", 0]);
     act?.();
     await settle();
-    expect([host.text("a.csv"), desk.unsaved(desk.front!), cell(1, 1)]).toEqual([CSV, 1, "12"]);
+    expect([host.text("a.csv"), left(), cell(1, 1)]).toEqual([CSV, 1, "12"]);
     expect(said()).toBe("a.csv is as it was before you saved. Your 1 change is still here.");
     expect(host.names()).toEqual(["a.csv", "b.xlsx"]);
   });
@@ -54,7 +55,7 @@ describe("saving", () => {
     desk.type(1, 0, "kiwi"); await desk.save();
     expect(host.text("a.csv")).toBe("Item,Cost\nplum,10\nkiwi,9\napple,100\n");
     await desk.undo(); await desk.undo();
-    expect(desk.unsaved(desk.front!)).toBe(2);
+    expect(left()).toBe(2);
     await desk.save();
     expect(host.text("a.csv")).toBe(CSV);
   });
@@ -62,7 +63,7 @@ describe("saving", () => {
   it("adds a row at the end, and writes no row that was left empty", async () => {
     await desk.open("a.csv");
     expect(desk.addRow()).toBe(3);
-    expect([desk.view()?.rows, desk.unsaved(desk.front!), await desk.save()]).toEqual([[0, 1, 2, 3], 0, false]);
+    expect([desk.view()?.rows, left(), await desk.save()]).toEqual([[0, 1, 2, 3], 0, false]);
     desk.type(3, 0, "lime"); desk.addRow();
     await desk.save();
     expect(host.text("a.csv")).toBe(`${CSV}lime,\n`);
@@ -76,9 +77,9 @@ describe("saving", () => {
     expect([host.text("a.csv"), desk.front?.notice?.kind, cell(0, 0)]).toEqual(["Item,Cost\nnew,1\npear,10\n", "changed", "plum"]);
     // Looking at the new one sets the changes aside; they can be put back.
     await desk.reload();
-    expect([cell(0, 0), desk.front?.notice, desk.unsaved(desk.front!)]).toEqual(["new", { kind: "aside", cells: 1 }, 0]);
+    expect([cell(0, 0), desk.front?.notice, left()]).toEqual(["new", { kind: "aside", cells: 1 }, 0]);
     await desk.putBack();
-    expect([cell(0, 0), desk.unsaved(desk.front!), desk.front?.notice]).toEqual(["plum", 1, null]);
+    expect([cell(0, 0), left(), desk.front?.notice]).toEqual(["plum", 1, null]);
     expect(await desk.save()).toBe(true);
   });
 
@@ -89,7 +90,7 @@ describe("saving", () => {
     await desk.save();
     expect(await desk.saveCopy("", "a.csv")).toEqual({ ok: false, words: "There is already a file called a.csv there. Choose another name." });
     expect((await desk.saveCopy("", "a copy.csv")).ok).toBe(true);
-    expect([desk.front?.path, cell(0, 0), desk.unsaved(desk.front!), host.text("a copy.csv")]).toEqual(["a copy.csv", "plum", 0, CSV.replace("pear", "plum")]);
+    expect([desk.front?.path, cell(0, 0), left(), host.text("a copy.csv")]).toEqual(["a copy.csv", "plum", 0, CSV.replace("pear", "plum")]);
     await settle();
     await desk.open("a.csv");
     expect([cell(0, 0), desk.front?.notice]).toEqual(["new", null]);
@@ -127,7 +128,7 @@ describe("saving", () => {
     const saving = desk.save();
     desk.type(1, 0, "kiwi");
     await saving;
-    expect([host.text("a.csv"), desk.unsaved(desk.front!)]).toEqual([CSV.replace("pear", "plum"), 1]);
+    expect([host.text("a.csv"), left()]).toEqual([CSV.replace("pear", "plum"), 1]);
   });
 
   it("opens a locked file and a link to read", async () => {
@@ -149,9 +150,9 @@ describe("changes not saved yet", () => {
     await settle();
     desk = fresh();
     await desk.open("a.csv");
-    expect([cell(0, 0), cell(3, 1), desk.front?.notice, desk.unsaved(desk.front!)]).toEqual(["plum", "7", { kind: "back", cells: 2 }, 2]);
+    expect([cell(0, 0), cell(3, 1), desk.front?.notice, left()]).toEqual(["plum", "7", { kind: "back", cells: 2 }, 2]);
     await desk.undo();
-    expect([cell(0, 0), desk.unsaved(desk.front!)]).toEqual(["pear", 0]);
+    expect([cell(0, 0), left()]).toEqual(["pear", 0]);
     await settle();
     desk = fresh();
     await desk.open("a.csv");
@@ -188,9 +189,9 @@ describe("changes not saved yet", () => {
   it("are asked about before closing when they are too many to keep", async () => {
     await desk.open("a.csv");
     desk.type(0, 0, "x".repeat(950 * 1024));
-    expect(desk.wouldLose(desk.front!)).toBe(true);
+    expect((!!desk.front && desk.wouldLose(desk.front))).toBe(true);
     desk.type(0, 0, "x");
-    expect(desk.wouldLose(desk.front!)).toBe(false);
+    expect((!!desk.front && desk.wouldLose(desk.front))).toBe(false);
   });
 
   it("can all be taken back at once, and brought again", async () => {

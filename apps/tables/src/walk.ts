@@ -32,7 +32,7 @@ export async function findTables(list: (folder: string) => Promise<readonly List
       })));
       lists.forEach((entries, n) => {
         for (const e of entries) {
-          const path = joinPath(some[n]!, e.name);
+          const path = joinPath(some[n], e.name);
           if (e.name.startsWith(".") || e.name.startsWith("~$") || isBlocked(path)) continue; // "~$": what Excel keeps beside a file that is open
           if (e.kind === "dir" && !SKIP.has(e.name.toLowerCase())) below.push(path);
           else if (e.kind === "file" && isTablePath(e.name)) files.push({ path, size: e.size, mtime: e.mtime });

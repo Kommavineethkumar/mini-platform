@@ -26,7 +26,7 @@ export function Grid(p: {
         <tbody>{p.rows.slice(0, 500).map((r) => <tr key={r}>{p.sheet.columns.map((_, c) => {
           const k = `${r}:${c}`;
           return <td key={c}>{at === k
-            ? <input ref={(el) => el?.focus()} defaultValue={p.sheet.text(r, c)} aria-label={`Row ${r + 1}, ${p.sheet.columns[c]!.name}`} onBlur={(e) => { setAt(""); if (e.currentTarget.value !== p.sheet.text(r, c)) p.onEdit?.(r, c, e.currentTarget.value); }}
+            ? <input ref={(el) => el?.focus()} defaultValue={p.sheet.text(r, c)} aria-label={`Row ${r + 1}, ${p.sheet.columns[c].name}`} onBlur={(e) => { setAt(""); if (e.currentTarget.value !== p.sheet.text(r, c)) p.onEdit?.(r, c, e.currentTarget.value); }}
               onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.currentTarget.value = p.sheet.text(r, c); e.currentTarget.blur(); } }} />
             : <button type="button" data-cell={k} onDblClick={() => p.onEdit && setAt(k)} onKeyDown={(e) => { if (e.key === "Enter" && p.onEdit) { e.preventDefault(); setAt(k); } }}>{p.sheet.text(r, c)}</button>}</td>;
         })}</tr>)}</tbody>

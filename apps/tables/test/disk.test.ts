@@ -62,7 +62,7 @@ describe("saving over a file", () => {
     expect(eq(files.get("in/a.csv")?.bytes, bytes(100, 5))).toBe(true);
   });
 
-  it.each([["gone", () => files.clear()], ["link", () => { files.get("in/a.csv")!.kind = "symlink"; }], ["locked", () => { files.get("in/a.csv")!.readonly = true; }]] as const)("refuses a file that is %s before anything is written", async (why, set) => {
+  it.each([["gone", () => files.clear()], ["link", () => { must("in/a.csv").kind = "symlink"; }], ["locked", () => { must("in/a.csv").readonly = true; }]] as const)("refuses a file that is %s before anything is written", async (why, set) => {
     set();
     expect(await save()).toMatchObject({ ok: false, why, untouched: true });
     expect(calls).toEqual(["stat"]);
@@ -81,7 +81,7 @@ describe("saving over a file", () => {
   });
 
   it("does not trust a file that came out shorter than what was sent", async () => {
-    after = (op, p) => { if (op === "create") files.get(p)!.bytes = bytes(3); };
+    after = (op, p) => { if (op === "create") must(p).bytes = bytes(3); };
     expect((await save()).ok).toBe(false);
     asItWas();
   });
@@ -124,7 +124,7 @@ describe("reading", () => {
   it("refuses a file too big to hold after one part, and one that changes while it is read", async () => {
     await expect(readAll({ ...disk, read: async () => ({ bytes: bytes(10), size: MAX_BYTES + 1 }) }, "x.csv")).rejects.toBeInstanceOf(TooBig);
     files.set("big.csv", { bytes: bytes(READ_PART + 10), mtime: 1 });
-    fault = (op, _p, n) => { if (op === "read" && n === 2) files.get("big.csv")!.bytes = bytes(READ_PART + 20); };
+    fault = (op, _p, n) => { if (op === "read" && n === 2) must("big.csv").bytes = bytes(READ_PART + 20); };
     await expect(readAll(disk, "big.csv")).rejects.toThrow(/was changing/);
   });
 });

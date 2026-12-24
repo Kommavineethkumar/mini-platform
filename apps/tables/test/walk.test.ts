@@ -5,7 +5,7 @@ type Tree = { [name: string]: Tree | number };
 const listOf = (tree: Tree, asked: string[] = []) => async (folder: string): Promise<Listed[]> => {
   asked.push(folder);
   let at: Tree | number = tree;
-  for (const p of folder.split("/").filter(Boolean)) at = (at as Tree)[p]!;
+  for (const p of folder.split("/").filter(Boolean)) at = (at as Tree)[p];
   return Object.entries(at as Tree).map(([name, v]) => (typeof v === "number" ? { name, kind: "file", size: 1, mtime: v } : { name, kind: "dir", size: 0, mtime: 0 }));
 };
 

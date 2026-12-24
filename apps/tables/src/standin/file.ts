@@ -8,7 +8,7 @@ function parse(text: string, sep: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = "", quoted = false;
   for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
+    const c = text[i];
     if (quoted) { if (c !== '"') cell += c; else if (text[i + 1] === '"') { cell += c; i++; } else quoted = false; }
     else if (c === '"' && !cell) quoted = true;
     else if (c === sep) { row.push(cell); cell = ""; }
@@ -33,20 +33,20 @@ export async function openTable(bytes: Uint8Array, name: string, opts?: { signal
   if (text.includes("\0")) throw new TableError("not-a-table", "This file is not a table Mini can read.");
   const parts = text.split("\f").map((p, i, all) => (all.length > 1 ? { name: p.slice(0, p.indexOf("\n")).trim() || `Sheet ${i + 1}`, text: p.slice(p.indexOf("\n") + 1) } : { name: "", text: p }));
   const read = parts.map((p) => parse(p.text, sep));
-  const sheets = read.map(([head = [], ...body], i) => sheetOf(parts[i]!.name, head, body));
+  const sheets = read.map(([head = [], ...body], i) => sheetOf(parts[i].name, head, body));
   opts?.onProgress?.(1);
   return {
-    kind: "csv", sheets: parts.map((p) => ({ name: p.name })), sheet: async (i) => sheets[i]!,
+    kind: "csv", sheets: parts.map((p) => ({ name: p.name })), sheet: async (i) => sheets[i],
     async save(changes: readonly SheetChanges[]) {
       const q = (v: string) => (v.includes(sep) || /["\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
       const out = read.map((rows, i) => {
         const next = rows.map((r) => [...r]);
         for (const c of changes.find((x) => x.sheet === i)?.cells ?? []) {
           while (next.length <= c.row + 1) next.push((rows[0] ?? []).map(() => ""));
-          next[c.row + 1]![c.col] = c.text;
+          next[c.row + 1][c.col] = c.text;
         }
         const body = next.map((r) => Array.from(r, (v) => q(v ?? "")).join(sep)).join("\n") + (rows.length ? "\n" : "");
-        return parts.length > 1 ? `${parts[i]!.name}\n${body}` : body;
+        return parts.length > 1 ? `${parts[i].name}\n${body}` : body;
       });
       return new TextEncoder().encode(out.join("\f"));
     },

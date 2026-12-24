@@ -13,7 +13,7 @@ vi.mock("../src/parts", async (load) => {
   return { ...real, Grid: TestGrid, openTable: (b: Uint8Array, n: string, o?: object) => (n.endsWith(".xlsx") ? openBook(b) : real.openTable(b, n, o)) };
 });
 const { App } = await import("../src/App");
-const { forgetPlaces } = await import("../src/api");
+const { everyPlace, forgetPlaces } = await import("../src/api");
 
 const host = new FakeHost();
 fx.host = host;
@@ -37,13 +37,14 @@ beforeEach(() => {
   host.put("b.xlsx", book({ One: [["x", "y"], ["1", "2"]], Two: [["p", "total"], ["5", "=SUM(A1)"]] }));
   root = document.createElement("div"); document.body.append(root);
 });
-afterEach(async () => { unmount(); root.remove(); document.getElementById("mini-overlay-root")?.replaceChildren(); await wait(1); });
+// What waits to be written is written now, not into the next test.
+afterEach(async () => { unmount(); for (const p of everyPlace()) p.desk.flush(); root.remove(); document.getElementById("mini-overlay-root")?.replaceChildren(); await wait(1); });
 
 describe("the start screen", () => {
   it("lists the table files of the workspace, newest first, and then the ones opened lately", async () => {
     await mount();
     expect(all(".files-open").map((b) => b.querySelector(".files-name")?.textContent)).toEqual(["b.xlsx", "a.csv"]);
-    await act(async () => { all(".files-open")[1]!.click(); });
+    await act(async () => { all(".files-open")[1].click(); });
     await wait();
     expect([cell("0:0")?.value, host.title]).toEqual(["pear", "a.csv"]);
     await fill(cell("0:0"), "plum");
@@ -64,7 +65,7 @@ describe("the start screen", () => {
     // Preact listens for "Drop" where the DOM has no ondrop, as this one.
     const e = new Event("ondrop" in root ? "drop" : "Drop", { bubbles: true, cancelable: true });
     Object.assign(e, { dataTransfer: { types: ["Files"], files: [new File([CSV], "from desk.csv")] } });
-    await act(async () => { root.querySelector(".tables")!.dispatchEvent(e); });
+    await act(async () => { root.querySelector(".tables")?.dispatchEvent(e); });
     await wait(40);
     expect([cell("0:0"), root.querySelector("td")?.textContent]).toEqual([null, "pear"]);
     expect(line()).toContain("outside your workspace");
@@ -156,7 +157,7 @@ describe("one table", () => {
   it("says once that totals wait for a spreadsheet app, only when the file has formulas and was changed", async () => {
     await mount(); await open("b.xlsx");
     expect(line()).toBe("");
-    await act(async () => { all('[role="tab"]')[1]!.click(); });
+    await act(async () => { all('[role="tab"]')[1].click(); });
     await wait();
     expect(line()).toBe("");
     await fill(cell("0:0"), "6");

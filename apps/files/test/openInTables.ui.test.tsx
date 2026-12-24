@@ -8,7 +8,7 @@ import { previewOf } from "../src/core";
 const h = vi.hoisted(() => ({ send: vi.fn(), toast: vi.fn(), files: {} as Record<string, string> }));
 vi.mock("../src/api", () => ({ explain: (e: Error) => e.message, api: {
   list: async (path: string) => ({ path, entries: Object.keys(h.files).map((p) => ({ path: p, name: p, kind: "file", size: 9, mtime: 1, hidden: false, blocked: false })) }),
-  read: async (path: string) => ({ path, preview: previewOf(path, h.files[path]!), revision: "r" }), recent: async () => ({ items: [] }), bookmarks: async () => ({ bookmarks: [] }),
+  read: async (path: string) => ({ path, preview: previewOf(path, h.files[path] ?? ""), revision: "r" }), recent: async () => ({ items: [] }), bookmarks: async () => ({ bookmarks: [] }),
 } }));
 vi.mock("@mini/sdk", () => ({ mini: {
   settings: {}, context: { workspace: "one" }, view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {},
@@ -25,7 +25,7 @@ const show = async (name: string, content: string) => {
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(button(`More for ${name}`)).toBeTruthy());
 };
-const press = (words: string) => act(async () => { button(words)!.click(); });
+const press = (words: string) => act(async () => { button(words)?.click(); });
 
 it("offers an Excel file to Tables on its empty preview, as the standard open.file intent", async () => {
   h.send.mockResolvedValue({ ok: true, handler: "dev.mini.tables", status: "opened" });

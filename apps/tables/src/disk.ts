@@ -74,7 +74,7 @@ async function holds(disk: Disk, path: string, bytes: Uint8Array): Promise<boole
 /** A short name for a file's contents, to know the same file again another day. Not a secret, so not a cryptographic hash. */
 export function fingerprint(bytes: Uint8Array): string {
   let a = 0xdeadbeef, b = 0x41c6ce57;
-  for (let i = 0; i < bytes.length; i++) { const c = bytes[i]!; a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  for (let i = 0; i < bytes.length; i++) { const c = bytes[i]; a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
   b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
   return (a >>> 0).toString(36) + (b >>> 0).toString(36) + bytes.length.toString(36);

@@ -18,14 +18,14 @@ export async function openBook(bytes: Uint8Array): Promise<TableFile> {
   try { read = JSON.parse(strFromU8(bytes)) as Book; } catch { throw new TableError("damaged", "This workbook is damaged, so it could not be opened."); }
   const names = Object.keys(read);
   return {
-    kind: "xlsx", sheets: names.map((name) => ({ name })), sheet: async (i) => sheetOf(names[i]!, read[names[i]!]!),
+    kind: "xlsx", sheets: names.map((name) => ({ name })), sheet: async (i) => sheetOf(names[i], read[names[i]]),
     async save(changes: readonly SheetChanges[]) {
       const next = structuredClone(read);
       for (const { sheet, cells } of changes) for (const { row, col, text } of cells) {
         if (text === "impossible") throw new TableError("cannot-save", "This cell is part of a merged block, so it could not be saved.");
-        const rows = next[names[sheet]!]!;
-        while (rows.length <= row + 1) rows.push(rows[0]!.map(() => ""));
-        rows[row + 1]![col] = text;
+        const rows = next[names[sheet]];
+        while (rows.length <= row + 1) rows.push(rows[0].map(() => ""));
+        rows[row + 1][col] = text;
       }
       return strToU8(JSON.stringify(next));
     },

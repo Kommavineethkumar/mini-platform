@@ -168,7 +168,7 @@ export function App() {
     }
     if (!file || !ready) return null;
     const n = file.notice;
-    if (n?.kind === "failed") return <Banner layout="bleed" tone="danger" title={n.failure.title} action={<>{n.failure.ways.map((w) => <span key={w}>{way(w)}</span>)}</>}>{n.failure.body}</Banner>;
+    if (n?.kind === "failed") return <Banner layout="bleed" tone="danger" title={n.failure.title} action={n.failure.ways.map((w) => <span key={w}>{way(w)}</span>)}>{n.failure.body}</Banner>;
     if (n?.kind === "changed") return <Banner layout="bleed" tone="warn" title={`${file.name} changed on disk since you opened it.`} action={<>{way("copy")}{way("look")}</>}>Your {count(unsaved, "change")} {unsaved === 1 ? "is" : "are"} still here, and nothing was saved over it.</Banner>;
     if (n?.kind === "aside") return <Banner layout="bleed" tone="info" title={`Your ${count(n.cells, "change")} ${n.cells === 1 ? "was" : "were"} made in an earlier version of this file.`}
       action={<><Button size="sm" onClick={() => void desk.putBack()}>Put {n.cells === 1 ? "it" : "them"} back</Button><Button size="sm" kind="ghost" onClick={() => desk.leaveOut()}>Leave {n.cells === 1 ? "it" : "them"} out</Button></>}>Rows may have moved, so look {n.cells === 1 ? "it" : "them"} over if you put {n.cells === 1 ? "it" : "them"} back.</Banner>;

@@ -44,7 +44,7 @@ export class FakeHost {
         case "stat": return node ? { exists: true, kind: node.link ? "symlink" : "file", size: node.link ? 11 : node.bytes.length, mtime: node.mtime, readonly: !!node.readonly } : { exists: false };
         case "read": {
           if (!node) throw fail("not_found", "file not found");
-          const bytes = node.bytes.slice(a.offset, a.offset! + a.length!);
+          const bytes = node.bytes.slice(a.offset ?? 0, (a.offset ?? 0) + (a.length ?? 0));
           return { data: btoa(String.fromCharCode(...bytes)), size: node.bytes.length, offset: a.offset, length: bytes.length };
         }
         case "create":
