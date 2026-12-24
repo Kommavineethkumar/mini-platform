@@ -6,6 +6,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetUnsent } from "./unsent";
 import type { Address, ChatMessage, Conversation, MailItem, Message } from "@mini/types";
 import type { Session } from "./session";
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
@@ -155,7 +156,7 @@ function reset() {
 }
 
 const root = document.createElement("div");
-beforeEach(() => { reset(); world.mailError = null; document.body.append(root); });
+beforeEach(() => { reset(); forgetUnsent(); world.mailError = null; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; });
 
 function session(params: Record<string, string> = {}, role = "member"): Session {
