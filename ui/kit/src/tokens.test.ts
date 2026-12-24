@@ -568,6 +568,11 @@ describe("one menu row lit at a time", () => {
     expect(selectors.flat().length).toBeGreaterThanOrEqual(3);
     for (const sel of selectors.flat()) expect(sel).toMatch(/\.mi:hover:not\(:disabled\):not\(\[data-keys\] \*\)/);
   });
+  it("the row the keys are on is lit in a menu that was opened with the mouse, where WebKit has no :focus-visible", () => {
+    const lit = [...code.matchAll(/([^{}]*\.mi:focus-visible[^{]*)\{([^}]*)\}/g)].filter((m) => /background|color/.test(present(m[2])) && !/outline-offset/.test(m[2]!));
+    expect(lit.length).toBeGreaterThanOrEqual(3);
+    for (const m of lit) expect(present(m[1])).toContain("[data-keys] .mi:focus");
+  });
 });
 
 describe("shortcut chip on a filled button", () => {
