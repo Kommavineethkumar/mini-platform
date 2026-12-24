@@ -1,0 +1,23 @@
+/* Import tasks (BringDialog.tsx). */
+.brg { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.brg p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.brg > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
+.brg-small { font-size: var(--fs-sm); }
+.brg-found, .brg-extras, .brg-places { display: grid; gap: var(--sp-2); min-width: 0; }
+.brg-places { gap: var(--sp-3); }
+.brg-choice { display: grid; gap: var(--sp-15); justify-items: start; }
+.brg-choice > .lbl { margin: 0; }
+.brg-sample { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.brg-sample td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border-top: 1px solid var(--hair-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brg-sample td:first-child { width: 100%; max-width: 0; }
+.brg-sample td:last-child { padding-inline-end: 0; text-align: end; }
+.brg-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-2); }
+.brg-lists, .brg-left { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-15); }
+.brg-lists > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 160px); align-items: center; gap: var(--sp-3); }
+.brg-list { min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-body); }
+.brg-left { gap: var(--sp-1); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.brg-how { margin: 0; display: grid; gap: var(--sp-2); font-size: var(--fs-sm); }
+.brg-how > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-2); }
+.brg-how dt { font-weight: var(--fw-medium); }
+.brg-how dd { margin: 0; color: var(--muted); }
+@media (max-width: 420px) { .brg-how > div { grid-template-columns: minmax(0, 1fr); gap: 0; } .brg-sample td:nth-child(2) { display: none; } }

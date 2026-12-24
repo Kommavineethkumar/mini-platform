@@ -6,6 +6,7 @@ import { hopFrom } from "./hop";
 import { mini, MiniApiError, type MiniCollab } from "@mini/sdk";
 import { copySettings, copyTitle } from "./duplicate";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
+import { kindFromWords } from "./kindFromWords";
 import { useFlipSettled } from "./flipSettled";
 import { onDevice } from "./kept";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
@@ -84,6 +85,13 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
     </div>
   );
 }
+/** Names a person might give a session of each kind, on its start card. Typed as a title, each picks that kind (kindFromWords.ts). */
+export const KIND_EXAMPLES: Record<Kind, string> = {
+  meeting: "Weekly sync, a 1:1, planning",
+  brainstorm: "Offsite ideas, choose a name",
+  build: "Hack day, ship the release",
+  review: "Retro, design review, demo",
+};
 const RENAME_FAILED = "The title was not changed";
 const NONE: ReadonlySet<string> = new Set();
 const ROW_MENU_WIDTH = 220;
@@ -268,7 +276,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
           {on && <span class="join">Join</span>}
         </span>
         {meta}
-        {waiting && <span class="session-waiting">{waiting.text}</span>}
+        {waiting && <span class={`session-waiting${waiting.quiet ? " quiet" : ""}`}>{waiting.text}</span>}
       </button>
       {!readOnly && <span class="row-tools">
         <IconButton icon="more" label={`More for ${row.title}`} haspopup="menu" expanded={menu !== null} onClick={openMenu} />
@@ -316,7 +324,18 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
-  const chooseKind = (k: Kind) => { setKind(k); onDevice.setItem(KIND_KEY, k); };
+  /** The person chose the kind themselves: the words of the title no longer move it, until the title is empty again. */
+  const [kindChosen, setKindChosen] = useState(false);
+  const chooseKind = (k: Kind) => { setKind(k); setKindChosen(true); onDevice.setItem(KIND_KEY, k); };
+  // The kind follows the title as it is typed ("Retro" is a review), and goes back to the person's usual one when the words
+  // no longer name a kind (kindFromWords.ts). What the words picked is not remembered: only a choice is.
+  const nameSession = (v: string) => {
+    const words = v.slice(0, LIMITS.title);
+    setTitle(words); setFailed(false);
+    const chosen = kindChosen && words.trim() !== "";
+    setKindChosen(chosen);
+    if (!chosen) setKind(kindFromWords(words) ?? rememberedKind());
+  };
   /** Goes up when what this device remembers has come in after the list was drawn. */
   const [remembered, setRemembered] = useState(0);
   useEffect(() => onDevice.onArrive(() => { setKind(rememberedKind()); setRemembered((n) => n + 1); }), []);
@@ -505,7 +524,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       if (pending.current !== request) return;
       if (fromForm) {
         // The field is empty and keeps the keyboard, ready for the next one, should this screen stay.
-        setTitle("");
+        nameSession("");
         const input = form.current?.querySelector<HTMLInputElement>("input");
         if (input && form.current?.contains(document.activeElement)) input.focus();
       }
@@ -706,7 +725,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(title.trim() || defaultTitle(kind, Date.now()), kind, true, e.currentTarget.querySelector<HTMLButtonElement>(".start-go")); }}>
           {/* The placeholder suggests a title for the chosen kind; Open session with the field empty uses it, as a start
               card does. */}
-          <Field label="New session" value={title} onInput={(v) => { setTitle(v.slice(0, LIMITS.title)); setFailed(false); }} placeholder={defaultTitle(kind, now)}
+          <Field label="New session" value={title} onInput={nameSession} placeholder={defaultTitle(kind, now)}
             invalid={failed} describedBy={failedId}
             trailing={title === "" ? <span class="kbd key-hint new-key" aria-hidden="true" title="Press N to name a new session">N</span> : undefined} />
           {/* While it starts, the button says so with a spinner in the icon's place; both words share one slot, so its width holds. */}
@@ -716,8 +735,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
           </Button>
           {failed && <p id={failedId} class="start-failed" role="alert"><Icon name="warn" size={14} />
             <span class="start-failed-words">Could not start. Try again.{failedWhy && <> <span class="start-failed-why">{failedWhy}</span></>}</span></p>}
-          {/* An empty list already offers each kind as a start card below, so the form shows only the title then. */}
-          {!empty && <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />}
+          {/* An empty list already offers each kind as a start card below, so the kind shows there once the title is typed. */}
+          {(!empty || title.trim() !== "") && <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />}
         </form>
       ))}
 
@@ -766,12 +785,11 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         </div>
       )}
       {room && rs.status !== "loading" && count === 0 && (
-        <Empty
-          icon="zap"
-          title="No sessions yet"
-          sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Choose a kind below to open one. To name it, type a title above first."}
-          action={rs.readOnly ? undefined : (
-            // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+        rs.readOnly ? <Empty icon="zap" title="No sessions yet" sub="Choose Join in Mini on a live event in the Schedule." /> : (
+          <section class="first-session" aria-label="No sessions yet">
+            <h2>No sessions yet</h2>
+            <p class="muted">Name one above and its words pick the kind, or open one now.</p>
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
             <ul class="kinds-guide" role="list" aria-label="Kinds of session">
               {/* One press starts a session of that kind, through the same path as the form: with the title typed above,
                   else a plain default one. */}
@@ -781,13 +799,14 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
                     aria-describedby={`kind-start-hint-${k}`} onClick={(e) => { const typed = title.trim(); void start(typed || defaultTitle(k, Date.now()), k, typed !== "", e.currentTarget); }}>
                     <span class="kind-chip"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span>
                     <span id={`kind-start-hint-${k}`} class="kind-hint">{KIND_HINT[k]}</span>
+                    <span class="kind-example">{KIND_EXAMPLES[k]}</span>
                     <span class="kind-start-go" aria-hidden="true">Open<Icon name="right" size={12} /></span>
                   </button>
                 </li>
               ))}
             </ul>
-          )}
-        />
+          </section>
+        )
       )}
     </main>
   );

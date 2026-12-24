@@ -156,6 +156,8 @@ export const hasOthers = (t: Turnout): boolean => t.people.length > 1 || t.peopl
 export const askWords = (t: Turnout): string => (!t.mine?.changed ? "Are you coming?" : t.mine.answer === "no" ? "Time changed" : "Still coming?");
 export const askSaid = (t: Turnout): string => (t.mine?.changed ? "the time changed after you answered" : "you have not answered yet");
 export const CANT = "You can’t come";
+/** This person said they are not coming, to the time the event has now: it does not take their time. Asked again, it may. */
+export const isOut = (t: Turnout | undefined): boolean => t?.mine?.answer === "no" && !t.mine.changed;
 
 /** This person's answers that can go: their day is long past, or their event is gone. Oldest first, at most one request's worth. */
 export function staleReplies(entries: readonly ReplyEntry[], me: string, now: number, exists: (eventId: string) => boolean): string[] {

@@ -33,7 +33,7 @@ it("reviews the current query before a large board's visible search has caught u
   const share = (scope: ParentNode) => [...scope.querySelectorAll("button")].find(el => el.textContent?.trim() === "Share snapshot");
   try {
     await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }} />, root));
-    await vi.waitFor(() => expect(root.querySelectorAll("[data-task]")).toHaveLength(100));
+    await vi.waitFor(() => expect(root.querySelector(".col")?.getAttribute("aria-label")).toBe("To do, 100 tasks"));
     const search = root.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]');
     // Share snapshot is a row in the board's More menu; open the menu first, then type and pick the row in one go.
     const more = root.querySelector<HTMLButtonElement>('[data-mini-region="toolbar"] button[aria-label="More"]');
