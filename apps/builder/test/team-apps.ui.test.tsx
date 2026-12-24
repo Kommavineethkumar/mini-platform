@@ -15,6 +15,7 @@ import { teamCopy } from "../src/core/teamCopy";
 import type { Draft } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
 import { moreRows } from "../src/ui/Header";
+import { TeamGone } from "../src/ui/TeamGone";
 import { shelfLine } from "../src/ui/TeamShelf";
 import { newComments, sinceSeen, teamNews } from "../src/ui/useTeamApps";
 import { fakeTeam } from "./fakeTeam";
@@ -502,7 +503,7 @@ describe("showing an app to the team", () => {
     await until("both versions", () => radio("Version 1"));
     expect(ben.root.querySelector(".bd-team-side")?.textContent).toContain("Asha asks Which do you prefer, version 2 or version 1?");
     // A question of her own and the choice are one thing that Asha asks, not two.
-    await act(async () => { const hers = await openTeamApps(team.person("ua", "Asha")) as TeamApps, sent = (label: string) => ({ header, html: page(label) }); await hers.show({ projectId: draft.projectId ?? "", name: "Habits", about: "", number: 2, question: "Is it clear?", page: sent("Two"), other: { number: 1, page: sent("One") } }); hers.close(); });
+    await act(async () => { const hers = await openTeamApps(team.person("ua", "Asha")) as TeamApps, sent = (label: string) => ({ header, html: page(label) }); await hers.show({ projectId: hers.list()[0].key.split("~")[1], name: "Habits", about: "", number: 2, question: "Is it clear?", page: sent("Two"), other: { number: 1, page: sent("One") } }); hers.close(); });
     await until("both questions", () => ben.root.querySelector(".bd-team-question")?.textContent === "Asha asks Is it clear?Which do you prefer, version 2 or version 1?");
     expect(ben.root.querySelectorAll(".bd-team-question")).toHaveLength(1);
     expect(ben.button("Looks good")).toBeUndefined();
@@ -1150,6 +1151,14 @@ describe("where one of these meets another", () => {
     expect(his.comments(app.key).map((c) => c.text)).toEqual(["Bigger, please"]);
     expect(ben.button("Put it back")).toBeUndefined();
     hers.close(); his.close();
+  });
+  it("takes the keyboard to the way back once that can be pressed", () => {
+    const root = document.createElement("div"); document.body.appendChild(root); roots.push(root);
+    const draw = (busy: boolean) => act(() => { render(h(TeamGone, { text: "Bigger", busy, onBack: () => {} }), root); });
+    draw(true); expect(document.activeElement).toBe(document.body);
+    draw(false); expect(document.activeElement?.textContent).toBe("Put it back");
+    // Words that end a sentence themselves get no second full stop.
+    act(() => { render(h(TeamGone, { text: "Bigger, please.", onBack: () => {} }), root); }); expect(root.textContent).toContain("Removed “Bigger, please”.");
   });
   it("closes a teammate's app when Mini goes to one's own copy, where there is no team", async () => {
     const team = fakeTeam(), asha = await member(team, "ua", "Asha");

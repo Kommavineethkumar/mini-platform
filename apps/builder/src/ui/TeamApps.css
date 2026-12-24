@@ -25,7 +25,7 @@
 .bd-team-under > p { margin: 0; flex: 1 1 220px; min-width: 0; }
 .bd-team-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .bd-team-question { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-in); background: var(--wash); overflow-wrap: anywhere; }
-.bd-team-newer { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.bd-team-newer { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
 .bd-team-newer > p { margin: 0; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .bd-team-which { display: block; }
 .bd-team-list { flex: 1; min-height: 0; overflow: auto; }
