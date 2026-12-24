@@ -181,7 +181,7 @@ export const RECENT = 8;
 export interface Standing {
   turn: Turn | null;
   /** For `yours`: the line that asks, who asked and when, and how many more questions wait with it. */
-  ask?: { text: string; from: string; at: number; more: number };
+  ask?: { text: string; from: string; at: number; more: number; message: string; line?: Pick<Line, "start"> };
 }
 
 /**
@@ -202,7 +202,7 @@ export function standingOf(c: Pick<Conversation, "kind" | "members">, recent: re
   if (call || asked.length) {
     const from = asked[0]?.message ?? call ?? last;
     const line = asked[0]?.line ?? linesOf(from.body).find((l) => l.question) ?? linesOf(from.body).find((l) => names(l.text, me));
-    return { turn: "yours", ask: { text: line?.text ?? from.body, from: from.from, at: from.at, more: Math.max(0, asked.length - 1) } };
+    return { turn: "yours", ask: { text: line?.text ?? from.body, from: from.from, at: from.at, more: Math.max(0, asked.length - 1), message: from.id, ...(line ? { line: { start: line.start } } : {}) } };
   }
   if (open.some((q) => q.message.from === me)) return { turn: "theirs" };
   const lines = linesOf(readAnswer({ body: last.body, replyTo: "x" })?.words ?? last.body).filter((l) => !l.quoted);

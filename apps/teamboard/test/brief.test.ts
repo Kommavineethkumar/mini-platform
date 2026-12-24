@@ -94,7 +94,7 @@ describe("whose turn", () => {
   it("stays the reader's while one of several questions has an answer, and says which waits", () => {
     const q = msg(PRIYA, "Can we move it? Who gives the welcome? Do we keep the ferry?");
     const a = msg(AVA, answerBody(line(q, 1).text, "I will", NAMES), "2026-12-21", { replyTo: q.id });
-    expect(standingOf(mail, [q, a], ME, NAMES)).toEqual({ turn: "yours", ask: { text: "Can we move it?", from: PRIYA, at: q.at, more: 1 } });
+    expect(standingOf(mail, [q, a], ME, NAMES)).toEqual({ turn: "yours", ask: { text: "Can we move it?", from: PRIYA, at: q.at, more: 1, message: q.id, line: { start: 0 } } });
   });
   it("does not read the question an answer quotes", () => {
     const q = msg(ME, "Can you look?");

@@ -4,9 +4,11 @@
 // reader to the words it came from. Nothing here writes or sends by itself.
 import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Icon, IconButton, Popover, MenuItem, Tabs, reducedMotion } from "@mini/kit";
+import { Avatar, Button, Icon, IconButton, Popover, MenuItem, MenuSep, Tabs, reducedMotion } from "@mini/kit";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type MailItem, type Message } from "@mini/types";
 import { addressLabel, previewText, rowKey, whoText, type KindFilter, type Names } from "@mini/sdk/conversations";
+import { momentsOf, type Aside } from "./aside";
+import type { Held } from "./useHeldSend";
 import { answersOf, briefOf, dayAt, dayLabel, lineKey, linesOf, readAnswer, answeredLine, short, stopsOf, type Answer, type Answers, type Brief, type Line, type Point, type Standing, type Stop, type Turn } from "./brief";
 import { MailHistoryTime, Words, when } from "./inboxParts";
 import "./inboxBrief.css";
@@ -28,14 +30,16 @@ function firstName(from: string, names: Names, me: Address): string {
 
 // ---------------------------------------------------------------- whose turn
 
-const TURN_ICON: Record<Turn, string> = { yours: "edit", theirs: "clock", settled: "check" };
+/** What a row's chip can say: whose turn, or where a conversation put aside stands. */
+export type ChipKind = Turn | "later" | "done" | "due";
+const TURN_ICON: Record<ChipKind, string> = { yours: "edit", theirs: "clock", settled: "check", later: "clock", done: "check", due: "clock" };
 export function turnWords(turn: Turn, c: Pick<Conversation, "members">, names: Names, me: Address): string {
   if (turn === "yours") return "Your reply";
   if (turn === "settled") return "Settled";
   const rest = c.members.filter((a) => a !== me);
   return rest.length === 1 && rest[0] ? `Waiting for ${firstName(rest[0], names, me)}` : "Waiting for a reply";
 }
-export function TurnChip({ turn, children }: { turn: Turn; children: ComponentChildren }) {
+export function TurnChip({ turn, children }: { turn: ChipKind; children: ComponentChildren }) {
   return <span class="tb-br-turn" data-turn={turn}><Icon name={TURN_ICON[turn]} size={11} />{children}</span>;
 }
 
@@ -64,17 +68,69 @@ export function AttentionTabs({ value, counts, onChange }: { value: Attention; c
   return <div class="tb-br-tabs"><Tabs<Attention> label="Show" value={value} onChange={onChange} items={items} /></div>;
 }
 
-export function KindMenu({ value, onChange }: { value: KindFilter; onChange: (k: KindFilter) => void }) {
+type Put = "in" | "later" | "done";
+/** Which kind shows, and the way to what was put aside. */
+export function KindMenu({ value, onChange, place, later, done, onPlace }: {
+  value: KindFilter; onChange: (k: KindFilter) => void; place: Put; later: number; done: number; onPlace: (p: Put) => void;
+}) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const kinds: [KindFilter, string, string][] = [["all", "Everything", "org"], ["channel", "Channels", "users"], ["dm", "Direct messages", "user"], ["mail", "Mail", "mail"]];
-  const chosen = kinds.find(([k]) => k === value)?.[1] ?? "Everything";
+  const chosen = place === "later" ? "what comes back later" : place === "done" ? "what is done" : value === "all" ? "" : kinds.find(([k]) => k === value)?.[1].toLowerCase();
+  const go = (f: () => void) => () => { setAt(null); f(); };
   return <>
-    <IconButton icon="filter" label={value === "all" ? "Kind of conversation" : `Showing ${chosen.toLowerCase()}`} active={value !== "all"} haspopup="menu" expanded={!!at}
-      onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - 200, y: r.bottom + 4 }); }} />
-    {at && <Popover x={at.x} y={at.y} width={200} label="Kind of conversation" onClose={() => setAt(null)}>
-      {kinds.map(([k, label, icon]) => <MenuItem key={k} icon={icon} check={k === value} onClick={() => { setAt(null); onChange(k); }}>{label}</MenuItem>)}
+    <IconButton icon="filter" label={chosen ? `Showing ${chosen}` : "Filter"} active={!!chosen} haspopup="menu" expanded={!!at}
+      onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - 220, y: r.bottom + 4 }); }} />
+    {at && <Popover x={at.x} y={at.y} width={220} label="Filter" onClose={() => setAt(null)}>
+      {kinds.map(([k, label, icon]) => <MenuItem key={k} icon={icon} check={place === "in" && k === value} onClick={go(() => onChange(k))}>{label}</MenuItem>)}
+      {(later > 0 || done > 0) && <MenuSep />}
+      {later > 0 && <MenuItem icon="clock" check={place === "later"} sub={String(later)} onClick={go(() => onPlace("later"))}>Comes back later</MenuItem>}
+      {done > 0 && <MenuItem icon="check" check={place === "done"} sub={String(done)} onClick={go(() => onPlace("done"))}>Done</MenuItem>}
     </Popover>}
   </>;
+}
+
+/** Puts a conversation away until a day. The days it names itself come first, each with the words that name it. */
+export function LaterButton({ days, aside, onPick, onBack }: { days: Brief["days"]; aside?: Aside; onPick: (until?: number) => void; onBack: () => void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const away = aside?.how === "later";
+  return <span class="tb-br-later">
+    <IconButton icon="clock" label={away ? "Comes back later" : "Come back later"} shortcut="L" active={away} haspopup="menu" expanded={!!at}
+      onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - 280, y: r.bottom + 4 }); }} />
+    {at && <Popover x={at.x} y={at.y} width={280} label="Come back later" onClose={() => setAt(null)}>
+      {away && <><MenuItem icon="left" onClick={() => { setAt(null); onBack(); }}>Put it back now</MenuItem><MenuSep /></>}
+      {momentsOf(Date.now(), days).map((m) => <MenuItem key={m.id} icon={m.id === "reply" ? "mail" : m.id.startsWith("day:") ? "cal" : "clock"} sub={m.sub && short(m.sub, 70)} onClick={() => { setAt(null); onPick(m.until); }}>{m.label}</MenuItem>)}
+    </Popover>}
+  </span>;
+}
+
+/** A message just sent, while it can still be taken back. */
+export function HeldStrip({ held, onUndo }: { held: Held; onUndo: () => void }) {
+  if (held.going) return null;
+  return (
+    <div class="tb-br-held" role="status" key={held.message.clientId}>
+      <div><span>Sending in a moment</span><Button size="sm" title="Take it back (Z)" onClick={onUndo}>Undo</Button></div>
+    </div>
+  );
+}
+
+/** Where a conversation will open, when nothing asks for the reader: so it says, and says what comes back and when. */
+export function NothingWaits({ rows, theirs, onOpen, onTheirs }: {
+  rows: readonly { c: MailItem; title: string; back: string; until?: number }[]; theirs: number; onOpen: (id: string, e: MouseEvent) => void; onTheirs: () => void;
+}) {
+  const next = [...rows].sort((a, b) => (a.until ?? Infinity) - (b.until ?? Infinity)).slice(0, 4);
+  return (
+    <div class="tb-br-first">
+      <h2>Nothing waits for your reply</h2>
+      {theirs > 0 && <p class="muted">You are waiting for a reply in <button type="button" class="tb-br-link" onClick={onTheirs}>{theirs === 1 ? "one conversation" : `${theirs} conversations`}</button>.</p>}
+      {next.length > 0 && <ul aria-label="Comes back later">
+        {next.map(({ c, title, back }) => (
+          <li key={c.id}><button type="button" class="tb-br-soon" onClick={(e) => onOpen(c.id, e)}>
+            <Icon name="clock" size={14} /><span class="ell">{c.kind === "channel" ? `# ${title}` : title}</span><span class="tb-br-first-sub num">{back}</span>
+          </button></li>
+        ))}
+      </ul>}
+    </div>
+  );
 }
 
 export interface Waiting { c: MailItem; title: string; ask: NonNullable<Standing["ask"]> }
@@ -311,8 +367,9 @@ function NoticeRow({ m, day, mail }: { m: Message; day: string; mail: boolean })
   );
 }
 
-function SendState({ failed }: { failed?: string }) {
-  return <span class="tb-in-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>;
+const isHeld = (m: ChatMessage): boolean => !!m.pending && m.clientId.startsWith("held:");
+function SendState({ failed, held }: { failed?: string; held?: boolean }) {
+  return <span class="tb-in-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> {held ? "Sending" : "Waiting to send"}</>}</span>;
 }
 
 /** In a letter thread the answer itself stands beside the line it answers; here is when it came, and the way there. */
@@ -323,7 +380,7 @@ function AnsweredRow({ m, day, quote, names, me, failed, onGo }: { m: ChatMessag
       <button type="button" onClick={onGo}>
         <Face from={m.from ?? me} names={names} me={me} size={18} />
         <span class="ell"><b>{who}</b> answered “{short(quote, 90)}”</span>
-        {m.pending ? <SendState failed={failed} /> : <MailHistoryTime at={m.at} />}
+        {m.pending ? <SendState failed={failed} held={isHeld(m)} /> : <MailHistoryTime at={m.at} />}
       </button>
     </li>
   );
@@ -357,7 +414,7 @@ function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, 
           {to.length > 0 && <span class="muted ell">to {to.map((a) => firstName(a, names, me)).join(", ")}</span>}
         </div>
         {stored && canAnswer && <ReplyButton b={b} m={stored} />}
-        {m.pending ? <SendState failed={failed[m.clientId]} /> : <MailHistoryTime at={m.at} />}
+        {m.pending ? <SendState failed={failed[m.clientId]} held={isHeld(m)} /> : <MailHistoryTime at={m.at} />}
       </div>
       {subject && <div class="tb-in-subject">{subject}</div>}
       {stored ? <Noted b={b} m={stored} margin names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
@@ -379,7 +436,7 @@ function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, o
         <span class="tb-in-who">{m.from ? whoText(m.from, names, me) : "You"}</span>
         {host && from !== me && <span class="tb-in-host" title="On another portal">@{host}</span>}
         {stored?.via && <span class="tb-in-via">via {stored.via}</span>}
-        {m.pending ? <SendState failed={failed[m.clientId]} /> : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
+        {m.pending ? <SendState failed={failed[m.clientId]} held={isHeld(m)} /> : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
       </div>
       {quote && <button type="button" class="tb-br-quote" onClick={quote.go}><Icon name="up" size={11} /><span class="ell"><span class="sr-only">Answers: </span>{quote.text}</span></button>}
       {stored && !quote ? <Noted b={b} m={stored} names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
@@ -500,7 +557,7 @@ function Note({ b, m, line, answers, names, me, canAnswer, onDm, onAnswer }: {
         <div key={rowKey(a)} class="tb-br-reply-row">
           <Face from={a.from ?? me} names={names} me={me} size={20} />
           <div>
-            <span class="tb-br-note-who">{a.from ? firstName(a.from, names, me) : "You"} {a.pending ? <span class="muted">Waiting to send</span> : <time class="num muted" dateTime={new Date(a.at).toISOString()}>{when(a.at)}</time>}</span>
+            <span class="tb-br-note-who">{a.from ? firstName(a.from, names, me) : "You"} {a.pending ? <span class="muted">{isHeld(a) ? "Sending" : "Waiting to send"}</span> : <time class="num muted" dateTime={new Date(a.at).toISOString()}>{when(a.at)}</time>}</span>
             <p><Words text={said} names={names} me={me} onDm={onDm} /></p>
           </div>
         </div>

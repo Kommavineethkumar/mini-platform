@@ -1281,7 +1281,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "inboxbrief",
     name: "Conversations as briefs",
-    sentence: "The Inbox says whose turn each conversation is. Opening one shows what is still asked, the dates it names and what was agreed, and you can answer one question right beside it.",
+    sentence: "The Inbox says whose turn each conversation is. Opening one shows what is still asked, the dates it names and what was agreed, and you can answer one question right beside it. Put one aside until a day it names, and undo what you just sent.",
     where: "Board: Inbox",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsInboxBrief" },
   },
