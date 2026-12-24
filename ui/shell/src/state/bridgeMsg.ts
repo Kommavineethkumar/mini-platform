@@ -14,6 +14,7 @@ import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type Chr
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
+import { parseLinkOpen, parseLinksOf } from "@mini/types/links";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, parseSeamPlace, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
 import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointFocusedMessage, type PointHoldMessage, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill";
@@ -164,6 +165,9 @@ export type AppMessage =
   | { type: "glass.panels"; panels: GlassPanelReport[] }
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
   | ({ type: "commandResult"; re: string } & FrameCommandReply)
+  /** Where this app's own item went (`mini.links`, labs; CONTRACT § 3.8 "Went to"): by the item's ids, and one opened by its handle. */
+  | { type: "links.of"; id: string; ids: string[] }
+  | { type: "links.open"; handle: string }
   | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean; /** The app it answers (`answers`, state/intents.ts); "" when what was named is no app id. */ replyTo?: string; place?: SeamPlace }
   // The Island app (CONTRACT § 5 "Island takeover"). Only that app's frames are acted on: frame/voice/IslandHost.tsx checks the sender.
   | { type: "island.mode"; id?: string; mode: TakeoverMode }
@@ -644,6 +648,14 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       // Living seams: where in the app the send was made (`mini.seam.place`, ids only), for the seam's ledger to lead back to.
       const place = parseSeamPlace(d.place);
       return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true, ...(d.replyTo === undefined ? {} : { replyTo: str(d.replyTo, 128) ?? "" }), ...(place ? { place } : {}) };
+    }
+    case "links.of": { // CONTRACT § 3.8 "Went to": needs an id (the answer is `links.result {re}`)
+      const ask = parseLinksOf(id, d);
+      return ask ? { type: "links.of", ...ask } : null;
+    }
+    case "links.open": {
+      const handle = parseLinkOpen(d);
+      return handle ? { type: "links.open", handle } : null;
     }
     case "addons.menu": { // needs an id (the answer is `addons.menu.result {re}`)
       const point = str(d.point, 64);
