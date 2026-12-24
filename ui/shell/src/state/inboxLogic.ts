@@ -62,6 +62,14 @@ export function workKey(item: InboxItem): string {
 /** A mention in a Canvas room's chat: the channel Canvas keeps for the room (`canvas:<room>`, apps/canvas/src/chat.ts). */
 export const isCanvasChat = (n: InboxNote): boolean => n.kind === "message" && typeof n.title === "string" && n.title.startsWith("canvas:");
 
+/** What such a mention says, without the names it is addressed to: a question about a comment names its board and its words. */
+export function canvasWords(n: InboxNote): string {
+  if (!isCanvasChat(n) || typeof n.body !== "string" || !n.body.includes("@{")) return "";
+  const words = n.body.replace(/@\{[^}]*\}/g, "").replace(/\s+/g, " ").trim();
+  return words.length > 200 ? `${words.slice(0, 199).trimEnd()}…` : words;
+}
+const ended = (s: string): string => (/[.?!…]$/.test(s) ? s : `${s}.`);
+
 export function toItems(account: string, org: string, orgName: string, notes: readonly InboxNote[]): InboxItem[] {
   return notes.filter((n) => n && typeof n.id === "string" && n.id).map((note) => ({ key: itemKey(account, org, note.id), account, org, orgName, note }));
 }
@@ -139,7 +147,8 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const item = all.find((i) => i.note.readAt === null) ?? all[0];
   const n = item.note;
   const { who, action } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
-  const title = isCanvasChat(n) ? "the canvas chat" : n.title?.trim() || (isAppNotification(n) ? "an app" : n.kind === "message" ? "a message" : "a task");
+  const said = canvasWords(n);
+  const title = said ? said : isCanvasChat(n) ? "the canvas chat" : n.title?.trim() || (isAppNotification(n) ? "an app" : n.kind === "message" ? "a message" : "a task");
   const where = placeText(tree, item);
   const when = whenText(n.createdAt, now);
   const unreadCount = all.filter((i) => i.note.readAt === null).length;
@@ -147,8 +156,8 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const more = all.length > 1 ? ` ${all.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
   return {
     id: workKey(item), item, keys: all.map((i) => i.key), count: all.length, unreadCount,
-    who, what: action, title, where, when, unread,
-    label: `${unread ? "Unread. " : ""}${who} ${action} ${title}. ${where}. ${when}.${more}`,
+    who, what: said ? `${action} the canvas chat:` : action, title, where, when, unread,
+    label: `${unread ? "Unread. " : ""}${who} ${action} ${said ? "the canvas chat: " : ""}${ended(title)} ${where}. ${when}.${more}`,
     openLabel: openLabelOf(n),
   };
 }
@@ -209,7 +218,7 @@ export function arrivals(known: ReadonlySet<string> | null, items: readonly Inbo
 export function arrivalSentence(tree: ContextsTree | null, fresh: readonly InboxItem[], now: number): string {
   if (!fresh.length) return "";
   const v = view(tree, [fresh[0]], now);
-  const head = `${v.who} ${v.what} ${v.title}.`;
+  const head = ended(`${v.who} ${v.what} ${v.title}`);
   // "more" counts other pieces of work, not repeated notifications about the same one
   const others = new Set(fresh.map(workKey)).size - 1;
   return others === 0 ? head : `${head} ${others} more in your inbox.`;

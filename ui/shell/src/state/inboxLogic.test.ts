@@ -93,6 +93,14 @@ describe("actionable queue (Prompt 22)", () => {
     expect(sameWork(all, "missing")).toEqual([]);
   });
 
+  it("says what a Canvas mention asks, on which board, and never an address", () => {
+    const asked = { ...canvas("n9", 9), body: "@{user:u_ben} Question on the Launch board, about Pricing:\n is this right?" } as OrgNotification;
+    const [row] = flatten(group(tree, items(asked), 0));
+    expect(row).toMatchObject({ who: "Asha", what: "mentioned you in the canvas chat:", title: "Question on the Launch board, about Pricing: is this right?" });
+    expect(row.label).toContain("mentioned you in the canvas chat: Question on the Launch board, about Pricing: is this right? ");
+    expect(row.label).not.toContain("u_ben");
+  });
+
   it("collapses duplicate delivery of the same notification and keeps the row read when a stale copy arrives", () => {
     const once = mergeOrg([], "acc", "org_1", items(review("n3", 3), review("n3", 3), review("n3", 3)));
     expect(once).toHaveLength(1);
