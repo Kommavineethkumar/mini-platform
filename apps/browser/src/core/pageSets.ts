@@ -67,9 +67,12 @@ export const setName = (set: Pick<PageSet, "name">): string => set.name.trim() |
 /** When a set opens next, by the clock where the person is now: after a trip, 9:00 is 9:00 there. */
 export const opensAt = (set: Pick<PageSet, "day" | "when">): number => momentOf(set.day, set.when.at) ?? nextRepeat(set.when, 0);
 
+/** Opened at a time that is still to come: the computer's clock was ahead and has been put right. Its next day was counted from there. */
+const fromAhead = (set: PageSet, now: number): boolean => !!set.opened && set.opened.at > now + 3_600_000;
+
 /** The times at which `runSets` has something to do for these sets. */
 export const setTimes = (sets: readonly PageSet[] | undefined, now: number): number[] =>
-  (sets ?? []).map((set) => { const at = opensAt(set); return set.ready !== set.day && at > now ? Math.max(now, at - SET_LEAD_MS) : at; });
+  (sets ?? []).map((set) => { const at = opensAt(set); return fromAhead(set, now) ? now : set.ready !== set.day && at > now ? Math.max(now, at - SET_LEAD_MS) : at; });
 
 export const setsDue = (sets: readonly PageSet[] | undefined, now: number): boolean => setTimes(sets, now).some((t) => t <= now);
 
@@ -169,18 +172,18 @@ const untouched = (s: TabsState, set: PageSet): boolean => {
 
 function runSet(s: TabsState, set: PageSet, now: number, reduce: Reduce): TabsState {
   const at = opensAt(set);
+  // The tabs that were made ready for this time, and no others: one that the person snoozed is theirs.
+  const waiting = set.ready === set.day ? set.pages.flatMap((p) => { const t = find(s, p.id); return t?.snoozedUntil && t.group === set.id && !t.snoozeRepeat && dayOf(t.snoozedUntil) === set.day ? [t.id] : []; }) : [];
+  // Without the tabs that were made ready for a time that will not come, and on to the next one.
+  const goOn = (x: PageSet): TabsState => { const go = new Set(waiting); return withSet(go.size ? { ...s, tabs: s.tabs.filter((t) => !go.has(t.id)) } : s, later(x, now)); };
+  if (fromAhead(set, now)) { const { opened: _, ...rest } = set; return goOn(rest); }
   if (at > now) {
     if (at - now > SET_LEAD_MS || set.ready === set.day) return s;
     const placed = place(s, set, now, at, reduce);
     return withSet(placed.state, { ...placed.set, ready: set.day });
   }
-  // The tabs that were made ready for this time, and no others: one that the person snoozed is theirs.
-  const waiting = set.ready === set.day ? set.pages.flatMap((p) => { const t = find(s, p.id); return t?.snoozedUntil && t.group === set.id && !t.snoozeRepeat && dayOf(t.snoozedUntil) === set.day ? [t.id] : []; }) : [];
   const last = lastDue(set, now);
-  if (!timely(last, now)) {
-    const go = new Set(waiting);
-    return withSet(go.size ? { ...s, tabs: s.tabs.filter((t) => !go.has(t.id)) } : s, later(set, now));
-  }
+  if (!timely(last, now)) return goOn(set);
   const unread = untouched(s, set) ? (set.opened?.unread ?? 0) + 1 : 0;
   let state = s;
   for (const id of waiting) state = reduce(state, { type: "unsnooze", id, now });

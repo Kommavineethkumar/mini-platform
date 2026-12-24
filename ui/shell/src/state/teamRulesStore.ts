@@ -7,16 +7,16 @@ import { RULES_MAX, RUNS_MAX, cleanRule, offFor, offId, ruleId, ruleValue, rules
 import { api } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
-import { labelsOf, placeOf, type Place } from "./ruleDraft";
+import { appsOf, labelsOf, placeOf, type Place } from "./ruleDraft";
 import { eventIn } from "./itemDiscussions";
 import { randomWord } from "./starterValues";
 import { placePath } from "./starters";
-import { toast } from "./store";
+import { apps, toast } from "./store";
 
 export const rulesSession = `rules-${randomWord(12)}`;
 
 // Its answer has the columns and people beside its tasks: asked with a filter, it brings only a few of those.
-export const readPlace = async (scope: CollabScope): Promise<Place> => placeOf(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board?assignee=me`));
+export const readPlace = async (scope: CollabScope): Promise<Place> => ({ ...placeOf(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board?assignee=me`)), apps: appsOf(apps.peek().filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.manifest.name }))) });
 /** The labels tasks have here, to choose from: only the form asks for them. */
 export const readLabels = async (scope: CollabScope): Promise<string[]> => labelsOf(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`));
 
