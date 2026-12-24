@@ -35,9 +35,9 @@ Those need no AI service. Other sentences, such as `tickets go on sale`, need yo
 
 ## Watched pages
 
-`Watched pages` is in the menu once you watch a page. It lists them all, how the last check went and what needs you. A page's own menu there has `Edit…`, `Keep a log…`, `Tell me right away`, `Check now` and `Remove`. `Pause` is a button on the row. `Keep a log…` writes each change into a table or a note.
+`Watched pages` is in the menu once you watch a page. It lists them all, how the last check went and what needs you. A page's own menu there has `Edit…`, `Changes over time`, `Keep a log…`, `Tell me right away`, `Check now`, `Pause` and `Remove`. Once a page has changed, `Changes over time` stands on its row. `Keep a log…` writes each change into a table or a note.
 
-**How a page changed over time.** `Changes over time`, in the same menu, lists every change with what the page said before and after. `Compare two versions` shows what is different between two days. Mini keeps this on your computer for a year, until you press `Delete history` or stop watching.
+**How a page changed over time.** `Changes over time`, on the page's row, lists every change with what the page said before and after. `Compare two versions` shows what is different between two days. Mini keeps this on your computer for a year, until you press `Delete history` or stop watching.
 
 When Mini can't read a page, its row says why and what to do. That is never told as a change.
 
@@ -98,7 +98,7 @@ In a tab group's menu choose `Open at a set time…`, or `Open pages at a set ti
 
 Once four pages or more wait in `Read later`, press `Have a few ready each morning…` there. Pick the time and how many pages, then press `Set time`. Mini then chooses them from Read later and keeps their words on this computer, so they open at once, also without the internet.
 
-`Ready to read` says how long each page takes and why it is there. `Swap` shows another one and `Not today` takes one off. Nothing leaves Read later until you read or remove it.
+`Ready to read` says how long each page takes and why it is there. `Swap` shows another one. `Not today`, in the row's `…` menu, takes one off. Nothing leaves Read later until you read or remove it.
 
 Mini reads the pages without your sign-in. When it can't read one, another takes its place.
 
