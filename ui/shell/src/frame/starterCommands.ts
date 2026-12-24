@@ -11,7 +11,7 @@ type Row = { name: string; title: string; sub: string; keywords: string[]; icon:
 /** Always a command, so a person can give it a key of their own in Settings. */
 export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); } };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
-  name: "startWithSet", title: "Start with a set…", sub: "First tasks, notes, meetings and a canvas for this workspace or project",
+  name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "kickoff", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
 }];
 export function starterPaletteCommands(): Row[] {

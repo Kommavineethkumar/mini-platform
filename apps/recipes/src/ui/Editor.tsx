@@ -293,6 +293,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
               </div>
               {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}
               <Checkbox checked={!!i.required} onChange={(v) => setInput(n, { required: v })} label="Required" />
+              {i.type === "text" && <Checkbox checked={!!i.multiline} onChange={(v) => setInput(n, { multiline: v ? true : undefined })} label="Several lines" />}
             </div>
           ))}
         </div>

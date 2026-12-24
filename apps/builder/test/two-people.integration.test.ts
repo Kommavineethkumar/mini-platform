@@ -1,0 +1,46 @@
+// Showing an app to the team, with nothing pretended: a real Portal and a real Mini for each person (tools/e2e/two-people.ts).
+// Skips itself without MINI_E2E_BINARY. What the screens do with it is in team-apps.ui.test.tsx.
+import { expect, it } from "vitest";
+import { team, until } from "../../../tools/e2e/two-people";
+import type { AppHeader } from "../src/core/app/format";
+import { openTeamApps, type TeamApps } from "../src/core/teamApps";
+
+const APP = "dev.mini.builder";
+const header: AppHeader = { name: "Habits", description: "Tick what you did", icon: "check", permissions: [] };
+const body = (n: number) => `<h1>Version ${n}</h1><p>${"Every day, a tick. ".repeat(4000)}</p>`;
+const html = (n: number) => `<!doctype html><html><head><title>Habits</title></head><body>${body(n)}</body></html>`;
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thinks, and Vic can only look", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  const opened: TeamApps[] = [];
+  try {
+    const open = async (who: string) => { const o = await openTeamApps((await t.of(who).mini(APP)).collab); if (!o) throw new Error("no team"); opened.push(o); await until(`${who}'s list`, () => o.ready()); return o; };
+    const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
+    const show = (n: number) => asha.show({ projectId: "p-1", name: "Habits", about: "Tick what you did", number: n, question: "Is it clear?", page: { header, html: html(n) } });
+    await show(1);
+    const first = await until("the app at Ben's", () => ben.list()[0]);
+    expect(first).toMatchObject({ name: "Habits", mine: false, number: 1, question: "Is it clear?" });
+    expect((await ben.page(first)).html).toContain(body(1));
+
+    await ben.say(first, "Make the title bigger", { label: "Heading: Version 1", path: "h1" });
+    const said = await until("the comment at Asha's", () => asha.comments(first.key)[0]);
+    expect(said).toMatchObject({ text: "Make the title bigger", mine: false, number: 1, part: { label: "Heading: Version 1", path: "h1" } });
+    await asha.setDone(said.id, true);
+    await until("the tick at Ben's", () => ben.comments(first.key)[0]?.done);
+
+    // The next version takes the place of the one before, for someone who has it open and for someone who comes later.
+    await show(2);
+    const second = await until("version 2 at Vic's", () => vic.list().find((a) => a.number === 2));
+    expect((await vic.page(second)).html).toContain(body(2));
+    expect(vic.canWrite()).toBe(false);
+    await expect(vic.say(second, "Hello")).rejects.toThrow();
+    expect(asha.comments(first.key)).toHaveLength(1);
+
+    await asha.takeBack(first.key);
+    await until("it to be gone at Ben's", () => ben.list().length === 0);
+    await expect(ben.page(second)).rejects.toThrow();
+  } finally {
+    for (const o of opened) o.close();
+    await t.end();
+  }
+}, 90_000);

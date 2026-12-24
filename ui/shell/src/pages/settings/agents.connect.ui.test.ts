@@ -47,7 +47,7 @@ const codeText = () => [...root.querySelectorAll("pre")].map((p) => p.textConten
 describe("Connect an agent, per client (AGT-53)", () => {
   it("has a tab per client, each with that client's own block", async () => {
     await mount();
-    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Claude Code", "Codex", "Cursor", "Any client"]);
+    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Claude Code", "Codex", "Cursor", "Another one"]);
     expect(codeText()).toContain('claude mcp add mini -- mini mcp --name "Claude Code"');
     expect(codeText()).toContain("Bearer <agent token>");
     await click(tab("Codex"));
@@ -56,14 +56,14 @@ describe("Connect an agent, per client (AGT-53)", () => {
     expect(codeText()).not.toContain("claude mcp add");
     await click(tab("Cursor"));
     expect(codeText()).toMatch(/"--name",\s+"Cursor"/);
-    await click(tab("Any client"));
+    await click(tab("Another one"));
     expect(root.querySelector('[data-setting="connect-mcp-stdio"]')).not.toBeNull();
     expect(codeText()).toMatch(/\/mcp$/m);
   });
 
   it("opens on the tab a settings search landed on", async () => {
     await mount({ row: "connect-mcp-http" });
-    expect(tab("Any client")?.getAttribute("aria-selected")).toBe("true");
+    expect(tab("Another one")?.getAttribute("aria-selected")).toBe("true");
     expect(root.querySelector('[data-setting="connect-mcp-http"]')).not.toBeNull();
   });
 
