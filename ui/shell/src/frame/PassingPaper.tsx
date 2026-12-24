@@ -42,6 +42,7 @@ import { askBackHere, askedHere, borrowed, callOffHere, giveBackHere, keepHere, 
 import { askDuplicate } from "./paperDuplicate";
 import { askReading, canAskReading, watchReading } from "./paperPosition";
 import { followHere, followedOut, following, stopFollowing, watchFollow } from "./paperFollow";
+import { useBackdrop } from "./useBackdrop";
 
 /** The Share layout dialog's people source, loaded when the dialog opens so the pane menu does not pull layout sharing in. */
 const findPeople = (q: string): Promise<Person[]> => import("../state/sharedLayouts").then((m) => m.findPeople(q));
@@ -102,21 +103,6 @@ function ReadingWatch() {
 
 /** The checkbox's words: what goes with the pane when it is left on. */
 export const READING_SUB = "It opens scrolled to the same place as your pane. Only that place goes with it, nothing you typed or selected.";
-
-/** A press on the dim backdrop (not the dialog) closes it, as the Share layout dialog does. */
-function useBackdrop(close: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  const latest = useRef(close);
-  latest.current = close;
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const down = (e: PointerEvent) => { if (e.target === el) latest.current(); };
-    el.addEventListener("pointerdown", down);
-    return () => el.removeEventListener("pointerdown", down);
-  }, []);
-  return ref;
-}
 
 type Ends = "never" | "hour" | "today";
 const LOCAL_PREFIX = "local:";

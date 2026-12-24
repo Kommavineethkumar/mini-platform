@@ -1,8 +1,9 @@
 // The time grid: one column per day, events at their real times, side by side where they overlap. One pointer
 // gesture at a time (move, resize or draw a new event); while it lasts the grid shows the result, and only letting
 // go writes it. Everything a drag does is also on the keyboard: Enter opens, Alt+arrows move, Alt+Shift+arrows resize.
+import type { Ref } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, RollingNumber, useListMotion, useSettle } from "@mini/kit";
 import {
   DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
@@ -13,6 +14,8 @@ import type { SharedMilestone } from "./portfolioWeek";
 import { planColumn, spanIn } from "./secondClock";
 import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import { listWords } from "./river";
+import type { DayLoad } from "./dayLoad";
+import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 
 export const HOUR_PX = 56;
 const STEP = 15;
@@ -46,13 +49,19 @@ export interface WeekGridProps {
   onOpen: (id: string) => void;
   /** An item from another app was clicked: open it in its own app. */
   onOpenItem: (item: OverlayItem) => void;
-  /** A span drawn (or clicked) on an empty part of a day. */
-  onCreate: (span: { start: number; end: number }) => void;
+  /** A span drawn on an empty part of a day, or the hour from where one was `clicked`. */
+  onCreate: (span: { start: number; end: number }, clicked?: true) => void;
   /** An event moved or resized. */
   onChange: (id: string, value: ScheduleEvent) => void;
   onTimingConflict?: (current: Occurrence, reason: "changed-during-drag" | "missing-clock") => void;
   /** "Second clock" (Labs): another zone's times beside the hours. Left out while the lab is off. */
   secondClock?: SecondClock | undefined;
+  /** "How full each day is" (Labs): what to say in the day heads, and one sentence under them. Left out while the lab is off. */
+  loads?: { days: DayLoad[]; said: string | null } | undefined;
+  /** The whole grid, for the settle when another view takes its place. */
+  rootRef?: Ref<HTMLDivElement>;
+  /** The search in the header: what it leaves is another set of events, not a changed one. */
+  search?: string;
 }
 
 const dayNameFmt = new Intl.DateTimeFormat(undefined, { weekday: "short" });
@@ -61,7 +70,19 @@ const dayName = (ts: number) => dayNameFmt.format(ts);
 const dayLabel = (ts: number) => dayLabelFmt.format(ts);
 const px = (minutes: number) => (minutes / 60) * HOUR_PX;
 
-export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock }: WeekGridProps) {
+/** How much of a day's working hours is booked: a bar and a few words, said in full to a screen reader. */
+function Load({ of: load }: { of: DayLoad | undefined }) {
+  if (!load) return null;
+  return (
+    <span class="day-load" title={`${load.said}, going by this schedule`}>
+      <span class="load-bar" aria-hidden="true"><span class="load-fill" style={{ transform: `scaleX(${load.of > 0 ? load.booked / load.of : 0})` }} /></span>
+      <span class="load-words" aria-hidden="true">{load.words}</span>
+      <span class="sr-only">, {load.said}</span>
+    </span>
+  );
+}
+
+export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, rootRef, search = "" }: WeekGridProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
   const boxRef = useRef<DOMRect | null>(null);
@@ -147,7 +168,8 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
         // A click is an hour from where it landed; a drag is what was drawn, never shorter than a step.
         const from = g.live ? g.from : Math.min(g.anchor, DAY_MINUTES - 60);
         const to = g.live ? Math.max(g.to, g.from + STEP) : from + 60;
-        onCreate({ start: atMinute(g.day, from), end: atMinute(g.day, Math.min(to, DAY_MINUTES)) });
+        const span = { start: atMinute(g.day, from), end: atMinute(g.day, Math.min(to, DAY_MINUTES)) };
+        if (g.live) onCreate(span); else onCreate(span, true);
       } else if (!g.live) {
         if (g.kind === "move") onOpen(g.id);
       } else if (g.value.start !== g.base.start || g.value.end !== g.base.end) {
@@ -201,6 +223,16 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
 
   const other = secondClock?.choice ?? null;
   const plan = useMemo(() => (other ? planColumn(days, other.zone, hour12) : null), [days, other, hour12]);
+  // An event that is added, moved or deleted goes there (motion.md, useListMotion); other days settle in place, with their
+  // heads. Read from the entries and not from `shown`: a drag draws itself, and nothing may slide under the pointer.
+  const head = useRef<HTMLDivElement>(null);
+  const daysShown = `${firstDay ?? ""}/${days.length}`;
+  const timed = overlaysByDay.flatMap((x) => x.timed);
+  useListMotion(columns, [...entries.map((e) => e.id), ...timed.map((it) => it.id)], { view: `${daysShown}/${search}`, layout: placeSig(entries, timed) });
+  // After the list's own settle, so it takes its place: the lines of the grid stay, so they dim and never go blank.
+  useSettle(columns, daysShown, REPLACED);
+  useSettle(head, daysShown, REPLACED);
+  const flipKey = countedKeys();
 
   const nudge = (e: KeyboardEvent, entry: Occurrence, locked: boolean) => {
     if (locked || !e.altKey || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
@@ -253,6 +285,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
     return (
       <div
         key={`${occ.id}@${day}`}
+        data-flip-key={flipKey(occ.id)}
         class={`ev ${v.kind} ${status} ${size}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
       >
@@ -312,6 +345,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
     return (
       <div
         key={`${it.id}@${day}`}
+        data-flip-key={flipKey(it.id)}
         class={`ev ov ${it.source} ${size}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
       >
@@ -328,8 +362,8 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
     `${it.title}, from ${OVERLAY_APP[it.source]}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. Opens in ${OVERLAY_APP[it.source]}`;
 
   return (
-    <div class={`grid${plan ? " two-clocks" : ""}`} role="group" aria-label="Week">
-      <div class="grid-head">
+    <div class={`grid${plan ? " two-clocks" : ""}`} role="group" aria-label="Week" ref={rootRef}>
+      <div class={`grid-head${loads ? " with-loads" : ""}`} ref={head}>
         <div class="gutter">{secondClock && <ClockHead clock={secondClock} />}</div>
         {days.map((d, i) => (
           <div key={d} class={`day-head${d === today ? " today" : ""}`} aria-current={d === today ? "date" : undefined}>
@@ -337,11 +371,13 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
             <span class="dom">{new Date(d).getDate()}</span>
             {(() => {
               const n = (layouts[i] ?? []).filter((b) => b.value.occ).length;
-              return n > 0 && <span class="day-count" title={`${n} ${n === 1 ? "event" : "events"}`}>{n}</span>;
+              return n > 0 && <span class="day-count" title={`${n} ${n === 1 ? "event" : "events"}`}><RollingNumber value={n} /></span>;
             })()}
+            {loads && <Load of={loads.days.find((l) => l.day === d)} />}
           </div>
         ))}
       </div>
+      {loads?.said && <p class="load-said">{loads.said}</p>}
       {anyAllDay && (
         <div class="grid-allday" role="group" aria-label="All day, from other apps">
           <div class="gutter"><span class="allday-label">All day</span></div>

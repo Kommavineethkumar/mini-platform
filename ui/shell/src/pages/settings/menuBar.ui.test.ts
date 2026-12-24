@@ -59,6 +59,24 @@ it("saves a choice at once, and Reset to default puts everything back", async ()
   expect(menubarPrefs.value).toEqual(EMPTY_MENUBAR);
 });
 
+it("has the default widgets on, turns one off for good, and brings it back with Reset to default", async () => {
+  apps.value = [
+    app("dev.mini.schedule", { widgets: [{ id: "next", title: "Up next", action: "x", placements: ["menubar"] }] }),
+    app("dev.mini.focus", { widgets: [{ id: "active", title: "Focus timer", action: "x", placements: ["menubar"] }] }),
+  ];
+  const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+  act(() => render(h(SettingsPage, { params: { section: "menubar" }, navigate, toast: vi.fn() } as never), root));
+  const count = () => root.querySelector('[data-setting="menubar-widgets"] .mbc-n')?.textContent;
+  const reset = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Reset to default"));
+  expect([must(box("Up next")).checked, must(box("Focus timer")).checked, count(), reset().disabled]).toEqual([true, true, "2 of 4", true]);
+  await act(async () => { must(box("Focus timer")).click(); });
+  expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: { ...EMPTY_MENUBAR, offWidgets: [{ app: "dev.mini.focus", widget: "active" }] } });
+  expect([must(box("Focus timer")).checked, count(), reset().disabled]).toEqual([false, "1 of 4", false]);
+  await act(async () => { reset().click(); });
+  expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null });
+  expect([must(box("Focus timer")).checked, count()]).toEqual([true, "2 of 4"]);
+});
+
 it("names each menu bar checkbox for its own app without changing which setting it saves", async () => {
   apps.value = [
     app("dev.mini.browser", { name: "Browser", capabilities: [{ id: "notify" }] }),

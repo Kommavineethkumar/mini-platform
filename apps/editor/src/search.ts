@@ -31,6 +31,15 @@ export function snippet(lineText: string, matches: [number, number][]): { text: 
   return { text, ranges };
 }
 
+/** A row's text cut again at its start when its first match would sit past the `room` characters that fit: the match is what the row is for. */
+export function matchInSight(text: string, ranges: [number, number][], room: number): { text: string; ranges: [number, number][] } {
+  const first = ranges[0];
+  if (!first || first[1] <= room) return { text, ranges };
+  // The match with as much of what comes before it as leaves it in sight, a third of the row at most.
+  const from = Math.max(1, Math.min(first[0], Math.max(first[0] - Math.floor(room / 3), first[1] - room + 1)));
+  return { text: `…${text.slice(from)}`, ranges: ranges.map(([s, e]) => [s - from + 1, e - from + 1]) };
+}
+
 /** The lines of `text` that contain `query` (a plain substring, not a pattern). */
 export function findInText(text: string, query: string, opts: SearchOptions = {}, max = MAX_HITS_PER_FILE): { hits: LineHit[]; more: boolean } {
   const hits: LineHit[] = [];

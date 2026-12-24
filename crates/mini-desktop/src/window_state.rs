@@ -709,9 +709,27 @@ pub fn corner_anchor(work_area: MonitorRect, os: mini_host::os::Os) -> (f64, f64
     (x + w, if os.is_windows() { y + h } else { y }, 0.0, 0.0)
 }
 
+/// A window of `size` the person left with its top left at `at`: there, moved up only as far as its height needs. `None` when none of
+/// the screens' `work_areas` holds the middle of its head any more, so it cannot be reached there.
+pub fn kept_rect(at: (f64, f64), (w, h): (f64, f64), work_areas: &[MonitorRect]) -> Option<(f64, f64, f64, f64)> {
+    let (cx, cy) = (at.0 + w / 2.0, at.1 + 20.0);
+    let &(_, wy, _, wh) = work_areas.iter().find(|(wx, wy, ww, wh)| cx >= *wx && cx < wx + ww && cy >= *wy && cy < wy + wh)?;
+    Some((at.0.round(), at.1.min(wy + wh - h - 8.0).max(wy).round(), w, h))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_window_comes_back_where_it_was_left_while_that_screen_is_there() {
+        let screens: [MonitorRect; 2] = [(0.0, 25.0, 1440.0, 875.0), (1440.0, 0.0, 1920.0, 1080.0)];
+        assert_eq!(kept_rect((200.0, 100.0), (360.0, 380.0), &screens), Some((200.0, 100.0, 360.0, 380.0)));
+        assert_eq!(kept_rect((200.0, 700.0), (360.0, 380.0), &screens), Some((200.0, 512.0, 360.0, 380.0)), "a taller view moves up to fit");
+        assert_eq!(kept_rect((2000.0, 700.0), (360.0, 380.0), &screens), Some((2000.0, 692.0, 360.0, 380.0)), "on the second screen");
+        assert_eq!(kept_rect((2000.0, 700.0), (360.0, 380.0), &screens[..1]), None, "that screen was unplugged");
+        assert_eq!(kept_rect((-300.0, 100.0), (360.0, 380.0), &screens), None);
+    }
 
     #[test]
     fn with_no_icon_the_popover_opens_in_the_corner_the_icons_live_in() {

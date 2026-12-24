@@ -646,7 +646,7 @@ export function storableConversation(c: Conversation): Conversation {
  */
 function withStoredListFields(c: Conversation, cur: Conversation | undefined): Conversation {
   if (!cur) return c;
-  const out: Conversation = { ...c, pinned: cur.pinned, archived: cur.archived, project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace, memoryOff: cur.memoryOff };
+  const out: Conversation = { ...c, pinned: cur.pinned, archived: cur.archived, project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace, memoryOff: cur.memoryOff, canvas: cur.canvas ?? c.canvas };
   if (cur.goalRevision !== c.goalRevision) {
     out.goal = cur.goal;
     out.goalRevision = cur.goalRevision;
@@ -654,6 +654,7 @@ function withStoredListFields(c: Conversation, cur: Conversation | undefined): C
   if (out.projectId === undefined) delete out.projectId;
   if (out.projectWorkspace === undefined) delete out.projectWorkspace;
   if (out.memoryOff === undefined) delete out.memoryOff;
+  if (out.canvas === undefined) delete out.canvas;
   if (cur.seenAt !== undefined && cur.seenAt > (c.seenAt ?? 0)) out.seenAt = cur.seenAt;
   if (cur.titleSet) {
     out.title = cur.title;
@@ -663,7 +664,7 @@ function withStoredListFields(c: Conversation, cur: Conversation | undefined): C
   return out;
 }
 
-const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "seenAt", "title", "titleSet", "botScheduleHint", "goal", "goalRevision"] as const satisfies readonly (keyof Conversation)[];
+const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "canvas", "seenAt", "title", "titleSet", "botScheduleHint", "goal", "goalRevision"] as const satisfies readonly (keyof Conversation)[];
 
 /** Keep a copy someone holds for long (a run's) in step with the list fields its save took from storage. */
 export function adoptListFields(held: Conversation, saved: Conversation): void {
@@ -933,6 +934,8 @@ export class AgentStore {
     now?: () => number;
     onIndexError?: (id: string, error: unknown) => void;
     candidateKeys?: CandidateKeys;
+    /** A chat's deletion is complete: what other apps keep for it can go. Its failure never fails the deletion. */
+    onDeleted?: (id: string) => Promise<void>;
   } = {}) {
     this.now = o.now ?? Date.now;
   }
@@ -2240,6 +2243,7 @@ export class AgentStore {
     if (!done) throw new Error("The chat's runs kept changing while it was being deleted. Delete it again to finish.");
     await this.updateIndex<ConversationSummary>(K.convIndex, (list) => list.filter((x) => x.id !== id));
     await this.forgetDeleting(id);
+    try { await this.o.onDeleted?.(id); } catch { /* the chat is gone whatever another app answers */ }
   }
 
   /**
@@ -2581,7 +2585,7 @@ export class AgentStore {
   }
 
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "worktree" | "quietChecks" | BotField>>): Promise<Conversation | undefined> {
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "canvas" | "seenAt" | "worktree" | "quietChecks" | BotField>>): Promise<Conversation | undefined> {
     return this.serial(K.conv(id), () => this.casConversation(id, (c) => {
       const next: Conversation = { ...c, ...patch };
       if (patch.pinned === false) delete next.pinned;

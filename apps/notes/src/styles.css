@@ -59,6 +59,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes .bar .ib:hover:not(:disabled), .notes .bar .mk-swap-ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 /* The pin stands beside History: on, both are the same quiet fill, with no outline that would make one the heaviest thing in the bar. */
 .notes .bar .ib[data-active] { box-shadow: none; }
+/* A retry stands clear of the message it answers. */
+.notes .pad > .btn { margin-top: var(--sp-2); }
 /* Trash's two buttons carry words and their own plates, so they need more air than a row of icons. */
 .notes .bar > .btn + .btn { margin-left: var(--sp-1); }
 /* History sits in the same row as the icon actions: same height and corner, so every hover plate matches. */
@@ -71,12 +73,18 @@ body { overflow: hidden; background: var(--ground); }
 .notes textarea.body::placeholder { color: var(--faint); }
 
 .notes .foot { flex: none; min-height: 28px; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-35); border-top: 1px solid var(--hair); background: var(--ground); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
-.notes .foot .err { min-width: 0; padding: var(--sp-1) 0; color: var(--danger-ink); }
+/* The reason wraps beside its button, never over it. */
+.notes .foot .err { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-1) 0; color: var(--danger-ink); }
+.notes .foot .err .btn { flex: none; }
+.notes .foot .agents-read { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
 /* One line at any text size: the count stays whole, and the state beside it gives way first. */
 .notes .foot .count { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .notes .center { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: var(--sp-6); }
 .notes .pad { padding: var(--sp-25); }
 .notes .skel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); }
+/* Each stand-in takes the place of one row (.item below: its margin, padding, title and line under it), so nothing jumps when the notes arrive. */
+.notes .skel-rows { gap: 0; padding: 0; }
+.notes .skel-rows > div { display: flex; flex-direction: column; justify-content: center; height: calc(2.77 * var(--fs-body)); margin: 0 var(--sp-15) 1px; padding: var(--sp-2) var(--sp-25); }
 
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .notes .hist-toggle { gap: 5px; margin-right: var(--sp-05); color: var(--ink2); border-radius: var(--c-btn-r, var(--r-sm)); }
@@ -90,15 +98,27 @@ body { overflow: hidden; background: var(--ground); }
 .notes .history-load { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .notes .rev-preview { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); font-family: var(--font); font-size: calc(14.5px * var(--text-scale)); line-height: 1.7; font-kerning: normal; font-feature-settings: var(--font-features); }
 .notes.compact .rev-preview { padding: var(--sp-4) var(--sp-4) 22px; }
+.notes .rev-preview.drawn { white-space: normal; }
 .notes .rev-preview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .notes .collaboration { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+/* Text in this strip (the review of a task title) takes a line of its own, with the strip's spacing and not a paragraph's. */
+.notes .collaboration > p { flex: 1 0 100%; margin: 0; }
+.notes .collaboration > .inp { flex: 1 0 100%; min-width: 0; }
+.notes .task-title { color: var(--ink2); }
 /* One surface (labs): where else the open note lives, or the press that puts it on a canvas */
 .notes .surface-strip { flex: none; margin: 0; min-inline-size: 0; border: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 .notes .surface-strip .grow { flex: 1; }
 .notes .surface-also { color: var(--ink2); }
 .notes .surface-warn { color: var(--warn-ink); }
-.notes .surface-delete { margin: var(--sp-2) 0 0; }
+/* A dialog spaces its own parts: a paragraph's built-in margins only pushed them further apart. */
+.notes .mini-dialog .db > :is(p, dl) { margin: 0; }
+/* The comparison of a shared note opens from a muted strip; its words are there to be read. */
+.notes .collaboration .mini-dialog { color: var(--ink); }
+.notes .shared-note-changes { display: flex; flex-direction: column; gap: var(--sp-2); }
+.notes .shared-note-changes > * { margin: 0; }
+.notes .shared-note-changes h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.notes .shared-note-changes pre { margin-bottom: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font: inherit; line-height: var(--lh); }
 /* The import report: each skipped file with its reason under it; a long list scrolls inside the dialog. */
 .import-skipped { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; display: grid; gap: var(--sp-2); }
 .import-skipped li { display: grid; gap: var(--sp-05); min-width: 0; }
@@ -127,6 +147,16 @@ body { overflow: hidden; background: var(--ground); }
 .notes .bar .mini-seg { flex: none; margin-right: var(--sp-1); }
 /* At phone width the bar holds Back, the three modes and five actions on one row only without the wide left pad. */
 .notes.compact .bar { padding-left: var(--sp-1); padding-right: var(--sp-1); }
+/* A narrow window beside the list, or beside the list and the rail, is as tight as a phone: there too the bar stays one row,
+   with History and the kind as icons (their tooltips and names stay). */
+@media (max-width: 880px) {
+  .notes .bar .mini-seg > button { padding-inline: var(--sp-15); }
+  .notes .hist-label, .notes .kind-label { display: none; }
+  .notes .bar .hist-toggle, .notes .bar .kind-toggle { width: var(--hit); min-width: var(--hit); padding: 0; justify-content: center; }
+}
+@media (max-width: 880px) and (pointer: coarse) {
+  .notes .bar .hist-toggle, .notes .bar .kind-toggle { width: 44px; min-width: 44px; }
+}
 .notes .panes { flex: 1; min-height: 0; min-width: 0; display: flex; }
 .notes .panes textarea.body { min-width: 0; }
 .notes .panes.mode-split textarea.body { border-right: 1px solid var(--hair); }
@@ -143,11 +173,12 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md p, .notes .md .md-list, .notes .md blockquote, .notes .md .md-code, .notes .md .md-table { margin: 0 0 var(--sp-3); }
 .notes .md h1, .notes .md h2, .notes .md h3, .notes .md h4, .notes .md h5, .notes .md h6 { margin: 18px 0 var(--sp-2); line-height: 1.3; font-weight: 650; }
 .notes .md h1 { margin-bottom: var(--sp-25); font-size: calc(22px * var(--text-scale)); } .notes .md h2 { font-size: calc(18px * var(--text-scale)); } .notes .md h3 { font-size: calc(15.5px * var(--text-scale)); }
-.notes .md h4, .notes .md h5, .notes .md h6 { font-size: inherit; color: var(--ink2); }
+.notes .md h4, .notes .md h5, .notes .md h6 { font-size: inherit; }
+.notes .md h5 { font-size: var(--fs-body); color: var(--ink2); } .notes .md h6 { font-size: var(--fs-sm); color: var(--muted); }
 .notes .md hr { border: 0; border-top: 1px solid var(--hair); margin: var(--sp-4) 0; }
 .notes .md a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 .notes .md a:focus-visible, .notes .md-wiki:focus-visible, .notes .md-tag:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 3px; }
-.notes .md code { background: var(--fill2); border-radius: var(--r-xs); padding: 1px 5px; font-size: calc(12.5px * var(--text-scale)); }
+.notes .md code { -webkit-box-decoration-break: clone; box-decoration-break: clone; background: var(--fill2); border-radius: var(--r-xs); padding: 1px 5px; font-size: calc(12.5px * var(--text-scale)); }
 .notes .md :is(h1, h2, h3, h4, h5, h6, .md-table) code { font-size: .88em; } /* style-ok: a share of the heading it stands in, which carries the text size */
 .notes .md .md-code { background: var(--wash); border: 1px solid var(--hair); border-radius: var(--r-md); padding: var(--sp-25) var(--sp-3); overflow: auto; font-size: calc(12.5px * var(--text-scale)); line-height: 1.55; white-space: pre; }
 .notes .md .md-code code { background: transparent; padding: 0; }
@@ -186,9 +217,12 @@ body { overflow: hidden; background: var(--ground); }
 
 .notes .backlinks { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-35); border-top: 1px solid var(--hair); max-height: 72px; overflow: auto; }
 /* In a narrow pane the note's text starts 16px in: the rows round it start there too. */
-.notes.compact :is(.collaboration, .backlinks, .foot) { padding-inline: var(--sp-4); }
+.notes.compact :is(.collaboration, .surface-strip, .baton-strip, .history, .backlinks, .foot) { padding-inline: var(--sp-4); }
 .notes .backlinks-label { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); margin-right: var(--sp-1); }
 .notes .backlink { max-width: 220px; }
+/* In a narrow pane the links keep to one row that scrolls sideways: wrapped, they took the note's room and were cut mid-chip. */
+.notes.compact .backlinks { flex-wrap: nowrap; }
+.notes.compact :is(.backlinks-label, .backlink) { flex: none; }
 
 /* Edit conflict banner: tokens only, so it follows the light and dark themes. */
 .notes .conflict { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--danger-ink, var(--hair)); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -209,15 +243,16 @@ body { overflow: hidden; background: var(--ground); }
 .notes .rewind-look-help { font-size: var(--fs-sm); color: var(--muted); }
 .notes .rewind-look-rows { display: flex; flex-direction: column; font-family: var(--mono, monospace); font-size: var(--fs-sm); max-height: 16em; overflow: auto; border-radius: var(--r-sm); }
 .notes .rewind-look-rows:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.notes .rewind-look-row { display: flex; gap: var(--sp-1); padding: 0 var(--sp-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes .rewind-look-row { display: flex; align-items: baseline; gap: var(--sp-1); padding: 0 var(--sp-1); white-space: pre-wrap; overflow-wrap: anywhere; }
 .notes .rewind-look-gone { background: var(--danger-wash); text-decoration: line-through; text-decoration-color: var(--danger-ink); }
 .notes .rewind-look-back { background: var(--ok-wash); color: var(--ok-ink); }
-.notes .rewind-look-tag { font-family: var(--font); font-size: var(--fs-meta); flex: none; }
+/* Said at the end of its line, so every line of the note starts at one edge. */
+.notes .rewind-look-tag { order: 1; margin-left: auto; padding-left: var(--sp-2); font-family: var(--font); font-size: var(--fs-meta); flex: none; }
 .notes .rewind-look-text { min-width: 0; }
 .notes .rewind-look-fold { padding: 0 var(--sp-1); color: var(--muted); font-family: var(--font); font-size: var(--fs-meta); }
 
 /* The project brief (Prompt 31) */
-.notes .brief { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4); overflow: auto; min-height: 0; }
+.notes .brief { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3) max(var(--sp-4), calc((100% - 720px) / 2)); overflow: auto; overflow-wrap: anywhere; min-height: 0; } /* style-ok: the note's own reading column (textarea.body above) */
 .notes .brief-head { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
 .notes .brief-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); flex: 1; }
 .notes .brief-note { margin: 0; padding: var(--sp-15) var(--sp-25); border-left: 3px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
@@ -236,6 +271,11 @@ body { overflow: hidden; background: var(--ground); }
 .notes .brief-editing { margin: 0; font-size: var(--fs-sm); color: var(--link); }
 .notes .brief-editor label { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); }
 .notes .brief-editor input, .notes .brief-editor textarea { font: inherit; color: var(--ink); background: var(--wash); border: 1px solid var(--hair); border-radius: min(var(--c-field-r, var(--r-xs)), 16px); padding: var(--sp-1) var(--sp-15); }
+.notes .brief-editor :is(input, textarea) { font-size: var(--fs-body); line-height: var(--lh); }
+.notes .brief-editor textarea { resize: vertical; }
+/* As wide as its words, where the next section would start; under "No brief yet" it stands in the middle with them. */
+.notes .brief-add { align-self: flex-start; }
+.notes .brief-add.first { align-self: center; }
 .notes .brief-actions { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 /* A section's Delete waits until the section is pointed at, focused or selected; it stays in the Tab order, and shows
    at all times where there is no hover, with more contrast, and in forced colours. */
@@ -247,10 +287,14 @@ body { overflow: hidden; background: var(--ground); }
 .notes .brief-drafts li { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 .notes .brief-drafts h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-body); }
 .notes .brief-diff { list-style: none; margin: 0; padding: 0; font-family: var(--mono, monospace); font-size: var(--fs-sm); white-space: pre-wrap; }
+/* A long line wraps under its own words, not under the tag that says whose it is. */
+.notes .brief-diff > * { display: flex; min-height: 1lh; padding: 0 var(--sp-1); overflow-wrap: anywhere; }
 .notes .brief-diff .d-mine { background: var(--sel); }
 .notes .brief-diff .d-theirs { background: var(--wash); }
 /* As wide as the longer of the two tags ("Shared: "), so every line's own text starts in one column. */
-.notes .brief-diff .d-tag { display: inline-block; min-width: 8ch; color: var(--muted); }
+.notes .brief-diff .d-tag { flex: none; min-width: 9ch; color: var(--muted); }
+.notes .mini-dialog dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-3); }
+.notes .mini-dialog dt { color: var(--muted); } .notes .mini-dialog dd { margin: 0; min-width: 0; }
 
 /* Baton (labs): who has the pen, the marker, and the review of the Agent's held edits. Tokens only. */
 .notes .baton-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
@@ -290,7 +334,7 @@ body { overflow: hidden; background: var(--ground); }
 }
 
 /* Pre-mended (labs, STA-17): a failed save's three-part card above the status bar (saveFailure.ts). */
-.notes .notes-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
+.notes .notes-save-fail { padding: var(--sp-2) var(--sp-3); flex-shrink: 0; max-height: 50%; overflow: auto; }
 
 /* Gravity, Pins as places (labs; placeLight.ts): going back to a note's place lights the paragraph for a moment, then fades it.
    In Preview the block itself; in the text box a box over its lines that the pointer passes through. It only shows. */
