@@ -40,7 +40,8 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /** "Pay the deposit 2026-12-25" as people say it, with the year when it is another one. */
 function saidOf(shown: string, due: string | null, today: string): string {
   const words = due ? withoutDate(shown, due, today) : shown;
-  if (!due || words === shown) return cut(shown);
+  // Written in words already ("Ship by 5 Jan"), it stays as the person put it.
+  if (!due || !shown.slice(words.length).includes(due)) return cut(shown);
   const [y = "", m = "", d = ""] = due.split("-");
   return `${cut(words)}, due ${Number(d)} ${MONTHS[Number(m) - 1]}${y === today.slice(0, 4) ? "" : ` ${y}`}`;
 }
