@@ -12,6 +12,7 @@ import { mini } from "./mini";
 import { surfaceOf } from "./engines/offscreen";
 import { wv } from "./webview";
 import { fitScreenshot, type Shot } from "./screenshotFit";
+import { readWhole } from "./hidePartsLab";
 import { evalIn, navigate, settled, webviewIdOf, ensurePage, waitLoaded } from "./pages";
 import { dispatch, tabs, uid } from "./state";
 import { AUTOMATION_ACTIONS, clickByRef, consoleAction, networkAction } from "./automation";
@@ -79,7 +80,7 @@ async function readAction(input: { tabId?: string; runId?: string }) {
   mustBeDriving(t);
   assertNotBlocked(t);
   await ensureLive(t);
-  const r = await evalIn<{ url: string; title: string; text: string; links: { text: string; href: string }[] }>(t.id, readScript());
+  const r = await readWhole(t.id, () => evalIn<{ url: string; title: string; text: string; links: { text: string; href: string }[] }>(t.id, readScript()));
   const links = (r.links ?? []).slice(0, 100);
   // The page's words reach the Agent as data: scanned for text aimed at an AI, and marked untrusted (core/injection.ts).
   const injection = scanAll([r.title, r.text, ...links.map((l) => l.text)]);

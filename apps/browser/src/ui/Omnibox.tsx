@@ -17,6 +17,7 @@ import { TaskMarks } from "./AskMarks";
 import { CutMark } from "./CutMark";
 import { KeptMark } from "./KeptMark";
 import { NoticeMark } from "./NoticeMark";
+import { HiddenMark } from "./HiddenMark";
 import { barChipText, barChipTitle, opensAtChange, rowMayCarry, type BarChange } from "../core/lookAgainBar";
 import { barChangeFor, lookUpBarChanges, resetBarChanges, tabChangeFor } from "../lookAgainBar";
 
@@ -44,6 +45,7 @@ interface OmniboxProps {
   /** `atChange`: Labs, Look again: the row wore "2 changes since Tue", so open the page at the change. */
   onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
   /** Labs, X-ray: the shield opens its quick view (ui/CutQuick.tsx); without this it opens site information. */ onCuts?(el: HTMLElement): void;
+  /** Labs, Hide parts of a site: its mark opens the list (ui/HiddenParts.tsx). */ onHidden?(el: HTMLElement): void;
   /** Middle-click on a suggestion: open its page in a new tab behind this one. The popup stays open so several can be opened. */
   onBackground?(url: string): void;
   /** Copy the page's address (the same as Copy link in the tab menu). With it, the field's menu offers "Copy link" while the field shows the page's own address. */
@@ -56,7 +58,7 @@ export function Omnibox(props: OmniboxProps) {
   return <TabOmnibox {...props} />;
 }
 
-function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk, onSwitch, onSite, onCuts, onBackground, onCopyLink, sitesNow }: OmniboxProps) {
+function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk, onSwitch, onSite, onCuts, onHidden, onBackground, onCopyLink, sitesNow }: OmniboxProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
@@ -451,6 +453,8 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
         {tab && !focused && <KeptMark tab={tab} onOpen={onSite} />}
         {/* Labs, Say no to cookie notices: Mini answered this page's, as a mark that opens site information. */}
         {tab && !focused && <NoticeMark tabId={tab.id} onOpen={onSite} />}
+        {/* Labs, Hide parts of a site: parts of this page are hidden, as a mark that opens the list. */}
+        {tab && !focused && <HiddenMark tabId={tab.id} onOpen={onHidden ?? onSite} />}
       </div>
       <span class="sr-only" aria-live="polite">{site ? `Searching ${site.name}. Press Backspace to search the web again.` : ""}</span>
       {noMatches && <div role="status" class="sug muted">No matching tabs</div>}

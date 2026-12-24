@@ -463,6 +463,7 @@ export type LabId =
   | "filldetails"
   | "typedkept"
   | "pagewords"
+  | "hideparts"
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
@@ -3759,6 +3760,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Search History for a phrase you remember, and Mini finds the page that said it, shows the sentence and opens the page there. If the page has changed or is gone, you see Mini's copy from that day. The words of pages you read are kept on this device, sealed, and go when their history goes or when you turn this off. Never from private tabs, the Agent's tabs, sign-in, mail, bank or health pages, sites you signed in to, or sites you exclude. No Agent or other app can read them.",
     where: "Browser: History's search, and Site information",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageWords" },
+  },
+  // Hide parts of a site (docs/design/hide-parts.md): the Browser's own setting (apps/browser hidePartsLab.ts, hideParts.ts, hidePartsPick.ts,
+  // core/hideParts*, ui/Hide*.tsx). Off by default: it changes how other people's pages look. Off, no page is touched.
+  {
+    id: "hideparts",
+    name: "Hide parts of a site",
+    sentence: "Point at a part of a page, like a bar that follows you, a chat bubble or \"Recommended for you\", and press: it goes away, and stays away on that site or only on that page. A mark by the address lists what is hidden and shows it again. The page itself, password and payment forms, cookie notices with a no, and parts that ask you to subscribe or sign in always stay. Kept on this device; in a private tab only until it closes, and never in the Agent's tabs.",
+    where: "Browser menu: \"Hide parts of this page…\"; the mark by the address, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsHideParts" },
   },
   {
     id: "pagemarkup",

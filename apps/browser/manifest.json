@@ -4332,6 +4332,13 @@
       "title": "Labs: Find pages by what they said",
       "description": "Mini keeps the words of pages you read, sealed on this device, so History's search finds a page by any words in it and opens it at that sentence. A page counts as read after about ten seconds in front of you, or once you scroll. Never from private tabs, the Agent's tabs, sign-in, mail, bank, health and account pages, sites you signed in to, your own network, or sites you exclude in Site information. They go when their history goes. No Agent or other app can read them. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsHideParts",
+      "type": "boolean",
+      "title": "Labs: Hide parts of a site",
+      "description": "Point at a part of a page, like a bar that follows you or a chat bubble, and press: it goes away and stays away on that site. A mark by the address lists what is hidden and shows it again. The page itself, password and payment forms, cookie notices with a no, and parts that ask you to subscribe or sign in stay. What you hid is kept on this device; in a private tab it holds until the tab closes, and the Agent's tabs are never touched. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "retention": [

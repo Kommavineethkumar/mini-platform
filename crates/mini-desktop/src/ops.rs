@@ -169,7 +169,7 @@ impl Bounds {
 /// A validated `host.webview` call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
-    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String> },
+    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String>, start_hold: Vec<String> },
     /// `fence`: the caller's fencing token for this adoption (see `Registry::adopt`).
     Adopt { id: String, fence: Option<u64> },
     SetMuted { id: String, muted: bool },
@@ -224,6 +224,18 @@ fn parse_start_ground(args: &Value) -> MiniResult<Option<String>> {
     }
 }
 
+/// `create`'s `startHold` (CONTRACT § 3.1): host names, with a port where it isn't the usual one, that go into a page script as JSON.
+fn parse_start_hold(args: &Value) -> MiniResult<Vec<String>> {
+    let bad = || MiniError::invalid("startHold must be a list of at most 200 host names.");
+    let list = match args.get("startHold") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(v) => v.as_array().filter(|l| l.len() <= 200).ok_or_else(bad)?,
+    };
+    list.iter()
+        .map(|v| v.as_str().filter(|s| !s.is_empty() && s.len() <= 260 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".-:".contains(&b))).map(str::to_string).ok_or_else(bad))
+        .collect()
+}
+
 impl Op {
     /// Parse `op` + `args` as sent by `POST /api/v1/cap/host.webview/{op}`.
     pub fn parse(op: &str, args: &Value) -> MiniResult<Op> {
@@ -264,7 +276,11 @@ impl Op {
                 if start_ground.is_some() && (private || agent) {
                     return Err(MiniError::invalid("Only the person's own page can open on a ground."));
                 }
-                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground })
+                let start_hold = parse_start_hold(args)?;
+                if !start_hold.is_empty() && (private || agent) {
+                    return Err(MiniError::invalid("startHold is for the person's own pages."));
+                }
+                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground, start_hold })
             }
             "clearStore" | "clearStore.check" => match Store::parse_name(req_str(args, "store")?)? {
                 store @ Store::Project(_) => Ok(Op::ClearStore { store, check_only: op == "clearStore.check" }),
@@ -749,7 +765,8 @@ mod tests {
                 view_instance: "vi_1".into(),
                 visible: true,
                 third_party: None,
-                start_ground: None
+                start_ground: None,
+                start_hold: vec![]
             }
         );
     }
@@ -982,6 +999,25 @@ mod tests {
         // What an agent sees is the site, and a private tab carries nothing of the person's.
         for whose in ["agent", "private"] {
             assert!(with(json!({"startGround": "#18181b", whose: true})).is_err());
+        }
+    }
+
+    #[test]
+    fn create_takes_a_start_hold_of_plain_host_names() {
+        let with = |hold: Value, whose: &str| {
+            let mut a = json!({"bounds": {"x": 0, "y": 0, "w": 10, "h": 10}, "viewInstance": "v", "startHold": hold});
+            if !whose.is_empty() {
+                a[whose] = json!(true);
+            }
+            Op::parse("create", &a)
+        };
+        assert!(matches!(with(json!(null), "").unwrap(), Op::Create { start_hold, .. } if start_hold.is_empty()));
+        assert!(matches!(with(json!(["news.example", "localhost:8080"]), "").unwrap(), Op::Create { start_hold, .. } if start_hold == ["news.example", "localhost:8080"]));
+        for bad in [json!("news.example"), json!(["News.example"]), json!([""]), json!(["a\"];x"]), json!([4]), json!(vec!["a.b"; 201])] {
+            assert_eq!(with(bad, "").unwrap_err().code, ErrorCode::InvalidInput);
+        }
+        for whose in ["agent", "private"] {
+            assert!(with(json!(["news.example"]), whose).is_err());
         }
     }
 

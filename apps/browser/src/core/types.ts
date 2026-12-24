@@ -194,6 +194,8 @@ export interface Settings {
   labsTyped: boolean;
   /** Labs, Find pages by what they said (pageWordsLab.ts, pageWords.ts): the words of pages read are kept on this device, for History's search. Off by default. */
   labsPageWords: boolean;
+  /** Labs, Hide parts of a site (hidePartsLab.ts, hideParts.ts): parts of a page the person pointed at stay hidden on that site. Off by default. */
+  labsHideParts: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -241,6 +243,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsPageLinks: false,
   labsTyped: false,
   labsPageWords: false,
+  labsHideParts: false,
 };
 
 export const KV = {
@@ -331,6 +334,8 @@ export const KV = {
   typedPrefix: "browser.typed.",
   /** The same: sites nothing typed is kept from (host name → true). */
   typedSites: "browser.typedOff",
+  /** Labs, Hide parts of a site (hideParts.ts): the parts the person hid, by site: what the site calls each and its first words. Never from private or agent tabs. */
+  hiddenParts: "browser.hiddenParts",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**
