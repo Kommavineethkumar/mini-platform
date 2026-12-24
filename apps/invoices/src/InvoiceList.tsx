@@ -1,0 +1,66 @@
+// The list: what is overdue, what waits, drafts, and what is paid. Up and Down move between rows, Tab goes on.
+import { Button, ListRow, listStep, useKeepFocus, useListMotion } from "@mini/kit";
+import { useRef } from "preact/hooks";
+import { rowIn, type RowOut } from "./answers";
+import { dayOf } from "./days";
+import { isOpen } from "./invoice";
+import { w } from "./shared";
+import { standsText, whenText } from "./words";
+
+interface Group { id: string; title: string; rows: RowOut[] }
+
+export function groupsOf(rows: readonly RowOut[]): Group[] {
+  const done = rows.filter((r) => !isOpen(r.state) && r.state !== "draft"), all = done.every((r) => r.state === "paid");
+  return [
+    { id: "overdue", title: "Overdue", rows: rows.filter((r) => r.state === "overdue") },
+    { id: "waiting", title: "Waiting to be paid", rows: rows.filter((r) => r.state === "waiting" || r.state === "partly") },
+    { id: "draft", title: "Drafts", rows: rows.filter((r) => r.state === "draft") },
+    { id: "done", title: all ? "Paid" : "Paid and cancelled", rows: done },
+  ].filter((g) => g.rows.length);
+}
+
+/** Up and Down go to the same control of the next row, Home and End to the first and last. */
+function moveRows(e: KeyboardEvent): void {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
+  if (!from || !row) return;
+  const rows = [...(e.currentTarget as HTMLElement).querySelectorAll("li")], at = rows.indexOf(row), aim = listStep(e.key, at, rows.length);
+  if (aim === null || aim === at) return;
+  const to = rows[aim], same = to?.querySelector<HTMLElement>(`button[data-col="${from.dataset.col}"], [data-col="${from.dataset.col}"] button`) ?? to?.querySelector<HTMLElement>("button");
+  e.preventDefault();
+  same?.focus();
+}
+
+function Row({ row, onOpen, onPaid }: { row: RowOut; onOpen: (id: string) => void; onPaid: (r: RowOut) => void }) {
+  const it = rowIn(row), open = isOpen(row.state), money = w.say(open ? it.total - (it.payments[0]?.amount ?? 0) : it.total, row.currency);
+  const today = dayOf(new Date()), partly = open && row.paid > 0, name = row.client || "No client yet", over = row.state === "cancelled" || row.state === "replaced";
+  return (
+    <li data-id={row.id} data-flip-key={row.id}>
+      <ListRow size="lg" wrap title={name} data-col="open" onClick={() => onOpen(row.id)} aria-label={`${name}, ${row.number}, ${money}${open ? " to pay" : ""}, ${standsText(it, today, w)}`}
+        sub={<><span class="fact">{row.number} ·</span> <span class="fact" data-late={row.state === "overdue" ? "" : undefined}>{whenText(it, today)}{partly && ","}</span>{partly && <> <span class="fact">partly paid</span></>}</>}
+        actions={<>
+          {open && <span data-col="paid"><Button size="sm" haspopup="dialog" label={`Mark ${row.number} as paid`} onClick={() => onPaid(row)}>Paid</Button></span>}
+          <span class="money" data-over={over ? "" : undefined} aria-hidden="true">{money}</span>
+        </>} />
+    </li>
+  );
+}
+
+export function InvoiceList({ rows, more, onOpen, onPaid, onMore }: { rows: readonly RowOut[]; more: number; onOpen: (id: string) => void; onPaid: (r: RowOut) => void; onMore: () => void }) {
+  const box = useRef<HTMLDivElement>(null), groups = groupsOf(rows);
+  useKeepFocus(box);
+  useListMotion(box, groups.flatMap((g) => [g.id, ...g.rows.map((r) => r.id)]));
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
+    <div ref={box} class="groups" onKeyDown={moveRows}>
+      {groups.map((g) => (
+        <section key={g.id} aria-labelledby={`g-${g.id}`}>
+          <h2 id={`g-${g.id}`} class="group" data-flip-key={g.id} data-now={g.id === "overdue" ? "" : undefined}>{g.title}</h2>
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul class="card" role="list">{g.rows.map((r) => <Row key={r.id} row={r} onOpen={onOpen} onPaid={onPaid} />)}</ul>
+        </section>
+      ))}
+      {more > 0 && <Button kind="ghost" onClick={onMore}>{`Show more (${more})`}</Button>}
+    </div>
+  );
+}

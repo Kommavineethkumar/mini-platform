@@ -1554,6 +1554,7 @@ const out = await ctx.invoke("platform.reminder.set.v1", { text: "Call the plumb
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `id` | string |  |
 | `text` | string |  |
 | `when` | string |  |
@@ -1649,6 +1650,7 @@ const out = await ctx.invoke("platform.reminder.remove.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `removed` | boolean |  |
 
 ## Link items together
