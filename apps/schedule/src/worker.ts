@@ -25,9 +25,11 @@ import { nowEnd, nowUpdate, readOnNow, runningNow, type OnNow } from "./meetingN
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { labsOf } from "./labs";
 import { datesDay, mayAskDates, type DatesDay } from "./datesDay";
+import { sendMorning } from "./datesMorning";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
+import { appAsking, eventsFromApp, type FromApp } from "./fromApp";
 import { eventPageLinks } from "./pageLinks";
 import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
 import { eventsWith, mayAskWith, type WithPerson } from "./withPerson";
@@ -55,7 +57,9 @@ export type ScheduleActions = {
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
   "schedule.hours.read.v1": { input: { from?: string; to?: string } | undefined; output: HoursList };
   "schedule.about.list.v1": { input: { app: string; tasks: string[]; todos?: { id: string; noteId: string; text: string }[] }; output: PlannedEvents };
+  "schedule.from.list.v1": { input: Record<string, never> | undefined; output: FromApp };
   "schedule.dates.day.v1": { input: { from: string; to: string }; output: DatesDay };
+  "schedule.dates.morning.v1": { input: Record<string, never> | undefined; output: { sent: boolean } };
   "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
   "schedule.origin.events.v1": { input: { app: string; params: Record<string, string>; ids?: string[] }; output: OriginEvents };
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
@@ -403,10 +407,22 @@ export default defineWorker<ScheduleActions>({
     return { ...plannedFor(events, input, Date.now(), capped), ...(labsOf(ctx.settings).dateTime ? { dates: true as const } : {}) };
   },
 
+  // The team's coming events that were made from an app's things (fromApp.ts), for that app alone, as the host names it.
+  async "schedule.from.list.v1"(_input, ctx) {
+    const app = appAsking(ctx.actor, ctx.task);
+    if (!app) throw Object.assign(new Error("Only the app that events were made from can ask when they are."), { code: "forbidden" });
+    const { events, capped } = await readEvents(ctx);
+    return eventsFromApp(events, app, ctx.context, Date.now(), capped);
+  },
   // What the apps picked under "Dates from your apps" have on these days, for the launcher (datesDay.ts): the person alone.
   async "schedule.dates.day.v1"(input, ctx) {
     if (!mayAskDates(ctx.actor, ctx.task)) throw Object.assign(new Error("These dates are only for the person."), { code: "forbidden" });
     return datesDay(input, ctx);
+  },
+
+  // One note a day with what those apps have on it, when the person asked for one (datesMorning.ts).
+  async "schedule.dates.morning.v1"(_input, ctx) {
+    return sendMorning(ctx);
   },
 
   // When one event is, by the id the Dashboard was handed with it, for a tile that keeps showing it (eventWhen.ts). It tells that an

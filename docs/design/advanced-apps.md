@@ -55,6 +55,8 @@ Give them the project folder in place of the empty one, and more time.
 - **You get:** the strongest coding agents, for people who already use them.
 - **It costs:** each person needs their own account and install. It builds apps but doesn't run them, so it needs way 1 as well.
 
+*Built after this page was written, tried only without a real account:* a chat in the Agent can be given a project folder, and Claude Code or Codex then works there for up to 30 minutes at a time. How it is held to the folder is in [AGENT_HARNESSES](../AGENT_HARNESSES.md#in-a-project-folder).
+
 ### 3. Bigger web apps only
 
 Builder writes many files in React with a database in the page.
@@ -115,6 +117,7 @@ Way 4 fits later, for apps a whole team must share. An app made in way 1 already
 | `mini app new <name> --stack react-python` or `react-node` | `tools/templates/app-server` with `app-<stack>` over it, `crates/mini/src/appdev.rs` |
 | `mini app try`, `mini app call`: a throwaway Mini, always held to the project | `crates/mini/src/apptry.rs` |
 | `platform.project.*`, skill `build-full-app` | `apps/platform` |
+| `mini app new <name> --stack react-web`: way 3, the database in the page and no server. Tables in memory, saved to `storage.kv` in pieces of about 32 KB with an atomic swap of the list of pieces | `tools/templates/app-react-web` (`src/db/engine.ts`) |
 
 - Why Mini makes the socket calls: Landlock holds a program to a port number, not to an address, so the same port on another computer stayed open. The kernel hands `bind`, `connect` and `listen` to Mini, which copies the address once, checks the copy, and makes the call on its own handle to the socket.
 - An app's server gets a share of the computer: 2 GB of memory, 64 programs, and 10 GB of data for each workspace (`Room` in `service.rs`). More memory or programs than that end it, and the app is told why. Data at its limit can be read and deleted, not added to.
@@ -123,3 +126,5 @@ Way 4 fits later, for apps a whole team must share. An app made in way 1 already
 - Known gaps: with the network on, `npm` can reach any address, not only the registry. A project command (not a server) can see which other programs run and how they were started, though not their memory or environment, and may leave a process behind that stays inside the limits. Two people signed in to the same computer can reach each other's servers on their ports, as with every local server.
 - Found on the way: `mini app pack` never replaces a file, Mini's worker engine has no `URLSearchParams`, `mini app check` does not try an app's actions, and `agent.ask.v1` ends after 10 minutes, so long builds belong in the Agent's window.
 - Tests: `cargo test -p mini-caps confine`, `cargo test -p mini-host --test integration service::`, `cargo test -p mini app`, `apps/platform` with vitest.
+- Why `react-web` does not use SQLite: an app's page may not compile WebAssembly (its CSP has no `wasm-unsafe-eval`), and sql.js calls its build without WebAssembly deprecated. That build took 110 to 480 ms for searches and totals over 50,000 rows, against 8 to 57 ms with WebAssembly. Allowing WebAssembly is a decision for Mini's host and was not made here. A worker action also has no WebAssembly.
+- In `react-web` an action can read and write up to about 70,000 rows of eight short fields inside the worker's 64 MB. Above that it says so. `handler: "ui"` actions use the page's data instead, while Mini is open.
