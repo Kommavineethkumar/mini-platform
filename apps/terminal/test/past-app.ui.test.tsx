@@ -188,6 +188,18 @@ it("the row's button does the same, and one that ran in no project opens where t
   expect(socket("b1").typed()).toBe("");
 });
 
+it("offers the other project's place also while the terminal in front is in that same folder", async () => {
+  await boot();
+  await go("shop");
+  await ended("b1", "make cart", "/w/shop");
+  await go("trip");
+  await cd("c1", "/w/shop");
+  await openPicker();
+  expect(options()[0]?.textContent).toContain("Open where it ran");
+  await key("Enter", { ctrlKey: true });
+  await vi.waitFor(() => expect(f.said).toContainEqual(expect.objectContaining({ type: "project.go", project: "shop" })));
+});
+
 it("says when the folder is gone, and opens and moves nothing", async () => {
   f.gone.add("/w/trip/tools");
   await boot();

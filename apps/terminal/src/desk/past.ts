@@ -29,7 +29,7 @@ export interface PastView {
   groups(lines: readonly string[]): PastGroup[];
   /** The project to name on a row: none for one of the project the person is in, or one that is gone. */
   project(ran: Ran | undefined): DeskProject | null;
-  /** It ran in another folder than the one the terminal in front is in. */
+  /** It ran in another folder than the one the terminal in front is in, or in another project than the person is in. */
   away(ran: Ran | undefined): boolean;
 }
 
@@ -82,7 +82,7 @@ export class Past {
       here: here?.id ?? "",
       groups: (lines) => groupPast(lines, (l) => this.log.of(l), here),
       project: (ran) => { const p = desk.known(ran?.project); return p?.id === here?.id ? null : p; },
-      away: (ran) => !!ran?.folder && !!id && ran.folder !== tidyPath(this.d.folder(id)),
+      away: (ran) => !!ran?.folder && !!id && (ran.folder !== tidyPath(this.d.folder(id)) || (!!here && (desk.known(ran.project)?.id ?? here.id) !== here.id)),
     };
   }
 }
