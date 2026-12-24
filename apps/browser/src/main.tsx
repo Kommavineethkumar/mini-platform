@@ -1,6 +1,7 @@
 import { render } from "preact";
 import "@mini/kit";
 import "./ui/styles.css";
+import "./ui/touch.css";
 import { registerAgentActions } from "./agent";
 import { MiniApiError } from "@mini/sdk";
 import { mini, onViewParams, ready, viewInstance } from "./mini";

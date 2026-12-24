@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { LOOK_TOKENS, lookAskUsd, lookRunUsd, lookStateKey, runLook, showTime, type LookDeps, type LookState } from "../src/core/bot-look-run";
 import { type BotLooks, comingUp, compareLook, desiredLookSchedules, gather, LOOK_TRIGGER_ID, lookHoursOpen, lookPrompt, lookQuestion, looksOf, nextLookAt, nextOpenAt, readLookAnswer } from "../src/core/bot-looks";
 import { addBotUpdate, bringUpdateSpec, isWaiting, parseUpdate, readBotUpdates, SAME_MATTER_MS, setBotUpdate, takeDueUpdates } from "../src/core/bot-updates";
+import { readBotJobs } from "../src/core/bot-jobs";
 import { reserveBackground } from "../src/core/background-spend";
 import { K, MemoryKv } from "../src/core/store";
 import type { Conversation, ModelInfo } from "../src/core/types";
@@ -383,5 +384,49 @@ describe("in the worker", () => {
     expect(f.toasts()).toEqual([]);
     expect(f.conv(id).items).toEqual([]);
     expect(f.conv(id).history).toEqual([]);
+  });
+
+  it("lets a started bot keep a longer job, and carries it into its next look; one nobody started is not offered it", async () => {
+    const JOB = { title: "Get the photos in time", steps: [{ text: "Write to Asha", who: "me" }, { text: "Send it", who: "you" }] };
+    const ask = (f: Loose, id: string) => worker["agent.ask.v1"]({ prompt: "Get the photos here in time", conversationId: id } as never, f.ctx as never);
+    const f = fakeCtx((_, n) => (n === 0 ? use("c1", "keep_job", JOB) : n === 1 ? say("I'll carry it.") : use("c3", "finish_quiet_check", { summary: "ok" })));
+    const id = await f.make({});
+    await ask(f, id);
+    expect(await readBotJobs(f.store, id)).toMatchObject([{ title: JOB.title, state: "going" }]);
+    // its own step is next: the look goes on with it and asks no short question first
+    expect(await f.fire(id)).toMatchObject({ fired: true, reason: "looked" });
+    expect(f.models()).toHaveLength(3);
+    const look = f.models()[2];
+    expect((look.tools as Loose[]).map((t) => t.name)).toContain("keep_job");
+    expect(JSON.stringify([look.messages, look.tail])).toContain("Get the photos in time");
+    const g = fakeCtx(() => say("Fine."));
+    await ask(g, await g.make());
+    expect((g.models()[0].tools as Loose[]).map((t) => t.name)).not.toContain("keep_job");
+  });
+
+  it("reads with the model they agreed to, few tools and the last words of the chat only", async () => {
+    const f = fakeCtx(script);
+    const id = await f.make({});
+    const big = "x".repeat(50_000);
+    f.kv.set(K.conv(id), { ...f.conv(id), history: [{ role: "user", content: "Find the prices" }, { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "notes_list", input: {} }] }, { role: "user", content: [{ type: "tool_result", toolUseId: "t1", content: big }] }, { role: "assistant", content: "Northfield is cheaper." }] });
+    expect(await f.fire(id)).toMatchObject({ reason: "brought" });
+    const look = f.models()[1], sent = JSON.stringify(look.messages);
+    expect(sent).toContain("Northfield is cheaper.");
+    expect(sent).not.toContain(big.slice(0, 2000));
+    expect((look.tools as Loose[]).map((t) => t.name).filter((x) => /^(agent_|todo|report_issue|delegate)/.test(x))).toEqual([]);
+    expect(JSON.stringify(f.conv(id).history)).toContain(big); // the chat itself is as it was
+  });
+
+  it("moves a job on and brings the step that is the person's, in one look", async () => {
+    const JOB = { title: "Get the photos in time", steps: [{ text: "Write to Asha", who: "me" }, { text: "Send it", who: "you" }] };
+    const f = fakeCtx((_, n) => (n === 0 ? use("c1", "keep_job", JOB) : n === 1 ? say("It is kept.")
+      : n === 2 ? use("c2", "keep_job", { ...JOB, steps: [{ ...JOB.steps[0], done: true }, JOB.steps[1]] })
+      : n === 3 ? use("c3", "bring_update", UPDATE) : use("c4", "finish_quiet_check", { summary: "ok" })));
+    const id = await f.make({});
+    await worker["agent.ask.v1"]({ prompt: "Get the photos here in time", conversationId: id } as never, f.ctx as never);
+    expect(await f.fire(id)).toMatchObject({ reason: "brought" });
+    const [job] = await readBotJobs(f.store, id);
+    expect(job!.steps.map((x) => !!x.done)).toEqual([true, false]);
+    expect(await readBotUpdates(f.store, id)).toHaveLength(1);
   });
 });

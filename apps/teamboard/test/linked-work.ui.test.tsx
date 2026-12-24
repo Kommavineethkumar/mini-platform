@@ -234,7 +234,8 @@ it("lets a viewer see and open links, but not add or remove", async () => {
   await until(() => expect(sheetWork()).toBeTruthy());
   await press(button("Open Launch notes in Notes"));
   expect(h.openView).toHaveBeenCalledTimes(1);
-  expect(sheetWork()?.querySelectorAll("button")).toHaveLength(1);
+  // Nothing of the team's can be taken off; what they link here themselves is theirs alone (link-find.ui.test.tsx).
+  expect([...(sheetWork()?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["Open", "Link something…"]);
 });
 
 it("refuses what is old, damaged or sent twice, in words", async () => {

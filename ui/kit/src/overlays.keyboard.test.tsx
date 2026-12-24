@@ -3,7 +3,7 @@
 // goes when the control it came from is gone.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { Chip, Dialog, IconButton, Listbox, MenuItem, Popover, Segmented, Sheet, Tabs, ToastStack, focusToast, rovingNext, useKeepFocus, type StackToast } from "./index";
 
@@ -279,6 +279,23 @@ describe("focus after the opener has gone", () => {
     await settle();
     draw(<Notes items={[]} />); await settle();
     expect(at()).toBe(document.body);
+  });
+
+  it("a part inside that looks after the keyboard itself says where it goes, whichever of the two began first", async () => {
+    function Panel({ older }: { older: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useKeepFocus(ref);
+      useEffect(() => {
+        const seen = new MutationObserver(() => { if (at() === document.body) el("#earlier").focus(); });
+        seen.observe(el("#in"), { childList: true });
+        return () => seen.disconnect();
+      }, []);
+      return <div ref={ref}><div id="in">{older ? <button type="button" key="back" id="back">Back</button> : <><button type="button" key="update">Update</button><button type="button" key="earlier" id="earlier">Earlier versions</button></>}</div></div>;
+    }
+    draw(<Panel older />);
+    act(() => el("#back").focus());
+    draw(<Panel older={false} />); await settle();
+    expect(at()?.id).toBe("earlier");
   });
 
   it("a chip that only leaves once the server agreed hands the keyboard to the next chip", async () => {

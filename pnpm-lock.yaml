@@ -131,6 +131,9 @@ importers:
 
   apps/bills:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -351,6 +354,9 @@ importers:
 
   apps/chores:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -665,6 +671,9 @@ importers:
 
   apps/habits:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -845,6 +854,9 @@ importers:
 
   apps/platform:
     dependencies:
+      '@mini/briefs':
+        specifier: workspace:*
+        version: link:../../ui/briefs
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
@@ -1022,6 +1034,9 @@ importers:
 
   apps/sharedcosts:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1276,6 +1291,9 @@ importers:
 
   apps/trips:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
