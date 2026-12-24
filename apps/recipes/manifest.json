@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
