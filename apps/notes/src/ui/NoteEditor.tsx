@@ -48,6 +48,7 @@ import { useModeSettle } from "./motion";
 import { EditorMore, StartFromMenu } from "./EditorMenus";
 import type { NoteFiles } from "./NoteFiles";
 import { KindMenu } from "./KindMenu";
+import { OnTasks } from "./OnTasks";
 import { RunBlock } from "../runs/RunBlock";
 import { useRecipeThis } from "../runs/recipeThis";
 import { runKindOf } from "../runs/starters";
@@ -324,6 +325,7 @@ export function NoteEditor({
             {save === "unsaved" && <>Unsaved changes</>}
             {save === "stored" && <>Stored text matches your draft</>}
             {!previewing && save === "idle" && current && <span class="edited">Edited {agoLow(current.updatedAt)}</span>}
+            {!previewing && <OnTasks noteId={onAddToTask && sel.kind === "note" ? sel.id : null} />}
             <span style={{ flex: 1 }} />
             {agentsOnlyRead(current) && <span class="agents-read" title="Agents can only read. Only you can change this note. Change this under More."><Icon name="lock" size={11} /><span class="agents-words">Agents can only read</span></span>}
             <span class="count" title="Reading time at about 220 words a minute">{wordsLine(previewing?.words ?? wordsCount)}</span>
