@@ -426,7 +426,8 @@ const ADDED_RULES: readonly string[] = [
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx){padding-inline-end: calc(var(--hit-sm) + var(--sp-35));}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx{position: absolute;inset-block-start: calc(50% - var(--hit-sm) / 2);inset-inline-end: var(--sp-2);}",
   // The "+3" after the faces has no ring under a finger (tokens.css).
-  ':root[data-pointer="coarse"] .presence-more:not(:hover, :active){margin-left: 0;border-color: transparent;background: transparent;}',
+  ':root[data-pointer="coarse"] .presence-more{margin-left: 0;}',
+  ':root[data-pointer="coarse"] .presence-more:not(:hover, :active){border-color: transparent;background: transparent;}',
   // Right to left: native select chevron, slider fill, switch and date parts.
   '[dir="rtl"] select.inp:not([multiple], [size]:not([size="1"])){padding-right: var(--sp-25);padding-left: calc(var(--sp-2) * 3 + var(--sp-15));background-position: 13px 50%, 16px 50%;}',
   ':where([dir="rtl"]) .mini-range::-webkit-slider-runnable-track{background: linear-gradient(to left, var(--accent) var(--p), var(--faint) var(--p));}',
