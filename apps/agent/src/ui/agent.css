@@ -582,15 +582,6 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .tasks-days small { flex: none; width: 100%; padding-top: var(--sp-1); border-top: 1px solid var(--hair); text-align: center; font-size: var(--fs-micro); color: var(--muted); }
 .tasks-count { min-width: 18px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); text-align: center; line-height: 1.6; }
 .tasks-picks { display: inline-flex; gap: var(--sp-1); margin-left: auto; flex-wrap: wrap; }
-.pb-find { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
-.pb-find > :first-child { flex: 1 1 12rem; }
-/* A project's shared playbooks: the search (its label over the field, the button beside it) and the rows, no bullets. */
-.pb-search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-15); }
-.pb-search > label { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
-.pb-search .inp { font-weight: var(--fw-regular); }
-.pb-shared { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.pb-shared > li { min-width: 0; overflow-wrap: anywhere; }
-.pb-shared > li > .btn.ghost { max-width: 100%; margin-inline-start: calc(var(--sp-3) * -1); white-space: normal; text-align: start; }
 .nb-find { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .nb-find > :first-child { flex: 1 1 12rem; }
 .nb-count, .nb-note { font-size: var(--fs-sm); }
