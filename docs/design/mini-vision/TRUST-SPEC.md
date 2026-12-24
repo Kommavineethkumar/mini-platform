@@ -59,7 +59,7 @@ They ship in that order. The card is useful alone (PRs 1 to 4). The ledger needs
 | Request dialog | `ui/shell/src/frame/Overlays.tsx`: `RequestReview`, `KIND_LABEL` | Title = `r.summary`, pill "{risk} risk", KV rows (Asked by, Action, Permission, Expires), raw JSON `detail`. Buttons: Deny, Allow once, Allow for this task (only when `r.task`), Always allow (all kinds but install and agent_connect). Sends no `limits`. |
 | Requests page | `ui/shell/src/pages/requests/index.tsx`, `logic.ts`: `KIND_META`, `RISK_META`, `decisionsFor`, `buildLimits`, `LimitChoice`, `taskSite`, `siteOf` | Detail pane with a who-to-what chain, readable detail, optional expiry (15 min, 1 h, 1 day) and where (this site, anywhere). `decisionsFor(credential)` offers "Always allow here". `allow_task_site` offered as "Allow on {host} for this task". |
 | Island and menu bar | `ui/shell/src/pages/island/NotchIsland.tsx`, `pages/menubar/GlanceSections.tsx`, `state/glanceModel.ts` (`inPlace`), `glanceBoot.ts` (`decide`) | Allow in place when `risk !== "high"` and kind is not credential, install, update, question or agent_connect. Allow sends `allow_once` with `via: "menubar"`; summary only. Presenting mode hides the summary. |
-| In-thread card | `apps/agent/src/ui/AskCard.tsx`: `RequestCard`, `RISK`, `RiskPill`, `expiresIn`, `looksLikeSecret`; `askBridge.ts`: `reviewRequest` | "Allow {what}?", risk pill and one-line effect, diff, input preview, Review (opens the shell dialog; the Agent never decides), Deny and steer, Block in this chat. |
+| In-thread card | `apps/agent/src/ui/AskCard.tsx`: `RequestCard`, `RISK`, `RiskPill`, `expiresIn`, `looksLikeSecret`; `askBridge.ts`: `reviewRequest` | "Allow {what}?", risk pill and one-line effect, diff, input preview, Review (opens the shell dialog; the Agent never decides), Deny and steer, Always say no in this chat. |
 | Risk labels (agent app) | `AskCard.tsx` `RISK`, `apps/agent/src/core/permissions.ts` `classifyActionRisk` | `RiskClass`: `read` "Reads", `write_local` "Changes in Mini", `write_external` "Changes outside Mini", `send_publish` "Sends or publishes", `destructive` "Deletes", `credential` "Uses credentials". Pill kinds neutral, agent, warn, warn, danger, danger. |
 | Agent-app rules | `apps/agent/src/core/types.ts`: `PermissionRule{id, actionPattern, inputPrefix?, host?, decision, scope: once\|run\|chat\|bot\|workspace, createdAt, note?}`; `permissions.ts`: `evaluatePermissionRules`, `derivePermissionRule`; `gate.ts`: `prepareToolCall`; `ui/Inspector.tsx` | Stored on the conversation. Only `ask` and `deny` bite: the header of `permissions.ts` says an `allow` never widens the mode and the host stays the enforcer. `derivePermissionRule` narrows to a folder or the command's first word (too broad for commands: `rm ` would match every rm). |
 | Guard | `apps/agent/src/core/guard.ts` | Injection scan drops a run to Ask even from Full. First sensitive action per site asks (`allow_task_site`). |
@@ -371,7 +371,7 @@ Three forms: **Full** (≥ 520 px, four cells in a row), **Stacked** (2 x 2, pho
 | `org` | `Rule.source = "org:<id>"`, and `agent.highRisk` and `agent.domains` policy | `rules` rows and cached policy |
 | `app` | A capability `Grant` whose `grantedBy` is `"request"` (install-time grants stay in Library) | `grants` rows |
 
-Deny and ask lines are listed under a separate **Blocks** filter ("Block in this chat", org blocks). The default view is yeses only, because that is what silently accumulates.
+Deny and ask lines are listed under a separate **Blocks** filter ("Always say no in this chat", org blocks). The default view is yeses only, because that is what silently accumulates.
 
 ### 6.2 Types
 
@@ -623,7 +623,7 @@ Notes the card must state in words:
 7. **Admin decisions and local rules.** `decide_from` lets an org admin's `allow_always` create a local rule. Confirm this is unintended and forbid it.
 8. **Org visibility.** Should admins ever see a member's ledger? This spec says no; they see policy and Activity.
 9. **Phone.** Allow once only (this spec), or also Allow for this task from the lock screen?
-10. **"Never for this…".** Should the card offer a persistent deny (a Block line) beside Don't allow? The Agent app has "Block in this chat" today.
+10. **"Never for this…".** Should the card offer a persistent deny (a Block line) beside Don't allow? The Agent app has "Always say no in this chat" today.
 11. **Where the ledger lives.** Settings only (this spec) or also a sidebar entry and a mac menu item?
 12. **Because line source.** Quote the person's own message (this spec) or a Mini-written summary of the run's goal?
 13. **Credential cards** keep O T· D (task, site-bound). Tighten to O D?
