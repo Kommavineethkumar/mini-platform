@@ -13,6 +13,7 @@ import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
+import { plainFailure } from "../core/failureWords";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
@@ -45,7 +46,7 @@ import { PlanCard, ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
-import { runSummaryLine, stepCount } from "./run/summary";
+import { retryWords, runSummaryLine, stepCount } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 import { appIconSrc, batchGlyph, StepLead, stepAppId, stepGlyph } from "./stepIcons";
 
@@ -431,7 +432,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const t = sub?.tokens;
   const tokens = t ? t.inputTokens + t.outputTokens : 0;
   // The step count is drawn as a fan-out child's is ("2 steps", none at zero); tokens a screen reader still reads, on
-  // screen they wait behind Open trace.
+  // screen they wait behind See steps.
   const stepCount = steps.length ? `${steps.length} step${steps.length === 1 ? "" : "s"}` : "";
   const counts = tokens > 0 ? `${kTokens(tokens)} tokens` : "";
   // Earlier steps are those before the window of last steps. The step a request card shows is left out before the
@@ -464,13 +465,13 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
         {visibleState && <AgentTime class="run-clock" node={{ state: visibleState, startedAt: sub?.startedAt ?? step.startedAt, endedAt: sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt) }} />}
         {stepCount && <span class="sub-count num">{stepCount}</span>}
         {counts && <span class="visually-hidden">{counts}</span>}
-        {/* In the order they are drawn, so Tab reads them left to right: Cancel sub-agent and Open trace, then View at the end. */}
+        {/* In the order they are drawn, so Tab reads them left to right: Cancel sub-agent and See steps, then View at the end. */}
         <span class="sub-acts">
           {unconfirmed && unavailable && canRead && <LinkButton tone="muted" onClick={() => retryStarter.current?.()}>Retry status</LinkButton>}
           {subRunId && c && (
             <span class="sub-more">
               {going && <LinkButton tone="muted" label={`Cancel sub-agent: ${who}`} onClick={() => void c.requestStop(subRunId)}>Cancel sub-agent</LinkButton>}
-              <LinkButton tone="muted" label={`Open trace of ${name}`} onClick={() => openRun(c, subRunId)}>Open trace</LinkButton>
+              <LinkButton tone="muted" label={`See steps of ${name}`} onClick={() => openRun(c, subRunId)}>See steps</LinkButton>
             </span>
           )}
           {view && rootId && <LinkButton tone="muted" class="sub-view" label={`View ${who} in the agents list`} onClick={() => view(rootId, step.id)}>View</LinkButton>}
@@ -565,7 +566,7 @@ function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChi
           <span class="fan-model muted num" title={child.model}>{child.model}</span>
           {acts && (
             <span class="fan-acts">
-              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
+              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`See steps of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
               {view && rootId && <LinkButton tone="muted" label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
             </span>
           )}
@@ -787,11 +788,14 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   // plain words.
   // Engine ids ("id n_mxkw…") are not words a person reads: they are left out of the line.
   const summary = masked && step.summary ? shownMasked(step.summary) : step.summary;
+  // The row says an address without its `http://`; the tooltip has it whole.
+  const at = rec(step.input).url;
+  const address = typeof at === "string" && /^https?:/i.test(at) && !title.includes(at) ? (masked ? shownMasked(at) : at) : "";
   const said = nested ? "" : withoutEngineIds(step.subRunId && summary ? childLine(summary) : summary);
   // A tool whose server is not running says so in words (and offers the Tools list); other failures keep the host's message.
   // Keyed on the action, not the family: a tool that takes a `command` argument is a "command" step but still an MCP call.
   const toolWords = step.kind === "tool" && step.status === "error" && shortAction(step.action).startsWith("mcp.") ? mcpFailureWords(step.error) : undefined;
-  const errorWords = toolWords ?? step.error;
+  const errorWords = toolWords ?? (step.error === undefined ? undefined : plainFailure(step.error));
   const error = masked && errorWords ? shownMasked(errorWords) : errorWords;
   const openTools = !compact && toolWords && c
     ? <Button size="sm" kind="ghost" icon="gear" onClick={() => openView(c, { app: "core", view: "settings", params: { section: "mcp-servers" } })}>Open tools</Button>
@@ -808,7 +812,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
     <>
       <button type="button" class={`step ${shownStatus}`} data-family={family} data-held={held ? "" : undefined} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} aria-controls={hasDetail && open ? detailId : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={shownStatus} step={step} c={c} small={compact} />
-        <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
+        <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}${address ? `\n${address}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
         {/* Held on the person, it says so. The row keeps no clock of its own: the run's foot and a sub-agent's head hold the time. */}
         {held && !cardBelow && <span class="step-held">{AGENT_STATE_WORD.waiting}</span>}
@@ -831,6 +835,8 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
           {detail && <>
           {step.risk && <div><RiskPill risk={step.risk} /></div>}
           {error && <div class="step-error">{error}</div>}
+          {/* The words the app gave, when the line above says them another way: for a report or a search. */}
+          {!toolWords && step.error && errorWords !== step.error.trim() && <div class="step-id">{masked ? shownMasked(step.error) : step.error}</div>}
           {openTools}
           {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
@@ -988,7 +994,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
               {running && <>{" "}<span class="steps-now">· {running === fan ? fanRowTitle(namedMasked(running).title) : subTaskTitle(namedMasked(running))}</span></>}
             </span>
           </button>
-          {live && <LinkButton tone="muted" class="steps-trace" label="Open trace of this run" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>}
+          {live && <LinkButton tone="muted" class="steps-trace" label="See steps of this run" onClick={() => openRun(c, run.id)}>See steps</LinkButton>}
         </div>
       )}
       {open
@@ -1090,7 +1096,7 @@ export interface RunHooks {
 
 /**
  * The line under a finished run (AGT-02, `runSummaryLine`): how long it took and what it changed ("3.3s · Nothing changed on
- * your Mac"), the price only when the run has a spending cap ("about $0.11 of $2.00"), then the way to its steps. The count of
+ * your computer"), the price only when the run has a spending cap ("about $0.11 of $2.00"), then the way to its steps. The count of
  * steps, the price, the tokens and the model are the line's tooltip, and are read aloud with it.
  */
 function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: ComponentChildren }) {
@@ -1352,9 +1358,17 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {heldElse.map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
       {status === "running" && !lastIsText && (
-        <div class="run-working" role="status">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
+        <div class="run-working" role="status">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{!compact && <RunClock run={run} />}</div>
       )}
       {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
+      {(reply || (acts.latest && run.status === "done")) && (
+        <div class="msg-actions">
+          {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
+          {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />}
+          {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
+        </div>
+      )}
       {run.status === "interrupted" && (
         <div class="run-stopped" role="status">
           <span>Interrupted. Resume from the last saved step?</span>
@@ -1373,13 +1387,6 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       )}
       {run.status === "stopped" && <StoppedCard run={run} c={c} acts={acts} canContinue={canContinue} retry={retry} />}
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
-      {(reply || (acts.latest && run.status === "done")) && (
-        <div class="msg-actions">
-          {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
-          {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />}
-          {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
-        </div>
-      )}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
       {!compact && !isResearchReport(run, reply) && <Sources sources={run.sources} />}
       {!compact && !live && <Noticed run={run} c={c} />}

@@ -22,19 +22,19 @@ function block(selector: string, has: string): Map<string, string> {
 const THEMES = { light: block(":root, .mini", "--ground"), dark: block(".dark, .mini.dark", "--ground") } as const;
 type Theme = keyof typeof THEMES;
 /** The default accent and the inks derived from it (accentText.test.ts holds those for every accent). */
-const ACCENT: Record<Theme, Record<string, string>> = { light: { "--sys-accent": "#007aff", "--accent": "#007aff" }, dark: { "--sys-accent": "#0a84ff", "--accent": "#0a84ff" } };
+const ACCENT: Record<Theme, Record<string, string>> = { light: { "--sys-accent": "#007aff", "--accent": "#007aff" }, dark: { "--sys-accent": "#0a84ff", "--accent": "#0a84ff" } }; // style-ok: the default accent as data to measure contrast with, drawn nowhere
 
-function rgb(theme: Theme, value: string, depth = 0): Rgb | null {
+function inkRgb(theme: Theme, value: string, depth = 0): Rgb | null {
   const name = /^var\((--[\w-]+)(?:,[^)]*)?\)$/.exec(value.trim())?.[1];
-  if (name) { const v = ACCENT[theme][name] ?? THEMES[theme].get(name); return v && depth < 8 ? rgb(theme, v, depth + 1) : null; }
-  const p = parseColor(value === "white" ? "#fff" : value);
+  if (name) { const v = ACCENT[theme][name] ?? THEMES[theme].get(name); return v && depth < 8 ? inkRgb(theme, v, depth + 1) : null; }
+  const p = parseColor(value === "white" ? "#fff" : value); // style-ok: reads a colour, draws none
   return p && p.alpha === 1 ? p.rgb : null;
 }
 
 /** A fill as it lies on the page: a wash (--sel) is painted over --raised first. */
 function ground(theme: Theme, token: string): Rgb {
-  const p = parseColor(ACCENT[theme][token] ?? THEMES[theme].get(token) ?? ""), under = rgb(theme, "var(--raised)")!;
-  return p ? blendOver(p.rgb, p.alpha, under) : rgb(theme, `var(${token})`) ?? under;
+  const p = parseColor(ACCENT[theme][token] ?? THEMES[theme].get(token) ?? ""), under = inkRgb(theme, "var(--raised)")!;
+  return p ? blendOver(p.rgb, p.alpha, under) : inkRgb(theme, `var(${token})`) ?? under;
 }
 
 /** A fill colour used as an ink, and the ink that reads. */
@@ -66,17 +66,17 @@ export function unreadableIn(source: string, file = "css"): Unreadable[] {
     const opacity = Number(last(/(?:^|[;\s])opacity\s*:\s*([\d.]+)/g) ?? 1);
     const bg = last(/(?:^|[;\s])background(?:-color)?\s*:\s*([^;]+)/g);
     const fill = bg && /^var\((--[\w-]+)\)$/.exec(bg)?.[1];
-    if (/^var\(--on-accent\)$|^#fff(?:fff)?$|^white$/.test(color) && fill && FILL_FOR[fill]) {
+    if (/^var\(--on-accent\)$|^#fff(?:fff)?$|^white$/.test(color) && fill && FILL_FOR[fill]) { // style-ok: a pattern for white ink
       const low = (Object.keys(THEMES) as Theme[]).map((t) => [t, contrastRatio([1, 1, 1], ground(t, fill))] as const).filter(([, r]) => r < need);
       if (low.length) out.push({ at, selector, kind: "on-fill", why: `${low.map(([t, r]) => `${t} ${r.toFixed(2)}`).join(", ")}: use ${FILL_FOR[fill]}` });
       continue;
     }
     if (bg && !/^(?:none|transparent|inherit)$/.test(bg)) continue; // its own ground: measured by the token matrix or on the page
-    if (/^#fff(?:fff)?$|^white$|^var\(--on-/.test(color)) continue; // light ink on a ground some other rule paints
+    if (/^#fff(?:fff)?$|^white$|^var\(--on-/.test(color)) continue; // style-ok: a pattern for light ink on a ground some other rule paints
     const low: string[] = [];
     for (const t of Object.keys(THEMES) as Theme[]) {
-      const ink = rgb(t, color); if (!ink || opacity === 0) continue;
-      const worst = Math.min(...SURFACES.map((s) => { const g = rgb(t, `var(${s})`)!; return contrastRatio(blendOver(ink, opacity, g), g); }));
+      const ink = inkRgb(t, color); if (!ink || opacity === 0) continue;
+      const worst = Math.min(...SURFACES.map((s) => { const g = inkRgb(t, `var(${s})`)!; return contrastRatio(blendOver(ink, opacity, g), g); }));
       if (worst < need) low.push(`${t} ${worst.toFixed(2)}`);
     }
     if (low.length) out.push({ at, selector, kind: opacity < 1 ? "dimmed" : "ink", why: `${low.join(", ")}${opacity === 1 && INK_FOR[token] ? `: use ${INK_FOR[token]}` : ""}` });

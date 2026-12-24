@@ -310,6 +310,9 @@ export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteIt
   // The name is on the row beside it, so the avatar carries no label of its own.
   // The picture is read after the rows are up (`loadBotPictures`); until it comes, and when it cannot be read, the face is drawn from the look.
   if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
+  // An app, or one of its views, is known by the app's own icon.
+  const app = (it.kind === "app" || it.kind === "view") && !it.icon ? (it.data as { appId?: string } | undefined)?.appId : undefined;
+  if (app) return <span style={{ width: size, height: size, flex: "none", display: "grid", placeItems: "center" }}><AppIcon src={api.iconUrl(app)} size={size} fallback="box" /></span>;
   const tile = <Tile icon={it.icon ?? (it.kind === "app" ? "box" : "doc")} size={size} radius={radius} />;
   // Only the row of a thing that opens a feature leads with the accent tile; the preview beside the list, and rows for content or other programs, keep the plain tile.
   return lead && LEAD_KINDS.has(it.kind) ? <LeadTile>{tile}</LeadTile> : tile;
@@ -1581,7 +1584,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       case "setting": {
         const { route, row } = item.data as { route: string; row?: string };
         close();
-        if (standalone) dispatchPalettePayload({ kind: "route", route });
+        if (standalone) dispatchPalettePayload({ kind: "route", route, ...(row ? { row } : {}) });
         else if (row) openCore("settings", route.slice("settings/".length), { row, rowAt: Date.now() });
         else navigate(route);
         return;

@@ -1,7 +1,7 @@
 // LIB-10: which apps are on probation (GET /updates), the Library's line for one, the one report of an app's first start
-// after an update (api.started, ok), and Roll back through the same request with ok false.
+// after an update (api.started, ok), and Roll back through its own request (api.rollBackApp), never as a failed start.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, type ShellApp } from "../api/client";
+import { api, HostError, type ShellApp } from "../api/client";
 import { hoursLeft, parseProbation, PROBATION_MS, probation, probationLine, probationOf, reportStarted, resetProbationForTest, rollBack, shouldReport } from "./probation";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
@@ -64,17 +64,42 @@ describe("reporting the first start", () => {
 });
 
 describe("Roll back", () => {
-  it("reports the new version as not working, and drops it from the list when the host put the earlier one back", async () => {
-    probation.value = [{ appId: "dev.buddy", version: "1.0.0", scope: { kind: "user" } }];
-    const started = vi.spyOn(api, "started").mockResolvedValue({ probation: false, rolledBack: true, version: "0.9.2" });
-    expect(await rollBack(app())).toBe("0.9.2");
-    expect(started).toHaveBeenCalledWith(expect.objectContaining({ id: "dev.buddy" }), false, "you chose Roll back in the Library");
+  const rows = [{ appId: "dev.buddy", version: "1.0.0", scope: { kind: "user" } }];
+  const refuse = (status: number, code: string, message: string, detail?: unknown) =>
+    vi.spyOn(api, "rollBackApp").mockRejectedValue(new HostError(status, { code, message, ...(detail ? { detail } : {}) } as never));
+
+  it("asks for the version before, and drops the app from the list once it is back", async () => {
+    probation.value = rows;
+    const started = vi.spyOn(api, "started");
+    const ask = vi.spyOn(api, "rollBackApp").mockResolvedValue({ rolledBack: true, from: "1.0.0", version: "0.9.2" });
+    expect(await rollBack(app())).toEqual({ version: "0.9.2" });
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ id: "dev.buddy", sha256: "s1" }));
+    expect(started).not.toHaveBeenCalled();
     expect(probation.value).toEqual([]);
   });
-  it("changes nothing when the host had nothing to go back to", async () => {
-    probation.value = [{ appId: "dev.buddy", version: "1.0.0" }];
-    vi.spyOn(api, "started").mockResolvedValue({ probation: false });
-    expect(await rollBack(app())).toBeUndefined();
-    expect(probation.value).toHaveLength(1);
+  it("names the exact installed copy in the request", async () => {
+    const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ rolledBack: true, from: "1.0.0", version: "0.9.2" }), { status: 200 }));
+    await rollBack(app());
+    const [url, init] = fetched.mock.calls[0] as [string, RequestInit];
+    expect([init.method, new URL(url, "http://host.test").pathname]).toEqual(["POST", "/api/v1/apps/dev.buddy/rollback"]);
+    expect(JSON.parse(String(init.body))).toEqual({ scope: { kind: "user" }, sha256: "s1", installedAt: NOW - 3_600_000 });
+  });
+  it("says an older Mini does not know the request, and never reports the version as failing instead", async () => {
+    probation.value = rows;
+    const started = vi.spyOn(api, "started");
+    refuse(404, "not_found", "No such endpoint.");
+    expect(await rollBack(app())).toEqual({ needsNewerMini: true });
+    refuse(405, "internal", "Method Not Allowed");
+    expect(await rollBack(app())).toEqual({ needsNewerMini: true });
+    expect(started).not.toHaveBeenCalled();
+    expect(probation.value).toEqual(rows);
+  });
+  it("passes on the host's own refusal, and changes nothing", async () => {
+    probation.value = rows;
+    refuse(409, "conflict", "Mini no longer keeps a version of Buddy to go back to.", { reason: "no_probation" });
+    await expect(rollBack(app())).rejects.toThrow("no longer keeps");
+    refuse(404, "not_found", "That app is not installed.", { reason: "not_installed" });
+    await expect(rollBack(app())).rejects.toThrow("not installed");
+    expect(probation.value).toEqual(rows);
   });
 });

@@ -1,6 +1,9 @@
 // What a run tried to change and did not: named when the run ends, so a reply that reads as success cannot hide it.
 import { stableStringify } from "./stall";
 import type { Step, TodoItem } from "./types";
+import { ACTIVATE_TOOLS, READ_ONLY_VIRTUAL, SELF_NOTE_TOOLS } from "./virtual-names";
+import { virtualActionId } from "./gate";
+import { plainFailure } from "./failureWords";
 
 /** What the reply ends with when the step limit stopped the run: that it is not finished, and what is still open. */
 export function stepLimitNote(maxSteps: number, todo: readonly TodoItem[] | undefined, shown = 5): string {
@@ -17,6 +20,9 @@ export function outcomeUnknown(output: unknown): boolean {
   return o.settled === false || o.outcome === "unknown";
 }
 
+/** The loop's own upkeep (its checklist, goal, notes and tool list) by action id: a refused one changed nothing the person asked for. */
+const OWN_UPKEEP: ReadonlySet<string> = new Set([...SELF_NOTE_TOOLS, ...READ_ONLY_VIRTUAL, ACTIVATE_TOOLS].map(virtualActionId));
+
 /**
  * Unconfirmed changes, except for an exact recorded call that succeeded on a later try.
  * A success with different arguments cannot settle a failed call. If its arguments were not recorded in full,
@@ -27,6 +33,7 @@ export function unresolvedSteps(steps: readonly Step[], readOnly: (action: strin
   for (const s of steps) {
     if (s.kind !== "tool" || !s.action || s.blocked || s.simulated || readOnly(s.action)) continue;
     if (s.virtual && s.virtual !== "delegate" && s.virtual !== "handoff") continue;
+    if (OWN_UPKEEP.has(s.action)) continue;
     if (s.status !== "ok" && s.status !== "denied" && s.status !== "error") continue;
     const partial = s.input === undefined || (s.input as { _truncated?: unknown } | null)?._truncated === true;
     last.set(partial ? s : `${s.action}\0${stableStringify(s.input)}`, s);
@@ -40,7 +47,7 @@ const REASON_MAX = 240;
 
 /** Why a step failed, as one short line: the error the action gave, with its whitespace collapsed. Empty when it gave none. */
 function failureReason(s: Step): string {
-  const line = (s.error ?? "").replace(/\s+/g, " ").replace(/\.$/, "").trim();
+  const line = plainFailure(s.error).replace(/\s+/g, " ").replace(/\.$/, "").trim();
   return line.length > REASON_MAX ? `${line.slice(0, REASON_MAX).trimEnd()}…` : line;
 }
 
@@ -56,7 +63,10 @@ export function unresolvedLabels(steps: readonly Step[]): string[] {
 
 /** The labels as sentences: what did not happen, then what may or may not have. Empty when there is nothing to say. */
 export function unresolvedSentences(labels: readonly string[], lead: string, shown = 5): string {
-  const list = (all: string[]) => `${all.slice(0, shown).join(", ")}${all.length > shown ? ` and ${all.length - shown} more` : ""}.`;
+  // The same thing tried again reads once with its count: "Send mail (denied), 3 times".
+  const counted = (all: string[]) => [...all.reduce((m, l) => m.set(l, (m.get(l) ?? 0) + 1), new Map<string, number>())].map(([l, n]) => (n > 1 ? `${l}, ${n} times` : l));
+  const list = (raw: string[]) => listOf(counted(raw));
+  const listOf = (all: string[]) => `${all.slice(0, shown).join(all.some((l) => / times$/.test(l)) ? "; " : ", ")}${all.length > shown ? ` and ${all.length - shown} more` : ""}.`;
   const failed = labels.filter((l) => !l.endsWith(UNKNOWN));
   const unknown = labels.filter((l) => l.endsWith(UNKNOWN));
   return [failed.length ? `${lead}: ${list(failed)}` : "", unknown.length ? `Not confirmed, it may still take effect: ${list(unknown)}` : ""].filter(Boolean).join(" ");

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The Memory sheet's tabs and item buttons (flow AGT-26) in a real DOM: the tabs in the vision's order and words (Items,
 // Episodes, Suggested, then Faded, Files and History), the Items tab shown by type, Pin / Edit / Forget with their words
-// on the buttons, and Move scope offering this chat, this project, this workspace or everywhere.
+// on the buttons, and Move to offering this chat, this project, this workspace or everywhere.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -108,15 +108,15 @@ describe("the Memory sheet's tabs and item buttons", () => {
   it("moves an item to this chat, this project or everywhere", async () => {
     const { c, ui } = make();
     await show(ui);
-    const move = need(root.querySelector<HTMLSelectElement>('select[aria-label="Move scope: Northwind Print is billed monthly"]'));
-    expect([...move.options].map((o) => o.textContent)).toEqual(["Move scope…", "This chat", "This project", "Everywhere"]);
+    const move = need(root.querySelector<HTMLSelectElement>('select[aria-label="Move to: Northwind Print is billed monthly"]'));
+    expect([...move.options].map((o) => o.textContent)).toEqual(["Move to…", "This chat", "This project", "Everywhere"]);
     await act(() => { move.value = "person"; move.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(c.moveMemory).toHaveBeenCalledWith("m_fact", "person");
   });
 
   it("offers no Everywhere in an organisation's workspace", async () => {
     await show(make({ personWide: false, ctx: { chatId: "c1" } }).ui);
-    const move = need(root.querySelector<HTMLSelectElement>('select[aria-label="Move scope: Northwind Print is billed monthly"]'));
-    expect([...move.options].map((o) => o.textContent)).toEqual(["Move scope…", "This chat"]);
+    const move = need(root.querySelector<HTMLSelectElement>('select[aria-label="Move to: Northwind Print is billed monthly"]'));
+    expect([...move.options].map((o) => o.textContent)).toEqual(["Move to…", "This chat"]);
   });
 });

@@ -135,7 +135,9 @@ export function SettingsPage(props: PageProps) {
   useEffect(() => {
     const again = rowAt > 0 && rowAt !== lastRowAt.current;
     lastRowAt.current = rowAt;
-    if (routeRow) setJump((j) => (!again && j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
+    if (!routeRow) return;
+    setJump((j) => (!again && j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
+    setDrill("page"); // a narrow Settings may be showing its list, also when the section is the same
   }, [fromRoute, routeRow, rowAt]);
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
