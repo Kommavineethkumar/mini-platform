@@ -94,10 +94,10 @@ describe("chatting with Mini from the menu bar", () => {
     expect(t.chat.value?.turns.length).toBe(3);
     // What was written before stays above the words, and is not shown again under them.
     const going = (soFar: string) => ok({ card: { title: "x", from: "none", steps: [], current: -1, done: 0, total: 0, waiting: false }, soFar });
-    await t.poll(); t.last().yes(going("A long")); await settle();
+    await t.poll(); t.last().yes(going("A **long")); await settle();
     const again = t.asker.steer("Really short"); t.last().yes(ok({ steered: true })); await again;
-    await t.poll(); t.last().yes(going("A long story")); await settle();
-    expect(t.chat.value?.turns.slice(2).map((x) => [x.who, x.text, x.state])).toEqual([["mini", "A long", "done"], ["you", "Really short", undefined], ["mini", "", "working"]]);
+    await t.poll(); t.last().yes(going("A **long** story")); await settle();
+    expect(t.chat.value?.turns.slice(2).map((x) => [x.who, x.text, x.state])).toEqual([["mini", "A **long**", "done"], ["you", "Really short", undefined], ["mini", "", "working"]]);
     await t.poll(); t.last().yes(going("Sho")); await settle();
     expect(t.chat.value?.turns[4]?.text).toBe("Sho");
     ask.yes(ok({ text: "Short.", status: "done", conversationId: "c" })); await settle();

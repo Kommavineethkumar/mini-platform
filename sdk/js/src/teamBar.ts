@@ -11,7 +11,7 @@ export interface BarView { icon: "mine" | "team"; text: string; more?: string; c
 const n = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
 /** What the line says and offers, as plain data. */
-export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "dismiss" | "resend" | "letGo">): BarView | null {
+export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "dismiss" | "resend" | "letGo" | "deleteKept">): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
   const lost: Choice[] = s.unsent ? [{ label: "Send again", primary: true, run: () => team.resend() }, { label: "Let them go", danger: true, run: () => team.letGo() }] : [];
   if (s.notice && lost.length) return { icon: s.using, text: s.notice, choices: [...lost, { label: "Later", run: async () => team.dismiss() }] };
@@ -52,6 +52,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     choices: [
       ...(mine ? [{ label: `Share with my ${n(mine, "record")}`, primary: true as const, run: () => team.share({ copy: true }) }, { label: "Share without them", run: () => team.share({ copy: false }) }]
         : [{ label: `Share with ${s.workspace}`, primary: true as const, run: () => team.share({ copy: false }) }]),
+      ...(s.kept && s.canDelete ? [{ label: "Delete the ones shared before", danger: true as const, run: () => team.deleteKept() }] : []),
       cancel,
     ],
   };
@@ -81,6 +82,12 @@ const CSS = [
   "[data-mini-team-bar] .mt-error{flex-basis:100%;margin:4px 0 0;color:var(--danger,inherit)}",
   "@media (pointer:coarse){[data-mini-team-bar] button{min-height:44px}}",
 ].join("\n");
+
+/**
+ * Taken before the app's code runs, so an app that replaces it does not get what is listening here. This keeps an app from
+ * sharing by a slip or a simple trick. It is no wall: code in the same page that sets out to get round it can.
+ */
+const listen = typeof EventTarget === "undefined" ? (null as never) : EventTarget.prototype.addEventListener;
 
 const PATHS = {
   mine: "M7 11V8a5 5 0 0 1 10 0v3M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z",
@@ -148,8 +155,8 @@ export function mountTeamBar(team: TeamRecords, doc: Document): () => void {
         b.disabled = busy;
         if (c.primary) b.setAttribute("data-primary", "");
         if (c.danger) b.setAttribute("data-danger", "");
-        // The app's own code is in this page too: only a press a person made may change who sees the records.
-        b.addEventListener("click", (e) => { if (e.isTrusted) void run(c); });
+        // The app's own code is in this page too: only a press a person made may change who sees the records (`listen`).
+        listen.call(b, "click", (e) => { if (e.isTrusted) void run(c); });
         box.append(b);
       }
       row.append(box);
