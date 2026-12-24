@@ -570,6 +570,7 @@ h1, h2, h3, p { margin: 0; }
 .gen-option { display: flex; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); cursor: pointer; }
 .gen-option input { flex: none; margin: var(--sp-05) 0 0; accent-color: var(--ink); }
 .gen-option small { display: block; font-size: var(--fs-meta); color: var(--muted); text-wrap: pretty; }
+.studio > .gen-option { margin-top: 0; }
 
 .strength {
   display: inline-flex;
