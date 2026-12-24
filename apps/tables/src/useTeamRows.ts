@@ -1,0 +1,250 @@
+// The rows of one table of the team while its page is open: what is in them as a sheet for the grid, who else is on which cell,
+// and every change by hand. Two people in different cells never lose anything to each other; in the same cell the first one's
+// words stay and the second one is told, with theirs in hand (`lost`). Nothing here is answered to an agent or a model.
+import { peerHue } from "@mini/kit";
+import type { CollabScope } from "@mini/sdk";
+import type { FileSheet, RowSort } from "@mini/tables";
+import type { GridLive, GridPeer } from "@mini/tables/view";
+import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { dayFirst } from "./api";
+import { newKey, text as cleaned } from "./made";
+import { find, newTable, order, withChanges } from "./parts";
+import { badRow, betweenMany, CAP, idOf, inOrder, type Listed, type Placed, roomOf, rowFits, rowKey, type TeamRow, withCell } from "./teamTables";
+import { codeOf, roomWords, useTeamRoom } from "./useTeamRoom";
+
+type Cell = { id: string; col: string; was: string; now: string };
+/** What the person did, to take back: only where it is still as they left it. */
+type Step = { kind: "cells"; cells: Cell[]; added: Placed[] } | { kind: "removed"; rows: Placed[] };
+/** Words that did not get in, and what can be done with them. */
+export interface Lost { key: number; title: string; words: string; again?: { label: string; act: () => void } }
+export type Said = { toast: (text: string) => void; undo: (text: string, act: () => void) => void; did: (words: string) => void };
+
+const KEEP = 100;
+const many = (n: number, one: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : `${one}s`}`;
+const equal = (a: TeamRow, b: TeamRow) => { const k = Object.keys(a); return k.length === Object.keys(b).length && k.every((x) => a[x] === b[x]); };
+
+export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
+  const { room, rs, unopened, retry } = useTeamRoom<TeamRow>(roomOf(table.id), team.key, badRow, true);
+  const [, paint] = useReducer((n: number) => n + 1, 0);
+  const me = team.self?.id ?? "";
+
+  // ---- rows by number: the grid knows a row by a number, which one row keeps for as long as the page is open ----
+  const numbers = useRef(new Map<string, number>()), ids = useRef(new Map<number, string>()), next = useRef(0);
+  const numberOf = (id: string, wanted?: number): number => {
+    const have = numbers.current.get(id);
+    if (have !== undefined) return have;
+    const n = wanted ?? next.current;
+    numbers.current.set(id, n); ids.current.set(n, id); next.current = Math.max(next.current, n + 1);
+    return n;
+  };
+  const placed = useMemo(() => rs.entries.map((e): Placed => ({ id: idOf(e.id), row: e.value })).sort(inOrder), [rs.entries]);
+  const all = useMemo(() => placed.map((p) => numberOf(p.id)), [placed]);
+  const at = useMemo(() => new Map(all.map((n, i) => [n, i + 1])), [all]);
+
+  const shape = table.columns.map((c) => c.name).join("\u0001");
+  const [base, setBase] = useState<FileSheet>();
+  useEffect(() => {
+    let live = true;
+    void newTable({ columns: table.columns.map((c) => c.name), rows: [] }, { dayFirst: dayFirst() }).then((t) => t.sheet(0)).then((s) => { if (live) setBase(s); });
+    return () => { live = false; };
+  }, [shape]);
+  const sheet = useMemo(() => {
+    if (!base) return undefined;
+    const cells = new Map<string, string>();
+    for (const [i, { row }] of placed.entries()) { const n = all[i]; for (const [c, col] of table.columns.entries()) { const words = row[col.id]; if (words || !c) cells.set(`${n}:${c}`, words ?? ""); } }
+    return withChanges(base, { cells });
+  }, [base, placed, all]);
+
+  // ---- which rows, and in what order: worked out when it is asked for and then held, so that nothing moves under a person typing ----
+  const [sort, setSort] = useState<RowSort | null>(null), [words, setWords] = useState("");
+  const wanted = words.trim(), view = `${sort ? `${sort.column} ${sort.down}` : ""}\u0001${wanted}`;
+  const held = useRef<{ view: string; rows: readonly number[]; seen: ReadonlySet<number>; ready: boolean }>({ view: "", rows: [], seen: new Set(), ready: false });
+  const mine = useRef(new Set<number>());
+  const rows = useMemo(() => {
+    if (!sheet) return [];
+    if (!wanted && !sort) { held.current = { view, rows: all, seen: new Set(all), ready: true }; return all; }
+    const h = held.current;
+    let out: readonly number[];
+    if (h.view !== view || !h.ready) out = order(sheet, find(sheet, wanted, all), sort);
+    else {
+      const here = new Set(all), fresh = all.filter((n) => !h.seen.has(n)), fits = wanted ? new Set(find(sheet, wanted, fresh)) : null;
+      const now = [...h.rows.filter((n) => here.has(n)), ...fresh.filter((n) => !fits || fits.has(n) || mine.current.has(n))];
+      out = now.length === h.rows.length && now.every((n, i) => n === h.rows[i]) ? h.rows : now;
+    }
+    held.current = { view, rows: out, seen: new Set(all), ready: true };
+    return out;
+  }, [sheet, all, view]);
+
+  // ---- who else is where ----
+  const names = useRef(new Map<string, string>());
+  for (const p of rs.peers) names.current.set(p.id, p.name);
+  const nameOf = (id: string | undefined): string => (id && names.current.get(id)) || "Somebody";
+  const cols = new Map(table.columns.map((c, i) => [c.id, i]));
+  const newest = new Map<string, { at: number; peer: GridPeer }>();
+  for (const p of rs.peers) {
+    const [r = "", c = ""] = p.selection ?? [], row = numbers.current.get(r), col = cols.get(c);
+    if (p.id === me || row === undefined || col === undefined || !at.has(row) || (newest.get(p.id)?.at ?? -1) > (p.at ?? 0)) continue;
+    newest.set(p.id, { at: p.at ?? 0, peer: { row, col, name: p.name.trim() || "Somebody", hue: peerHue(p.hue), ...(p.editing ? { typing: true } : {}) } });
+  }
+  const peers = [...newest.values()].map((x) => x.peer);
+  const now = useRef({ room, table, rows, all, placed, sheet, readOnly: rs.readOnly }); now.current = { room, table, rows, all, placed, sheet, readOnly: rs.readOnly };
+  const onAt = useRef((spot: { row: number; col: number; typing: boolean } | null) => {
+    const n = now.current, id = spot && ids.current.get(spot.row), col = spot && n.table.columns[spot.col]?.id;
+    try { n.room?.setPresence({ selection: id && col ? [id, col] : [], editing: spot?.typing ? n.table.name : null }); } catch { /* a room that closed: its faces went with it */ }
+  });
+  const live: GridLive = { peers, number: (row) => at.get(row) ?? 0, total: all.length, view, onAt: onAt.current };
+
+  // ---- words that did not get in ----
+  const [lost, setLost] = useState<Lost[]>([]);
+  const key = useRef(0);
+  const lose = (l: Omit<Lost, "key">) => setLost((all) => [...all, { key: ++key.current, ...l }]);
+  const settle = (k: number) => setLost((l) => l.filter((x) => x.key !== k));
+
+  // ---- taking back ----
+  const steps = useRef<Step[]>([]);
+  const did = (s: Step) => { steps.current = [...steps.current, s].slice(-KEEP); paint(0); };
+
+  const nowOf = (id: string): TeamRow | undefined => now.current.room?.get(rowKey(id))?.value;
+  const last = (): string => now.current.placed.at(-1)?.row.o ?? "";
+  const full = (more: number): boolean => { if (now.current.placed.length + more <= CAP.rows) return false; say.toast(`A team’s table can have at most ${CAP.rows.toLocaleString("en-US")} rows, so nothing was added.`); return true; };
+  /** New rows, with the numbers the grid gave them where it did. */
+  const add = async (rows: Placed[], wantedNumbers: (number | undefined)[] = []): Promise<boolean> => {
+    const { room } = now.current;
+    if (!room || !rows.length || full(rows.length)) return false;
+    for (const [i, r] of rows.entries()) mine.current.add(numberOf(r.id, wantedNumbers[i]));
+    await room.batch(rows.map((r) => ({ op: "set" as const, id: rowKey(r.id), value: r.row })));
+    return true;
+  };
+  const wordsIn = (row: TeamRow): string => now.current.table.columns.map((c) => row[c.id]).filter(Boolean).join(", ");
+  const asRow = (cells: TeamRow) => ({ label: "Add it as a row", act: () => { const row = { id: newKey(), row: { ...cells, o: betweenMany(last(), "", 1)[0] ?? "z" } }; add([row]).then((ok) => { if (ok) { did({ kind: "cells", cells: [], added: [row] }); say.did("added a row"); } }, (e) => lose({ title: roomWords(e), words: wordsIn(cells) })); } });
+
+  /** One cell. `was`: what it said when the person began, which is what theirs is held against. */
+  const put = async (id: string, col: string, raw: string, was?: string): Promise<void> => {
+    const { room } = now.current, words = cleaned(raw, MAX_TYPED), here = nowOf(id);
+    if (!room) return;
+    if (!here) { if (words) lose({ title: `${nameOf(room.removedBy?.(rowKey(id))?.by)} removed this row while you were typing.`, words, again: asRow({ o: "z", [col]: words }) }); return; }
+    const there = here[col] ?? "", before = was ?? there;
+    if (words === before || words === there) return;
+    const clash = (by: string | undefined, theirs: string) => lose({ title: `${nameOf(by)} changed this cell while you were typing.`, words, again: { label: "Use mine", act: () => void put(id, col, words, theirs) } });
+    // Somebody's words came while this person was typing: the Portal takes what is written on the newest version, so it is asked here.
+    if (there !== before) { clash(room.get(rowKey(id))?.by, there); return; }
+    const row = withCell(here, col, words);
+    if (!rowFits(row)) { lose({ title: `That is too long for a cell of a team’s table. It can hold ${CAP.cell.toLocaleString("en-US")} characters.`, words }); return; }
+    try {
+      await room.update(rowKey(id), row, { base: here });
+      did({ kind: "cells", cells: [{ id, col, was: before, now: words }], added: [] });
+      say.did("changed a cell");
+    } catch (e) {
+      const entry = room.get(rowKey(id));
+      if (codeOf(e) !== "collab_conflict" || !entry) { lose({ title: roomWords(e), words, again: { label: "Try again", act: () => void put(id, col, words) } }); return; }
+      const theirs = entry.value[col] ?? "";
+      if (theirs === words) return;
+      clash(entry.by, theirs);
+    }
+  };
+
+  /** The last thing done, or `step`. */
+  const undo = async (step = steps.current.at(-1)): Promise<void> => {
+    const { room } = now.current;
+    if (!step || !room || !steps.current.includes(step)) return;
+    steps.current = steps.current.filter((s) => s !== step);
+    paint(0);
+    let done = 0;
+    try {
+      if (step.kind === "removed") {
+        const gone = step.rows.filter((r) => !nowOf(r.id));
+        if (gone.length && await add(gone)) done = gone.length;
+      } else {
+        const byRow = new Map<string, TeamRow>();
+        for (const c of step.cells) { const row = byRow.get(c.id) ?? nowOf(c.id); if (row && (row[c.col] ?? "") === c.now) { byRow.set(c.id, withCell(row, c.col, c.was)); done++; } }
+        const added = step.added.filter((r) => { const v = nowOf(r.id); return v && equal(v, r.row); });
+        done += added.length;
+        const ops = [...[...byRow].map(([id, value]) => ({ op: "set" as const, id: rowKey(id), value, base: nowOf(id) as TeamRow })), ...added.map((r) => ({ op: "del" as const, id: rowKey(r.id) }))];
+        if (ops.length) await room.batch(ops);
+      }
+      if (done) say.did("took back a change"); else say.toast("It was changed again since, so it was left as it is.");
+    } catch (e) { say.toast(`${roomWords(e)} Nothing was taken back.`); }
+  };
+
+  useEffect(() => {
+    if (!room) return;
+    const offs = [
+      // Changes made while away that the Portal did not take: this is the only copy of the words.
+      room.subscribe("refused", ({ writes }) => {
+        for (const w of writes) {
+          if (w.op !== "set" || badRow(w.id, w.value)) continue;
+          const value = w.value as TeamRow, there = room.get(w.id)?.value;
+          const cells: TeamRow = { o: "z" };
+          for (const c of now.current.table.columns) { const v = value[c.id]; if (v && v !== there?.[c.id]) cells[c.id] = v; }
+          const words = wordsIn(cells);
+          if (words) lose({ title: "A change you made while you were away did not get to your team.", words, again: asRow(cells) });
+        }
+      }),
+      room.subscribe("replaced", () => { steps.current = []; paint(0); }),
+    ];
+    return () => { for (const off of offs) off(); };
+  }, [room]);
+
+  return {
+    sheet: rs.status === "loading" ? undefined : sheet, rows, live, peers, sort, setSort, words, setWords, all, unopened, retry, status: rs.status,
+    mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
+    lost: lost[0], settle, canUndo: steps.current.length > 0, undo: () => undo(),
+    /** The rows in the table's own order. */
+    placed,
+    type: (row: number, col: number, text: string, was?: string) => {
+      const id = ids.current.get(row), c = table.columns[col]?.id;
+      if (id && c) void put(id, c, text, was); else void typeAll([{ row, col, text }]);
+    },
+    typeAll: (cells: { row: number; col: number; text: string }[]) => typeAll(cells),
+    addRow: () => { const row = { id: newKey(), row: { o: betweenMany(last(), "", 1)[0] ?? "z" } }; add([row]).then((ok) => { if (ok) { did({ kind: "cells", cells: [], added: [row] }); say.did("added a row"); } }, (e) => say.toast(`${roomWords(e)} The row was not added.`)); },
+    /** The number of the new row, or null when there was no room for one. */
+    async insertRow(beside: number, below: boolean): Promise<number | null> {
+      const id = ids.current.get(beside), i = now.current.placed.findIndex((p) => p.id === id);
+      if (i < 0) return null;
+      const o = (k: number) => now.current.placed[k]?.row.o ?? "", row = { id: newKey(), row: { o: betweenMany(below ? o(i) : o(i - 1), below ? o(i + 1) : o(i), 1)[0] ?? "z" } };
+      try { if (!(await add([row]))) return null; } catch (e) { say.toast(`${roomWords(e)} The row was not added.`); return null; }
+      did({ kind: "cells", cells: [], added: [row] });
+      say.did("added a row");
+      return numberOf(row.id);
+    },
+    async removeRows(numbers: number[]): Promise<void> {
+      const { room, placed } = now.current, gone = new Set(numbers.map((n) => ids.current.get(n))), rows = placed.filter((p) => gone.has(p.id));
+      if (!room || !rows.length) return;
+      try { await room.batch(rows.map((r) => ({ op: "del" as const, id: rowKey(r.id) }))); } catch (e) { say.toast(`${roomWords(e)} Nothing was removed.`); return; }
+      const step: Step = { kind: "removed", rows };
+      did(step);
+      say.did(`removed ${many(rows.length, "row")}`);
+      say.undo(`Removed ${many(rows.length, "row")}`, () => void undo(step));
+    },
+  };
+
+  /** Pasted or cleared: one step to take back, and rows that are not there yet are put at the end. */
+  async function typeAll(cells: { row: number; col: number; text: string }[]): Promise<void> {
+    const { room } = now.current;
+    if (!room || !cells.length) return;
+    const changed = new Map<string, { base: TeamRow; row: TeamRow }>(), fresh = new Map<number, TeamRow>(), list: Cell[] = [];
+    for (const { row: n, col, text } of cells) {
+      const c = table.columns[col]?.id, id = ids.current.get(n), words = cleaned(text, MAX_TYPED);
+      if (!c) continue;
+      if (!id) { fresh.set(n, withCell(fresh.get(n) ?? { o: "z" }, c, words)); continue; }
+      const base = changed.get(id)?.base ?? nowOf(id);
+      if (!base || (base[c] ?? "") === words) continue;
+      changed.set(id, { base, row: withCell(changed.get(id)?.row ?? base, c, words) });
+      list.push({ id, col: c, was: base[c] ?? "", now: words });
+    }
+    const order = [...fresh.keys()].sort((a, b) => a - b), places = betweenMany(last(), "", order.length);
+    const added = order.map((n, i): Placed => ({ id: newKey(), row: { ...(fresh.get(n) as TeamRow), o: places[i] ?? "z" } }));
+    if ([...[...changed.values()].map((x) => x.row), ...added.map((a) => a.row)].some((r) => !rowFits(r))) { say.toast("Some of these cells are too long for a team’s table, so nothing was changed."); return; }
+    if (added.length && full(added.length)) return;
+    if (!list.length && !added.length) return;
+    try {
+      if (added.length) await add(added, order);
+      if (changed.size) await room.batch([...changed].map(([id, { base, row }]) => ({ op: "set" as const, id: rowKey(id), value: row, base })));
+      did({ kind: "cells", cells: list, added });
+      say.did(list.length ? `changed ${many(list.length, "cell")}` : `added ${many(added.length, "row")}`);
+    } catch (e) { say.toast(`${roomWords(e)} Not all of it got in. Look the table over, then paste again.`); }
+  }
+}
+/** Longer than a cell may be, so that what does not fit is said and not cut. */
+const MAX_TYPED = 32_000;
+export type TeamRows = ReturnType<typeof useTeamRows>;
