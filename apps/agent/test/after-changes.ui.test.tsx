@@ -11,10 +11,18 @@ import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { Panel } from "../src/ui/Panel";
 import { installToTerminal } from "../src/ui/toTerminal";
+import type { LinkConsumer, LinkStatus } from "@mini/sdk/link";
 
 let actions: { id: string; appId: string }[] = [];
 const sent = vi.fn(async (_: unknown) => ({ ok: true }));
 const data = new Map<string, unknown>();
+/** Terminal's side of `coding.checks`. */
+const term = { calls: [] as { name: string; args: unknown }[], answer: undefined as unknown, open: 0, status: undefined as undefined | ((s: LinkStatus) => void), state: undefined as undefined | ((v: unknown) => void) };
+const link = { provide: () => { throw new Error("not here"); }, consume: (id: string): LinkConsumer => {
+  const up = { link: id, state: "up" } as LinkStatus;
+  term.open++;
+  return { status: up, on: (e: string, fn: (v: never) => void) => { if (e === "state") term.state = fn as (v: unknown) => void; return () => {}; }, call: async (name: string, args: unknown) => { term.calls.push({ name, args }); return term.answer as never; }, close: () => { term.open--; } } as LinkConsumer;
+} };
 const mini = {
   context: { workspace: "test" }, settings: {}, on: () => () => undefined,
   kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
@@ -27,7 +35,7 @@ const mini = {
   },
   actions: { list: async () => actions }, activity: { list: async () => [] }, intents: { send: sent },
   ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
-  invoke: async () => ({ status: "ok", output: {} }),
+  invoke: async () => ({ status: "ok", output: {} }), link,
 };
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
 
@@ -47,7 +55,7 @@ const chat = (o: Partial<Conversation> = {}): Conversation => ({
 
 let root: HTMLElement;
 const offs: (() => void)[] = [];
-beforeEach(() => { actions = [{ id: "editor.write.v1", appId: "dev.mini.editor" }, { id: "terminal.run.v1", appId: "dev.mini.terminal" }]; data.clear(); sent.mockClear(); root = document.createElement("div"); document.body.append(root); });
+beforeEach(() => { actions = [{ id: "editor.write.v1", appId: "dev.mini.editor" }, { id: "terminal.run.v1", appId: "dev.mini.terminal" }]; data.clear(); sent.mockClear(); term.calls = []; term.answer = undefined; root = document.createElement("div"); document.body.append(root); });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); for (const off of offs.splice(0)) off(); });
 
 async function show(View: typeof Chat | typeof Panel, conv = chat()): Promise<Controller> {
@@ -71,7 +79,7 @@ it.each([["the full chat", Chat], ["the side panel", Panel]] as const)("in %s, o
   expect(line()?.textContent).toBe("Run npm run typecheck again to check the fixPut in Terminal");
   expect(sent).not.toHaveBeenCalled();
   await press(button("Put in Terminal"));
-  expect(sent).toHaveBeenLastCalledWith({ intent: "open.terminal", data: RAN });
+  expect(sent).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { ...RAN, reply: { chat: "conv_1" } } });
   await press(button("See what changed"));
   expect(sent).toHaveBeenLastCalledWith({ intent: "show.changes", data: { paths: [`${WORKSPACE}/src/cart.ts`, "/w/shop/a.ts"], title: "Fix the total" } });
   expect(sent).toHaveBeenCalledTimes(2);
@@ -97,7 +105,7 @@ it("in a chat with its own folder copy, checks the copy in a new tab and leaves 
   await show(Chat, chat({ worktree: { path: "/w/shop/.mini/worktrees/fix", branch: "fix", repo: "/w/shop", createdAt: 1 }, items: [user("m1", "Fix it", { ...RAN, cwd: "/w/shop/web" }), runItem("i1", "r1")] }));
   expect(button("See what changed")).toBeUndefined();
   await press(button("Put in Terminal"));
-  expect(sent).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { command: RAN.command, cwd: "/w/shop/.mini/worktrees/fix/web" } });
+  expect(sent).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { command: RAN.command, cwd: "/w/shop/.mini/worktrees/fix/web", reply: { chat: "conv_1" } } });
 });
 
 it("reads the command from the turn's own message only, never from what an agent wrote", () => {
@@ -106,3 +114,69 @@ it("reads the command from the turn's own message only, never from what an agent
   // A plan the person approved runs without a new message: it is still the same turn.
   expect(latestChange(chat({ items: [...chat().items, runItem("i2", "r2")], checkpoints: [cp("r2", "a.ts")] }))).toMatchObject({ runId: "r2", ran: RAN });
 });
+
+// ---- how it went, as Terminal tells it (`coding.checks`)
+const CHECK = { chat: "conv_1", command: RAN.command, folder: "/w/shop/", running: false, last: { startedAt: 10, endedAt: 20, exit: 2, errors: 1 } };
+const tell = async (...checks: unknown[]) => { await act(async () => { term.state?.({ v: 1, checks }); }); };
+
+it("says how the command went once it ran after the fix, and only that command, there, for this chat", async () => {
+  await show(Chat);
+  expect(term.calls).toEqual([{ name: "follow", args: { chat: "conv_1", command: RAN.command, cwd: RAN.cwd, session: RAN.session, since: 1 } }]);
+  for (const other of [{ chat: "conv_2" }, { command: "npm test" }, { folder: "/w/other" }, { last: { ...CHECK.last, startedAt: 0 } }]) {
+    await tell({ ...CHECK, ...other });
+    expect(line()?.textContent).toContain("again to check the fix");
+  }
+  await tell({ ...CHECK, running: true, last: null });
+  expect(line()?.textContent).toBe("Running npm run typecheck in Terminal");
+  await tell(CHECK);
+  expect(line()?.textContent).toBe(" npm run typecheck still fails: 1 errorAdd the result");
+  await tell({ ...CHECK, last: { startedAt: 10, endedAt: Date.now() - 120_000, exit: 0, errors: null } });
+  expect(line()?.textContent).toBe(" npm run typecheck passed 2 min ago");
+  expect(line()?.querySelector("button")).toBeNull();
+  await act(() => render(null, root));
+  expect(term.open).toBe(0);
+});
+
+it("adds the result to the message box after what is typed there, and sends nothing", async () => {
+  const c = await show(Chat);
+  const box = () => root.querySelector("textarea");
+  await act(async () => { const el = box(); if (!el) throw new Error("no message box"); el.value = "Use cents, please."; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tell(CHECK);
+  term.answer = { ok: true, prompt: "It still fails: 1 of 2 errors left.", attachment: { kind: "terminal", title: RAN.command, text: "Errors it named: x", ran: RAN } };
+  await press(button("Add the result"));
+  await vi.waitFor(() => expect(box()?.value).toBe("Use cents, please.\n\nIt still fails: 1 of 2 errors left."));
+  expect(term.calls.at(-1)).toEqual({ name: "result", args: { chat: "conv_1" } });
+  expect(c.state.attachments).toEqual([expect.objectContaining({ kind: "terminal", label: RAN.command, ran: RAN })]);
+  expect(c.state.conv?.items).toHaveLength(2);
+  // The next word on it takes the place of the last one, never of the person's.
+  term.answer = { ok: true, prompt: "It passes now.", attachment: { kind: "terminal", title: RAN.command, text: "Exit code: 0" } };
+  await press(button("Add the result"));
+  await vi.waitFor(() => expect(box()?.value).toBe("Use cents, please.\n\nIt passes now."));
+  expect(c.state.attachments).toHaveLength(1);
+});
+
+// ---- "Tell the Agent it still fails" (`ask.agent` with `chat`)
+const STILL = (chat: string) => ({ intent: "ask.agent", from: "dev.mini.terminal", data: { prompt: "It still fails: 1 error.", chat, attachments: [{ kind: "terminal", title: RAN.command, text: "x", ran: RAN }] } });
+it("opens the chat that worked on it with the draft; one that is archived or gone gets a new chat, in words", async () => {
+  const c = await show(Chat);
+  let hear: ((cmd: { name: string; args: unknown }) => void) | undefined;
+  (mini as { on: unknown }).on = (e: string, fn: typeof hear) => { if (e === "command") hear = fn; return () => undefined; };
+  offs.push(c.watchHandoffs(), () => { (mini as { on: unknown }).on = () => () => undefined; });
+  const hand = async (chat: string) => { await act(async () => { hear?.({ name: "view.params", args: { params: STILL(chat) } }); await new Promise((r) => setTimeout(r, 60)); }); };
+  await act(async () => { c.newChat(); });
+  expect(c.state.conv?.id).not.toBe("conv_1");
+  await hand("conv_1");
+  expect(c.state.conv?.id).toBe("conv_1");
+  await vi.waitFor(() => expect(root.querySelector("textarea")?.value).toBe("It still fails: 1 error."));
+  expect(c.state.attachments).toHaveLength(1);
+  expect(c.state.conv?.items).toHaveLength(2); // nothing was sent
+  await hand("new");
+  expect(c.state.conv?.id).not.toBe("conv_1");
+  expect(c.state.info).toBeFalsy();
+  await c.store.saveConversation(chat({ id: "conv_9", archived: true }), { raw: true });
+  for (const gone of ["conv_9", "conv_nobody"]) {
+    await hand(gone);
+    expect(c.state.conv?.id).not.toBe(gone);
+    expect(c.state.info).toBe("The chat that worked on this is archived or gone, so this is a new one.");
+  }
+}, 20_000);

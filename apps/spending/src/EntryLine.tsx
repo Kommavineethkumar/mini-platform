@@ -45,6 +45,9 @@ export function EntryLine({ desk, text, setText, inputRef, shown, showMonth, onA
     return () => clearTimeout(t);
   }, [sentence]);
 
+  // "More" goes once it is pressed: the keyboard goes on to the first category it brought.
+  useEffect(() => { if (all) form.current?.querySelectorAll<HTMLElement>(".entry-panel .mini-chip")[CHIPS]?.focus(); }, [all]);
+
   async function save(): Promise<void> {
     if (busy.current) return;
     if (!reading?.ok) { setError(reading ? reading.help : `Type an amount and what it was for, like ${starters(money.cash.code)[0]}.`); inputRef.current?.focus(); return; }

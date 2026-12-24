@@ -3,6 +3,7 @@
 // useCommit.ts say when), never on a timer, and one look at a time. Every write names the repository it was shown, so a press
 // that lands after a workspace switch is refused by the host instead of reaching another folder.
 import { mini } from "@mini/sdk";
+import type { GitDiff, GitStatus } from "@mini/types";
 import { fsx, isNotText } from "../files";
 import { basename, MAX_OPEN_BYTES, toHostPath } from "../paths";
 import { keepable, readKept, textHash, withKept, withoutKept, type KeptWrite } from "../undo";
@@ -23,7 +24,10 @@ export interface EditorSide {
 
 export interface PutBack extends KeptWrite { kind: Change["kind"]; paths: string[]; staged: boolean }
 export interface Said { text: string; tone: "done" | "note"; trouble?: Trouble }
+/** What git itself answered, for the other features that read it (gitchanges/gitFeed.ts), so it is asked once for all of them. */
+export interface GitSaid { status?: GitStatus; /** How the files differ from the last commit, once counted; not when there are more than MOST_FILES. */ diff?: GitDiff; /** Why the last look failed. */ error?: unknown }
 export interface CommitState {
+  git: GitSaid;
   /** "unknown" until git has answered once. */
   seen: "unknown" | "repo" | "shut";
   /** Why git can't be asked here. */
@@ -52,7 +56,7 @@ export interface CommitState {
   kept: PutBack[];
 }
 
-const START: CommitState = { seen: "unknown", shut: null, stale: null, repo: "", branch: null, head: null, upstream: null, ahead: 0, behind: 0, remote: "none", doing: null, total: 0, changes: [], all: [], stagedOnly: [], counted: false, busy: null, said: null, kept: [] };
+const START: CommitState = { git: {}, seen: "unknown", shut: null, stale: null, repo: "", branch: null, head: null, upstream: null, ahead: 0, behind: 0, remote: "none", doing: null, total: 0, changes: [], all: [], stagedOnly: [], counted: false, busy: null, said: null, kept: [] };
 
 export interface CommitHost {
   state(): CommitState;
@@ -61,6 +65,8 @@ export interface CommitHost {
   look(now?: boolean): Promise<void>;
   /** The Changes view shows, so the line counts are worth asking for. */
   watchCounts(on: boolean): void;
+  /** The review shows (gitchanges/), which needs the line counts too. */
+  wantCounts(on: boolean): void;
   /** Another workspace, or the switch went off: nothing of what was known holds. */
   reset(): void;
   /** The message being written, kept while the view is closed and, for the workspace, on this device. */
@@ -86,7 +92,7 @@ const isGone = (e: unknown): boolean => (e as { code?: unknown } | null)?.code =
 const isPutBack = (k: KeptWrite): k is PutBack => { const p = k as Partial<PutBack>; return typeof p.kind === "string" && Array.isArray(p.paths) && p.paths.every((x) => typeof x === "string"); };
 
 export function makeCommitHost(ed: () => EditorSide): CommitHost {
-  let state = START, turn = 0, counting = false;
+  let state = START, turn = 0, counting = false, wanted = false;
   const fns = new Set<() => void>();
   const tell = (next: Partial<CommitState>) => { state = { ...state, ...next }; for (const fn of fns) fn(); };
   let running: Promise<void> | null = null, again = false, waiting: ReturnType<typeof setTimeout> | undefined, restUntil = 0;
@@ -106,7 +112,8 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
   };
 
   const count = async (at: number, repo: string, head: string | null, changes: Change[]) => {
-    if (!changes.length) { tell({ counted: true, stagedOnly: [] }); return; }
+    const same = (diff: GitDiff | undefined): GitSaid => (diff ? { status: state.git.status, diff } : state.git);
+    if (!changes.length) { tell({ counted: true, stagedOnly: [], git: same(head ? { files: [], patch: null, truncated: false, additions: 0, deletions: 0, staged: false, base: "HEAD" } : undefined) }); return; }
     const paths = changes.filter((c) => c.kind !== "repo").flatMap((c) => c.paths);
     try {
       // Before the first commit there is nothing to compare with: what is staged and what is not are counted apart.
@@ -114,7 +121,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
         : await Promise.all([mini.git.diff({ repo, staged: true, stat: true, paths }), mini.git.diff({ repo, stat: true, includeUntracked: true, paths })]);
       if (!live(at)) return;
       const r = withCounts(changes, stats.flatMap((s) => s.files).filter((f) => head || f.untracked || changes.some((c) => c.path === f.path && c.staged === "all")));
-      tell({ changes: r.changes, total: state.total - r.stagedOnly.length, stagedOnly: head ? r.stagedOnly : [], counted: true });
+      tell({ changes: r.changes, total: state.total - r.stagedOnly.length, stagedOnly: head ? r.stagedOnly : [], counted: true, git: same(head && state.all.length <= MOST_FILES ? stats[0] : undefined) });
     } catch { if (live(at)) tell({ counted: true }); /* the files are listed all the same, without their counts */ }
   };
 
@@ -126,7 +133,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
     try { status = await mini.git.status(); } catch (e) {
       if (!live(at)) return;
       const shut = shutOut(e);
-      tell(shut ? { ...START, kept: state.kept, seen: "shut", shut } : { stale: plainTrouble(e, "Could not look at the changes in this folder.") });
+      tell(shut ? { ...START, kept: state.kept, seen: "shut", shut, git: { error: e } } : { git: { ...state.git, error: e }, stale: plainTrouble(e, "Could not look at the changes in this folder.") });
       return;
     }
     const folder = await readFolder();
@@ -137,6 +144,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
     tell({
       ...(old ? { said: null } : {}), seen: "repo", shut: null, stale: null, repo: status.repo, branch: status.branch, head: status.head, upstream: status.upstream, ahead: status.ahead, behind: status.behind,
       doing: folder.doing, remote: folder.remote, total: all.length, all, counted: false,
+      git: { status, ...(state.git.diff && state.git.status?.head === status.head ? { diff: state.git.diff } : {}) },
       // The old counts stay until the new ones are in, so the list does not blink.
       changes: shown.map((c) => { const b = was.get(c.path); return b && c.added === undefined ? { ...c, added: b.added, removed: b.removed, binary: b.binary } : c; }),
     });
@@ -145,7 +153,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
       const text = await fsx.read(".git/MERGE_MSG").then(suggested, () => "");
       if (live(at) && text && !message && !wrote) { message = text; tell({}); }
     }
-    if (counting) await count(at, status.repo, status.head, shown);
+    if (counting || wanted) await count(at, status.repo, status.head, shown);
   };
 
   const look = (now = false): Promise<void> => {
@@ -217,6 +225,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
     subscribe: (fn) => { fns.add(fn); return () => { fns.delete(fn); }; },
     look,
     watchCounts: (on) => { counting = on; if (on) void look(true); },
+    wantCounts: (on) => { wanted = on; if (on && !state.counted) void look(true); },
     reset() {
       if (loadedFor !== null && messageTimer !== undefined) putMessage(loadedFor);
       turn++; clearTimeout(waiting); again = false; restUntil = 0; config = null; message = ""; wrote = false; loadedFor = null;
@@ -288,7 +297,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
         await lookAfter();
         if (!live(at)) return null;
         const left = state.total;
-        return { tone: "done", text: `${s.doing === "merge" ? "Finished the merge" : `Committed ${filesWord(chosen.length)}`}${short ? ` as ${short}` : ""}. ${left ? `${filesWord(left)} left.` : "Nothing is left to commit."}` };
+        return { tone: "done", text: `${s.doing === "merge" ? "Finished the merge" : `Committed ${filesWord(chosen.length)}${s.branch ? ` to ${s.branch}` : short ? ` as ${short}` : ""}`}. ${left ? `${filesWord(left)} left.` : "Nothing is left to commit."}` };
       });
       return made;
     },
