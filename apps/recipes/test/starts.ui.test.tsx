@@ -40,6 +40,7 @@ beforeEach(() => {
   vi.spyOn(mini, "call").mockImplementation((async (action: string, input: { path: string }) => {
     if (action === "files.list.v1") return { path: input.path, entries: input.path ? [] : [{ path: "Money", name: "Money", kind: "dir" }] };
     if (action === "files.folder.create.v1") { if (makeFails) throw makeFails; made(input.path); return { path: input.path }; }
+    if (action === "schedule.events.list.v1") return { events: [], onlyMe: "hidden" };
     if (action === "recipes.routine.arm.v1" && armFails) throw armFails;
     return { bots: [], conversations: [] };
   }) as never);
