@@ -27531,19 +27531,19 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.18.0",
+    "version": "1.19.1",
     "sha256": "c6a36d7fe8313552589312b9a6e849899c69917291492836b0cbde50450636a7",
     "size": 392967,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.18.0",
+      "version": "1.19.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, put up a notice for everyone and ask a quick question with answers to choose from.",
+      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together, put up a notice for everyone and ask a quick question with answers to choose from.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -66625,14 +66625,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.9.0",
+    "version": "2.10.0",
     "sha256": "4cec9bdb7a43b4eaf212e9acd270275d090abe180ee823979f26815a4c7acc1e",
     "size": 289173,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.9.0",
+      "version": "2.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -66969,7 +66969,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take or say are done. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
         },
         {
           "id": "actions.invoke",
