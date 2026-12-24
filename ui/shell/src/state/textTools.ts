@@ -109,7 +109,7 @@ export const lowerCase = (text: string): TextResult => yes(text.toLocaleLowerCas
 const shouts = (text: string): boolean => /\p{Lu}/u.test(text) && !/\p{Ll}/u.test(text);
 const WORD = /[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu;
 /** Capitals inside the word are how it is written: iPhone, NASA, McKay. */
-const ownCapitals = (w: string): boolean => /\p{L}.*\p{Lu}/u.test(w);
+const ownCapitals = (w: string): boolean => /^\P{L}*\p{L}.*\p{Lu}/u.test(w);
 const capital = (w: string): string => { const first = String.fromCodePoint(w.codePointAt(0) ?? 32); return first.toLocaleUpperCase() + w.slice(first.length); };
 /** Small words stay small inside an English title. */
 const SMALL = new Set("a an and as at but by for from in into nor of on or per the to up via vs with".split(" "));
@@ -119,12 +119,15 @@ export function titleCase(text: string): TextResult {
   return yes(eachLine(text, (line) => {
     const words = [...line.matchAll(WORD)];
     const last = words.length - 1;
-    let i = -1;
+    let i = -1, after = 0;
     return line.replace(WORD, (w, at: number) => {
       i++;
+      // Only the signs between this word and the one before it say whether it opens a sentence.
+      const between = line.slice(after, at);
+      after = at + w.length;
       if (!loud && ownCapitals(w)) return w;
       const low = w.toLocaleLowerCase();
-      const opens = i === 0 || i === last || /[.!?:]["'”’)\]]*\s+["'“‘([]*$/.test(line.slice(0, at));
+      const opens = i === 0 || i === last || /[.!?:]["'”’)\]]*\s+["'“‘([]*$/.test(between);
       return !opens && SMALL.has(low) ? low : capital(low);
     });
   }));
@@ -233,6 +236,9 @@ function tokens(text: string): Tok[] {
   return out;
 }
 
+/** The most that spreading a text over lines may add to it, in characters. */
+const SPREAD_MAX = 4_000_000;
+class TooDeep extends Error {}
 /** The JSON written again, from its own marks: long numbers and escapes stay exactly as they were. */
 function writeJson(text: string, spread: boolean): string {
   const list = tokens(text), open: string[] = [];
@@ -241,7 +247,9 @@ function writeJson(text: string, spread: boolean): string {
     return new Broken(text.trimEnd().length, o ? `it ends before the ${open.length > 1 ? "last " : ""}“${o}” is closed. A “${o === "{" ? "}" : "]"}” is missing` : "it ends too early");
   };
   const out: string[] = [];
-  const line = (n: number) => { if (spread) out.push(`\n${"  ".repeat(n)}`); };
+  // Every level indents what is in it, so text nested very deep would grow far beyond what a window can hold.
+  let room = SPREAD_MAX;
+  const line = (n: number) => { if (!spread) return; room -= 2 * n + 1; if (room < 0) throw new TooDeep(); out.push(`\n${"  ".repeat(n)}`); };
   // What may come next: a value, a name, the ":" after a name, or what follows a finished value.
   let want: "value" | "name" | "colon" | "after" = "value";
   let fresh = false; // straight after "{" or "["
@@ -280,7 +288,7 @@ function writeJson(text: string, spread: boolean): string {
 
 function json(text: string, spread: boolean): TextResult {
   try { return yes(writeJson(text, spread)); }
-  catch (e) { if (e instanceof Broken) return no(`This JSON is broken. ${place(text, e.at)}: ${e.said}.`); throw e; }
+  catch (e) { if (e instanceof TooDeep) return no("It is nested too deep to spread over lines. Shrink it instead."); if (e instanceof Broken) return no(`This JSON is broken. ${place(text, e.at)}: ${e.said}.`); throw e; }
 }
 export const formatJson = (text: string): TextResult => json(text, true);
 export const shrinkJson = (text: string): TextResult => json(text, false);
