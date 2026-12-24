@@ -9,7 +9,7 @@ import { decimalsToShow, digitsOf, example } from "./money";
 import { Reveal } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
 import type { CostStart } from "./trip";
-import { costSentence } from "./words";
+import { costSentence, questionWords } from "./words";
 
 const SPLIT_NAMES: { value: Split; label: string }[] = [{ value: "equally", label: "Equally" }, { value: "parts", label: "Parts" }, { value: "amounts", label: "Amounts" }, { value: "percent", label: "Percent" }];
 const SEVERAL = "";
@@ -85,6 +85,7 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
     }>
       <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {problem?.at === "all" && <ErrorNote error={problem.help} />}
+        {entry?.question && <p class="asks" data-open={entry.question.kept ? undefined : ""}>{`${questionWords(entry.question)}.${entry.question.kept ? "" : " Once you save, that is answered."}`}</p>}
         <div data-at="what"><Field label="What for" value={what} placeholder="Dinner" onInput={(v) => change(() => setWhat(v))} {...marks("what")} /></div>
         <div class="pair">
           <div data-at="amount"><Field label={`Amount (${symbol})`} value={amount} placeholder={example(currency)} onInput={(v) => change(() => setAmount(v))} {...marks("amount")}

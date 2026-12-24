@@ -105,6 +105,8 @@ mod app;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod second_launch;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod unsaved;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use app::{run, run_with, Ready};
 
 #[cfg(all(feature = "desktop-rehearsal", target_os = "macos"))]

@@ -18,7 +18,7 @@ import { ExportCard, ImportCard, type ImportUndo } from "./Transfer";
 import { Tidy, tidyStart, type TidyPlace } from "./Tidy";
 import { nameList, tidyGroups, type TidyRow } from "./tidyCore";
 import { LAST_IMPORT_KEY, readLastImport } from "./importUndo";
-import { focusFell } from "./focus";
+import { focusFell, useFocusBack } from "./focus";
 import { heldDelete } from "./heldDelete";
 import { NoteFields } from "./NoteFields";
 import { missingField, noteForm, noteText, suggestedName, type NoteFormId, type NoteValues } from "./noteForms";
@@ -327,6 +327,7 @@ export function App() {
   // The rare login fields fold under "More details", which opens itself while one of them holds a value or a save failed.
   const detailsOpen = userDetailsOpen || !!form.totpSecret || !!form.notes || !!formError;
   const [saving, setSaving] = useState(false);
+  useFocusBack(saving);
   // Said once the person leaves the password or rests, not while its first letters are typed.
   const [passwordTyped, setPasswordTyped] = useState(false);
   useEffect(() => {

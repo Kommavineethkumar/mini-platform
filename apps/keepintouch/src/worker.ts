@@ -1,3 +1,4 @@
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
@@ -6,6 +7,7 @@ import {
   type Card, type Coming, type Gift, type Incoming, type NewPerson, type Note, type NotNow, type OtherDate, type Passed, type Person, type PersonFields, type PersonRow, type Talk,
 } from "./core";
 import { dateText, localDay, weekday } from "./days";
+import { peopleDates } from "./forSchedule";
 import { comingWidget, findScreen, PAGE_ROWS } from "./glances";
 import { APP, remind } from "./remind";
 import { addPeople, changePerson, countDeleted, deletedPeople, deletePeople, full, newId, readCards, readCardsNear, readPages, readPerson, restorePeople, takeBack } from "./store";
@@ -44,6 +46,7 @@ export type Actions = {
   "keepintouch.deleted.v1": { input: Record<string, never>; output: { people: (Named & { when: string })[] } };
   "keepintouch.people.import.v1": { input: { people: Incoming[] }; output: { added: Named[]; undo: Undo } };
   "keepintouch.people.export.v1": { input: { after?: number }; output: { people: Whole[]; next?: number } };
+  "keepintouch.dates.list.v1": { input: DatesInput; output: DatesList };
   "keepintouch.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "keepintouch.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
   "keepintouch.launcher.find.v1": { input: { query?: string; cursor?: string }; output: LauncherAnswer };
@@ -222,6 +225,12 @@ export default defineWorker<Actions>({
     const from = Math.max(0, Math.floor(input?.after ?? 0)), cards: Card[] = (await readCards(ctx)).sort(byName), some = cards.slice(from, from + IMPORT_MAX), pages = await readPages(ctx, some.map((c) => c.id));
     const people = some.map(({ id, last: _l, since: _s, later: _w, ...card }): Whole => { const { changes: _c, ...page } = pages.get(id) ?? { notes: [], gifts: [], talks: [], changes: [] }; return { ...card, ...page }; });
     return { people, ...(from + some.length < cards.length ? { next: from + some.length } : {}) };
+  },
+
+  async "keepintouch.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input);
+    return { icon: "users", dates: datesInRange(peopleDates(await readCards(ctx), range, today()), range) };
   },
 
   async "keepintouch.remind.v1"(_input, ctx) {

@@ -1,13 +1,16 @@
 // What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
-import { Button, Disclosure, EmptyPanel, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
-import { useRef } from "preact/hooks";
+import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { moveRows } from "./BillList";
 import { dateText, whenText } from "./days";
 import { Figures } from "./motion";
 import { capital } from "./outlook";
 import { Price, sayPrice, sayYear } from "./Price";
-import { byText, changeText, countText, howOften, keeperText, looksAfter, newPrice, type Row, stateText, usersText, yearly } from "./teamSubs";
+import { byText, changeText, countText, howOften, keeperText, looksAfter, newPrice, type Row, search, stateText, usersText, yearly } from "./teamSubs";
 import type { TeamSubs } from "./useTeamSubs";
+
+/** Below this the whole list is in sight, and a search box is one more thing to read. */
+const SEARCH_FROM = 8;
 
 export interface TeamActs {
   onOpen: (key: string) => void; onAdd: () => void; onKeep: (row: Row) => void; onPlan: (row: Row) => void; onCancelled: (row: Row) => void;
@@ -42,11 +45,12 @@ export function TeamHead({ subs, onAdd, onRemind }: { subs: TeamSubs; onAdd: () 
 
 export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, onCancelled }: TeamActs & { subs: TeamSubs; today: string; openKey: string | null }) {
   const { rows, me, can, state, team } = subs, list = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState(""), looking = !!query.trim(), shown = useMemo(() => search(rows, query), [rows, query]);
   useKeepFocus(list);
-  const of = (where: Row["where"]) => rows.filter((r) => r.where === where);
+  const of = (where: Row["where"]) => shown.filter((r) => r.where === where);
   const decide = of("decide"), cancel = of("cancel"), running = of("running"), over = of("over");
   // A subscription is seen to go where it was sent. Those that are over may be folded away, so there it is another row.
-  useListMotion(list, [["decide", decide], ["cancel", cancel], ["running", running]].flatMap(([title, all]) => (all?.length ? [title as string, ...(all as Row[]).map((r) => r.key)] : [])).concat(over.map((r) => `over ${r.key}`)), { ready: state === "ready" });
+  useListMotion(list, [["decide", decide], ["cancel", cancel], ["running", running]].flatMap(([title, all]) => (all?.length ? [title as string, ...(all as Row[]).map((r) => r.key)] : [])).concat(over.map((r) => `over ${r.key}`)), { view: query, ready: state === "ready" });
   if (state === "opening") return <div class="bi-team" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>;
   if (state !== "ready") return <TeamNote subs={subs} />;
 
@@ -88,12 +92,14 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
   return (
     <div class="bi-team">
       <TeamNote subs={subs} />
+      {(rows.length >= SEARCH_FROM || looking) && <Field ariaLabel={`Search what ${team} pays for`} type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+      {shown.length === 0 && <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all subscriptions", onClick: () => setQuery("") }} />}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside */}
       <div ref={list} class="bi-groups" onKeyDown={moveRows}>
         {group("decide", "Decide soon", decide, asks, true)}
         {group("cancel", "To be cancelled", cancel, asks, true)}
         {group("running", "Running", running, plain)}
-        {over.length > 0 && <Disclosure class="bi-over" title={`Cancelled (${over.length})`} sub={`${team} no longer pays ${sayYear(yearly(over.map((r) => ({ ...r, where: "running" }))))}`}><ul class="bi-card">{over.map(plain)}</ul></Disclosure>}
+        {looking ? group("over", "Cancelled", over, plain) : over.length > 0 && <Disclosure class="bi-over" title={`Cancelled (${over.length})`} sub={`${team} no longer pays ${sayYear(yearly(over.map((r) => ({ ...r, where: "running" }))))}`}><ul class="bi-card">{over.map(plain)}</ul></Disclosure>}
       </div>
     </div>
   );
