@@ -34,6 +34,7 @@ The owner asked for the window to be useful from anywhere. The details are the b
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
 | D130 | A key opens the menu bar window from any app | ⌃⌘M on a Mac, Ctrl+Alt+J on Windows and Linux. It is one of the person's shortcuts (Settings › Shortcuts, also shown in Settings › Menu bar): changed, removed and reset like any other. The same key closes it. | Mini registers a second system-wide key beside search. When another app holds the key, it works only inside Mini and Settings says so. On a Mac the window takes the keyboard without bringing Mini forward, as the palette does, so closing it leaves the person in the app they were in. |
+| D131 | The menu bar window can stay open beside other work | Drag it by its head, off the icon, or choose "Keep this window open" under More. From then on a click elsewhere, a search or going to Mini no longer closes it, and it has a Close button. The key and the icon bring it to the front, then close it for now; it comes back where it was left. Close puts it back on the icon. | It stays above other windows. Its place is kept until Mini quits; if that screen is gone it opens on the icon again. Escape goes one step back in it but never closes it. |
 
 ## 2026-12-24: Open apps in the sidebar (see `docs/design/open-apps.md`)
 
