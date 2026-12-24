@@ -511,7 +511,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             <span class="lbl" id="schedule-kind">Kind</span>
             {readOnly
               ? <span class="kind-item"><Icon name={KIND_ICON[draft.kind]} size={12} />{KIND_LABEL[draft.kind]}</span>
-              : <Segmented label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
+              : <Segmented kind="choice" label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
           </div>
           {readOnly && selectedOccurrence && <section aria-label="This date" class="when-said" role="status">
             {selectedOccurrence === "unavailable" ? "This date’s time can’t be confirmed here." :
@@ -519,7 +519,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
           </section>}
           {canOnly && <div class="kind-row">
             <span class="lbl">Change</span>
-            <Segmented label="Change" value={which} onChange={choose}
+            <Segmented kind="choice" label="Change" value={which} onChange={choose}
               items={[{ value: "all" as Which, label: "Every time" }, ...(onwards ? [{ value: "later" as Which, label: "This and later" }] : []), { value: "one" as Which, label: `Only ${occurrence ?? "this date"}` }]} />
             {/* The date below is the first day of the series, which is often long before the day that was pressed. */}
             <p class="when-said">{later ? `The dates before ${occurrence ?? "this one"} stay as they are.${replies ? " Everyone is asked again whether they are coming." : ""}`
@@ -553,7 +553,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
               <span class="lbl">Who can see it</span>
               {readOnly
                 ? <span class="kind-item"><Icon name={draft.visibility === "me" ? "lock" : "users"} size={12} />{draft.visibility === "me" ? "Only me" : "Everyone here"}</span>
-                : <Segmented label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
+                : <Segmented kind="choice" label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
               {/* "Everyone here" needs no sentence: the dialog's sub line already names who can see it. */}
               {draft.visibility === "me" && (onlyMeNote ?? <p class="when-said">Stays on this device. It is not shared and not synced to anyone.</p>)}
             </div>
