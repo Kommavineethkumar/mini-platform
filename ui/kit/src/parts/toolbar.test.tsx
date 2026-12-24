@@ -231,7 +231,7 @@ describe("Toolbar", () => {
         <input type="range" aria-label="Not an item" />
         <div role="slider" tabIndex={0} aria-label="Level" aria-valuenow={1} />
         <div role="spinbutton" tabIndex={0} aria-label="Count" aria-valuenow={1} />
-        <div contentEditable={"plaintext-only" as never} tabIndex={0} aria-label="Note" />
+        <div role="textbox" contentEditable={"plaintext-only" as never} tabIndex={0} aria-label="Note" />
         <ToolbarButton icon="plus" label="Zoom in" />
       </Toolbar>,
     );

@@ -127,7 +127,7 @@ export interface Lift {
  * O + b + M(p − O) = C + M(b + p − C), which is exactly where the pane draws that point.
  */
 export function hostTransform(at: Rect, lift?: Lift | null): { transform: string; origin: string } {
-  if (!lift || !lift.matrix || lift.matrix === "none") return { transform: `translate(${at.x}px, ${at.y}px)`, origin: "0px 0px" };
+  if (!lift?.matrix || lift.matrix === "none") return { transform: `translate(${at.x}px, ${at.y}px)`, origin: "0px 0px" };
   const cx = lift.box.x + lift.box.w / 2, cy = lift.box.y + lift.box.h / 2;
   return { transform: `translate(${at.x}px, ${at.y}px) ${lift.matrix}`, origin: `${round2(cx - at.x)}px ${round2(cy - at.y)}px` };
 }

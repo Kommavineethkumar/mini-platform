@@ -326,7 +326,7 @@
     static canParse(url, base) { return !!bridge.url(String(url), base === undefined ? undefined : String(base)); }
     static parse(url, base) { return URL.canParse(url, base) ? new URL(url, base) : null; }
     static {
-      PARTS.forEach((name, at) => defineProperty(this.prototype, name, {
+      PARTS.forEach((name, at) => defineProperty(URL.prototype, name, {
         get() { return this.#parts[at]; },
         set: name === "origin" ? undefined : function (value) {
           const parts = bridge.urlSet(this.#parts[0], name, String(value));

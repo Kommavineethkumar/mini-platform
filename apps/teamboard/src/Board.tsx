@@ -782,6 +782,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
       switchView(v);
     }
   };
+  // The question comes in under the view it was asked from: the keyboard goes to it, on the answer that loses nothing.
+  const viewDiscardAsk = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(() => { if (viewDiscardHere) viewDiscardAsk.current?.querySelector("button")?.focus({ preventScroll: true }); }, [viewDiscardHere?.id]);
   const settleViewDiscard = (review: ViewDiscard, discard: boolean) => {
     if (review !== pendingViewDiscard.current || review.api !== liveBoardApi.current ||
         review.from !== view || review.column !== adding) return;
@@ -2237,8 +2240,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu((m) => m ? null : { x: Math.max(8, r.right - 240), y: r.bottom + 4 }); }} />
         </div>
-        {viewDiscardHere && <fieldset key={viewDiscardHere.id} class="tb-bar" aria-label="Switch view with an unsent task" style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
-          <span class="grow" role="status">Discard this task draft and switch to {VIEW_TITLES[viewDiscardHere.to]}?</span>
+        {viewDiscardHere && <fieldset key={viewDiscardHere.id} class="tb-bar" aria-label="Switch view with an unsent task" style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}
+          ref={viewDiscardAsk} onKeyDown={(e) => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); e.stopPropagation(); settleViewDiscard(viewDiscardHere, false); }}>
+          <span class="grow" role="alert">Discard this task draft and switch to {VIEW_TITLES[viewDiscardHere.to]}?</span>
           <Button size="sm" onClick={() => settleViewDiscard(viewDiscardHere, false)}>Keep editing</Button>
           <Button size="sm" kind="danger" onClick={() => settleViewDiscard(viewDiscardHere, true)}>Discard and switch</Button>
         </fieldset>}

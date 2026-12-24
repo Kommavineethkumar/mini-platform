@@ -2,7 +2,8 @@
    `isolation` gives the scrolling page its own layer: without one, WebKit left its first text (or the whole sheet) unpainted
    until something else changed on it. */
 .capture {
-  display: flex; flex-direction: column; gap: var(--sp-4); height: 100%; min-width: 0; box-sizing: border-box; overflow: auto; isolation: isolate;
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-4); /* a grid: in a flex column WebKit counts a legend's height twice and leaves that much room under its group */
+  height: 100%; min-width: 0; box-sizing: border-box; overflow: auto; isolation: isolate;
   padding: var(--sp-4); max-width: 520px; font-family: var(--font); background: var(--ground); color: var(--ink);
 }
 .capture-head h1 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
@@ -18,7 +19,7 @@ fieldset.capture-group > :not(legend) { clear: both; }
 fieldset.capture-group > :not(legend) ~ * { margin-top: var(--sp-2); }
 fieldset.capture-group > :not(legend) ~ .capture-preview { margin-top: var(--sp-3); }
 .capture-preview {
-  margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); border-left: 2px solid var(--hair3); border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); border-inline-start: 2px solid var(--hair3); border-start-end-radius: var(--r-xs); border-end-end-radius: var(--r-xs);
   background: var(--raised); color: var(--ink2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 160px; overflow: auto; user-select: text;
 }
