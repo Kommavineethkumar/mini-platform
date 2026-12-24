@@ -12,7 +12,7 @@
 .canvas-app .run-ask > img { flex: none; }
 .canvas-app .run-ask > div { flex: 1; min-width: 0; }
 .canvas-app .run-ask p { margin: var(--sp-1) 0 0; font-size: var(--fs-lead); line-height: 1.35; font-weight: 700; text-wrap: pretty; overflow-wrap: anywhere; }
-.canvas-app .run-ask > button { flex: none; margin: -6px -6px 0 0; color: inherit; }
+.canvas-app .run-ask > button { flex: none; margin: calc(var(--sp-15) * -1) calc(var(--sp-15) * -1) 0 0; color: inherit; }
 .canvas-app .run-keys { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-3); }
 .canvas-app .run-keys:empty { display: none; }
 .canvas-app .run-key { flex: 1 1 140px; min-height: 52px; padding: var(--sp-2) var(--sp-4); border: 0; border-radius: 14px; background: #fbf7e6; color: #17181c; font: inherit; font-size: var(--fs-lg); font-weight: 700; line-height: 1.2; text-wrap: balance; box-shadow: 0 5px 0 rgb(0 0 0 / .3), inset 0 4px 0 -1px rgb(255 255 255 / .55); transition: translate var(--dur-fast), box-shadow var(--dur-fast); } /* style-ok: the kit's key, in both themes */
