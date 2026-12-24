@@ -174,7 +174,10 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     case "agent":
       add(query && ctx.first ? "Nothing in Mini matched what you typed, so asking the agent comes first." : query ? "Asking the agent is offered whenever you type, after what Mini found." : "Asking the agent is offered with what you selected.");
       return out;
-    case "verb":
+    case "thing":
+      add(`It came up when Mini looked in ${ctx.groupTitle ?? "your apps"} for what you typed.`);
+      return out;
+    case "verb": case "typed":
       add("It does something with the words you typed, and is offered after what Mini found.");
       return out;
     default:

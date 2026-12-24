@@ -59,7 +59,7 @@ export function handedActivity(all: readonly [Handed, ...Handed[]], app: string 
   return {
     v: 1, op: "start", id: HANDED_ID,
     activity: {
-      id: HANDED_ID, kind: "generic", title: `${handedBy(h)} handed this to you`, subtitle: `${what(h, app)}${more ? ` · ${more} more` : ""}`, icon: "users", priority: "normal",
+      id: HANDED_ID, kind: "generic", title: `${handedBy(h)} handed you ${cut(h.title, 80)}`, subtitle: [app && `In ${app}`, more && `${more} more`].filter(Boolean).join(" · ") || undefined, icon: "users", priority: "normal",
       actions: [{ id: OPEN, label: "Open" }, { id: NOT_NOW, label: "Not now" }],
     },
   };
