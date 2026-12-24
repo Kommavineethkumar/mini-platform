@@ -1,6 +1,6 @@
 // "Search files" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher screens"): workspace files by
 // name, or the recent ones, each with what can be done with it. Names only, never what a file holds. Data only: Mini draws it. Pure.
-import type { LauncherAnswer, LauncherItem } from "@mini/types";
+import type { LauncherAnswer, LauncherItem, LauncherSection } from "@mini/types";
 import { formatBytes, isImage, isPdf } from "./core";
 import { parentPath } from "./policy";
 
@@ -29,10 +29,11 @@ function fileItem({ path, size }: FoundFile, n: number): LauncherItem {
   };
 }
 
-export function filesScreen(files: readonly FoundFile[], query: string): LauncherAnswer {
+/** `shared`: the team's shared files that match, under the person's own (shelf/teamHere.ts). */
+export function filesScreen(files: readonly FoundFile[], query: string, shared?: LauncherSection): LauncherAnswer {
   const items = files.filter((f) => f.path.length <= PATH_MAX).slice(0, LAUNCHER_FILES).map(fileItem);
   return {
-    screen: "list", placeholder: "Search files by name", search: "app", sections: [{ title: query ? "Files" : "Recent files", items }],
+    screen: "list", placeholder: "Search files by name", search: "app", sections: [...(items.length || !shared ? [{ title: query ? "Files" : "Recent files", items }] : []), ...(shared ? [shared] : [])],
     empty: query ? { title: "No files match", text: "Files looks at names in this workspace's folder." } : { title: "No recent files", text: "Type a name to find one." },
   };
 }

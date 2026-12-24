@@ -11,6 +11,7 @@ import { keepActions, type KeepActions } from "./keepfolder/keepActions";
 import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
 import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { tidyActions, type TidyActions } from "./tidyActions";
+import { sharedHere, sharedSection } from "./shelf/teamHere";
 import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { writeManyActions, type WriteManyActions } from "./writeMany";
 
@@ -890,7 +891,13 @@ export default defineWorker<FilesActions>({
   /** "Search files" in Mini's launcher: by name as the person types, or the recent ones. */
   async "files.launcher.search.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
-    return filesScreen(query ? await findByName(ctx, query, LAUNCHER_FILES) : await kv.get<FoundFile[]>(ctx, RECENT_KEY) ?? [], query);
+    if (!query) return filesScreen(await kv.get<FoundFile[]>(ctx, RECENT_KEY) ?? [], query);
+    // Side by side, so the shared ones cost no waiting. Whatever goes wrong with them, the person's own files are still found.
+    const now = Date.now(), [own, team] = await Promise.allSettled([findByName(ctx, query, LAUNCHER_FILES), sharedHere(ctx, now)]);
+    const shared = team.status === "fulfilled" && team.value ? sharedSection(team.value, query, now) : undefined;
+    // Without a folder there may still be shared files.
+    if (own.status === "rejected" && !shared) throw own.reason;
+    return filesScreen(own.status === "fulfilled" ? own.value : [], query, shared);
   },
   async "files.bookmark.list.v1"(_input, ctx) { return { bookmarks: await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [] }; },
 });

@@ -16,6 +16,11 @@
 .shelf-what p { display: flex; flex-direction: column; min-width: 0; max-height: 7.5em; margin: 0; overflow: auto; }
 .shelf-what strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .shelf-size { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* Words another app sent: the first lines as they are, then all of them in a box that scrolls. */
+.shelf-look { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); min-width: 0; }
+.shelf-look > .shelf-link { font-size: var(--fs-sm); }
+.shelf-lines { box-sizing: border-box; width: 100%; max-height: 14rem; padding: var(--sp-25) var(--sp-3); overflow: auto; border-radius: var(--r-md); background: var(--fill); font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.shelf-lines:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .shelf-sending { display: flex; align-items: center; gap: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .shelf-sending > :first-child { flex: 1; }
 
@@ -126,6 +131,6 @@
 @media (max-height: 480px) { .shelf-inside { max-height: 80vh; } }
 @media (forced-colors: active) {
   .shelf-row.picked { outline: 2px solid Highlight; outline-offset: -2px; }
-  .shelf-what, .shelf-whyline, .shelf-kept, .shelf-before { border: 1px solid ButtonText; }
+  .shelf-what, .shelf-lines, .shelf-whyline, .shelf-kept, .shelf-before { border: 1px solid ButtonText; }
   .shelf-mark > i, .more-news > i { forced-color-adjust: none; background: Highlight; }
 }

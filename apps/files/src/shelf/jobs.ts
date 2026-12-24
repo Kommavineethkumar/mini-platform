@@ -98,7 +98,8 @@ export async function shareFile(desk: Desk, file: Bytes, why: string, onPart?: (
     }
   } catch (e) { await abandon(desk, copy); throw e; }
   // It is shared from here on. What the device could not note is not worth calling it a failure.
-  await desk.device.change("mine", (all) => { all[id] = { path: file.path, size: file.bytes.length, mtime: file.mtime }; }).catch(() => {});
+  // Words sent from another app have no file of the person's own behind them.
+  if (file.path) await desk.device.change("mine", (all) => { all[id] = { path: file.path, size: file.bytes.length, mtime: file.mtime }; }).catch(() => {});
   await settled(desk, [copyRoom(copy)]).catch(() => {});
   await desk.device.forget(copyRoom(copy)).catch(() => {});
   return value;
