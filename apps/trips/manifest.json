@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.28.1",
+  "version": "0.29.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -5077,7 +5077,7 @@
     {
       "id": "trips.reminder.set.v1",
       "title": "Turn the morning reminder for trips on or off",
-      "description": "Turns Trips' own morning reminder on or off, and sets its time. It says when a trip starts tomorrow and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "description": "Turns Trips' own morning reminder on or off, and sets its time. It says when a trip is about to start and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
       "input": {
         "type": "object",
         "properties": {
