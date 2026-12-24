@@ -614,7 +614,7 @@ h1, h2, h3, p { margin: 0; }
   /* With min-width 0 the field shrank to one dot (Spine, 334px) and the buttons never wrapped; now the buttons go to a
      second line before the password gets narrower than 12 characters. */
   .secret-box input { height: 28px; flex: 1 1 12ch; min-width: 12ch; }
-  .input-action { flex-direction: column; align-items: stretch; }
+  .input-action:not(.short) { flex-direction: column; align-items: stretch; }
 }
 
 /* Import and export cards (Transfer.tsx) and the reused-password note */

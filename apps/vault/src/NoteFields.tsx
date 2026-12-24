@@ -12,7 +12,7 @@ function MaskedInput({ id, field, value, hideSignal, onInput }: { id: string; fi
   const [shown, setShown] = useState(false);
   useEffect(() => setShown(false), [hideSignal]);
   const what = field.label.toLowerCase();
-  return <div class="input-action">
+  return <div class="input-action short">
     <input {...quiet} id={id} required={field.required} type={shown ? "text" : "password"} value={value} onInput={e => onInput(e.currentTarget.value)} />
     <button type="button" class="use-generated" aria-label={shown ? `Hide ${what}` : `Show ${what}`} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>
   </div>;
