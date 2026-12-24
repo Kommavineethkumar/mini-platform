@@ -271,6 +271,11 @@ vi.mock("./phoneTeam", async () => {
   const { signal } = await import("@preact/signals");
   return { phoneTeamDigest: signal(null), takeTeamFromPhone: vi.fn(async () => {}) };
 });
+// So is "Your status" on the phone (phoneStatus.ui.test.ts).
+vi.mock("./phoneStatus", async () => {
+  const { signal } = await import("@preact/signals");
+  return { phoneStatusDigest: signal(null), takeStatusFromPhone: vi.fn(async () => {}) };
+});
 vi.mock("../api/client", () => ({ req: transport.req, HostError: transport.HostError }));
 vi.mock("../frame/appCommand", () => ({ appCommand: vi.fn(async () => null) }));
 vi.mock("../frame/voice/routeEnv", () => ({ routeEnv: {
@@ -540,6 +545,27 @@ describe("reactive bridge", () => {
     await vi.advanceTimersByTimeAsync(60);
     expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
     (pads.phonePadDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands what the person says of themselves (focus_app core/mystatus) over only from a paired phone, opening nothing, and publishes it", async () => {
+    const { store, send } = await setup();
+    const status = await import("./phoneStatus");
+    const params = { mystatus: 1, place: "p-1", press: "clear", cmd: "c1" };
+    const cmd = { op: "focus_app" as const, appId: "core", viewId: "mystatus", params, openIfClosed: false };
+    send(cmd);
+    send({ ...cmd, via: "host" });
+    send({ ...cmd, via: "paired", targetRelaySession: "mrs_1" });
+    expect(status.takeStatusFromPhone).not.toHaveBeenCalled();
+    send({ ...cmd, via: "paired" });
+    expect(status.takeStatusFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    const digest = { v: 1, place: "p-1", words: "Out today", ready: [], who: "", last: null };
+    (status.phoneStatusDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.mystatus", mystatus: digest }] });
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    (status.phoneStatusDigest as unknown as { value: unknown }).value = null;
   });
   it("hands an answer to a teammate (focus_app core/team) over only from a paired phone, opening nothing, and publishes what waits", async () => {
     const { store, send } = await setup();
