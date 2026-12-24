@@ -42,12 +42,16 @@ describe("a run told in plain lines", () => {
       step({ title: "Open a page", status: "error", error: "The page did not answer. Try later." }),
       step({ title: "Pay a bill", waits: [{ from: 0, to: 5000 }], endedAt: 6000 }),
       step({ title: "Post", unsettled: true }),
+      step({ title: "Rename", takenBack: true }),
+      step({ title: "Remove a bill", check: { state: "nothing", why: "No bill has that name." } }),
     ]))).toEqual([
       "Delete a file | You said no, so it was not done.",
       "Send mail | Not allowed, so it was not done.",
       "Open a page | It did not work. The page did not answer.",
       "Pay a bill | Waited 5s for your OK.",
       "Post | It was started. Mini could not see whether it took effect.",
+      "Rename | Put back again.",
+      "Remove a bill | The app says it changed nothing. No bill has that name.",
     ]);
   });
 

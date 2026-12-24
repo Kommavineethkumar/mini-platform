@@ -58,6 +58,10 @@ function firstSentence(text: string): string {
 const waited = (s: Step): number => (s.waits ?? []).reduce((n, w) => n + Math.max(0, (w.to ?? s.endedAt ?? w.from) - w.from), 0);
 const took = (s: Step, now: number): number => Math.max(0, (s.endedAt ?? (s.status === "running" || s.status === "waiting" ? now : s.startedAt)) - s.startedAt);
 
+const CHECKED: Record<NonNullable<Step["check"]>["state"], string> = {
+  nothing: "The app says it changed nothing.", differs: "What was saved is not what was asked for.", partly: "Only part of it was done.", silent: "The app gave no sign that it was saved.",
+};
+
 /** How a step went, when it did not simply work. */
 function outcome(s: Step, w: HistoryWords): { note?: string; bad?: true } {
   if (s.simulated) return { note: "A try-out: nothing was changed." };
@@ -66,6 +70,9 @@ function outcome(s: Step, w: HistoryWords): { note?: string; bad?: true } {
   if (s.status === "denied") return { note: s.virtual === "ask" || s.waits?.length || /^The person/.test(s.error ?? "") ? "You said no, so it was not done." : "Not allowed, so it was not done.", bad: true };
   if (s.status === "error") return { note: ["It did not work.", firstSentence(w.text(s.error ?? ""))].filter(Boolean).join(" "), bad: true };
   if (s.unsettled) return { note: "It was started. Mini could not see whether it took effect.", bad: true };
+  if (s.takenBack) return { note: "Put back again." };
+  // The app said "ok", and its own answer says otherwise (core/change-held.ts).
+  if (s.check) return { note: [CHECKED[s.check.state], s.check.why ? w.text(s.check.why) : ""].filter(Boolean).join(" "), bad: true };
   const ms = waited(s);
   return ms >= 1000 ? { note: `Waited ${w.dur(ms)} for your OK.` } : {};
 }

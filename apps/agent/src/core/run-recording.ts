@@ -117,7 +117,7 @@ function saidInChat(run: Run, history: readonly ModelMessage[], wanted: number):
   const prompt = run.prompt.trim();
   for (let i = history.length - 1; i >= 0; i--) {
     const m = history[i];
-    if (!m || m.role !== "user") continue;
+    if (m?.role !== "user") continue;
     const blocks = blocksOf(m);
     if (blocks.some((b) => b.type === "tool_result") || !blocks.some((b) => b.type === "text" && b.text.includes(prompt))) continue;
     const replies = history.slice(i + 1).filter((x) => x.role === "assistant").slice(0, wanted).map((x): Said => {
