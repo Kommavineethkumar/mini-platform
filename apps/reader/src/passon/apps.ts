@@ -14,7 +14,7 @@ export const READER_APP = "dev.mini.reader";
 export const ACTIONS = {
   addTask: "teamboard.task.create.v1", tasks: "teamboard.tasks.list.v1",
   addEvent: "schedule.event.create.v1", undoEvent: "schedule.event.undo.v1", openTimes: "schedule.time.open.v1", events: "schedule.about.list.v1",
-  addCard: "flashcards.cards.add.v1", dropCard: "flashcards.cards.delete.v1",
+  addCard: "flashcards.cards.add.v1",
 } as const;
 /** What each kind needs to be offered at all. */
 export const NEEDS: Record<Kind, string> = { task: ACTIONS.addTask, event: ACTIONS.addEvent, card: ACTIONS.addCard };
@@ -69,15 +69,10 @@ export function readMade(kind: Kind, answer: unknown, now: number): Made {
   }
   const deck = rec(r.deck), name = line(deck.name, 60), id = itemId(deck.id);
   if (r.added === 0) return { problem: `${name || "That deck"} has this card already.` };
-  const undo = rec(r.undo), input = rec(undo.input), ids = Array.isArray(input.cards) ? input.cards.map(itemId) : [];
-  const item = ids[0] || id;
-  if (!item) return { problem: ODD(kind) };
-  // Only the one way back Flashcards is known to offer, and only for the card that was just made.
-  const back = undo.action === ACTIONS.dropCard && ids.length === 1 && ids[0] && id && input.deck === id;
-  return {
-    item, said: `Added to ${name || "Flashcards"}`, ...(id ? { deck: id } : {}),
-    ...(back ? { undo: { action: ACTIONS.dropCard, input: { deck: id, cards: ids, ...(input.emptyDeckToo === true ? { emptyDeckToo: true } : {}) } } } : {}),
-  };
+  // Flashcards names the new card only in its way to delete it again. That way is not taken: the Reader deletes nothing in
+  // another app, so the message offers to open the deck instead.
+  const { cards } = rec(rec(r.undo).input), item = (Array.isArray(cards) && itemId(cards[0])) || id;
+  return item ? { item, said: `Added to ${name || "Flashcards"}`, ...(id ? { deck: id } : {}) } : { problem: ODD(kind) };
 }
 
 export interface OpenTime { date: string; time: string }

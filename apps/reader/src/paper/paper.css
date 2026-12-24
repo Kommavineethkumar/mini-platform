@@ -1,0 +1,95 @@
+/* "Put a PDF where it belongs" (Labs, src/paper/): a paper tag on a string at the top of the first page, its back, and the ink
+   stamp it wears once it was added. In the colours of the page, so it follows light, dark and sepia. Tokens only. */
+.paper, .paper-back { --hue: var(--info-ink); }
+:is(.paper, .paper-back):is([data-kind="belongings"], [data-kind="spending"]) { --hue: var(--ok-ink); }
+:is(.paper, .paper-back)[data-kind="cookbook"] { --hue: var(--warn-ink); }
+/* The front lies on the page, whose light, dark or sepia need not be Mini's own: its colour is mixed with the page's ink. */
+.paper { --tint: color-mix(in srgb, var(--hue) 50%, var(--ink-read)); --paper: color-mix(in srgb, var(--hue) 7%, var(--page-bg)); --paper-edge: color-mix(in srgb, var(--ink-read) 22%, var(--page-bg)); }
+/* The back holds the kit's own fields, so it wears Mini's colours, as the Reader's other cards do. */
+.paper-back { --tint: var(--hue); --ink-read: var(--ink); --ink-soft: var(--muted); }
+
+.paper { position: absolute; z-index: 4; /* style-ok: over the page's words layer, links and margin dots, under the toolbar and panels */ box-sizing: border-box; font-family: var(--sans); font-size: var(--fs-meta); line-height: 1.35; color: var(--ink-read); text-align: start; user-select: none; -webkit-user-select: none; }
+.paper-tag { position: relative; box-sizing: border-box; border: 1px solid var(--paper-edge); border-radius: var(--r-sm) var(--r-sm) var(--r-2xs) var(--r-2xs); background: var(--paper); box-shadow: var(--card-lift); }
+.paper-front { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; box-sizing: border-box; margin: 0; padding: var(--sp-15) var(--sp-25) var(--sp-15); border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.paper :focus-visible, .paper-back .paper-shut:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.paper-hole { flex: none; width: 9px; height: 9px; box-sizing: border-box; border: 1.5px solid color-mix(in srgb, var(--tint) 55%, transparent); border-radius: var(--r-round); background: var(--stage); }
+.paper-word { max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tint); font-weight: var(--fw-semibold); }
+.paper-head .paper-word { flex: 1; font-size: var(--fs-body); }
+.paper-fact { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.paper-word + .paper-fact { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.paper-to { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--ink-soft); }
+.paper-front:hover .paper-to { text-decoration: underline; text-underline-offset: 2px; }
+.paper-shut { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-soft); cursor: pointer; }
+.paper-shut:hover { background: color-mix(in srgb, var(--ink-read) 9%, transparent); color: var(--ink-read); }
+.paper-string { position: absolute; width: 40px; height: 24px; overflow: visible; pointer-events: none; fill: none; stroke: color-mix(in srgb, var(--tint) 45%, var(--ink-soft)); stroke-width: 1.25; stroke-linecap: round; }
+
+/* Hung on its string: beside the page, or in its empty corner. The sizes are the ones hang.ts looks for room with. */
+.paper:is([data-as="beside"], [data-as="corner"]) { top: 0; width: calc(148px * var(--text-scale)); }
+.paper[data-as="beside"] { left: calc(100% + 8px); }
+.paper[data-as="corner"] { right: 8px; }
+.paper:is([data-as="beside"], [data-as="corner"]) .paper-tag { margin-top: var(--sp-35); max-height: calc(88px * var(--text-scale)); overflow: clip; overflow-clip-margin: 6px; transform-origin: 15px 11px; }
+.paper:is([data-as="beside"], [data-as="corner"]) .paper-hole { position: absolute; top: var(--sp-15); left: var(--sp-25); }
+.paper:is([data-as="beside"], [data-as="corner"]) .paper-word { padding-inline: var(--sp-4) var(--sp-3); }
+.paper:is([data-as="beside"], [data-as="corner"]) .paper-shut { position: absolute; top: 0; right: 0; }
+.paper[data-as="beside"] .paper-string { left: -15px; top: 2px; }
+.paper[data-as="corner"] .paper-string { left: -16px; top: 0; }
+
+/* One slim line, half in the gap above the page. */
+.paper:is([data-as="line"], [data-as="reading"]) { max-width: calc(100% - 16px); }
+.paper[data-as="line"] { top: -11px; width: calc(var(--paper-line) * var(--text-scale)); right: 8px; }
+.paper[data-as="line"][data-side="left"] { right: auto; left: 8px; }
+.paper:is([data-as="line"], [data-as="reading"]) .paper-tag { display: flex; align-items: center; height: calc(24px * var(--text-scale)); border-radius: var(--r-pill) var(--r-2xs) var(--r-2xs) var(--r-pill); }
+.paper:is([data-as="line"], [data-as="reading"]) .paper-front { flex: 1; min-width: 0; flex-direction: row; align-items: center; gap: var(--sp-15); height: 100%; padding: 0 0 0 var(--sp-15); white-space: nowrap; }
+.paper:is([data-as="line"], [data-as="reading"]) .paper-fact { flex: 0 1 auto; min-width: 0; font-size: inherit; font-weight: var(--fw-regular); }
+.paper:is([data-as="line"], [data-as="reading"]) .paper-word { flex: none; }
+.paper[data-stamped]:is([data-as="line"], [data-as="reading"]) .paper-word { flex: 0 1 auto; min-width: 0; }
+.paper:is([data-as="line"], [data-as="reading"]) .paper-word + .paper-fact { font-weight: var(--fw-semibold); }
+.paper:is([data-as="line"], [data-as="reading"]) .paper-to { flex: none; margin-inline-start: auto; }
+.paper:is([data-as="line"], [data-as="reading"]) .paper-string { display: none; }
+/* The reading view: over the title, in the room the article leaves for the toolbar; it hangs beside the column where that fits. */
+.paper[data-as="reading"] { top: calc(48px + env(safe-area-inset-top)); left: max(16px, 50% - 21rem + 20px); right: 16px; width: auto; max-width: calc(var(--paper-line) * var(--text-scale)); }
+
+/* Turned over, its front waits. */
+.paper[data-open] .paper-tag { opacity: .45; }
+
+/* The stamp: ink on the paper, a little turned. */
+.paper-stamp { flex: none; padding: 1px var(--sp-15); border: 1.5px solid currentColor; border-radius: var(--r-xs); color: color-mix(in srgb, var(--tint) 88%, transparent); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; transform: rotate(-4deg); }
+.paper:is([data-as="beside"], [data-as="corner"]) .paper-stamp { align-self: center; margin-top: var(--sp-1); }
+.paper:is([data-as="line"], [data-as="reading"]) .paper-stamp { margin-inline-start: auto; padding-block: 0; line-height: 1.25; transform: rotate(-2deg); }
+
+/* The back. */
+.paper-back { position: absolute; z-index: 14; /* style-ok: over the pages and their cards, under the side panels, menus and notices */ top: 62px; right: 8px; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-2); width: calc(312px * var(--text-scale)); max-width: calc(100% - 16px); height: max-content; padding: var(--sp-25) var(--sp-3) var(--sp-3); overflow: auto; border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-sm); outline: none; }
+.paper-back[style] { right: auto; }
+.paper-head { display: flex; align-items: center; gap: var(--sp-2); }
+.paper-form { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; }
+.paper-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; }
+.paper-row > :is(label, span[aria-hidden]) { flex: 0 0 38%; color: var(--ink-soft); }
+.paper-row > .inp { flex: 1; min-width: 0; }
+.paper-row > .mini-switch { margin-inline-start: auto; }
+.paper-row[data-lines] { align-items: flex-start; }
+.paper-row[data-lines] > textarea { height: 30px; min-height: 30px; resize: none; white-space: pre; }
+.paper-row[data-lines]:focus-within { flex-direction: column; align-items: stretch; }
+.paper-row[data-lines]:focus-within > textarea { flex: none; height: 132px; white-space: pre-wrap; }
+.paper-unit { flex: none; color: var(--ink-soft); font-size: var(--fs-meta); }
+.paper-note, .paper-said { margin: 0; color: var(--ink-soft); line-height: 1.45; overflow-wrap: anywhere; }
+.paper-said:empty { display: none; }
+.paper-said[data-problem] { color: var(--danger-ink); }
+.paper-form > .btn { align-self: stretch; justify-content: center; margin-top: var(--sp-05); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .paper[data-fresh]:is([data-as="beside"], [data-as="corner"]) .paper-tag { animation: paper-swing var(--dur-loop-fast) var(--ease-in-out) both; }
+  :root:not([data-motion="reduced"]) .paper[data-inked] .paper-stamp { animation: paper-stamp var(--dur-slow) var(--ease) both; }
+  :root:not([data-motion="reduced"]) .paper-back { animation: paper-turn var(--dur-slow) var(--ease) both; transform-origin: 100% 0; }
+}
+@keyframes paper-swing { 0% { transform: rotate(-9deg); } 30% { transform: rotate(6deg); } 58% { transform: rotate(-3deg); } 80% { transform: rotate(1.2deg); } 100% { transform: none; } }
+@keyframes paper-stamp { from { opacity: 0; transform: rotate(-4deg) scale(1.7); } }
+@keyframes paper-turn { from { opacity: .2; transform: perspective(900px) rotateY(-70deg); } }
+
+@media (pointer: coarse) { .paper-shut { width: 32px; } .paper:is([data-as="line"], [data-as="reading"]) .paper-shut { height: 100%; } .paper-row { min-height: 38px; } }
+@media (forced-colors: active) {
+  .paper-tag, .paper-back { border-color: CanvasText; }
+  .paper-hole { border-color: CanvasText; }
+  .paper-string { stroke: CanvasText; }
+  .paper[data-open] .paper-tag { opacity: 1; }
+}
+@media print { .paper, .paper-back { display: none; } }

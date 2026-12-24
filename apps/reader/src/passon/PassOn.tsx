@@ -11,6 +11,7 @@ import { explain } from "../api";
 import { line, useActionsHere } from "../neighbours/client";
 import type { Target } from "../labs/useReaderLabs";
 import type { DocState, ReaderSession } from "../session";
+import { offerAction } from "../toastActions";
 import { useBySelection, useExcerptKey, type SelectionEnd } from "../study/ExcerptChip";
 import { ACTIONS, APP_NAME, boardHere, KIND_ICON, NEEDS, noteWords, openThere, readMade, WANTED, whenWords, type From, type Made } from "./apps";
 import { inOrder, KIND_WORD, KINDS, LIMITS, markId, nextMark, pathOf, readMarks, withMark, withoutMark, workspacePrefix, type Kind, type Mark } from "./model";
@@ -23,9 +24,6 @@ import { contextNow, keepForLater, useMarks, type Shelf } from "./useMarks";
 import { pdfName } from "./words";
 import "./passon.css";
 
-const UNDO = "Undo";
-/** How long Undo on a message is taken for this tool's. A message is gone well before that. */
-const UNDO_MS = 20_000;
 /** How long a new mark counts as just made: the time its stroke takes. */
 const FRESH_MS = 1200;
 /** A selection settles before the pill comes, as the Excerpt button's does. */
@@ -51,14 +49,13 @@ export interface PassOnProps {
   light(at: Target): void;
   /** The same in a PDF that is being opened. */
   seek(quote: string, page: number, path: string, opening: Promise<DocState>): void;
-  tell(text: string, action?: string): void;
+  tell(text: string): void;
   say(text: string): void;
   problem(text: string): void;
   onApi(api: PassApi | null): void;
 }
 
 interface Open { id: string; kind: Kind; taken: Taken; from: From; end: NonNullable<ReturnType<SelectionEnd>>; shelf: Shelf; team: boolean; board: string }
-interface Back { mark: Mark; shelf: Shelf; until: number; /** Off the page only: put back here. Else the thing itself is taken back. */ index?: number; undo?: { action: string; input: Record<string, unknown> } }
 
 /** Words are selected on the pages and the person has paused. */
 function useWordsSelected(stage: { current: HTMLElement | null }, on: boolean): boolean {
@@ -110,7 +107,6 @@ export function PassOn(p: PassOnProps) {
   const closeSlip = useCallback(() => { setSlip(null); stage.current?.focus({ preventScroll: true }); }, []);
 
   const [fresh, setFresh] = useState<string | null>(null);
-  const back = useRef<Back | null>(null);
   const isHere = (shelf: Shelf) => now.current.kept.shelf?.key === shelf.key;
   const send = async (o: Open, ask: Ask, hooks: Hooks): Promise<string> => {
     let made: Made;
@@ -134,31 +130,28 @@ export function PassOn(p: PassOnProps) {
     setFresh(mark.id);
     setTimeout(() => setFresh((f) => (f === mark.id ? null : f)), FRESH_MS);
     const undo = made.undo && now.current.here.has(made.undo.action) ? made.undo : undefined;
-    back.current = undo ? { mark, shelf: o.shelf, undo, until: Date.now() + UNDO_MS } : null;
-    deps.current.tell(made.said, undo ? UNDO : undefined);
+    if (undo) offerAction(made.said, "Undo", () => void takeBack(mark, o.shelf, undo));
+    else offerAction(made.said, "Open", () => { if (stillThere(o.shelf)) openItem(mark); });
     return "";
   };
 
-  // ---- taking it back ----------------------------------------------------------------------------------------------------
-  const takeBack = async (b: Back) => {
-    const { tell } = deps.current;
-    if (contextNow()?.workspace !== b.shelf.workspace) { tell("That was in another workspace, so it was left as it is."); return; }
-    if (!b.undo) { await change(b.shelf, (m) => withMark(m, b.mark, b.index)).catch(() => { tell("Couldn’t put that mark back. Try again."); }); return; }
-    const app = APP_NAME[b.mark.kind], failed = `Couldn’t undo that. Open it in ${app} to take it off there.`;
+  // ---- the button on a message -------------------------------------------------------------------------------------------
+  const stillThere = (shelf: Shelf): boolean => {
+    if (contextNow()?.workspace === shelf.workspace) return true;
+    deps.current.tell("That was in another workspace, so it was left as it is.");
+    return false;
+  };
+  /** Only an event is taken back: Schedule's own undo leaves one that was changed meanwhile as it is. */
+  const takeBack = async (mark: Mark, shelf: Shelf, undo: NonNullable<Exclude<Made, { problem: string }>["undo"]>) => {
+    if (!stillThere(shelf)) return;
+    const { tell } = deps.current, failed = `Couldn’t undo that. Open it in ${APP_NAME[mark.kind]} to take it off there.`;
     try {
-      const said = await mini.call<{ removed?: unknown; message?: unknown } | undefined>(b.undo.action, b.undo.input);
+      const said = await mini.call<{ removed?: unknown; message?: unknown } | undefined>(undo.action, undo.input);
       if (said?.removed === false) { tell(line(said.message) || failed); return; }
-      await change(b.shelf, (m) => withoutMark(m, b.mark.id));
-      tell(b.mark.kind === "event" ? "Taken off your schedule" : `Taken back out of ${app}`);
+      await change(shelf, (m) => withoutMark(m, mark.id));
+      tell("Taken off your schedule");
     } catch { tell(failed); }
   };
-  const pressed = useCallback((action: unknown): boolean => {
-    const b = back.current;
-    if (action !== UNDO || !b || Date.now() > b.until) return false;
-    back.current = null;
-    void takeBack(b);
-    return true;
-  }, []);
 
   // ---- the card of one mark ------------------------------------------------------------------------------------------------
   const [card, setCard] = useState<{ id: string; x: number; y: number; from: HTMLElement | null } | null>(null);
@@ -176,8 +169,9 @@ export function PassOn(p: PassOnProps) {
     setCard(null);
     stage.current?.focus({ preventScroll: true });
     void change(to, (all) => withoutMark(all, m.id)).then(() => {
-      back.current = { mark: m, shelf: to, index, until: Date.now() + UNDO_MS };
-      deps.current.tell(`Mark taken off the page. The ${KIND_WORD[m.kind].toLowerCase()} stays in ${APP_NAME[m.kind]}`, UNDO);
+      offerAction(`Mark taken off the page. The ${KIND_WORD[m.kind].toLowerCase()} stays in ${APP_NAME[m.kind]}`, "Undo", () => {
+        if (stillThere(to)) void change(to, (all) => withMark(all, m, index)).catch(() => { deps.current.tell("Couldn’t put that mark back. Try again."); });
+      });
     }, () => { deps.current.tell("Couldn’t take that mark off. Try again."); });
   };
 
@@ -256,7 +250,7 @@ export function PassOn(p: PassOnProps) {
   const api = useMemo<PassApi>(() => ({
     over: (d) => { const list = pens.get(d.page); return list && <PagePens key={`pass-${d.page}`} drawn={d} pens={list} rotation={rotation} onOpen={onPen} />; },
     reading: (n) => reading.get(n)?.page,
-    row: count ? { label: "Made from this PDF", run: step } : null, pressed,
+    row: count ? { label: "Made from this PDF", run: step } : null,
   }), [pens, reading, count, rotation]);
   useLayoutEffect(() => { onApi(api); }, [api, onApi]);
   useEffect(() => () => onApi(null), [onApi]);

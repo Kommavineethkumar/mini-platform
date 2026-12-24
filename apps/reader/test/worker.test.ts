@@ -1,6 +1,8 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { WANTED } from "../src/passon/apps";
 import { ASKED } from "../src/sitting/time";
+import { ACTIONS as PAPER } from "../src/paper/places";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import { checkWidgetData } from "@mini/sdk";
@@ -88,7 +90,11 @@ describe("manifest and code agree", () => {
     // Pinned PDFs (Pins as places) are the person's own rows, private like the Editor's pinned files.
     expect(manifest.capabilities[4]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
     // Each action of another app by its exact id: what the Labs tools that use one name in their code, and no more.
-    expect([...(manifest.capabilities[5] as { actions?: string[] }).actions ?? []].sort()).toEqual([...new Set<string>([...WANTED, ...ASKED])].sort());
+    expect([...(manifest.capabilities[5] as { actions?: string[] }).actions ?? []].sort()).toEqual([...new Set<string>([...WANTED, ...ASKED, ...PAPER])].sort());
+    // None of them deletes: an app of Mini's that has such an action marks it destructive.
+    const apps = new URL("../../", import.meta.url), manifests = readdirSync(apps).map((app) => new URL(`${app}/manifest.json`, apps)).filter((file) => existsSync(file));
+    const does = new Map(manifests.flatMap((file) => (JSON.parse(readFileSync(file, "utf8")) as { actions?: { id: string; sideEffect?: string }[] }).actions ?? []).map((a) => [a.id, a.sideEffect]));
+    for (const id of (manifest.capabilities[5] as { actions?: string[] }).actions ?? []) expect([id, does.get(id)]).toEqual([id, expect.stringMatching(/^(none|local|external)$/)]);
   });
   it("only writes through actions that say so, and never destroys", () => {
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));

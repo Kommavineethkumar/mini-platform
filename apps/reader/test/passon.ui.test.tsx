@@ -229,7 +229,7 @@ describe("what leaves the Reader", () => {
     await vi.waitFor(() => expect(notes()).toEqual(["Task · To do"]));
     expect(rings()).toBe(1);
     expect(kept()).toEqual([expect.objectContaining({ kind: "task", page: 1, quote: SEND, title: "Send Asha the report", item: "tsk_1", board: "" })]);
-    expect(fx.toasts).toEqual([{ text: "Added to Board" }]); // Board has no safe way back, so none is offered
+    expect(fx.toasts).toEqual([{ text: "Added to Board", action: "Open" }]); // Board has no safe way back, so none is offered
   });
   it("on a team's board it says that everyone there can see it", async () => {
     fx.context = { account: "acme", org: "acme/o", workspace: "acme/w", project: "p1" };
@@ -283,7 +283,7 @@ describe("what leaves the Reader", () => {
     await submit();
     expect(must(made("schedule.event.create.v1")[0]).input).toMatchObject({ date: "2099-01-08", time: "14:00" });
   });
-  it("a card: its two sides and nothing else, taken back through Flashcards' own way", async () => {
+  it("a card: its two sides and nothing else, with a way to its deck and none that deletes it", async () => {
     await open();
     await select("Escrow means money held by a third party.");
     await press(byText(".pass-pill", "Card"));
@@ -291,11 +291,13 @@ describe("what leaves the Reader", () => {
     await submit();
     expect(fx.calls).toEqual([{ id: "flashcards.cards.add.v1", input: { front: "Escrow", back: "Escrow means money held by a third party." } }]);
     expect(notes()).toEqual(["Card"]);
-    expect(fx.toasts).toEqual([{ text: "Added to Law", action: "Undo" }]);
+    expect(fx.toasts).toEqual([{ text: "Added to Law", action: "Open" }]);
     await tell("command", { name: "toast.action", args: { action: "Undo" } });
-    await flush();
-    expect(made("flashcards.cards.delete.v1").map((c) => c.input)).toEqual([{ deck: "d1", cards: ["c1"] }]);
-    expect(kept()).toEqual([]);
+    expect(fx.opened).toEqual([]);
+    await tell("command", { name: "toast.action", args: { action: "Open" } });
+    expect(fx.opened).toEqual([{ app: "dev.mini.flashcards", view: "main", params: { deck: "d1" } }]);
+    expect(fx.calls).toHaveLength(1);
+    expect(kept()).toHaveLength(1);
   });
   it("a card with no term asks for its front", async () => {
     await open();

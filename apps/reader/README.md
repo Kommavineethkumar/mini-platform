@@ -34,6 +34,7 @@ src/team/            team highlights (Labs): Study's excerpts shared with a team
 src/passon/          words turned into a task, event or card (Labs), and the pen marks that show what came of them
 src/neighbours/      which of Mini's other apps' actions are here, and one time-boxed read of one
 src/sitting/         Read to here (Labs): the ribbon at the page to stop at, its ruler, and a time for it
+src/paper/           put a PDF where it belongs (Labs): a tag on a bill, receipt, booking or recipe that adds it to another app
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/stage/           present from your phone (Labs): the pad on the paired phone, and the black screen
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
@@ -113,6 +114,17 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   name one certain date (`facts.ts`). `switch.ts` is all that is loaded with the switch off. View params `{ task: "pass:<id>" }`,
   which Schedule sends from such an event, open the PDF at the words; `openTask` there takes one entry for each kind of id.
 
+### Together
+
+* **Buttons on messages.** Mini hands back only the label that was pressed, and shows several messages at once, so every message with
+  a button goes through `toastActions.ts`, which gives each its own label: a press never runs another message's step.
+* **Other apps.** What the Labs tools may ask for is one list of exact ids in the manifest. None of them deletes (`test/worker.test.ts`
+  checks each against its app): where an app has no other way back, the message opens the thing there.
+* **The margins of a page.** Review markers and Study's dots stand where their passage is. The paper tag looks for a place clear of
+  them, and the notes of made things go under all of these (`view/onPage.ts`). The ribbon of Read to here stands back while a slip or
+  the back of a tag is open, and a press beside its silk goes to what is under it.
+* **Words selected.** One pill: with Turn words into… on, Study's Excerpt is a button in it.
+
 ## Read to here (Labs: `labsReadTo`, `src/sitting/`)
 
 A PDF of five pages or more has a ribbon end at the top right. Pulled down (drag it, or press it and use the arrow keys, Page Up
@@ -171,6 +183,24 @@ fingerprint of the file (its size and a hash of its first and last 64 KiB) and t
 * *Find it*, in All PDFs and where a PDF could not be opened, lists the folder's PDFs with the same file first (`folderPdfs.ts`).
   A PDF last opened before this was added has no fingerprint, so there the person chooses.
 * A file another app names by its full path on this computer opens when it is inside the workspace folder.
+## Put a PDF where it belongs (Labs: `labsPaperTag`, `src/paper/`)
+
+A bill, a receipt, a booking or a recipe gets a small paper tag at the top of its first page: what it is, the one or two facts that
+matter, and the app it can go to. Pressed, it turns over: each thing that will be sent is one line to look over and change, and the
+line with the focus lights the words it was read from. **Add to Bills** (Spending, Belongings, Trips, Cookbook) sends those lines and
+stamps the tag; the stamp stays on that PDF and opens the thing in its app. *Not this one* puts the tag away for that file.
+
+* `kinds.ts` with `look.ts` and `names.ts`: the rules, on this device, in English, for PDFs of up to 12 pages (`limits.ts`), of which
+  the first four are read. They say nothing unless sure: the paper names itself at its head, several signs stand apart, and each fact
+  it needs is found once. A numeric date that can be read two ways is not used, unless another date of the same paper shows its
+  order. A flight there and back, two invoices in one file, or a bill with no day to pay by get no tag. `test/paper-nothing.test.ts`
+  lists the papers that must get none: add to it whenever a wrong tag is seen.
+* `places.ts`: which apps fit, the lines on the back, exactly what is sent, and how an answer and its way back are checked. The test
+  runs the real workers of the five apps on it. A payment that may come only once cannot be kept in Bills, so it is offered to Spending,
+  on the day the person paid it. Nothing is converted: when the app keeps another currency, the amount is left to the person.
+* `hang.ts`, `PageTag.tsx`: the tag hangs beside the page, in the page's empty top corner, or is one slim line at its top edge. It
+  is measured against the drawn words and picture, and is not drawn on the pages at all where none of these is free. `TagBack.tsx`
+  is its back, `desk.ts` the add and the button on its message (Undo, or Open where the app could only delete), `store.ts` what is remembered (per workspace, by path or by fingerprint, 200 PDFs).
 
 ## Study (Labs: `labsStudy`)
 

@@ -16,8 +16,6 @@ export interface PassApi {
   reading(page: number): PassPage | undefined;
   /** The row in More, only with something made from this PDF. */
   row: { label: string; run(): void } | null;
-  /** A press of a button on one of the Reader's messages. True when it was this tool's. */
-  pressed(action: unknown): boolean;
 }
 
 const settingsNow = (): unknown => { try { return mini.settings; } catch { return undefined; } };

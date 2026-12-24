@@ -99,11 +99,10 @@ describe("what comes back", () => {
     expect(readMade("task", { task: { id: "tsk_9", column: "To do" } }, at)).toEqual({ item: "tsk_9", status: { word: "To do" }, said: "Added to Board" });
     expect(readMade("event", { created: true, id: "e1", start: "2027-01-07T14:00", end: "2027-01-07T14:30", version: 4 }, at))
       .toEqual({ item: "e1", said: "Added to Schedule, Today 2:00 PM", start: "2027-01-07T14:00", end: "2027-01-07T14:30", undo: { action: ACTIONS.undoEvent, input: { id: "e1", version: 4 } } });
-    const card = { deck: { id: "d1", name: "Law" }, added: 1, skipped: [], undo: { action: ACTIONS.dropCard, input: { deck: "d1", cards: ["c1"], emptyDeckToo: true, more: "x" }, title: "Take it back" } };
-    expect(readMade("card", card, at)).toEqual({ item: "c1", deck: "d1", said: "Added to Law", undo: { action: ACTIONS.dropCard, input: { deck: "d1", cards: ["c1"], emptyDeckToo: true } } });
-    // Another action, another deck or more cards than were made is no way back from this.
-    for (const undo of [{ action: "flashcards.deck.delete.v1", input: { deck: "d1", cards: ["c1"] } }, { action: ACTIONS.dropCard, input: { deck: "d2", cards: ["c1"] } }, { action: ACTIONS.dropCard, input: { deck: "d1", cards: ["c1", "c2"] } }, null])
-      expect(readMade("card", { ...card, undo }, at)).not.toHaveProperty("undo");
+    // Flashcards' way back is to delete the card, which the Reader never asks for: it only says which card was made.
+    const card = { deck: { id: "d1", name: "Law" }, added: 1, skipped: [], undo: { action: "flashcards.cards.delete.v1", input: { deck: "d1", cards: ["c1"], emptyDeckToo: true }, title: "Take it back" } };
+    expect(readMade("card", card, at)).toEqual({ item: "c1", deck: "d1", said: "Added to Law" });
+    for (const undo of [null, {}, { input: { cards: "c1" } }, { input: { cards: [{ id: "c1" }] } }]) expect(readMade("card", { ...card, undo }, at)).toEqual({ item: "d1", deck: "d1", said: "Added to Law" });
   });
   it("says why nothing was made, and is not fooled by an odd answer", () => {
     expect(readMade("event", { created: false, message: "That time has already passed." }, at)).toEqual({ problem: "That time has already passed." });
