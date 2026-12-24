@@ -1,4 +1,4 @@
-import { parseDatesList } from "@mini/sdk/dates";
+import { ownActs, parseDatesList } from "@mini/sdk/dates";
 import { createTestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import manifest from "../manifest.json";
@@ -42,4 +42,14 @@ it("puts a hello that is late today, and one put off on its later day", async ()
   expect(await hello()).toEqual(["2026-12-24"]);
   const { person: later } = await run("keepintouch.notnow.v1", { id: person.id, for: "month" });
   expect(await hello()).toEqual([later.later]);
+});
+it("is noted by Schedule that they talked, and taken back", async () => {
+  await run("keepintouch.person.add.v1", { name: "Ravi", every: "month" });
+  const hello = async () => (await dates("2026-12-01", "2027-06-01")).find((d) => d.title === "Say hello to Ravi");
+  const before = await hello(), { action, input } = before?.done ?? { action: "" };
+  expect(ownActs(manifest.actions.map((a) => ({ ...a, appId: manifest.id })), manifest.id).has(action)).toBe(true);
+  const { undo } = await host.run<{ undo: { action: string; input: unknown } }>(worker, action, input, SCHEDULE);
+  expect((await hello())?.id).toBe(before?.id);
+  await host.run(worker, undo.action, undo.input, SCHEDULE);
+  expect(await hello()).toEqual(before);
 });

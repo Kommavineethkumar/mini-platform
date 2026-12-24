@@ -104,7 +104,8 @@ export async function keepAsk(scope: CollabScope, topics: readonly unknown[], wa
     const mine = (await writeCoreRoom(scope, "starters", session, [op]))?.applied[0];
     if (!mine) throw new NotKept("A teammate changed this list while you had it open. Save again to put yours in its place, or cancel to leave theirs.");
     void lookAsk(true);
-    return { seq: mine.seq, was: was?.value ?? null };
+    // Taken away, it counts as not there: Portal puts a list back over 0.
+    return { seq: clean.length ? mine.seq : 0, was: was?.value ?? null };
   } catch (e) { throw whyNotKept(e, scope); }
 }
 /** Put the list back as it was, unless somebody has changed it since. */
