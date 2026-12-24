@@ -2,10 +2,11 @@
 // can be focused, pressed or pointed at for its definition (TermLayer.tsx).
 import type { ComponentChildren, JSX } from "preact";
 import type { Span } from "../reading/model";
+import { lineOf, useKnown } from "../learn/known";
 import type { TermUse } from "./terms";
 
 export function TermSpans({ spans, uses }: { spans: readonly Span[]; uses: readonly TermUse[] }): JSX.Element {
-  const started = new Set<TermUse>();
+  const started = new Set<TermUse>(), known = useKnown();
   let pos = 0;
   return <>{spans.map((s, i) => {
     const start = pos, end = pos + s.t.length;
@@ -16,14 +17,14 @@ export function TermSpans({ spans, uses }: { spans: readonly Span[]; uses: reado
       const from = Math.max(u.start, cursor), to = Math.min(u.end, end);
       if (to <= from) continue;
       if (from > cursor) parts.push(s.t.slice(cursor - start, from - start));
-      const text = s.t.slice(from - start, to - start);
+      const text = s.t.slice(from - start, to - start), line = u.term.reference ? {} : lineOf(known, u.term.key);
       // A term set in two styles is one stop for the keyboard: its first piece.
-      if (started.has(u)) parts.push(<span class="term" data-term={u.term.key}>{text}</span>);
+      if (started.has(u)) parts.push(<span class="term" data-term={u.term.key} {...line}>{text}</span>);
       else {
         started.add(u);
         parts.push(
           // biome-ignore lint/a11y/useSemanticElements: a real button inside running text breaks its lines and takes it out of a selection
-          <span class="term" data-term={u.term.key} role="button" tabIndex={0} aria-haspopup="dialog">{text}</span>);
+          <span class="term" data-term={u.term.key} {...line} role="button" tabIndex={0} aria-haspopup="dialog">{text}</span>);
       }
       cursor = to;
     }

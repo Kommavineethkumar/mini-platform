@@ -19,7 +19,7 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews)
+manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews) + actions.invoke (three of Flashcards' actions, `labsLearnWords`)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
@@ -31,6 +31,8 @@ src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
+src/learn/           a PDF's own words learned with Flashcards (Labs), and the lines under them that go as they are known
+src/neighbours/      which of Mini's other apps' actions are here, and one time-boxed read of one
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
@@ -92,6 +94,16 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   passages the person keeps in Study, and their notes, with teammates who have the same file. Theirs show on the pages, in the
   reading view and in the Study panel, with replies, and what came since the person last looked is marked New. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
   [docs/design/reader-team-highlights.md](../../docs/design/reader-team-highlights.md).
+* **Learn a PDF's words** (`labsLearnWords`, `src/learn/`). Brings Terms explained with it. More › Terms in this PDF gets one
+  button, "Learn these 18 words": the list becomes boxes to tick, each with the card it would make, and Add sends them to one deck
+  in Flashcards named after the PDF; a term's card has "Learn it" for that one. Each word then has a dotted line on the pages and
+  in the reading view, as long as it is unknown: 100, 66, 30 and 0 percent for new, learning, nearly known (its card came back
+  after 6 days or more) and known (14 or more), read from Flashcards' own spacing (`steps.ts`). A line that got shorter since the
+  person last looked is rubbed back once it is in sight. The card says the same in words ("Learning, back on Friday"). The deck
+  is read when the PDF opens and when the person comes back, never on a timer; until it answers, the lines stand as they were.
+  Kept on this device: the deck's id and each term's card id, so a changed card or a renamed deck is still found. A deck of the
+  same name that is the person's own, or shared, is left alone and "(2)" is used. A PDF that was renamed or moved finds its deck
+  again on the next press of the button, and sends nothing twice. Answers are given in Flashcards only.
 
 ## Open at a passage
 

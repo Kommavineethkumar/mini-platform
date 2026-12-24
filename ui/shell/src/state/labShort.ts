@@ -318,6 +318,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",
   pdfreviewmarks: "See on the page where a review's comments are.",
   teammarks: "Share your PDF highlights with teammates who have the same file.",
+  learnwords: "Learn the words a PDF defines, and see their lines on the page go as you do.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",

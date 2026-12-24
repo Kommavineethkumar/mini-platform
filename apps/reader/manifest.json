@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.8.0",
+  "version": "1.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -742,6 +742,13 @@
       "title": "Labs: Team highlights",
       "description": "In a team workspace, share the passages you highlight in a PDF, and your notes on them. Teammates who have the same file and share theirs see each other's highlights on the page, in the reading view and in the Study panel, each in the person's colour with a mark of its own, and can reply. What came since you last looked is marked new. Nothing is sent until you choose to share, and the file itself never is. PDFs only. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLearnWords",
+      "type": "boolean",
+      "title": "Labs: Learn a PDF's words",
+      "description": "Learn the words a PDF defines with Flashcards, and see the page get lighter as you do. More › Terms in this PDF makes a deck of them, each with the PDF's own meaning, and you choose which go. Each word then has a dotted line on the page that gets shorter as you learn it and is gone once you know it. Rest on a word at any time to see its meaning. Brings Terms explained with it. Nothing is sent until you press Add or Learn it, and the file never is. Needs Flashcards, and a PDF saved in your workspace. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [
@@ -755,7 +762,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
+      "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, the words of a PDF you are learning, and reading preferences on this device"
     },
     {
       "id": "portal.api",
@@ -763,13 +770,22 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, and the Browser when you choose Open the web page"
+      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, Flashcards when you go to the deck of a PDF's words, and the Browser when you choose Open the web page"
     },
     {
       "id": "shell.sidebar",
       "create": "Open a PDF",
       "reason": "Show the PDFs you have open and the ones you pin in Mini's sidebar",
       "privacy": "private"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "With Labs: Learn a PDF's words on. Add the words you choose from a PDF to a deck in Flashcards, only when you press Add or Learn it: each word, the PDF's own meaning of it and the PDF's title as the deck's name, never the file or where it is kept. For a PDF whose words you are learning, read that deck when the PDF opens and when you come back to Reader, to show how well you know each word. Read the names of your decks to find the right one.",
+      "actions": [
+        "flashcards.cards.add.v1",
+        "flashcards.deck.get.v1",
+        "flashcards.decks.list.v1"
+      ]
     }
   ]
 }

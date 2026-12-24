@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { WANTED } from "../src/learn/steps";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import { checkWidgetData } from "@mini/sdk";
@@ -77,14 +78,16 @@ describe("manifest and code agree", () => {
     const handlers = makeHandlers({} as never, {} as never);
     expect(Object.keys(handlers).sort()).toEqual(declared);
   });
-  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews and its own sidebar rows", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api", "shell.views", "shell.sidebar"]);
+  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews, its own sidebar rows and three actions of Flashcards", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api", "shell.views", "shell.sidebar", "actions.invoke"]);
     expect(manifest.capabilities[2]!.reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
     // Save PDF to Notes and Notes about this PDF open Notes, which needs the person's say-so like any other view.
     expect(manifest.capabilities[3]?.reason).toMatch(/Open Notes when you choose/);
     // Pinned PDFs (Pins as places) are the person's own rows, private like the Editor's pinned files.
     expect(manifest.capabilities[4]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
+    // Learn a PDF's words (Labs): each action by its exact id, and all that learn/steps.ts names.
+    expect([...((manifest.capabilities[5] as { actions?: string[] }).actions ?? [])].sort()).toEqual([...WANTED].sort());
   });
   it("only writes through actions that say so, and never destroys", () => {
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));

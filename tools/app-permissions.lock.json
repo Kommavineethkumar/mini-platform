@@ -427,8 +427,15 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.8.0",
+    "version": "1.10.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "flashcards.cards.add.v1",
+          "flashcards.deck.get.v1",
+          "flashcards.decks.list.v1"
+        ]
+      },
       "host.fs": {
         "mode": "r",
         "roots": [

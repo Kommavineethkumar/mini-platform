@@ -5,17 +5,19 @@ import { mini } from "@mini/sdk";
 
 /** The tools that open in the panel beside the page, one at a time. */
 export type LabKind = "compare" | "facts" | "terms" | "beside" | "tables";
-/** Those, and the ones that have no panel: what a reference points to, and review notes on the page (reviewMarks/). */
-export type LabSwitch = LabKind | "references" | "reviewMarks";
+/** Those, and the ones that have no panel: what a reference points to, review notes on the page (reviewMarks/), and learning a
+ *  PDF's words (learn/), which brings Terms explained with it. */
+export type LabSwitch = LabKind | "references" | "reviewMarks" | "learn";
 export type LabSwitches = Record<LabSwitch, boolean>;
 
-const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", references: "labsReferences", reviewMarks: "labsReviewMarks" };
+const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", references: "labsReferences", reviewMarks: "labsReviewMarks", learn: "labsLearnWords" };
 const KINDS = Object.keys(KEYS) as LabSwitch[];
 
 /** Anything but `true` is off. */
 export const labSwitches = (settings: unknown): LabSwitches => {
   const s = settings && typeof settings === "object" ? (settings as Record<string, unknown>) : {};
-  return Object.fromEntries(KINDS.map((k) => [k, s[KEYS[k]] === true])) as LabSwitches;
+  const on = Object.fromEntries(KINDS.map((k) => [k, s[KEYS[k]] === true])) as LabSwitches;
+  return on.learn ? { ...on, terms: true } : on;
 };
 
 const settingsNow = (): unknown => { try { return mini.settings; } catch { return undefined; } };
