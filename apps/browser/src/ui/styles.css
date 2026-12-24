@@ -609,10 +609,10 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 button.hl-from-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 button.hl-from-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: var(--r-2xs); }
 /* "Back to top" stays over the article, not over the rail's own buttons. */
-.reader.gathered .reader-top-row { right: calc(288px + var(--sp-3)); } /* style-ok: the rail's width */
+.reader.gathered .reader-top-lane { --reader-rail: 288px; } /* style-ok: the rail's width */
 /* A narrow pane: the highlights gather under the article instead of beside it. */
 @container (max-width: 900px) {
-  .reader.gathered .reader-top-row { right: var(--sp-3); }
+  .reader.gathered .reader-top-lane { --reader-rail: 0px; }
   .reader.gathered .hl-rail { grid-column: 1; width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); }
 }
 @supports not (container-type: inline-size) { .reader.gathered { display: block; } .reader.gathered .hl-rail { width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); } }
