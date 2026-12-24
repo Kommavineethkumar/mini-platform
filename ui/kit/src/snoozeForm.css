@@ -3,6 +3,7 @@
 /* Two ways to come back: the choice sits over whichever panel it opens. */
 .snz-two { padding: var(--sp-2) 0 0; }
 .snz-two > [role="radiogroup"] { margin: 0 var(--sp-2); }
+.snz-two > .snz { padding-top: var(--sp-25); }
 .snz-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
 /* Seven equal days: the kit's small button, which draws a pressed one, with its word made strong. */
 .snz-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--sp-05); }
