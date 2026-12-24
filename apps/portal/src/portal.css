@@ -694,6 +694,8 @@
   :where(.portal-shell tr:not(:hover):not(:focus-within)) .portal-rowacts { opacity: 0; }
 }
 .portal-stacked .portal-rowacts { opacity: 1; }
+/* The last thing on a narrow member row, so every row's menu is in one column. */
+.mem-acts { margin-left: auto; align-items: center; }
 @media (prefers-reduced-motion: reduce) { .portal-rowacts { transition: none; } }
 :root[data-motion="reduced"] .portal-rowacts { transition: none; }
 
