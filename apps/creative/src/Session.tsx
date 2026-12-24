@@ -1269,7 +1269,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
       {!readonly && (
         <form ref={form} class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
           <CardField
-            ariaLabel={about ? aboutFieldLabel(lane.add, about.about) : lane.add} placeholder={lane.add} value={text} onInput={onType} onEnter={add} onPaste={onPaste}
+            ariaLabel={about ? aboutFieldLabel(lane.add, about.about) : lane.add} placeholder={lane.add} rests value={text} onInput={onType} onEnter={add} onPaste={onPaste}
             offer={offer && <Button size="sm" onClick={addAll}>{pasteOffer(offer.lines.length, !!offer.more)}</Button>}
             trailing={shortcut && text === "" ? <span class="kbd key-hint" aria-hidden="true" title="Press / to add a card here">/</span> : undefined}
           />
