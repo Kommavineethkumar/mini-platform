@@ -19,8 +19,8 @@ it("keeps in sight what is filled in or has to be, always in the same order", ()
 });
 
 it("does not count the Decision label, which the line under the title says", () => {
-  expect(places(input({ task: { labels: ["Decision"] }, labels: ["Decision"] })).shown).toEqual([]);
-  expect(places(input({ task: { labels: ["Decision", "Docs"] } })).shown).toEqual(["labels"]);
+  expect(places(input({ task: { labels: ["Decision"], fields: {} }, labels: ["Decision"] })).shown).toEqual([]);
+  expect(places(input({ task: { labels: ["Decision", "Docs"], fields: {} } })).shown).toEqual(["labels"]);
 });
 
 it("moves nothing while the task is open: a value typed behind the fold opens it, one taken away stays in sight", () => {

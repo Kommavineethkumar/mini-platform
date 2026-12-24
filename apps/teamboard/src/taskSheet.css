@@ -4,11 +4,13 @@
 /* A label stands beside its field, not beside the field and what is under it. */
 .kv > .k:has(+ .due-cell), .kv > .k:has(+ .stack) { align-self: start; line-height: calc(30px * var(--text-scale)); } /* style-ok: the height of a field in this grid */
 /* The words start where the values start; only their hover wash reaches past them. */
-.due-acts, .notes-acts { display: flex; flex-wrap: wrap; align-items: center; min-height: var(--hit-sm); margin-inline: calc(-1 * var(--sp-2)); }
+.due-acts, .notes-acts, .person-acts { display: flex; flex-wrap: wrap; align-items: center; min-height: var(--hit-sm); margin-inline: calc(-1 * var(--sp-2)); }
 /* A date in one press on the left, time for the task on the right; what comes later has its place already. */
 .due-time { display: flex; flex-wrap: wrap; margin-inline-start: auto; }
-.due-acts .btn, .notes-acts > .btn, .hand-line > .btn { flex: none; color: var(--muted); font-weight: var(--fw-regular); }
-.due-acts .btn:hover, .notes-acts > .btn:hover, .hand-line > .btn:hover { color: var(--ink); }
+.person-acts { margin-inline: 0; gap: 0 var(--sp-1); }
+.person-acts .hg > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
+.due-acts .btn, .notes-acts > .btn, .person-acts .btn { flex: none; color: var(--muted); font-weight: var(--fw-regular); }
+.due-acts .btn:hover, .notes-acts > .btn:hover, .person-acts .btn:hover { color: var(--ink); }
 .notes-acts:empty { display: none; }
 .notes-part { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .notes-part > .lbl { margin: 0; }

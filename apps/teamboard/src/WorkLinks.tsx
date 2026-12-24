@@ -1,5 +1,5 @@
 // "Linked work" on a task: what was added to it from other apps, with a way to open each and take it off. What the team shares and
-// what only this person has (privateWork.ts) are one list, oldest first.
+// what only this person has (privateWork.ts) are one list, oldest first. "Link something…" (LinkFind.tsx) adds one, from under the task's notes.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, ErrorNote, Icon, IconButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
