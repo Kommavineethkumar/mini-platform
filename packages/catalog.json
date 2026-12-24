@@ -60145,14 +60145,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.42.0",
-    "sha256": "5001419cf034466c1171ead21c021396241d1357f458389076ce0a0469785610",
-    "size": 454940,
+    "version": "0.44.0",
+    "sha256": "1ef4325b3c49eddaded0f886b1af6a6d33f6a42dd6781ffaa340015db8bfa84e",
+    "size": 455565,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.42.0",
+      "version": "0.44.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61876,14 +61876,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.12.0",
-    "sha256": "5c9b3e0dffedc70d283ce2f1a3004f07b5f775f0c6af924fe2e658ec86efe46d",
-    "size": 314283,
+    "version": "0.13.0",
+    "sha256": "e31d22e7bcbc6a42178177084f8eb6cf8aaff0ed9566ba948ffe04c45df141f0",
+    "size": 315625,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61925,6 +61925,9 @@
         }
       ],
       "launcher": {
+        "search": {
+          "action": "sharedcosts.launcher.find.v1"
+        },
         "commands": [
           {
             "id": "add",
@@ -68025,6 +68028,25 @@
           "input": {
             "type": "object",
             "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "sharedcosts.launcher.find.v1",
+          "title": "Find a group in the launcher",
+          "description": "The groups in use by name and by who is in them, for Mini's launcher.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
           },
           "output": {
             "type": "object",
