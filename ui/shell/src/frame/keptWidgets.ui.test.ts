@@ -16,6 +16,7 @@ import { protection } from "../state/lock";
 import { apps, layout, toasts } from "../state/store";
 import { choiceAsk, choose, placeOf } from "../state/widgetOptions";
 import { keptWidgets, sidebarLoaded, sidebarWidgets, topbarWidgets, widgetStates } from "../state/widgets";
+import { coverWidgets } from "../state/widgetsCovered";
 import { instanceKey } from "../state/widgetsModel";
 import { must } from "../testSupport";
 import { keptPaletteCommands, runKeptCommand } from "./keptCommands";
@@ -364,4 +365,22 @@ it("a list pasted into its box is several things, as in the sidebar", async () =
   await act(async () => { must([...card().querySelectorAll("button")].find((x) => /3/.test(x.textContent ?? ""))).click(); });
   await settle();
   expect(invoke.mock.calls.map(([r]) => (r.input as { text: string }).text)).toEqual(["Milk", "Bread", "Eggs"]);
+});
+
+it("shows its name alone while widgets are covered, says what it says once pressed, and is covered again when it is folded", async () => {
+  await keep(COOK);
+  await settle();
+  expect(card().textContent).toContain("Leeks");
+  act(() => coverWidgets(true));
+  try {
+    expect(card().outerHTML).not.toMatch(/Leeks|2 to buy|Mark done/);
+    expect(card().textContent).toContain("Shopping list");
+    press(label("Show what Shopping list says for now"));
+    await settle();
+    expect(card().textContent).toContain("Leeks");
+    press(label("Fold Shopping list"));
+    await settle();
+    expect(card().hasAttribute("data-folded")).toBe(true);
+    expect(card().outerHTML).not.toMatch(/Leeks|2 to buy/);
+  } finally { act(() => coverWidgets(false)); }
 });
