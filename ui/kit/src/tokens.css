@@ -1127,7 +1127,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .live-bar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .live-bar-meta { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .live-bar-meta[data-host="left"] { color: var(--warn-ink); }
-.live-bar-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.live-bar-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .live-bar-anchor { display: inline-flex; }
 .live-bar-note { flex-basis: 100%; margin: 0; color: var(--danger-ink); font-size: var(--fs-meta); }
 .live-timer { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--progress-wash); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
