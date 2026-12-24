@@ -25,6 +25,7 @@ import type { Controller, GoalModelReview, InspectorTab, UiState } from "./contr
 import { BotFace } from "./BotFace";
 import { botHealth, botStanding } from "./bot";
 import { ChangesPane } from "./ChangesPane";
+import { KeptLines } from "./KeptLines";
 import { messageBox } from "./keyFocus";
 import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
@@ -483,6 +484,7 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
   return (
     <>
       <MemorySection c={c} s={s} />
+      {conv && <KeptLines key={conv.id} c={c} conv={conv} locked={locked || s.compacting} />}
       {conv && (
         <div>
           {head("Project instructions")}
