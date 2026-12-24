@@ -81,6 +81,7 @@ import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type 
 import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
 import { calmRows, exactFirst, insteadWords } from "../state/calmRows";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
+import { titleOfLink } from "../state/itemLinks";
 import { openLink, openUrl } from "../state/openUrl";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
 import { readSetting, paletteScoped, peerWindows } from "../state/store";
@@ -92,6 +93,7 @@ import { BROWSE_ROW_ID, SKILLS_GROUP_KEY, browsePaneSkills, browseRow, isSkillRo
 import { forgetOpened, liftOpened, noteOpened, openedIn, openedList, reloadOpened } from "../state/openedLately";
 import { checkOpened } from "../state/openedCheck";
 import { pickUpItems, pickUpOf, placePickUp } from "./palette/pickUp";
+import { RECIPES_HERE_ID, namesRecipes, placeRecipesHere, useRecipesHere } from "./palette/recipesHere";
 import { PlaceChip, usePlaceFilter } from "./palette/PlaceFilter";
 import { PLACES_GROUP_KEY, PLACE_ROWS, WIDEN_ID, offerRows, offeredBy, offeredPlaces, placeSays, widenRow } from "./palette/typedPlace";
 import { entries as sidebarEntries } from "../state/sidebar";
@@ -136,7 +138,7 @@ import { glanceOf, glanceVerb, placeGlance } from "./palette/glance";
 import { runGlance } from "./palette/glanceRun";
 import { bothFailed, useGlance } from "./palette/useGlance";
 import { SEND_TO_KEY, sendToAction } from "./palette/sendTo";
-import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickOf, quickRow, quickVerb } from "./palette/quickAdd";
+import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickInput, quickOf, quickRow, quickVerb } from "./palette/quickAdd";
 import { QuickAddDetail } from "./palette/QuickAddDetail";
 import { nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNew";
 import { foundOf } from "./palette/openNow";
@@ -190,7 +192,7 @@ export function settingsSectionItems(flags: NavFlags): PaletteItem[] {
 }
 const CROSS_ICON: Record<CrossKind, string> = { ...MORE_ICON, tab: "globe", bookmark: "bookmark", history: "history", recent: "code", chat: "agent", note: "note", file: "file", task: "kanban", recipe: "wand", bot: "cpu" };
 /** Kinds whose app did the searching (body text, file contents): its answer for the current query is shown as it is. */
-const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task", "notebook"]);
+const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task", "notebook", "recipe"]);
 /** Rows that are a web page. */
 const WEB_KINDS: ReadonlySet<string> = new Set(["tab", "bookmark", "history"]);
 /** The leading row for a typed web address. */
@@ -722,7 +724,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // A Mini deep link in the field (`mini://open?app=…`, state/openLink.ts): one leading row that opens what it names,
   // or says why Mini cannot use it. Not a lab: a link a teammate sent has to open.
   const installedApps = appById.value;
-  const linkItem = useMemo<PaletteItem | null>(() => (locked ? null : linkRow(q, installedApps)), [locked, q, installedApps]);
+  const linkItem = useMemo<PaletteItem | null>(() => (locked ? null : linkRow(q, installedApps, titleOfLink)), [locked, q, installedApps]);
   // In-window ⇧⌘K (lab on): the bar for the whole window, not a pane: window-centred, no app leads, the window dims as
   // today. Tab with nothing typed brings it down onto the focused pane.
   const wholeWindow = barOn && barWholeWindow.value;
@@ -833,7 +835,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const peersNow = labKin.value ? peerWindows.value : null;
   // First week: built again once the bar has worked out which step to suggest.
   const weekStep = theWeekStep.value;
-  const built = useMemo(() => buildItems(actions), [custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
+  // Recipes' lab "Recipes for the app you're in" (palette/recipesHere.ts): one row for the app the launcher is open over; null with it off.
+  const front = standalone || focused.value?.appId === CORE ? null : focused.value;
+  const recipesHere = useRecipesHere({ on: !standalone, appId: front?.appId, name: paneApp, actions, before: () => { follow.current ??= searchSelection.current; } });
+  const built = useMemo(() => [...buildItems(actions), ...(recipesHere ? [recipesHere] : [])], [recipesHere, custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
   // Settings that change right here, each with its present value (palette/settingRows.ts).
   const settingRows = useSettingRows({ query: q, standalone, locked, seq: session.seq });
   const every = useMemo(() => [...uncovered(built, settingRows.items, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, paletteRow.value]), ...settingRows.items], [built, settingRows.items, custom, palettePins.value, paletteRow.value]);
@@ -902,7 +907,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       return { items: crossItems(shownCross), own: undefined, found: shownCross.length, recall };
     }
 
-    let pool = all;
+    // The row for the front app's recipes is found by words for recipes, not by the app's name (palette/recipesHere.ts).
+    let pool = recipesHere && query && !pinIds.includes(RECIPES_HERE_ID) && !namesRecipes(query) ? all.filter((i) => i.id !== RECIPES_HERE_ID) : all;
     if (!query) {
       const recent = recentItems(all, usage, all.length);
       const seen = new Set(recent.map((i) => i.id));
@@ -1022,7 +1028,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
     return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : withOffers(selRows, tools.offers), noMatch, answers, undo, skills, words, again, instead };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items, here.items, tools.found, tools.offers]);
+  }, [all, recipesHere, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items, here.items, tools.found, tools.offers]);
 
   // What the rows were found by, when a slip was forgiven: the title rules below go by it too.
   const instead = "instead" in ranked ? ranked.instead ?? null : null;
@@ -1097,13 +1103,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const askedFor = standalone || locked || only ? null : paletteRow.value;
   // What is open already, by its name, and what "new" can make here (palette/nowNew.ts).
   const nowNew = useNowNew({ on: (scope === "all" || scope === "views") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted, standalone, q, actions, all, usage, quick });
-  const groups = useMemo((): PaletteGroup[] => nowNew(((): PaletteGroup[] => {
+  const placeHere = (gs: PaletteGroup[]) => (recipesHere && !q.trim() && scope === "all" && !scopedOn && !only && !reelFocus ? placeRecipesHere(gs, all.find((i) => i.id === RECIPES_HERE_ID), paneApp) : gs);
+  const groups = useMemo((): PaletteGroup[] => placeHere(nowNew(((): PaletteGroup[] => {
     const set = { keep: alias ? 1 : 0, all: scope === "all" };
     if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, "Alias"), quick, q, 1), q, set), glance.glance, glance.items, 1);
     if (tools.found.rows.length) return placeTextTools(placeQuickAdd(listed, quick, q), tools.found, q);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
     return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(listed, quick, q), q, set), glance.glance, glance.items);
-  })()), [listed, alias, askedFor, every, q, quick, glance, nowNew, scope, tools.found]);
+  })())), [listed, recipesHere, all, alias, askedFor, every, q, quick, glance, nowNew, scope, tools.found]);
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
@@ -1872,11 +1879,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           setAsk({ itemId: item.id, sentence: riskSentence(d.action), label: made?.label ?? `Run ${d.action.title}`, danger: d.action.sideEffect === "destructive", go: () => run(item, { ...opts, asked: true }) });
           return;
         }
-        const pick = { kind: "action", actionId: d.action.id, title: d.action.title, input: d.input, ...(opts.asked ? { asked: true } : {}), ...(quickSaid ? { quick: quickSaid } : {}) };
+        const input = made ? quickInput(made, Date.now()) : d.input;
+        const pick = { kind: "action", actionId: d.action.id, title: d.action.title, input, ...(opts.asked ? { asked: true } : {}), ...(quickSaid ? { quick: quickSaid } : {}) };
         if (tooLong(pick)) return;
         close();
         if (standalone) dispatchPalettePayload(pick);
-        else void runAction(d.action, d.input, { ...(opts.asked ? { asked: true } : {}), viaBar: true, ...(quickSaid ? { made: quickSaid } : {}) });
+        else void runAction(d.action, input, { ...(opts.asked ? { asked: true } : {}), viaBar: true, ...(quickSaid ? { made: quickSaid } : {}) });
         return;
       }
     }

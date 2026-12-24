@@ -6,6 +6,7 @@ import { type Habit, HABITS_MAX, howOften, readHabit, readPage, storeHabit, type
 import { dateText, localDay } from "./days";
 import { conflict, invalid, notFound } from "./edits";
 import { fill, type FileHabit, type Filled, habitsCsv, HABITS_TEXT_MAX, type HabitsFile, newOf, readHabitsFile, REASONS, TEXT_MAX } from "./files";
+import { LINKS } from "./together";
 import { habitKey, pagesOf, readHabits, ticksKey } from "./store";
 
 export interface LastImport { id: string; name: string; what: string; at: number }
@@ -131,13 +132,15 @@ export function fileActions(newId: () => string, pushWidget: (ctx: WorkerCtx, to
     async "habits.import.undo.v1"(input: { id: string }, ctx: WorkerCtx) {
       const file = readKept((await getMany(ctx, [IMPORTS]))[IMPORTS]).find((f) => f.id === input?.id);
       if (!file) throw notFound("That import can no longer be taken back.");
+      // A habit that is kept together with others since then is no longer only what the file brought.
+      const together = new Set(LINKS.parse((await getMany(ctx, [LINKS.key]))[LINKS.key]).list.map((l) => l.habit));
       let removed = 0, days = 0, stayed = 0, missed = 0;
       for (const [id, mark] of file.made) {
         const pages = await pagesOf(ctx, id), keys = [habitKey(id), ...[...pages.keys()].map((y) => ticksKey(id, y))], seen = await getMany(ctx, keys), h = readHabit(seen[habitKey(id)]);
         const now = new Map([...pages.keys()].map((y) => [y, readPage(seen[ticksKey(id, y)])]));
         if (!h) { stayed++; continue; }
         // Ticked, renamed or paused since: it is the person's own now.
-        if (markOf(h, now) !== mark || !(await swap(ctx, seen, keys, {}, keys))) { stayed++; continue; }
+        if (together.has(id) || markOf(h, now) !== mark || !(await swap(ctx, seen, keys, {}, keys))) { stayed++; continue; }
         removed++;
       }
       for (const id of file.filled) { const r = await emptyOne(ctx, id, file.id); days += r.days; missed += r.stayed; }

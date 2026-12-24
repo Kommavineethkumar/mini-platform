@@ -4,10 +4,15 @@ import type { Session } from "../core/session";
 import type { Snippet } from "../core/notebook";
 import { useSignals } from "./hooks";
 
-export type SnippetRun =
+/** `source`: what ran, to tell when the snippet has changed since. */
+export type SnippetRun = { source: string } & (
   | { state: "running" }
   | { state: "done"; ms: number; printed: string[]; value: unknown }
-  | { state: "error"; message: string; line: number; printed: string[] };
+  | { state: "error"; message: string; line: number; printed: string[] });
+
+export type DoneRun = Extract<SnippetRun, { state: "done" }>;
+/** It ran to its end and gave something to see. */
+export const hasResult = (run: SnippetRun | undefined): run is DoneRun => run?.state === "done" && (run.value !== undefined || run.printed.length > 0);
 
 export function useSnippetRuns(session: Session) {
   const [runs, setRuns] = useState<Record<string, SnippetRun>>({});
@@ -16,11 +21,11 @@ export function useSnippetRuns(session: Session) {
 
   // `origin` is the snippet id, so running a snippet again replaces only its own examples.
   async function exec(s: Snippet): Promise<void> {
-    put(s.id, { state: "running" });
+    put(s.id, { source: s.source, state: "running" });
     const o = await session.run(s.source, { origin: s.id, signal: signal() });
     put(s.id, o.result.ok
-      ? { state: "done", ms: o.ms, printed: o.printed, value: o.result.value }
-      : { state: "error", message: o.result.error.message, line: o.result.error.line, printed: o.printed });
+      ? { source: s.source, state: "done", ms: o.ms, printed: o.printed, value: o.result.value }
+      : { source: s.source, state: "error", message: o.result.error.message, line: o.result.error.line, printed: o.printed });
   }
 
   async function run(s: Snippet): Promise<void> {

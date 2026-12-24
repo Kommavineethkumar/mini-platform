@@ -68,6 +68,9 @@ export function fileActions(which: (ctx: WorkerCtx, ref: unknown) => Promise<Tri
   }
   const newOf = (file: CalendarRead, target: string): Where => { const named = file.named[Number(target.slice(4))]; return { kind: "new", ...(target.startsWith("new:") && named ? { named } : {}) }; };
 
+  // An import and its way back are written in one step, which only a trip of the person's own allows.
+  const ownTrips = async (ctx: WorkerCtx): Promise<Trip[]> => (await readTrips(ctx)).filter((t) => !t.team);
+
   return {
     async "trips.export.v1"(input: FileActions["trips.export.v1"]["input"], ctx: WorkerCtx) {
       const { trip: ref, format = "ics", bookings = false } = input ?? {};
@@ -80,7 +83,7 @@ export function fileActions(which: (ctx: WorkerCtx, ref: unknown) => Promise<Tri
     },
 
     async "trips.import.preview.v1"(input: FileInput, ctx: WorkerCtx) {
-      const file = read(input), trips = await readTrips(ctx), { target, targets } = targetsOf(file, trips, input.target), trip = trips.find((t) => t.id === target);
+      const file = read(input), trips = await ownTrips(ctx), { target, targets } = targetsOf(file, trips, input.target), trip = trips.find((t) => t.id === target);
       const came = trip ? readCame((await getMany(ctx, [CAME + trip.id]))[CAME + trip.id]) : new Map<string, string>();
       const where: Where = trip ? { kind: "trip", trip, contents: await readOne(ctx, trip.id), came: (uid) => came.get(hash(uid)) } : newOf(file, target);
       const plan = planCalendar(file, where), { pieces, known } = plan, n = pieces.length, count = (fits: (p: Plan["pieces"][number]) => boolean): number => pieces.filter(fits).length;
@@ -98,7 +101,7 @@ export function fileActions(which: (ctx: WorkerCtx, ref: unknown) => Promise<Tri
     },
 
     async "trips.import.v1"(input: FileInput & { name?: string }, ctx: WorkerCtx) {
-      const file = read(input), trips = await readTrips(ctx), { target } = targetsOf(file, trips, input.target), from = short(typeof input.name === "string" ? input.name : "", 80) || "a file";
+      const file = read(input), trips = await ownTrips(ctx), { target } = targetsOf(file, trips, input.target), from = short(typeof input.name === "string" ? input.name : "", 80) || "a file";
       const at = Date.now(), id = newId();
       const made = (pieces: Plan["pieces"]): { plan: PlanItem[]; bookings: Booking[]; came: [string, string][] } => {
         const out: { plan: PlanItem[]; bookings: Booking[]; came: [string, string][] } = { plan: [], bookings: [], came: [] };
@@ -146,6 +149,7 @@ export function fileActions(which: (ctx: WorkerCtx, ref: unknown) => Promise<Tri
 
       const [trip, c] = await Promise.all([readTripById(ctx, file.tripId), readOne(ctx, file.tripId)]);
       if (!trip) { await rewrite(ctx, [IMPORTS], rest); throw problem(`The trip “${file.trip}” was deleted, so there is nothing to take back.`, "not_found"); }
+      if (trip.team) throw problem(`“${trip.name}” is shared with ${trip.team.place} now, so what came from ${file.name} stays. Delete what is not needed one by one.`, "conflict");
       if (file.made === markOf(trip) && !c.packing.length && [...c.plan, ...c.bookings].every(same)) {
         await deleteTrip(ctx, trip.id);
         await rewrite(ctx, [IMPORTS], rest);

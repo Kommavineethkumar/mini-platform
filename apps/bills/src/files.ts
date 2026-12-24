@@ -27,7 +27,8 @@ const KEPT = "Kept by Mini";
 const HEADER = ["Name", "Amount", "Currency", "How often", "Next payment", "Last day of month", "Kind", "Changes each time", "I pay it myself", "Free trial", "Paid with", "Cancel days before", "Ends", "Cancelled on", "Note", KEPT];
 const yes = (on: boolean): string => (on ? "Yes" : "");
 
-/** Everything a person reads of a bill, and one last column with what only Bills needs: earlier prices and marked payments. */
+/** Everything a person reads of a bill, and one last column with what only Bills needs: earlier prices and marked payments. That its
+ *  payments go into Spending stays behind: a copy of the bill would write them there a second time. */
 export function billsCsv(bills: readonly Bill[], cash: Cash, today: string): string {
   const rows = bills.map((b) => {
     const o = billOut(b, cash, today);
@@ -66,8 +67,8 @@ export function billEvents(bills: readonly Bill[], cash: Cash, today: string, sa
       const first = firstWhere(alone, from, (p) => !b.log[p.date]?.paid);
       if (!first) return [];
       const amount = say(toDecimal(first.amount, cash), !!b.varies);
-      const note = [`${amount} ${rhythmText(t.every, t.unit)}.`, b.paidWith && `Paid with: ${b.paidWith}.`, b.cancelDays !== undefined && `The last day to cancel is ${b.cancelDays} ${b.cancelDays === 1 ? "day" : "days"} before.`, b.note].filter(Boolean).join("\n");
-      return [{ uid: `${b.id}-${t.from}@bills.mini`, title: `${b.name}, ${amount}`, start: first.date, note, repeat: ruleOf(t, stop) }];
+      const note = [`${amount} ${t.once ? "once" : rhythmText(t.every, t.unit)}.`, b.paidWith && `Paid with: ${b.paidWith}.`, b.cancelDays !== undefined && `The last day to cancel is ${b.cancelDays} ${b.cancelDays === 1 ? "day" : "days"} before.`, b.note].filter(Boolean).join("\n");
+      return [{ uid: `${b.id}-${t.from}@bills.mini`, title: `${b.name}, ${amount}`, start: first.date, note, ...(t.once ? {} : { repeat: ruleOf(t, stop) }) }];
     });
   }).sort((a, b) => compareDays(a.start, b.start) || a.title.localeCompare(b.title));
 }
@@ -97,7 +98,7 @@ export const REASONS: Record<LeftReason, readonly [string, string]> = {
   currency: ["is in another currency", "are in another currency"],
   date: ["has a day that was not understood", "have a day that was not understood"],
   often: ["does not say how often in words Bills knows", "do not say how often in words Bills knows"],
-  once: ["is paid only once", "are paid only once"],
+  once: ["is paid only once, and has no day to come", "are paid only once, and have no day to come"],
   over: ["is marked as not running", "are marked as not running"],
   card: ["holds what looks like a whole card number", "hold what looks like a whole card number"],
   full: [`does not fit: Bills holds at most ${BILLS_MAX}`, `do not fit: Bills holds at most ${BILLS_MAX}`],
@@ -127,9 +128,10 @@ const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();
 const low = (s: string): string => oneLine(s).toLowerCase();
 
 /** How often as Bills counts it: "every 40 years" is more than it holds. */
-function rhythmOf(cell: string): { every: number; unit: Unit } | "once" | null {
+function rhythmOf(cell: string): { every: number; unit: Unit; once?: true } | null {
   const r = readOften(cell);
-  if (r === null || r === "once") return r;
+  if (r === null) return r;
+  if (r === "once") return parseRhythm(r);
   try { return parseRhythm(`${r.every} ${r.unit}`); } catch { return null; }
 }
 
@@ -252,7 +254,6 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     if (typeof amount !== "number") { leave(amount); continue; }
     const often = at(cells, used.often), rhythm = often ? rhythmOf(often) : { every: 1, unit: "month" as const };
     if (rhythm === null) { leave("often"); continue; }
-    if (rhythm === "once") { leave("once"); continue; }
     const stopped = at(cells, extra.cancelled), status = low(at(cells, extra.status));
     if (!stopped && /^(?:cancell?ed|inactive|ended|stopped|expired|no|false)$/.test(status)) { leave("over"); continue; }
     const dueCell = at(cells, used.due), exact = days.days[i], due: Due | null = !dueCell ? null : exact ? { next: exact } : readLoose(dueCell, rhythm.unit, today);
@@ -271,16 +272,18 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     const same = kept && readBill(rescaled({ ...kept.rest, ...words, id: newId(), name, cancelDays, ends: ends ?? undefined, rev: 1 }, cash), cash);
     if (same) {
       const was = billOut(same, cash, kept.on);
-      if (Math.round(was.amount * 10 ** cash.scale) === amount && was.every === rhythm.every && was.unit === rhythm.unit && (was.next ?? "") === (due?.next ?? "") && was.changesEachTime === flags.varies
+      if (Math.round(was.amount * 10 ** cash.scale) === amount && was.every === rhythm.every && was.unit === rhythm.unit && (was.howOften === "once") === !!rhythm.once && (was.next ?? "") === (due?.next ?? "") && was.changesEachTime === flags.varies
         && was.payMyself === flags.manual && was.freeTrial === flags.trial && was.lastDayOfMonth === flags.last && was.cancelled === !!stopped) {
         out.bills.push({ line, bill: { ...same, rev: 1 }, cut: false });
         continue;
       }
     }
+    const next = due?.next;
+    // One that was paid in the past is no bill any more.
+    if (rhythm.once && !stopped && (!next || next < today)) { leave("once"); continue; }
     try {
-      const next = due?.next;
       let bill = newBill(newId(), {
-        ...words, name, amount: toDecimal(amount, cash), howOften: `${rhythm.every} ${rhythm.unit}`, ...(next ? { next } : {}), ...(flags.varies ? { changesEachTime: true } : {}), ...(flags.manual ? { payMyself: true } : {}),
+        ...words, name, amount: toDecimal(amount, cash), howOften: rhythm.once ? "once" : `${rhythm.every} ${rhythm.unit}`, ...(next ? { next } : {}), ...(flags.varies ? { changesEachTime: true } : {}), ...(flags.manual || (rhythm.once && extra.manual < 0) ? { payMyself: true } : {}),
         ...(flags.last && next === lastDayOf(monthOf(next ?? "")) ? { lastDayOfMonth: true } : {}), ...(flags.trial && next && next > today ? { freeTrial: true } : {}), ...(cancelDays === undefined ? {} : { cancelDaysBefore: cancelDays }), ...(ends ? { ends } : {}),
       }, cash, today);
       const day = due?.day;

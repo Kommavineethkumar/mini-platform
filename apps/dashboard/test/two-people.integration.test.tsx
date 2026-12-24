@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Team today with three real people: one Portal, a Mini host for each, and the Dashboard's own page as each of them.
+// Team today, the shared lists, notices and questions with real people: one Portal, a Mini host for each, and the Dashboard's own page as each of them.
 // Runs only with MINI_E2E_BINARY (tools/e2e/two-people.ts); it needs `pnpm build` first.
 import type { Mini } from "@mini/sdk";
 import { expect, it, vi } from "vitest";
@@ -308,5 +308,78 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("dates: Asha adds one, everyone counts t
     a.p.leave();
     const again = await open("Asha");
     await until("the dates again", () => again.lines() === "yesterday: Retro, in 3 days: Release 2.4");
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("ask the team: everyone's counts move as people answer, a mind can change, words stay once answered, and the outcome is the same for all", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cy", { name: "Vic", role: "viewer" }], apps: [DASH] });
+  const pages: { leave(): void }[] = [];
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH), p = await page(m);
+    pages.push(p);
+    const box = () => p.root.querySelector<HTMLElement>('[data-testid="questions"]');
+    const by = (name: string, sel = "button") => [...document.querySelectorAll<HTMLButtonElement>(sel)].find((b) => (p.root.contains(b) || b.closest(".mini-portal, .mini-menu")) && (b.getAttribute("aria-label") ?? b.textContent) === name && !b.disabled);
+    const press = async (name: string, sel?: string) => (await until(`${name} for ${who}`, () => by(name, sel))).click();
+    const field = (name: string) => until(name, () => p.root.querySelector<HTMLInputElement>(`[name="question-${name}"]`));
+    // The page loads its questions on its own; the next page's modules must not take over before that. The sheet as well.
+    const { questions } = await import("../src/questionsState");
+    await until(`${who}'s questions`, () => questions(p.store).rows.value);
+    if (who === "Asha") { await press("More for Team today"); await press("Ask the team…", '[role="menuitem"]'); await field("ask"); }
+    return {
+      m, p, box, by, press, field, text: () => box()?.textContent ?? "",
+      answer: async (words: string) => (await until(`${words} for ${who}`, () => [...(box()?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find((r) => r.querySelector(".qs-t")?.textContent === words))).click(),
+      /** "Thai 1: Ben, Pizza 0" */
+      counts: () => [...(box()?.querySelectorAll(".qs-a") ?? [])].map((a) => { const who = [...a.querySelectorAll(".qs-who bdi")].map((x) => x.textContent).sort().join(" "); return `${a.querySelector(".qs-t")?.textContent} ${Number.parseInt(a.querySelector(".qs-n")?.textContent ?? "0", 10)}${who && `: ${who}`}`; }).join(", "),
+      async type(name: string, v: string) { const i = await field(name); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); },
+    };
+  };
+  try {
+    const a = await open("Asha"), b = await open("Ben"), c = await open("Cy"), v = await open("Vic");
+    for (const x of [a, b, c, v]) expect(x.box()).toBeNull(); // no question, nothing there
+
+    await a.type("ask", "Where for lunch on Friday?"); await a.type("answer-0", "Thai"); await a.type("answer-1", "Pizza"); await a.press("Ask");
+    await until("everyone reads it", () => [a, b, c, v].every((x) => x.counts() === "Thai 0, Pizza 0"));
+    expect(b.text()).toContain("Asha asks. Open until the end of tomorrow. Everyone sees who chose what.");
+    expect(v.box()?.querySelector('[role="radio"]')).toBeNull();
+    expect(v.text()).toContain("Only members can answer.");
+
+    // Ben and Cy answer at the same moment, and Ben changes his mind at once.
+    await Promise.all([b.answer("Thai"), c.answer("Thai")]);
+    await b.answer("Pizza");
+    await until("the counts everywhere", () => a.counts() === "Thai 1: Cy, Pizza 1: Ben" && v.counts() === a.counts() && b.counts() === "Thai 1: Cy, Pizza 1: You" && c.counts() === "Thai 1: You, Pizza 1: Ben");
+
+    // Answered: Asha can change when it closes, and nothing else.
+    await a.press("More for your question"); await a.press("Change…", '[role="menuitem"]');
+    await until("why", () => a.p.root.textContent?.includes("Somebody has answered, so the question and its answers stay as they are."));
+    expect(a.p.root.querySelector('[name="question-ask"]')).toBeNull();
+    await a.press("Cancel");
+
+    // An answer for Vic, or a question as Asha, from another hand shows nowhere; a viewer can write nothing.
+    const raw = await b.m.collab.room<Record<string, unknown>>("questions", { presenceMs: 0 }), look = await v.m.collab.room("questions", { presenceMs: 0 });
+    const asked = raw.entries().find((e) => e.id.startsWith("ask."));
+    if (!asked) throw new Error("no question");
+    const key = asked.id.split(".")[1], forVic = `answer.${key}.${t.of("Vic").id}`, value = { to: asked.by, rev: 1, picks: [0], name: "Vic" };
+    expect(raw.entries().map((e) => e.id.split(".")[0]).sort()).toEqual(["answer", "answer", "ask"]);
+    await raw.update(forVic, value); await raw.update(`ask.fake.${asked.by}`, { ...asked.value, ask: "Not from Asha" });
+    await until("it reaches Asha's host", async () => (await a.m.collab.room("questions", { presenceMs: 0 })).get(`ask.fake.${asked.by}`));
+    for (const x of [a, b, c, v]) { expect(x.text()).not.toContain("Not from Asha"); expect(x.text()).not.toContain("Vic"); }
+    await expect(look.update(forVic, value)).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+    expect(raw.presence()).toEqual([]);
+
+    // Cy leaves and comes back, and his answer is there. He takes it back.
+    c.p.leave();
+    const again = await open("Cy");
+    await until("his answer", () => again.counts() === "Thai 1: You, Pizza 1: Ben");
+    await again.press("Take back my answer");
+    await until("one answer left", () => [a, v].every((x) => x.counts() === "Thai 0, Pizza 1: Ben"));
+
+    // Asha closes it: the same outcome for everyone, and nobody can answer any more. Undone, it is open with its answers.
+    await a.press("More for your question"); await a.press("Close it now", '[role="menuitem"]');
+    await until("the outcome", () => [a, b, again, v].every((x) => x.box()?.querySelector(".qs-out")?.textContent === "Pizza, 1 of 1"));
+    expect(b.box()?.querySelector('[role="radio"]')).toBeNull();
+    await a.press("Undo");
+    await until("open again", () => b.counts() === "Thai 0, Pizza 1: You" && b.box()?.querySelector('[role="radio"]'));
+    await a.press("More for your question"); await a.press("Take down for everyone", '[role="menuitem"]');
+    await until("gone everywhere", () => [a, b, again, v].every((x) => x.box() === null));
   } finally { for (const p of pages) p.leave(); await t.end(); }
 }, 90_000);

@@ -21,6 +21,8 @@ import { makePoint, type MiniPoint } from "./pointParts";
 import { makeBar, type MiniBar } from "./barPreview";
 import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
+import { makePages } from "./pages";
+import { makePhone } from "./phone";
 import { makeShared } from "./shared";
 import { sharedKeyOf } from "@mini/types/sharedItem";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
@@ -47,6 +49,7 @@ import { installSwipeWatch } from "./swipes";
 import { installInk } from "./ink";
 import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
+import { watchThrown } from "./thrown";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
 import { ACCESS_CHANGED, hearAccess, type AccessChange } from "./accessChange";
@@ -177,7 +180,7 @@ export interface MiniEnv {
   root?: {
     classList: { toggle(c: string, on?: boolean): unknown };
     dataset?: Record<string, string | undefined>;
-    style?: { setProperty(k: string, v: string): void; removeProperty(k: string): unknown };
+    style?: { setProperty(k: string, v: string): void; removeProperty(k: string): unknown; colorScheme?: string };
     setAttribute?(k: string, v: string): void;
     removeAttribute?(k: string): void;
   } | null;
@@ -223,6 +226,7 @@ function roomPanesOf(raw: unknown): RoomPanes[] | undefined {
 }
 
 export function createMini(envOverride?: Partial<MiniEnv>) {
+  if (!envOverride && typeof window !== "undefined") watchThrown(window); // before the app's code: what it throws later can be said
   nameShiftTab(); // an app without the kit, too: Shift+Tab is "Tab" for every key listener it adds after this
   let env: MiniEnv | null = envOverride && envOverride.bridge && envOverride.fetch ? (envOverride as MiniEnv) : null;
   const getEnv = (): MiniEnv => (env ??= { ...defaultEnv(), ...envOverride } as MiniEnv);
@@ -288,6 +292,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const root = getEnv().root;
     root?.classList.toggle("mini", true);
     root?.classList.toggle("dark", t === "dark");
+    // The boot script wrote it on the root for the first frame (vite.ts), where the kit's own rule can't change it. Left as it was, a
+    // page whose theme changed keeps the old scheme: its see-through parts and native controls stay light in the dark.
+    if (root?.style?.colorScheme) root.style.colorScheme = t;
     if (!root?.dataset) return;
     if (material) root.dataset.material = material; else delete root.dataset.material;
   }
@@ -673,6 +680,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     b.on("room", (m) => { if (setRoom(m.room)) emit("room", room); });
     b.on("rect", (m) => emit("rect", frameRect(m)));
     b.on("shared.info", (m) => shared.heard(m));
+    b.on("phone.press", (m) => phone.heard(m));
     b.on("settings", (m) => { if (isRecord(m.settings)) { settingsRevision++; need().settings = m.settings; emit("settings", m.settings); } });
     b.on("command", (m) => void onCommand(b, m));
     b.on("slot", (m) => {
@@ -1001,6 +1009,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!opts.standalone && bridge.initMessage) applyInitBundle(bridge.initMessage);
       layoutEdit?.announce();
       shared.connected();
+      pages.connected();
+      phone.connected();
       announceMode(); // a consumer that subscribed or left while the handshake was in flight
       for (const fn of awaitingInit.splice(0)) if (applyListeners.has(fn)) deliverInit(fn);
       markReady();
@@ -1146,6 +1156,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const activities = makeActivities(callerBase, (name, fn) => mini.handle(name, fn));
   const duplicate = makeDuplicate((name, fn) => mini.handle(name, fn));
   const shared = makeShared({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; } });
+  const pages = makePages({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; }, handle: (name, fn) => mini.handle(name, fn) });
+  const phone = makePhone({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; } });
   const actionDid = makeActionDid((type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; });
   const surface = makeSurface((type, payload) => bridge?.post(type, payload), (name, fn) => mini.handle(name, fn));
   const link = makeLink(() => bridge ?? (() => { throw notReady(); })(), (name, fn) => mini.handle(name, fn));
@@ -1337,7 +1349,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     git: makeGit({ ...callerBase }),
     net: makeNet({ ...callerBase }),
     model: makeModel({ ...callerBase }),
-    /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`. Needs `condense`. HOST_API "condense". */
+    /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`, or translate it: `mini.condense.translate({ texts, to: "en" })`. Needs `condense`. HOST_API "condense". */
     condense: makeCondense({ ...callerBase }),
     vault: makeVault({ ...callerBase }),
     portal: makePortal({ ...callerBase }),
@@ -1359,6 +1371,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     duplicate,
     /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`. CONTRACT § 5, "Shared items". */
     shared: shared.api,
+    /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". */
+    pages: pages.api,
+    /** A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". */
+    phone: phone.api,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */
     surface,
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */

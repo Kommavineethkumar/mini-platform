@@ -1,29 +1,34 @@
 // @vitest-environment happy-dom
 // The real view over the real worker, on the test host: what a person sees and presses.
+import { applyMotion } from "@mini/kit";
 import { createTestHost } from "@mini/sdk/testing";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
+import { fakeSchedule } from "./schedule";
 
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(),
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.chores" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
     typed: () => ({ call }), call,
+    get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
 });
 import { App } from "../src/App";
 
-let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement, wide = false;
+let host: ReturnType<typeof createTestHost>, plan: ReturnType<typeof fakeSchedule>, restore: () => void, root: HTMLElement, wide = false;
 const settle = async (ms = 0) => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
 const send = (name: string, v: unknown) => { for (const fn of shell.listeners.get(name) ?? []) fn(v); };
 const run = (action: string, input: unknown) => host.run<{ chore: { id: string } }>(worker, action, input);
@@ -49,7 +54,9 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
 
 beforeEach(() => {
-  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
+  plan = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: plan.caps });
+  shell.settings = {}; shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {};
@@ -58,6 +65,35 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); });
+
+/** What is animated during `work`, on a page where every element stands under the one before it. */
+async function moving(work: () => Promise<void>): Promise<Element[]> {
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown }, seen: Element[] = [];
+  proto.animate = function (this: Element) { seen.push(this); const a = { cancel() {}, onfinish: null as null | (() => void), finished: Promise.resolve() }; setTimeout(() => a.onfinish?.(), 0); return a; };
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const y = [...document.querySelectorAll("*")].indexOf(this);
+    return { left: 0, top: y, right: 100, bottom: y + 10, width: 100, height: 10, x: 0, y, toJSON: () => ({}) } as DOMRect;
+  });
+  applyMotion("full");
+  try { await work(); } finally { applyMotion("system"); box.mockRestore(); delete proto.animate; }
+  return seen;
+}
+
+describe("a chore marked done", () => {
+  it("is seen to go to its new group once its message is gone, and stays in its place till then", async () => {
+    await run("chores.add.v1", { name: "Water the plants", rhythm: "3 days", lastDone: "2026-12-01" });
+    // Also last before and first after: the order alone does not say that it moved.
+    await run("chores.add.v1", { name: "Clean the oven", rhythm: "1 month", lastDone: "2026-10-01" });
+    await run("chores.add.v1", { name: "Service the boiler", rhythm: "1 year", lastDone: "2026-11-01" });
+    await mount();
+    await press("Mark Water the plants done");
+    expect(group("Due")).toContain("Water the plants");
+    const row = () => [...root.querySelectorAll("li")].find((li) => !li.closest("[data-exit]") && li.textContent?.includes("Water the plants"));
+    const seen = await moving(async () => { await press("Dismiss"); await settle(180); });
+    expect(group("Due")).not.toContain("Water the plants");
+    expect(seen).toContain(row());
+  });
+});
 
 describe("first run", () => {
   it("offers one thing to do, and adds a chore with Enter", async () => {
@@ -145,6 +181,48 @@ describe("the list", () => {
     expect(group("Soon")).toContain("Put off to 31 Dec");
     await press("Undo");
     expect(group("Due")).toContain("Change the water filter");
+  });
+  it("puts off until a day of one's own choosing, by keyboard", async () => {
+    await mount();
+    await press("Change the water filter");
+    await press("Not now"); await press("Until a day…");
+    await key(await type("Due again on", "2026-12-20"), "Enter");
+    expect(text() + document.body.textContent).toContain("Give a day after today to put it off to.");
+    await key(await type("Due again on", "2027-01-09"), "Enter");
+    expect(group("Later")).toContain("Put off to 9 Jan");
+    await press("Undo");
+    expect(group("Due")).toContain("Change the water filter");
+  });
+  it("takes back a Done long after its message has gone", async () => {
+    await mount();
+    await press("More for Back up the laptop");
+    expect(has("Not done today")).toBe(false);
+    await press("Back up the laptop"); await press("Close");
+    await press("Mark Back up the laptop done"); await press("Dismiss");
+    await press("More for Back up the laptop"); await press("Not done today");
+    expect(group("Soon")).toContain("last done 18 Dec");
+    await press("Undo");
+    expect(group("Later")).toContain("last done today");
+  });
+  it("shows a chore that was just added, whatever was looked for before", async () => {
+    await mount();
+    const places = document.querySelector<HTMLSelectElement>('select[aria-label="Place"]');
+    await act(async () => { if (places) { places.value = "Kitchen"; places.dispatchEvent(new Event("change", { bubbles: true })); } });
+    await press("Add chore");
+    await key(await type("What needs doing", "Wash the car"), "Enter");
+    expect(group("Due")).toContain("Wash the car");
+  });
+  it("saves with Enter from the number and the date boxes too", async () => {
+    await mount();
+    await press("Add chore");
+    await type("What needs doing", "Wash the car");
+    await key(await type("Every how many", "3"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(group("Due")).toContain("every 3 months");
+    await press("More for Wash the car"); await press("Done on another day…");
+    await key(await type("Day it was done", "2026-12-22"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(group("Later")).toContain("last done 22 Dec");
   });
   it("deletes with a way back, from the toast and from Deleted chores", async () => {
     await mount();
@@ -263,5 +341,41 @@ describe("bringing in a file", () => {
     await press("Take them back");
     expect(words()).toContain("Took back 1 chore from list.csv.");
     expect(words()).toContain("When did I last do that?");
+  });
+});
+
+describe("the morning reminder", () => {
+  const toggle = () => act(async () => { dialog()?.querySelector<HTMLElement>('[role="switch"]')?.click(); });
+  beforeEach(async () => { await run("chores.add.v1", { name: "Wash the car", rhythm: "1 month" }); });
+  it("is off until it is turned on, with a time, and says so in the menu", async () => {
+    await mount();
+    expect(plan.entries.size).toBe(0);
+    await press("More"); await press("Remind me in the morning");
+    expect(dialog()?.textContent).toContain("Only while Mini is open.");
+    await toggle();
+    await key(await type("Time", "07:30"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
+    expect(shell.settings).toEqual({ remind: true, remindAt: "07:30" });
+    expect(text()).toMatch(/Reminder on, at 0?7:30/);
+    await press("More");
+    expect(button("Remind me in the morning").getAttribute("aria-current")).toBe("true");
+    await press("Remind me in the morning"); await toggle(); await press("Save");
+    expect(plan.entries.size).toBe(0);
+    expect(text()).toContain("Reminder off");
+  });
+  it("stays off, and says why, when Mini does not allow it", async () => {
+    host.revoke("schedule");
+    await mount();
+    await press("More"); await press("Remind me in the morning"); await toggle(); await press("Save");
+    expect(dialog()?.textContent).toContain("has not been allowed to use schedule");
+    expect(shell.settings).toEqual({});
+  });
+  it("follows a change made in Settings, and is put back in the schedule when the view opens", async () => {
+    shell.settings = { remind: true, remindAt: "09:00" };
+    await mount();
+    expect(plan.entries.get("morning")?.spec.at).toBe("09:00");
+    await act(async () => { send("settings", { remind: false, remindAt: "09:00" }); }); await settle();
+    expect(plan.entries.size).toBe(0);
   });
 });

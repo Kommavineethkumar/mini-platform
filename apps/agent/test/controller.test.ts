@@ -716,6 +716,19 @@ describe("Terminal hand-off (SA8)", () => {
     await done();
   });
 
+  it("keeps the command that failed with the message, and does not say it to the model a second time", async () => {
+    const { c, requests, done } = await make();
+    const ran = { command: "npm run typecheck", cwd: "/w", session: "sess-7" };
+    c.applyLaunch(parseLaunch({ intent: "ask.agent", data: { prompt: "Fix it", attachments: [{ kind: "terminal", title: "typecheck", text: "error TS1", ran }] } }));
+    await c.send("Fix it");
+    await c.session.idle();
+    expect(JSON.stringify(requests)).not.toContain("sess-7");
+    const [listed] = await c.store.listConversations();
+    const saved = listed && await c.store.getConversation(listed.id);
+    expect(saved?.items.find((i) => i.kind === "user")).toMatchObject({ attachments: [{ kind: "terminal", label: "typecheck", ran }] });
+    await done();
+  });
+
   it("consumePrefill clears only the hand-off it was given, and a second hand-off replaces the first", async () => {
     const { c, done } = await make();
     c.applyLaunch(parseLaunch({ prefill: "one" }));
@@ -771,6 +784,21 @@ describe("send on request", () => {
 });
 
 describe("hand-offs to an open view", () => {
+  it("starts a new chat for \"New chat\" inside a project, with the project as a chip and nothing sent", async () => {
+    const { c, requests, emit, done } = await make();
+    const off = c.watchHandoffs();
+    emit("command", { name: "palette.ask", args: { text: "first" } });
+    await dispatched(requests, 1);
+    await c.session.idle();
+    expect(c.state.conv?.id).toBeTruthy();
+    emit("command", { name: "view.params", args: { params: { attachments: [{ kind: "text", title: "Trip", text: "Project: Trip" }], source: "project", send: true } } });
+    expect(c.state.conv).toBeUndefined();
+    expect(c.state.attachments).toMatchObject([{ kind: "text", text: "Project: Trip" }]);
+    expect(requests).toHaveLength(1);
+    off();
+    await done();
+  });
+
   it("palette.ask sends the text; view.params prefills", async () => {
     const { c, requests, emit, done } = await make();
     const off = c.watchHandoffs();

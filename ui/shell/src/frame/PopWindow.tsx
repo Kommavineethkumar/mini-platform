@@ -35,6 +35,7 @@ import { shortcutKey, wireShortcuts } from "../state/shortcuts";
 import { WINDOW_RUN_COMMANDS, wireRunKeys } from "./runKeys";
 import { wireFrameLink } from "./layoutEdit/frameLink";
 import { wireMaterialsInWindow } from "../state/materialsStore";
+import { wireSitesWaitInWindow } from "./sitesWait";
 import "./pop.css";
 import "./magnet.css";
 
@@ -77,7 +78,7 @@ export function RuntimeWindow() {
   useEffect(() => { requestWindows(); }, []);
   // My layout applies here too (the shell's chrome and every frame); editing happens in the main window. So does the chosen
   // material (labs.materials): the bar, the gutter and the pane heads wear it, light and dark, as the main window does.
-  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); }, []);
+  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); wireSitesWaitInWindow(); }, []);
   useEffect(() => (seed ? bindWebPopSelf(effectiveWebKey, seed.appId, seed.viewId, receivePopParams) : undefined), [effectiveWebKey, seed?.appId, seed?.viewId]);
   // The person's own keys, and the ones an app frame here hands over: into this window's sidebar and back (sidebarKey.ts).
   useEffect(() => { wireShortcuts(); return wireRunKeys(); }, []);
@@ -190,7 +191,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   useEffect(() => { document.title = `${nativeTitle} · Mini`; setNativeTitle(nativeTitle); }, [nativeTitle]);
   // The desktop tells every shell which pop-outs exist (it decides which window answers an app's UI actions).
   useEffect(() => { requestWindows(); }, []);
-  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); }, []);
+  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); wireSitesWaitInWindow(); }, []);
   useEffect(() => bindWebPopSelf(effectiveWebKey, appId, viewId, receivePopParams), [effectiveWebKey, appId, viewId]);
   // Ctrl/Cmd+W closes this window, like closing a view in the main one.
   useEffect(() => {

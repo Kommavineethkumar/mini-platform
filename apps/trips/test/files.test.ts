@@ -197,3 +197,14 @@ describe("hostile files", () => {
     expect(performance.now() - began).toBeLessThan(8000);
   });
 });
+
+describe("a trip that a team shares", () => {
+  it("is not one that a file goes into, and an import stays in one that is shared since", async () => {
+    const id = await add(), r = await bring(AIRLINE, id), before = inside(id);
+    host.kv.set(`trip:${id}`, { ...(host.kv.get(`trip:${id}`) as object), team: { scope: "w:1", project: "", place: "Mini HQ", by: { id: "u1", name: "Asha" }, self: { id: "u1", name: "Asha" }, going: [] } });
+    expect((await look(AIRLINE, id)).targets.map((t) => t.value)).toEqual(["new"]);
+    await expect(undo(r.undo)).rejects.toThrow("“Tuscany” is shared with Mini HQ now, so what came from trip.ics stays.");
+    expect(inside(id)).toEqual(before);
+    expect((await run("trips.import.last.v1", {})).last).toMatchObject({ trip: "Tuscany" });
+  });
+});

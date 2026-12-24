@@ -243,3 +243,38 @@ export function undoTabBookmarks(s: BookmarksState, saved: { folderId: string; i
   if (items.length === s.items.length && folders.length === s.folders.length) return s;
   return { folders, items };
 }
+
+/** Bookmarks taken out together, each with the place it had, in list order. */
+export interface TakenBookmark { item: Bookmark; index: number }
+
+/** Take several bookmarks out at once. The receipt holds the ones that were still there. */
+export function takeBookmarks(s: BookmarksState, ids: ReadonlySet<string>): { state: BookmarksState; taken: TakenBookmark[] } {
+  const taken = s.items.flatMap((item, index) => (ids.has(item.id) ? [{ item, index }] : []));
+  return { state: taken.length ? { ...s, items: s.items.filter((b) => !ids.has(b.id)) } : s, taken };
+}
+
+/** Put them back (Undo). First place first, so each lands where it was; one saved again since is left as it is. */
+export const putBookmarksBack = (s: BookmarksState, taken: readonly TakenBookmark[]): BookmarksState =>
+  taken.reduce((state, t) => restoreBookmark(state, t.item, t.index), s);
+
+/** Where bookmarks filed together came from: each one's id and the folder it was in. */
+export interface FiledBookmark { id: string; from: string | null }
+
+/** File several bookmarks in one folder (null: Unfiled). Nothing changes when that folder is gone. */
+export function fileBookmarks(s: BookmarksState, ids: ReadonlySet<string>, folder: string | null): { state: BookmarksState; filed: FiledBookmark[] } {
+  if (folder !== null && !s.folders.some((f) => f.id === folder)) return { state: s, filed: [] };
+  const filed = s.items.flatMap((b) => (ids.has(b.id) && b.folder !== folder ? [{ id: b.id, from: b.folder }] : []));
+  const moving = new Set(filed.map((f) => f.id));
+  return { state: filed.length ? { ...s, items: s.items.map((b) => (moving.has(b.id) ? { ...b, folder } : b)) } : s, filed };
+}
+
+/** File them back (Undo). One moved again since stays where it is; a folder deleted since leaves its bookmark Unfiled. */
+export function fileBookmarksBack(s: BookmarksState, filed: readonly FiledBookmark[], movedTo: string | null): BookmarksState {
+  const from = new Map(filed.map((f) => [f.id, f.from]));
+  const known = new Set(s.folders.map((f) => f.id));
+  return { ...s, items: s.items.map((b) => {
+    const back = from.get(b.id);
+    if (back === undefined || b.folder !== movedTo) return b;
+    return { ...b, folder: back !== null && known.has(back) ? back : null };
+  }) };
+}

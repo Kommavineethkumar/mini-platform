@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago, useListMotion, shortcutTitle } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
@@ -16,6 +16,7 @@ import { pressLine, pressRows, type StepsRead } from "../core/planSteps";
 import { useActedSettle, useFolds } from "./motion";
 import { useEnterSend } from "./useEnterSend";
 import { useNewestLine } from "./useNewestLine";
+import { QUIET_LINE } from "../core/app/noAnswer";
 import { useReplace } from "./useReplace";
 
 /** The running turn's line: the step in progress while a planned reply is written (Labs), else the engine's own line. */
@@ -44,6 +45,8 @@ export interface ThreadRun {
    * (core/planSteps.ts). While it writes with a plan, the turn's line says the step ("Step 2 of 4: Add a total row").
    */
   steps?: StepsRead;
+  /** The AI model has given no word for a while (core/app/noAnswer.ts). */
+  quiet?: boolean;
 }
 
 /** Plan first: the one question Builder needs answered before it can make the app. The next thing sent is the answer. */
@@ -516,6 +519,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     [lineUp?.lifted ? undefined : running?.ask, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.question],
     [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, ask?.answering?.soFar, ask?.asked.length],
   );
+  // The box under the app and the column beside it show different lengths of the same chat: each opens at its end.
+  useLayoutEffect(toNewest, [docked, toNewest]);
   // The changes in line come, go and change places as the person asks. The chat ends with them, so what stands above them in it
   // is followed too: taking one out brings the whole chat down, not only the rows.
   useListMotion(logRef, (lineUp?.waiting ?? []).map((l) => l.id));
@@ -652,6 +657,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. The clock
                 beside it says the change is alive when one step takes long (affectUI's Thinking State keeps the same count). */}
             {running.progress && <div class="bd-turn-run"><p class="bd-turn-progress mini-shimmer">{runLine(running)}</p><RunClock /></div>}
+            {running.progress && running.quiet && <p class="bd-turn-quiet muted" role="status">{QUIET_LINE}</p>}
             <PlanView plan={running.plan} />
             {running.uses && (
               <div class="bd-turn-cap">
@@ -696,6 +702,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           <article class="bd-turn bd-turn-unsent" role="status">
             <p class="bd-turn-ask">{splitPointed(unsent.ask).said}</p>
             <PointedLine names={splitPointed(unsent.ask).pointed} />
+            {/* No app yet: the stage says what happened, with the ways on. Under it the box only keeps the words. */}
             {unsent.onRetry ? (
               <div class="bd-turn-problem">
                 <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span><b>That change didn't go through.</b> {plainFailure(unsent.message)}</span></p>
@@ -704,7 +711,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
                   <Button kind="ghost" size="sm" onClick={() => fill({ id: "follow-up", ask: splitPointed(unsent.ask).said, why: "" })}>Change what I asked</Button>
                 </div>
               </div>
-            ) : <p class="bd-turn-line muted"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>This didn't work, so there is no app yet.</span></p>}
+            ) : !docked && <p class="bd-turn-line muted"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>This didn't work, so there is no app yet.</span></p>}
           </article>
         )}
         {lineUp && <LineView line={lineUp} running={running !== undefined} />}

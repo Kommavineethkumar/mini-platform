@@ -6,7 +6,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { type Chore, compareRows, problem, readChore, rowOf } from "./core";
 import { localDay } from "./days";
 import { choreEvents, choresCsv, CSV_CHARS_MAX, type Field, type FileChoices, type FileRead, planChores, readChoresFile, REASONS, ROWS_MAX } from "./files";
-import { capital } from "./glances";
+import { capital } from "./days";
 import type { Undo } from "./worker";
 
 export interface LastImport { id: string; name: string; count: number; at: number }

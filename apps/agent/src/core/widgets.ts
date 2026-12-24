@@ -211,7 +211,7 @@ function botWords(b: FleetBot): { badge: string; tint: Tint; subtitle: string } 
 export function botsWidget(bots: readonly FleetBot[], input: { limit?: number } | undefined, now = Date.now()): AgentWidget {
   const limit = clampInt(input?.limit, 5, 1, 20);
   const agent = { app: APP_ID, view: "main" };
-  if (!bots.length) return { kind: "empty", title: "Bots", updatedAt: now, empty: { text: "No bots yet. A bot does a job for you by itself. Make one in Bot Studio." }, footer: { text: "Open the Agent", open: agent }, glance: { text: "No bots yet", icon: "agent" } };
+  if (!bots.length) return { kind: "empty", title: "Bots", updatedAt: now, empty: { text: "No bots yet. A bot does a job for you by itself. Make one in Bots." }, footer: { text: "Open the Agent", open: agent }, glance: { text: "No bots yet", icon: "agent" } };
   const list = [...bots].sort((a, b) => botRank(a) - botRank(b) || b.updatedAt - a.updatedAt);
   const attention = list.filter(needsAttention).length;
   const active = list.filter((b) => b.enabled && !b.paused).length;

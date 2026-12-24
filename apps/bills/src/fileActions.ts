@@ -5,7 +5,7 @@ import { icsFile } from "@mini/bring/ics";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type Bill, isCancelled, problem } from "./core";
 import { currencyOf } from "./currencies";
-import { dateText, localDay, rhythmText } from "./days";
+import { dateText, localDay } from "./days";
 import { billEvents, billsCsv, CSV_CHARS_MAX, type Field, type FileChoices, type FileRead, planBills, readBillsFile, REASONS, ROWS_MAX } from "./files";
 import { type Cash, plainMoney } from "./money";
 import { billOut, billsWord, byWhen } from "./outlook";
@@ -90,7 +90,7 @@ export function fileActions(store: Store) {
       ].filter(Boolean);
       return {
         adds: rows.length, message: missing ? "Choose which columns hold the name and the amount." : rows.length ? `${billsWord(rows.length)} to add.` : "Nothing to add.",
-        sample: rows.slice(0, 5).map(({ b, o }) => [b.name, o.next ? dateText(o.next, day) : isCancelled(b) ? "cancelled" : "ended", rhythmText(o.every, o.unit), say(cash)(o.amount, o.changesEachTime)]),
+        sample: rows.slice(0, 5).map(({ b, o }) => [b.name, o.next ? dateText(o.next, day) : isCancelled(b) ? "cancelled" : "ended", o.howOften, say(cash)(o.amount, o.changesEachTime)]),
         notes, ...leftParts(plan.left, REASONS), columns: file.columns.map((c) => short(c, 60)), used: file.used, dayFirst: file.dayFirst, ...(file.dayUnclear && file.used.due >= 0 ? { dayExample: file.dayUnclear } : {}),
       };
     },

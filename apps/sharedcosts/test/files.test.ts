@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { groupNameOf } from "../src/files";
 import worker, { type Actions, type Undo } from "../src/worker";
+import { spendingBeside } from "./neighbour";
 import { mismatch } from "./schema";
 
 let host: ReturnType<typeof createTestHost>, restore: () => void;
@@ -214,5 +215,45 @@ describe("hostile files", () => {
   });
   it("names a group after its file", () => {
     expect(["goa-trip_2026-12-24_export.csv", "shared-costs.csv", ".csv", "flat (2).csv"].map((n) => groupNameOf(n, 60))).toEqual(["Goa trip", "Shared costs", "Shared costs", "Flat"]);
+  });
+});
+
+describe("beside a team and Spending", () => {
+  const share = (id: string) => host.kv.set(`group:${id}`, { ...(host.kv.get(`group:${id}`) as object), team: { scope: "w:1", project: "", place: "Mini HQ", by: { id: "u1", name: "Asha" }, self: "u1" } });
+  it("offers no group that a team shares, and leaves an import in one that is shared since", async () => {
+    const r = await bring(SPLITWISE, { me: 0 }), id = r.group?.id ?? "", before = [...host.kv.keys()].sort();
+    share(id);
+    const p = await look(SPLITWISE, { me: 0, target: id });
+    expect([p.target, p.targets.map((t) => t.value)]).toEqual(["new", ["new"]]);
+    await expect(undo(r.undo)).rejects.toThrow("“Goa trip” is shared with Mini HQ now, so what came from goa-trip_2026-12-24_export.csv stays.");
+    expect([...host.kv.keys()].sort()).toEqual(before);
+    expect((await run("sharedcosts.import.last.v1", {})).last).toMatchObject({ count: 5 });
+  });
+  it("keeps a group it made once the person gave it another name or a trip", async () => {
+    const r = await bring(SPLITWISE, { me: 0 });
+    await run("sharedcosts.group.update.v1", { group: r.group?.id ?? "", name: "Our Goa" });
+    expect((await undo(r.undo)).message).toBe("Took back 4 costs and 1 payment from Our Goa.");
+    expect(await groups()).toEqual(["Our Goa"]);
+  });
+  it("takes the shares that went into Spending out again, and says when one stays", async () => {
+    const spending = spendingBeside("EUR");
+    restore(); host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), actions: spending.actions }); restore = host.clock.install();
+    const r = await bring(SPLITWISE, { me: 0 }), costs = (await full()).entries.filter((e) => e.kind === "cost" && ["Dinner", "Taxi, airport"].includes(e.what));
+    for (const e of costs) await run("sharedcosts.spending.set.v1", { id: e.id });
+    expect(await spending.rows()).toHaveLength(2);
+    const [one] = await spending.entries();
+    await spending.run("spending.update.v1", { id: one?.id, amount: 1 });
+    expect(await undo(r.undo)).toEqual({ removed: 5, deletedGroup: r.group?.id, message: "Took back the group Goa trip with 4 costs and 1 payment. Your share stays in Spending, because you changed it there. Your share is taken out of Spending too." });
+    expect(await spending.rows()).toHaveLength(1);
+  });
+  it("keeps a person that a deleted cost still needs", async () => {
+    const r = await bring(SPLITWISE, { me: 0 }), group = r.group?.id ?? "";
+    await run("sharedcosts.cost.add.v1", { group, what: "Ours", amount: 10 });
+    const mine = await run("sharedcosts.cost.add.v1", { group, what: "Late", amount: 9, for: ["Ben", "Ana"] });
+    await run("sharedcosts.cost.update.v1", { id: (await full()).entries.find((e) => e.what === "Ours")?.id ?? "", for: ["Ana", "Me"] });
+    const gone = await run("sharedcosts.entry.delete.v1", { id: mine.entry.id });
+    await undo(r.undo);
+    await undo(gone.undo);
+    expect((await full()).entries.map((e) => e.what).sort()).toEqual(["Late", "Ours"]);
   });
 });

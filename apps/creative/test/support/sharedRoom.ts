@@ -5,11 +5,11 @@ import { validItem, type Entry, type Item, type Person } from "../../src/model";
 type Cb = (e: unknown) => void;
 type Op = { op: "set"; id: string; value: Item; ifSeq?: number } | { op: "del"; id: string };
 
-export function sharedRoom(first: Entry<Item>[] = [], key = "k") {
-  const held = new Map<string, { value: Item; seq: number }>();
+export function sharedRoom(first: Entry<Item>[] = [], key = "k", arrangement: Record<string, unknown> = {}) {
+  const held = new Map<string, { value: Item; seq: number; at: number }>();
   const subs = new Set<{ type: string; cb: Cb }>();
   let seq = 0;
-  for (const e of first) held.set(e.id, { value: e.value, seq: ++seq });
+  for (const e of first) held.set(e.id, { value: e.value, seq: ++seq, at: Date.now() });
   const list = () => [...held].map(([id, h]) => ({ id, ...h }));
   let now = list();
   const changed = () => { now = list(); for (const s of [...subs]) if (s.type === "change") s.cb({}); };
@@ -19,16 +19,18 @@ export function sharedRoom(first: Entry<Item>[] = [], key = "k") {
     await gate.wait;
     if (gate.fail) throw gate.fail;
     for (const o of ops) if (o.op === "set") { const why = validItem(o.id, o.value); if (why) throw new Error(why); }
-    for (const o of ops) if (o.op === "set") held.set(o.id, { value: o.value, seq: ++seq }); else held.delete(o.id);
+    for (const o of ops) if (o.op === "set" && o.ifSeq !== undefined && o.ifSeq !== (held.get(o.id)?.seq ?? 0)) throw Object.assign(new Error("Someone else changed this a moment ago."), { collabCode: "collab_conflict" });
+    for (const o of ops) if (o.op === "set") held.set(o.id, { value: o.value, seq: ++seq, at: Date.now() }); else held.delete(o.id);
     changed();
   };
   const as = (self: Person, readOnly = false) => ({
     scope: { kind: "workspace", key, label: { workspace: "Team" }, self, role: readOnly ? "viewer" : "member", capabilities: { canWrite: !readOnly, canArrange: !readOnly, canRead: true, isPersonal: false } }, status: "live", readOnly,
     capabilities: { canArrange: !readOnly, canRead: true, canWrite: !readOnly },
     entries: () => now, get: (id: string) => now.find((e) => e.id === id),
-    arrangement: () => ({}), arrange: async () => {}, presence: () => [], freshPresence: () => [], setPresence: () => {}, close: () => {},
+    arrangement: () => arrangement, arrange: async (patch: Record<string, unknown>) => { Object.assign(arrangement, patch); for (const s of [...subs]) if (s.type === "arrange") s.cb({}); }, presence: () => [], freshPresence: () => [], setPresence: () => {}, close: () => {},
     subscribe: (type: string, cb: Cb) => { const s = { type, cb }; subs.add(s); return () => { subs.delete(s); }; },
-    update: (id: string, value: Item) => write([{ op: "set", id, value }]),
+    update: async (id: string, value: Item, o: { ifSeq?: number } = {}) => { await write([{ op: "set", id, value, ...o }]); return now.find((e) => e.id === id); },
+    remove: (id: string) => write([{ op: "del", id }]),
     batch: (ops: Op[]) => write(ops),
     patch: async (id: string, fields: Partial<Item>, base: Item) => {
       const is = held.get(id)?.value;

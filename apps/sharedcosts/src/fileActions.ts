@@ -7,6 +7,7 @@ import { andWords, type Entry, type Group, GROUP_NAME_MAX, isPayment, NO_SUMS, t
 import { type CostsFile, CSV_CHARS_MAX, groupNameOf, guessMe, matchPeople, planCosts, readCostsFile, REASONS, tooLong } from "./files";
 import { plainMoney } from "./money";
 import { change, createWith, type Draft, getMany, listGroups, myName, open, refuse } from "./store";
+import { takeAway, WORDS } from "./spending";
 import type { Undo } from "./worker";
 import { countWord, paidWords, titleOf } from "./words";
 
@@ -37,12 +38,23 @@ function readKept(v: unknown): Kept[] {
   return files.flatMap((f) => (isObj(f) && typeof f.id === "string" && typeof f.name === "string" && typeof f.group === "string" && typeof f.groupId === "string" && typeof f.count === "number" && typeof f.at === "number"
     ? [{ id: f.id, name: f.name, group: f.group, groupId: f.groupId, count: f.count, at: f.at, ...(f.made === true ? { made: true as const } : {}), people: texts(f.people), marks: texts(f.marks) }] : []));
 }
-/** The same entry gives the same short mark (FNV-1a), whatever order its fields come back from storage in. */
+/** The same entry gives the same short mark (FNV-1a), whatever order its fields come back from storage in. That its share was
+ *  written into Spending is no change to the entry. */
 function markOf(e: Entry): string {
-  const text = JSON.stringify(Object.entries(e).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const text = JSON.stringify(Object.entries(e).filter(([k]) => k !== "spent").sort(([a], [b]) => (a < b ? -1 : 1)));
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(36);
+}
+
+/** Takes the shares of these entries out of Spending, and says what became of them. */
+async function sharesOut(ctx: WorkerCtx, entries: readonly Entry[]): Promise<string[]> {
+  const said = new Map<string, number>();
+  for (const e of entries) {
+    const words = !isPayment(e) && e.spent ? await takeAway(ctx, e.id) : undefined;
+    if (words) said.set(words, (said.get(words) ?? 0) + 1);
+  }
+  return [...said].map(([words, n]) => (n === 1 ? words : words === WORDS.removed ? `${n} of your shares are taken out of Spending too.` : words === WORDS.left ? `${n} of your shares stay in Spending, because you changed them there.` : words));
 }
 
 const entriesWord = (all: readonly object[]): string => {
@@ -61,7 +73,8 @@ export function fileActions(random: () => string) {
     return file;
   }
   async function around(ctx: WorkerCtx, file: CostsFile, input: FileInput): Promise<{ me: number; targets: { value: string; label: string }[]; target: string; name: string }> {
-    const groups = (await listGroups(ctx)).filter((g) => !g.archived && g.currency === file.currency), name = groupNameOf(typeof input.name === "string" ? input.name : "", GROUP_NAME_MAX);
+    // An import and its way back are written in one step, which only a group of the person's own allows.
+    const groups = (await listGroups(ctx)).filter((g) => !g.archived && !g.team && g.currency === file.currency), name = groupNameOf(typeof input.name === "string" ? input.name : "", GROUP_NAME_MAX);
     const me = Number.isInteger(input.me) && (input.me as number) >= 0 && (input.me as number) < file.people.length ? (input.me as number) : guessMe(file, await myName(ctx));
     // A group that already has everyone of the file is most likely the one it came from.
     const all = (g: Group): boolean => { const m = matchPeople(file, me, g.people, () => ""); return typeof m !== "string" && !m.fresh.length; };
@@ -130,22 +143,30 @@ export function fileActions(random: () => string) {
     async "sharedcosts.import.undo.v1"(input: { id: string }, ctx: WorkerCtx) {
       const before = (await getMany(ctx, [IMPORTS]))[IMPORTS], file = readKept(before).find((f) => f.id === input?.id);
       if (!file) throw refuse("That import can no longer be taken back.", "not_found");
-      return change(ctx, file.groupId, (d) => {
-        const start = `${file.groupId}.${file.id}-`, all = d.entries;
-        const gone = all.filter((e) => e.id.startsWith(start) && file.marks[Number(e.id.slice(start.length))] === markOf(e)), stayed = file.marks.length - gone.length;
+      const start = `${file.groupId}.${file.id}-`;
+      const goneOf = (d: Draft): Entry[] => {
+        // The others of the group count on these costs, and some may have settled them.
+        if (d.group.team) throw refuse(`“${d.group.name}” is shared with ${d.group.team.place} now, so what came from ${file.name} stays. Delete what is not needed one by one.`, "conflict");
+        return d.entries.filter((e) => e.id.startsWith(start) && file.marks[Number(e.id.slice(start.length))] === markOf(e));
+      };
+      // Their shares go out of Spending first: were this to stop halfway, the import is still here to be taken back again.
+      const spending = await sharesOut(ctx, goneOf(await open(ctx, file.groupId)));
+      const r = await change(ctx, file.groupId, (d) => {
+        const all = d.entries, gone = goneOf(d), stayed = file.marks.length - gone.length;
         d.beside.checks[IMPORTS] = { present: true, value: before };
         d.beside.entries[IMPORTS] = { v: 1, files: readKept(before).filter((f) => f.id !== file.id) };
         const left = stayed ? ` ${stayed === 1 ? "1 you changed or deleted since was left as it is." : `${stayed} you changed or deleted since were left as they are.`}` : "";
-        if (file.made && gone.length === all.length && !stayed && d.group.people.every((p) => p.me || file.people.includes(p.id))) {
+        if (file.made && gone.length === all.length && !stayed && d.group.name === file.group && !d.group.trip && d.group.people.every((p) => p.me || file.people.includes(p.id))) {
           d.group = { ...d.group, deleted: Date.now() };
           return () => ({ removed: gone.length, deletedGroup: d.group.id, message: `Took back the group ${d.group.name} with ${entriesWord(gone)}.` });
         }
         d.takeAll(new Set(gone.map((e) => e.id)));
-        const used = new Set(d.entries.flatMap((e) => (isPayment(e) ? [e.from, e.to] : [...e.paid, ...e.of].map(([p]) => p))));
+        const used = new Set([...d.entries, ...d.trash.map((t) => t.entry)].flatMap((e) => (isPayment(e) ? [e.from, e.to] : [...e.paid, ...e.of].map(([p]) => p))));
         const people = d.group.people.filter((p) => used.has(p.id) || !file.people.includes(p.id));
         if (people.length >= 2) d.group = { ...d.group, people };
         return () => ({ removed: gone.length, message: `Took back ${entriesWord(gone)} from ${d.group.name}.${left}` });
       });
+      return { ...r, message: [r.message, ...spending].join(" ") };
     },
 
     async "sharedcosts.import.last.v1"(_input: Record<string, never>, ctx: WorkerCtx) {

@@ -56,7 +56,9 @@ describe("Download a copy", () => {
   it("says the file by name and where to look, and goes on saying it once the sheet is closed", async () => {
     await about();
     await press("Download");
-    expect(files).toEqual(["team-tally.minipkg"]);
+    // The file is made by code that is fetched on the first press, which takes as long as it takes.
+    await vi.waitFor(() => expect(files).toEqual(["team-tally.minipkg"]), 5000);
+    await settle();
     expect(toast()).toBe("Downloaded team-tally.minipkgLook for it in your Downloads folder.");
     await press("Close");
     expect(toast()).toContain("Downloaded team-tally.minipkg");
@@ -66,11 +68,12 @@ describe("Download a copy", () => {
     vi.mocked(installPackage).mockImplementationOnce(() => { throw new Error("The app is too large to save."); });
     await about();
     await press("Download");
+    await vi.waitFor(() => expect(toast()).toBeTruthy(), 5000);
     expect(files).toEqual([]);
     expect(toast()).toBe("Couldn't download team-tally.minipkgThe app is too large to save.");
     await press("Download");
+    await vi.waitFor(() => expect(toast()).toContain("Downloaded team-tally.minipkg"), 5000);
     expect(root.querySelectorAll(".mini-toast")).toHaveLength(1);
-    expect(toast()).toContain("Downloaded team-tally.minipkg");
   });
 
   it("does not come up again after the person has been to Start", async () => {

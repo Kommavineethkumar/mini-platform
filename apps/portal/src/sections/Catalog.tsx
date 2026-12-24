@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago, textPx } from "@mini/kit";
+import { Button, Chip, ChipGroup, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
 import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead } from "../kitx";
@@ -309,14 +309,14 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       </Fold>
 
       {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={chooseAvailability} />}
-      {!pending && <div class="muted" style={{ fontSize: textPx(12.5) }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}
+      {!pending && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}
       {pending && <div onCompositionStart={() => composeNote(true)} onCompositionEnd={e => {
         if (e.target instanceof HTMLTextAreaElement) changeNote(e.target.value);
         composeNote(false);
       }}>
         <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={changeNote} placeholder="Why you decided this" />
       </div>}
-      {!pending && <div class="muted" style={{ fontSize: textPx(12.5) }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Sent back" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
+      {!pending && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Sent back" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
     </Sheet>
   );
 }
@@ -434,9 +434,9 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
         {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} disabled={locked} onChange={(target) => changeAudience({ target })} options={[{ value: "", label: targets.length ? "Choose…" : "None available" }, ...targets.map((t) => ({ value: t.id, label: duplicates.has(t.name) ? `${t.name} · ${t.path}` : t.name }))]} />}
       </div>
       {canRequire && <Select label="Make it" value={availability} disabled={locked} onChange={(availability) => changeAudience({ availability })} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
-      <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you are allowed to approve that scope yourself."}</Note>
+      <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you may approve them there yourself."}</Note>
       {unconfirmed && <div role="status">Portal did not confirm this publication. {kind === "user" ? "Look for this version in Mini Library before uploading again." : "Open Requests to check before uploading again."} Nothing was resent.</div>}
-      {err && <div role="alert" style={{ fontSize: textPx(12.5), color: "var(--danger-ink)" }}>{err}</div>}
+      {err && <div role="alert" style={{ fontSize: "var(--pt-fs-sm)", color: "var(--danger-ink)" }}>{err}</div>}
     </Dialog>
   );
 }
@@ -465,7 +465,7 @@ function Templates() {
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-end", flexWrap: "wrap" }}>
         <Select label="Template for" width={260} value={target} options={targets} onChange={next => { selectedTarget.current = next; setOpened(undefined); setTarget(next); }} />
-        <div class="muted" style={{ fontSize: textPx(12.5), flex: 1, minWidth: 220 }}>Choose the required and suggested apps for people joining an organisation or workspace. A template does not confirm which apps a teammate can receive or has installed.</div>
+        <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", flex: 1, minWidth: 220 }}>Choose the required and suggested apps for people joining an organisation or workspace. A template does not confirm which apps a teammate can receive or has installed.</div>
       </div>
       <Async res={tpls} rows={3}>
         {() => <Async res={cat} rows={1}>{(items) => <TemplateEditor target={target} targetName={targetName} existing={existing} catalog={items.map((c) => ({ id: c.packageId, name: c.name }))} onSaved={tpls.reload} onCreated={id => setOpened({ target, id })} />}</Async>}
@@ -733,7 +733,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           }}>Keep my draft against this revision</Button>
           : <Note>This is not the same reviewed template. Reopen this target to edit the current template.</Note>}
       </Section>}
-      {items.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
+      {items.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
         <TableRows keys={items.map((i) => i.packageId)}><Table label="Apps in this template" rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
             <Tile icon="box" size={24} />
@@ -783,7 +783,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
             undefined, () => setCleanItems(items), onWriteError);
         }}>Save template</Button>
       </div>
-      {existing && revision === undefined && <Note>This Portal does not expose a review revision for this template. Existing templates cannot be saved or deleted safely.</Note>}
+      {existing && revision === undefined && <Note>Your organisation’s server is too old to say if someone else changed this template, so it cannot be saved or deleted here.</Note>}
     </div>
   );
 }

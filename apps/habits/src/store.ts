@@ -93,6 +93,14 @@ export async function allMarks(ctx: WorkerCtx, h: Habit, today: number): Promise
   return marks;
 }
 
+/** What can still be brought back, the last one deleted first. */
+export async function deletedHabits(ctx: WorkerCtx, now: number): Promise<{ habit: Habit; at: number }[]> {
+  return (await getPrefix(ctx, GONE)).flatMap(({ value }) => {
+    const v = value as { at?: unknown; habit?: unknown } | null, habit = readHabit(v?.habit), at = Number(v?.at);
+    return habit && at > now - KEEP_DELETED_MS ? [{ habit, at }] : [];
+  }).sort((a, b) => b.at - a.at);
+}
+
 /** Out of every list, and kept with its history for 30 days so it can be brought back. */
 export async function removeHabit(ctx: WorkerCtx, h: Habit, now: number): Promise<void> {
   const stored = await get(ctx, habitKey(h.id));
@@ -107,9 +115,11 @@ export async function removeHabit(ctx: WorkerCtx, h: Habit, now: number): Promis
   }
 }
 
-export async function restoreHabit(ctx: WorkerCtx, id: string): Promise<Habit> {
+/** `check` may refuse it as it is now. */
+export async function restoreHabit(ctx: WorkerCtx, id: string, check: (h: Habit) => void): Promise<Habit> {
   const key = `${GONE}${id}`, kept = await get(ctx, key), stored = (kept as { habit?: unknown } | undefined)?.habit, h = readHabit(stored);
   if (!h) throw notFound("That habit can no longer be brought back.");
+  check(h);
   const r = await kv<{ swapped: boolean }>(ctx, "compareExchangeMany", { checks: { [key]: slot(kept), [habitKey(id)]: { present: false } }, entries: { [habitKey(id)]: stored }, deleteKeys: [key] });
   if (!r.swapped) throw conflict("That habit is already back.");
   return h;

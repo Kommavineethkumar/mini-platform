@@ -23,7 +23,7 @@ describe("Board widgets", () => {
     expect(checkManifest(manifest)).toEqual([]);
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
     for (const w of manifest.widgets) expect(se[w.action]).toBe("none");
-    expect(manifest.widgets.map((w) => w.id)).toEqual(["due-soon", "my-open"]);
+    expect(manifest.widgets.map((w) => w.id)).toEqual(["due-soon", "my-open", "today"]);
     expect(manifest.intents.map((i) => [i.intent, i.action])).toEqual([["create.task", "teamboard.task.create.v1"], ["share.url", "teamboard.task.create.v1"]]);
   });
 
@@ -34,7 +34,7 @@ describe("Board widgets", () => {
     ]), undefined, NOW);
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items!.map((i) => i.id)).toEqual(["t2", "t5", "t1"]);
-    expect(w.items![0]).toMatchObject({ tint: "danger", subtitle: "Overdue 2 d · Priya Raman", open: { app: "dev.mini.teamboard", view: "main", params: { task: "t2" } } });
+    expect(w.items![0]).toMatchObject({ tint: "danger", subtitle: "Overdue 2 days · Priya Raman", open: { app: "dev.mini.teamboard", view: "main", params: { task: "t2" } } });
     expect(w.items![1]!.tint).toBe("warn");
     expect(w).toMatchObject({ value: 3, subtitle: "due, 1 overdue", glance: { text: "3 due, 1 overdue", icon: "flag" } });
     expect(w.footer).toBeUndefined();
@@ -133,9 +133,12 @@ describe("Board widgets", () => {
     const own = new Set(manifest.actions.map((a) => a.id));
     for (const w of manifest.widgets) {
       expect(checkWidgetData(w.preview)).toBeNull();
-      expect(w.placements).toContain("sidebar");
-      expect(own.has(w.preview.add.id)).toBe(true);
-      for (const i of w.preview.items) expect(own.has(i.action.id) && own.has(i.action.undo.id)).toBe(true);
+      expect(w.placements).toContain(w.id === "today" ? "dashboard" : "sidebar");
+      // Today's tasks (Labs: Plan today) is read here and changed on the board, where the plan is made.
+      if (w.id === "today") continue;
+      const preview = w.preview as { add: { id: string }; items: { action: { id: string; undo: { id: string } } }[] };
+      expect(own.has(preview.add.id)).toBe(true);
+      for (const i of preview.items) expect(own.has(i.action.id) && own.has(i.action.undo.id)).toBe(true);
     }
   });
 

@@ -422,6 +422,12 @@ export interface FileRecord {
 
 export type WaitFor = { kind: "sign-in" | "mfa" | "captcha" | "other"; appId?: string; tabId?: string };
 
+/**
+ * A command that failed in a Terminal session, as the person ran it, and where. It comes only with the person's own hand-off from the
+ * Terminal ("Ask the Agent about it") and is never read by a model: it is what "Put in Terminal" offers once files changed.
+ */
+export interface RanCommand { command: string; cwd?: string; session?: string }
+
 export interface ContextAttachment {
   /** `skill` is a `/name` the person invoked; `image` is a base64 image block sent directly to `model/complete`. */
   kind: "page" | "terminal" | "file" | "text" | "skill" | "image" | "memory" | "bot" | "run" | "doc" | "chat";
@@ -448,6 +454,8 @@ export interface ContextAttachment {
    * sees it under the same notice as a web page (`userContent`), an image included.
    */
   untrusted?: true;
+  /** Of a `terminal` attachment: the command that failed, to offer it again (ui/afterChanges.tsx). Not part of the prompt. */
+  ran?: RanCommand;
   /** When the note a `doc` chip from the split holds last changed (`notes.get.v1`'s `updatedAt`), so a write to it can be guarded. */
   updatedAt?: number;
 }
@@ -456,7 +464,7 @@ export interface ContextAttachment {
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -1149,6 +1157,8 @@ export interface PromptTemplate {
   interactionMode?: InteractionMode;
   createdAt: number;
   builtin?: boolean;
+  /** A message the person kept to send again (core/templates.ts `savedPrompt`): "/" puts its words in the box. */
+  saved?: boolean;
 }
 
 /** A message sent while a run is going, waiting its turn (`queue`) or about to steer the run (`steer`). */
@@ -1208,6 +1218,8 @@ export interface WaitResult {
 }
 
 export type AgentEvent =
+  /** Labs (Live board): the person asked for a drawing in words, so the run moved their chat to Canvas. The view's own copy of the side follows. */
+  | { type: "canvas"; conversationId: string }
   | { type: "run"; run: Run }
   | { type: "text"; runId: string; delta: string }
   | { type: "thinking"; runId: string; delta: string }
@@ -1632,6 +1644,8 @@ export interface ChatForkInput {
   /** The last item to keep. Absent: the whole chat. */
   itemId?: string;
   title?: string;
+  /** Live board (Labs): go on from this moment of one of its tasks instead (core/liveboard/moments.ts). */
+  moment?: { task: string; id: string };
 }
 export interface ChatForkOutput {
   conversationId: string;
@@ -2087,7 +2101,9 @@ export interface Run { unresolved?: string[] }
 /** Labs (Live board): how much an agent that Mini starts was told of the board in this chat (core/liveboard/words.ts), so that it is told once. */
 export interface Conversation { boardTold?: "may" | "on" }
 /** Labs (Live board): what the person set for this chat on its board: percent of the window to compact at, and helpers at once. */
-export interface Conversation { tune?: { compactAt?: number; atOnce?: number; /** In use after the last compaction at the mark. */ floor?: number; /** Lines the person wrote into what is kept: they come through every compaction. */ own?: string[] } }
+export interface Conversation { tune?: { compactAt?: number; atOnce?: number; /** In use after the last compaction at the mark. */ floor?: number; /** Lines the person wrote into what is kept: they come through every compaction. */ own?: string[]; /** Stop points that nobody has let it past yet. */ gates?: import("./liveboard/gates").StopPoint[]; /** USD that one task may cost before it asks. */ spendAt?: number } }
+/** Labs (Live board): the board that the chat's first run starts from: another way from an earlier moment of another chat. */
+export interface Conversation { boardSeed?: import("./liveboard/moments").BoardSeed }
 /** Labs (Live board): how full the run's window is, what its last compaction kept, and the helpers on its board (core/liveboard/tune.ts). */
 export interface Run { tune?: import("./liveboard/tune").RunTune }
 /** Labs (Live board): the board this run draws on and the edits people made there (core/liveboard/). Absent: no board. */
@@ -2095,6 +2111,9 @@ export interface Run { liveBoard?: import("./liveboard/types").LiveBoardState }
 export interface RunOptions {
   /** Labs (off by default, app setting `labsLiveBoard`): draw the run's thinking on a Canvas board. Absent: the feature is off. */
   liveBoard?: import("./liveboard/types").LiveBoardOptions;
+  /** Set for a sub-agent by the run that started it: the person's stop points and spending limit hold for it too. */
+  atStopPoint?: (risk: string, title: string, call: { key: string; input: unknown }) => Promise<string | undefined>;
+  withinSpend?: () => Promise<boolean>;
 }
 
 /**
@@ -2192,4 +2211,27 @@ export interface AgentPlatform {
    * aborts. Headless platforms omit it: nobody is there to look, so `show_ui` is not offered.
    */
   surfaceAction?(surfaceId: string, signal?: AbortSignal): Promise<import("./surface").SurfaceOutcome>;
+  /**
+   * Labs (Projects): the names of the person's projects, or of what is in the one named `project`; null when Mini's window does not
+   * answer. `offered` says whether there is something to look up. Headless platforms omit it.
+   */
+  projectNames?: {
+    offered(): boolean;
+    look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null>;
+    /** May this chat ask that project. `allow` only once the person pressed Allow on the card in this run. */
+    pair?(o: { chat: string; project: string; workspace?: string; allow?: true }, signal?: AbortSignal): Promise<import("@mini/types/projectNames").PairAnswer | null>;
+  };
+}
+
+// ---------------------------------------------------------------- Labs: Compare sources (core/compare.ts)
+
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsCompare`): answer "Compare these 3 sources." with a table whose quotes are checked. */
+  labsCompare?: boolean;
+}
+export interface Run {
+  /** What a running comparison was asked; taken off when the run ends. */
+  comparing?: import("./compare").CompareAsk;
+  /** The finished table, every quote already looked for in its source on this device. */
+  comparison?: import("./compare").Comparison;
 }

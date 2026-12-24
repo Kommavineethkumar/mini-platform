@@ -13,7 +13,12 @@ export interface SelectionReport {
   title?: string;
   /** The content is private (a private window): only the fact is reported, never the text. */
   private?: boolean;
+  /** The app can show where these words come from: the shell offers it beside the selection, and a press sends the app `SELECTION_WHERE`. */
+  whereFrom?: boolean;
 }
+
+/** The command an app that reported `whereFrom` gets when the person asks where the selected words come from. It carries nothing: the app has the selection. */
+export const SELECTION_WHERE = "selection.where";
 
 export interface SelectionUi {
   /**
@@ -24,14 +29,15 @@ export interface SelectionUi {
   /**
    * Say where text selected in this document's own DOM is from: a page or document the app shows again as its own (a reading
    * mode). `fn` is asked when a selection is reported; its `url` and `title` go with the text, `null` adds nothing, and
-   * `{ private: true }` keeps the text here (only the fact is reported). When `fn` throws the selection counts as private.
+   * `{ private: true }` keeps the text here (only the fact is reported), and `whereFrom: true` says the app can show where the
+   * words come from. When `fn` throws the selection counts as private.
    * One per app; returns a function that stops it.
    */
   selectionFrom(fn: SelectionFrom): () => void;
 }
 
 /** Where a selection in the app's own DOM is from. */
-export interface SelectionOrigin { url?: string; title?: string; private?: boolean }
+export interface SelectionOrigin { url?: string; title?: string; private?: boolean; whereFrom?: boolean }
 export type SelectionFrom = (sel: { editable: boolean }) => SelectionOrigin | null | undefined;
 
 /** The most text a report carries. */
@@ -52,6 +58,7 @@ export function selectionPayload(sel: SelectionReport | null | undefined): Recor
     ...(sel.editable === true ? { editable: true } : {}),
     ...(typeof sel.url === "string" && sel.url ? { url: sel.url } : {}),
     ...(typeof sel.title === "string" && sel.title ? { title: sel.title } : {}),
+    ...(sel.whereFrom === true ? { whereFrom: true } : {}),
   };
 }
 
@@ -89,7 +96,7 @@ function withOrigin(bridge: Bridge, sel: SelectionReport): SelectionReport {
   try {
     const o = from({ editable: sel.editable === true });
     if (!o) return sel;
-    return o.private === true ? { ...sel, private: true } : { ...sel, ...(o.url ? { url: o.url } : {}), ...(o.title ? { title: o.title } : {}) };
+    return o.private === true ? { ...sel, private: true } : { ...sel, ...(o.url ? { url: o.url } : {}), ...(o.title ? { title: o.title } : {}), ...(o.whereFrom === true ? { whereFrom: true } : {}) };
   } catch { return { ...sel, private: true }; }
 }
 
@@ -181,9 +188,20 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   // Text the person pressed Escape on. Keyboard focus is in this document, so the shell never sees that key: it is told the
   // selection is cleared, and the same selection is not offered again until it goes away or changes.
   let dismissed: string | null = null;
+  // The one-line field the person has selected in themselves since it got the keyboard. A name an app selects when it opens for
+  // renaming (all of it, or a file's without its ending; or one Tab lands on) is there to be typed over, not text to ask about: no
+  // panel stands over it.
+  let picked: Element | null = null;
+  const selected = () => {
+    if (!hasNonEmptySelection(doc)) return false;
+    const el = doc.activeElement;
+    return !(isTextField(el) && el.tagName === "INPUT" && el !== picked);
+  };
+  const onFocusIn = () => { picked = null; };
+  const onMouseUp = () => { picked = doc.activeElement; now(); };
   const now = () => {
     try {
-      if (!hasNonEmptySelection(doc)) {
+      if (!selected()) {
         dismissed = null;
         gone = false;
         if (!hadSelection) return;
@@ -201,10 +219,10 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
     } catch { /* a selection that cannot be read is not reported */ }
   };
   const later = () => { clearTimeout(timer); timer = setTimeout(now, DEBOUNCE_MS); };
-  const laterIfActive = () => { if (hadSelection || hasNonEmptySelection(doc)) later(); };
+  const laterIfActive = () => { if (hadSelection || selected()) later(); };
   const changed = () => {
     try {
-      if (!hasNonEmptySelection(doc)) {
+      if (!selected()) {
         gone = true;
         if (!hadSelection) return;
       }
@@ -212,9 +230,11 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
     later();
   };
   const onKeyDown = (e: Event) => {
-    if ((e as KeyboardEvent)?.key !== "Escape") return;
+    const k = e as KeyboardEvent;
+    if (/^(Arrow|Home$|End$|Page)/.test(k?.key ?? "") ? k.shiftKey : (k?.ctrlKey || k?.metaKey) && k.key?.toLowerCase() === "a") picked = doc.activeElement;
+    if (k?.key !== "Escape") return;
     try {
-      if (!hasNonEmptySelection(doc)) return;
+      if (!selected()) return;
       const sel = readDomSelection(doc);
       if (sel.text) { dismissed = sel.text; hadSelection = false; report(null); }
     } catch { /* nothing selected to dismiss */ }
@@ -225,7 +245,8 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   doc.addEventListener("selectionchange", changed);
   doc.addEventListener("mousedown", onMouseDown);
   doc.addEventListener("keydown", onKeyDown);
-  doc.addEventListener("mouseup", now);
+  doc.addEventListener("mouseup", onMouseUp);
+  doc.addEventListener("focusin", onFocusIn);
   doc.addEventListener("keyup", now);
   // Scrolling and resizing move the box, so the rect is read again only when a selection exists.
   doc.addEventListener("scroll", laterIfActive, { capture: true, passive: true });
@@ -235,7 +256,8 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
     doc.removeEventListener("selectionchange", changed);
     doc.removeEventListener("mousedown", onMouseDown);
     doc.removeEventListener("keydown", onKeyDown);
-    doc.removeEventListener("mouseup", now);
+    doc.removeEventListener("mouseup", onMouseUp);
+    doc.removeEventListener("focusin", onFocusIn);
     doc.removeEventListener("keyup", now);
     doc.removeEventListener("scroll", laterIfActive, true);
     win?.removeEventListener("resize", laterIfActive);

@@ -73,14 +73,14 @@ describe("a CSV of its own", () => {
 describe("lists from elsewhere", () => {
   it("reads a tracker's export, says what does not come, and leaves rows out with a reason", async () => {
     // Shapes from memory of common trackers' exports, not of one named tool.
-    const text = "Subscription,Price,Currency,Billing Cycle,Next Billing Date,Logo,Status\nCloud,$2.99,USD,Monthly,01/15/2027,x.png,Active\nPaper,\"$1,040.00\",USD,Yearly,03/02/2027,,Active\nOld,5,USD,Monthly,01/02/2027,,Cancelled\nTéléphone,20,EUR,Monthly,01/02/2027,,Active\nGift,20,USD,Once,01/02/2027,,Active\nFree,0,USD,Monthly,01/02/2027,,Active\n,3,USD,Monthly,01/02/2027,,Active\nOdd,3,USD,sometimes,01/02/2027,,Active\nBad,3,USD,Monthly,31/31/2027,,Active\nWords,lots,USD,Monthly,,,Active\n";
+    const text = "Subscription,Price,Currency,Billing Cycle,Next Billing Date,Logo,Status\nCloud,$2.99,USD,Monthly,01/15/2027,x.png,Active\nPaper,\"$1,040.00\",USD,Yearly,03/02/2027,,Active\nOld,5,USD,Monthly,01/02/2027,,Cancelled\nTéléphone,20,EUR,Monthly,01/02/2027,,Active\nGift,20,USD,Once,01/02/2026,,Active\nFree,0,USD,Monthly,01/02/2027,,Active\n,3,USD,Monthly,01/02/2027,,Active\nOdd,3,USD,sometimes,01/02/2027,,Active\nBad,3,USD,Monthly,31/31/2027,,Active\nWords,lots,USD,Monthly,,,Active\n";
     const p = await look(text);
     expect(p).toMatchObject({ adds: 2, message: "2 bills to add.", used: { name: 0, amount: 1, often: 3, due: 4 }, dayFirst: false, leftOut: 8 });
     expect(p.dayExample).toBeUndefined();
     expect(p.sample).toEqual([["Cloud", "15 Jan", "every month", "$2.99"], ["Paper", "2 Mar", "every year", "$1,040"]]);
     expect(p.notes).toContain("These columns do not come along: Logo.");
     expect(p.leftRows.map((r) => [r.line, r.text, r.reason])).toEqual([
-      [4, "Old", "is marked as not running"], [5, "Téléphone", "is in another currency"], [6, "Gift", "is paid only once"], [7, "Free", "has an amount of 0"], [8, "3, USD, Monthly, 01/02/2027, Active", "has no name"],
+      [4, "Old", "is marked as not running"], [5, "Téléphone", "is in another currency"], [6, "Gift", "is paid only once, and has no day to come"], [7, "Free", "has an amount of 0"], [8, "3, USD, Monthly, 01/02/2027, Active", "has no name"],
       [9, "Odd", "does not say how often in words Bills knows"], [10, "Bad", "has a day that was not understood"], [11, "Words", "has an amount that was not understood"],
     ]);
   });
@@ -174,5 +174,24 @@ describe("the calendar file", () => {
     ]);
     expect(events[0]?.note).toContain("Paid with: Bank transfer.");
     expect(new Set(events.map((e) => e.uid)).size).toBe(7);
+  });
+});
+
+describe("a bill that comes once", () => {
+  it("comes back from its own file as it was, paid or not, and stands in a calendar without repeating", async () => {
+    await run("bills.add.v1", { name: "Deposit", amount: 500, howOften: "once", next: "2027-02-01", payMyself: true });
+    await run("bills.add.v1", { name: "Tax", amount: 90, howOften: "once", next: "2026-12-20", payMyself: true });
+    await run("bills.paid.v1", { name: "Tax" });
+    const before = kept(), text = await csv(), events = readIcs((await run("bills.export.v1", { format: "ics" })).text).events;
+    expect(events.map((e) => [e.title, e.start.day, e.repeat])).toEqual([["Deposit, $500", "2027-02-01", ""]]);
+    restore(); start();
+    expect(await bring(text)).toMatchObject({ added: 2, leftOut: 0 });
+    expect(kept()).toEqual(before);
+  });
+  it("is read from another list when its day is still to come", async () => {
+    const p = await look("name,amount,frequency,due\nDeposit,500,once,2027-02-01\nOld,5,one-time,2025-02-01\nNo day,5,once,\n");
+    expect(p).toMatchObject({ adds: 1, sample: [["Deposit", "1 Feb", "once", "$500"]], leftRows: [{ text: "Old", reason: "is paid only once, and has no day to come" }, { text: "No day" }] });
+    await bring("name,amount,frequency,due\nDeposit,500,once,2027-02-01\n");
+    expect(await list()).toMatchObject([{ howOften: "once", next: "2027-02-01", payMyself: true }]);
   });
 });

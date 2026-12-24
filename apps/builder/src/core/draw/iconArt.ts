@@ -135,7 +135,8 @@ export function iconFaults(shapes: readonly Shape[][], art: IconArt): string[] {
     for (let i = 0; i < LOOK * LOOK; i++) if (top[i] >= 0 && contrastOf(at(alone[top[i]], i), g) >= 1.22) good++;
     if (good / drawn < 0.12) out.push(`On Mini's ${mode} ground most of it fades into the background. Use ${mode === "light" ? "more strong and deep" : "more light and mid"}.`);
   }
-  const thin = [...everyShape(shapes.flat())].some((s) => isDrawn(s) && s.attrs.stroke && s.attrs.stroke !== "none" && Number(s.attrs["stroke-width"] ?? 1) < 3.5);
+  // A stroke in the shape's own fill only rounds its corners: it is no line to lose.
+  const thin = [...everyShape(shapes.flat())].some((s) => isDrawn(s) && s.attrs.stroke && s.attrs.stroke !== "none" && s.attrs.stroke !== s.attrs.fill && Number(s.attrs["stroke-width"] ?? 1) < 3.5);
   if (thin) out.push("Some strokes are thinner than 4 and vanish in a list. Make them 5 to 7 wide.");
   if (!shapes.flat().some((s) => [...everyShape([s])].some((x) => x.tag.endsWith("Gradient")))) out.push('Nothing is lit. Fill the body with "lit".');
   return out;

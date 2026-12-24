@@ -9,7 +9,7 @@ import worker from "../src/worker";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
-  heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], ticks: new Set<() => void>(),
+  heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], opened: [] as unknown[], ticks: new Set<() => void>(), apps: [] as { id: string; enabled?: boolean }[],
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
@@ -17,19 +17,20 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
-      call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { params: shell.params }; },
+      call, typed: () => ({ call }), request: () => Promise.resolve(shell.apps), ui: { setTitle: (...t: unknown[]) => { shell.title = t; }, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; },
       on, onResync: (f: () => void) => on("resync", f), onActive: (f: (v: unknown) => void) => on("active", f), activeInterval: (f: () => void) => { shell.ticks.add(f); return () => shell.ticks.delete(f); },
     },
   };
 });
 import { App } from "../src/App";
+import { spendingBeside } from "./neighbour";
 
-let host: TestHost, restore: () => void, root: HTMLElement;
+let host: TestHost, spending: ReturnType<typeof spendingBeside>, restore: () => void, root: HTMLElement;
 const settle = async (ms = 0): Promise<void> => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
 const run = (action: string, input: object): Promise<unknown> => host.run(worker, `sharedcosts.${action}.v1` as keyof typeof worker, input as never);
 async function open(params: Record<string, unknown> = {}): Promise<void> { shell.params = params; await act(async () => { render(<App />, root); }); await settle(); }
 const all = <T extends HTMLElement>(q: string): T[] => [...document.querySelectorAll<T>(q)];
-const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").replace(/\s+/g, " ").trim();
+const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? (e.querySelector(".t") ?? e).textContent ?? "").replace(/\s+/g, " ").trim();
 function control(name: string | RegExp, q = "button,input,textarea,select"): HTMLElement {
   const [first] = all(q).filter((e) => !e.hidden && (typeof name === "string" ? nameOf(e) === name : name.test(nameOf(e))));
   if (!first) throw new Error(`No control “${name}”. There are: ${all(q).map(nameOf).join(" | ")}`);
@@ -53,7 +54,8 @@ const lines = (q: string): string[] => all(q).map((r) => (r.textContent ?? "").r
 const told = (): string => document.querySelector(".mini-toast")?.textContent ?? "";
 
 beforeEach(() => {
-  host = createTestHost({ manifest, now: new Date(2026, 11, 20, 10) });
+  spending = spendingBeside(); shell.apps = []; shell.opened = [];
+  host = createTestHost({ manifest, now: new Date(2026, 11, 20, 10), actions: spending.actions });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, input as never); host.clock.advance(10); return out; };
   shell.heard.clear();
@@ -118,6 +120,23 @@ describe("a cost", () => {
     expect(shell.title).toEqual(["Shared costs", "Goa: 3 payments to settle"]);
     await press("Add a cost");
     expect(all('[data-at="paid"] [aria-pressed="true"]').map(nameOf)).toEqual(["Ana"]);
+  });
+  it("says how the amount is understood when it has separators, and what all of it comes to", async () => {
+    await goa();
+    await open();
+    await press("Add a cost");
+    await type("What for", "Hotel");
+    await type("Amount (₹)", "12.345");
+    expect(document.querySelector('[data-at="amount"]')?.textContent).toContain("₹12,345");
+    await type("Amount (₹)", "1000");
+    expect(document.querySelector('[data-at="amount"] .hint')).toBeNull();
+    await enter();
+    expect(page()).toContain("₹1,000 spent in all. Your share is ₹250.");
+    await press("Add a cost");
+    await type("What for", "For Ana"); await type("Amount (₹)", "100");
+    for (const name of ["Me", "Ben", "Carla"]) await pressIn("for", name);
+    await enter();
+    expect(page()).toContain("₹1,100 spent in all. Your share is ₹250.");
   });
   it("points at what is wrong, in one place", async () => {
     await goa();
@@ -347,6 +366,124 @@ describe("groups and people", () => {
   });
 });
 
+describe("asked for a trip's costs", () => {
+  const field = (name: string): string => (control(name, "input,select") as HTMLInputElement).value;
+  const lisbon = { id: "trip1", name: "Lisbon", people: ["Ben", "Dana, the pilot"] };
+
+  it("offers a group that is filled in, keeps nothing before it is saved, and goes on to the cost", async () => {
+    await open({ forTrip: { ...lisbon, cost: { what: "Hotel Alma", paidBy: "ben" } } });
+    expect(shell.opened).toEqual([{ view: "main", slot: "pane", params: {} }]);
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("Split what this trip costs");
+    expect([field("Name"), field("Who else is in it")]).toEqual(["Lisbon", "Ben, Dana the pilot"]);
+    expect(((await run("groups.list", {})) as { groups: unknown[] }).groups).toEqual([]);
+    await press("Make group");
+    expect([field("What for"), field("Day")]).toEqual(["Hotel Alma", "2026-12-20"]);
+    expect(all('[data-at="paid"] button[aria-pressed="true"]').map(nameOf)).toEqual(["Ben"]);
+    await type(/^Amount/, "300");
+    await press("Add cost");
+    expect(rows()).toEqual([expect.stringContaining("Hotel Alma")]);
+    expect(((await run("groups.list", {})) as { groups: { trip?: string }[] }).groups.map((g) => g.trip)).toEqual(["trip1"]);
+  });
+
+  it("opens the group there is, with the cost to add", async () => {
+    await goa();
+    await run("group.add", { name: "Lisbon", people: ["Ben"], currency: "EUR", trip: "trip1" });
+    await open();
+    await act(async () => { for (const f of shell.heard.get("params") ?? []) f({ forTrip: { ...lisbon, cost: { what: "Tram", date: "2026-12-18", paidBy: "Someone else" } } }); });
+    await settle();
+    expect([field("What for"), field("Day")]).toEqual(["Tram", "2026-12-18"]);
+    expect(all('[data-at="paid"] button[aria-pressed="true"]').map(nameOf)).toEqual(["Me"]);
+    await press("Cancel");
+    expect(page()).toContain("Lisbon");
+  });
+
+  it("can keep them in a group there is already, and take that back", async () => {
+    const id = await goa();
+    await open({ forTrip: lisbon });
+    await type("Keep them in", id);
+    expect(all("label").map((l) => l.textContent)).not.toContain("Name");
+    await press("Use this group");
+    expect(page()).toContain("Goa");
+    expect(told()).toContain("Goa keeps this trip’s costs now.");
+    expect(document.querySelector(".mini-dialog")).toBeNull();
+    await press("Undo");
+    expect(((await run("groups.list", {})) as { groups: { trip?: string }[] }).groups.map((g) => g.trip)).toEqual([undefined]);
+  });
+
+  it("takes nothing that does not look like a trip", async () => {
+    await open({ forTrip: { id: "../x", name: "Bad" } });
+    expect(document.querySelector(".mini-dialog")).toBeNull();
+    expect(shell.opened).toEqual([]);
+  });
+});
+
+describe("with Spending beside it", () => {
+  const menu = (): string[] => all("[role=menuitem]").map(nameOf);
+  const flip = async (): Promise<void> => { await act(async () => { document.querySelector<HTMLElement>('[role="switch"]')?.click(); }); await settle(); };
+  beforeEach(async () => {
+    shell.apps = [{ id: "dev.mini.spending", enabled: true }];
+    await goa(["Ana", "Ben"]);
+    await run("cost.add", { what: "Dinner", amount: 900, paidBy: "Ana" });
+    await run("cost.add", { what: "For Ana", amount: 100, for: ["Ana"] });
+  });
+  it("adds my share from a cost's menu, once, and Undo takes it out", async () => {
+    await open();
+    await press("More for For Ana");
+    expect(menu()).toEqual(["Edit", "Delete"]);
+    await key("Escape");
+    await press("More for Dinner");
+    expect(menu()).toEqual(["Edit", "Add my share to Spending", "Delete"]);
+    await press("Add my share to Spending", "[role=menuitem]");
+    expect(told()).toContain("Your share of Dinner is in Spending now.");
+    expect(await spending.rows()).toEqual(["2026-12-20 Dinner 300"]);
+    await press("More for Dinner");
+    expect(menu()).toEqual(["Edit", "In Spending", "Delete"]);
+    await key("Escape");
+    // Deleted there: it can be added again.
+    await spending.run("spending.delete.v1", { id: (await spending.entries())[0]?.id });
+    await press("More for Dinner");
+    expect(menu()).toContain("Add my share to Spending");
+    await press("Add my share to Spending", "[role=menuitem]");
+    await press("Undo");
+    expect(await spending.rows()).toEqual([]);
+  });
+  it("writes all my shares once the group's switch is on, and says it at each cost", async () => {
+    await open();
+    await press("More"); await press("My shares in Spending", "[role=menuitem]");
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("For costs from today, whoever paid");
+    await flip(); await press("Save");
+    expect(await spending.rows()).toEqual(["2026-12-20 Dinner 300"]);
+    await press("Add a cost");
+    await type("What for", "Boat"); await type("Amount (₹)", "300"); await enter();
+    expect(told()).toContain("Added Boat, ₹300.Your share is in Spending too.");
+    await press("More for Boat"); await press("Delete", "[role=menuitem]");
+    expect(told()).toContain("Your share is taken out of Spending too.");
+    await press("More");
+    expect(menu()).toContain("My shares in Spending, on");
+    await press("My shares in Spending, on", "[role=menuitem]");
+    await flip(); await press("Save");
+    expect(told()).toContain("Your shares no longer go into Spending. What is there stays.");
+    expect(await spending.rows()).toHaveLength(1);
+  });
+  it("says so when Spending keeps another currency, and shows nothing without Spending", async () => {
+    await spending.run("spending.currency.set.v1", { currency: "EUR" });
+    await open();
+    await press("More for Dinner");
+    expect(menu()).toEqual(["Edit", "Delete"]);
+    await key("Escape");
+    await press("More"); await press("My shares in Spending", "[role=menuitem]");
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("Spending is in euros and this group is in Indian rupees, so nothing can be written there.");
+    expect(document.querySelector('[role="switch"]')).toBeNull();
+    await press("Done");
+    shell.apps = [];
+    await act(async () => { for (const f of shell.heard.get("visibility") ?? []) f(true); }); await settle();
+    host.invoked.length = 0;
+    await press("More");
+    expect(menu().join()).not.toContain("Spending");
+    expect(host.invoked).toEqual([]);
+  });
+});
+
 it("follows changes made elsewhere without losing what is being typed, and turns with the day", async () => {
   await goa();
   await run("cost.add", { what: "Dinner", amount: 100 });
@@ -401,5 +538,18 @@ describe("bringing in a file", () => {
     await press("Add 1 entry");
     expect(rows()).toHaveLength(1);
     expect(told()).toContain("Added 1 cost to Lake.");
+  });
+});
+
+describe("motion", () => {
+  it("says the new state once and whole, beside the figures that roll", async () => {
+    await goa(["Ana"]);
+    await run("cost.add", { what: "Dinner", amount: 100, paidBy: "Ana" });
+    await open();
+    await press("Paid: You pay Ana ₹50");
+    const live = document.querySelector(".head-text [aria-live]");
+    expect(live?.childElementCount).toBe(0);
+    expect(live?.textContent).toBe("Everyone is even");
+    expect(live?.previousElementSibling?.getAttribute("aria-hidden")).toBe("true");
   });
 });

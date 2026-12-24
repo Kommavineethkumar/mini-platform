@@ -169,3 +169,10 @@ describe("hostile files", () => {
     expect(performance.now() - began).toBeLessThan(20_000);
   }, 40_000);
 });
+
+it("leaves a habit that is kept together with others since it came in", async () => {
+  const r = await bring(`Date,Read,Run\n${back(1)},1,1\n`), id = [...host.kv].find(([k, v]) => k.startsWith("habit:") && (v as { name: string }).name === "Read")?.[0].slice(6);
+  host.kv.set("together", { v: 1, tag: "abcdefgh", list: [{ habit: id, place: "w:1", id: "abcdefgh", since: back(0), made: true }] });
+  expect((await run("habits.import.undo.v1", { id: r.id })).message).toBe("Took back 1 habit from file.csv. 1 habit you changed or deleted since was left as it is.");
+  expect(Object.keys(kept())).toEqual(["Read"]);
+});
