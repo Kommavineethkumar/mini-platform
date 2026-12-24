@@ -85,6 +85,17 @@ describe("private launch state", () => {
     expect(markers(l)).toEqual([]);
   });
 
+  it("keeps of a terminal attachment also the failed command, its folder and its session, each checked, and nothing beside them", () => {
+    const ran = (r: unknown, kind = "terminal") => parseLaunch({ intent: "ask.agent", data: { prompt: "Fix", attachments: [{ kind, title: "npm test", text: "out", ran: r }] } }).attachments[0]?.ran;
+    const full = parseLaunch({ intent: "ask.agent", data: { prompt: "Fix", attachments: [{ kind: "terminal", title: "npm test", text: "out", ran: { command: "npm test", cwd: "/w", session: "s1", ...SECRETS }, ...SECRETS }] } });
+    expect(full.attachments).toEqual([{ kind: "terminal", label: "npm test", text: "out", ran: { command: "npm test", cwd: "/w", session: "s1" } }]);
+    expect(markers(full)).toEqual([]);
+    for (const command of ["", "a\nb", "a\u001b[A", "ls \u202egnp", "x".repeat(2001), 7]) expect(ran({ command, cwd: "/w" })).toBeUndefined();
+    expect(ran({ command: "npm test", cwd: "/w\n", session: "a b" })).toEqual({ command: "npm test" });
+    expect(ran("npm test")).toBeUndefined();
+    expect(ran({ command: "npm test" }, "page")).toBeUndefined();
+  });
+
   it("takes in nothing from the same fields given as view params", () => {
     expect(markers(parseLaunch({ prompt: "Why?", page: { url: "https://a.example/", title: "T", text: "B", ...SECRETS }, ...SECRETS }))).toEqual([]);
   });

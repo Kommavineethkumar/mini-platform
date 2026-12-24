@@ -411,41 +411,6 @@ async fn detail_runs_the_detail_action_and_apps_need_actions_invoke() {
     assert_eq!(st, 403);
 }
 
-/// Focus and People are marked `audience: "person"`: what their widgets say is for the person, not for any app that may call actions.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn another_app_cannot_read_the_widgets_of_an_app_for_the_person() {
-    let t = T::start().await;
-    let mut own = manifest();
-    own["id"] = json!("dev.test.own");
-    own["audience"] = json!("person");
-    own["capabilities"] = json!([{"id": "storage.kv", "reason": "x"}, {"id": "actions.invoke", "reason": "x"}]);
-    for a in own["actions"].as_array_mut().unwrap() {
-        a["id"] = json!(a["id"].as_str().unwrap().replace("t.", "own."));
-    }
-    own["widgets"] = json!([{"id": "echo", "title": "Echo", "action": "own.echo.v1", "refreshSec": 60, "placements": ["sidebar"]}]);
-    t.install(own).await;
-    let mut other = manifest();
-    other["id"] = json!("dev.test.other");
-    other["actions"] = json!([]);
-    other["widgets"] = json!([]);
-    other["capabilities"] = json!([{"id": "actions.invoke", "reason": "x"}]);
-    t.install(other).await;
-
-    let tok = t.app_token("dev.test.other").await;
-    for path in ["/api/v1/widgets/read", "/api/v1/widgets/detail"] {
-        let (st, r) = t.post_as(&tok, path, json!({ "app": "dev.test.own", "widget": "echo" })).await;
-        assert_eq!(st, 403, "{path}: {r}");
-        assert!(r.to_string().contains("only to the person"), "{r}");
-    }
-    let (st, r) = t.post_as(&tok, "/api/v1/widgets/read", json!({ "app": APP, "widget": "fast" })).await;
-    assert_eq!(st, 200, "an app that is not marked is read as before: {r}");
-    let (st, r) = t.post("/api/v1/widgets/read", json!({ "app": "dev.test.own", "widget": "echo" })).await;
-    assert_eq!(st, 200, "the shell reads it: {r}");
-    let tok = t.app_token("dev.test.own").await;
-    let (st, r) = t.post_as(&tok, "/api/v1/widgets/read", json!({ "app": "dev.test.own", "widget": "echo" })).await;
-    assert_eq!(st, 200, "the app reads its own: {r}");
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn catalogue_entries_list_widgets_with_previews_for_apps_not_installed() {
     let t = T::start().await;

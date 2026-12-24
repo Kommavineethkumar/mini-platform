@@ -10,6 +10,7 @@
 //
 // The old session is read with presence off, so nobody is shown in it. One that cannot be read offers nothing.
 import { feedbackNoteId, LIVE_KEY, livePhase, parseLiveState, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { onDevice } from "./kept";
 import { boardOf, fold, KIND_LABEL, lastDay, LAST_ID, roomOf, SESSION_ID, sessionProblem, validItem, type Card, type Entry, type Item, type Kind, type LastMark, type Opening, type Person, type SessionInfo } from "./model";
 import { toDo } from "./recapNote";
 import { roomSettled } from "./trail";
@@ -108,8 +109,8 @@ export async function markTaken(collab: Rooms, scope: string, session: string, i
 const noKey = (session: string) => `creative.last.${session}`;
 /** Whether this person put the line away for this session, on this device. */
 export function putAway(session: string): boolean {
-  try { return localStorage.getItem(noKey(session)) === "no"; } catch { return false; }
+  return onDevice.getItem(noKey(session)) === "no";
 }
 export function putAwayNow(session: string): void {
-  try { localStorage.setItem(noKey(session), "no"); } catch { /* no storage: gone for this visit */ }
+  onDevice.setItem(noKey(session), "no");
 }

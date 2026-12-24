@@ -945,22 +945,6 @@ fn gate(s: &S, c: &Caller) -> ApiResult<()> {
     Ok(())
 }
 
-/// An app marked `audience: "person"` (Focus, People) shows its widgets to the person: in the shell, in the app itself and on
-/// their Dashboard. Another app with `actions.invoke`, the Agent included, does not read them.
-fn person_gate(s: &S, c: &Caller, target: &str) -> ApiResult<()> {
-    let own = c.app_id.as_deref();
-    if c.is_user() || own == Some(target) {
-        return Ok(());
-    }
-    if own == Some("dev.mini.dashboard") && apps::find_app(s, "dev.mini.dashboard")?.is_some_and(|a| apps::is_first_party(&a) || s.dev) {
-        return Ok(());
-    }
-    match apps::find_app(s, target)? {
-        Some(a) if a.manifest.audience.as_deref() == Some("person") => Err(forbidden(format!("{} shows this only to the person.", a.manifest.name))),
-        _ => Ok(()),
-    }
-}
-
 fn ctx_of(s: &S, given: Option<Context>) -> ApiResult<Context> {
     Ok(match given {
         Some(c) if !c.workspace.is_empty() => c,
@@ -970,14 +954,12 @@ fn ctx_of(s: &S, given: Option<Context>) -> ApiResult<Context> {
 
 async fn http_read(State(s): State<S>, c: Caller, crate::api::JsonBody(b): crate::api::JsonBody<ReadBody>) -> ApiResult<Json<Value>> {
     gate(&s, &c)?;
-    person_gate(&s, &c, &b.app)?;
     let ctx = ctx_of(&s, b.context)?;
     Ok(Json(read(&s, &ctx, &b.app, &b.widget, &norm_input(b.input.as_ref()), b.force).await?))
 }
 
 async fn http_detail(State(s): State<S>, c: Caller, crate::api::JsonBody(b): crate::api::JsonBody<ReadBody>) -> ApiResult<Json<Value>> {
     gate(&s, &c)?;
-    person_gate(&s, &c, &b.app)?;
     let ctx = ctx_of(&s, b.context)?;
     Ok(Json(detail(&s, &ctx, &b.app, &b.widget, &norm_input(b.input.as_ref())).await?))
 }

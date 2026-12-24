@@ -43,7 +43,6 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | `chores` | new | 1 | `due` | s m l (m) | sidebar, dashboard, menubar | private | list | Filled from the chores that are due or due soon, with Done on each row. |
 | `spending` | new | 1 | `month` | s m (m) | sidebar, dashboard | private | metric | Filled from this month's entries: the total, what is left of a limit and the top categories. |
 | `flashcards` | new | 1 | `due` | s m (s) | sidebar, dashboard, menubar | private | list | Filled from the decks with cards ready to review. |
-| `people` | new | 1 | `soon` | s m (s) | sidebar, dashboard | private | list | Filled from the birthdays, dates and "talk again" days of the next two weeks. |
 | `bills` | new | 1 | `upcoming` | s m l (m) | sidebar, dashboard, menubar | private | list | Filled from the next payments, and what to decide or pay first. |
 | `cookbook` | new | 1 | `tonight` | s m (s) | sidebar, dashboard | private | list | Filled from tonight's dinner and how much is left to buy. |
 | `keepintouch` | new | 1 | `coming` | s m l (m) | sidebar, dashboard, menubar | private | list | Filled from the next dates and one or two people to say hello to. |
@@ -74,7 +73,6 @@ Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: b
 | `chores/due` | `storage.kv` | kv `chore:*` (at most 300) | nothing marked, so all of it is redacted; the glance is a count |
 | `spending/month` | `storage.kv` | kv `book` and `month:<this month>` | nothing marked, so all of it is redacted; the glance is a number of entries, never an amount |
 | `flashcards/due` | `storage.kv` | kv `deck:*` (counts only, no cards) | nothing marked, so all of it is redacted; the glance is a count |
-| `people/soon` | `storage.person` | `day/*` (the days of contacts that have some, at most 5,000) | rows `private: true`; the glance is a count, never a name; read only by Mini, People and the Dashboard |
 | `bills/upcoming` | `storage.kv` | kv `bill:*` (at most 300) | nothing marked, so all of it is redacted; the glance is a count, never an amount |
 | `cookbook/tonight` | `storage.kv` | kv: this week's plan and the shopping list | nothing marked, so all of it is redacted |
 | `keepintouch/coming` | `storage.kv` | kv: people's names, dates and rhythm; never phone, email or address | every row `private: true`; the glance has no names |
