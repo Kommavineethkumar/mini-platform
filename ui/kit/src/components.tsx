@@ -1194,7 +1194,7 @@ function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; q
 }
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, tells, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; /** The id of words in the body that matter before anything is typed (who will see it). Read out with the title, since the keyboard starts below them. */ tells?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   stacksMarkThemselves();
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
@@ -1210,7 +1210,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, typ
   const name = label ?? (typeof title === "string" ? title : "Dialog");
   useScrollStop(body, name);
   // The role is written out in each branch, so what each one supports can be checked where it is set.
-  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, ...overlayName(label, title, titleId, "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
+  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, ...overlayName(label, title, titleId, "Dialog"), "aria-describedby": [title && sub ? subId : "", tells ?? ""].filter(Boolean).join(" ") || undefined, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
   const inner = (
     <>
       {title && (

@@ -145,7 +145,7 @@ function FormList({ p, place, onCame, onOthers, onFill, onEdit }: { p: RequestFo
             <li key={task.id}><ListRow icon={done ? "check" : "kanban"} title={task.title} sub={`${form} · ${ago(at)}`} trail={<Badge kind={done ? "ok" : "neutral"}>{p.columns.find((c) => c.id === task.column)?.name ?? "On the board"}</Badge>} onClick={() => p.onOpen(task.id)} /></li>
           ))}</ul>
         </section>}
-        <ul class="rf-list rf-others">{p.came.waiting.length + p.came.taken.length > 0 && <li><ListRow icon="clock" title="What came in" sub={waitingWords(p.came.waiting, Date.now())} trail={<Icon name="right" size={14} />} onClick={onCame} /></li>}<li><ListRow icon="users" title="Ask another team" sub="Forms of the other boards you can add tasks to, and what you asked them for" trail={<Icon name="right" size={14} />} onClick={onOthers} /></li></ul>
+        <ul class="rf-list rf-others">{p.came.waiting.length + p.came.taken.length > 0 && <li><ListRow wrap icon="clock" title="What came in" sub={waitingWords(p.came.waiting, Date.now())} trail={<Icon name="right" size={14} />} onClick={onCame} /></li>}<li><ListRow wrap icon="users" title="Ask another team" sub="Forms of the other boards you can add tasks to, and what you asked them for" trail={<Icon name="right" size={14} />} onClick={onOthers} /></li></ul>
       </div>
       {menu && picked && (
         <Popover x={menu.x} y={menu.y} width={220} label={`${picked.name}: more`} onClose={() => setMenu(null)}>
@@ -224,13 +224,13 @@ function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestForms
   };
   const goes = [column && `It goes to ${column.name}`, give && `${give.id === p.meId ? "you" : give.name} ${give.id === p.meId ? "get" : "gets"} it`].filter(Boolean).join(" and ");
   return (
-    <Dialog title={form.name} sub={elsewhere ? [`For ${p.place}`, form.about].filter(Boolean).join(". ") : form.about} width={520} onClose={p.onClose} typed={busy ? undefined : [answers, fields]}
+    <Dialog title={form.name} sub={elsewhere ? [`For ${p.place}`, form.about].filter(Boolean).join(". ") : form.about} width={520} tells="rf-seen" onClose={p.onClose} typed={busy ? undefined : [answers, fields]}
       footer={<><Button disabled={busy} onClick={onBack}>Back</Button><span class="grow" />{p.canWrite && <Button kind="primary" busy={busy} disabled={!open} onClick={() => void send()}>Send request</Button>}</>}>
       <div ref={box} class="rf">
         {!p.canWrite && <NoSending place={p.place} />}
         {p.canWrite && closed && <Banner tone="warn" icon="pause">{now ? "This form takes no requests for now." : "Somebody removed this form while it was open. What you wrote is still here to copy."}</Banner>}
         {may && open.at !== first.current && <Banner role="note">This form was changed while it was open. Check your answers before you send them.</Banner>}
-        <p class="rf-seen"><Icon name="users" size={14} /><span>{goes && `${goes}. `}{seenBy(p.place)}{mini.collab && !elsewhere && <> <button type="button" class="rf-link" onClick={() => mini.collab?.who?.({ item: form.name })}>See who that is</button></>}</span></p>
+        <p id="rf-seen" class="rf-seen"><Icon name="users" size={14} /><span>{goes && `${goes}. `}{seenBy(p.place)}{mini.collab && !elsewhere && <> <button type="button" class="rf-link" onClick={() => mini.collab?.who?.({ item: form.name })}>See who that is</button></>}</span></p>
         {form.asks.map((a) => <div key={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}><AskControl ask={a} value={answers[a.id] ?? ""} error={tried ? wrong[a.id] : undefined} today={p.today} disabled={busy || !p.canWrite} onInput={(v) => setAnswers((x) => ({ ...x, [a.id]: v }))} /></div>)}
         {p.canWrite && p.required.map((d) => { const id = `rf-${d.id}`, bad = tried && missing.includes(d); return (
           <div class="quick-f" key={d.id} data-wrong={bad ? "" : undefined}>
