@@ -20,7 +20,8 @@ import { IdeasDialog } from "./IdeasDialog";
 import { ImportChores } from "./ImportChores";
 import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
 import { PutOffDialog } from "./PutOffDialog";
-import { clock, RemindDialog, useReminder } from "./RemindDialog";
+import { clock } from "./remind";
+import { RemindDialog, useReminder } from "./RemindDialog";
 import { ShareDialog } from "./ShareDialog";
 import { shareOwn } from "./shareOwn";
 import { SharedChores } from "./SharedChores";
@@ -217,8 +218,8 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   const close = () => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
   const page = open && <ChorePage key={open.id} row={open} today={today} version={version} onDone={done} onDoneOn={(row) => setDialog({ kind: "done-on", row })} onResume={(row) => void setPaused(row, false)} onMenu={setMenu} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} />;
   const dialogs = dialog && (
-    dialog.kind === "add" ? <ChoreForm places={list?.places ?? []} today={today} onSave={(v) => saveChore(v)} onClose={() => setDialog(null)} />
-    : dialog.kind === "edit" ? <ChoreForm row={dialog.row} places={list?.places ?? []} today={today} onSave={(v) => saveChore(v, dialog.row)} onClose={() => setDialog(null)} />
+    dialog.kind === "add" ? <ChoreForm places={list?.places ?? []} names={rows.map((r) => r.name)} today={today} onSave={(v) => saveChore(v)} onClose={() => setDialog(null)} />
+    : dialog.kind === "edit" ? <ChoreForm row={dialog.row} places={list?.places ?? []} names={rows.map((r) => r.name)} today={today} onSave={(v) => saveChore(v, dialog.row)} onClose={() => setDialog(null)} />
     : dialog.kind === "done-on" ? <EntryDialog name={dialog.row.name} today={today} onSave={(date, note) => saveDone(dialog.row, date, note)} onClose={() => setDialog(null)} />
     : dialog.kind === "put-off" ? <PutOffDialog row={dialog.row} today={today} onSave={(to) => savePutOff(dialog.row, to)} onClose={() => setDialog(null)} />
     : dialog.kind === "entry" ? <EntryDialog name={dialog.row.name} entry={dialog.entry} today={today} onSave={(to, note) => saveEntry(dialog.row, dialog.entry, { to, note })} onRemove={() => saveEntry(dialog.row, dialog.entry, null)} onClose={() => setDialog(null)} />

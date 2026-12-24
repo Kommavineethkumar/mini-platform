@@ -30,13 +30,13 @@ function linkNotice(q: QuickMade, output: unknown): Notice {
   const out = (output && typeof output === "object" ? output : {}) as { created?: unknown; alreadyTrue?: unknown; watch?: { id?: unknown; problemSays?: unknown } | null; check?: { result?: unknown } | null };
   const watch = q.kind === "watch", id = str(out.watch?.id);
   // Already watched for the same words: nothing is new, so there is nothing to take back.
-  if (watch && out.created === false) return { text: "You are watching this page for that already.", more: { icon: "eye", private: true } };
+  if (watch && out.created === false) return { text: "You already watch this page for that.", more: { icon: "eye", private: true } };
   const back = !watch ? undoOf(output) : id ? { action: WATCH_REMOVE, input: { id } } : null;
   const text = !watch ? q.made : out.alreadyTrue === true ? "That is so on the page already, right now." : out.check?.result === "failed" ? `${q.made} The first look did not work: ${str(out.watch?.problemSays) || "the page could not be read."} Mini tries again.` : q.made;
   return { text, line: q.made, more: { icon: watch ? "eye" : "clock", private: true, ...(back ? { action: "Undo", undo: true, onAction: () => api.invoke({ action: back.action, input: back.input }).then(
     (r) => {
       const said = r.status === "ok" ? (r.output as { undone?: unknown; removed?: unknown; message?: unknown } | null) : null, done = said?.undone === true || said?.removed === true;
-      toast(str(said?.message) || (done ? "Mini no longer watches the page." : "Mini could not take that back."), { icon: done ? "check" : "warn" });
+      toast(str(said?.message) || (done ? "Mini stopped watching this page." : "Mini could not take that back."), { icon: done ? "check" : "warn" });
       return done;
     },
     (e) => { toast(explain(e), { icon: "warn" }); return false; },

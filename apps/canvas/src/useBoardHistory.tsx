@@ -20,7 +20,8 @@ import {
   HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf, visibleMomentDoc,
   type HistoryLimits, type Moment, type MomentId, type MomentInfo, type MomentNote, type Timeline,
 } from "./history";
-import { HistoryMode } from "./HistoryMode";
+import type { HistoryModeProps } from "./HistoryMode";
+import { lateView } from "./late";
 import type { Doc, DocOp, ShapeId } from "./model";
 import { besideBoard, isTeamBoard } from "./teamBoards";
 import type { Viewport } from "./tools";
@@ -48,6 +49,8 @@ export function historyRoomName(board: string | null): string | null {
   if (isChatBoard(board)) return chatPast(board);
   return board.startsWith(COPY_PREFIX) && board.length > COPY_PREFIX.length ? `${HISTORY_COPY_PREFIX}${board.slice(COPY_PREFIX.length)}` : null;
 }
+
+const HistoryMode = lateView("Earlier versions of the board", () => import("./HistoryMode").then((m) => m.HistoryMode), (p: HistoryModeProps) => p.onExit());
 
 export interface BoardHistoryHost {
   collab: MiniCollab | undefined;

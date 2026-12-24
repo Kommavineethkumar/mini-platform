@@ -227,7 +227,7 @@ function TableMenu({ api, table, label, at, onClose }: { api: LabsApi; table: Pa
   };
   return (
     <Popover x={at.x} y={at.y} width={280} label="This table" onClose={onClose}>
-      <MenuItem icon="copy" onClick={() => { onClose(); api.tables.show(table); }}>Look over the cells</MenuItem>
+      <MenuItem icon="eye" onClick={() => { onClose(); api.tables.show(table); }}>Look over the cells</MenuItem>
       {open.here && <MenuItem icon="grid" disabled={!!step || (!again && !name)} sub={step === "waiting" ? WAITING : step ? "Saving…" : again ? "The file made before" : name ? willSave(name) : "Finding a name…"} onClick={() => void toTables()}>{gone ? "Make it again in Tables" : "Open in Tables"}</MenuItem>}
     </Popover>
   );

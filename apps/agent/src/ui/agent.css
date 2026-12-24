@@ -173,6 +173,7 @@ a.chip { text-decoration: none; }
 a.chip:hover { background: var(--sel); color: var(--ink); }
 .answer-link-icon { width: 14px; height: 14px; border-radius: var(--r-xs); vertical-align: -2px; margin-inline-end: var(--sp-1); }
 a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; margin-inline-end: 0; }
+.ag-chip-lock { display: flex; }
 
 .caret { display: inline-block; width: 8px; height: 15px; background: var(--agent); vertical-align: -2px; margin-left: 1px; border-radius: 1px; animation: ag-blink 1s steps(2, start) infinite; }
 @keyframes ag-blink { to { visibility: hidden; } }
@@ -469,6 +470,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-turnrail-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .ag-turnrail-dash { transition: none; } }
 .ag-earlier { display: flex; flex-direction: column; align-items: center; padding: var(--sp-1) 0 var(--sp-2); }
+/* "Keep as a rule for every chat", under the message it is about (RuleOffer.tsx). */
+.rule-offer { display: flex; justify-content: flex-end; margin-top: var(--sp-1); }
 .note-line { display: flex; align-items: center; gap: var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
 /* "Archived …" with Undo, at the foot of the chat list its row left. */
 .ag-archived-note > div { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-15); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
@@ -987,6 +990,10 @@ button.bot-working-open:hover { background: var(--wash); }
 .sources-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
 .sources-row { display: inline; padding: 0; border: 0; background: none; font: inherit; text-align: start; color: var(--link); }
 .sources-row:hover { text-decoration: underline; }
+/* What the run made (MadeRow.tsx): the app's icon in its own colour and the thing's title, on a hairline and no fill. */
+.ag-made { align-items: center; }
+.made-chip.chip { flex: 0 1 auto; min-width: 0; max-width: 100%; background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
+.made-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .run-limit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); flex-wrap: wrap; }
 .run-limit > svg { color: var(--muted); flex: none; }
 .run-failed { display: flex; align-items: center; justify-content: flex-end; gap: 0 var(--sp-2); flex-wrap: wrap; }
@@ -2085,7 +2092,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
 .ag-art-thread :is(.bot-turn, .run-working) { align-self: flex-start; border-radius: var(--r-pill); padding: 3px var(--sp-25) 3px var(--sp-1); }
 /* The small print under a reply: its sources, what was answered, how the run went and what it changed. */
-.ag-art-thread :is(.run-foot, .ag-rewind-row, .ag-sources, .sources:not(.ag-sources > *), .run-waiting, .noticed, .agent-said, .ask-fold, .ask-answered:not(.ask-fold > *)) { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--cushion-msg); }
+.ag-art-thread :is(.run-foot, .ag-rewind-row, .ag-sources, .ag-made, .sources:not(.ag-sources > *), .run-waiting, .noticed, .agent-said, .ask-fold, .ask-answered:not(.ask-fold > *)) { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--cushion-msg); }
 /* No blur on the action row: a backdrop filter would become the containing block of any menu it opens. */
 .ag-art-thread .msg-actions { align-self: flex-start; margin-left: 0; padding: var(--sp-05); border-radius: var(--r-lg); background: var(--cushion); }
 /* The composer below a thread: Night Shift glass with its hairline rim, the forest showing faintly through. */
@@ -2893,3 +2900,10 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 .ag-held { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); padding: var(--sp-05) var(--sp-05) var(--sp-15); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-held > span { flex: 1 1 200px; min-width: 0; }
 .ag-held > svg { flex: none; }
+
+/* Windows contrast themes take fills and shadows away. At the end of the file, so each edge comes after its block's own `border: 0`. */
+@media (forced-colors: active) {
+  .ag-switch-menu, .effort-pop, .slash, .rowmenu, .ag-look-pop, .ag-turnrail-card, .msg-user-acts, .rp-float { border: 1px solid CanvasText; }
+  .msg-user, .steer-note, .req, .halted-card, .env-card, .rp-card, .bd-strip:not(.ask), .crew, .todo, .todo-strip, .queue, .ag-sched, .steps:is(.steps-chat, .run-steps) { border: 1px solid CanvasText; }
+  .slash .mrow[aria-selected="true"], .mrow[aria-checked="true"], .out-match[aria-current="true"], .ag-branch-bar > button[aria-pressed="true"], .ag-find-chip.on, .crew-seg button.on, .pick.ensemble.on { outline: 2px solid Highlight; outline-offset: -2px; }
+}
