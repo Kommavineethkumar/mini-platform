@@ -4,16 +4,16 @@
 import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
-import { ABOUT_MAX, LOOKS_MAX, NOTES_MAX, PARTS, lastTime, linesOf, lookKey, lookValue, looksOf, nextKey, nextValue, noteKey, noteValue, parseLook, tidyLooks, tooKey, tooRefs, tooValue, type LookBack, type Looked, type Next, type Note, type Part } from "@mini/types/lookBacks";
+import { ABOUT_MAX, LOOKS_MAX, NOTES_MAX, NOTE_MAX, PARTS, lastTime, lineTooLong, linesOf, lookKey, lookValue, looksOf, nextKey, nextValue, noteKey, noteValue, parseLook, tidyLooks, tooKey, tooRefs, tooValue, type LookBack, type Looked, type Next, type Note, type Part } from "@mini/types/lookBacks";
 import { goalLine, workOf, type Task } from "@mini/types/teamGoals";
 import { api } from "../api/client";
-import { askedNews, askedRoom, nameIn, readAskedAgain, withName, writeAsked, type AskedRoom } from "./askedRoom";
+import { askedNews, askedRoom, closesWithPlace, entriesNow, justAsked, nameIn, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
 import type { Actor } from "./itemDiscussionsLogic";
 import { makeTask } from "./itemTask";
-import { homesUp, pollsSheet } from "./pollsStore";
+import { homesUp, inFront, pollsSheet } from "./pollsStore";
 import { seenEnds } from "./seenEnds";
 import { now } from "./sidebar";
 import { randomWord } from "./starterValues";
@@ -66,7 +66,7 @@ export const shownLooks = computed<ShownLooks | null>(() => {
 export type LookAt = { at?: string; /** The form for a new one, with these words in it. */ start?: string; /** Straight to writing in `at`. */ write?: boolean };
 /** Whose look backs the dialog shows, and where in it; null when it is closed. */
 export const looksSheet = signal<(LookAt & { scope: CollabScope }) | null>(null);
-export function openLooks(scope = activeTeamScope.peek(), how: LookAt = {}): void { if (scope?.self) looksSheet.value = { scope, ...how }; }
+export function openLooks(scope = activeTeamScope.peek(), how: LookAt = {}): void { if (scope?.self && inFront(scope)) looksSheet.value = { scope, ...how }; }
 export const closeLooks = (): void => { looksSheet.value = null; };
 
 /** What a person is writing: a line for each thing. `id` names the notes, so that sending the same twice makes none twice. */
@@ -86,12 +86,13 @@ const AWAY = "Mini cannot reach your team right now. Try again when you are conn
 const MOVED = "This was changed in another window. Look at it again, then try once more.";
 const GONE = "This look back is not here any more.";
 const OVER = "This look back is closed, so nothing can be added.";
+/** One line is one note. */
+export const LONG = `One line can have ${NOTE_MAX} characters at most. Split the long one.`;
 const FULL = `${LOOKS_MAX} look backs are the most at one time. One has to close first.`;
 async function fresh(scope: CollabScope): Promise<ReadonlyMap<string, CoreEntry>> {
-  await readAskedAgain(scope);
-  const r = askedRoom.peek();
-  if (r?.scope.key !== scope.key || r.status !== "ready") throw new NotKept(AWAY);
-  return r.entries;
+  const entries = await entriesNow(scope);
+  if (!entries) throw new NotKept(AWAY);
+  return entries;
 }
 const oneOf = (entries: ReadonlyMap<string, CoreEntry>, id: string): Looked | undefined => { const l = looksOf(entries.values(), Date.now()); return [...l.open, ...l.over].find((x) => x.look.id === id); };
 async function openOne(scope: CollabScope, id: string): Promise<{ l: Looked; entries: ReadonlyMap<string, CoreEntry> }> {
@@ -105,22 +106,23 @@ async function keep(scope: CollabScope, ops: () => Promise<readonly CoreOp[]>): 
   try { const all = await ops(); if (all.length && (await writeAsked(scope, all)).size < all.length) throw new NotKept(MOVED); } catch (e) { throw whyNotKept(e, scope); }
 }
 
-/** Ask everybody here to look back at something. Gives its id. */
-export async function startLook(scope: CollabScope, about: string, name: string, until?: number): Promise<string> {
-  const words = goalLine(about, ABOUT_MAX), me = scope.self?.id, id = randomWord(12);
+/** Ask everybody here to look back at something. Gives its id. The same `id` again, after an answer that was lost, starts no second one. */
+export async function startLook(scope: CollabScope, about: string, name: string, until?: number, id = randomWord(12)): Promise<string> {
+  const words = goalLine(about, ABOUT_MAX), me = scope.self?.id;
   if (!words || !me) throw new NotKept("Say what you want to look back on.");
   await keep(scope, async () => {
-    const entries = await fresh(scope), t = Date.now();
-    if (looksOf(entries.values(), t).open.length >= LOOKS_MAX) throw new NotKept(FULL);
+    const entries = await fresh(scope), t = Date.now(), key = lookKey(id, me), had = entries.get(key);
+    if (!had && looksOf(entries.values(), t).open.length >= LOOKS_MAX) throw new NotKept(FULL);
     // What nobody reads any more goes first. It is no reason not to start.
     await writeAsked(scope, tidyLooks(entries.values(), t)).catch(() => {});
-    return [{ op: "set", id: lookKey(id, me), value: lookValue({ about: words, byName: name, asked: t, ...(until ? { until } : {}) }), ifSeq: 0 }];
+    return [{ op: "set", id: key, value: lookValue({ about: words, byName: name, asked: t, ...(until ? { until } : {}) }), ifSeq: had?.seq ?? 0 }];
   });
   return id;
 }
 
 /** Share what was written, all of it at once. */
 export const shareNotes = (scope: CollabScope, id: string, d: Draft, name: string): Promise<void> => keep(scope, async () => {
+  if (PARTS.some((p) => lineTooLong(d.text[p]))) throw new NotKept(LONG);
   const { l } = await openOne(scope, id), me = scope.self?.id ?? "", t = Date.now(), lines = PARTS.flatMap((part) => linesOf(d.text[part]).map((text, i) => ({ part, text, key: noteKey(id, me, `${d.id}${part}${String(i).padStart(2, "0")}`) })));
   // The same words sent again, after an answer that was lost, are the same notes.
   const more = lines.filter((x) => !l.notes.some((n) => n.key === x.key)).length, have = l.notes.filter((n) => n.by === me).length;
@@ -183,7 +185,8 @@ export const reopenLook = (scope: CollabScope, id: string): Promise<void> => cha
 });
 /** Take a look back of one's own out. What people wrote stays for a while, so that `undo` puts back all of it. */
 export async function dropLook(scope: CollabScope, id: string): Promise<{ undo: () => Promise<void> }> {
-  const r = askedRoom.peek(), l = r && oneOf(r.entries, id)?.look;
+  let l: LookBack | undefined;
+  try { l = oneOf(await fresh(scope), id)?.look; } catch (e) { throw whyNotKept(e, scope); }
   if (!l || l.by !== scope.self?.id) throw new NotKept(GONE);
   return takeOut(scope, l.key, l.seq, l.value);
 }
@@ -236,13 +239,12 @@ function tell(scope: CollabScope, entries: readonly CoreEntry[]): void {
   if (held()) return;
   for (const e of entries) {
     const l = parseLook(e);
-    // One that was put back, or opened again, was told before.
-    if (!l || l.by === scope.self?.id || l.closed || Date.now() - l.asked > 60_000) continue;
+    if (!l || l.by === scope.self?.id || l.closed || !justAsked(l)) continue;
     withName(scope, l.by, l.byName, (name) => { if (!held()) toast(`${name} asks how it went: ${l.about}`, { icon: "refresh", action: "Write", onAction: () => openLooks(scope, { at: l.id, write: true }), private: true, alsoOnPage: true }); });
   }
 }
 let wired = false;
-export function wireLooks(): void { if (!wired) { wired = true; askedNews.add(tell); } }
+export function wireLooks(): void { if (!wired) { wired = true; askedNews.add(tell); closesWithPlace(looksSheet, closeLooks); } }
 
 /** For tests: forget everything this window holds. */
 export function resetLooksForTests(): void { pressing.value = new Map(); sending.clear(); drafts.clear(); looksSheet.value = null; nextWork.value = null; seen.again(); }

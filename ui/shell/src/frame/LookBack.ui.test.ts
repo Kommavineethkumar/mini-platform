@@ -214,6 +214,33 @@ describe("reading", () => {
     expect(dialog()?.querySelector(".look-who")?.textContent).toBe("You. On the board");
     expect(document.activeElement?.id).toBe("look-next");
   });
+  it("does not cut a long line: it asks to split it before anything is shared", async () => {
+    looks("a"); await enter(); await open({ at: "a", write: true });
+    // A space where the cut would be makes it no shorter.
+    await type("textarea", `${"x".repeat(300)} more`);
+    expect(button("Next")?.disabled).toBe(true);
+    await type("textarea", `Short\n- ${"x".repeat(301)}`);
+    expect(dialog()?.textContent).toContain("One line can have 300 characters at most. Split the long one.");
+    expect(button("Next")?.disabled).toBe(true);
+    await type("textarea", `Short\n- ${"x".repeat(300)}`);
+    await click(button("Next")); await click(button("Next")); await click(button("Share with everyone"));
+    expect(notes("well")).toEqual(["Short", "x".repeat(300)]);
+  });
+  it("leaves what a person was writing with them when it closes meanwhile", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (v: string) => { copied.push(v); } } });
+    looks("a"); await enter(); await open({ at: "a", write: true });
+    await type("textarea", "The plan was clear");
+    await heard(looks("a", "u_asha", { closed: Date.now() }));
+    expect(dialog()?.querySelector("textarea")?.value).toBe("The plan was clear");
+    expect(dialog()?.textContent).toContain("This look back closed before you shared this, so only you have it.");
+    expect(button("Next")).toBeUndefined();
+    await click(button("Copy"));
+    expect(copied).toEqual(["Went well\n- The plan was clear"]);
+    await click(button("Back")); await click(button("What you had written"));
+    expect(dialog()?.querySelector("textarea")?.value).toBe("The plan was clear");
+    expect(Object.keys(portal.room)).toHaveLength(1);
+  });
   it("copies all of it as text, once it can be read", async () => {
     const copied: string[] = [];
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (v: string) => { copied.push(v); } } });
