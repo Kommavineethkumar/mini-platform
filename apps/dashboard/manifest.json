@@ -141,7 +141,7 @@
     { "id": "storage.kv", "reason": "Keep your dashboard layout and your own widgets, and on this device what you have already seen of your team's changes" },
     { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done or moving it to another day" },
     { "id": "activity.read", "reason": "Show recent activity on your dashboard" },
-    { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins or Schedule from Wrap up the day" }
+    { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins, Schedule or Board from Wrap up the day and The week ahead" }
   ],
   "widgets": [
     {
@@ -170,6 +170,13 @@
       "type": "boolean",
       "title": "Labs: Wrap up the day",
       "description": "From 4 PM until midnight, a card at the top of the Dashboard lists what got done today, from your Board, Focus, Notes and the Agent, to read or copy. Your tasks that were for today and are still open go to the next working day in one press, or next week, or stay, or are marked done, with Undo; your team sees new due dates. From the card you can also plan a task again when its time today has passed, and start today's check-in. It shows what comes first on Schedule tomorrow, with one line you can write for the next day. In the morning one line says what came along. You can change the hour on the card. In a team workspace, focus blocks are left out, and the first event can be one you are not on. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWeekahead",
+      "type": "boolean",
+      "title": "Labs: The week ahead",
+      "description": "A card at the top of the Dashboard shows your week in one look: the rest of this week until Thursday noon, then the coming one. One sentence says what matters most, and each working day says how full it is with your meetings and planned time, and which of your Board tasks are due. It says when due work does not fit, by the task lengths you gave. Press a day to open it in Schedule, or a task to open it on Board. With Fit my tasks on in Schedule, one button finds time for what has none. Hide it until the next week with one press. It only reads. Not on a dashboard your organization sets. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -371,6 +371,14 @@ it("opens with just the tasks another app asks for, on that day, with times foun
   expect([...root.querySelectorAll("[data-task]")].map((x) => x.getAttribute("data-task"))).toEqual(["t1", "t2", "t3"]);
 });
 
+it("shows the week when an ask names no day", async () => {
+  await start();
+  await act(async () => { button("Day")?.click(); });
+  await askFor({ tasks: [{ id: "t1", title: "Old words" }] });
+  expect(button("Week")?.getAttribute("aria-selected") ?? button("Week")?.getAttribute("aria-checked")).toBe("true");
+  expect([...root.querySelectorAll("[data-task]")].map((x) => x.getAttribute("data-task"))).toEqual(["t1"]);
+});
+
 it("ignores an ask that is not one, or that was already carried out, and says so when the switch is off", async () => {
   await start();
   await askFor({ tasks: "all of them" });

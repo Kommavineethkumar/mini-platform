@@ -15,7 +15,8 @@ import { riverLab } from "./river";
 import { byRecipes, chatReadsPrivate, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { withText } from "./eventsText";
 import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
-import { listBlocks, mayReadBlocks, mayReadTodos, type BlockList } from "./blocksList";
+import { listBlocks, mayReadBlocks, mayReadFit, mayReadTodos, type BlockList } from "./blocksList";
+import { LENGTHS_KEY, parseLengths } from "./fitTasks";
 import type { Occurrence, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
 import { carried, readAnswers as readTimeAnswers } from "./whichTime";
@@ -464,13 +465,17 @@ export default defineWorker<ScheduleActions>({
     return { events: taskEvents(ids, (id) => asked?.values?.[key(id)], now), asOf: own ? now : lastChange((all?.entries ?? []).map((e) => e.value)) };
   },
 
-  // The person's own time blocks, for Focus, the Board and Check-ins (blocksList.ts). Who asks is settled before anything is read.
+  // The person's own time blocks, for Focus, the Board, Check-ins and the Dashboard (blocksList.ts). Who asks is settled before anything is read.
   async "schedule.blocks.list.v1"(input, ctx) {
     mayReadBlocks(ctx.actor, ctx.task);
     const now = Date.now();
     listBlocks([], input, now); // a day that is not one is refused before anything is read
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
-    return listBlocks(events, input, now, { incomplete: capped, todos: mayReadTodos(ctx.actor) });
+    const list = listBlocks(events, input, now, { incomplete: capped, todos: mayReadTodos(ctx.actor) });
+    if (!mayReadFit(ctx.actor) || !labsOf(ctx.settings).fitTasks) return list;
+    // Whether Fit my tasks can be opened, and how long the person said tasks take. Unreadable, no length is known.
+    const lengths = parseLengths(await readKv(ctx, LENGTHS_KEY).catch(() => null));
+    return { ...list, fit: { lengths: Object.entries(lengths).map(([task, minutes]) => ({ task, minutes })) } };
   },
 
   // Board tasks whose time today is over and not planned again, for the Dashboard's wrap-up of the day: ids and times only.

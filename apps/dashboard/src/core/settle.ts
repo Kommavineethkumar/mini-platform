@@ -23,7 +23,7 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isDay = (v: unknown): v is string => typeof v === "string" && DAY_RE.test(v);
 const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 /** Noon of a local day: a clock change never moves it to another day. */
-const noon = (day: string): Date => { const [y = 0, m = 1, d = 1] = day.split("-").map(Number); return new Date(y, m - 1, d, 12); };
+export const noon = (day: string): Date => { const [y = 0, m = 1, d = 1] = day.split("-").map(Number); return new Date(y, m - 1, d, 12); };
 const daysFrom = (a: string, b: string): number => Math.round((noon(b).getTime() - noon(a).getTime()) / 86_400_000);
 
 // ---------------------------------------------------------------- the board
@@ -66,7 +66,7 @@ export function picksOf(out: unknown, today: string): string[] {
 // ---------------------------------------------------------------- the days
 
 /** The days off where the person is, 1 for Monday to 7 for Sunday. */
-function daysOff(): readonly number[] {
+export function daysOff(): readonly number[] {
   try {
     const locale = new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale) as Intl.Locale & { weekInfo?: { weekend?: number[] }; getWeekInfo?(): { weekend?: number[] } };
     const off = (locale.getWeekInfo?.() ?? locale.weekInfo)?.weekend;
