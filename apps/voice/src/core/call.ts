@@ -38,6 +38,8 @@ export const CALL_SAY = {
   still: "Still working on it.",
   /** Its last answer is still being worked on, so the chat cannot take another message. */
   busy: "I'm still on the last thing. Say that again in a moment.",
+  /** The same, when what was said could be kept as a voice message instead (core/messages.ts). */
+  kept: (who: string) => `${who} is still on the last thing, so I left that as a message.`,
   failed: "I couldn't pass that on. Say it again in a moment.",
 };
 

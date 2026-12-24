@@ -197,6 +197,43 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "voice.message.v1",
+      "title": "Leave the person a voice message",
+      "description": "Leaves the person a short message they can play later, shown under Messages in Voice. Use it for something worth hearing that can wait, not for an answer in the chat they are reading. Nothing is spoken until they press Play.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "What to say. Plain sentences; markdown is stripped when it is spoken."
+          },
+          "from": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The name of the bot leaving it, as the person sees it. Any other name is shown as Mini."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     }
   ],
   "capabilities": [
@@ -214,7 +251,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. No recording is kept."
+      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. No recording is kept."
     },
     {
       "id": "actions.invoke",
@@ -352,6 +389,10 @@
     {
       "prefix": "voice.recent",
       "class": "transcripts"
+    },
+    {
+      "prefix": "voice.messages",
+      "class": "transcripts"
     }
   ],
   "roles": [
@@ -367,7 +408,8 @@
         "level-signal",
         "controls",
         "history",
-        "calls"
+        "calls",
+        "messages"
       ]
     }
   ],
