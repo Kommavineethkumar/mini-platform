@@ -172,10 +172,9 @@ function Lines({ lines, go, by }: { lines: WrapLine[]; go: Go; by: string }) {
     <ul class="wu-lines" aria-labelledby={by}>
       {lines.map((l) => (
         <li key={l.id}>
-          <button type="button" class="wu-line" onClick={() => go(l.open)}>
+          <button type="button" class="wu-line wu-fin" onClick={() => go(l.open)}>
             <span class="li-ic"><Icon name={l.icon} size={14} /></span>
-            <span class="wu-line-t" dir="auto">{l.text}</span>
-            {l.note && <span class="wu-when">{l.note}</span>}
+            <span class="wu-two"><span class="wu-line-t" dir="auto">{l.text}</span>{l.note && <span class="wu-when">{l.note}</span>}</span>
           </button>
         </li>
       ))}
