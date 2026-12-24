@@ -27,7 +27,8 @@ describe("Play", () => {
     runKey();
     await settle();
     expect(current!.q(".mo-result [role='status']")!.textContent).toMatch(/^\s*Done in \d+ ms\.$/);
-    expect(current!.q(".mo-value")!.textContent).toBe("Array(8)");
+    await vi.waitFor(() => expect(current!.qa(".mo-peek tbody tr").length).toBe(5));
+    expect(current!.q(".mo-peek-foot")!.textContent).toBe("First 5 of 8 rowsInspect");
     expect(current!.q(".mo-dock")).toBeNull();
   });
 
@@ -36,7 +37,7 @@ describe("Play", () => {
     runKey();
     await settle();
     expect(current!.q(".mo-printed")!.textContent).toBe("hello");
-    expect(current!.q(".mo-value")!.textContent).toBe("2");
+    expect(current!.q(".mo-peek-foot code")!.textContent).toBe("2");
   });
 
   it("Mod+Shift+Enter opens the result in the inspector; the pane is labelled and tabbed", async () => {

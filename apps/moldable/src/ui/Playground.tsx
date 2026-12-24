@@ -133,7 +133,7 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
       {result.state === "done" && (failed
         ? <Debugger error={failed} source={result.source} onInspect={inspect}
             onCopy={async (text) => announce((await services.copy(text)) ? "Copied." : "Could not copy.")} />
-        : result.outcome.result.ok && <ResultStrip outcome={result.outcome} value={result.outcome.result.value} full={result.full} onInspect={inspect} />)}
+        : result.outcome.result.ok && <ResultStrip outcome={result.outcome} value={result.outcome.result.value} full={result.full} session={session} onInspect={inspect} />)}
       <details class="mo-vars">
         <summary>{varCount ? `Variables (${varCount})` : "Variables"}</summary>
         {varCount ? <ViewHost spec={namedValues(vars)} onInspect={inspect} /> : <p class="mo-note">Variables you declare appear here. Drop a CSV or JSON file on Play to look at it.</p>}

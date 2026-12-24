@@ -1,0 +1,33 @@
+// A result as the reader wants it: the first rows of its table, or its chart, with the way to all of it beside.
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { Button } from "@mini/kit";
+import { buildPeek, PEEK_BARS, PEEK_ROWS, peekNote, peekView, type PeekSpec } from "../core/peek";
+import type { Session } from "../core/session";
+import { preview } from "../core/views";
+import { ListView, TableView, type Inspect } from "./BasicViews";
+import { ChartView } from "./ChartViews";
+
+export function ValuePeek({ value, session, onInspect }: { value: unknown; session: Session; onInspect: Inspect }) {
+  const view = useMemo(() => peekView(session.views.viewsFor(value)), [session, value]);
+  const [spec, setSpec] = useState<PeekSpec>();
+  useEffect(() => {
+    let live = true;
+    setSpec(undefined);
+    if (view) void buildPeek(view, value).then((s) => { if (live) setSpec(s); });
+    return () => { live = false; };
+  }, [view, value]);
+  const label = preview(value, 100);
+  const note = spec && peekNote(spec);
+  return (
+    <div class="mo-peek">
+      {spec && (
+        <div class="mo-peek-view">
+          {spec.kind === "table" ? <TableView {...spec} max={PEEK_ROWS} onInspect={onInspect} />
+            : spec.kind === "list" ? <ListView rows={spec.rows.slice(0, PEEK_ROWS)} onInspect={onInspect} />
+            : <ChartView spec={spec.kind === "bars" ? { ...spec, items: spec.items.slice(0, PEEK_BARS) } : spec} onInspect={onInspect} />}
+        </div>
+      )}
+      <p class="mo-peek-foot">{spec ? note && <span>{note}</span> : <code>{label}</code>}<Button size="sm" onClick={() => onInspect(value, label)}>Inspect</Button></p>
+    </div>
+  );
+}
