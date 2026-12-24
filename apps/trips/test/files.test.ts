@@ -121,6 +121,11 @@ describe("calendar files from elsewhere", () => {
       expect.objectContaining({ type: "flight", title: "TP1234 LIS to PSA", code: "HX7K2P" }),
     ]));
     expect(c.plan).toEqual([{ text: "Walk along the river", day: "2027-05-15", time: "09:30", note: "Until 11:30\n\nBring water" }]);
+    // Out again, it lasts as long as it did, and still reads back the same.
+    const out = await run("trips.export.v1", { trip: r.trip?.id ?? "", bookings: true });
+    expect(out.text).toContain("DTSTART:20270515T093000\r\nDTEND:20270515T113000\r\nSUMMARY:Walk along the river");
+    await run("trips.delete.v1", { trip: r.trip?.id ?? "" });
+    expect(inside((await bring(out.text)).trip?.id ?? "")).toEqual(c);
     expect(await look(TRIPIT, "new:1")).toMatchObject({ adds: 1, sample: [["Fado", "2 Oct, 20:00", "Plan"]] });
   });
   it("makes a trip from loose events, and says when they are too far apart", async () => {

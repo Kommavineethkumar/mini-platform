@@ -22,8 +22,12 @@ const HEADS = { starts: "Starts at ", ends: "Ends at ", code: "Booking code: ", 
  * phone numbers and notes of bookings too.
  */
 export function tripEvents(trip: Trip, c: Pick<Contents, "plan" | "bookings">, details: boolean): IcsEvent[] {
-  const plan = c.plan.flatMap((p): IcsEvent[] => (p.day
-    ? [{ uid: `plan.${p.id}${HOST}`, title: p.text, start: p.time ? `${p.day}T${p.time}` : p.day, ...(p.note ? { note: p.note } : {}) }] : []));
+  const plan = c.plan.flatMap((p): IcsEvent[] => {
+    if (!p.day) return [];
+    // What came in with an end has it as the first line of its note, so it goes out as long as it came.
+    const until = /^Until (\d\d:\d\d)$/.exec(p.note?.split("\n", 1)[0] ?? "")?.[1], end = p.time && isTime(until) && until > p.time ? { end: `${p.day}T${until}` } : {};
+    return [{ uid: `plan.${p.id}${HOST}`, title: p.text, start: p.time ? `${p.day}T${p.time}` : p.day, ...end, ...(p.note ? { note: p.note } : {}) }];
+  });
   const bookings = [...c.bookings].sort(byStart).flatMap((b): IcsEvent[] => {
     if (!b.from) return [];
     const last = b.to ?? b.from, both = b.fromTime && b.toTime && `${last}${b.toTime}` > `${b.from}${b.fromTime}`;
