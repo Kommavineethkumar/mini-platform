@@ -56,6 +56,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The button stands in the heading's line without making it taller. */
 .part-head > .btn { margin-block: calc(-1 * var(--sp-15)); }
 .part-head h2 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.by { padding-top: var(--sp-2); font-size: var(--fs-sm); }
 .pays { display: grid; gap: var(--sp-1); }
 .pay { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--hit-lg); padding-block: var(--sp-1); }
 .pay-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }

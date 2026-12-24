@@ -29,6 +29,20 @@ it("gives the days a monthly cost comes next, by its name and group, without an 
   // The one of this month is written down already.
   expect(await days("2026-12-01", "2026-12-31")).toEqual([]);
 });
+it("gives the day a group settles up by until nobody owes anything, and once it is over for today", async () => {
+  const group = await flat("Goa"), settle = (settleBy: string) => run("group.update", { group, settleBy });
+  await settle("2026-12-31");
+  expect((await dates("2026-12-01", "2027-02-28")).dates).toEqual([]);
+  await run("cost.add", { group, what: "Dinner", amount: 100, paidBy: "Ana", for: ["Ana", "Ben"], date: "2026-12-18" });
+  const out = await dates("2026-12-01", "2027-02-28");
+  expect(out.dates).toEqual([{ id: `${group}/settle`, title: "Settle up, Goa", day: "2026-12-31", detail: "There is still something to pay", open: { view: "main", params: { group } } }]);
+  expect(parseDatesList(out).dates).toHaveLength(1);
+  await settle("2026-12-19");
+  expect((await dates("2026-12-01", "2027-02-28")).dates).toMatchObject([{ day: "2026-12-20", detail: "Was due 19 December" }]);
+  await run("payment.add", { group, from: "Ben", to: "Ana", amount: 50 });
+  expect((await dates("2026-12-01", "2027-02-28")).dates).toEqual([]);
+});
+
 it("offers one that waits as something for today, until it is added", async () => {
   const group = await flat(), { entry } = await run("cost.add", { group, what: "Rent", amount: 900, date: "2026-10-31", monthly: true });
   expect(await dates("2026-12-01", "2027-02-28")).toMatchObject({ dates: [
