@@ -37,7 +37,7 @@ afterEach(() => {
 const button = (el: HTMLElement, name: string) =>
   [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
 const gate = (el: HTMLElement) =>
-  [...el.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  [...el.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones")!;
 
 it.skipIf(!process.env.MINI_P387_HOST)("preserves a second Check-ins view's sign-off in actual Host storage", async () => {
   const binary = process.env.MINI_P387_HOST!;
@@ -78,7 +78,7 @@ it.skipIf(!process.env.MINI_P387_HOST)("preserves a second Check-ins view's sign
     const author = await mount();
     const reviewer = await mount();
     await act(() => { gate(author).click(); gate(reviewer).click(); });
-    const input = () => author.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+    const input = () => author.querySelector<HTMLInputElement>('input[placeholder="Final proofread"]')!;
     await vi.waitFor(() => expect(reviewer.textContent).toContain("QA review"));
     await act(() => { input().value = "New fixture gate"; input().dispatchEvent(new Event("input", { bubbles: true })); });
     await vi.waitFor(() => expect(button(author, "Add sign-off").disabled).toBe(false));

@@ -120,7 +120,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release checklist is one list for eve
     await a.cap("storage.kv", "set", { key: own, value: [{ id: "x", title: "Security review", reviewedAt: 5, reviewer: "Asha" }] });
 
     const pages3 = [await pageOf(a), await pageOf(b), await pageOf(v)] as const, [pa, pb, pv] = pages3;
-    for (const p of pages3) { const tab = await until("Release gates", () => [...p.root.querySelectorAll<HTMLElement>(".viewbar [role=radio], .viewbar button, .viewbar [role=tab]")].find(x => x.textContent?.trim() === "Release gates")); await act(async () => { tab.click(); }); }
+    for (const p of pages3) { const tab = await until("Milestones", () => [...p.root.querySelectorAll<HTMLElement>(".viewbar [role=radio], .viewbar button, .viewbar [role=tab]")].find(x => x.textContent?.trim() === "Milestones")); await act(async () => { tab.click(); }); }
     await pa.says("Nothing to sign yet. Add what has to be checked");
     await pa.says("kept only on this computer: “Security review”");
     await pv.says("Your access to this project is view only");
@@ -128,7 +128,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release checklist is one list for eve
 
     // Both add a line in the same moment: both lines are there for all three.
     const add = async (p: Page, title: string) => {
-      const field = await until("the field", () => p.root.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]'));
+      const field = await until("the field", () => p.root.querySelector<HTMLInputElement>('input[placeholder="Final proofread"]'));
       await act(async () => { field.value = title; field.dispatchEvent(new Event("input", { bubbles: true })); });
       return until("Add", () => { const x = p.button("Add to the checklist"); return x && !x.disabled ? x : undefined; });
     };
@@ -429,7 +429,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release on one person’s screen open
     for (const title of ["Alpha", "Beta"]) await t.admin("POST", `/projects/${t.project}/milestones`, { title });
     const spy = (m: Mini) => { const shown: ({ key: string; title: string } | null)[] = [], to: { open?: (key: string) => void } = {}; Object.defineProperty(m, "shared", { value: { show: (i: { key: string; title: string } | null) => { shown.push(i); }, onOpen: (cb: (key: string) => void) => { to.open = cb; return () => {}; } } }); return { shown, to }; };
     const sa = spy(a), sb = spy(b), [pa, pb] = [await pageOf(a), await pageOf(b)];
-    await viewOf(pa, "Release gates");
+    await viewOf(pa, "Milestones");
     const select = await until("the milestones", () => { const s = pa.root.querySelector<HTMLSelectElement>("select"); return s && s.options.length === 2 ? s : undefined; });
     const other = [...select.options].find(o => o.value !== select.value);
     await act(async () => { select.value = other?.value ?? ""; select.dispatchEvent(new Event("change", { bubbles: true })); });

@@ -39,12 +39,12 @@ it("goes to the next sign-off when one is removed, and to the field when none is
   mocks.call.mockResolvedValue({ tasks: [], doneColumn: "done", columns: [] });
   await act(async () => { render(<App />, host); });
   await flush();
-  await act(async () => button("Release gates").click());
+  await act(async () => button("Milestones").click());
   await flush();
   await press(button("Remove QA"));
   expect(name(document.activeElement)).toBe("Remove Docs");
   await press(button("Remove Docs"));
-  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]');
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="Final proofread"]');
   if (!field) throw new Error("Missing the sign-off field");
   await act(async () => { field.value = "Smoke"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await press(button("Add sign-off"));

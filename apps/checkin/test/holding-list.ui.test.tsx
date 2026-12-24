@@ -22,7 +22,7 @@ const titles = () => [...must(card(), "card").querySelectorAll("li > * > span:fi
 const row = (text: string) => must([...root.querySelectorAll<HTMLButtonElement>("button.standing-row")].find(b => b.textContent?.includes(text)), text);
 const gates = async (settings: Record<string, unknown> = ON) => {
   await mount(App, settings);
-  const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "Release gates");
+  const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones"), "Milestones");
   await act(async () => { tab.click(); });
   await send("nothing", null);
 };
@@ -127,7 +127,7 @@ it("shows no list while the board or the sign-offs are unread, and none when eit
   expect(root.textContent).toContain("Board is away");
   expect(card()).toBeNull();
   portal.tasks = TASKS;
-  await click("Retry release gates");
+  await click("Retry milestones");
   expect(titles()).toHaveLength(2);
   await reset();
   state.context = SHARED;
