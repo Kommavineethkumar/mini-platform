@@ -435,6 +435,10 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sidebar.rail .app-btn .cnt { right: 1px; bottom: -1px; background: linear-gradient(var(--sb-fill2), var(--sb-fill2)), var(--sb-ring); }
 .sidebar.rail .app-btn > .sb-meta { position: absolute; right: 4px; bottom: 5px; display: flex; }
 .sidebar.rail .app-btn[aria-pressed="true"], .sidebar.rail .app-btn[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
+/* Forced colours drop the fill and the keyline, which is all that says where you are in the sidebar. */
+@media (forced-colors: active) {
+  .sb-item.sel, .sb-pin:is(.sel, [aria-pressed="true"], [aria-current="true"]), .app-btn:is([aria-pressed="true"], [aria-current="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 /* The app in front still answers the pointer. After the rules above, which set the whole background. */
 .app-btn[aria-pressed="true"]:hover, .sidebar .app-btn[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
 .sidebar.rail .sb-scroll { padding: var(--sp-2); display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); }
