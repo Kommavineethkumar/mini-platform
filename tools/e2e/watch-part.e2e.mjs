@@ -124,6 +124,8 @@ try {
     await until("the watch is there", async () => (await watches()).length === 1);
     assert.match((await watches())[0].part.says, /84\.91/);
     await act("browser.watch.remove.v1", { id: (await watches())[0].id });
+    // The page has its full height again once the bar is gone, and the picture of it follows a moment later.
+    await bar.waitFor({ state: "detached" }); await page.waitForTimeout(1000);
   });
   await step("a right-click starts with the part under the pointer, and the row is followed by its name", async () => {
     await press((p) => p.locator(".s"), { button: "right" });

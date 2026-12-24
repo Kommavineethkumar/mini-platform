@@ -85,7 +85,7 @@ it("takes back a watch whose part a visitor never sees, and says why", async () 
   call.mockResolvedValueOnce(made({ check: { result: "failed", problem: "part_gone" } }));
   await watchPart();
   expect(call).toHaveBeenLastCalledWith("browser.watch.remove.v1", { id: "w1" }, expect.anything());
-  expect(toastError).toHaveBeenCalledWith("Mini can’t watch “One dollar”. It checks pages without your sign-in, and that part isn’t there then.");
+  expect(toastError).toHaveBeenCalledWith("Mini can’t watch “One dollar”. It opens the page by itself, without your sign-in, and that part isn’t there then.");
   expect(quietToast).not.toHaveBeenCalled();
 });
 

@@ -26,9 +26,11 @@ const pick = (tree: PageTree | null, text: string): PartRef => {
 const RATE = pick(treeOfHtml(rates("84.91")), "84.91");
 
 type Eval = (script: string) => unknown;
+interface Args { key: string; value: unknown; entries: Record<string, unknown>; deleteKeys?: string[]; url: string; script: string; text: string; messages: { content: string }[] }
 function host(html: string, open?: Eval) {
   const kv = new Map<string, unknown>(), state = { html, open, status: 200 }, toasts: string[] = [], ops: string[] = [], sent: string[] = [];
-  const cap = async (c: string, op: string, a: any = {}): Promise<any> => {
+  const cap = async (c: string, op: string, args?: Record<string, unknown>): Promise<unknown> => {
+    const a = (args ?? {}) as unknown as Args;
     ops.push(`${c}/${op}`);
     switch (`${c}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(a.key)) ?? null };
@@ -38,7 +40,7 @@ function host(html: string, open?: Eval) {
       case "host.webview/create": if (!state.open) throw new Error("no window"); return { id: "wv" };
       case "host.webview/eval": return { result: state.open?.(a.script) };
       case "model/models": return { models: [{ id: "m" }] };
-      case "model/complete": sent.push(a.messages[0].content); return { text: '{"answer":"no","line":null}' };
+      case "model/complete": sent.push(a.messages[0]?.content ?? ""); return { text: '{"answer":"no","line":null}' };
       case "notify/toast": toasts.push(a.text); return {};
       case "schedule/list": return { schedules: [] };
       default: return {};
@@ -143,7 +145,7 @@ describe("a part that only the open page has", () => {
   const read = { ready: "complete", bytes: 10, url: URL_, title: "Rates", text: words, extra: [], data: [], password: false };
   const outline = (rate: string | null) => ({ v: 1, cut: false, page: ["body", 0, ["main", 0, ["p", 0, words], ...(rate === null ? [] : [["x-rate", 0, ["+shadow", 0, ["div", 0, ["span", 0, "One dollar: "], ["b", 0, rate]]]]])]] });
   const part = pick(treeOfAnswer(outline("84.91")), "84.91");
-  const opened = (o: { rate: string | null; downTo?: number }) => { let at = 0; return (script: string) => (script === READ_SCRIPT ? read : script === DOWN_SCRIPT ? (at++, at <= 5) : outline(o.downTo !== undefined && at < o.downTo ? null : o.rate)); };
+  const opened = (o: { rate: string | null; downTo?: number }) => { let at = 0; return (script: string) => (script === READ_SCRIPT ? read : script === DOWN_SCRIPT ? ++at <= 5 : outline(o.downTo !== undefined && at < o.downTo ? null : o.rate)); };
   it("is read there, inside a component, and compared there", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const run = async <T>(p: Promise<T>): Promise<T> => { await vi.advanceTimersByTimeAsync(20_000); return p; };
@@ -163,7 +165,7 @@ describe("a part that only the open page has", () => {
   });
   it("is not believed in the page's text when the text says something else than the person saw", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const live = treeOfHtml(rates("84.91")), answer = (n: number): unknown[] => { const e = live.els[n]!; const kids = e.kids.map(answer); return [e.tag, e.at, ...(kids.length ? kids : [wordsOf(live, e)])]; };
+    const live = treeOfHtml(rates("84.91")), answer = (n: number): unknown[] => { const e = live.els[n] ?? live.els[0] as (typeof live.els)[number]; const kids = e.kids.map(answer); return [e.tag, e.at, ...(kids.length ? kids : [wordsOf(live, e)])]; };
     const h = host(rates("--"), (s) => (s === READ_SCRIPT ? read : { v: 1, page: answer(live.els.findIndex((e) => e.tag === "body")) })), p = create(h);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(await p).toMatchObject({ check: { result: "first", via: "page" } });

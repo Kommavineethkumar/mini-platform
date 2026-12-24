@@ -23,8 +23,8 @@ const ACCEPT = "text/html, application/xhtml+xml;q=0.9, text/plain;q=0.6, applic
 /** How far down a page is looked for a part that comes only then. */
 const SCREENS_MAX = 12;
 const OUTLINE_SCRIPT = outlineScript();
-/** One screen further. False at the end of the page. */
-export const DOWN_SCRIPT = `(() => { try { var r = document.scrollingElement || document.documentElement, was = r.scrollTop; r.scrollTop = was + innerHeight * 0.9; return r.scrollTop > was + 1; } catch (e) { return false; } })()`;
+/** One screen further. False at the end of the page. A page nobody sees may not be told that it was scrolled, so it is told here. */
+export const DOWN_SCRIPT = `(() => { try { var r = document.scrollingElement || document.documentElement, was = r.scrollTop; r.scrollTop = was + innerHeight * 0.9; document.dispatchEvent(new Event("scroll", { bubbles: true })); return r.scrollTop > was + 1; } catch (e) { return false; } })()`;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 interface Answer { status: number; headers?: Record<string, string>; url?: string; body?: string; bodyBase64?: string; size?: number }

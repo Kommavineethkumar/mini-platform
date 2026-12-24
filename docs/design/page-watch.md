@@ -56,6 +56,8 @@ The rest of the page is as if it were not there. It is not a change, it is not s
   is told when the part is back.
 * **Where it is read.** The part of the plain request is taken when it says, at the first look, what the person saw. Otherwise its script
   fills it in, so the page is opened. A part that is still not there is looked for down the page, a screen at a time, up to twelve.
+  A page out of sight is told that it was scrolled. What a page adds only once it is drawn on a screen (an `IntersectionObserver`) does
+  not come there, and the person is told at the first look that Mini can't watch that part.
 * **`edit`** with another `part`, or `null` for the whole page, starts from a first look. Another `url` drops the part.
 * A stored part that can't be read back drops the watch. It never turns into a watch on the whole page.
 

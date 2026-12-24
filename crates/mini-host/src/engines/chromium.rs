@@ -1527,6 +1527,8 @@ impl Chromium {
         let mut m = String::with_capacity(96);
         let _ = write!(m, r#"{{"width":{},"height":{},"deviceScaleFactor":{},"mobile":false}}"#, size.0, size.1, eff_scale);
         cdp.post_raw("Emulation.setDeviceMetricsOverride", &m, Some(&session));
+        // Chrome may send no frame for a page at rest that only got a new size, and the last one would stay up, stretched.
+        self.resting_frame(id);
         Ok(())
     }
 

@@ -201,7 +201,7 @@ try {
     for (const [part, was, now] of [[inside, "84.91", "85.02"], [low, "12", "11"]]) {
       state["/live"] = lazy("84.91");
       const r = await call("create", { url: `${SITE}/live`, part });
-      assert.equal(r.check.result, "first", JSON.stringify(r)); assert.equal(r.check.via, "page");
+      assert.equal(r.check.result, "first", `${part.name}: ${JSON.stringify(r)}`); assert.equal(r.check.via, "page");
       state["/live"] = lazy("85.02");
       const c = (await call("check", { id: r.watch.id })).check;
       assert.deepEqual([c.result, c.gone, c.added], ["match", [was], [now]], JSON.stringify(c));

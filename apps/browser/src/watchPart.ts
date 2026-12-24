@@ -129,7 +129,7 @@ export async function watchPart(allowModel = false): Promise<void> {
   // The page a visitor gets has no such part: a watch on it would never have anything to say.
   if (made.created && (made.check?.problem === "part_gone" || made.check?.problem === "sign_in")) {
     await call("remove", { id: made.watch.id }).catch(() => {});
-    mini.ui.toastError(`Mini can’t watch “${name}”. It checks pages without your sign-in, and that part isn’t there then.`);
+    mini.ui.toastError(`Mini can’t watch “${name}”. It opens the page by itself, without your sign-in, and that part isn’t there then.`);
     return;
   }
   if (!made.created) { quietToast(`You already watch “${name}” for that.`); return; }
