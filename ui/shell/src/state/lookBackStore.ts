@@ -12,7 +12,7 @@ import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
 import type { Actor } from "./itemDiscussionsLogic";
-import { madeTasks, makeTask } from "./itemTask";
+import { makeTask } from "./itemTask";
 import { homesUp } from "./pollsStore";
 import { seenEnds } from "./seenEnds";
 import { now } from "./sidebar";
@@ -189,11 +189,11 @@ export async function dropLook(scope: CollabScope, id: string): Promise<{ undo: 
 
 /** Make a task of a note, or of nothing but its title, and keep that it came from here. Null when it is made, else why not. */
 export async function makeNext(scope: CollabScope, l: Looked, note: Note | null, title: string, to: Actor | null): Promise<string | null> {
-  const from = { id: note?.key ?? `${l.look.key} ${randomWord(8)}` }, said = note && note.text !== title ? `\n\n“${note.text}”` : "";
-  const why = await makeTask(scope, from, { title, to, notes: `From the look back at “${l.look.about}”.${said}` });
-  if (why) return why;
-  const made = madeTasks.peek().get(from.id), me = scope.self?.id;
-  if (!made || !me) return null;
+  const said = note && note.text !== title ? `\n\n“${note.text}”` : "";
+  const made = await makeTask(scope, { title, to, notes: `From the look back at “${l.look.about}”.${said}` });
+  if ("why" in made) return made.why;
+  const me = scope.self?.id;
+  if (!me) return null;
   const op: CoreOp = { op: "set", id: nextKey(l.look.id, me, randomWord(10)), value: nextValue({ task: made.id, title, ...(note ? { ref: note.ref } : {}) }) };
   try { if ((await writeAsked(scope, [op])).size) { void readNext(scope); return null; } } catch { /* said below */ }
   // It is on the board: saying "not made" would make somebody do it twice.
