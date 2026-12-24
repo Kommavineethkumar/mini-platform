@@ -1172,6 +1172,40 @@
       }
     },
     {
+      "id": "notes.meeting.team.v1",
+      "title": "Find a team's shared notes of a meeting",
+      "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. Never a note's words. The note opens with the view's params, like any other.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The event's id, with @YYYY-MM-DD after it for one time of a repeating event"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "boolean"
+          },
+          "noteId": {
+            "type": "string",
+            "description": "The shared note. Left out when there is none yet"
+          }
+        },
+        "required": [
+          "team"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.meeting.add.v1",
       "title": "Add something to bring up in a meeting",
       "description": "Puts one line on an event's To bring up list. It goes under that heading in the event's own note, or waits until Take notes makes the note: no note is made early. The same line for the same event is added once. The list is this person's own, on this device, and lines still waiting are dropped a month after the event.",
