@@ -16,7 +16,7 @@ import type { Changed, PersonOut } from "./worker";
 const TALKS_SHOWN = 8;
 
 /** One line to write in, that stays open for the next one. */
-function AddLine({ label, placeholder, button, onAdd }: { label: string; placeholder: string; button: string; onAdd: (text: string) => Promise<unknown> }) {
+function AddLine({ label, placeholder, button, onAdd, onLeave }: { label: string; placeholder: string; button: string; onAdd: (text: string) => Promise<unknown>; /** For a line that was asked for: puts it away again, on Escape while it is empty. */ onLeave?: () => void }) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
@@ -28,17 +28,19 @@ function AddLine({ label, placeholder, button, onAdd }: { label: string; placeho
   const written = !!text.trim();
   // Escape would put the person away, and the words with them: it steps out of the line first. The sheet a narrow pane shows them in
   // hears its keys on the document, before the line does, so this listens one step earlier.
+  const away = useRef(onLeave), closes = !!onLeave;
+  away.current = onLeave;
   useEffect(() => {
-    if (!written) return;
+    if (!written && !closes) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLInputElement) || !box.current?.contains(e.target)) return;
       e.preventDefault();
       e.stopPropagation();
-      box.current.querySelector("button")?.focus();
+      if (written) box.current.querySelector("button")?.focus(); else away.current?.();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [written]);
+  }, [written, closes]);
   return (
     <div ref={box} class="kt-add">
       <Field ariaLabel={label} placeholder={placeholder} value={text} onInput={(v) => { setText(v); setError(""); }} onEnter={() => void add()} error={error || undefined} />
@@ -67,7 +69,9 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
   const [person, setPerson] = useState<PersonOut | null>(null);
   const [error, setError] = useState("");
   const [all, setAll] = useState(false);
-  const [gifting, setGifting] = useState(false);
+  const [gifting, setGifting] = useState(false), ask = useRef<HTMLSpanElement>(null);
+  /** The empty line for a gift idea goes, and the keyboard is back on the button that asked for it. */
+  const endGift = () => { setGifting(false); requestAnimationFrame(() => ask.current?.querySelector("button")?.focus()); };
   // A new version means the records changed, so they are read again.
   useEffect(() => {
     let live = true;
@@ -112,8 +116,8 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
             <li key={g.id} data-flip-key={g.id}><ListRow wrap data-col="open" title={g.idea} sub={g.given ? `Given ${fullDate(g.given)}` : undefined} meta={g.given ? "Change" : undefined} aria-label={`Change: ${g.idea}${g.given ? `, given ${fullDate(g.given)}` : ""}`} onClick={() => onEntry(row, { gift: g })}
               actions={g.given ? undefined : <span data-col="act"><Button size="sm" label={`${g.idea}, given today`} onClick={given(g)}>Given</Button></span>} /></li>
           ))}</ul>}
-          <Asked on={gifting}><AddLine label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} /></Asked>
-        </Part> : <span><Button size="sm" icon="plus" onClick={() => setGifting(true)}>Add a gift idea</Button></span>}
+          <Asked on={gifting}><AddLine label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} onLeave={person.gifts.length ? undefined : endGift} /></Asked>
+        </Part> : <span ref={ask}><Button size="sm" icon="plus" onClick={() => setGifting(true)}>Add a gift idea</Button></span>}
         {contact && Object.keys(contact).length > 0 && <Part title="Contact">
           <dl class="kt-facts">
             {contact.phone && <CopyRow label="Phone" value={contact.phone} onCopied={onSay} />}

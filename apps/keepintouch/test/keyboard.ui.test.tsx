@@ -110,7 +110,7 @@ it("steps out of a half written note with Escape, and only then puts the person 
   expect(document.querySelector("aside")).toBeNull();
 });
 
-it.each([["Something worth remembering", "Add this note"], ["A gift idea", "Add this gift idea"]])("steps out of “%s” the same way in the sheet of a narrow pane, where an empty line lets Escape close it", async (label, button) => {
+it.each([["Something worth remembering", "Add this note"], ["A gift idea", "Add this gift idea"]])("steps out of “%s” the same way in the sheet of a narrow pane, where Escape on an empty line closes the sheet, or first the line that was asked for", async (label, button) => {
   await add("Ana");
   await mount();
   await press("Ana");
@@ -125,6 +125,12 @@ it.each([["Something worth remembering", "Add this note"], ["A gift idea", "Add 
   await type(label, "");
   await settle();
   await key(line, "Escape");
+  if (label === "A gift idea") {
+    expect(line.isConnected).toBe(false);
+    expect(sheet()).not.toBeNull();
+    await settle(20);
+    await key(document.activeElement ?? root, "Escape");
+  }
   expect(sheet()).toBeNull();
 });
 
@@ -157,4 +163,21 @@ describe("the talks on a person's page", () => {
     await key(document.activeElement ?? root, "Home");
     expect(at()).toBe(0);
   });
+});
+
+it.each([["beside the list", true], ["in a sheet", false]])("puts an empty line for a gift idea away with Escape, and leaves the person open %s", async (_where, room) => {
+  wide = room;
+  await add("Ana");
+  await mount();
+  await press("Ana");
+  await press("Add a gift idea");
+  const line = document.activeElement as HTMLInputElement;
+  expect(line.getAttribute("aria-label")).toBe("A gift idea");
+  await key(line, "Escape");
+  await settle(20);
+  expect(nameOf(document.activeElement as Element)).toBe("Add a gift idea");
+  expect(document.querySelector(".kt-page")).toBeTruthy();
+  await key(document.activeElement as Element, "Escape");
+  await settle(20);
+  expect(document.querySelector(".kt-page")).toBeNull();
 });
