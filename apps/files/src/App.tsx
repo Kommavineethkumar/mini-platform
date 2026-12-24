@@ -1903,10 +1903,12 @@ export function App() {
       const busyNow = savingFile || renamingFile.current || itemPending;
       if ("gone" in entry) return [[{ key: "open", label: "Show what was in it", icon: "file", onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, copyRow, ...changed.history(entry.path)]];
       return [
-        [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...(entry.kind === "dir" ? [] : editorRow(entry.path)), terminalRow(entry.path, entry.kind), ...(entry.kind === "dir" ? [] : contactsRow(entry.path, () => entry.path === selectionRef.current && dirtyRef.current)), copyRow, ...runOnRows(entry.kind === "dir" ? "folder" : "file", entry.path, runOnHost)],
+        [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...(entry.kind === "dir" ? [] : editorRow(entry.path)), ...(entry.kind === "dir" ? [] : contactsRow(entry.path, () => entry.path === selectionRef.current && dirtyRef.current))],
         [{ key: "rename", label: "Rename", icon: "edit", shortcut: "F2", disabled: busyNow, onSelect: () => { if (itemsAvailable()) openNameDialog("rename", entry.path); } }, ...flags.rows(entry.path, entry.kind),
           ...(entry.kind === "dir" ? [] : [...sendReady.rows(entry.path, entry.kind), ...papers.fileRows(entry.path), ...pdfPages.fileRows(entry.path), ...shelf.rows(entry.path)]), ...zips.rows(entry), ...layouts.rowsFor(entry), ...toProject([entry]),
           { key: "trash", label: "Move to Trash", icon: "trash", shortcut: isApplePlatform() ? formatShortcut("Mod+Backspace") : "Delete", disabled: busyNow, onSelect: () => trashItem(entry.path) }],
+        // Last, what few people come for: the path, a recipe, the terminal.
+        [copyRow, ...runOnRows(entry.kind === "dir" ? "folder" : "file", entry.path, runOnHost), terminalRow(entry.path, entry.kind)],
       ];
     },
   });
@@ -2072,7 +2074,7 @@ export function App() {
     if (preview.kind === "pdf") {
       const request = previewRequest.current, workspace = openedWorkspace.current;
       return <EmptyPanel fill icon="file" title={basename(selection)} body={preview.summary} attrs={{ role: "group", "aria-label": "PDF document" }}
-        action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }} secondary={pdfPages.button(selection)}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
+        action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }} secondary={pdfPages.button(selection)} />;
     }
     if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} />;
     const editPicture = preview.kind === "image" ? pictureEdit.edit(selection) : undefined;
@@ -2152,10 +2154,9 @@ export function App() {
   const bookmarksShown = bookmarkRows.length > BOOKMARKS_SHOWN && fixedRows + BOOKMARKS_SHOWN + 1 > MENU_ROWS ? 1 : BOOKMARKS_SHOWN;
   const folderGroups = [changedRows, folderRows, treeRows, sortRows, trashRows, bookmarkRows.slice(0, bookmarksShown)];
   const folderExtra = [...(inChanged ? [] : changed.rows), ...tools.slice(2), ...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...toTaskRows("folder", path, runOnHost), ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
-  // The terminal row leads the menu while there is room for it, and else what waits behind "More…".
-  const terminal = folderConfirmed ? [terminalRow(path, "dir")] : [];
-  const terminalShown = roomFor(terminal.length, folderGroups, folderExtra.length > 0);
-  const folderActions = <>{layouts.plus ?? <IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} />}<MoreMenu label="More" menuLabel="Folder actions" groups={terminalShown ? [terminal, ...folderGroups] : folderGroups} extra={terminalShown ? folderExtra : [...terminal, ...folderExtra]} news={shelf.news} /></>;
+  // The terminal is for few people: it comes last.
+  if (folderConfirmed) folderExtra.push(terminalRow(path, "dir"));
+  const folderActions = <>{layouts.plus ?? <IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} />}<MoreMenu label="More" menuLabel="Folder actions" groups={folderGroups} extra={folderExtra} news={shelf.news} /></>;
   const fileMenu = (file: string): { groups: MoreRow[][]; extra: MoreRow[] } => {
     const past = changed.history(file); // History of this file (Labs: changed/)
     if (changed.gone) return { groups: [past], extra: [] };
@@ -2167,7 +2168,6 @@ export function App() {
       ...tablesRow(file),
       // An HTML page is shown without its marks, so its lines here are not the file's.
       ...editorRow(file, preview, () => preview.kind === "html" && !edit ? undefined : changed.line() ?? lineInView(previewBody.current), unsaved),
-      terminalRow(file, "file"),
       ...askRow(file, () => edit ? currentDraft.current : rawText(preview), unsaved),
       ...(sendable ? [{ key: "send-file", label: SEND_TO, icon: "send" as const, onSelect: () => void sendFile(file) }] : []),
     ];
@@ -2188,7 +2188,7 @@ export function App() {
     // All of it while it fits; else the rarer ones wait behind "More…", the other way to copy too when "Send to…" is there.
     const project = foreign ? [] : toProject([{ path: file, kind: "file" }]);
     const all = groups([copyName], [duplicate, copyTo, ...project]);
-    const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost), ...toTaskRows("file", file, runOnHost)];
+    const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost), ...toTaskRows("file", file, runOnHost), ...(foreign || !preview ? [] : [terminalRow(file, "file")])];
     if (roomFor(past.length, all, run.length > 0)) return { groups: [...all.slice(0, 1), past, ...all.slice(1)], extra: run };
     return sendable ? { groups: groups([], []), extra: [...project, ...past, copyName, duplicate, copyTo, ...run] } : { groups: groups([], [copyTo]), extra: [...project, ...past, copyName, duplicate, ...run] };
   };
@@ -2341,7 +2341,7 @@ export function App() {
               : undefined} />
         </div>
           : <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}<Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>)}
-        {preview?.size !== undefined && !rich && !changed.pane && <div class="preview-meta">{previewFacts(preview)}</div>}
+        {preview?.size !== undefined && !rich && !changed.pane && !["pdf", "binary", "oversize"].includes(preview.kind) && <div class="preview-meta">{previewFacts(preview)}</div>}
         {changed.pane}
         {find.bar}
         <div ref={previewBody} class={`preview-content${changed.covers ? " git-away" : ""}`} data-mini-region="preview/content" data-mini-region-label="Preview content">{rich ?? renderPreview()}</div>
