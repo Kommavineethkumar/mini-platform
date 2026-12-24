@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, healthLabel, type Context, type Health, type Update } from "./core";
 import { sameText, type Words } from "./draftStep";
 import { blank, useKeptDraft } from "./keptDraft";
+import { goOnWithList } from "./listKeys";
 
 const NONE: Words = { done: "", next: "", blockers: "" };
 const BOXES = [["done", "Completed"], ["next", "Up next"], ["blockers", "Blockers"]] as const;
@@ -32,6 +33,7 @@ export function EditCheckin(props: { ctx: Context; update: Update; was: Words; o
     finally { setSaving(false); }
   };
   return <section ref={box} class="stack entry-edit" aria-label="Change this check-in" onKeyDown={e => {
+    if (goOnWithList(e)) return;
     if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
     e.preventDefault();
     void save();

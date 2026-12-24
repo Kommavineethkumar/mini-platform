@@ -19,6 +19,7 @@ import { LeftOffCard, useLeftOff } from "./LeftOffCard";
 import { useLastOwn } from "./useLastOwn";
 import { SaidDoneCard, useSaidDone } from "./SaidDoneCard";
 import { OwnReminder } from "./OwnReminder";
+import { goOnWithList } from "./listKeys";
 import { NextToTasks } from "./NextToTasks";
 import { dayString } from "./days";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
@@ -760,7 +761,8 @@ export function App() {
       {!roundSays && !needs.top.length && (leftOff.view && !saidFirst ? <LeftOffCard key={leftOff.view.key} view={leftOff.view} />
         : said.view && <SaidDoneCard key={said.view.key} view={said.view} onProblem={setNotice} />)}
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
-        // Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
+        // Enter goes on with a list. Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
+        if (goOnWithList(e)) return;
         if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing || !(e.target instanceof HTMLTextAreaElement)) return;
         e.preventDefault();
         (e.currentTarget.querySelector(".post-checkin") as HTMLButtonElement | null)?.click();
