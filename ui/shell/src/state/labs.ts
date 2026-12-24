@@ -362,7 +362,6 @@ export type LabId =
   | "notepictures"
   | "comparefiles"
   | "foldernote"
-  | "tidyfolder"
   | "filenames"
   | "clearcopies"
   | "filetree"
@@ -2679,13 +2678,6 @@ export const LABS: readonly Lab[] = [
     sentence: "Open a folder and its README is laid out beside the list until you choose a file. A folder with none offers to add one, so the next person knows what is where.",
     where: "Files: the preview, before you choose a file",
     switch: { kind: "app", app: FILES_APP, key: "labsFolderNote" },
-  },
-  {
-    id: "tidyfolder",
-    name: "Tidy a folder",
-    sentence: "Groups a messy folder's loose files into folders by kind, by month or by name. You see the plan first, rename a group or leave files out, and one Undo puts everything back.",
-    where: "Files: the folder's More, \"Tidy this folder…\"",
-    switch: { kind: "app", app: FILES_APP, key: "labsTidy" },
   },
   {
     id: "filenames",

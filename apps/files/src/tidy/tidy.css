@@ -1,22 +1,26 @@
-/* Tidy a folder (Labs, labsTidy). Each group reads as a folder with its files under it; what stays behind is quieter. */
+/* Tidy a folder (labsTidy). Each group reads as a folder with its files under it; what stays behind is quieter. */
 .tidy-way { align-self: flex-start; }
 .tidy-wait, .tidy-say { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+/* What was done here before, and its way back. */
+.tidy-before { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.tidy-before > .btn { flex: none; }
 .tidy-group { border-top: 1px solid var(--hair); padding-top: var(--sp-2); }
 .tidy-head { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); min-width: 0; }
 .tidy-head > svg { flex: none; color: var(--muted); }
-.tidy-head h3 { min-width: 0; margin: 0; overflow: hidden; font-size: var(--fs-body); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.tidy-head h3 { flex: none; max-width: 60%; margin: 0; overflow: hidden; font-size: var(--fs-body); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .tidy-name { flex: 1 1 auto; min-width: 0; }
-.tidy-count { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+/* With large text the count takes a second line before the folder's name is cut. */
+.tidy-count { flex: 0 1 auto; min-width: min-content; text-align: right; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .tidy-exists::after { content: " · "; }
 .tidy-group > ul { margin: 0 0 0 calc(var(--sp-4) + var(--sp-15)); padding: 0; list-style: none; }
 .tidy-group li { min-width: 0; padding: var(--sp-05) 0; content-visibility: auto; contain-intrinsic-size: auto 26px; }
 .tidy-group .mini-check { min-width: 0; }
-.tidy-head > .mini-check { margin-right: calc(var(--sp-2) * -1); /* its words are for screen readers here, so they take no room */ }
+.tidy-head > .mini-check { flex: none; margin-right: calc(var(--sp-2) * -1); /* its words are for screen readers here, so they take no room */ }
 /* A file that cannot go keeps readable words; only its box dims. */
 .tidy-group li .mini-check.disabled { opacity: 1; }
 .tidy-group li .mini-check.disabled > .box { opacity: var(--op-disabled); }
 .tidy-group li .mini-check > span:last-child { flex: 1; min-width: 0; }
-.tidy-file { font-size: var(--fs-sm); display: flex; align-items: center; gap: var(--sp-15); min-width: 0; line-height: 18px; }
+.tidy-file { font-size: var(--fs-sm); display: flex; align-items: center; gap: var(--sp-15); min-width: 0; line-height: 1.5; }
 .tidy-file > svg { flex: none; color: var(--muted); }
 .tidy-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tidy-clash { flex: none; margin-left: auto; color: var(--warn-ink); font-size: var(--fs-meta); }
@@ -35,5 +39,3 @@
 .tidy-stay > summary:hover { color: var(--ink); }
 .tidy-stay ul { margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-4); list-style: none; line-height: 1.6; }
 .tidy-stay li { overflow-wrap: anywhere; }
-/* The one quiet line under a folder that has enough loose files to be worth it. */
-.tidy-offer { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0; padding: 0 var(--sp-3) var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
