@@ -4,7 +4,7 @@
 // No circles, three times over: a save that would close one is refused in words; a run carries the routines that ran before it
 // and none of them starts again; and at most `MAX_IN_A_ROW` run one after another. Only a run the person began (or a time they
 // set, or something that happened to them) is followed: a recipe's own step, an agent or another app that runs one starts nothing.
-import { type Recipe, type Routine, type RunRecord, allowed, isHeartbeat, runFailed } from "./core";
+import { type Recipe, type RecipeInput, type Routine, type RunRecord, allowed, isHeartbeat, runFailed } from "./core";
 import { type AfterRef, waitsFor } from "./chainWords";
 import { type KnownEvent, knownEvent } from "./events";
 import { madeOf, rootOf } from "./runHints";
@@ -104,23 +104,28 @@ export function givesOf(r: Pick<Recipe, "inputs" | "steps">): string[] {
   return [...out];
 }
 
-const COMMAND = /^(platform\.command\.run|terminal\.(run|start|input|task\.run))\b/;
-/**
- * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name, and
- * in a command, straight or by way of a step before it, those would be run. The person can still write that answer themselves.
- */
-export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
+const COMMAND = /^(platform\.(command\.\w+|project\.run)|moldable\.eval|terminal\.(run|start|input|task\.run))\b/;
+/** The first of these inputs that goes into a command, straight or by way of a step before it: somebody else's words would be run there. */
+export function runAsCommand(r: Pick<Recipe, "inputs" | "steps">, names: readonly string[]): RecipeInput | undefined {
   for (const i of r.inputs) {
-    if (fill[i.name] === undefined) continue;
+    if (!names.includes(i.name)) continue;
     const from = [new RegExp(`\\{\\{\\s*(inputs\\.)?${i.name}\\b`)];
     for (const [n, s] of r.steps.entries()) {
       const uses = JSON.stringify([s.input ?? {}, s.each ?? ""]);
       if (!from.some((x) => x.test(uses))) continue;
-      if (COMMAND.test(s.action)) return `“${i.label}” goes into a command, so it can’t come from another recipe. Write it here instead.`;
+      if (COMMAND.test(s.action)) return i;
       from.push(new RegExp(`\\bsteps\\.${n}\\b`), ...(s.each ? [/\{\{\s*item\b/] : []));
     }
   }
-  return null;
+  return undefined;
+}
+/**
+ * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name.
+ * The person can still write that answer themselves.
+ */
+export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
+  const i = runAsCommand(r, Object.keys(fill).filter((name) => fill[name] !== undefined));
+  return i ? `“${i.label}” goes into a command, so it can’t come from another recipe. Write it here instead.` : null;
 }
 
 export const RESULT_MAX = 4000;

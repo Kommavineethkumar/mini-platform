@@ -16,7 +16,7 @@ import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, ope
 import { isQuestion } from "../question";
 import { RunQuestion, useWaitingRun, waitingCaption } from "./RunQuestion";
 import { AppTiles, type CatalogueStatus, RunNext, RunResult, StepsPreview, copyText, stepsText } from "./parts";
-import { fromTeamIn, teamNote } from "../teamAsks";
+import { asAsked, fromTeamIn, teamNote } from "../teamAsks";
 import { useAsking } from "./Asks";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
 import { ThenLines, WhenLines } from "./After";
@@ -184,7 +184,8 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
   const preview = useMemo(() => {
     if (!recipe.prompt.trim()) return "";
     const vars = { ...values, inputs: values, ...dateVars(Date.now(), deviceTzOffset()), steps: recipe.steps.map(() => ({ output: "…" })) };
-    return composePrompt(recipe, `${render(recipe.prompt, vars)}${teamNote(fromTeamIn(recipe, asking.filled(values), values))}`);
+    const theirs = fromTeamIn(recipe, asking.filled(values), values);
+    return composePrompt(asAsked(recipe, theirs), `${render(recipe.prompt, vars)}${teamNote(theirs)}`);
   }, [recipe, values]);
 
   // Steps that ask first (recorded from a press you confirmed): Run asks about them here, every time, before anything runs.
@@ -383,7 +384,7 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
 
       {!list.rows && onOpenRoutine && <WhenLines rows={routines} onOpen={onOpenRoutine} />}
       {!list.rows && onOpenRoutine && <ThenLines recipe={recipe} routines={allRoutines} onOpen={onOpenRoutine} />}
-      {list.on ? <RunListPanel list={list} recipe={recipe} values={values} actions={actions} onChange={editValues} onComposition={compose} onClose={close} /> : <>
+      {list.on ? <RunListPanel list={list} recipe={recipe} values={values} actions={actions} onChange={editValues} onComposition={compose} onClose={close} share={share} /> : <>
         {!picked && last.row}
         {recipe.inputs.length > 0 && <InputsForm recipe={recipe} values={values} names={names} onChange={editValues} onComposition={compose} after={asking.after}
           own={together && picked && { [together.name]: <PickedList ticks={ticks} left={picked.left} disabled={busy !== null || practice.running} onChange={(on) => editValues({ ...draft.current, [together.name]: linesOf(on) })} /> }} />}
