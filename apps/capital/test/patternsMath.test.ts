@@ -42,11 +42,11 @@ describe("categoryShares", () => {
 
 describe("weekSummaryText", () => {
   const shares = [{ name: "Deep work", hours: 5, share: 50 }, { name: "Admin", hours: 3, share: 30 }, { name: "Writing", hours: 2, share: 20 }, { name: "Idle", hours: 0, share: 0 }];
-  it("lists finished hours, vs last week, top categories and streak", () => {
+  it("lists closed hours, vs last week, top categories and streak", () => {
     expect(weekSummaryText({ count: 10, prev: 7, shares, streak: 3, seen: 7 })).toBe(
-      "Last 7 days\nFinished hours this week: 10\n+3 vs last week\nTop categories: Deep work 5 h, Admin 3 h, Writing 2 h\nStreak: 3 days");
+      "7-day patterns\nClosed hours this week: 10\n+3 vs last week\nTop categories: Deep work 5 h, Admin 3 h, Writing 2 h\nStreak: 3 days");
   });
   it("leaves out lines it has nothing for", () => {
-    expect(weekSummaryText({ count: 0, prev: null, shares: [], streak: 0, seen: 7 })).toBe("Last 7 days\nFinished hours this week: 0");
+    expect(weekSummaryText({ count: 0, prev: null, shares: [], streak: 0, seen: 7 })).toBe("7-day patterns\nClosed hours this week: 0");
   });
 });

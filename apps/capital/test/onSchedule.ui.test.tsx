@@ -94,7 +94,7 @@ afterEach(() => { closeApp(); vi.useRealTimers(); host.store.clear(); host.event
 it("shows the day's events between the hours, plans around them, and opens them in Schedule", async () => {
   seed("a", "13:00", "Launch post"); event("Design review", "15:00", "15:45"); event("A private event", "11:00", "11:30", { busy: true });
   await open();
-  expect(lines()).toEqual(["11:00 – 11:30 AM · Something on your schedule", "11:30 AM – 1:00 PM · 1½ free hours", "1:00 PM · Launch post | Planned", "2:00 PM – 3:00 PM · 1 free hour", "3:00 – 3:45 PM · Design review", "3:45 PM – 6:00 PM · 2 free hours"]);
+  expect(lines()).toEqual(["11:00 – 11:30 AM · Something on your schedule", "11:30 AM – 1:00 PM · 1½ free hours", "1:00 PM · Launch post | Planned · Learning", "2:00 PM – 3:00 PM · 1 free hour", "3:00 – 3:45 PM · Design review", "3:45 PM – 6:00 PM · 2 free hours"]);
   await press("3:45 PM – 6:00 PM");
   expect(startTime()).toBe("16:00");
   await act(async () => root.querySelectorAll<HTMLElement>(".day-event")[1]?.click());
@@ -124,7 +124,7 @@ it("puts an hour on the schedule once, says where it is, does not count it as in
   expect(host.store.get("capital.hours.a")).not.toHaveProperty("eventId");
   // Opened again: the event is read from Schedule, and is the hour, not something beside it.
   closeApp(); await open();
-  expect(lines()).toEqual(["11:00 AM – 2:00 PM · 3 free hours", "2:00 PM · Launch post | Planned · On your schedule", "3:00 PM – 6:00 PM · 3 free hours"]);
+  expect(lines()).toEqual(["11:00 AM – 2:00 PM · 3 free hours", "2:00 PM · Launch post | Planned · Learning · On your schedule", "3:00 PM – 6:00 PM · 3 free hours"]);
   await press("More for Launch post");
   expect(find("Put on my schedule")).toBeUndefined();
   await press("Open in Schedule");
@@ -136,7 +136,7 @@ it("takes it off again with Undo, and leaves it alone once it was changed there"
   await open();
   await press("More for Launch post"); await press("Put on my schedule"); await press("Undo");
   expect(onIt()).toEqual([]);
-  expect(lines()[1]).toBe("2:00 PM · Launch post | Planned");
+  expect(lines()[1]).toBe("2:00 PM · Launch post | Planned · Learning");
   await press("More for Launch post"); await press("Put on my schedule");
   host.events = host.events.map((e) => ({ ...e, version: 8 }));
   await press("Undo");
@@ -150,10 +150,10 @@ it("does not move the event with the hour, offers to, and one Undo brings the ol
   await press("More for Launch post"); await press("Put on my schedule");
   await moveTo("16:00");
   expect(onIt()).toEqual(["14:00 Launch post"]);
-  expect(lines().find((l) => l.includes("Launch post"))).toBe("4:00 PM · Launch post | Planned · On your schedule at 2:00 PM");
+  expect(lines().find((l) => l.includes("Launch post"))).toBe("4:00 PM · Launch post | Planned · Learning · On your schedule at 2:00 PM");
   await press("More for Launch post"); await press("Update on my schedule");
   expect(onIt()).toEqual(["16:00 Launch post"]);
-  expect(lines().find((l) => l.includes("Launch post"))).toBe("4:00 PM · Launch post | Planned · On your schedule");
+  expect(lines().find((l) => l.includes("Launch post"))).toBe("4:00 PM · Launch post | Planned · Learning · On your schedule");
   await press("Undo");
   expect(onIt()).toEqual(["14:00 Launch post"]);
 });
@@ -174,7 +174,7 @@ it("offers it again after it was deleted in Schedule, and says so when Schedule 
   await open();
   await press("More for Launch post"); await press("Put on my schedule");
   closeApp(); host.events = []; host.fail = "schedule.event.create.v1"; await open();
-  expect(lines()[1]).toBe("2:00 PM · Launch post | Planned");
+  expect(lines()[1]).toBe("2:00 PM · Launch post | Planned · Learning");
   await press("More for Launch post"); await press("Put on my schedule");
   expect(root.textContent).toContain("That hour was not put on your schedule. Try again.");
 });
@@ -204,7 +204,7 @@ it("plans the day around the schedule, with what was picked on Board first", asy
 it("is as it was without Schedule", async () => {
   host.here = false; seed("a", "14:00", "Launch post"); event("Design review", "15:00", "15:45");
   await open();
-  expect(lines()).toEqual(["11:00 AM – 2:00 PM · 3 free hours", "2:00 PM · Launch post | Planned", "3:00 PM – 6:00 PM · 3 free hours"]);
+  expect(lines()).toEqual(["11:00 AM – 2:00 PM · 3 free hours", "2:00 PM · Launch post | Planned · Learning", "3:00 PM – 6:00 PM · 3 free hours"]);
   await press("More for Launch post");
   expect([...document.querySelectorAll("[role=menuitem]")].map((x) => plain(x.textContent)).filter((t) => /schedule/i.test(t))).toEqual([]);
   expect(host.asked.filter((a) => a.name.startsWith("schedule."))).toEqual([]);

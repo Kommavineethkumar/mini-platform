@@ -31,7 +31,7 @@ afterEach(() => { render(null, host); db.hours = []; db.backlog = []; db.tasks =
 
 it("goes to the row that took its place when a backlog item is marked complete, then to the form", async () => {
   db.backlog = [item("one"), item("two")];
-  await open("Later");
+  await open("Backlog");
   const first = host.querySelector("article strong")?.textContent ?? "";
   const other = first === "one" ? "two" : "one";
   await press(button(`More for ${first}`));
@@ -50,7 +50,7 @@ it("never goes to the picture of the row that is fading out", async () => {
   applyMotion("full");
   try {
     db.backlog = [item("one"), item("two")];
-    await open("Later");
+    await open("Backlog");
     const last = [...host.querySelectorAll("article strong")].at(-1)?.textContent ?? "";
     await press(button(`More for ${last}`));
     await press(button("Mark complete"));
@@ -61,27 +61,27 @@ it("never goes to the picture of the row that is fading out", async () => {
 
 it("goes to the intention when an item is planned, and to the next hour to close after a close-out", async () => {
   db.backlog = [item("one")];
-  await open("Later");
+  await open("Backlog");
   await press(button("Plan this hour"));
   expect(document.activeElement?.id).toBe("intention");
   db.hours = [hour("early", "09:00"), hour("late", "10:00")];
   render(null, host);
   await open("Today");
   for (const next of ["row", "form"]) {
-    await press(button("Finish"));
+    await press(button("Close out"));
     expect(document.activeElement?.id).toBe("close-activity");
-    const save = button("Save");
+    const save = button("Save close-out");
     act(() => save.focus());
     await act(async () => { save.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     await settle();
-    if (next === "row") expect(document.activeElement?.textContent).toBe("Finish");
+    if (next === "row") expect(document.activeElement?.textContent).toBe("Close out");
     else expect(document.activeElement?.id).toBe("intention");
   }
 });
 
 it("goes to the search when Show all brings the agent queue back", async () => {
   db.tasks = [{ id: "t", title: "Task", status: "queued" }];
-  await open("For the Agent");
+  await open("Agent queue");
   const search = host.querySelector<HTMLInputElement>('input[type="search"]');
   if (!search) throw new Error("Missing search");
   await act(async () => { search.value = "zzz"; search.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -98,7 +98,7 @@ it("closes the share dialog and the shortcuts sheet before giving focus back to 
   });
   try {
     db.backlog = [item("one")];
-    await open("Later");
+    await open("Backlog");
     await press(button("More for one"));
     await press(button("Share to Board…"));
     await press(button("Cancel", document.querySelector("dialog") ?? document));
@@ -113,7 +113,7 @@ it("closes the share dialog and the shortcuts sheet before giving focus back to 
 
 it("a long backlog is one stop for Tab, and the arrows go from item to item on the same button", async () => {
   db.backlog = Array.from({ length: 12 }, (_, i) => item(`item ${i}`));
-  await open("Later");
+  await open("Backlog");
   const rows = () => [...host.querySelectorAll<HTMLElement>("article.cap-row")], stops = () => rows().filter((r) => r.querySelector('.row-acts button[tabindex="0"], .row-acts button:not([tabindex])'));
   const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
   expect(rows()).toHaveLength(12);
@@ -130,7 +130,7 @@ it("a long backlog is one stop for Tab, and the arrows go from item to item on t
 
 it("the Agent queue is one stop for Tab, with the arrows between its tasks", async () => {
   db.tasks = Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, title: `Task ${i}`, status: i === 1 ? "completed" : "inbox", createdAt: new Date().toISOString() }));
-  await open("For the Agent");
+  await open("Agent queue");
   const rows = () => [...host.querySelectorAll<HTMLElement>("article.cap-row")];
   expect(rows()).toHaveLength(10);
   expect(rows().filter((r) => [...r.querySelectorAll<HTMLElement>("button")].some((b) => b.tabIndex === 0))).toEqual([rows()[0]]);

@@ -900,7 +900,7 @@ export function App() {
     {completed && blockFrom && !from && !(linkedHourId && blockFrom.app === "dev.mini.capital") && <FromLine origin={blockFrom} beside="" onProblem={setError} />}
     {completed && noteId && draftWorkspace && <LineToNote key={`${draftWorkspace} ${state.session?.startedAt}`} noteId={noteId} workspace={draftWorkspace} />}
     {nextLab && completed && <NextStepField key={`${draftWorkspace} ${state?.session?.startedAt}`} lab={nextStep} />}
-    {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={14} />Finish the hour in Capital</button>}
+    {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={14} />Close out hour in Capital</button>}
     {taskLink.finished && <TaskAfterBlock key={`${taskLink.finished.startedAt} ${taskLink.finished.place.project ?? ""}`} link={taskLink.finished} disabled={starting} onMoved={() => { planned.answered(); setTasksMoved(n => n + 1); }} {...(keepGoing ? { onKeep: keepGoing } : {})} />}
     {blockTodos.finished && draftWorkspace && <BlockTodosView key={blockTodos.finished.startedAt} todos={blockTodos.finished.todos} workspace={draftWorkspace} disabled={starting} onTicked={(todo, at) => { blockTodos.ticked(todo, at); planned.answered(); }} />}
     {state && <KeptPages key={draftWorkspace} lab={sites} onSay={setAnnouncement} />}

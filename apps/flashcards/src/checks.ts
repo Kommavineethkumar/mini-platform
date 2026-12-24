@@ -5,6 +5,7 @@
 // One entry a card, `q:<card>`, in the room of the ways to remember it (ways.ts). It is about what the card said then (`as`):
 // once the card says something else, the question is answered and no old "checked" stands under a new answer.
 import type { Pair } from "./decks";
+import { pageProblem } from "./page";
 import { cleanWho, isDay, saying, shortWho, TAG } from "./team";
 import { wantedProblem } from "./wanted";
 import { tidyWay, WAY_MAX, wayProblem } from "./ways";
@@ -26,8 +27,8 @@ export function checkProblem(id: string, v: unknown): string | null {
   return one ? null : "not a question about a card";
 }
 
-/** Why a value of that room is none of what people leave there: a way to remember a card, this, or a card without an answer. */
-export const leftProblem = (id: string, v: unknown): string | null => (id.startsWith("q:") ? checkProblem(id, v) : id.startsWith("n:") ? wantedProblem(id, v) : wayProblem(id, v));
+/** Why a value of that room is none of what people leave there: a way to remember a card, this, a card without an answer, or the web page it is from. */
+export const leftProblem = (id: string, v: unknown): string | null => (id.startsWith("q:") ? checkProblem(id, v) : id.startsWith("n:") ? wantedProblem(id, v) : id.startsWith("s:") ? pageProblem(id, v) : wayProblem(id, v));
 
 /** The question or the answer that stands on a card as it is now. */
 export function checkOf(entries: readonly { id: string; value: unknown }[], card: string, pair: Pair): Check | undefined {

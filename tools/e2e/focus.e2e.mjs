@@ -77,7 +77,7 @@ try {
   const session=(await get.json()).value;
   session.endsAt=new Date(Date.now()-1000).toISOString();
   assert.equal((await fetch(`${t.host.url}/api/v1/cap/storage.kv/set`,{method:"POST",headers,body:JSON.stringify({key:"focus.session",value:session})})).status,200);
-  await frame.getByRole("button",{name:"Finish the hour in Capital"}).click();
+  await frame.getByRole("button",{name:"Close out hour in Capital"}).click();
   await page.waitForFunction(()=>window.__shell.messages.some(m=>m.type === "openView" && m.params?.closeHourId === "hour-123"));
   const message=await page.evaluate(()=>window.__shell.messages.find(m=>m.type === "openView" && m.params?.closeHourId === "hour-123"));
   assert.equal(message.app,"dev.mini.capital");

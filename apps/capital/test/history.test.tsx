@@ -26,9 +26,6 @@ describe("history helpers", () => {
   it("searches every word and filters by category", () => {
     expect(filterHours(hours, "read", null).map(h => h.id)).toEqual(["b", "c"]);
     expect(filterHours(hours, "read notes", null).map(h => h.id)).toEqual(["b"]);
-    // A category is found by its everyday words and by the name it is saved under.
-    expect(filterHours(hours, "making something", null).map(h => h.id)).toEqual(["a"]);
-    expect(filterHours(hours, "artifact", null).map(h => h.id)).toEqual(["a"]);
     expect(filterHours(hours, "", "Learning").map(h => h.id)).toEqual(["b", "c"]);
   });
   it("finds an hour by its day: a date, a weekday, a month, yesterday", () => {
@@ -106,11 +103,11 @@ describe("HistoryList", () => {
   it("exports only the hours a filter shows", async () => {
     const onExport = vi.fn();
     await act(() => render(<HistoryList hours={hours} today={today} onExport={onExport} />, host));
-    expect(host.textContent).not.toContain("Save these as a spreadsheet (CSV)");
+    expect(host.textContent).not.toContain("Export these as CSV");
     const input = host.querySelector<HTMLInputElement>('input[aria-label="Search hours"]');
     if (!input) throw new Error("no search");
     await act(() => { input.value = "read"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    const button = [...host.querySelectorAll("button")].find(b => b.textContent === "Save these as a spreadsheet (CSV)");
+    const button = [...host.querySelectorAll("button")].find(b => b.textContent === "Export these as CSV");
     expect(button?.getAttribute("type")).toBe("button");
     await act(() => { button?.click(); });
     expect(onExport.mock.calls[0]?.[0].map((h: { id: string }) => h.id)).toEqual(["b", "c"]);

@@ -181,7 +181,7 @@ export default defineWorker<Actions>({
     const row = await get(c, "hours", required(i, "id"), i.expectedWorkspace);
     if (!row) throw new Error("Record not found");
     if (row.status !== "completed") return {hour: row};
-    if (row.tickedOff !== true) throw new Error("That hour was finished in Capital, so it was left as it is.");
+    if (row.tickedOff !== true) throw new Error("That hour was closed out in Capital, so it was left as it is.");
     const {actualActivity: _activity, output: _output, tickedOff: _ticked, ...planned} = row;
     const hour = {...planned, id: row.id, status: "planned", updatedAt: stamp(row.updatedAt)};
     await set(c, "hours", hour, i.expectedWorkspace);

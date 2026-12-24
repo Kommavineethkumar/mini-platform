@@ -1,6 +1,9 @@
 // The app: the groups, or one of them, with the dialogs over it. App holds what is on screen; every change goes through the
 // worker's actions, and what the worker answers is what is shown.
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { asksFirstStep, EmptyPanel, ErrorNote, Skeleton, ToastStack, UNDO_WINDOW_MS, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CostForm } from "./CostForm";
@@ -39,10 +42,12 @@ function firstCurrency(): string {
 const FOLLOW_MS = 600;
 
 interface Told { id: number; text: string; sub?: string; bad?: boolean; undo?: Undo }
-type Open = { kind: "new"; name?: string; trip?: ForTrip; sent?: Sent } | { kind: "import"; group?: string } | { kind: "add"; start?: CostStart; sent?: Sent; /** Stays in the form until the group picked instead is read. */ was?: GroupFull } | { kind: "payment" | "people" | "edit" | "day" | "budget" | "summary" | "spending" | "share" | "stop" } | { kind: "entry"; entry: EntryOut } | { kind: "question"; entry: EntryOut } | { kind: "explain"; person: string };
+type Open = { kind: "new"; name?: string; trip?: ForTrip; sent?: Sent } | { kind: "import"; group?: string; brought?: BroughtFile[] } | { kind: "add"; start?: CostStart; sent?: Sent; /** Stays in the form until the group picked instead is read. */ was?: GroupFull } | { kind: "payment" | "people" | "edit" | "day" | "budget" | "summary" | "spending" | "share" | "stop" } | { kind: "entry"; entry: EntryOut } | { kind: "question"; entry: EntryOut } | { kind: "explain"; person: string };
 
 export function App() {
   const [dialog, setDialog] = useState<Open | null>(null), [told, setTold] = useState<Told | null>(null), [newest, setNewest] = useState<string | null>(null), [made, setMade] = useState("");
+  // A file chosen in Mini's "Bring something in" opens the import with it; something half written stays.
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => (windowOpen() ? "Finish or close what is open in Shared costs first." : setDialog({ kind: "import", brought })));
   const messages = useRef(0), root = useRef<HTMLElement>(null), focus = useRef<string[]>([]), busy = useRef(false);
   const tell: Desk["tell"] = (text, undo, sub) => setTold({ id: ++messages.current, text, undo, sub });
   const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
@@ -221,7 +226,7 @@ export function App() {
   const addable = used.filter(takes);
 
   const dialogs = dialog && (dialog.kind === "import" ? (
-    <ImportCosts group={dialog.group} onClose={close} onFail={fail} onDone={async (text, id, undo) => { if (id && id !== openId) show(id); else await refresh(); tell(text, undo); }} />
+    <ImportCosts brought={dialog.brought} group={dialog.group} onClose={close} onFail={fail} onDone={async (text, id, undo) => { if (id && id !== openId) show(id); else await refresh(); tell(text, undo); }} />
   ) : dialog.kind === "new" ? (
     <NewGroupDialog key={dialog.trip?.id} name={dialog.name} sub={dialog.sent && "A cost is shared by a group. Make one, and the cost comes next."} currency={lists?.groups.length ? lists.currency : firstCurrency()} onClose={() => { setAsked(null); close(); }}
       trip={dialog.trip && { people: dialog.trip.people, groups: used.filter((g) => !g.trip && takes(g) && !g.shared?.notRead), onUse: async (id) => { const r = await costs.call("sharedcosts.group.update.v1", { group: id, trip: dialog.trip?.id }); forTrip(dialog.trip as ForTrip, id); tell(`${r.group.name} keeps this trip’s costs now.`, r.undo); } }}

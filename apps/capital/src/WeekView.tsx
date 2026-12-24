@@ -3,7 +3,7 @@
 import { Button, Icon, IconButton } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { categoryLabel, type Row } from "./core";
+import { categoryName, type Row } from "./core";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { clockWord, dayInWords, dayWord } from "./planTimes";
 import { isTyping } from "./shortcuts";
@@ -17,11 +17,11 @@ const weekday = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateStrin
 function HourFacts({ hour, onClose }: { hour: Row; onClose: () => void }) {
   const closed = hour.status === "completed";
   const facts = [
-    ["What happened", text(hour.actualActivity)], ["Result", text(hour.output) || text(hour.expectedOutput)],
+    ["What happened", text(hour.actualActivity)], ["Output", text(hour.output) || text(hour.expectedOutput)],
     ["Value", typeof hour.score === "number" ? `${hour.score} of 5` : ""], ["Focus", typeof hour.focus === "number" ? `${hour.focus} of 5` : ""],
-    ["Category", categoryLabel(text(hour.category))], ["Notes", text(hour.notes)],
+    ["Category", categoryName(hour.category)], ["Notes", text(hour.notes)],
   ].filter(([, value]) => value);
-  return <div class="week-facts"><strong>{text(hour.intention)}</strong><p>{clockWord(hour.startTime)} · {closed ? "Finished" : "Planned"}</p>
+  return <div class="week-facts"><strong>{text(hour.intention)}</strong><p>{clockWord(hour.startTime)} · {closed ? "Closed" : "Planned"}</p>
     <dl>{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     <button type="button" onClick={onClose}>Close</button></div>;
 }
@@ -84,7 +84,7 @@ export function WeekView({ days, today, open, taken, onOpen, edit, items, canMov
               onDragStart={e => { if (!movable) return; e.dataTransfer?.setData("text/plain", name); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; setDragged(h); }}
               onDragEnd={() => { setDragged(null); setOver(""); }}>
               <button type="button" class="week-open" aria-expanded={open === h.id} onClick={() => onOpen(open === h.id ? "" : h.id)}>
-                <span class="time">{clockWord(h.startTime)}{closed && <><Icon name="check" size={12}/><span class="sr-only"> Finished</span></>}</span>
+                <span class="time">{clockWord(h.startTime)}{closed && <><Icon name="check" size={12}/><span class="sr-only"> Closed</span></>}</span>
                 <span class="week-name">{name}</span>
                 {missed && <span class="week-missed">Still open</span>}
               </button>

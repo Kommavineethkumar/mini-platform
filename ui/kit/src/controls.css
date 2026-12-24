@@ -32,6 +32,8 @@ select.inp {
 }
 /* A chosen option longer than its box ends in an ellipsis, and does not make the sheet around it scroll sideways (WebKit). */
 select.inp { overflow: hidden; }
+/* Right to left: the chevron and its room are at the start of the box, where a native list has them. */
+[dir="rtl"] select.inp:not([multiple], [size]:not([size="1"])) { padding-right: var(--sp-25); padding-left: calc(var(--sp-2) * 3 + var(--sp-15)); background-position: 13px 50%, 16px 50%; }
 select.inp:hover:not(:disabled) { --select-chev: var(--ink); }
 select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-right: var(--sp-25); background-image: none; }
 
@@ -65,13 +67,14 @@ textarea.inp::-webkit-resizer {
 
 /* ---------------------------------------------------------------- Range */
 .mini-range-row { display: flex; align-items: center; gap: var(--sp-3, var(--sp-3)); }
-.mini-range-v { min-width: 3ch; text-align: right; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.mini-range-v { min-width: 3ch; text-align: end; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 .mini-range {
   -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; width: 100%; margin: 0; padding: 0; border: 0;
   height: var(--hit-sm); background: transparent; cursor: default; --p: 0%;
 }
 .mini-range:focus { outline: none; }
 .mini-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--p), var(--faint) var(--p)); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+:where([dir="rtl"]) .mini-range::-webkit-slider-runnable-track { background: linear-gradient(to left, var(--accent) var(--p), var(--faint) var(--p)); }
 .mini-range::-moz-range-track { height: 4px; border-radius: 2px; background: var(--faint); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .mini-range::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .mini-range::-webkit-slider-thumb {
@@ -95,18 +98,24 @@ textarea.inp::-webkit-resizer {
 .mini-range[aria-invalid="true"]::-webkit-slider-thumb { background: var(--danger); }
 .mini-range[aria-invalid="true"]::-moz-range-thumb { background: var(--danger); }
 
+/* ---------------------------------------------------------------- Fieldset */
+/* A floated legend is a plain first line: WebKit counted a rendered one twice in a flex column, 17 to 25 px of empty room under the group. */
+.mini-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.mini-fieldset > legend { float: left; width: 100%; padding: 0; }
+.mini-fieldset > .mini-fieldset-in { clear: both; }
+
 /* ---------------------------------------------------------------- NumberField */
 .mini-num { position: relative; }
 .mini-num > .inp { -moz-appearance: textfield; appearance: textfield; font-variant-numeric: tabular-nums; }
 .mini-num > .inp::-webkit-outer-spin-button, .mini-num > .inp::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.mini-num[data-unit] > .inp { padding-right: calc(var(--sp-2) + 3ch + var(--sp-2)); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
-.mini-num-unit { position: absolute; right: var(--sp-25); top: 0; bottom: 0; display: flex; align-items: center; color: var(--muted); font-size: var(--fs-sm); pointer-events: none; }
-.mini-num[data-steppers] > .inp { padding-right: calc(var(--hit-sm) * 2 + var(--sp-1)); }
-.mini-num[data-steppers][data-unit] > .inp { padding-right: calc(var(--hit-sm) * 2 + var(--sp-1) + 3ch); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
-.mini-num[data-steppers] .mini-num-unit { right: calc(var(--hit-sm) * 2 + var(--sp-1)); }
+.mini-num[data-unit] > .inp { padding-inline-end: calc(var(--sp-2) + 3ch + var(--sp-2)); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-num-unit { position: absolute; inset-inline-end: var(--sp-25); top: 0; bottom: 0; display: flex; align-items: center; color: var(--muted); font-size: var(--fs-sm); pointer-events: none; }
+.mini-num[data-steppers] > .inp { padding-inline-end: calc(var(--hit-sm) * 2 + var(--sp-1)); }
+.mini-num[data-steppers][data-unit] > .inp { padding-inline-end: calc(var(--hit-sm) * 2 + var(--sp-1) + 3ch); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-num[data-steppers] .mini-num-unit { inset-inline-end: calc(var(--hit-sm) * 2 + var(--sp-1)); }
 /* Two steps are 80 px wide under a finger: a field asked to be narrow still shows its number. */
 .mini-num[data-steppers] { min-width: calc(var(--hit-sm) * 2 + var(--sp-10)); }
-.mini-num-steps { position: absolute; right: 3px; top: 0; bottom: 0; display: flex; align-items: center; gap: 1px; }
+.mini-num-steps { position: absolute; inset-inline-end: 3px; top: 0; bottom: 0; display: flex; align-items: center; gap: 1px; }
 .mini-num-steps button { width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .mini-num-steps button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .mini-num-steps button:active:not(:disabled) { background: var(--press); }
@@ -136,6 +145,8 @@ textarea.inp::-webkit-resizer {
 .inp[type="datetime-local"] ::-webkit-datetime-edit-hour-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-minute-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-ampm-field:focus {
   background: var(--accent-fill); color: var(--on-accent); border-radius: var(--r-xs); outline: none;
 }
+/* Right to left turned the parts themselves round: 09:30 was shown as 30:09. */
+[dir="rtl"] .inp::-webkit-datetime-edit { direction: ltr; }
 /* The picker button sits in a strip of its own on the right (the input's padding-right is --picker-room), out of the flow; the edit area
    is limited to the content width left of that strip (100cqw) and clips there, so no glyph of the value (the M of AM) can sit beneath the icon. */
 /* The picker button: the browser's icon replaced by a token-coloured mask, so it reads in every theme and scheme. */

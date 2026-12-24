@@ -40,7 +40,7 @@ describe("Capital keyboard shortcuts", () => {
     await mount();
     expect(current()).toBe("Today");
     await press({ altKey: true, code: "Digit3", key: "3" });
-    expect(current()).toBe("Later");
+    expect(current()).toBe("Backlog");
     await press({ altKey: true, code: "Digit1", key: "1" });
     expect(current()).toBe("Today");
     const field = document.createElement("input"); host.append(field);

@@ -6,6 +6,10 @@ export function isTyping(target: EventTarget | null): boolean {
   return !!el.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']");
 }
 
+/** A field of words with nothing written in it, so there is no typing of its own to take back. */
+export const isEmptyField = (target: EventTarget | null): boolean =>
+  (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.value === "";
+
 /** The section index (0-based) for Alt+1..9, or -1. Uses the physical key so Option on a Mac still works. */
 export function sectionIndexFor(e: KeyboardEvent, count: number): number {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return -1;
@@ -23,7 +27,7 @@ const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 
 export const SHORTCUTS: ReadonlyArray<{ keys: string[]; label: string }> = [
   { keys: [mac ? "⌥" : "Alt", "1–5"], label: "Switch section" },
-  { keys: ["/"], label: "Search Later or History" },
+  { keys: ["/"], label: "Search Backlog or History" },
   { keys: [mac ? "⌘" : "Ctrl", "Shift", "K"], label: "Plan an hour" },
   { keys: ["←", "→"], label: "Earlier or later week, in the week view" },
   { keys: [mac ? "⌘" : "Ctrl", "Z"], label: "Undo the last change" },

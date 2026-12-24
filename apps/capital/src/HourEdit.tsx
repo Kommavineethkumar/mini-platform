@@ -15,7 +15,7 @@ export function HourEdit({ hour, hours, onSave, onCancel }: { hour: Row; hours: 
   const moved = date !== hour.date || time !== hour.startTime;
   return <form aria-label={`Edit ${String(hour.intention)}`} onSubmit={e => { e.preventDefault(); onSave({ intention: intention.trim(), date, startTime: time }); }}
     onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onCancel(); } }}>
-    <label>What will you do?<input ref={box} required pattern=".*\S.*" value={intention} onInput={e => setIntention(e.currentTarget.value)}/></label>
+    <label>Intention<input ref={box} required pattern=".*\S.*" value={intention} onInput={e => setIntention(e.currentTarget.value)}/></label>
     <DateField label="Date" required value={date} onInput={setDate}/>
     <TimeField label="Start time" required value={time} onInput={setTime}/>
     <div class="form-acts"><button type="submit" class="primary">Save</button><button type="button" onClick={onCancel}>Cancel</button></div>

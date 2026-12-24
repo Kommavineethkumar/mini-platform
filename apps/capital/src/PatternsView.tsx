@@ -1,6 +1,6 @@
 import { Segmented } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { categoryLabel, type Row, type Weekly } from "./core";
+import { categoryName, type Row, type Weekly } from "./core";
 import { bestTimeOfDay, categoryShares, lastWeekCount, streakDays, streakLabel, vsLastWeekLabel, weekSummaryText } from "./patternsMath";
 import "./patterns-compare.css";
 import "./patterns.css";
@@ -86,23 +86,23 @@ export function PatternsView({weekly, sentences, hours, onToday, quiet}: {weekly
   const unused = shares.filter(s => s.hours === 0);
   const kpi = (r: string) => `kpi${on(r) ? " cw-lit" : ""}`;
   const of = (n: string) => <span class="pt-of"> {n}</span>;
-  // Nothing finished: one line on how this page fills, not a page of zeros. The sentences (Labs) rest on the numbers, so they keep them.
+  // Nothing closed: one line on how this page fills, not a page of zeros. The sentences (Labs) rest on the numbers, so they keep them.
   const nothing = weekly.count === 0 && !words;
   const numbers = nothing ? <div class="pt-empty">
-    <p>No hours finished in the last 7 days.{prev ? ` In the 7 days before, ${prev} ${prev === 1 ? "was" : "were"}.` : ""}</p>
-    <p class="quiet">When an hour is over, press Finish on Today. This page then shows where your time went and what it was worth.</p>
+    <p>No hours closed in the last 7 days.{prev ? ` In the 7 days before, ${prev} ${prev === 1 ? "was" : "were"}.` : ""}</p>
+    <p class="quiet">When an hour is over, close it out on Today. This page then shows where your time went and what it was worth.</p>
     {onToday && <button type="button" class={quiet ? undefined : "primary"} onClick={onToday}>Go to Today</button>}
   </div> : <>
     {weekly.recommendation && <p>{weekly.recommendation}</p>}
     <dl class="kpis" aria-label="This week">
-      <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Finished hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd>{prev !== null && <dd class={`pt-vs${weekly.count > prev ? " pt-up" : weekly.count < prev ? " pt-down" : ""}`}>{vsLastWeekLabel(weekly.count, prev)}</dd>}</div>
+      <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd>{prev !== null && <dd class={`pt-vs${weekly.count > prev ? " pt-up" : weekly.count < prev ? " pt-down" : ""}`}>{vsLastWeekLabel(weekly.count, prev)}</dd>}</div>
       <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue != null ? <>{weekly.averageValue.toFixed(1)}{of("of 5")}</> : <><span aria-hidden="true">—</span><span class="sr-only">No value yet</span></>}</dd></div>
-      <div class={kpi("outputs")} data-ref="outputs"><dt class="kpi-l">With a result</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.outputCount}{weekly.count > 0 && of(`of ${weekly.count}`)}</dd></div>
+      <div class={kpi("outputs")} data-ref="outputs"><dt class="kpi-l">With an output</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.outputCount}{weekly.count > 0 && of(`of ${weekly.count}`)}</dd></div>
       <div class={kpi("interruptions")} data-ref="interruptions"><dt class="kpi-l">Interruptions</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.interruptions}</dd></div>
       {best && <div class="kpi pt-best"><dt class="kpi-l">Busiest time</dt><dd class="kpi-v" style={{ margin: 0 }}>{best}</dd></div>}
       {streak > 0 && <div class="kpi pt-streak"><dt class="kpi-l">Days in a row</dt><dd class="kpi-v" style={{ margin: 0 }}>{streakLabel(streak, weekly.days.length)}</dd></div>}
     </dl>
-    {weekly.days.some((d) => d.hours > 0) && <ol class="pt-strip" aria-label="Finished hours, last 7 days">
+    {weekly.days.some((d) => d.hours > 0) && <ol class="pt-strip" aria-label="Closed hours, last 7 days">
       {weekly.days.map((d, i) => {
         const at = new Date(`${d.date}T00:00:00Z`);
         const long = at.toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" });
@@ -111,29 +111,29 @@ export function PatternsView({weekly, sentences, hours, onToday, quiet}: {weekly
         return <li key={d.date} class={`${d.hours ? "" : "pt-none"}${today ? " pt-today" : ""}`.trim() || undefined}>
           <span class="pt-col" aria-hidden="true"><span style={{ height: `${d.hours ? Math.max(12, Math.round((d.hours / dayMax) * 100)) : 0}%` }} /></span>
           <span class="pt-day" aria-hidden="true">{short}</span>
-          <span class="sr-only">{`${today ? "Today" : long}: ${d.hours} finished ${d.hours === 1 ? "hour" : "hours"}`}</span>
+          <span class="sr-only">{`${today ? "Today" : long}: ${d.hours} closed ${d.hours === 1 ? "hour" : "hours"}`}</span>
         </li>;
       })}
     </ol>}
     {weekly.days.some((d) => d.hours > 0) && <>
     <h3>Hours you gave a value of 4 or 5</h3>
-    <ul class="leverage" aria-label="Finished hours per day, and how many had a value of 4 or 5">
+    <ul class="leverage" aria-label="Closed hours per day, and how many had a value of 4 or 5">
       {weekly.days.filter((d) => d.hours > 0 || words).map((d) => {
         const name = new Date(`${d.date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" });
-        return <li key={d.date} {...ref(`day:${d.date}`)}><span>{name}</span><progress max={Math.max(1, d.hours)} value={d.leverage} aria-label={`${name}, hours worth 4 or 5`} aria-valuetext={`${d.leverage} of ${d.hours} finished ${d.hours === 1 ? "hour" : "hours"}`} /><span class="cat-n">{d.hours > 0 ? `${d.leverage} of ${d.hours}` : "None"}</span></li>;
+        return <li key={d.date} {...ref(`day:${d.date}`)}><span>{name}</span><progress max={Math.max(1, d.hours)} value={d.leverage} aria-label={`${name}, hours worth 4 or 5`} aria-valuetext={`${d.leverage} of ${d.hours} closed ${d.hours === 1 ? "hour" : "hours"}`} /><span class="cat-n">{d.hours > 0 ? `${d.leverage} of ${d.hours}` : "None"}</span></li>;
       })}
     </ul>
     </>}
     {shares.length > 0 && <>
     <h3>Categories</h3>
-    <ul class="pt-cats" aria-label="Finished hours by category">
+    <ul class="pt-cats" aria-label="Closed hours by category">
       {shares.filter(s => s.hours > 0).map(({ name, hours, share }) => <li key={name} data-ref={`cat:${name}`} class={`cat${on(`cat:${name}`) ? " cw-lit" : ""}`}>
-        <span>{categoryLabel(name)}</span>
+        <span>{categoryName(name)}</span>
         <span class="pt-cat-nums"><span class="cat-n">{hours}</span><span class="pt-unit"> h</span><span class="pt-share">{share}%</span></span>
         <span class="pt-bar" aria-hidden="true"><span style={{ width: `${hours ? Math.max(share, 2) : 0}%` }} /></span>
       </li>)}
     </ul>
-    {unused.length > 0 && <p class="pt-rest">No finished hours in {unused.map(s => categoryLabel(s.name)).join(", ")}.</p>}
+    {unused.length > 0 && <p class="pt-rest">No closed hours in {unused.map(s => categoryName(s.name)).join(", ")}.</p>}
     </>}
     {human + agent + oversight > 0 && <>
     <h3>Who did it</h3>
@@ -146,8 +146,8 @@ export function PatternsView({weekly, sentences, hours, onToday, quiet}: {weekly
   </>;
   return <section class={`patterns${words && narrow ? " cw-narrow" : ""}`} ref={root}>
     {words
-      ? <div class="cw-top"><h2>Last 7 days</h2><div class="cw-view">{copyButton}<Segmented<WordsView> kind="choice" label="Show" items={WORDS_VIEWS} value={view} onChange={setView} /></div></div>
-      : <div class="cw-top"><h2>Last 7 days</h2>{!nothing && copyButton}</div>}
+      ? <div class="cw-top"><h2>7-day patterns</h2><div class="cw-view">{copyButton}<Segmented<WordsView> kind="choice" label="Show" items={WORDS_VIEWS} value={view} onChange={setView} /></div></div>
+      : <div class="cw-top"><h2>7-day patterns</h2>{!nothing && copyButton}</div>}
     {words && sentences && layout.sentences && <PlainSentences sentences={sentences} onShow={onShow}
       selected={selected} onSelect={layout.rowsReachable ? onSelect : undefined} />}
     {layout.numbers === "shown" && numbers}

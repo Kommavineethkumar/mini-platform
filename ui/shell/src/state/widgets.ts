@@ -12,7 +12,7 @@ import { GLANCE_WIDGETS_MAX } from "./glanceModel";
 import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarChoices, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
 import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, failToast, toast } from "./store";
 import {
-  addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle, setWidgetInput,
+  addSidebarWidget, addTopbarWidget, instanceKey, moveShownWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle, setWidgetInput,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
   TRAY,
 } from "./widgetsModel";
@@ -302,13 +302,8 @@ export function removeAllFromSidebar(ids: string[]): void {
 }
 export const removeFromSidebar = (id: string) => save(removeSidebarWidget(sidebarWidgets.value, id));
 export function moveInSidebar(id: string, delta: number) {
-  const stored = sidebarWidgets.value;
-  const visible = stored.filter((w) => appById.value.has(w.app));
-  const moved = moveSidebarWidget(visible, id, delta);
-  if (moved === visible) return;
-  // Only reorder the visible slots. Widgets from other workspaces keep their positions.
-  let i = 0;
-  save(stored.map((w) => appById.value.has(w.app) ? moved[i++] ?? w : w));
+  const next = moveShownWidget(sidebarWidgets.value, id, delta, (w) => appById.value.has(w.app));
+  if (next !== sidebarWidgets.value) save(next);
 }
 /** The per-widget theme control: `patch` is `{mode?, tint?, split?, preset?}` (`tint: null` removes the tint), `null` resets to the default look. */
 export const styleInSidebar = (id: string, patch: Parameters<typeof setSidebarWidgetStyle>[2]) => { const next = setSidebarWidgetStyle(sidebarWidgets.value, id, patch); if (next !== sidebarWidgets.value) save(next); };
@@ -334,10 +329,10 @@ export function addAnotherToSidebar(w: { app: string; widget: string; input?: Re
 // ---------------------------------------------------------------- the add flow
 
 /** Install the app of a catalogue-only widget through the Library's flow; resolves when it is installed. Set by the page that owns the dialog. */
-export interface PlaceRequest { widget: GalleryWidget; target: Target; size: "s" | "m" | "l" | "xl" }
+export interface PlaceRequest { widget: GalleryWidget; /** Home keeps its own (state/homeWidgetsStore.ts). */ target: Exclude<Target, "home">; size: "s" | "m" | "l" | "xl" }
 
 /** The Dashboard (an app) turns these into tiles: the shell asks its headless action, which queues them in its inbox. Answers the tile's id. */
-async function addToDashboard(r: Pick<PlaceRequest, "widget" | "size">): Promise<string | undefined> {
+export async function addToDashboard(r: { widget: Pick<GalleryWidget, "appId" | "widget">; size: PlaceRequest["size"] }): Promise<string | undefined> {
   const res = await api.invoke({ action: "dashboard.tile.add.v1", input: { kind: "widget", app: r.widget.appId, widget: r.widget.widget, size: r.size } });
   if (res.status === "denied") throw new Error(res.error.message);
   if (res.status === "pending") throw new Error("The Dashboard needs your approval first. Check Requests.");
@@ -357,11 +352,20 @@ export async function addAllToDashboard(ws: Pick<PlaceRequest, "widget" | "size"
 }
 /** Take out exactly these; one that was on the Dashboard before stays. */
 export async function takeOffDashboard(ids: string[]): Promise<void> {
-  try {
-    const res = await api.invoke({ action: TILE_REMOVE, input: { ids } });
-    if (res.status === "denied") throw new Error(res.error.message);
-    if (res.status === "pending") throw new Error("The Dashboard needs your approval first. Check Requests.");
-  } catch (e) { failToast(e); }
+  try { await removeFromDashboard(ids); } catch (e) { failToast(e); }
+}
+/** The same, for a caller that says itself why it did not work. */
+export async function removeFromDashboard(ids: string[]): Promise<void> {
+  const res = await api.invoke({ action: TILE_REMOVE, input: { ids } });
+  if (res.status === "denied") throw new Error(res.error.message);
+  if (res.status === "pending") throw new Error("The Dashboard needs your approval first. Check Requests.");
+}
+/** Whether this widget is on the Dashboard as it was last kept. A tile that waits for the Dashboard to open is not counted. */
+export async function onDashboard(app: string, widget: string): Promise<boolean> {
+  const res = await api.invoke({ action: "dashboard.widgets.list.v1", input: {} });
+  if (res.status !== "ok") return false;
+  const list = (res.output as { widgets?: unknown } | undefined)?.widgets;
+  return Array.isArray(list) && list.some((w) => (w as { source?: unknown } | null)?.source === `${app} widget ${widget}`);
 }
 
 /** The active organisation, when the person may change its team layout (D4: the portal's Dashboard layout). */

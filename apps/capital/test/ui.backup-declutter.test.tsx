@@ -30,7 +30,7 @@ describe("Capital History & backup, decluttered", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
     await act(() => render(view([hour]), host));
     await act(() => { host.querySelector<HTMLButtonElement>('.actions [aria-label="More"]')?.click(); });
-    const csv = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Save hours as a spreadsheet (CSV)");
+    const csv = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Export hours as CSV");
     if (!csv) throw new Error("Expected the CSV export in the More menu");
     await act(() => { csv.click(); });
     expect(names).toEqual(["capital-hours.csv"]);
@@ -45,7 +45,7 @@ describe("Capital History & backup, decluttered", () => {
 
   it("says what to do when there are no hours, and draws no empty output line", async () => {
     await act(() => render(view([]), host));
-    expect(host.textContent).toContain("No hours yet. Once you plan and finish hours");
+    expect(host.textContent).toContain("No hours yet. Once you plan and close hours");
     await act(() => { [...host.querySelectorAll("button")].find(b => b.textContent === "Go to Today")?.click(); });
     expect(onToday).toHaveBeenCalledOnce();
     await act(() => render(view([hour]), host));

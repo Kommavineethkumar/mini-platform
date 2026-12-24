@@ -263,16 +263,16 @@ const CASES = {
     },
   },
   "dev.mini.capital": {
-    row: "AP-21", persisted: "a planned hour and something kept for later (storage.kv through the Capital worker)", kind: "storage.kv", w: 320,
+    row: "AP-21", persisted: "a planned hour and a backlog item (storage.kv through the Capital worker)", kind: "storage.kv", w: 320,
     async create({ frame, host }) {
       const hour = token("Persisted hour"), item = token("Persisted item");
       await frame.locator("#intention").fill(hour);
       await frame.getByRole("button", { name: "Plan hour" }).click();
       await frame.getByText(hour).waitFor();
-      await frame.getByRole("button", { name: "Later", exact: true }).click();
+      await frame.getByRole("button", { name: "Backlog", exact: true }).click();
       await frame.getByLabel("Title", { exact: true }).fill(item);
       await frame.getByLabel("Minutes").fill("15");
-      await frame.getByRole("button", { name: "Add to Later" }).click();
+      await frame.getByRole("button", { name: "Add opportunity" }).click();
       await frame.getByText(item, { exact: true }).waitFor();
       await until("capital.hour.list.v1 and capital.backlog.list.v1 to hold both", async () =>
         JSON.stringify(await invoke(host, "capital.hour.list.v1")).includes(hour) && JSON.stringify(await invoke(host, "capital.backlog.list.v1")).includes(item));
@@ -280,7 +280,7 @@ const CASES = {
     },
     async check({ frame }, { hour, item }) {
       await frame.getByText(hour).first().waitFor();
-      await frame.getByRole("button", { name: "Later", exact: true }).click();
+      await frame.getByRole("button", { name: "Backlog", exact: true }).click();
       await frame.getByText(item, { exact: true }).waitFor();
     },
   },

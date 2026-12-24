@@ -14,7 +14,7 @@ const enc = encodeURIComponent;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** Whoever is in the workspace, or in the project the person is in: a project lists only those who were added to it. */
-const everybody = async (ctx: WorkerCtx, at: Place) => (await Promise.all([...new Set([`${at.kind}s/${enc(at.id)}`, `workspaces/${enc(at.workspace)}`])].map((p) => membersOf(ctx, p)))).flat();
+export const everybody = async (ctx: WorkerCtx, at: Place) => (await Promise.all([...new Set([`${at.kind}s/${enc(at.id)}`, `workspaces/${enc(at.workspace)}`])].map((p) => membersOf(ctx, p)))).flat();
 
 /** Who was asked for by name, when they can do it: they have to be here and allowed to change things. */
 export async function coverOf(ctx: WorkerCtx, at: Place, who: unknown, note: unknown): Promise<Cover> {

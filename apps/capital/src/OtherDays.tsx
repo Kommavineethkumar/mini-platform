@@ -1,7 +1,7 @@
 import { Segmented } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { type Act, type ActAll, categories, categoryLabel, type Row } from "./core";
+import { type Act, type ActAll, categoryName, type Row } from "./core";
 import { focusSoon } from "./focusSoon";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { clockWord, closedAsPlanned, comingUp, dayWord, leftOpen } from "./planTimes";
@@ -40,7 +40,7 @@ const Heading = ({ title, count }: { title: string; count: number }) =>
 function DayRow({ hour, today, edit, children }: { hour: Row; children: ComponentChildren } & Pick<Shared, "today" | "edit">) {
   return <article data-row={String(hour.id)} class="cap-row">{edit(hour) || <>
     <div class="row-main"><strong><span class="time">{dayWord(String(hour.date), today)} {clockWord(hour.startTime)}</span> · {String(hour.intention)}</strong>
-      {hour.category !== categories[0] && <p>{categoryLabel(hour.category)}</p>}</div>
+      <p>{categoryName(hour.category)}</p></div>
     <div class="row-acts">{children}</div>
   </>}</article>;
 }
@@ -76,14 +76,14 @@ function StillOpen({ hours, today, items, edit, act, actAll, remove, toToday }: 
     {(all ? rows : rows.slice(0, FIRST)).map((h, at) => {
       const name = String(h.intention), move = toToday(h);
       return <DayRow key={h.id} hour={h} today={today} edit={edit}>
-        <button type="button" aria-label={`Happened: ${name}`} onClick={() => void answer(at, () => act("hour.close", closedAsPlanned(h, Number(value)), `Finished “${name}” with value ${value}`))}>Happened</button>
+        <button type="button" aria-label={`Happened: ${name}`} onClick={() => void answer(at, () => act("hour.close", closedAsPlanned(h, Number(value)), `Closed “${name}” with value ${value}`))}>Happened</button>
         <button type="button" aria-label={`Did not happen: ${name}`} onClick={() => void answer(at, () => remove(h))}>Did not happen</button>
         {move && <button type="button" aria-label={`Move to today: ${name}`} title={`Moves it to ${clockWord(move.time)} today`} onClick={() => void answer(at, move.run)}>Move to today</button>}
         <MoreMenu label={`More for ${name}`} items={items(h)}/>
       </DayRow>;
     })}
     {rows.length > 1 && <div class="other-days-foot">
-      <button type="button" onClick={() => void answer(0, () => actAll(rows.map(h => ({ action: "hour.close", input: closedAsPlanned(h, Number(value)) })), `Finished ${rows.length} hours with value ${value}`))}>Happened, all {rows.length} of them</button>
+      <button type="button" onClick={() => void answer(0, () => actAll(rows.map(h => ({ action: "hour.close", input: closedAsPlanned(h, Number(value)) })), `Closed ${rows.length} hours with value ${value}`))}>Happened, all {rows.length} of them</button>
       <ShowAll count={rows.length} all={all} setAll={setAll}/>
     </div>}
   </section>;

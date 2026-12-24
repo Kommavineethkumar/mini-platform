@@ -4,7 +4,7 @@ import type { Row } from "./core";
 export type QueueFilter = "all" | "waiting" | "running" | "needs_input" | "done";
 
 export const QUEUE_FILTERS: { id: QueueFilter; label: string; empty: string }[] = [
-  { id: "all", label: "All", empty: "No tasks yet. Add one, then hand it to the Agent when you are ready." },
+  { id: "all", label: "All", empty: "No tasks queued yet." },
   { id: "waiting", label: "Waiting", empty: "Nothing is waiting." },
   { id: "running", label: "Running", empty: "Nothing is running." },
   { id: "needs_input", label: "Needs input", empty: "No task needs your input." },

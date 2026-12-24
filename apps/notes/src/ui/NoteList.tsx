@@ -39,6 +39,8 @@ export interface NoteListProps {
   quick: QuickFilter | null; setQuick: (quick: QuickFilter | null) => void; quickCount: Record<QuickFilter, number>;
   error: string | null; setError: (e: string | null) => void; listError: string | null; setListError: (e: string | null) => void; trashError: string | null;
   load: () => Promise<void>; loadTrash: () => Promise<void>;
+  /** Show what was deleted here lately (a team's notes). */
+  showDeleted?: () => void;
   room: NotesRoom | null; scope: CollabScope | null; team: boolean; personalCopy: boolean; readOnly: boolean; compact: boolean;
   workspace: Ref<string | undefined>;
   sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>; /** Open the import window; absent where importing does not apply. */ importNotes?: () => void;
@@ -263,8 +265,13 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuer
 }
 
 /** Under the rows of a personal workspace: the way into Trash. */
-export function NoteListFoot({ inTrash, room, openTrash, trash }: NoteListProps) {
+export function NoteListFoot({ inTrash, room, openTrash, trash, showDeleted }: NoteListProps) {
   const trashCount = trash?.length ?? 0;
+  if (room && showDeleted) return (
+      <div class="list-foot" data-mini-region="note-list/footer" data-mini-region-label="Notes list footer">
+        <button type="button" class="btn sm ghost trash-open" aria-haspopup="dialog" onClick={showDeleted}><Icon name="trash" size={13} />Recently deleted</button>
+      </div>
+  );
   if (!(!inTrash && !room)) return null;
   return (
       <div class="list-foot" data-mini-region="note-list/footer" data-mini-region-label="Notes list footer">

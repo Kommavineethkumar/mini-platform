@@ -34,7 +34,7 @@ export function weekWords(days: readonly WeekDay[], today = ""): string {
   const all = days.flatMap(d => d.hours), closed = all.filter(h => h.status === "completed").length;
   const over = today !== "" && days.every(d => d.date < today);
   if (all.length === 0) return over ? "Nothing was planned in this week. Press This week to go back to now." : "Nothing on this week yet. Pick a day to plan its first hour.";
-  return over ? `${closed} finished, ${all.length - closed} still open.` : `${all.length - closed} planned, ${closed} finished.`;
+  return over ? `${closed} closed, ${all.length - closed} still open.` : `${all.length - closed} planned, ${closed} closed.`;
 }
 
 /** The week `ahead` weeks from this one, in words: "This week", "Next week", "3 weeks ago". */

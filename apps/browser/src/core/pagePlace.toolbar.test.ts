@@ -57,7 +57,7 @@ describe("the band's pin item", () => {
   const pin = (i: ToolbarInput) => toolbarItems(i).find((x) => x.id === PLACE_ITEM);
   it("is there only when the Browser offers a step (Gravity on, a tab that can be a place)", () => {
     expect(pin(base)).toBeUndefined();
-    expect(pin({ ...base, place: { label: "Pin this place", active: false } })).toEqual({ id: PLACE_ITEM, name: "Pin this place", title: "Pin this place", icon: "pin", default: "hidden" });
+    expect(pin({ ...base, place: { label: "Pin this place", active: false } })).toEqual({ id: PLACE_ITEM, name: "Pin this place", title: "Pin this place", icon: "pin", default: "menu", rare: true });
     expect(pin({ ...base, place: { label: "Pin this place too", active: true } })).toMatchObject({ title: "Pin this place too", active: true, default: "band" });
   });
   it("never on a page that is not on the web, or with no words", () => {

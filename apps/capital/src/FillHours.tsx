@@ -2,7 +2,7 @@
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, IconButton, LinkButton, Segmented } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type ActAll, categories, categoryLabel, type Row } from "./core";
+import { type ActAll, categories, categoryName, type Row } from "./core";
 import { clockAt, DAY, HOUR, minutesOf } from "./dayTime";
 import { type Edit, isTicked, LEFT_KEY, leftOf, lineWords, type Offer, offersFor, pressWords, toSave, withoutPlans, YESTERDAY_UNTIL } from "./fillDay";
 import type { Links } from "./day/onSchedule";
@@ -87,14 +87,14 @@ function Line({ offer, edit = {}, changing, setChanging, onEdit }: { offer: Offe
   return <li ref={change} class={on ? undefined : "is-out"}>
     <Checkbox checked={on} onChange={ticked => { onEdit({ ticked }); setChanging(ticked && offer.kind === "private" && !edit.title); }}
       label={<><span class="time">{clockAt(offer.start)}</span> · <strong>{name}</strong></>}
-      sub={<>{on ? `${categoryLabel(category)} · ` : ""}{offer.from}{offer.notes ? `. ${offer.notes}` : ""}</>}/>
+      sub={<>{on ? `${categoryName(category)} · ` : ""}{offer.from}{offer.notes ? `. ${offer.notes}` : ""}</>}/>
     {on && <div class="fill-acts">
       <Segmented<Value> kind="choice" label={`Value of ${called}, 1 low to 5 high`} items={VALUES} value={edit.value ? (String(edit.value) as Value) : ""} onChange={v => onEdit({ value: Number(v) })}/>
       <IconButton icon="edit" size={13} label={`Change ${called}`} title="Change" expanded={changing} onClick={() => setChanging(!changing)}/>
     </div>}
     {on && changing && <div class="fill-change">
       <label>What it was<input value={edit.title ?? (offer.kind === "private" ? "" : offer.title)} placeholder={offer.title} onInput={e => onEdit({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); done(); } }}/></label>
-      <label>Category<select value={category} onChange={e => onEdit({ category: e.currentTarget.value })}>{categories.map(c => <option key={c} value={c}>{categoryLabel(c)}</option>)}</select></label>
+      <label>Category<select value={category} onChange={e => onEdit({ category: e.currentTarget.value })}>{categories.map(c => <option key={c} value={c}>{categoryName(c)}</option>)}</select></label>
     </div>}
   </li>;
 }

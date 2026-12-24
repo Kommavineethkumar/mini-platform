@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { menuGroupNames, openMenuGroup } from "./test-support/moreMenu";
 
 const posted: Record<string, unknown>[] = [];
 vi.mock("./shell", async (orig) => ({ ...(await orig<typeof import("./shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
@@ -48,6 +49,12 @@ const settle = () => act(async () => { await wait(120); });
 const moreMenuRow = () => {
   const more = root.querySelector<HTMLButtonElement>('button[aria-label="More"]');
   return { more, row: () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "Close duplicate tabs") };
+};
+/** More, its "More…", and the group about all the tabs, which is there once it holds more than one row. */
+const openTabRows = async (more: HTMLElement | null) => {
+  await act(async () => { need(more, "the More button").click(); await wait(); });
+  await act(async () => { need([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === "More…"), "More…").click(); await wait(); });
+  if (menuGroupNames().includes("All your tabs")) await openMenuGroup("All your tabs");
 };
 const hooks = () => ({ toast: vi.fn(), toastError: vi.fn() });
 /** The arguments of the n-th toast a run raised. */
@@ -121,8 +128,7 @@ it("a private tab in front offers nothing: no row in either menu, and a press sa
   expect(duplicatesToCloseNow()).toEqual({ ids: [], left: 0 });
   expect(shellMenu().some((e) => e.id === "menu:closeDuplicates")).toBe(false);
   const { more, row } = moreMenuRow();
-  await act(async () => { need(more).click(); await wait(); });
-  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "More…")?.click(); await wait(); });
+  await openTabRows(more);
   expect(row()).toBeUndefined();
   const before = ids();
   await call("toolbar.item", { id: "menu:closeDuplicates" });
@@ -142,22 +148,20 @@ it("the shell's menu shows the row under Close unpinned tabs only when a twin ex
   expect(menu.slice(at, at + 2).map((e) => e.id)).toEqual(["menu:closeUnpinned", "menu:closeDuplicates"]);
 });
 
-it("with Close unpinned tabs absent, the row gets a separator of its own", async () => {
+it("with Close unpinned tabs absent, the row still stands with Find in all tabs", async () => {
   await open("a1", on(PAGE, "a1")); await open("a2", { ...on(PAGE, "a2"), pinned: true });
   await settle();
   const menu = shellMenu().map((e) => e.id);
   expect(menu).not.toContain("menu:closeUnpinned");
   const at = menu.indexOf("menu:closeDuplicates");
-  expect(at).toBeGreaterThan(0);
-  expect(menu[at - 1]).toBe("s6");
+  expect(menu.slice(at - 2, at)).toEqual(["g:tabs", "menu:findInTabs"]);
 });
 
 it("the Browser's own More menu has no row when no tab repeats another", async () => {
   await open("a1"); await open("a2");
   await settle();
   const { more, row } = moreMenuRow();
-  await act(async () => { need(more).click(); await wait(); });
-  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "More…")?.click(); await wait(); });
+  await openTabRows(more);
   expect(document.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(0);
   expect(row()).toBeUndefined();
 });
@@ -166,8 +170,7 @@ it("the Browser's own More menu shows the row in the danger style when there are
   await open("a1"); await open("a2"); await open("a3", { url: "https://a2.example/" });
   await settle();
   const { more, row } = moreMenuRow();
-  await act(async () => { need(more).click(); await wait(); });
-  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "More…")?.click(); await wait(); });
+  await openTabRows(more);
   expect(row()).toBeTruthy();
   expect(need(row()).classList.contains("danger")).toBe(true);
   await act(async () => { need(row()).click(); await wait(150); });
@@ -377,14 +380,19 @@ const base: ToolbarInput = {
   snoozed: [], hasPrivateTabs: false, hosted: false, hostedTabs: false,
 };
 
-it("toolbarMenu: without the flag the menu is what it was; with it the row sits under Close unpinned tabs and before Close all private tabs", () => {
+/** The rows a flag adds to the band's menu, and the group they stand in. */
+const added = (over: Partial<ToolbarInput>) => {
+  const before = new Set(toolbarMenu(base).map((e) => e.id));
+  return toolbarMenu({ ...base, ...over }).map((e) => e.id).filter((id) => !before.has(id));
+};
+it("toolbarMenu: without the flag the menu is what it was; with it the row is with the others about all the tabs, under Close unpinned tabs", () => {
   const today = toolbarMenu(base).map((e) => e.id);
   expect(toolbarMenu({ ...base, canCloseDuplicates: false }).map((e) => e.id)).toEqual(today);
-  const alone = toolbarMenu({ ...base, canCloseDuplicates: true }).map((e) => e.id);
-  expect(alone).toEqual([...today, "s6", "menu:closeDuplicates"]);
-  const both = toolbarMenu({ ...base, canCloseUnpinned: true, canCloseDuplicates: true }).map((e) => e.id);
-  expect(both).toEqual([...today, "s6", "menu:closeUnpinned", "menu:closeDuplicates"]);
+  // The first row beside Find in all tabs makes the two a group.
+  expect(added({ canCloseDuplicates: true })).toEqual(["g:tabs", "menu:closeDuplicates"]);
+  expect(added({ canCloseUnpinned: true, canCloseDuplicates: true })).toEqual(["g:tabs", "menu:closeUnpinned", "menu:closeDuplicates"]);
   const all = toolbarMenu({ ...base, canCloseUnpinned: true, canCloseDuplicates: true, hasPrivateTabs: true }).map((e) => e.id);
-  expect(all.slice(-4)).toEqual(["s6", "menu:closeUnpinned", "menu:closeDuplicates", "menu:closePrivate"]);
-  for (const list of [alone, both, all]) expect(list.some((id, i) => /^s\d$/.test(id) && /^s\d$/.test(list[i + 1] ?? ""))).toBe(false);
+  // Close all private tabs cannot be undone: it stands by itself, last.
+  expect(all.slice(-2)).toEqual(["s6", "menu:closePrivate"]);
+  expect(all.some((id, i) => /^s\d$/.test(id) && /^s\d$/.test(all[i + 1] ?? ""))).toBe(false);
 });

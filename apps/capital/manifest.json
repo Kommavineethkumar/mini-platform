@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.capital",
   "name": "Capital",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -30,15 +30,15 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep your hours and lists on this device"
+      "reason": "Keep your hours, backlog and queue on this device"
     },
     {
       "id": "notify",
-      "reason": "Offer a gentle reminder when an hour has ended"
+      "reason": "Offer a gentle hour close-out reminder"
     },
     {
       "id": "actions.invoke",
-      "reason": "Read your events and working hours from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you finish one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
+      "reason": "Read your events and working hours from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
     },
     {
       "id": "shell.views",
@@ -50,14 +50,14 @@
       "key": "labsCapitalWords",
       "type": "boolean",
       "title": "Labs: Capital in plain sentences",
-      "description": "Above the numbers on Last 7 days, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on and each sentence one tap from the rows it was built from. Show both, the sentences alone or the numbers alone; in a narrow pane the numbers fold under the sentences. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Labs.",
+      "description": "Above the numbers on 7-day patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on and each sentence one tap from the rows it was built from. Show both, the sentences alone or the numbers alone; in a narrow pane the numbers fold under the sentences. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsPlanDayHours",
       "type": "boolean",
       "title": "Labs: Plan the day in one go",
-      "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, what you keep for later, yesterday or the same weekday last week, and Capital lays it into the free hours between 8 AM and 6 PM, one hour each and never over what is on your schedule. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Labs.",
+      "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours between 8 AM and 6 PM, one hour each and never over what is on your schedule. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -71,7 +71,7 @@
       "key": "labsHourTargets",
       "type": "boolean",
       "title": "Labs: Where you want your hours to go",
-      "description": "Set roughly how many hours a week you want for the categories you care about, filled in from your last weeks. Last 7 days then shows this week beside it, a bar for each category with what went, what is planned and what you wanted, and the difference in words. When you plan an hour or the day, the category that is furthest from it is offered first, with its reason. Kept on this device; nothing is planned by itself. Off by default; also in Settings › Labs.",
+      "description": "Set roughly how many hours a week you want for the categories you care about, filled in from your last weeks. 7-day patterns then shows this week beside it, a bar for each category with what went, what is planned and what you wanted, and the difference in words. When you plan an hour or the day, the category that is furthest from it is offered first, with its reason. Kept on this device; nothing is planned by itself. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
@@ -89,7 +89,7 @@
           },
           "category": {
             "type": "string",
-            "description": "The category for this action."
+            "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
           },
           "workMode": {
             "type": "string",
@@ -133,7 +133,7 @@
     },
     {
       "id": "capital.hour.close.v1",
-      "title": "Finish an hour",
+      "title": "Close an hour",
       "description": "Record what happened during a planned hour and any follow-up.",
       "input": {
         "type": "object",
@@ -194,7 +194,7 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Finishes the hour {id}: what you did, a value and focus from 1 to 5, energy and interruptions"
+        "template": "Closes the hour {id}: what you did, a value and focus from 1 to 5, energy and interruptions"
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -229,7 +229,7 @@
     {
       "id": "capital.hour.reopen.v1",
       "title": "Take back a ticked-off hour",
-      "description": "Put an hour that was ticked off back on the plan. Refused for an hour finished with ratings or notes.",
+      "description": "Put an hour that was ticked off back on the plan. Refused for an hour closed out with ratings or notes.",
       "input": {
         "type": "object",
         "properties": {
@@ -283,8 +283,8 @@
     },
     {
       "id": "capital.backlog.add.v1",
-      "title": "Add something for later",
-      "description": "Save an opportunity with its category, energy, and estimated time.",
+      "title": "Add a backlog item",
+      "description": "Save something to do later on the backlog, with its category, energy, and estimated time.",
       "input": {
         "type": "object",
         "properties": {
@@ -294,7 +294,7 @@
           },
           "category": {
             "type": "string",
-            "description": "The category for this action."
+            "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
           },
           "energy": {
             "type": "string",
@@ -326,15 +326,15 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Adds {title} to Later as a {minutes}-minute item"
+        "template": "Adds {title} to the backlog as a {minutes}-minute item"
       },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "capital.backlog.list.v1",
-      "title": "List what is kept for later",
-      "description": "List opportunities in the backlog.",
+      "title": "List backlog items",
+      "description": "List the items on the backlog.",
       "input": {
         "type": "object",
         "properties": {
@@ -353,8 +353,8 @@
     },
     {
       "id": "capital.backlog.complete.v1",
-      "title": "Complete an item kept for later",
-      "description": "Mark a backlog opportunity as completed.",
+      "title": "Complete a backlog item",
+      "description": "Mark a backlog item as completed.",
       "input": {
         "type": "object",
         "properties": {
@@ -377,7 +377,7 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Marks the item {id} completed and takes it off Later"
+        "template": "Marks the backlog item {id} completed and takes it off the open backlog"
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -412,7 +412,7 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Adds {title} to the list for the Agent; nothing goes to the Agent until you hand it over"
+        "template": "Adds {title} to the Agent queue; nothing goes to the Agent until you hand it over"
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -535,7 +535,7 @@
     },
     {
       "id": "capital.widget.weekly.v1",
-      "title": "Show who did the work this week",
+      "title": "Show weekly leverage",
       "description": "Return a private summary of work modes.",
       "input": {
         "type": "object",
@@ -727,7 +727,7 @@
     },
     {
       "id": "capital.backlog.delete.v1",
-      "title": "Delete an item kept for later",
+      "title": "Delete a backlog item",
       "description": "Delete the selected record.",
       "input": {
         "type": "object",
@@ -755,21 +755,21 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Deletes the item {id} from Later; for 10 minutes Undo in the bar can put it back"
+        "template": "Deletes the item {id} from the backlog; for 10 minutes Undo in the bar can put it back"
       },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "capital.backlog.restore.v1",
-      "title": "Put an item kept for later back",
-      "description": "Put back a backlog opportunity as an earlier change or delete left it. Refused when it changed since.",
+      "title": "Put a backlog item back",
+      "description": "Put back a backlog item as an earlier change or delete left it. Refused when it changed since.",
       "input": {
         "type": "object",
         "properties": {
           "item": {
             "type": "object",
-            "description": "The opportunity as it was, with its id, from an earlier answer's way back."
+            "description": "The backlog item as it was, with its id, from an earlier answer's way back."
           },
           "expectedUpdatedAt": {
             "type": "string",
@@ -793,8 +793,8 @@
     },
     {
       "id": "capital.backlog.update.v1",
-      "title": "Change an item kept for later",
-      "description": "Update selected fields on a backlog opportunity.",
+      "title": "Update a backlog item",
+      "description": "Update selected fields on a backlog item.",
       "input": {
         "type": "object",
         "properties": {
@@ -812,7 +812,7 @@
           },
           "category": {
             "type": "string",
-            "description": "The updated category."
+            "description": "The updated category. What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
           },
           "energy": {
             "type": "string",
@@ -841,7 +841,7 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Changes only the fields you give on the item {id}"
+        "template": "Changes only the fields you give on the backlog item {id}"
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -886,7 +886,7 @@
     {
       "id": "next-hour",
       "title": "Next hour",
-      "description": "The hour you are in, the ones still to finish, what comes next, and a box to plan one",
+      "description": "The hour you are in, the ones still to close, what comes next, and a box to plan one",
       "action": "capital.widget.next.v1",
       "sizes": [
         "s",
@@ -913,7 +913,7 @@
           {
             "id": "h1",
             "title": "Draft the launch note",
-            "subtitle": "Now, until 15:00",
+            "subtitle": "Now to 15:00",
             "tint": "accent",
             "action": {
               "id": "capital.hour.done.v1",
@@ -922,7 +922,7 @@
               "input": {
                 "id": "h1"
               },
-              "done": "Hour finished",
+              "done": "Hour closed",
               "undo": {
                 "id": "capital.hour.reopen.v1",
                 "input": {
@@ -945,13 +945,16 @@
             "icon": "clock",
             "open": {
               "app": "dev.mini.capital",
-              "view": "main"
+              "view": "main",
+              "params": {
+                "hourId": "h2"
+              }
             }
           },
           {
             "id": "h3",
             "title": "Review the test plan",
-            "subtitle": "09:00 · Over, not finished yet",
+            "subtitle": "09:00 · Not closed",
             "tint": "warn",
             "action": {
               "id": "capital.hour.done.v1",
@@ -960,7 +963,7 @@
               "input": {
                 "id": "h3"
               },
-              "done": "Hour finished",
+              "done": "Hour closed",
               "undo": {
                 "id": "capital.hour.reopen.v1",
                 "input": {
@@ -994,7 +997,10 @@
           "text": "Open Capital",
           "open": {
             "app": "dev.mini.capital",
-            "view": "main"
+            "view": "main",
+            "params": {
+              "section": "Today"
+            }
           }
         },
         "glance": {
@@ -1008,7 +1014,7 @@
     {
       "id": "weekly-leverage",
       "title": "This week",
-      "description": "Hours you finished on each of the last seven days, and how many you scored high",
+      "description": "Hours you closed on each of the last seven days, and how many you scored high",
       "action": "capital.widget.weekly.v1",
       "sizes": [
         "s",
@@ -1071,7 +1077,10 @@
           "text": "Open Capital",
           "open": {
             "app": "dev.mini.capital",
-            "view": "main"
+            "view": "main",
+            "params": {
+              "section": "7-day patterns"
+            }
           }
         },
         "glance": {

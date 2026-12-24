@@ -46,7 +46,7 @@ const nameOf = (kind: Kind, row: Row) => (kind === "hour" ? hourName(row) : quot
 
 /** After a record was made: delete it again, only while it is as made. */
 export function undoMade(kind: Kind, row: Row, workspace: unknown): CapitalUndo | null {
-  const title = kind === "hour" ? `Take ${hourName(row)} off the plan` : `Take ${quoted(row.title)} out of Later`;
+  const title = kind === "hour" ? `Take ${hourName(row)} off the plan` : `Take ${quoted(row.title)} off the backlog`;
   return hint(DELETE[kind], { id: row.id, expectedUpdatedAt: row.updatedAt }, title, workspace);
 }
 
@@ -57,7 +57,7 @@ export function undoChanged(kind: Kind, before: Row, after: Row, workspace: unkn
 
 /** After a record was deleted: put it back, only while nothing has its place. */
 export function undoDeleted(kind: Kind, before: Row, workspace: unknown): CapitalUndo | null {
-  const title = kind === "hour" ? `Put ${hourName(before)} back on the plan` : `Put ${quoted(before.title)} back in Later`;
+  const title = kind === "hour" ? `Put ${hourName(before)} back on the plan` : `Put ${quoted(before.title)} back on the backlog`;
   return hint(RESTORE[kind], { [FIELD[kind]]: before }, title, workspace);
 }
 

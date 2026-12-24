@@ -23,7 +23,7 @@ describe("Capital's dry runs", () => {
     expect(r?.run.kind).toBe("plan");
     if (!r) return;
     expect(dryCaption(r.run)).toBe("“Review the launch” would go on the plan");
-    expect(dryDetail(r.run, today)).toEqual(["At 14:00 today, Learning, done by you, planned.", "1 other hour starts then too; Capital keeps both."]);
+    expect(dryDetail(r.run, today)).toEqual(["At 14:00 today, Learning, human work, planned.", "1 other hour starts then too; Capital keeps both."]);
     expect(dryUndo(r.run)).toBe("For 10 minutes, Undo in the bar can take it off the plan again, unless it changes again first.");
     expect(dryTarget(r.run, today)).toEqual({ tab: "Today", id: null, ghost: true });
     expect(dry("hour.plan", { ...plan, date: "2026-12-13", startTime: "09:00" })?.label).toBe("Would plan an hour at 09:00 tomorrow");
@@ -40,19 +40,19 @@ describe("Capital's dry runs", () => {
   it("closes an hour by its time, and says when a close-out would be replaced", () => {
     const close = { id: "h1", actualActivity: "Wrote it", score: 4, focus: 3, energy: "Medium", interruptions: 1 };
     const r = dry("hour.close", close);
-    expect(r?.label).toBe("Would finish the hour at 14:00 today, value 4 and focus 3 of 5");
+    expect(r?.label).toBe("Would close the hour at 14:00 today, value 4 and focus 3 of 5");
     if (!r) return;
     expect(dryDetail(r.run, today)[0]).toBe("At 14:00 today: value 4 and focus 3 of 5, Medium energy, 1 interruption.");
     expect(dryUndo(r.run)).toBe("For 10 minutes, Undo in the bar can put the hour back as it was, unless it changes again first.");
     const again = dry("hour.close", close, ctx({ hours: [{ ...hour, status: "completed" }] }));
-    expect(again?.label).toBe("Would replace what was noted for the hour at 14:00 today");
+    expect(again?.label).toBe("Would replace the close-out of the hour at 14:00 today");
     expect(dry("hour.close", { ...close, score: 6 })?.label).toBe("Capital would refuse this: the value must be a whole number from 1 to 5");
     expect(dry("hour.close", { ...close, id: "nope" })?.label).toBe("Capital would refuse this: there is no such hour in Capital");
     expect(dry("hour.close", { ...close, id: "nope" }, ctx({ hourLimit: 1 }))?.run.kind).toBe("unknown");
     expect(dry("hour.close", close, ctx({ loaded: false }))?.label).toBe("Capital hasn't read its records yet, so it can't tell what this would change");
   });
 
-  it("deletes an hour or an opportunity, and draws the bar's Undo of a plan or an add the same way", () => {
+  it("deletes an hour or a backlog item, and draws the bar's Undo of a plan or an add the same way", () => {
     const del = dry("hour.delete", { id: "h1" });
     expect(del?.label).toBe("Would delete the hour at 14:00 today");
     if (del) expect(dryUndo(del.run)).toBe("For 10 minutes, Undo in the bar can put it back on the plan.");
@@ -60,19 +60,19 @@ describe("Capital's dry runs", () => {
     expect(undoOfPlan?.run.kind).toBe("deleteHour");
     expect(dry("hour.delete", { id: "h1", expectedUpdatedAt: "2026-12-12T09:00:00.000Z" })?.run).toMatchObject({ kind: "refused", problem: CHANGED_SINCE });
     expect(dry("hour.delete", { id: "gone", expectedUpdatedAt: hour.updatedAt })?.label).toBe("That hour is already gone, so nothing would change");
-    expect(dry("backlog.delete", { id: "b1" })?.label).toBe("Would delete a 30-minute item from Later");
+    expect(dry("backlog.delete", { id: "b1" })?.label).toBe("Would delete a 30-minute item from the backlog");
   });
 
   it("changes the backlog and the Agent queue, and says the Agent is not told", () => {
-    expect(dry("backlog.add", { title: "Draft", category: "Learning", energy: "Low", minutes: 15 })?.label).toBe("Would add a 15-minute item to Later");
+    expect(dry("backlog.add", { title: "Draft", category: "Learning", energy: "Low", minutes: 15 })?.label).toBe("Would add a 15-minute item to the backlog");
     const done = dry("backlog.complete", { id: "b1" });
-    expect(done?.label).toBe("Would mark the item completed and take it off Later");
+    expect(done?.label).toBe("Would mark the backlog item completed and take it off the open backlog");
     const already = dry("backlog.complete", { id: "b1" }, ctx({ backlog: [{ ...item, status: "completed" }] }));
     if (already) expect(dryUndo(already.run)).toBeNull();
-    expect(dry("backlog.update", { id: "b1", title: "Draft pricing page", minutes: 45, energy: "Low" })?.label).toBe("Would change the item's energy and minutes");
-    expect(dry("backlog.update", { id: "b1", title: "Draft pricing page" })?.label).toBe("The item would stay as it is");
+    expect(dry("backlog.update", { id: "b1", title: "Draft pricing page", minutes: 45, energy: "Low" })?.label).toBe("Would change the backlog item's energy and minutes");
+    expect(dry("backlog.update", { id: "b1", title: "Draft pricing page" })?.label).toBe("The backlog item would stay as it is");
     const q = dry("task.queue", { title: "File taxes" });
-    expect(q?.label).toBe("Would add a task to the list for the Agent, without handing it to the Agent");
+    expect(q?.label).toBe("Would add a task to the Agent queue, without handing it to the Agent");
     if (q) expect(dryUndo(q.run)).toBe("Undo in the bar can't take this back: Capital keeps no way back for agent tasks.");
     expect(dry("task.update", { id: "t1", status: "running" })?.label).toBe("Would mark the agent task running; the Agent is not told");
     expect(dry("task.update", { id: "t1", status: "done" })?.run.kind).toBe("refused");
@@ -102,12 +102,12 @@ describe("Capital's dry runs", () => {
 
   it("says \"an\" before a number of minutes that starts with a vowel sound", () => {
     const add = (minutes: number) => dry("backlog.add", { title: "Draft", category: "Learning", energy: "Low", minutes })?.label;
-    expect(add(8)).toBe("Would add an 8-minute item to Later");
-    expect(add(11)).toBe("Would add an 11-minute item to Later");
-    expect(add(18)).toBe("Would add an 18-minute item to Later");
-    expect(add(80)).toBe("Would add an 80-minute item to Later");
-    expect(add(10)).toBe("Would add a 10-minute item to Later");
-    expect(add(110)).toBe("Would add a 110-minute item to Later");
-    expect(dry("backlog.delete", { id: "b1" }, ctx({ backlog: [{ ...item, minutes: 8 }] }))?.label).toBe("Would delete an 8-minute item from Later");
+    expect(add(8)).toBe("Would add an 8-minute item to the backlog");
+    expect(add(11)).toBe("Would add an 11-minute item to the backlog");
+    expect(add(18)).toBe("Would add an 18-minute item to the backlog");
+    expect(add(80)).toBe("Would add an 80-minute item to the backlog");
+    expect(add(10)).toBe("Would add a 10-minute item to the backlog");
+    expect(add(110)).toBe("Would add a 110-minute item to the backlog");
+    expect(dry("backlog.delete", { id: "b1" }, ctx({ backlog: [{ ...item, minutes: 8 }] }))?.label).toBe("Would delete an 8-minute item from the backlog");
   });
 });

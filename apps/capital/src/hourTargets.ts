@@ -3,7 +3,7 @@
 // WantedHours.tsx draws it, and planning offers the one that is furthest from it. It describes and never grades: being under is
 // not an error, so nothing here warns.
 import { NO_WORKING_DAYS, type WorkingDays } from "@mini/kit";
-import { categories, categoryLabel, type Row } from "./core";
+import { categories, categoryName, type Row } from "./core";
 import { DAY, HOUR, minutesOf, workOn } from "./dayTime";
 import { backlogIdeas, type Idea, notYetToday, openStarts, rec, title } from "./planDay";
 import { addDays } from "./planTimes";
@@ -125,10 +125,10 @@ export interface Suggestion extends Idea { category: string; note: string; /** N
 export function suggestion(week: Week, hours: readonly Row[], backlog: readonly Row[]): Suggestion | null {
   const row = furthest(week);
   if (!row) return null;
-  const { category } = row, note = `${categoryLabel(category)}, ${wentWords(row)} this week${row.planned ? `, ${row.planned} planned` : ""}`;
+  const { category } = row, note = `${categoryName(category)}, ${wentWords(row)} this week${row.planned ? `, ${row.planned} planned` : ""}`;
   const open = notYetToday(backlogIdeas(backlog.filter(b => b.category === category)), hours, week.today)[0];
   if (open) return { ...open, category, note };
   const again = topIntentions(hours.filter(h => h.category === category), 20).map(t => title(t.intention)).filter(Boolean).map(name => ({ key: `want:${category}`, title: name }));
   const before = notYetToday(again, hours, week.today)[0];
-  return before ? { ...before, category, note } : { key: `want:${category}`, title: `An hour for ${categoryLabel(category).toLowerCase()}`, category, note, unnamed: true };
+  return before ? { ...before, category, note } : { key: `want:${category}`, title: `An hour for ${categoryName(category).toLowerCase()}`, category, note, unnamed: true };
 }

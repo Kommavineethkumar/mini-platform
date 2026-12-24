@@ -11,8 +11,8 @@ import { categories, type Row } from "../src/core";
 const host = document.body.appendChild(document.createElement("div"));
 const noop = () => {};
 const ship: Row = { id: "b1", title: "Ship", minutes: 30, energy: "Low", category: categories[0], status: "open" };
-function view(props: { backlog?: Row[]; category?: string; act?: (action: string, input: object) => Promise<boolean>; setPromotion?: (row: Row | null) => void; setCategory?: (category: string) => void } = {}) {
-  return <BacklogView backlog={props.backlog ?? []} act={props.act ?? (async () => true)} category={props.category ?? categories[0]} setCategory={props.setCategory ?? noop}
+function view(props: { backlog?: Row[]; category?: string; act?: (action: string, input: object) => Promise<boolean>; setPromotion?: (row: Row | null) => void } = {}) {
+  return <BacklogView backlog={props.backlog ?? []} act={props.act ?? (async () => true)} category={props.category ?? categories[0]} setCategory={noop}
     energy="Medium" setEnergy={noop} expectedOutput="" setExpected={noop} setIntention={noop} setTab={noop} setPromotion={props.setPromotion ?? noop} />;
 }
 const labelled = (text: string) => [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith(text));
@@ -31,14 +31,14 @@ describe("Capital Backlog, decluttered", () => {
     await act(() => render(view(), host));
     expect(labelled("Length")).toBeUndefined();
     expect(group("Energy filter")).toBeUndefined();
-    expect(host.textContent).toContain("Nothing here yet.");
+    expect(host.textContent).toContain("Nothing in your backlog yet.");
     // One thing needs no filter; from two on they are there.
     await act(() => render(view({ backlog: [ship] }), host));
     expect(labelled("Length")).toBeUndefined();
     await act(() => render(view({ backlog: [ship, { ...ship, id: "two" }] }), host));
     expect(labelled("Length")?.closest(".filters")).toBeTruthy();
     expect(group("Energy filter")?.closest(".filters")).toBeTruthy();
-    expect(host.textContent).not.toContain("Nothing here yet.");
+    expect(host.textContent).not.toContain("Nothing in your backlog yet.");
   });
 
   it("keeps the filters while one hides every row, and says nothing matches", async () => {
@@ -77,7 +77,7 @@ describe("Capital Backlog, decluttered", () => {
     expect(setPromotion).toHaveBeenCalledWith(ship);
   });
 
-  it("folds Category, Energy and Expected result, and opens the fold when one is set", async () => {
+  it("folds Category, Energy and Expected output, and opens the fold when one is set", async () => {
     await act(() => render(view(), host));
     const disc = host.querySelector<HTMLDetailsElement>("form details.set-disc");
     if (!disc) throw new Error("Expected the More options fold");
@@ -88,20 +88,10 @@ describe("Capital Backlog, decluttered", () => {
     expect(host.querySelector<HTMLDetailsElement>("form details.set-disc")?.open).toBe(true);
   });
 
-  it("shows a category in everyday words and saves the name it always had", async () => {
-    const setCategory = vi.fn();
-    await act(() => render(view({ backlog: [{ ...ship, category: "Artifact Creation" }], setCategory }), host));
-    expect(host.querySelector("article")?.textContent).toContain("Making something");
-    const select = [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith("Category"))?.querySelector("select");
-    expect([...(select?.options ?? [])].map(o => [o.value, o.textContent])).toContainEqual(["Artifact Creation", "Making something"]);
-    await act(() => { if (select) { select.value = "Work & Domain Depth"; select.dispatchEvent(new Event("change", { bubbles: true })); } });
-    expect(setCategory).toHaveBeenCalledWith("Work & Domain Depth");
-  });
-
-  it("names the screen Later and makes Add to Later its primary", async () => {
+  it("names the screen Backlog and makes Add to backlog its primary", async () => {
     await act(() => render(view(), host));
-    expect(host.querySelector("h2")?.textContent).toBe("Later");
-    const add = [...host.querySelectorAll("button")].find(b => b.textContent === "Add to Later");
+    expect(host.querySelector("h2")?.textContent).toBe("Backlog");
+    const add = [...host.querySelectorAll("button")].find(b => b.textContent === "Add to backlog");
     expect(add?.classList.contains("primary")).toBe(true);
   });
 });

@@ -84,7 +84,7 @@ it("reads nothing while its switch is off, and follows the switch", async () => 
   expect(line()).toBe("");
   await act(async () => { for (const f of host.on.settings ?? []) f({ labsFillHours: true }); });
   await settle();
-  expect(line()).toContain("4 hours of today are not here yet: 1 meeting, 1 focus block and 1 private event. 1 planned hour can be finished with what happened.");
+  expect(line()).toContain("4 hours of today are not here yet: 1 meeting, 1 focus block and 1 private event. 1 planned hour can be closed with what happened.");
 });
 
 it("adds the hours of the day with one press, and one Undo takes them back", async () => {
@@ -105,10 +105,10 @@ it("adds the hours of the day with one press, and one Undo takes them back", asy
   const category = row("10:00 AM").querySelector<HTMLSelectElement>(".fill-change select") as HTMLSelectElement;
   await act(async () => { category.value = "Artifact Creation"; category.dispatchEvent(new Event("change", { bubbles: true })); });
   await tick("1:00 PM");
-  await press("Add 2 hours and finish 1");
+  await press("Add 2 hours and close 1");
   expect(hours()).toEqual(["2026-12-17 09:00 Design review done -", "09:00 Design review done 4", "10:00 Slides for Monday done -", "11:00 Write the letter done -"]);
   expect(host.store.get(`capital.hours.fill-${TODAY}-1000`)).toMatchObject({ category: "Artifact Creation", notes: "Also: Standup", actualActivity: "Slides for Monday" });
-  expect(plain(root.querySelector(".mini-toasts")?.textContent)).toContain("Added 2 hours and finished 1");
+  expect(plain(root.querySelector(".mini-toasts")?.textContent)).toContain("Added 2 hours and closed 1");
   // What was not ticked is not asked about again, and can still be brought back.
   expect(line()).toBe("2 hours were left out. Bring them back");
   await press("Undo");
@@ -136,7 +136,7 @@ it("asks for a private event's words only once it is ticked, and keeps it namele
   expect(row("A private event").querySelector("[role=radiogroup]")).toBeNull();
   await tick("A private event");
   expect(row("A private event").querySelector<HTMLInputElement>(".fill-change input")?.value).toBe("");
-  await press("Add 4 hours and finish 1");
+  await press("Add 4 hours and close 1");
   expect(hours()).toContain("14:00 A private event done -");
 });
 
@@ -161,7 +161,7 @@ it("keeps what was added when the device fills up halfway, and the rest stays in
   await open();
   await press("Fill them in");
   host.failAt = `fill-${TODAY}-1300`;
-  await press("Add 3 hours and finish 1");
+  await press("Add 3 hours and close 1");
   expect(root.querySelector('[role="alert"]')?.textContent).toBe("This device is full.");
   expect(rows()).toHaveLength(2);
   host.failAt = "";

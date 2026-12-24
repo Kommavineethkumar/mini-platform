@@ -36,6 +36,20 @@ describe("running now", () => {
     expect(root.querySelector('[aria-label="Dismiss Exporting"]')).not.toBeNull();
   });
 
+  it("counts a stopwatch up, and stands still where a paused one is", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const watch: RemoteLiveActivity = { key: "core.stopwatch/stopwatch", appId: "core.stopwatch", appName: "Stopwatch", id: "stopwatch", kind: "timer", title: "Stopwatch", startedAt: T0 - 64_600, actions: [{ id: "pause", label: "Pause" }] };
+    const root = show(<RunningNow ctl={ctlWith([watch]).ctl} runCards={false} />);
+    const clock = () => root.querySelector(".actv-cd")?.textContent;
+    expect(clock()).toBe("1:04");
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(clock()).toBe("1:07");
+    const { startedAt: _, ...still } = watch;
+    act(() => { render(<RunningNow ctl={ctlWith([{ ...still, compact: { text: "1:08" } }]).ctl} runCards={false} />, root); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(clock()).toBe("1:08");
+  });
+
   it("says on the phone too that a timer is up, once, and not one that was cancelled", async () => {
     vi.useFakeTimers({ now: T0 });
     const { ctl } = ctlWith([TEA, { ...TEA, key: "core.timer/gone", id: "gone", title: "Gone", endsAt: T0 + 60_000 }]);

@@ -29,7 +29,7 @@ const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null
 const host = document.createElement("div"); document.body.append(host);
 const row = (i: number, back: number, over: Record<string, unknown> = {}) => ({ id: `h${i}`, date: day(back), status: "completed", category: "Learning", workMode: "human", startTime: "09:00", score: 3, output: "", interruptions: 0, ...over });
 async function mount() { await act(async () => { render(<App />, host); }); await act(async () => { await Promise.resolve(); }); }
-async function openPatterns() { await act(async () => { must([...host.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent === "Last 7 days")).click(); }); }
+async function openPatterns() { await act(async () => { must([...host.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent === "7-day patterns")).click(); }); }
 async function press(el: Element) { await act(async () => { (el as HTMLElement).click(); }); }
 async function width(w: number) {
   await act(async () => { (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM.setViewport({ width: w, height: 800 }); window.dispatchEvent(new Event("resize")); });
@@ -191,7 +191,7 @@ describe("Capital in plain sentences: each sentence links to its rows", () => {
     expect(btn.getAttribute("aria-pressed")).toBe("true");
     expect(lead.classList.contains("cw-sel")).toBe(true);
     expect(litRows().sort()).toEqual(["cat:Learning", "closed"]);
-    expect(must(host.querySelector('.cw [role="status"]')).textContent).toBe("Lit in the numbers: Learning, Finished hours.");
+    expect(must(host.querySelector('.cw [role="status"]')).textContent).toBe("Lit in the numbers: Learning, Closed hours.");
     // Every lit row shows the number the sentence states.
     expect(must(host.querySelector('[data-ref="closed"] .kpi-v')).textContent).toBe("6");
     expect(must(host.querySelector('[data-ref="cat:Learning"] .cat-n')).textContent).toBe("6");
@@ -226,7 +226,7 @@ describe("Capital in plain sentences: each sentence links to its rows", () => {
     expect(litRows()).toEqual(["interruptions"]);
   });
 
-  it("links the empty week's sentence to the finished hours it counted", async () => {
+  it("links the empty week's sentence to the closed hours it counted", async () => {
     state.hours = [];
     await mount();
     await press(must([...document.querySelectorAll<HTMLElement>(".sections button")].find(b => b.textContent === "More")));

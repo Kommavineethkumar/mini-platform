@@ -46,12 +46,12 @@ describe("Capital in plain sentences: a sentence's rows", () => {
     const s: Sentence = {
       id: "x", parts: [], why: "",
       figures: [
-        { id: "a", label: "With a result", now: 3, ref: "outputs" },
-        { id: "b", label: "Finished hours", now: 5, ref: "closed" },
+        { id: "a", label: "Outputs", now: 3, ref: "outputs" },
+        { id: "b", label: "Closed hours", now: 5, ref: "closed" },
         { id: "c", label: "More than the week before", now: 2 },
-        { id: "d", label: "Finished hours", now: 5, ref: "closed" },
+        { id: "d", label: "Closed hours", now: 5, ref: "closed" },
       ],
     };
-    expect(sentenceRows(s)).toEqual([{ ref: "outputs", label: "With a result" }, { ref: "closed", label: "Finished hours" }]);
+    expect(sentenceRows(s)).toEqual([{ ref: "outputs", label: "Outputs" }, { ref: "closed", label: "Closed hours" }]);
   });
 });

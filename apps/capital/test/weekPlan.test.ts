@@ -12,7 +12,7 @@ it("is the seven days today is in, from the day the week starts on, each in cloc
   expect(week[3]?.hours.map(h => h.id)).toEqual(["early", "late"]);
   expect(weekOf([], THU, 7)[0]?.date).toBe("2026-12-20");
   expect(weekOf([], "2026-12-27", 1)[0]?.date).toBe("2026-12-21");
-  expect(weekWords(week)).toBe("1 planned, 1 finished.");
+  expect(weekWords(week)).toBe("1 planned, 1 closed.");
   expect(weekWords(weekOf([], THU, 1))).toContain("Pick a day");
 });
 

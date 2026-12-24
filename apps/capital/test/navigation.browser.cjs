@@ -24,8 +24,8 @@ const assert = require('node:assert/strict');
         return [...nav.querySelectorAll('button')].map((b) => { const x = b.getBoundingClientRect(); return { label: b.textContent, fits: x.left >= r.left && x.right <= r.right }; });
       });
       assert.ok(within.every((b) => b.fits), `all section buttons must be visible: ${JSON.stringify(within)}`);
-      await page.getByRole('button', { name: 'History' }).click();
-      await page.getByRole('heading', { name: 'History' }).waitFor();
+      await page.getByRole('button', { name: 'History & backup' }).click();
+      await page.getByRole('heading', { name: 'History & backup' }).waitFor();
       await page.getByRole('button', { name: 'Today', exact: true }).click();
     }
     console.log('Capital narrow navigation checks passed');

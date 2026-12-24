@@ -56,7 +56,7 @@ describe("Capital chrome", () => {
     });
     await mount();
     if (tab("More")) await act(async () => { tab("More").click(); });
-    await act(async () => { tab("For the Agent").click(); });
+    await act(async () => { tab("Agent queue").click(); });
     expect(host.querySelector("nav")?.scrollLeft).toBe(225);
     vi.restoreAllMocks();
   });
@@ -69,10 +69,10 @@ describe("Capital chrome", () => {
     const h1 = host.querySelector("h1")!;
     expect(h1.classList.contains("sr-only")).toBe(true);
     expect(h1.textContent).toBe("Today");
-    await act(async () => { tab("Later").click(); });
-    expect(mocks.setTitle).toHaveBeenLastCalledWith("Later", "Capital");
-    expect(host.querySelector("h1")?.textContent).toBe("Later");
-    expect(tab("Later").getAttribute("aria-current")).toBe("page");
+    await act(async () => { tab("Backlog").click(); });
+    expect(mocks.setTitle).toHaveBeenLastCalledWith("Backlog", "Capital");
+    expect(host.querySelector("h1")?.textContent).toBe("Backlog");
+    expect(tab("Backlog").getAttribute("aria-current")).toBe("page");
   });
 });
 

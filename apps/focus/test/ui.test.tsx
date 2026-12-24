@@ -774,7 +774,7 @@ it("checks a changed Focus session before opening its Capital hour", async () =>
   mocks.status = completed("old-hour");
   await mount();
   const closeOut = () => need([...host.querySelectorAll("button")].find(
-    button => button.textContent?.includes("Finish the hour in Capital")), "Capital close-out");
+    button => button.textContent?.includes("Close out hour in Capital")), "Capital close-out");
   const old = closeOut();
   let finish = (_status: Record<string, unknown>) => {};
   mocks.delayed = new Promise(resolve => { finish = resolve; });
@@ -795,7 +795,7 @@ it("opens the completed hour in Capital only from its original Focus workspace",
     session: { status: "completed", linkedHourId },
   });
   const closeOut = () => need([...host.querySelectorAll("button")].find(
-    button => button.textContent?.includes("Finish the hour in Capital")), "Capital close-out");
+    button => button.textContent?.includes("Close out hour in Capital")), "Capital close-out");
   mocks.status = completed("first-hour");
   await mount();
   const old = closeOut();

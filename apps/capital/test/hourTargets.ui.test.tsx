@@ -54,7 +54,7 @@ afterEach(() => { act(() => render(null, root)); vi.useRealTimers(); vi.restoreA
 
 it("shows and reads nothing while its switch is off, and follows the switch", async () => {
   await open({});
-  await press("Last 7 days");
+  await press("7-day patterns");
   expect(root.querySelector(".hour-targets")).toBeNull();
   expect(host.asked).not.toContain("capital.targets");
   await act(async () => { for (const f of host.on.settings ?? []) f({ labsHourTargets: true }); });
@@ -65,15 +65,15 @@ it("shows and reads nothing while its switch is off, and follows the switch", as
 it("starts from the usual week, saves what is set, and one Undo takes it back", async () => {
   await open();
   expect(root.querySelector(".intent-chip")?.textContent).toBe("French");
-  await press("Last 7 days"); await press("Set your hours");
+  await press("7-day patterns"); await press("Set your hours");
   expect(document.activeElement).toBe(box("Learning"));
-  expect([box("Learning").value, box("Making something").value, box("Looking back and improving").value]).toEqual(["2", "1", "0"]);
+  expect([box("Learning").value, box("Making things").value, box("Thinking and improving").value]).toEqual(["2", "1", "0"]);
   expect(root.querySelectorAll("button.primary")).toHaveLength(1);
-  await type(box("Learning"), "4"); await type(box("Making something"), "3");
+  await type(box("Learning"), "4"); await type(box("Making things"), "3");
   expect(root.querySelector(".ht-total")?.textContent).toBe("7 hours a week in all");
   await save();
   expect(kept()).toEqual({ targets: { Learning: 4, "Artifact Creation": 3 } });
-  expect(rows()).toEqual(["Learning | 1 of 4 hours | 3 more by Friday get there.", "Making something | 0 of 3 hours | 3 more by Friday get there."]);
+  expect(rows()).toEqual(["Learning | 1 of 4 hours | 3 more by Friday get there.", "Making things | 0 of 3 hours | 3 more by Friday get there."]);
   expect(plain(root.querySelector(".hour-targets")?.textContent)).toContain("1 of 7 hours.");
   expect(plain(root.querySelector(".hour-targets .pt-rest")?.textContent)).toBe("Also this week: Something else 1.");
   expect(document.activeElement?.textContent).toBe("Change");
@@ -86,7 +86,7 @@ it("offers what gets there first when planning an hour, and moves on once it is 
   host.store.set("local:one/capital.targets", { targets: { "Artifact Creation": 2, Learning: 2 } });
   await open();
   const chips = () => [...root.querySelectorAll(".intent-chip")].map(c => plain(c.textContent));
-  expect(chips()).toEqual(["Slides · Making something, 0 of 2 hours this week", "French", "Garden"]);
+  expect(chips()).toEqual(["Slides · Making things, 0 of 2 hours this week", "French", "Garden"]);
   await press("Slides");
   expect((document.getElementById("intention") as HTMLInputElement).value).toBe("Slides");
   expect(find("Slides")?.getAttribute("aria-pressed")).toBe("true");
@@ -99,10 +99,10 @@ it("offers what gets there first when planning an hour, and moves on once it is 
 it("gives a category without any words yet a name to type over", async () => {
   host.store.set("local:one/capital.targets", { targets: { "Reflection & Optimization": 1 } });
   await open();
-  await press("An hour for looking back and improving");
+  await press("An hour for thinking and improving");
   await settle();
   const field = document.getElementById("intention") as HTMLInputElement;
-  expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(["An hour for looking back and improving", 0, 38]);
+  expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(["An hour for thinking and improving", 0, 34]);
 });
 
 it("puts it first in Plan the day, once", async () => {
@@ -117,7 +117,7 @@ it("puts it first in Plan the day, once", async () => {
 
 it("says so when it could not be kept, and keeps each workspace's own", async () => {
   await open();
-  await press("Last 7 days"); await press("Set your hours");
+  await press("7-day patterns"); await press("Set your hours");
   host.full = true;
   await save();
   expect(plain(root.querySelector(".ht-saved")?.textContent)).toBe("That could not be kept on this device. It lasts until Capital closes.");

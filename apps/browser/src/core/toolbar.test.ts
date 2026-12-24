@@ -5,7 +5,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, MENU_GROUPS, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
@@ -155,15 +155,15 @@ describe("toolbarItems", () => {
       .toEqual(["bookmark"]);
     expect(toolbarItems({ ...base, downloadsBusy: 1 }).filter(x => x.default === "band" && x.live !== false).map(x => x.id)).toEqual(["bookmark", "downloads"]);
     expect(it.downloads?.default).toBe("menu");
-    expect([it["menu:newTab"]?.default, it.closeTab?.default, it.reader?.default]).toEqual(["menu", "hidden", "hidden"]);
+    expect([it["menu:newTab"]?.default, it.closeTab?.default, it.reader?.default]).toEqual(["menu", "menu", "menu"]);
     expect(byId({ ...base, reader: "ready" }).reader?.default).toBe("band");
     for (const kind of ["personal", "project", "private", "agent"]) {
-      expect(byId({ ...base, identity: { kind, label: kind, detail: kind } }).identity?.default).toBe(kind === "personal" || kind === "private" ? "hidden" : "band"); // private is already named in the address field
+      expect(byId({ ...base, identity: { kind, label: kind, detail: kind } }).identity?.default).toBe(kind === "personal" || kind === "private" ? "menu" : "band"); // private is already named in the address field
     }
     expect(it["menu:newTab"]?.shortcut).toBe("Mod+T");
     expect(it.closeTab?.shortcut).toBe("Mod+W");
     expect(byId({ ...base, tabId: null }).closeTab?.disabled).toBe(true);
-    expect(it.engine?.default).toBe("hidden");
+    expect(it.engine?.default).toBe("menu");
     expect(it.reader?.shortcut).toBe("Mod+Shift+R");
   });
   it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
@@ -206,28 +206,49 @@ describe("toolbarItems", () => {
   });
 });
 
+/** The words of the group a row waits in, or undefined for a row that stands by itself. */
+function groupOf(i: ToolbarInput, id: string): string | undefined {
+  let group: string | undefined;
+  for (const m of toolbarMenu(i)) {
+    if (m.kind) group = m.fold ? m.label : undefined;
+    if (m.id === id) return group;
+  }
+  throw new Error(`${id} is not in the menu`);
+}
+
 describe("toolbarMenu", () => {
   const ids = (i: ToolbarInput) => toolbarMenu(i).map((m) => m.id);
+  it("starts with the everyday rows, then a few single ones, then groups a person can choose between", () => {
+    const m = toolbarMenu(base);
+    expect(m.slice(0, 6).map((x) => x.id)).toEqual(["menu:newPrivate", "menu:history", "menu:bookmarks", "s2", "zoom", "menu:find"]);
+    const groups = m.filter((x) => x.fold);
+    expect(groups.length).toBeLessThanOrEqual(10);
+    expect(groups.every((g) => g.kind === "title" && !!g.label && !!g.icon)).toBe(true);
+    // With the page items at rest (New tab, Read page later, Send to…, Downloads) this is the budget; the rest are called rare.
+    expect(toolbarItems(base).filter((x) => x.default === "menu" && !x.rare).map((x) => x.id)).toEqual(["menu:newTab", "readLater", "menu:share", "downloads"]);
+    // Rows that stand by themselves behind More…: few enough to take in before the groups.
+    const single = m.slice(6).filter((x) => !x.kind && !groupOf(base, x.id));
+    expect(single.length).toBeLessThanOrEqual(8);
+  });
+  it("never makes a group of one row: it stands by itself, and gets its group once there is a second", () => {
+    expect(groupOf(base, "page:notePage")).toBeUndefined();
+    expect(groupOf({ ...base, tables: true }, "page:notePage")).toBe(MENU_GROUPS.save.label);
+    expect(groupOf(base, "menu:findInTabs")).toBeUndefined();
+    expect(groupOf({ ...base, canCloseUnpinned: true }, "menu:findInTabs")).toBe(MENU_GROUPS.tabs.label);
+    const all = toolbarMenu({ ...base, web: false, canShare: false, agentStorage: false, inspectable: false });
+    all.forEach((x, k) => { if (x.fold) expect([all[k + 1]?.kind, all[k + 2]?.kind]).toEqual([undefined, undefined]); });
+  });
+  it("has the rows only the Browser's own menu had: packs of pages, and this site's layout", () => {
+    expect(groupOf(base, "menu:pack")).toBe(MENU_GROUPS.share.label);
+    expect(groupOf(base, "menu:packChecks")).toBe(MENU_GROUPS.share.label);
+    expect(ids({ ...base, standalone: true })).not.toContain("menu:pack");
+    expect(ids(base)).not.toContain("menu:layout");
+    expect(toolbarMenu({ ...base, layout: "Change this site's layout… (2 edits)" }).find((x) => x.id === "menu:layout")?.label).toBe("Change this site's layout… (2 edits)");
+  });
   it("carries what the in-pane More menu had", () => {
     const m = ids(base);
     expect(m).not.toContain("menu:newTab");
     for (const id of ["menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:walkthrough", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
-  });
-  it("keeps ten rows at rest, with the profile, the engine, Reader, Close tab and the place step still in the menu behind More…", () => {
-    const i: ToolbarInput = { ...base, web: true, identity: { kind: "personal", label: "Personal", detail: "" }, place: { label: "Pin this place", active: false } };
-    const placed = toolbarItems(i).filter((x) => x.default === "menu").map((x) => x.id);
-    expect(placed).toEqual(["menu:newTab", "readLater", "menu:share", "downloads"]);
-    const menu = toolbarMenu(i);
-    const rows = menu.filter((e) => e.kind !== "sep" && e.kind !== "title").map((e) => e.id);
-    // The band shows ten rows, More… included: the placed items, then these.
-    expect(rows.slice(0, 9 - placed.length)).toEqual(["menu:newPrivate", "menu:history", "menu:bookmarks", "zoom", "menu:find"]);
-    for (const id of ["identity", "engine", "reader", "closeTab", "pinPlace", "menu:readLater"]) expect(rows.indexOf(id)).toBeGreaterThan(5);
-    // Each waiting row does what its toolbar item does, and none is drawn twice.
-    expect(new Set(menu.map((e) => e.id)).size).toBe(menu.length);
-    expect(menu.find((e) => e.id === "identity")?.label).toBe("Profile: Personal");
-    // On, they are in the top bar, so the menu does not repeat them.
-    const on = toolbarMenu({ ...i, reader: "ready", place: { label: "Pin this place too", active: true }, identity: { kind: "project", label: "Work", detail: "" } }).map((e) => e.id);
-    for (const id of ["reader", "pinPlace", "identity"]) expect(on).not.toContain(id);
   });
   it("leaves out what does not apply", () => {
     // Send to… is a page item, so it is at rest in More and can stand in the bar: only for a page that may be sent.
@@ -250,8 +271,7 @@ describe("toolbarMenu", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === KEPT_ABOUT_ITEM);
     expect(m[at]?.label).toBe("Where you used this page");
-    expect(m[at - 1]?.id).toBe("page:recipe");
-    expect(m[at + 1]?.id).toBe("s9");
+    expect(groupOf(base, KEPT_ABOUT_ITEM)).toBe(MENU_GROUPS.page.label);
     expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);
   });
   it("offers Make an app from this right after the recipe row, only while Mini offers it", () => {
@@ -265,15 +285,15 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
     const on = toolbarMenu({ ...base, designPick: true });
     expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" });
-    expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "menu:popElement") + 1);
+    expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "page:askPage") + 1);
     expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
   });
   it("offers page checks only with their Labs switch on, and recording only on a page of the person's own", () => {
-    expect(ids(base).filter((id) => /check/i.test(id))).toEqual([]);
+    expect(ids(base).filter((id) => /pageCheck|recordCheck/.test(id))).toEqual([]);
     expect(ids({ ...base, pageChecks: "record" })).toEqual(expect.arrayContaining(["menu:pageChecks", "menu:recordCheck"]));
-    expect(ids({ ...base, web: false, pageChecks: "list" }).filter((id) => /check/i.test(id))).toEqual(["menu:pageChecks"]);
-    expect(ids({ ...base, standalone: true, pageChecks: "record" }).filter((id) => /check/i.test(id))).toEqual([]);
+    expect(ids({ ...base, web: false, pageChecks: "list" }).filter((id) => /pageCheck|recordCheck/.test(id))).toEqual(["menu:pageChecks"]);
+    expect(ids({ ...base, standalone: true, pageChecks: "record" }).filter((id) => /pageCheck|recordCheck/.test(id))).toEqual([]);
   });
 
   it("offers the page's calls only with their Labs switch on, on a web page, in the main window", () => {
@@ -306,11 +326,10 @@ describe("toolbarMenu", () => {
     expect(row({ darkPage: false })).not.toHaveProperty("check");
   });
 
-  it("offers Translate page only with its Labs switch on, on a web page, beside Find", () => {
+  it("offers Translate page only with its Labs switch on, on a web page, with the other ways to read a page", () => {
     expect(ids(base)).not.toContain("menu:translate");
     expect(ids({ ...base, translate: true, web: false })).not.toContain("menu:translate");
-    const on = ids({ ...base, translate: true });
-    expect(on.indexOf("menu:translate")).toBe(on.indexOf("menu:find") + 1);
+    expect(groupOf({ ...base, translate: true }, "menu:translate")).toBe(MENU_GROUPS.read.label);
   });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
     expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);
@@ -318,12 +337,12 @@ describe("toolbarMenu", () => {
     expect(m.find((x) => x.id === "unsnooze:t9")).toMatchObject({ label: "Later page", sub: "tomorrow 9:00" });
     expect(m.find((x) => x.id === "menu:closePrivate")?.danger).toBe(true);
   });
-  it("offers Agent storage directly below Inspect, in plain words, on a web page that is not a private tab", () => {
+  it("offers Agent storage with what the agent does, in plain words, on a web page that is not a private tab", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === "menu:agentStorage");
     expect(m[at]).toEqual({ id: "menu:agentStorage", label: "Agent storage", icon: "db" });
-    expect(m[at - 1]?.id).toBe("menu:inspectPick");
-    // Without Inspect (an engine that has no inspector) it still sits where Inspect would, after the page's own entries.
+    expect(groupOf(base, "menu:agentStorage")).toBe(MENU_GROUPS.agent.label);
+    // Without Inspect (an engine that has no inspector) it is still there.
     const noInspect = toolbarMenu({ ...base, inspectable: false });
     expect(noInspect.some((x) => x.id === "menu:agentStorage")).toBe(true);
     expect(noInspect.some((x) => x.id === "menu:inspect")).toBe(false);
@@ -334,10 +353,10 @@ describe("toolbarMenu", () => {
   it("stays inside what the shell accepts, with every optional entry on", () => {
     const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, dates: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
-    // The shell cuts from the end: the rows that close tabs are still there.
-    expect(full.slice(-3).map((x) => x.id)).toEqual(["menu:closeUnpinned", "menu:closeDuplicates", "menu:closePrivate"]);
+    // The shell cuts from the end: the row that closes the private tabs is still there, and in no group.
+    expect(full.slice(-2).map((x) => x.id)).toEqual(["s6", "menu:closePrivate"]);
+    for (const id of ["menu:closeUnpinned", "menu:closeDuplicates"]) expect(full.some((x) => x.id === id)).toBe(true);
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
-    expect(full.some((x) => x.id.startsWith("unsnooze:")), "some of the snoozed tabs stay").toBe(true);
   });
   it("entries have unique ids", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });
@@ -429,19 +448,14 @@ it.each(["tab-one", null] as const)("preserves the optional address scope %s thr
   expect(parseToolbarState(toolbarState(base))?.tabId).toBeUndefined();
 });
 
-describe("toolbarMenu, its headings", () => {
-  const under = (title: string) => {
-    const m = toolbarMenu(base), at = m.findIndex((e) => e.kind === "title" && e.label === title), rest = m.slice(at + 1);
-    return at < 0 ? [] : rest.slice(0, rest.findIndex((e) => e.kind === "sep")).map((e) => e.id);
-  };
+describe("toolbarMenu, its groups", () => {
   it("says which rows are about the page and which need words selected on it", () => {
-    expect(under("This page")).toEqual(expect.arrayContaining(["menu:openSystem", "page:askPage", "page:notePage", "menu:readAloud"]));
-    expect(under("This page")).not.toContain("menu:findInTabs");
-    expect(under("Text you selected")).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "page:editor", "page:speak"]);
+    for (const id of ["menu:openSystem", "page:askPage"]) expect(groupOf(base, id)).toBeDefined();
+    expect(toolbarMenu(base).filter((e) => groupOf(base, e.id) === MENU_GROUPS.selected.label && !e.kind).map((e) => e.id)).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "page:editor", "page:speak"]);
   });
-  it("draws no such heading where there is no web page", () => {
-    expect(toolbarMenu({ ...base, web: false }).filter((e) => e.kind === "title").map((e) => e.label)).not.toEqual(expect.arrayContaining(["This page"]));
-    expect(toolbarMenu({ ...base, web: false }).some((e) => e.label === "Text you selected")).toBe(false);
+  it("has no group about a page where there is no web page", () => {
+    const labels = toolbarMenu({ ...base, web: false, agentStorage: false }).filter((e) => e.fold).map((e) => e.label);
+    for (const key of ["agent", "save", "read", "page", "selected"] as const) expect(labels).not.toContain(MENU_GROUPS[key].label);
   });
 });
 

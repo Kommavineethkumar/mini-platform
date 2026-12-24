@@ -20,6 +20,7 @@ import { recordWidgetUse } from "../../state/usage";
 import { runWidgetButton, runWidgetMany } from "../../state/widgetButton";
 import { isKept, keepOffered, keepToggle } from "../../state/keptWidgets";
 import { fixWidget, widgetLine } from "../../state/widgetLine";
+import { homeWidgetMenu } from "../../state/homeWidgetsStore";
 import { restLine } from "../../state/widgetRest";
 import { canChoose, choiceAsk, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { instanceKey, pausedByAppOff, type SidebarWidget } from "../../state/widgetsModel";
@@ -32,7 +33,8 @@ import { setsApply, watchSetTimes } from "../../state/mySetsStore";
 
 const HOLDER = "sidebar";
 
-function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClose: () => void }) {
+/** What a widget's `detailAction` answers, in a sheet. Home's cards open it too (frame/HomeWidgets.tsx). */
+export function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClose: () => void }) {
   const [st, setSt] = useState<{ data: unknown } | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => { api.widgetDetail(w.app, w.widget, w.input).then(setSt, (e) => setErr(explain(e))); }, [w.app, w.widget]);
@@ -83,6 +85,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
     else if (app) openWidgetTarget({ app: w.app });
   };
   const fix = () => fixWidget(w, state);
+  const home = menu && homeWidgetMenu(w);
   const style = normalizeWidgetStyle(w.style);
   const theme = widgetThemeAttrs(style, widgetPreset(style.preset));
   const heading = (
@@ -159,6 +162,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
             <MenuItem key={m} icon={m === "auto" ? "sunmoon" : m === "light" ? "sun" : "moon"} check={style.mode === m} onClick={() => { setMenu(null); styleInSidebar(w.id, { mode: m }); }}>{m === "auto" ? "Theme: Auto" : m === "light" ? "Theme: Light" : "Theme: Dark"}</MenuItem>
           ))}
           <MenuSep />
+          {home && <MenuItem icon="star" disabled={!!home.why} sub={home.why} onClick={() => { setMenu(null); home.run(); }}>{home.words}</MenuItem>}
           <MenuItem icon="trash" onClick={() => { setMenu(null); removeFromSidebar(w.id); }}>Remove from sidebar</MenuItem>
         </Popover>
       )}

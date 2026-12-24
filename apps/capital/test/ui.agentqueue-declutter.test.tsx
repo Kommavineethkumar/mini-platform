@@ -34,9 +34,9 @@ describe("Capital Agent queue, decluttered", () => {
     expect(rows.map(r => [...r.querySelectorAll("button")].map(b => b.getAttribute("aria-label")))).toEqual([["More for Sort mail"], ["More for Old"]]);
   });
 
-  it("makes Add task the primary", async () => {
+  it("makes Queue task the primary", async () => {
     await act(() => render(view([]), host));
-    const queue = [...host.querySelectorAll("button")].find(b => b.textContent === "Add task");
+    const queue = [...host.querySelectorAll("button")].find(b => b.textContent === "Queue task");
     expect(queue?.classList.contains("primary")).toBe(true);
   });
 });
