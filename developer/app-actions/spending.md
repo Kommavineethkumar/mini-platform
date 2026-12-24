@@ -12,6 +12,8 @@ Write down what you spend in a few seconds, and see where the month's money goes
 | [See categories, limits and currency](#see-categories-limits-and-currency) | Returns the currency, the monthly limits, the categories (hidden ones too) and which months have entries. | Reads |
 | [Export spending as CSV](#export-spending-as-csv) | Returns a month, or everything, as the text of a CSV file with date, description, category, amount, currency and note. | Reads |
 | [Check a CSV file before importing](#check-a-csv-file-before-importing) | Says what importing a CSV file would add, which rows are already here and which are left out and why. | Reads |
+| [List kept copies](#list-kept-copies) | Use this when entries or categories are missing after Mini said that some could not be read. | Reads |
+| [Get a kept copy as a file](#get-a-kept-copy-as-a-file) | Use this when a kept copy cannot be read and someone wants to save it themselves: a name for the file and the copy as it was kept. | Reads |
 | [Add spending](#add-spending) | Writes down something the person spent. | Changes |
 | [Change an entry](#change-an-entry) | Changes the fields given and leaves the others. | Changes |
 | [Delete an entry](#delete-an-entry) | Deletes one entry. | Changes |
@@ -21,6 +23,8 @@ Write down what you spend in a few seconds, and see where the month's money goes
 | [Add or change a category](#add-or-change-a-category) | Without category, adds a new one called name. | Changes |
 | [Import a CSV file](#import-a-csv-file) | Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. | Changes |
 | [Take back an import](#take-back-an-import) | Removes the entries one import added. | Changes |
+| [Bring back a kept copy](#bring-back-a-kept-copy) | Use this when someone wants back what a kept copy holds. | Changes |
+| [Delete a kept copy](#delete-a-kept-copy) | Use this only when someone asks to delete a kept copy. | Deletes |
 
 ## See a month's spending
 
@@ -323,6 +327,56 @@ const out = await ctx.invoke("spending.import.preview.v1", { text: "Call the plu
 | `spentHasMinus` | boolean |  |
 | `signsMixed` | boolean |  |
 
+## List kept copies
+
+`spending.copy.list.v1`
+
+Use this when entries or categories are missing after Mini said that some could not be read. The copies Mini kept of them, newest first, with how much in each can come back.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.copy.list.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `copies` | list of objects |  |
+| `copies[].id` | string |  |
+| `copies[].what` | string | Like: Entries in December 2026. |
+| `copies[].at` | integer | When it was kept, in unix milliseconds. |
+| `copies[].back` | integer | How many things in it can come back now. |
+| `copies[].says` | string | The same in words, with what cannot be read. |
+
+## Get a kept copy as a file
+
+`spending.copy.file.v1`
+
+Use this when a kept copy cannot be read and someone wants to save it themselves: a name for the file and the copy as it was kept.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.copy.file.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | From spending.copy.list.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `name` | string |  |
+| `text` | string |  |
+
 ## Add spending
 
 `spending.add.v1`
@@ -619,4 +673,53 @@ const out = await ctx.invoke("spending.import.undo.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `removed` | integer |  |
+| `message` | string |  |
+
+## Bring back a kept copy
+
+`spending.copy.restore.v1`
+
+Use this when someone wants back what a kept copy holds. It adds what is not there yet and changes nothing else, and the copy stays. For something the person deleted, use spending.restore.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.copy.restore.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | From spending.copy.list.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `added` | integer |  |
+| `message` | string |  |
+
+## Delete a kept copy
+
+`spending.copy.delete.v1`
+
+Use this only when someone asks to delete a kept copy. What Mini could not read in it is then gone for good; entries or categories in the app stay.
+
+**Deletes or overwrites something. The person is not asked when your app calls it, unless they made a rule; an agent asks first. Ask on your own screen before you call it.**
+
+```js
+const out = await ctx.invoke("spending.copy.delete.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | From spending.copy.list.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
 | `message` | string |  |
