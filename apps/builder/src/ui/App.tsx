@@ -56,6 +56,7 @@ import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { sendsOn } from "../core/app/sends";
+import { dayOf, ideasFrom } from "../core/appIdeas";
 import { type RealRead, realPreviewOn, realReads } from "../core/app/realPreview";
 import { StorageNote } from "./StorageNote";
 import { StartScreen, appName, duplicateName, hasRecentWork } from "./StartScreen";
@@ -940,6 +941,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const reads = realLab && host.readApp ? realReads(draft, readCatalog(loadedActions)) : null;
     return reads && host.readApp ? { ...reads, read: host.readApp } : undefined;
   }, [realLab, draft.app, draft.fromTeam, loadedActions, host]);
+  const appIdeas = useMemo(() => (atStart ? ideasFrom(readCatalog(loadedActions), dayOf(new Date())) : []), [atStart, loadedActions]);
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
   // was stopped or another one started meanwhile.
   const runAsk = async (ask: string, base: Draft, ctl = new AbortController(), answered?: { question?: string }) => {
@@ -2183,7 +2185,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             const into = arrival?.project; setArrival(null); void startApp(ask, undefined, into);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app || running)); }}
-          onUseReady={useReady} onChooseModel={connectModel}
+          onUseReady={useReady} appIdeas={appIdeas} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}

@@ -59,6 +59,19 @@ Nothing in Rust was changed.
 - **Preview and smoke run:** no other app is reached. `mini.use` answers with the sample the app brings for the id, or rejects
   with "Other apps' data shows once this app is installed in Mini.", which the app is told to catch and show as its empty state.
 
+## Ideas on Start
+
+Nobody knows from an empty box that an app can use what they keep in Mini. So up to three of Start's six cards are ideas made from
+the apps that are there (`core/appIdeas.ts`): "My day", with the quiet line "Uses Schedule and Board". They come first and take the
+place of the last starters, so Start has no more on it than before. There are 14, written by hand, each with the actions it reads,
+and one is offered only when all of them are in the catalog. Two put two apps together and one is of a single app; the next day has
+others. A press fills the box with a full request that names the data, as a starter does, and nothing is built until it is sent.
+
+Only the list of actions is read for this, nothing the person keeps, and the drawing on a card has bars for rows. The ideas are
+shown like the starters, so there is no switch. With no model Start shows its ready-made apps, and none of these.
+`apps/builder/test/app-ideas.test.ts` holds every id against the shipped manifests, and that the planner is shown each one for the
+idea's own words.
+
 ## Verified on the real host
 
 `tools/e2e/builder-reads-apps.api.e2e.mjs` (no browser): an app is made by Builder's own modules from the actions
