@@ -88,6 +88,19 @@ describe("mini.shared over the bridge", () => {
     expect(shell.fromApp.filter((m) => m.type === "shared.did").map((m) => m.words)).toEqual(["added 3 tasks", undefined, "x".repeat(DID_MAX), undefined]);
   });
 
+  it("says that the person changed an item it names, whatever is on show, and nothing when that is no item", async () => {
+    const { mini, shell } = await readyMini();
+    mini.shared.did("took it", { key: "c1", title: " Camera ", scope: "x" } as never);
+    mini.shared.show({ key: "b1", title: "Launch" });
+    mini.shared.did("brought it back", { key: "c1", title: "Camera" });
+    for (const bad of [null, { key: "", title: "Camera" }, { key: "c1" }]) mini.shared.did("took it", bad as never);
+    await tick(5);
+    expect(shell.fromApp.filter((m) => m.type === "shared.did").map(({ words, item }) => ({ words, item }))).toEqual([
+      { words: "took it", item: { key: "c1", title: "Camera" } }, { words: "brought it back", item: { key: "c1", title: "Camera" } },
+    ]);
+    expect(shell.fromApp.filter((m) => m.type === "shared.show").map((m) => m.item)).toEqual([{ key: "b1", title: "Launch" }]);
+  });
+
   it("asks only once Mini said there is a team, and forgets that with the item", async () => {
     const { mini, shell } = await readyMini();
     const heard: number[] = [];

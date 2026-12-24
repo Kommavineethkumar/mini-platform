@@ -13,7 +13,8 @@ const SHOWN = 3;
 export function WayList({ ways, me, max = SHOWN }: { ways: readonly Way[]; me: string; max?: number }) {
   if (!ways.length) return null;
   return (
-    <ul class="ways" aria-label="Ways to remember it">
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+    <ul role="list" class="ways" aria-label="Ways to remember it">
       {ways.slice(0, max).map((w) => <li key={w.by}><Words>{w.text}</Words> <span class="muted by"><Words>{w.by === me ? "You" : w.who}</Words></span></li>)}
       {ways.length > max && <li class="muted">{`And ${ways.length - max} more.`}</li>}
     </ul>
@@ -23,7 +24,8 @@ export function WayList({ ways, me, max = SHOWN }: { ways: readonly Way[]; me: s
 /** Cards after a live round: what people left to remember each by, and the place to leave one. `ask`: also where nobody has yet. */
 export function WayCards({ label, cards, ways, ask, onLeave }: { label: string; cards: readonly Seen[]; ways: Ways | undefined; ask?: boolean; onLeave: (card: Seen) => void }) {
   return (
-    <ul class="pairs" aria-label={label}>
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+    <ul role="list" class="pairs" aria-label={label}>
       {cards.map((c) => {
         const left = c.card && ways ? ways.of(c.card) : [], own = left.some((w) => w.by === ways?.me);
         const word = own ? "Change yours" : "Add yours";
@@ -49,10 +51,10 @@ export function LeaveWay({ card, front, ways, onClose, onLeft }: { card: string;
       if (next.length > WAY_MAX) return `Keep it to ${WAY_MAX} characters.`;
       return (next === before ? Promise.resolve() : ways.leave(card, next)).then(() => onLeft(next, before));
     }}>
-      {(submit) => (
+      {(submit, wrong) => (
         <>
           <WayList ways={others} me={ways.me} max={others.length} />
-          <SideField label="Yours" value={text} onInput={(v) => setText(v.slice(0, WAY_MAX))} rows={3} placeholder="A picture, a rhyme, where the word comes from" onEnter={submit} />
+          <SideField label="Yours" {...wrong} value={text} onInput={(v) => setText(v.slice(0, WAY_MAX))} rows={3} placeholder="A picture, a rhyme, where the word comes from" onEnter={submit} />
           <p class="muted">{`Everyone in ${ways.place} who has this deck sees it with the answer, and your name.`}</p>
         </>
       )}

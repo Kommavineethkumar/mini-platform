@@ -14,7 +14,7 @@
 .tpl-row.drawn { font-family: var(--mono); font-size: var(--fs-sm); color: var(--faint); }
 .tpl-row.table { font-family: var(--mono); font-size: var(--fs-sm); }
 .tpl-dot { flex: none; min-width: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.tpl-box { flex: none; width: 14px; height: 14px; margin-top: calc((1.75em - 14px) / 2); /* style-ok: the 14px box in the middle of its line */ border: 1.5px solid var(--hair2); border-radius: var(--r-xs); }
+.tpl-box { flex: none; width: 14px; height: 14px; margin-top: calc((1.75em - 14px) / 2); /* style-ok: the 14px box in the middle of its line */ border: var(--bw-md) solid var(--hair2); border-radius: var(--r-xs); }
 .tpl-part { cursor: pointer; border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 /* Words can be chosen with the pointer, though a press on them does something. */
 .tpl-paper .tpl-part { -webkit-user-select: text; user-select: text; }
@@ -31,7 +31,7 @@
 .tpl-text-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-05); }
 .tpl-text-head .lbl { margin: 0; }
 .tpl-text-head > span { display: flex; gap: var(--sp-05); margin-right: calc(-1 * var(--sp-1)); }
-.tpl-text { display: grid; border: 1px solid var(--hair2); border-radius: var(--r-md); background: var(--field); }
+.tpl-text { display: grid; border: 1px solid transparent; border-radius: var(--r-md); background: var(--field); box-shadow: var(--field-ring); }
 .tpl-text:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .tpl-text > * { grid-area: 1 / 1; min-width: 0; margin: 0; padding: var(--sp-25) var(--sp-3); border: 0; font: inherit; font-size: var(--field-fs); line-height: 1.65; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 .tpl-text-copy { min-height: 180px; color: transparent; pointer-events: none; }

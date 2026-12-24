@@ -251,7 +251,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { itemLinkContext, linkContext, parseOpenLink, placeParams } from "../../ui/shell/src/state/openLink.ts"; export { encodeLink, linkIsHere, linkOfParams, placeOf } from "../../apps/canvas/src/links.ts"; export { inviteLink, invitePlaceOf, readInvite } from "../../apps/creative/src/invite.ts"; export { chatLink } from "../../apps/agent/src/core/chatLink.ts"; export { itemLine } from "./src/conversations.ts"; export { activityId, activityValue, changedItems, newsLine, nextEntry, parseSlot, thinned } from "../../ui/shell/src/state/teamActivityLogic.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts"; export { applyChange, entryValue, parseEntry } from "@mini/types/discussionIndex"; export { lineOf, taskNotes } from "../../ui/shell/src/state/itemThreadLogic.ts"; export { isOver, parseStatus, statusEntryId, statusValue, statusWords } from "../../ui/shell/src/state/teamStatusLogic.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { itemLinkContext, linkContext, parseOpenLink, placeParams } from "../../ui/shell/src/state/openLink.ts"; export { encodeLink, linkIsHere, linkOfParams, placeOf } from "../../apps/canvas/src/links.ts"; export { inviteLink, invitePlaceOf, readInvite } from "../../apps/creative/src/invite.ts"; export { chatLink } from "../../apps/agent/src/core/chatLink.ts"; export { itemLine } from "./src/conversations.ts"; export { activityId, activityValue, changedItems, newsLine, nextEntry, parseSlot, thinned } from "../../ui/shell/src/state/teamActivityLogic.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts"; export { applyChange, entryValue, parseEntry } from "@mini/types/discussionIndex"; export { lineOf, taskNotes } from "../../ui/shell/src/state/itemThreadLogic.ts"; export { isOver, parseStatus, statusEntryId, statusValue, statusWords } from "../../ui/shell/src/state/teamStatusLogic.ts"; export { QUESTION_SUBJECT, answerWords, askId, askValue, askedElsewhere, decidedLine, namesOf, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, resultWords, tallyOf, tidyOps, waiting, winnerOf } from "../../ui/shell/src/state/itemQuestionLogic.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -3849,6 +3849,75 @@ async function teamStatus() {
 }
 
 /**
+ * A question with answers (collaboration-framework.md, "A question with answers"; core room `core/picks`): a message in the item's
+ * discussion that reads as plain text, picks that reach the other's shell and no app, a pick nobody can make for somebody else, a
+ * closing that only whoever asked can do and that ends the count, tidying, and a viewer who reads and cannot pick. Messages and
+ * entries are written and read with the shell's own module (state/itemQuestionLogic.ts); the sheet itself is not driven here.
+ */
+async function quickQuestion() {
+  const m = {};
+  metrics.scenarios["quick-question"] = m;
+  const core = (h, tail = "") => `/api/v1/collab/workspace/${enc(h.wsId)}/picks${tail}?account=${enc(h.acct)}&org=${enc(h.org)}&app_id=core`;
+  const org = (h, method, path, body, o) => h.call(method, `/api/v1/portal/${h.acct}/orgs/${enc(ORG)}/${path}`, body, o);
+  const write = async (h, ops, o) => (await h.call("POST", core(h, "/ops"), { session: `e2e-picks-${h.acct}`.slice(0, 60), ops }, o)).json;
+  const read = async (h) => Object.entries((await h.call("GET", core(h))).json.entries ?? {}).filter(([, e]) => !e.tomb).map(([id, e]) => sdk.parsePickSlot({ id, value: e.value, seq: e.seq, by: e.by, at: e.at }));
+  const alice = await userOf(A), bob = await userOf(B), nameOf = (a) => ({ [`user:${alice}`]: "Alice", [`user:${bob}`]: "Bob" })[a] ?? "Someone";
+  m.feedLiveMs = await feedsLive(roomName("quick-question"));
+
+  // Alice asks: one message, which an older Mini and Portal's Messages show as the text it is, and Bob is told as for any mention.
+  const channel = { kind: "channel", title: sdk.discussionTitle(APP, `${run}/colour`), open: true, scope: { kind: "workspace", id: WS } };
+  const c = (await org(A, "POST", "conversations", channel)).json.conversation;
+  await org(B, "POST", "conversations", channel);
+  const asked = { text: `@{user:${bob}} blue or green?`, answers: ["Blue", "Green"], several: false };
+  const said = (await org(A, "POST", `conversations/${enc(c.id)}/messages`, { body: sdk.questionBody(asked), subject: sdk.QUESTION_SUBJECT, clientId: `ask-${run}` })).json.message;
+  await write(A, [{ op: "set", id: sdk.askId(said.id), value: sdk.askValue(said) }]);
+  const q = (await org(B, "GET", `conversations/${enc(c.id)}/messages?limit=50`)).json.messages.find((x) => x.id === said.id), asks = q && sdk.parseQuestion(q);
+  must(asks && asks.answers.join() === "Blue,Green" && !asks.several && q.from === `user:${alice}`, "B does not read the question A asked", q);
+  must(sdk.lineOf(q, nameOf) === "@Bob blue or green? 1. Blue 2. Green", "the question does not read as plain text", sdk.lineOf(q, nameOf));
+  await until("B's notification", async () => ((await org(B, "GET", "notifications")).json.notifications ?? []).find((n) => n.messageId === said.id), 10000, 200);
+  must(sdk.waiting([q], await read(B), bob, Date.now()).length === 1, "the question does not wait for B");
+  must(sdk.askedElsewhere(c.id, await read(B), () => false, Date.now())[0]?.seq === said.seq, "B cannot find the question by its place");
+  const tally = async (h) => sdk.tallyOf(q, asks, await read(h), Date.now());
+  const pickBy = (id, picks) => ({ op: "set", id: sdk.pickId(said.id, id), value: sdk.pickValue(said, picks) });
+
+  // Bob picks; Alice's shell hears it with the Portal's stamp, and no app does. He changes it, and it stays one pick.
+  const t = now();
+  must((await write(B, [pickBy(bob, [0])])).applied?.length === 1, "a pick was refused");
+  const heard = await A.shellRec.wait("A's shell to hear of the pick", (ev) => ev.type === "portal.collab.ops" && ev.target?.id === "core/picks" && ev.data?.ops?.some((o) => o.id === sdk.pickId(said.id, bob)), 10000, t);
+  m.pickMs = r1(heard.at - t);
+  must(heard.ev.data.ops.find((o) => o.id === sdk.pickId(said.id, bob)).by === bob, "the pick did not come as Bob's own", heard.ev.data);
+  must(!A.rec.since(t).some((f) => f.ev.target?.id === "core/picks"), "an app's socket carried a pick");
+  await write(B, [pickBy(bob, [1])]);
+  must((await tally(A)).picked.map((p) => p.length).join() === "0,1", "a changed pick counts twice", await tally(A));
+  must(sdk.waiting([q], await read(B), bob, Date.now()).length === 0, "the question still waits for B");
+
+  // Bob picks in Alice's name, and closes her question: the Portal stamps both as his, and neither counts.
+  const forged = await write(B, [pickBy(alice, [1]), { op: "set", id: sdk.askId(said.id), value: sdk.askValue(said, { people: 9 }) }]);
+  must(forged.applied?.length === 2, "the forged entries were not even taken, so this shows nothing", forged);
+  for (const h of [A, B]) { const s = await tally(h); must(s.open && s.people === 1 && !s.picked.flat().includes(alice), "a pick or a closing by somebody else counted", s); }
+
+  // Alice picks for herself, over his, and closes the question. A pick after that does not count, and a result is there for both.
+  await write(A, [pickBy(alice, [1])]);
+  const before = await tally(A);
+  must(sdk.answerWords("Green", before.picked[1], sdk.namesOf(before.picked[1], undefined, nameOf)).startsWith("Green, 2: "), "the names are not there", before);
+  await write(A, sdk.tidyOps(await read(A), Date.now(), { m: q, q: asks }).concat({ op: "set", id: sdk.askId(said.id), value: sdk.askValue(said, { people: before.people }) }));
+  await ensureViewer(roomName("quick-question"), m);
+  for (const h of [A, B, VW]) { const s = await tally(h); must(!s.open && sdk.resultWords(asks, s) === "This question is closed. Green has the most: 2 of 2 people.", "the result is not the same for everyone", s); }
+  must(sdk.decidedLine(q, asks, sdk.winnerOf(await tally(B)), nameOf) === "@Bob blue or green? Green", "the decision does not name the answer");
+  await write(B, [pickBy(bob, [0])]);
+  const late = await tally(A);
+  must(!late.open && late.picked[0].length === 0 && !late.lost, "a pick after the closing counted", late);
+
+  // Someone who may only look cannot pick, and an entry that says nothing is taken out by whoever closes next.
+  const refused = await VW.call("POST", core(VW, "/ops"), { session: "e2e-picks-v", ops: [pickBy(await userOf(VW), [0])] }, { allow: ["*"] });
+  must(refused.status === 403 && refused.json?.error?.detail?.code === "collab_forbidden", "a viewer could pick", [refused.status, refused.json]);
+  await write(B, [{ op: "set", id: sdk.pickId(said.id, "somebody"), value: sdk.pickValue(said, [0]) }]);
+  const drop = sdk.tidyOps(await read(A), Date.now());
+  must(drop.length === 1 && (await write(A, drop)).applied?.length === 1 && !(await read(B)).some((s) => s.kind === "unusable"), "an entry that says nothing was not taken out", drop);
+  return m;
+}
+
+/**
  * What changed (collaboration-framework.md, "What changed"; core room `core/activity`): what one person did reaches the other's shell
  * and no app, a second change of theirs stays one entry, the Portal's stamp gives away an entry in somebody else's name, what is new
  * goes by the room's numbers, the oldest go, and a viewer reads and cannot write. Entries are written and read with the shell's own
@@ -3952,12 +4021,13 @@ const SCENARIOS = [
   { name: "messages-own-bots", run: messagesOwnBots },
   { name: "messages-nonmember", run: messagesNonmember },
   { name: "messages-grant", run: messagesGrant },
-  // Mini's own: who is here, asking them to come and look, discussions, the team shelf, statuses and what changed, over any app
+  // Mini's own: who is here, asking them to come and look, discussions, a question in one, the team shelf, statuses and what changed, over any app
   { name: "shared-items", run: sharedItems },
   { name: "join-me", run: joinMe },
   { name: "team-shelf", run: teamShelf },
   { name: "team-activity", run: teamActivity },
   { name: "team-status", run: teamStatus },
+  { name: "quick-question", run: quickQuestion },
   // Portal's Messages view in the real shell (Chrome): installs Portal itself, so it runs with any --app.
   { name: "portal-messages-ui", run: portalMessagesUi },
   // ---- company
