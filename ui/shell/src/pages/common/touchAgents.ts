@@ -111,7 +111,7 @@ export function agentSummary(holds: Readonly<Record<string, readonly AgentHold[]
   const names = [...new Set(caps.flatMap((id) => agentNames(holds[id])))];
   const who = names.length === 1 ? names[0] : "Agents";
   const tiles = caps.map((id) => tileName(id));
-  return [`${who} may use ${andList(tiles)} without asking you first, from yeses you gave. Press a lit area to see them.`];
+  return [`${who} may use ${andList(tiles)} without asking you first, because you allowed it. Press a lit area to see them.`];
 }
 
 /** The op a capability line allows, in words: `cap:vault.fill` → "fill", `cap:host.fs.*` → "anything". */
@@ -148,7 +148,7 @@ export function holdNotes(h: AgentHold, now = Date.now()): string {
     out.push(`Used ${l.uses} ${l.uses === 1 ? "time" : "times"}${last}.`);
   } else if (typeof l.uses === "number") out.push("Not used yet.");
   if (h.revoke === "locked") out.push(`Set by ${l.locked?.orgName ?? "your organisation"}.`);
-  else if (h.revoke === "ledger") out.push(isHarnessLine(l) ? "Striking it ends the agent, so do it from the Trust ledger." : "Strike it from the Trust ledger.");
+  else if (h.revoke === "ledger") out.push(isHarnessLine(l) ? "Removing it ends the agent, so do it in What you've allowed." : "Remove it in What you've allowed.");
   return out.join(" ");
 }
 
@@ -186,7 +186,7 @@ export function askFirstPlan(holds: Readonly<Record<string, readonly AgentHold[]
   return { strike, stay };
 }
 
-const yeses = (n: number): string => (n === 1 ? "1 yes" : `${n} yeses`);
+const yeses = (n: number): string => (n === 1 ? "1 permission" : `${n} permissions`);
 const areasOf = (hs: readonly AgentHold[]): string[] => [...new Set(hs.map((h) => tileName(h.cap)))];
 const whoOf = (hs: readonly AgentHold[]): { who: string; one: boolean } => {
   const names = [...new Set(hs.map((h) => h.name))];
@@ -203,10 +203,10 @@ export function askFirstStayText(stay: readonly AgentHold[]): string {
   if (!stay.length) return "";
   const why = (h: AgentHold): string => {
     if (h.revoke === "locked") return `set by ${h.line.locked?.orgName ?? "your organisation"}`;
-    return isHarnessLine(h.line) ? "striking it ends the agent, so do it from the Trust ledger" : "strike it from the Trust ledger";
+    return isHarnessLine(h.line) ? "removing it ends the agent, so do it in What you've allowed" : "remove it in What you've allowed";
   };
   const items = stay.map((h) => `${h.name} on ${tileName(h.cap)} (${why(h)})`);
-  return `${stay.length === 1 ? "This leaves 1 yes" : `This leaves ${stay.length} yeses`}: ${andList(items)}.`;
+  return `${stay.length === 1 ? "This leaves 1 permission" : `This leaves ${stay.length} permissions`}: ${andList(items)}.`;
 }
 
 /** What the press says once it struck these lines. */
@@ -252,7 +252,7 @@ export function isUnusedHold(h: AgentHold, now = Date.now(), use?: AgentUse): bo
   return !!l.fromHost && (l.ref.store === "rule" || l.ref.store === "request") && !isHarnessLine(l);
 }
 
-/** The yeses the press would strike: the ones "Ask me first for all of it" would, that went unused. Reads only. */
+/** The permissions the press would strike: the ones "Ask me first for all of it" would, that went unused. Reads only. */
 export function unusedPlan(holds: Readonly<Record<string, readonly AgentHold[]>>, now = Date.now(), use?: AgentUse): AgentHold[] {
   return askFirstPlan(holds).strike.filter((h) => isUnusedHold(h, now, use));
 }
@@ -265,16 +265,16 @@ const unusedItem = (h: AgentHold, now: number): string => {
   return `${h.name} on ${tileName(h.cap)} (${typeof at === "number" && h.line.uses !== 0 ? `last used ${daysAgo(at, now)} days ago` : "not used"})`;
 };
 
-/** The line beside the press: which yeses no agent used in 30 days. Empty when none. */
+/** The line beside the press: which permissions no agent used in 30 days. Empty when none. */
 export function unusedText(unused: readonly AgentHold[], now = Date.now()): string {
   if (!unused.length) return "";
-  const head = unused.length === 1 ? `1 yes was not used by any agent in the last ${USE_WINDOW_DAYS} days` : `${unused.length} yeses were not used by any agent in the last ${USE_WINDOW_DAYS} days`;
+  const head = unused.length === 1 ? `1 permission was not used by any agent in the last ${USE_WINDOW_DAYS} days` : `${unused.length} permissions were not used by any agent in the last ${USE_WINDOW_DAYS} days`;
   return `${head}: ${andList(unused.map((h) => unusedItem(h, now)))}.`;
 }
 
 /** The press's full name for screen readers. */
 export function unusedLabel(unused: readonly AgentHold[]): string {
-  return `Revoke the ${unused.length === 1 ? "yes" : `${unused.length} yeses`} no agent used in ${USE_WINDOW_DAYS} days, so agents ask before they use ${andList(areasOf(unused))}. Yeses in use stay. You can undo it for 10 minutes.`;
+  return `Revoke the ${unused.length === 1 ? "permission" : `${unused.length} permissions`} no agent used in ${USE_WINDOW_DAYS} days, so agents ask before they use ${andList(areasOf(unused))}. Permissions in use stay. You can undo it for 10 minutes.`;
 }
 
 /** The note on a picked tile's row for an unused yes. Empty for one in use, too new, or one Mini can't tell about. */

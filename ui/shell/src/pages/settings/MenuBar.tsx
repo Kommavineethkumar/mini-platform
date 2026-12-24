@@ -31,7 +31,7 @@ function KeyRow({ navigate }: Pick<PageProps, "navigate">) {
 export function MenuBarSettings({ navigate }: PageProps) {
   return (
     <>
-      <SectionHead title={onLinux("System tray", "Menu bar")} sub={onLinux("The panel under Mini's tray icon shows its box, what waits for you, what is running, your recent chats, and what you choose below. The actions are in its control panel too.", "The window shows its box, what waits for you, what is running, your recent chats, and what you choose below. The actions are in its control panel too. The notch island shows the same activities.")} right={<MenubarReset />} />
+      <SectionHead title={onLinux("System tray", "Menu bar")} sub={onLinux("Choose what the panel under Mini's tray icon shows.", "Choose what opens when you click Mini in the menu bar.")} right={<MenubarReset />} />
       {isDesktop() && <SettingGroup id="menubar-open"><KeyRow navigate={navigate} /></SettingGroup>}
       <SettingGroup id="menubar">
         <div class="mbc-page"><MenubarCustomizeBody /></div>
