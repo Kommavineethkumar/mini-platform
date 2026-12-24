@@ -7,7 +7,9 @@
 import { collabScopeKey, type CollabEntry } from "@mini/types";
 import { boardTaskId, BOARD_APP } from "./core/boardTask";
 import { isObj, type Person } from "./core/teamPages";
-import { TEAM_WATCH_ROOM, afterLook, dueHere, newsOf, newsWords, seenLine, taken, taskOwed, teamWatchProblem, teamWatchRows, watchTask, type Looked, type TeamWatchEntry, type TeamWatchRow, type TeamWatchTask } from "./core/teamWatches";
+import { SEEN_ID, TEAM_WATCH_ROOM, afterLook, aimOf, dueHere, isSeen, keptLines, newsOf, newsWords, seenLine, seenRoom, taken, taskOwed, teamWatchProblem, teamWatchRows, watchTask, type TeamSeen, type TeamWatchEntry, type TeamWatchRow, type TeamWatchTask } from "./core/teamWatches";
+import type { Settled } from "./watch/core/step";
+import type { ProblemCode } from "./watch/core/types";
 
 export const TEAM_WATCH_ACTION = "browser.team.watch.run.v1";
 export const TEAM_WATCH_SCHEDULE = "team.watch";
@@ -17,12 +19,18 @@ const APP = "dev.mini.browser";
 const LIST = "teamboard.tasks.list.v1", GET = "teamboard.task.get.v1", CREATE = "teamboard.task.create.v1";
 
 export interface RunCtx {
-  cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
+  // biome-ignore lint/suspicious/noExplicitAny: what a capability answers is checked where it is read
+  cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
   invoke?(action: string, input?: unknown): Promise<unknown>;
   context?: { account?: string; org?: string; workspace: string; project?: string };
 }
-/** Look at a page as anyone would, signed in nowhere. `before` is what an earlier look kept, on this computer or another. */
-export type Look = (page: { url: string; words?: string }, before: string | undefined) => Promise<Looked>;
+/** The page watcher, as the round uses it (teamWatchLook.ts). */
+export interface Looker {
+  /** Whether this computer may ask for the page at all. */
+  may(r: TeamWatchRow): Promise<boolean>;
+  /** Null when what a background page may cost is used up for now. `seen` is what an earlier look kept, on this computer or another. */
+  look(r: TeamWatchRow, seen: TeamSeen | undefined): Promise<Settled | null>;
+}
 
 const bare = (v: string | undefined) => v?.split("/").at(-1) ?? "";
 /** The key of the workspace or project the call works in, or null in a personal one. */
@@ -37,10 +45,11 @@ export const heardKey = (scope: string, id: string): string => `team.watch.heard
 
 class Room {
   entries = new Map<string, CollabEntry<unknown>>();
-  constructor(private ctx: RunCtx, private me: Person) {}
-  private async ask(method: string, action: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+  private ctx: RunCtx; private me: Person;
+  constructor(ctx: RunCtx, me: Person) { this.ctx = ctx; this.me = me; }
+  private async ask(method: string, action: string, body?: unknown, room = TEAM_WATCH_ROOM): Promise<{ status: number; body: unknown }> {
     const c = this.ctx.context as { account?: string; org?: string; workspace: string; project?: string };
-    const path = ["orgs", bare(c.org), "collab", c.project ? "project" : "workspace", bare(c.project ?? c.workspace), APP, TEAM_WATCH_ROOM].map(encodeURIComponent).join("/") + action;
+    const path = ["orgs", bare(c.org), "collab", c.project ? "project" : "workspace", bare(c.project ?? c.workspace), APP, room].map(encodeURIComponent).join("/") + action;
     return await this.ctx.cap("portal.api", "request", { account: c.account, method, path, ...(body === undefined ? {} : { body }) }) as { status: number; body: unknown };
   }
   /** "closed": the person is not in this workspace or project any more. */
@@ -55,6 +64,16 @@ class Room {
   }
   rows(): TeamWatchRow[] { return teamWatchRows([...this.entries.values()], this.me.id); }
   row(id: string): TeamWatchRow | undefined { return this.rows().find((r) => r.id === id); }
+  /** The page's lines as the last look left them, for these words and this address. */
+  async seen(r: TeamWatchRow): Promise<{ value?: TeamSeen; seq: number }> {
+    const a = await this.ask("GET", "", undefined, seenRoom(r.id)).catch(() => null), e = isObj(a?.body) && isObj(a.body.entries) ? a.body.entries[SEEN_ID] : undefined;
+    if (!isObj(e) || e.tomb === true || typeof e.seq !== "number") return { seq: 0 };
+    return { seq: e.seq, ...(isSeen(e.value) && e.value.by.id === e.by && e.value.aim === aimOf(r) ? { value: e.value } : {}) };
+  }
+  /** After the watch itself: should this one be lost, the watch still knows the page by its mark, and nothing is told twice. */
+  async keep(r: TeamWatchRow, value: TeamSeen, seq: number): Promise<void> {
+    await this.ask("POST", "/ops", { ops: [{ op: "set", id: SEEN_ID, value, ifSeq: seq }] }, seenRoom(r.id)).catch(() => {});
+  }
   /** Write over exactly what was read. False when somebody was first, or it did not arrive. */
   async write(id: string, value: TeamWatchEntry, seq: number): Promise<boolean> {
     const r = await this.ask("POST", "/ops", { ops: [{ op: "set", id, value, ifSeq: seq }] }).catch(() => null);
@@ -65,10 +84,10 @@ class Room {
   }
 }
 
-export interface RunAnswer { looked: number; told: number; tasks: number; /** Asked for one page: how the look went. */ page?: Looked["is"] | "busy"; /** And how many changes it has had. */ n?: number }
+export interface RunAnswer { looked: number; told: number; tasks: number; /** Asked for one page: how the look went. */ page?: "read" | "busy" | "held" | ProblemCode; /** And how many changes it has had. */ n?: number }
 
 /** `only`: "Check now" on one watch, whether it is due or not. */
-export async function runTeamWatches(ctx: RunCtx, look: Look, only?: string, now: () => number = Date.now): Promise<RunAnswer> {
+export async function runTeamWatches(ctx: RunCtx, looker: Looker, only?: string, now: () => number = Date.now): Promise<RunAnswer> {
   const out: RunAnswer = { looked: 0, told: 0, tasks: 0 }, scope = watchScope(ctx.context);
   if (!scope) return out;
   const kept = ((await ctx.cap("storage.kv", "get", { key: meKey(scope) })) as { value?: unknown } | undefined)?.value;
@@ -80,13 +99,23 @@ export async function runTeamWatches(ctx: RunCtx, look: Look, only?: string, now
 
   const due = only === undefined ? room.rows().filter((r) => dueHere(r, me.id, now())).sort((a, b) => (a.state?.next ?? 0) - (b.state?.next ?? 0)).slice(0, LOOKS) : room.rows().filter((r) => r.id === only);
   for (const r of due) {
+    if (!await looker.may(r)) { if (only) out.page = "not_public"; continue; }
     if (!await room.write(`c:${r.id}`, taken(r, me, now()), r.stateSeq)) { if (only) out.page = "busy"; continue; }
-    const before = r.state?.seen?.text;
-    const looked = await look({ url: r.url, ...(r.words ? { words: r.words } : {}) }, before).catch((): Looked => ({ is: "failed" }));
-    const mine = room.entries.get(`c:${r.id}`);
+    const seen = await room.seen(r), found = await looker.look(r, seen.value).catch(() => null), mine = room.entries.get(`c:${r.id}`);
+    if (!mine) continue;
+    if (!found) {
+      // Not looked at after all: the page is free again, for this computer or another.
+      if (only) out.page = "held";
+      if (r.state) await room.write(`c:${r.id}`, { ...r.state, by: me }, mine.seq);
+      continue;
+    }
+    const after = afterLook(r, me, found, now());
     // Refused when the watch was removed, or changed and looked at anew, while the page was loading.
-    if (mine && await room.write(`c:${r.id}`, afterLook(r, me, looked, now()), mine.seq)) out.looked++;
-    if (only) { out.page = looked.is; out.n = room.row(r.id)?.state?.n ?? 0; }
+    if (await room.write(`c:${r.id}`, after, mine.seq)) {
+      out.looked++;
+      if (found.memory && seen.value?.mark !== after.mark) await room.keep(r, keptLines(found.memory, after.aim, me), seen.seq);
+    }
+    if (only) { out.page = found.check.problem ?? "read"; out.n = room.row(r.id)?.state?.n ?? 0; }
   }
 
   out.told = await tell(ctx, room, scope);

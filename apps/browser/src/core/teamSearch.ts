@@ -27,6 +27,6 @@ export function searchTeam(l: TeamLists, words: readonly string[]): TeamHits {
   });
   const links = l.links.filter((x) => has(linkWords(x.name), teamPageName(x), x.url, x.by.name));
   const sites = l.sites.filter((s) => has(siteName(s.site), s.site, s.text, s.by.name));
-  const watches = l.watches.filter((w) => has(teamPageName(w), w.url, w.words, w.state?.changes?.[0]?.now, w.by.name, ...w.others.map((p) => p.name)));
+  const watches = l.watches.filter((w) => has(teamPageName(w), w.url, w.ask, w.state?.changes?.[0]?.now, w.by.name, ...w.others.map((p) => p.name)));
   return { pages, groups, links, sites, watches, only, count: pages.length + groups.length + links.length + sites.length + watches.length };
 }

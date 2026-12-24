@@ -7,7 +7,11 @@
 import { effect, signal } from "@preact/signals";
 import type { CollabRoom } from "@mini/sdk";
 import { teamOffer, type Offer, type Person, type Refusal } from "./core/teamPages";
-import { TEAM_WATCHES_MAX, TEAM_WATCH_ROOM, cleanWords, everyWords, findTeamWatch, followed, teamWatchProblem, teamWatchRows, type Looked, type TeamFollows, type TeamWatch, type TeamWatchEntry, type TeamWatchRow } from "./core/teamWatches";
+import { everyWords } from "./watch/core/cadence";
+import { problemWords } from "./watch/core/health";
+import type { ProblemCode } from "./watch/core/types";
+import type { FirstLook } from "./teamWatchLook";
+import { TEAM_WATCHES_MAX, TEAM_WATCH_ROOM, askWords, askable, cleanAsk, findTeamWatch, followed, teamWatchProblem, teamWatchRows, type TeamFollows, type TeamWatch, type TeamWatchEntry, type TeamWatchRow } from "./core/teamWatches";
 import { mini } from "./mini";
 import { uid } from "./state";
 import { askOfTeam, teamPagesStatus, teamWhy } from "./teamPages";
@@ -85,11 +89,7 @@ export function askTeamWatch(p: { url: string; title: string; private?: boolean 
 export const editTeamWatch = (row: TeamWatchRow): void => { const offer = teamOffer(row); if (typeof offer === "object") teamWatchAsk.value = { offer, row }; };
 
 /** The page as anybody would see it, before it is watched: a page behind a sign-in is found here and not by the team later. */
-export async function tryTeamWatch(url: string, words: string): Promise<Looked["is"] | { says: string }> {
-  const found = cleanWords(words);
-  const r = await mini.call<{ is: Looked["is"]; now?: string }>(TEAM_LOOK_ACTION, { url, ...(found ? { words: found } : {}) });
-  return r.is === "read" ? { says: r.now ?? "" } : r.is;
-}
+export const tryTeamWatch = (url: string, ask: string): Promise<FirstLook> => mini.call<FirstLook>(TEAM_LOOK_ACTION, { url, ...(cleanAsk(ask) ? { ask: cleanAsk(ask) } : {}) });
 /** Whether a task can be put on the Board here, by this person. */
 export async function boardTakesTasks(): Promise<boolean> {
   try {
@@ -100,7 +100,7 @@ export async function boardTakesTasks(): Promise<boolean> {
 
 // ---------------------------------------------------------------- changing. Each answers why it did not happen, or null.
 
-export interface WatchForm { title: string; words: string; every: number; board: boolean }
+export interface WatchForm { title: string; ask: string; every: number; board: boolean }
 const said = (id: string, words: string) => { mini.ui.toast(room?.get(id)?.pending ? `${words} The team sees it when you’re back online.` : words); };
 /** What was found before the person asked to be told is not news to them. */
 const heardSoFar = (id: string) => (room ? mini.kv.set(heardKey(room.scope.key, id), teamWatches.peek().find((r) => r.id === id)?.state?.n ?? 0).catch(() => {}) : undefined);
@@ -110,13 +110,14 @@ const follows = (at: { room: Room; self: Person }, id: string, on: boolean, and:
 /** The changes another person made while the dialog was open. */
 export class Meanwhile { constructor(readonly row: TeamWatchRow) {} }
 export const meanwhileWords = (r: TeamWatchRow): string =>
-  `${r.by.name || "A teammate"} changed this watch while you did: ${everyWords(r.every).toLowerCase()}, ${r.words ? `for the words “${r.words}”` : "for any change"}${r.board ? ", with a task on the Board" : ""}. Save again to use yours.`;
+  `${r.by.name || "A teammate"} changed this watch while you did: ${everyWords(r.every)}, ${r.ask ? `“${r.ask}”` : "for any change"}${r.board ? ", with a task on the Board" : ""}. Save again to use yours.`;
 
 export async function saveTeamWatch(offer: Offer, form: WatchForm, row?: TeamWatchRow): Promise<string | Meanwhile | null> {
   const at = here();
   if (!at) return CLOSED;
-  const named = teamOffer({ url: offer.url, title: form.title }), words = cleanWords(form.words);
-  const value: TeamWatch = { v: 1, url: offer.url, title: typeof named === "object" ? named.title : "", ...(words ? { words } : {}), every: form.every, ...(form.board ? { board: true } : {}), at: Date.now(), by: { id: at.self.id, name: at.self.name } };
+  const named = teamOffer({ url: offer.url, title: form.title }), ask = cleanAsk(form.ask);
+  if (ask && !askable(ask)) return askWords(ask);
+  const value: TeamWatch = { v: 1, url: offer.url, title: typeof named === "object" ? named.title : "", ...(ask ? { ask } : {}), every: form.every, ...(form.board ? { board: true } : {}), at: Date.now(), by: { id: at.self.id, name: at.self.name } };
   if (row) {
     if (!at.room.get(`w:${row.id}`)) return GONE;
     try { await at.room.update(`w:${row.id}`, value, { ifSeq: row.seq }); said(`w:${row.id}`, "Saved."); void roundNow(); return null; } catch (e) {
@@ -159,7 +160,8 @@ export async function checkTeamWatch(row: TeamWatchRow): Promise<string> {
   let r: RunAnswer;
   try { r = await mini.call<RunAnswer>(TEAM_WATCH_ACTION, { id: row.id }); } catch { return "The page couldn’t be checked just now. Try again in a moment."; }
   if (r.page === "busy") return "A teammate’s computer is checking this page right now.";
-  if (r.page !== "read") return "The page couldn’t be read.";
+  if (r.page === "held") return "Mini has loaded enough pages in the background for now. Try again a little later.";
+  if (r.page !== "read") return problemWords((r.page ?? "offline") as ProblemCode);
   return (r.n ?? before) > before ? "The page changed." : "No change since the last check.";
 }
 

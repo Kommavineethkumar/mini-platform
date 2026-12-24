@@ -5,63 +5,73 @@
 //
 // The room has four kinds of entries, each written by whom it is about:
 //   w:<id>       the watch as people set it up. Anybody who may write here can change it, one at a time (`ifSeq`).
-//   c:<id>       how it stands: the last look, what was there, the latest changes. Written by the computer that looked.
+//   c:<id>       how it stands: the last look, the latest changes, what is wrong. Written by the computer that looked.
 //   f:<person>   the watches this person wants to hear of. Their computers are the ones that may look.
 //   k:<id>       the task its latest change became. Taken before the task is made, so one change is never two tasks.
 //
-// A page is always looked at without anybody's sign-in, so what is kept here is what anyone would see, and never a page of an account.
+// The page's own lines, for the next look to compare with, are in a room for each watch (`seenRoom`): everybody reads this one every few
+// minutes, and only the computer that looks needs those.
+//
+// What a look comes to is decided where a person's own watch is (../watch/core): this hands a team's watch to it as one. A page is always
+// looked at signed in nowhere, so what is kept is what anyone would see, and never a page of an account.
 import type { CollabEntry } from "@mini/types";
+import { everyWords } from "../watch/core/cadence";
+import { problemWords } from "../watch/core/health";
+import { ruleOf, ruleWords } from "../watch/core/rule";
+import type { Settled } from "../watch/core/step";
+import { ASK_MAX, DAYS_MAX, type Memory, type ProblemCode, type Watch } from "../watch/core/types";
 import { laterKey, laterTitle } from "./readLater";
 import { TITLE_MAX, isObj, isPerson, isText, isTime, peopleWords, teamPageName, teamUrl, type Person } from "./teamPages";
 
 export const TEAM_WATCH_ROOM = "team-watches";
 export const TEAM_WATCHES_MAX = 50;
-export const WORDS_MAX = 120;
-/** What a look keeps of the page for the next one to compare with, and what a change says of it. */
-export const SEEN_MAX = 20_000;
 export const SAID_MAX = 300;
 const CHANGES_KEPT = 5;
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-/** How often, in minutes. A team's page is asked for by one computer, so the site sees one visitor however many wait. */
-export const EVERY = [{ value: 60, label: "Every hour" }, { value: 360, label: "Every 6 hours" }, { value: 1440, label: "Every day" }] as const;
-export const everyWords = (minutes: number): string => (EVERY.find((e) => e.value === minutes)?.label ?? `Every ${minutes} minutes`);
+/** How often, in minutes. The page is asked for by one computer, so the site sees one visitor however many wait. */
+export const EVERY = [60, 360, 1440, 10080] as const;
+export const everyLabel = (minutes: number): string => { const w = everyWords(minutes); return `${w[0]?.toUpperCase()}${w.slice(1)}`; };
 
 export interface TeamWatch {
   v: 1; url: string; title: string;
-  /** Tell only when these words come to the page, or go from it. Without them any change counts. */
-  words?: string;
+  /** What to look for, as in a person's own watch ("when it says “In stock”"). Without it any change counts. */
+  ask?: string;
   every: number;
   /** Each change becomes a task on the Board. Only a person sets this. */
   board?: true;
   /** When it was last saved, and by whom. */
   at: number; by: Person;
 }
-/** What was on the page, as the look that made it wrote it down (the page watcher's own form, as text). */
-export interface Seen { text: string; /** Whose computer saw it. */ by: string }
 export interface Change {
   /** Counts up for each change of a watch, so each has a name of its own. */
   n: number; at: number;
   was?: string; now: string;
   /** Another computer took over and the page is not as the last one saw it: a change, or a page that looks different there. */
   unsure?: true;
+  /** The page changes at every look. It is kept and nobody is told. */
+  quiet?: true;
   /** It is to become a task. Said when it was found, so ticking the box later makes no task of an old change. */
   task?: true;
 }
-export type Trouble = "signIn" | "blocked" | "gone" | "failed";
+/** What the watcher remembers of a watch from look to look (../watch/core/types.ts). */
+export type Run = Pick<Watch, "met" | "confirm" | "via" | "streak" | "quietUntil" | "problem"> & { fails?: number };
 export interface TeamWatchState {
   v: 1;
   /** What was looked for (`aimOf`): after the address or the words are changed, this says nothing any more. */
   aim: string;
   /** The last look that read the page. */
   at?: number;
-  next: number; n: number;
-  seen?: Seen; changes?: Change[];
-  trouble?: { is: Trouble; since: number; tries: number };
+  next: number; n: number; changes?: Change[];
+  /** The page's lines as that look left them, in a few letters, and whose computer it was. */
+  mark?: string; seenBy?: Person;
+  run?: Run;
   /** Being looked at until then. */
   busy?: number;
   by: Person;
 }
+/** The page's lines, for the next look. `all`: none were left out for room. */
+export interface TeamSeen { v: 1; aim: string; via: "fetch" | "page"; /** Of the whole page (`markOf`). */ mark: string; text: string; all: boolean; at: number; by: Person }
 export interface TeamFollows { v: 1; on: string[]; by: Person }
 export interface TeamWatchTask { v: 1; n: number; state: "making" | "made" | "open" | "unsure"; task?: string; at: number; by: Person }
 export type TeamWatchEntry = TeamWatch | TeamWatchState | TeamFollows | TeamWatchTask;
@@ -70,24 +80,29 @@ export type TeamWatchEntry = TeamWatch | TeamWatchState | TeamFollows | TeamWatc
 
 const ID = /^[A-Za-z0-9_-]{4,64}$/;
 const TASK_ID = /^tsk_[a-z0-9]{1,100}$/i;
-const TROUBLES: ReadonlySet<unknown> = new Set<Trouble>(["signIn", "blocked", "gone", "failed"]);
+const PROBLEM = /^[a-z_]{3,20}$/;
 const yes = (v: unknown) => v === undefined || v === true;
 const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
-/** Words to look for, as one plain line. */
-export const cleanWords = (s: string): string => laterTitle(s, "").slice(0, WORDS_MAX).trim();
+/** What to look for, as one plain line. */
+export const cleanAsk = (t: string): string => laterTitle(t, "").slice(0, ASK_MAX).trim();
+/** A team's watch is read by whichever computer is on, so it never needs somebody's own AI service. */
+export const askable = (ask: string): boolean => ruleOf(ask).kind !== "meaning";
+export const askWords = (ask: string): string => (askable(ask) ? ruleWords(ruleOf(ask)) : "Put the exact words to look for in quotes, as in: when it says “In stock”.");
 /** What a page said, short enough for a row and a task. */
 export const saidOf = (s: string): string => { const line = laterTitle(s.slice(0, 4 * SAID_MAX), ""); return line.length > SAID_MAX ? `${line.slice(0, SAID_MAX - 1).trimEnd()}…` : line; };
 
 const isWatch = (v: unknown): v is TeamWatch => isObj(v) && v.v === 1 && typeof v.url === "string" && teamUrl(v.url) === v.url
-  && isText(v.title, TITLE_MAX) && laterTitle(v.title, "") === v.title && (v.words === undefined || (isText(v.words, WORDS_MAX) && v.words !== "" && cleanWords(v.words) === v.words))
-  && EVERY.some((e) => e.value === v.every) && yes(v.board) && isTime(v.at) && isPerson(v.by);
-const isChange = (v: unknown): v is Change => isObj(v) && count(v.n) && v.n > 0 && isTime(v.at) && (v.was === undefined || isText(v.was, SAID_MAX)) && isText(v.now, SAID_MAX) && yes(v.unsure) && yes(v.task);
+  && isText(v.title, TITLE_MAX) && laterTitle(v.title, "") === v.title && (v.ask === undefined || (isText(v.ask, ASK_MAX) && v.ask !== "" && cleanAsk(v.ask) === v.ask && askable(v.ask)))
+  && (EVERY as readonly unknown[]).includes(v.every) && yes(v.board) && isTime(v.at) && isPerson(v.by);
+const isChange = (v: unknown): v is Change => isObj(v) && count(v.n) && v.n > 0 && isTime(v.at) && (v.was === undefined || isText(v.was, SAID_MAX)) && isText(v.now, SAID_MAX) && yes(v.unsure) && yes(v.quiet) && yes(v.task);
+const isRun = (v: unknown): v is Run => isObj(v) && (v.met === undefined || typeof v.met === "boolean") && (v.via === undefined || v.via === "fetch" || v.via === "page")
+  && (v.fails === undefined || count(v.fails)) && (v.streak === undefined || count(v.streak)) && (v.quietUntil === undefined || isTime(v.quietUntil))
+  && (v.confirm === undefined || (isObj(v.confirm) && (v.confirm.why === "less" || v.confirm.why === "gone") && isTime(v.confirm.at)))
+  && (v.problem === undefined || (isObj(v.problem) && typeof v.problem.code === "string" && PROBLEM.test(v.problem.code) && isTime(v.problem.since) && isTime(v.problem.at) && yes(v.problem.told)));
 const isState = (v: unknown): v is TeamWatchState => isObj(v) && v.v === 1 && isText(v.aim, 40) && (v.at === undefined || isTime(v.at)) && isTime(v.next) && count(v.n)
-  && (v.seen === undefined || (isObj(v.seen) && isText(v.seen.text, SEEN_MAX) && isText(v.seen.by, 128)))
   && (v.changes === undefined || (Array.isArray(v.changes) && v.changes.length <= CHANGES_KEPT && v.changes.every(isChange)))
-  && (v.trouble === undefined || (isObj(v.trouble) && TROUBLES.has(v.trouble.is) && isTime(v.trouble.since) && count(v.trouble.tries)))
-  && (v.busy === undefined || isTime(v.busy)) && isPerson(v.by);
+  && (v.mark === undefined || isText(v.mark, 40)) && (v.seenBy === undefined || isPerson(v.seenBy)) && (v.run === undefined || isRun(v.run)) && (v.busy === undefined || isTime(v.busy)) && isPerson(v.by);
 const isFollows = (v: unknown): v is TeamFollows => isObj(v) && v.v === 1 && isPerson(v.by) && Array.isArray(v.on) && v.on.length <= TEAM_WATCHES_MAX * 2 && v.on.every((x) => typeof x === "string" && ID.test(x));
 const isTask = (v: unknown): v is TeamWatchTask => isObj(v) && v.v === 1 && count(v.n) && ["making", "made", "open", "unsure"].includes(v.state as string)
   && (v.task === undefined || (typeof v.task === "string" && TASK_ID.test(v.task))) && isTime(v.at) && isPerson(v.by);
@@ -103,15 +118,13 @@ export function teamWatchProblem(id: string, value: unknown): string | null {
   return "The team’s watches do not hold that.";
 }
 
-/** What is looked for, in a few letters: the same for a watch whose name or pace changed, another one for another page or other words. */
-export function aimOf(w: Pick<TeamWatch, "url" | "words">): string {
+const hash = (text: string): string => {
   let a = 0xdeadbeef, b = 0x41c6ce57;
-  for (const ch of `${laterKey(w.url)}\n${(w.words ?? "").toLowerCase()}`) {
-    const c = ch.codePointAt(0) ?? 0;
-    a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677);
-  }
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
   return `${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
-}
+};
+/** What is looked for, in a few letters: the same for a watch whose name or pace changed, another one for another page or other words. */
+export const aimOf = (w: Pick<TeamWatch, "url" | "ask">): string => hash(`${laterKey(w.url)}\n${(w.ask ?? "").toLowerCase()}`);
 
 // ---------------------------------------------------------------- the rows
 
@@ -164,34 +177,66 @@ export function dueHere(r: TeamWatchRow, me: string, now: number): boolean {
   if (!s) return true;
   // A time further off than any look sets is another computer's clock being wrong.
   if (s.busy !== undefined && s.busy > now && s.busy <= now + 2 * BUSY_MS) return false;
-  return s.next > now + 2 * DAY || now >= (s.by.id === me ? s.next : s.next + graceOf(r.every));
+  return s.next > now + 2 * Math.max(DAY, r.every * MIN) || now >= (s.by.id === me ? s.next : s.next + graceOf(r.every));
 }
 
-export type Looked = { is: "read"; /** For the next look to compare with. */ text: string; changed: boolean; was?: string; now: string } | { is: Trouble };
-
 const fresh = (r: TeamWatchRow, me: Person, now: number): TeamWatchState => r.state ?? { v: 1, aim: aimOf(r), next: now, n: 0, by: me };
-/** The entry that takes the page for one look. What the last computer saw stays with its name, so a change of computer can be told. */
+/** The entry that takes the page for one look. */
 export const taken = (r: TeamWatchRow, me: Person, now: number): TeamWatchState => ({ ...fresh(r, me, now), busy: now + BUSY_MS, by: me });
 
-/** How the watch stands after a look. */
-export function afterLook(r: TeamWatchRow, me: Person, looked: Looked, now: number): TeamWatchState {
-  const { busy: _busy, trouble, ...s } = fresh(r, me, now), pace = r.every * MIN;
-  if (looked.is !== "read") {
-    // Tried again at the usual pace, then less and less often, once a day at the least.
-    const tries = (trouble?.is === looked.is ? trouble.tries : 0) + 1;
-    return { ...s, by: me, next: now + Math.max(pace, Math.min(DAY, pace * 2 ** Math.min(tries - 1, 6))), trouble: { is: looked.is, since: trouble?.is === looked.is ? trouble.since : now, tries } };
-  }
-  const next: TeamWatchState = { ...s, by: me, at: now, next: now + pace, seen: { text: looked.text.slice(0, SEEN_MAX), by: me.id } };
-  // The first look only says how the page is.
-  if (!looked.changed || !s.seen) return next;
-  // Words are there or not, on any computer. Without words, a page can look different in another place, so that is said and is no task.
-  const unsure = !r.words && s.seen.by !== me.id;
-  const change: Change = { n: s.n + 1, at: now, ...(looked.was ? { was: saidOf(looked.was) } : {}), now: saidOf(looked.now), ...(unsure ? { unsure: true } : r.board ? { task: true } : {}) };
-  return { ...next, n: change.n, changes: [change, ...(s.changes ?? [])].slice(0, CHANGES_KEPT) };
+/** The team's watch as a person's own, for the watcher to judge: one that goes on after a match, and never asks a model. */
+export const asWatch = (r: TeamWatchRow, now: number): Watch => ({
+  id: r.id, url: r.url, title: teamPageName(r), ask: r.ask ?? "", rule: ruleOf(r.ask ?? ""), every: r.every, once: false, tell: "notice", allowModel: false, owner: { kind: "person" },
+  status: "on", createdAt: r.at, updatedAt: r.at, until: now + DAYS_MAX * DAY, nextAt: now, matches: r.state?.n ?? 0, ...r.state?.run, fails: r.state?.run?.fails ?? 0,
+});
+
+/** How the watch stands after what the watcher made of a look. */
+export function afterLook(r: TeamWatchRow, me: Person, s: Settled, now: number): TeamWatchState {
+  const { busy: _busy, ...was } = fresh(r, me, now), w = s.watch;
+  const run: Run = {
+    ...(w.met === undefined ? {} : { met: w.met }), ...(w.via ? { via: w.via } : {}), ...(w.confirm ? { confirm: w.confirm } : {}), ...(w.streak ? { streak: w.streak } : {}),
+    ...(w.quietUntil ? { quietUntil: w.quietUntil } : {}), ...(w.problem ? { problem: w.problem } : {}), ...(w.fails ? { fails: w.fails } : {}),
+  };
+  const next: TeamWatchState = { ...was, by: me, next: w.nextAt ?? now + r.every * MIN, run, ...(s.check.result === "failed" ? {} : { at: now }), ...(s.memory ? { mark: markOf(s.memory.lines), seenBy: me } : {}) };
+  const match = s.events.find((e) => e.kind === "match");
+  if (!match) return next;
+  // Words are there or not, on any computer. "Any change" can be a page that looks different in another place: that is said, and is no task.
+  const any = w.rule.kind === "change", unsure = any && was.seenBy !== undefined && was.seenBy.id !== me.id, before = any ? match.gone?.[0] : undefined;
+  const change: Change = {
+    n: was.n + 1, at: now, ...(before ? { was: saidOf(before) } : {}), now: saidOf(match.quote ?? match.added?.[0] ?? ""),
+    ...(unsure ? { unsure: true } : {}), ...(s.notice ? {} : { quiet: true }), ...(r.board && s.notice && !unsure ? { task: true } : {}),
+  };
+  return { ...next, n: change.n, changes: [change, ...(was.changes ?? [])].slice(0, CHANGES_KEPT) };
+}
+
+// ---------------------------------------------------------------- the page's lines, kept for the next look
+
+/** One entry of a room holds 64 KB, in UTF-8. */
+const SEEN_BYTES = 56_000;
+export const SEEN_ID = "seen";
+/** A room for each watch. */
+export const seenRoom = (id: string): string => `team-watch.${id.toLowerCase()}`;
+const bytesOf = (t: string): number => { let n = 0; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 ? 2 : 3; } return n; };
+export const markOf = (lines: readonly string[]): string => hash(lines.join("\n"));
+
+/** What is kept of a page: its first lines, as many as fit. */
+export function keptLines(m: Memory, aim: string, by: Person): TeamSeen {
+  // A quote or a backslash takes two bytes in JSON, and so does the end of a line.
+  let left = SEEN_BYTES, i = 0;
+  for (; i < m.lines.length; i++) { const l = m.lines[i] ?? "", n = bytesOf(l) + (l.match(/["\\]/g)?.length ?? 0) + 2; if (n > left) break; left -= n; }
+  return { v: 1, aim, via: m.via, mark: markOf(m.lines), text: m.lines.slice(0, i).join("\n"), all: i === m.lines.length, at: m.at, by };
+}
+export const isSeen = (v: unknown): v is TeamSeen => isObj(v) && v.v === 1 && isText(v.aim, 40) && (v.via === "fetch" || v.via === "page") && isText(v.mark, 40) && isText(v.text, SEEN_BYTES) && typeof v.all === "boolean" && isTime(v.at) && isPerson(v.by);
+/** The two pages to compare. Where a long page was cut, the new one is cut at the same line, so its end does not read as new. */
+export function sideBySide(seen: TeamSeen, now: readonly string[]): { memory: Memory; lines: string[] } {
+  const lines = seen.text ? seen.text.split("\n") : [], memory: Memory = { lines, at: seen.at, via: seen.via };
+  if (seen.all) return { memory, lines: [...now] };
+  const last = lines.at(-1), at = last === undefined ? -1 : now.lastIndexOf(last);
+  return { memory, lines: now.slice(0, at >= 0 ? at + 1 : lines.length) };
 }
 
 /** The latest change this person has not heard of. `heard` is the last one they were told, on this computer; undefined says nothing of the past. */
-export const newsOf = (r: TeamWatchRow, heard: number | undefined): Change | undefined => { const c = r.state?.changes?.[0]; return r.told && c && heard !== undefined && c.n > heard ? c : undefined; };
+export const newsOf = (r: TeamWatchRow, heard: number | undefined): Change | undefined => { const c = r.state?.changes?.[0]; return r.told && c && !c.quiet && heard !== undefined && c.n > heard ? c : undefined; };
 
 // ---------------------------------------------------------------- one change, one task
 
@@ -211,7 +256,7 @@ export function taskOwed(r: TeamWatchRow, now: number): { change: Change; again:
 const stamp = (at: number) => new Date(at).toISOString().slice(0, 16).replace("T", " ");
 /** The line that tells one change's task from every other. It says when, so it is also worth reading. */
 export const seenLine = (c: Pick<Change, "at">): string => `Seen ${stamp(c.at)} UTC.`;
-export function watchTask(r: Pick<TeamWatch, "title" | "url" | "words">, c: Change): { title: string; notes: string } {
+export function watchTask(r: Pick<TeamWatch, "title" | "url">, c: Change): { title: string; notes: string } {
   const name = teamPageName(r), title = `Page changed: ${name}`;
   return {
     title: title.length > 200 ? `${title.slice(0, 199).trimEnd()}…` : title,
@@ -221,13 +266,6 @@ export function watchTask(r: Pick<TeamWatch, "title" | "url" | "words">, c: Chan
 
 // ---------------------------------------------------------------- the words
 
-export const troubleWords = (t: Trouble): string => TROUBLE_WORDS[t];
-const TROUBLE_WORDS: Record<Trouble, string> = {
-  signIn: "The page asks for a sign-in, so it can’t be checked for the team",
-  blocked: "The site turns Mini away, so the page can’t be checked",
-  gone: "The page is no longer there",
-  failed: "The page didn’t load",
-};
 export function agoWords(at: number, now: number): string {
   const d = Math.max(0, now - at);
   if (d < MIN) return "just now";
@@ -243,11 +281,11 @@ export const overdue = (r: TeamWatchRow, now: number): boolean => !!r.state && n
 export function standingWords(r: TeamWatchRow, me: string | undefined, now: number): string {
   const s = r.state;
   if (!r.told && !r.others.length) return "Not being checked: nobody asked to be told";
-  if (s?.trouble) return TROUBLE_WORDS[s.trouble.is];
+  if (s?.run?.problem) return problemWords(s.run.problem.code as ProblemCode) ?? "The page couldn’t be checked.";
   if (!s?.at) return "Not checked yet";
   const when = agoWords(s.at, now);
   if (overdue(r, now)) return `Last checked ${when}. It is checked while Mini is open on the computer of someone who is told`;
-  return `Checked ${when} on ${s.by.id === me ? "your" : `${s.by.name || "a teammate"}’s`} computer`;
+  return `Checked ${when}, on ${s.seenBy?.id === me ? "your" : `${s.seenBy?.name || "a teammate"}’s`} computer`;
 }
 /** Who is told, the person first: "You and Ben are told". */
 export function toldWords(r: Pick<TeamWatchRow, "told" | "others">): string {

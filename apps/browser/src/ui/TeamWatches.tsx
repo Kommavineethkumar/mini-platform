@@ -54,7 +54,7 @@ export function TeamWatches({ heading, onOpen, rows, words }: { heading: RefObje
               <button type="button" class="lnk" title={x.url} onClick={() => onOpen(x.url)}>
                 <span class="ti" dir="auto"><Found text={name} words={words} /></span>
                 {last && <span class="tp-why" dir="auto">{changeWords(last, now)}{last.now && <>{": "}<Found text={last.now} words={words} /></>}</span>}
-                <span class="ho">{[checking === x.id ? "Checking…" : standingWords(x, me, now), toldWords(x), x.words ? `Only for “${x.words}”` : "", task?.state === "unsure" ? "Look on the Board: the task may not be there" : "", x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ")}</span>
+                <span class="ho">{[checking === x.id ? "Checking…" : standingWords(x, me, now), toldWords(x), x.ask ? `“${x.ask}”` : "", task?.state === "unsure" ? "Look on the Board: the task may not be there" : "", x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ")}</span>
               </button>
               <span class="row-acts">
                 <IconButton icon="more" label={`More for ${name}`} size={13} haspopup="menu" expanded={menu?.id === x.id}

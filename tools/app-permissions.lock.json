@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.55.0",
+    "version": "1.56.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -85,11 +85,18 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.45.0",
+    "version": "1.46.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
       "host.webview": {},
+      "model": {},
+      "net.fetch": {
+        "hosts": [
+          "*"
+        ],
+        "publicOnly": true
+      },
       "notify": {},
       "portal.api": {},
       "schedule": {},
@@ -498,7 +505,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.22.0",
+    "version": "1.23.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},

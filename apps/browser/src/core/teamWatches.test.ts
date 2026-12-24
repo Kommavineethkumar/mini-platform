@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CollabEntry } from "@mini/types";
-import { afterLook, agoWords, aimOf, cleanWords, dueHere, everyWords, findTeamWatch, followed, newsWords, standingWords, taskOwed, teamWatchProblem, teamWatchRows, toldWords, watchTask, type TeamWatch, type TeamWatchRow } from "./teamWatches";
+import { failed, look, settle } from "../watch/core/step";
+import { afterLook, agoWords, aimOf, asWatch, askWords, cleanAsk, dueHere, everyLabel, findTeamWatch, followed, newsWords, standingWords, taskOwed, teamWatchProblem, teamWatchRows, toldWords, watchTask, type TeamWatch, type TeamWatchRow } from "./teamWatches";
 
 const MIN = 60_000, HOUR = 60 * MIN, NOW = Date.UTC(2026, 11, 24, 12);
 const asha = { id: "u_asha", name: "Asha" }, ben = { id: "u_ben", name: "Ben" };
@@ -13,17 +14,21 @@ describe("what a watch may hold", () => {
     expect(teamWatchProblem("w:tide1", watch())).toBeNull();
     for (const bad of [
       { url: "https://me:pw@tides.example/" }, { url: "https://tides.example/?access_token=abc" }, { url: "http://localhost:3000/" }, { url: "file:///etc/passwd" },
-      { every: 1 }, { every: 61 }, { words: "" }, { words: " two  lines\nhere" }, { board: "yes" as never }, { title: "a\u202eb" }, { by: { id: "", name: "" } },
+      { every: 1 }, { every: 61 }, { ask: "" }, { ask: " two  lines\nhere" }, { ask: "when it looks like a good time to go" }, { board: "yes" as never }, { title: "a\u202eb" }, { by: { id: "", name: "" } },
     ]) expect(teamWatchProblem("w:tide1", watch(bad))).not.toBeNull();
   });
   it("keeps each person’s own list to themselves, and refuses what it does not know", () => {
     expect(teamWatchProblem("f:u_ben", { v: 1, on: ["tide1"], by: ben })).toBeNull();
     expect(teamWatchProblem("f:u_asha", { v: 1, on: ["tide1"], by: ben })).not.toBeNull();
     expect(teamWatchProblem("x:tide1", watch())).not.toBeNull();
-    expect(teamWatchProblem("c:tide1", { v: 1, aim: "a", next: NOW, n: 0, seen: { text: "x".repeat(20_001), by: "u" }, by: ben })).not.toBeNull();
+    expect(teamWatchProblem("c:tide1", { v: 1, aim: "a", next: NOW, n: 0, run: { problem: { code: "<b>", since: NOW, at: NOW } }, by: ben })).not.toBeNull();
     expect(teamWatchProblem("k:tide1", { v: 1, n: 1, state: "made", task: "javascript:1", at: NOW, by: ben })).not.toBeNull();
   });
-  it("makes words one plain line", () => { expect(cleanWords("  in\n stock ")).toBe("in stock"); });
+  it("says what it will look for, and never sends a page to anybody’s AI service", () => {
+    expect(cleanAsk("  when it says\n “In stock” ")).toBe("when it says “In stock”");
+    expect(askWords("when it says “In stock”")).toBe("Tells you when the page says “In stock”.");
+    expect(askWords("when it is cheap")).toBe("Put the exact words to look for in quotes, as in: when it says “In stock”.");
+  });
 });
 
 describe("the rows", () => {
@@ -67,13 +72,15 @@ describe("the words", () => {
   it("say how a watch stands", () => {
     expect(standingWords(row({ told: false }), asha.id, NOW)).toBe("Not being checked: nobody asked to be told");
     expect(standingWords(row(), asha.id, NOW)).toBe("Not checked yet");
-    const read = afterLook(row(), ben, { is: "read", text: "x", changed: false, now: "x" }, NOW - 5 * MIN);
-    expect(standingWords(row({ state: read }), asha.id, NOW)).toBe("Checked 5 min ago on Ben’s computer");
-    expect(standingWords(row({ state: read }), ben.id, NOW)).toBe("Checked 5 min ago on your computer");
+    const then = NOW - 5 * MIN, page = { url: "https://tides.example/", title: "", lines: ["The tide is high"], extra: [], data: [], password: false, via: "fetch" as const }, w = asWatch(row(), then);
+    const read = afterLook(row(), ben, settle(w, look(w, undefined, page), page, { met: false }, { now: then, ms: 1 }), then);
+    expect(standingWords(row({ state: read }), asha.id, NOW)).toBe("Checked 5 min ago, on Ben’s computer");
+    expect(standingWords(row({ state: read }), ben.id, NOW)).toBe("Checked 5 min ago, on your computer");
     expect(standingWords(row({ state: read }), ben.id, NOW + 5 * HOUR)).toBe("Last checked 5 h ago. It is checked while Mini is open on the computer of someone who is told");
-    expect(standingWords(row({ state: afterLook(row({ state: read }), ben, { is: "signIn" }, NOW) }), ben.id, NOW)).toBe("The page asks for a sign-in, so it can’t be checked for the team");
+    expect(standingWords(row({ state: afterLook(row({ state: read }), ben, failed(asWatch(row({ state: read }), NOW), "sign_in", { now: NOW, ms: 1 }), NOW) }), ben.id, NOW)).toBe("This page needs a sign-in, so Mini cannot check it in the background.");
     expect(agoWords(NOW - 30 * HOUR, NOW)).toBe("yesterday");
-    expect(everyWords(1440)).toBe("Every day");
+    expect(everyLabel(1440)).toBe("Every day");
+    expect(everyLabel(360)).toBe("Every 6 hours");
   });
   it("say what changed, and that something is not sure", () => {
     expect(newsWords(watch(), change)).toBe("“Tide tables” changed: In stock");

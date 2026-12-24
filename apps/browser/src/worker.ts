@@ -27,10 +27,11 @@ import { teamAnswer } from "./core/teamAnswer";
 import { TEAM_PAGES_ROOM, teamUrl } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
-import { cleanWords } from "./core/teamWatches";
-import { teamLook } from "./teamWatchLook";
+import { cleanAsk } from "./core/teamWatches";
+import { firstLook, teamLooker } from "./teamWatchLook";
 import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { watchActions } from "./watch/worker";
 
 interface Ctx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
@@ -205,6 +206,8 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 }
 
 export default {
+  /** Page watches ("Tell me when"): src/watch/, documented in docs/design/page-watch.md. */
+  ...watchActions,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
    * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's
@@ -439,16 +442,16 @@ export default {
    */
   async "browser.team.watch.run.v1"(input: { id?: unknown } | undefined, ctx: Ctx) {
     onlyBrowser(ctx);
-    return runTeamWatches(ctx, teamLook(ctx), typeof input?.id === "string" ? input.id : undefined);
+    const id = typeof input?.id === "string" ? input.id : undefined;
+    return runTeamWatches(ctx, teamLooker(ctx, id !== undefined), id);
   },
 
   /** One page as anybody would see it, signed in nowhere: what the dialog shows before a page is watched for a team. Nothing is kept. */
-  async "browser.team.watch.look.v1"(input: { url?: unknown; words?: unknown } | undefined, ctx: Ctx) {
+  async "browser.team.watch.look.v1"(input: { url?: unknown; ask?: unknown } | undefined, ctx: Ctx) {
     onlyBrowser(ctx);
-    const url = typeof input?.url === "string" ? teamUrl(input.url) : null, words = typeof input?.words === "string" ? cleanWords(input.words) : "";
+    const url = typeof input?.url === "string" ? teamUrl(input.url) : null;
     if (!url) throw new InvalidInput("url must be the address of a page the team can open.");
-    const r = await teamLook(ctx)({ url, ...(words ? { words } : {}) }, undefined);
-    return r.is === "read" ? { is: r.is, now: r.now } : { is: r.is };
+    return firstLook(ctx, url, typeof input?.ask === "string" ? cleanAsk(input.ask) : "");
   },
 
   async "browser.kept.list.v1"(input: { source?: unknown; query?: unknown; limit?: unknown; cursor?: unknown } | undefined, ctx: Ctx) {
