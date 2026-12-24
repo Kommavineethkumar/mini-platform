@@ -4,6 +4,8 @@ After Rooms and the approval card + Trust ledger merged (PR 7), the next four id
 
 Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands, Kin, Change it by pointing). A second round built ranks 5 to 8 and 10, and a third built Pre-mended (rank 9) and the next five queue rows that need no Rust work (see Round two and Round three below). X-ray, queue row 9, needed request observation in the engines; its first step is under X-ray (first step) below.
 
+The names here are the design hub's. On screen each lab has a plain name (`ui/shell/src/state/labPlainNames.ts` lists the ones that differ).
+
 | Lab | Switch | Where it shows | Default |
 |---|---|---|---|
 | Stain | Agent app setting `labsStain` | The Agent's run steps and the approval card | Off: wash and vouching not built; a routine that quotes a page would stop on every run |
