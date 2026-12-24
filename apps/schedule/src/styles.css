@@ -751,3 +751,38 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .row-title .marks-text { flex-basis: 100%; margin-left: 0; }
   .schedule-app .row-len { display: none; }
 }
+
+/* ---------------------------------------------------------------- repeat a week (Labs: labsRepeatWeek) */
+.repeat-week { display: flex; flex-direction: column; gap: var(--sp-3); }
+.repeat-week .rw-weeks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+.repeat-week :is(h3, h4, p, ul) { margin: 0; }
+.repeat-week .rw-days { display: flex; flex-direction: column; gap: var(--sp-3); }
+.repeat-week .rw-day { display: flex; flex-direction: column; gap: var(--sp-15); }
+.repeat-week h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); font-size: var(--fs-body); }
+.repeat-week .rw-dates { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.repeat-week .rw-list { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0; list-style: none; }
+.repeat-week .rw-row { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); }
+.repeat-week .rw-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.repeat-week .rw-title { min-width: 0; overflow-wrap: anywhere; }
+.repeat-week .rw-own { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.repeat-week .rw-note { display: flex; align-items: baseline; gap: var(--sp-1); overflow-wrap: anywhere; }
+.repeat-week .rw-mark { flex: none; display: inline-flex; align-self: center; }
+.repeat-week .rw-note.warn { color: var(--warn-ink); }
+.repeat-week .rw-by { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.repeat-week .rw-said { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* Empty, it stays in the page so that what appears in it is announced; it only gives its gap back. */
+.repeat-week .rw-said:empty { margin-top: calc(-1 * var(--sp-3)); }
+
+/* ---------------------------------------------------------------- where the week went (Labs: labsWeekWent) */
+.week-went { display: flex; flex-direction: column; gap: var(--sp-3); }
+.week-went :is(p, h3, ol) { margin: 0; }
+.week-went .went-said { display: flex; flex-direction: column; gap: var(--sp-1); font-variant-numeric: tabular-nums; }
+.week-went .went-said p:first-child { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.week-went .went-lines { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-15) 0 0; list-style: none; }
+.week-went .went-lines li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-05) var(--sp-2); }
+.week-went .went-title { flex: 1 1 0; min-width: 40%; overflow-wrap: anywhere; }
+.week-went .went-long { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.week-went .went-bar { flex: 0 0 100%; height: 4px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
+.week-went .went-fill { display: block; height: 100%; border-radius: inherit; background: var(--progress); transform-origin: left; }
+.week-went :is(.went-by, .went-rest) { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+@media (forced-colors: active) { .week-went .went-fill { background: Highlight; } }
