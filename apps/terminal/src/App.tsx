@@ -1849,14 +1849,18 @@ export function App() {
         const lead = t.name ? "" : shellPrefix(sessions?.find((s) => s.id === t.focus));
         const ta = tabAgent(ids.map((id, k) => ({ agent: views[k]?.agent, unseen: unseen.has(id) })));
         return (
-          <div key={t.key} role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids) })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
-            draggable onDragStart={() => { dragTab.current = i; }} onDragOver={(e) => e.preventDefault()}
+          // The close button stands beside its tab and is drawn on it: a control inside a tab is one a screen reader never hears of.
+          // biome-ignore lint/a11y/noStaticElementInteractions: only takes a drop, a middle click and a right click for the two inside, which have keys of their own
+          <div key={t.key} class="tab-cell" role="presentation"
+            onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveTab(tabsRef.current, dragTab.current, i)); dragTab.current = null; }}
+            onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeTab(t.key); } }}
+            onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}>
+          <div role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids) })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
+            draggable onDragStart={() => { dragTab.current = i; }}
             onClick={() => setTabs(tabsRef.current, t.key)}
             onFocus={(e) => { setTabStop(t.key); if (e.currentTarget.matches(":focus-visible")) e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }}
             onDblClick={() => setRenaming({ key: t.key, value: tabLabel(t) })}
-            onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeTab(t.key); } }}
-            onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}
             onKeyDown={(e) => onTabKey(e, t, i)}
             title={`${tabTitle(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}${ta ? ` · ${ta.tip}` : ""}`.replace(/^(.+) · (?=\1 )/, "")}>
             {ta
@@ -1890,7 +1894,8 @@ export function App() {
             ) : <><span class="tlabel">{lead && <span class="tshell">{lead}</span>}{name.slice(lead.length)}</span>{dup > 0 && <span class="tdup">{dup}</span>}</>}
             {repeats.repeats(ids) && <RepeatMark />}
             {ids.length > 1 && <span class="tcount" title={isFilled(t) ? `1 of ${ids.length} panes shows. ${sk("fillPane")} shows them all` : `${ids.length} sessions in this tab`}>{isFilled(t) ? `1/${ids.length}` : ids.length}</span>}
-            <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { e.stopPropagation(); if (e.detail === 0) void closeTabByKey(t.key, i); else void closeTab(t.key); }}><Icon name="x" size={11} /></button>
+          </div>
+          <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { if (e.detail === 0) void closeTabByKey(t.key, i); else void closeTab(t.key); }}><Icon name="x" size={11} /></button>
           </div>
         );
       })}
@@ -1927,8 +1932,8 @@ export function App() {
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
       <main class="main">
         <h1 class="sr-only">Terminal</h1>
-        {/* The screen is a picture to a screen reader until this is on. It is for the reader's own cursor, so Tab passes it. */}
-        <button type="button" class="sr-only" tabIndex={-1} aria-pressed={reading} onClick={() => void mini.updateSettings({ screenReader: !reading }).catch(() => {})}>Let a screen reader read the terminal output</button>
+        {/* The screen is a picture to a screen reader until this is on. The first Tab stop, drawn only while the keyboard is on it. */}
+        <button type="button" class="btn sm sr-only term-read" aria-pressed={reading} onClick={() => void mini.updateSettings({ screenReader: !reading }).catch(() => {})}>Let a screen reader read the terminal output</button>
         <div class="sr-only" role="status">{serving.said || cmdSaid}</div>
         {tabBar}
         {takenBanner

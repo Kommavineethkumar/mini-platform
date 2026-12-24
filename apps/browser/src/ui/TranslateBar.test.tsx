@@ -51,8 +51,8 @@ describe("the bar", () => {
   });
   it("shows one line of news at a time, the most important first", async () => {
     const kept = { number: 2, lost: 0, long: 0 };
-    await draw({ problem: { text: "You're offline.", step: { do: "retry", label: "Try again" } }, paused: true, kept, tip: true });
-    expect([root.querySelectorAll(".tr-news").length, news()]).toEqual([1, "You're offline.Try again"]);
+    await draw({ problem: { text: "You are offline.", step: { do: "retry", label: "Try again" } }, paused: true, kept, tip: true });
+    expect([root.querySelectorAll(".tr-news").length, news()]).toEqual([1, "You are offline.Try again"]);
     await press("Try again"); expect(fx.takeStep).toHaveBeenCalledWith("t1", "retry", onOpen);
     await draw({ paused: true, kept, tip: true }); expect(news()).toContain("long page");
     await press("Keep going"); expect(fx.keepGoing).toHaveBeenCalledWith("t1");

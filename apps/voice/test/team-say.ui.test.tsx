@@ -51,7 +51,7 @@ const write = async (el: HTMLTextAreaElement | HTMLInputElement, v: string) => {
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const box = () => must(dialog()?.querySelector("textarea"));
 const messages = () => must(root.querySelector('[aria-labelledby="say-title"]'));
-const news = () => messages().querySelectorAll('[aria-label="New"]').length;
+const news = () => messages().querySelectorAll(".ho-new").length;
 const teammate = async (name = "Kim"): Promise<SayTeam> => must(await openSayTeam(net.collab(scopeOf(name))));
 const sent = () => [...net.rows.values()].filter((r) => !r.tomb).map((r) => r.value);
 /** Says the rest of what is being read. */

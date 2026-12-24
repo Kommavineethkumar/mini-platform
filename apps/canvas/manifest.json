@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
@@ -400,6 +400,117 @@
       },
       "sideEffect": "none",
       "handler": "ui"
+    },
+    {
+      "id": "canvas.kept.list.v1",
+      "title": "List your boards",
+      "description": "For Notes (kept.items): the boards of this workspace or project by name, each opening in Canvas. Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets none. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 16
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array"
+          },
+          "items": {
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.kept.about.v1",
+      "title": "Boards with something from a page or PDF",
+      "description": "For Notes (kept.items 1.2): the boards of this workspace or project that hold a shape or link card made from the page or PDF that source names, each opening at those shapes. Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
+      "input": {
+        "type": "object",
+        "required": [
+          "subject"
+        ],
+        "properties": {
+          "subject": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "page",
+                  "chat",
+                  "document"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "chatId": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 2100,
+            "description": "The page or PDF as a sourceKey: page:<address> or document:<path>."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array"
+          },
+          "partial": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -742,7 +853,7 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
-  "provides": [{ "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
+  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true },

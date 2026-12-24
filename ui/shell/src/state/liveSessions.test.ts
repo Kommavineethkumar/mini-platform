@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { ActionInfo, Context, InvokeResponse } from "@mini/types";
-import { checkHit, hitTarget, searchWorkspace, type CheckDeps, type CrossHit } from "./crossSearch";
+import { checkHit, hitTarget, matches, searchWorkspace, type CheckDeps, type CrossHit } from "./crossSearch";
 import { dayWords, whenWords } from "./crossSources";
 import { hitsFromLiveRows, liveStillThere } from "./liveSessions";
 import { hitOf, openedOf } from "./openedLately";
@@ -39,6 +39,28 @@ describe("sessions among the sidebar's rows", () => {
     ];
     expect(refs(list, "retro", 20)).toEqual(["exact", "on", "soon", "later", "over", "recent", "old", "inside"]);
     expect(refs(list, "retro")).toEqual(["exact", "on", "soon"]);
+  });
+  it("are found by what they came to, after those named so, and say what they were found by", () => {
+    const blue = row("blue", "Launch", { about: { line: "2 decided, 1 action", points: ["Ship on Friday", "Go with the blue theme"] } });
+    const list = [blue, row("named", "Blue sky", { lastActiveAt: NOW - 30 * DAY })];
+    const hits = (q: string, l: SbEntry[] = list) => hitsFromLiveRows(l, q, NOW);
+    expect(hits("blue").map((h) => [h.ref, h.sub])).toEqual([["named", `Brainstorm · ${dayWords(NOW - 30 * DAY, NOW)}`], ["blue", "Go with the blue theme · Brainstorm · Yesterday"]]);
+    expect(hits("launch")[0]?.sub).toBe("Brainstorm · 2 decided, 1 action · Yesterday");
+    expect(hits("decided")[0]?.sub).toBe("Brainstorm · 2 decided, 1 action · Yesterday");
+    // Words from the title and from a point together, whatever the accents and the number.
+    expect(hits("launch thèmes")[0]?.sub).toBe("Go with the blue theme · Brainstorm · Yesterday");
+    expect(hits("blue", [{ ...blue, ...at(-5, 12) }])[0]?.sub).toBe("On now · 12 min left · Go with the blue theme · Brainstorm");
+    expect(hits("budget")).toEqual([]);
+    expect(hits("blue", [{ ...blue, private: true }])).toEqual([]);
+    // The launcher filters what it has while the next letter is typed.
+    for (const h of hits("blu")) expect(matches("blue", h.title, h.url, h.sub, h.hay)).toBe(true);
+    expect(matches("friday", hits("blue")[1]?.hay)).toBe(true);
+  });
+  it("cut a long point so that the word it was found by shows", () => {
+    const sub = (point: string, q = "zebra") => hitsFromLiveRows([row("a", "Retro", { subtitle: "", lastActiveAt: undefined, about: { points: [point] } })], q, NOW)[0]?.sub ?? "";
+    const late = sub(`${"word ".repeat(25)}the striped zebra wins`), early = sub(`A zebra ${"word ".repeat(25)}`);
+    expect(late).toBe("…word the striped zebra wins");
+    expect([early.startsWith("A zebra word"), early.endsWith("…"), [...early].length <= 80]).toEqual([true, true, true]);
   });
   it("are never a private or hidden one, another kind of row, or another app's", () => {
     expect(refs([row("a", "Retro", { private: true }), row("b", "Retro", { redacted: true }), row("c", "Retro", { kind: "chat" }), row("d", "Retro", { appId: "dev.mini.notes" }), row("e", " ")], "retro")).toEqual([]);

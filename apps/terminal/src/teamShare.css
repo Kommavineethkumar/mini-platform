@@ -30,7 +30,9 @@
 
 .term .sharebar { flex-wrap: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .term .sharebar svg { flex: none; }
-.term .sharenew { flex: none; margin-inline-start: var(--sp-15); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.term .sharenew { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); margin-inline-start: var(--sp-15); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.term .sharenew::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--progress); }
+@media (forced-colors: active) { .term .sharenew::before { forced-color-adjust: none; background: Highlight; } }
 
 .term .teambtn { position: relative; display: inline-flex; }
 /* Its list is open: the button stays held. */

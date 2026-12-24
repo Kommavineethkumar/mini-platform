@@ -5,7 +5,7 @@ import { KIND_ICON, KIND_LABEL } from "./kinds";
 import { openTaskCount } from "./quickFilters";
 
 /** `text` with the words of `query` marked. */
-function Highlight({ text, query }: { text: string; query: string }) {
+export function Highlight({ text, query }: { text: string; query: string }) {
   const ws = words(query);
   if (!ws.length) return <>{text}</>;
   const re = new RegExp(`(${ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
@@ -24,6 +24,8 @@ type NoteRowProps = {
   asked?: string;
   /** In a list with one Tab stop: whether this row holds it (the arrows go to the others). Left out, every row is a stop. */
   tabStop?: boolean;
+  /** The day it comes back on (bringback/), in a few letters. */
+  back?: string;
   /** Picked with others (picknotes/): said with the title, as the box beside the row is not where the keyboard is. */
   picked?: boolean;
   /** Stable for the life of the list, or every row re-renders with it. */
@@ -35,9 +37,9 @@ export class NoteRow extends Component<NoteRowProps> {
   /** Every prop must be compared here: a prop left out would leave its row stale. */
   shouldComponentUpdate(next: NoteRowProps) {
     const p = this.props;
-    return next.note !== p.note || next.query !== p.query || next.selected !== p.selected || next.inTrash !== p.inTrash || next.peer !== p.peer || next.changed !== p.changed || next.asked !== p.asked || next.tabStop !== p.tabStop || next.picked !== p.picked || next.onPick !== p.onPick;
+    return next.note !== p.note || next.query !== p.query || next.selected !== p.selected || next.inTrash !== p.inTrash || next.peer !== p.peer || next.changed !== p.changed || next.asked !== p.asked || next.tabStop !== p.tabStop || next.picked !== p.picked || next.back !== p.back || next.onPick !== p.onPick;
   }
-  render({ note: n, query, selected, inTrash, peer, changed, asked, tabStop, picked, onPick }: NoteRowProps) {
+  render({ note: n, query, selected, inTrash, peer, changed, asked, tabStop, picked, back, onPick }: NoteRowProps) {
     const marked = inTrash ? "" : query;
     const kind = kindOf(n);
     const tasks = inTrash ? 0 : openTaskCount(n.text);
@@ -56,6 +58,7 @@ export class NoteRow extends Component<NoteRowProps> {
         <div class="second">
           <div class="sub"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>
           {tasks > 0 && <span class="tasks" title="To-dos still open in this note">{tasks === 1 ? "1 to-do" : `${tasks} to-dos`}</span>}
+          {back && <span class="back-mark" title={`Comes back ${back}`}><Icon name="clock" size={11} /><span class="sr-only">Comes back </span>{back}</span>}
         </div>
       </button>
     );

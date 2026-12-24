@@ -5,7 +5,10 @@ import { kindOf as readingKind } from "../askfolder/gather";
 import { walk, type Ended, type ListedEntry } from "../space/walk";
 import { isOffice, type Inside } from "./inside";
 import { fitsFilters, isEmpty, isUnder, kindOf, missingWords, plural, rootLengthOf, type FileFact, type Hit, type Query } from "./model";
+import { isParts } from "./parts";
 import { fold, holds, lineWith } from "./words";
+
+export { isParts };
 
 export interface LookLimits { items: number; depth: number; ms: number; at: number; /** Words inside files: one file, all of them, how many, how long. */ file: number; total: number; files: number; readMs: number; /** Text kept in memory. */ keep: number; /** Word, Excel and PowerPoint files: how large one may be, and how many are read. */ office: number; offices: number }
 export const LIMITS: LookLimits = { items: 60_000, depth: 24, ms: 60_000, at: 8, file: 1024 * 1024, total: 40 * 1024 * 1024, files: 4000, readMs: 45_000, keep: 24 * 1024 * 1024, office: 100 * 1024 * 1024, offices: 400 };
@@ -45,12 +48,6 @@ export interface LookState {
   failed?: unknown;
 }
 const NOTHING: Left = { large: 0, documents: 0, failed: 0, rest: 0, partly: 0 };
-
-/** Folders that hold the parts of programs, thousands at a time, and nothing a person put there. */
-const PARTS = new Set(["node_modules", "bower_components", "__pycache__", "site-packages"]);
-/** These are such folders only beside the file of the tool that makes them; else they are a person's own. */
-const MADE_BY: Record<string, string> = { target: "Cargo.toml", dist: "package.json", venv: "requirements.txt" };
-export const isParts = (name: string, beside: ReadonlySet<string>): boolean => PARTS.has(name) || !!(Object.hasOwn(MADE_BY, name) && MADE_BY[name] && beside.has(MADE_BY[name]));
 
 export interface Look {
   readonly state: LookState;
