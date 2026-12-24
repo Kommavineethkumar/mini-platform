@@ -15052,8 +15052,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.48.0",
-    "sha256": "50e9b855b0a32b90ffaaf8f03eec9dfd9cede1f9a542cd5f71ef2d0be9b698cc",
-    "size": 1356249,
+    "sha256": "c7beeff992413571c196d62a65088c8033003bb5853c84133c1f3e1a1f1b1428",
+    "size": 1360358,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
