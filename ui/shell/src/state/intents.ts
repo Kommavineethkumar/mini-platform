@@ -195,8 +195,11 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
 const UNKNOWN: IntentWords = { verb: "Send to", noun: "this kind of request", one: "something", doing: "this kind of request" };
 const wordsOf = (intent: string): IntentWords => (Object.hasOwn(LABELS, intent) ? LABELS[intent] : undefined) ?? UNKNOWN;
 export const intentVerb = (intent: string) => wordsOf(intent).verb;
-/** The words on the chooser's button. */
-export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : "Send");
+/**
+ * The words on the chooser's button. An app that opens a view for it only shows the person what came ("Ask the Agent" fills the
+ * message box), so nothing is sent by this press and the word is Open.
+ */
+export const intentPress = (intent: string, kind?: IntentHandler["kind"]) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : kind === "view" ? "Open" : "Send");
 /** One hand-off, as Activity says it: "Sent {a task} to Board". */
 export const intentOne = (intent: string) => wordsOf(intent).one;
 

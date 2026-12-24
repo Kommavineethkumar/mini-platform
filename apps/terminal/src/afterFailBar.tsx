@@ -3,9 +3,11 @@
 //
 // It is drawn over the terminal, so the grid keeps its size and the shell redraws nothing. Where it would cover the prompt, the
 // drawn terminal moves up behind it by just that much (a transform: rows and columns are the same). It never takes the keyboard.
-import { Button, Icon, IconButton } from "@mini/kit";
+import { Button, Icon, IconButton, useKeepClear } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import type { Terminal } from "@xterm/xterm";
 import { render } from "preact";
+import { useRef } from "preact/hooks";
 import type { Runs, Said } from "./afterFail";
 import type { CmdEntry } from "./cmdLog";
 import { cmdPill } from "./cmdStatus";
@@ -49,8 +51,11 @@ type Shown = { say: Said; entry: CmdEntry; ms: number; found: Found | null };
 interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onStart(): void; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onClose(): void }
 
 function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, tell, cover, onStart, onOpen, onList, onAsk, onAgain, onClose }: LineProps) {
+  const line = useRef<HTMLElement | null>(null);
+  // A notice of Mini's rests above it.
+  useKeepClear(mini.ui, () => line.current);
   if (say.kind === "fixed") return (
-    <div class="after-line" role="status"><span class="after-said" data-kind="ok"><Icon name="check" size={12} />{rules.fixedWords(say.tries)}</span>
+    <div ref={(e) => { line.current = e; }} class="after-line" role="status"><span class="after-said" data-kind="ok"><Icon name="check" size={12} />{rules.fixedWords(say.tries)}</span>
       {canAsk && tell?.kind === "passed" && <span class="after-acts"><Button size="sm" kind="ghost" icon="agent" label={TELL_WORDS.passed} title="In the chat that worked on it. Nothing is sent until you send it" onClick={onAsk}><span class="after-fold">Tell the Agent</span></Button></span>}
     </div>
   );
@@ -62,7 +67,7 @@ function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, te
   const again = several ? "Put it at the prompt" : "Run again";
   const ended = cmdPill({ since: 0, took: ms, exit: entry.exit }, 0).tip;
   return (
-    <section class="after-line" aria-label="After the last command">
+    <section ref={(e) => { line.current = e; }} class="after-line" aria-label="After the last command">
       <button type="button" class="after-said" data-kind="danger" title={`${ended}. Show where it started.`} aria-label={`${ended}. Show where it started`} onClick={onStart}><Icon name="danger" size={12} /><span class="after-words">{rules.endedWords(ms)}</span></button>
       {errors && next && (
         <Button size="sm" onClick={onOpen} title={`${next.file.name}, line ${next.problem.line}: ${message}`}
