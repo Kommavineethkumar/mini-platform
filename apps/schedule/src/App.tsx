@@ -94,6 +94,7 @@ import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpO
 import { canPrepare, openBefore, readyBlock, setAside } from "./focusBefore";
 import { DASHBOARD_APP, countDownView, eventBack, eventText, eventToTask, onDay } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
+import { placeOf } from "./place";
 import { PastePlan } from "./PastePlan";
 import { pasteIsOurs, readPasted, type Pasted } from "./pasted";
 import { findMany, isMany, type Many } from "./sentMany";
@@ -2431,7 +2432,7 @@ export function App() {
               <article key={o.id} class={`card ${helps || on ? "prep " : ""}${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
                   <span class="card-title"><span class="card-kind" title={KIND_LABEL[v.kind]}><Icon name={KIND_ICON[v.kind]} size={13} /></span><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span></span>
-                  <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
+                  <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}{placeOf(v.notes) && ` · ${placeOf(v.notes)}`}</span>
                   <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} />
                 </button>
                 <div class="card-foot">

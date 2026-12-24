@@ -1037,7 +1037,9 @@ time: the one that was sent, else the first day and time still ahead that the wo
 (`typeEvent.ts`), with the line it was read from quoted under the hours. Words whose title is only that of the note they stand in take the
 name that line gives ("Call with Priya Tue 10am" in "Village hall" is "Call with Priya"), and one card sent from a Creative session (its way back names the
 card) is named by its own first line. While a form is open, what else arrives waits and
-opens after it, in order. The notes stand by the times. Of an event another app named itself (`create.event`) only the name is read for a day,
+opens after it, in order. The notes stand by the times. A line that only names a place ("Where: Room 4", "12 Oak Street") or only holds the
+link to join goes into that field and out of the notes; a passcode or a number to dial beside a link stays (`place.ts`). The place is kept as the first
+line of the notes, "Where: …", as an imported calendar keeps it, so it goes wherever the notes go. Of an event another app named itself (`create.event`) only the name is read for a day,
 never its notes. A day without a time is the whole day, and days said together ("Jan 5 to 9", "Mon to Wed", `stretch.ts`) are one event over them, at most
 14; a `start` that is a date alone is a whole day too, and an `end` that is one is the last day. Whole days are kept from midnight to midnight
 (`wholeDays.ts`), as a calendar file's are, so an older Schedule reads them, and stand in the week's All day row. Words with several days in them (`sentMany.ts`: an itinerary, a course plan, a match list) open as a list, each line ticked, with its

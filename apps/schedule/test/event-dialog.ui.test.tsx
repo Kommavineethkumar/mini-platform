@@ -622,7 +622,7 @@ it("folds Repeat, People, Join link, Live and Notes under More options for a new
   await show({});
   expect(moreHead().textContent).toContain("More options");
   expect(moreHead().getAttribute("aria-expanded")).toBe("false");
-  expect(moreHead().textContent).toContain("Repeat, people, join link, live session, notes");
+  expect(moreHead().textContent).toContain("Repeat, people, place, join link, live session, notes");
   expect(moreBody().hidden).toBe(true);
   for (const field of ['input[name="schedule-people"]', 'input[name="schedule-link"]', "textarea"]) {
     expect(moreBody().querySelector(field), field).not.toBeNull();

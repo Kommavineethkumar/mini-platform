@@ -11,6 +11,7 @@ import {
   KINDS, LIMITS, addDays, atMinute, dayFromKey, dayKey, eventProblem, isJoinLink, isWeekend, lastDay, minuteOfDay, startOfDay,
   type EventKind, type Person, type ScheduleEvent,
 } from "./model";
+import { splitPlace } from "./place";
 import { ianaZone } from "./zoneNames";
 
 export interface IcsEvent { id: string; value: ScheduleEvent }
@@ -122,7 +123,10 @@ export function toIcs(events: IcsEvent[], o: { now: number }): string {
       }
     }
     lines.push(`SUMMARY:${escapeText(e.title)}`);
-    if (e.notes) lines.push(`DESCRIPTION:${escapeText(e.notes)}`);
+    // A place goes where calendars look for one; reading the file back puts it in the notes again.
+    const { place, notes } = splitPlace(e.notes);
+    if (place) lines.push(`LOCATION:${escapeText(place)}`);
+    if (notes) lines.push(`DESCRIPTION:${escapeText(notes)}`);
     if (e.link) lines.push(`URL:${e.link}`);
     lines.push(personLine("ORGANIZER", e.host), ...e.attendees.map((p) => personLine("ATTENDEE", p)), `X-MINI-KIND:${e.kind}`, "END:VEVENT");
   }

@@ -9,6 +9,7 @@ import { asWhole, countProblem, dateInput, dayOfInput, endsNextDay, eventOf, eve
 import { followsSaid } from "./doing";
 import { shortLength } from "./lengths";
 import { oneOf, shiftDate } from "./oneDate";
+import { joinPlace } from "./place";
 import { daysOf, lastDayOf } from "./wholeDays";
 import { endBefore, fromDate } from "./laterDates";
 import { meetingLinks, type MeetingLinks } from "./meetingLinks";
@@ -157,7 +158,7 @@ const linksSaid = (r: OpenedLinks, name: string): string | null =>
 
 /** Whether a draft has anything in the fields under "More options": then the fold starts open. */
 const hasExtras = (d: Draft, notesInSight = false): boolean =>
-  d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || (!notesInSight && !!d.notes.trim());
+  d.repeat !== "none" || !!d.people.trim() || !!d.place?.trim() || !!d.link.trim() || d.live || (!notesInSight && !!d.notes.trim());
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
 export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, bring, onlyMeNote, finder, elsewhere, alsoThen, early, blank, notesFor, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onSend, onToTask }: EventDialogProps) {
@@ -484,7 +485,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     return { start, end: start + (v.end - v.start) };
   };
 
-  const notesField = (rows: number) => <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={rows} maxLength={LIMITS.notes} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />;
+  const notesField = (rows: number) => <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={rows} maxLength={LIMITS.notes - joinPlace(draft.place, "").length} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />;
   const notesId = useId(), timesId = useId(), askId = useId();
   // Show the already-open shared notes as readable text, not an editor. A role change must not present a private draft as shared.
   const showSharedNotes = readOnly && sharedEvent && mode === "edit" && draft.notes === openingDraft.current.notes && !!draft.notes.trim();
@@ -546,6 +547,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             if (input.name === "schedule-title") patch({ title: input.value });
             else if (input.name === "schedule-people") patch({ people: input.value });
             else if (input.name === "schedule-link") patch({ link: input.value });
+            else if (input.name === "schedule-place") patch({ place: input.value });
           }
         }}
         onKeyDown={(e) => {
@@ -628,7 +630,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
               {draft.visibility === "me" && (onlyMeNote ?? <p class="when-said">Stays on this device. It is not shared and not synced to anyone.</p>)}
             </div>
           )}
-          <Disclosure title="More options" sub={moreOpen ? undefined : `${oneDate ? "People" : "Repeat, people"}, join link, live session${notesUp ? "" : ", notes"}`} open={moreOpen} onToggle={setMoreOpen}>
+          <Disclosure title="More options" sub={moreOpen ? undefined : `${oneDate ? "People" : "Repeat, people"}, place, join link, live session${notesUp ? "" : ", notes"}`} open={moreOpen} onToggle={setMoreOpen}>
             {!oneDate && <div class="repeat-row">
               <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
               {everyUnit && (
@@ -652,6 +654,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly}
               trailing={!readOnly && <PickContact onPick={(name) => { patch({ people: addName(currentDraft.current.people, name) }); form.current?.querySelector<HTMLElement>('[name="schedule-people"]')?.focus(); }} />} />
             {moreOpen && finding}
+            <Field label="Place" name="schedule-place" value={draft.place ?? ""} onInput={(place) => patch({ place })} placeholder="A room, or an address" disabled={readOnly} />
             <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
             <div class="live-row">
               <Checkbox

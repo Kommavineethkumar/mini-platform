@@ -138,6 +138,15 @@ describe("the form that opens", () => {
     expect(send("share.text", { text: "Sync\nhttps://notzoom.us.example/j/1 and http://meet.google.com/x" }).draft.link).toBe("");
   });
 
+  it("a place and a link to join go into their own fields and out of the notes", () => {
+    const mail = send("share.text", { title: "Review", text: "Design review Tue 10:00\nWhere: Room 4, second floor\nJoin Zoom Meeting\nhttps://acme.zoom.us/j/123\nPlease read the brief first" });
+    expect(mail.draft).toMatchObject({ place: "Room 4, second floor", link: "https://acme.zoom.us/j/123", date: "2026-12-29", start: "10:00", notes: "Design review Tue 10:00\nPlease read the brief first" });
+    // The only words there were are still a name.
+    expect(send("share.text", { text: "https://meet.google.com/abc-defg-hij" }).draft).toMatchObject({ link: "https://meet.google.com/abc-defg-hij", notes: "" });
+    // The page it came from is the call: another one in the words is kept to read.
+    expect(send("create.event", { title: "Sync", url: "https://acme.zoom.us/j/1", notes: "Join: https://acme.zoom.us/j/2" }).draft).toMatchObject({ link: "https://acme.zoom.us/j/1", notes: "https://acme.zoom.us/j/2" });
+  });
+
   it("an event with its own time takes it and reads nothing from the words", () => {
     const start = new Date(2026, 11, 30, 9).getTime();
     expect(send("create.event", { title: "Dentist", notes: "Mon 28 Dec 10:00", start, end: start + 45 * 60_000 })).toMatchObject({ draft: { title: "Dentist", date: "2026-12-30", start: "09:00", end: "09:45" }, said: "", exact: true });

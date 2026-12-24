@@ -2,6 +2,7 @@
 // these functions say. Dates and times are the viewer's local ones, the way the date and time inputs give them.
 import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, minuteOfDay, startOfDay, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
 import { readOrigin, type Origin } from "./origin";
+import { joinPlace, splitPlace } from "./place";
 import { isWholeDays, lastDayOf } from "./wholeDays";
 
 /** Who can see an event. "me" is the personal room: it never leaves this device. */
@@ -19,6 +20,8 @@ export interface Draft {
   lastDay?: string | undefined;
   /** Names separated by commas. */
   people: string;
+  /** Where it is held; kept as the first line of the notes (place.ts). */
+  place?: string | undefined;
   link: string;
   notes: string;
   repeat: Repeat;
@@ -63,10 +66,10 @@ const attendeeNames = (people: Person[]) => people.map((p) => p.name).join(", ")
  * could have written) is shown ending at the same clock time and would be shortened to under a day on save.
  */
 export function draftOf(e: ScheduleEvent, visibility: Visibility = "everyone"): Draft {
-  const from = readOrigin(e.from), whole = isWholeDays(e);
+  const from = readOrigin(e.from), whole = isWholeDays(e), { place, notes } = splitPlace(e.notes);
   return {
     title: e.title, kind: e.kind, date: dateInput(e.start), start: timeInput(e.start), end: timeInput(e.end),
-    people: attendeeNames(e.attendees), link: e.link ?? "", notes: e.notes ?? "",
+    people: attendeeNames(e.attendees), place, link: e.link ?? "", notes,
     repeat: e.repeat ?? "none", every: String(e.every ?? 1), until: e.until ?? "", count: e.count === undefined ? "" : String(e.count), live: e.live === true, visibility,
     lastDay: whole ? dateInput(lastDayOf(e)) : undefined, ...(from ? { from } : {}),
   };
@@ -152,7 +155,7 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
   if (day === null || last === null || (last === undefined ? from === null || to === null : last < day)) return null;
   const start = atMinute(day, last === undefined ? from ?? 0 : 0);
   const end = last !== undefined ? addDays(last, 1) : (to ?? 0) > (from ?? 0) ? atMinute(day, to ?? 0) : atMinute(addDays(day, 1), to ?? 0);
-  const [link, notes] = [d.link.trim(), d.notes.trim()];
+  const [link, notes] = [d.link.trim(), joinPlace(d.place, d.notes.trim())];
   const repeating = d.repeat !== "none";
   const until = repeating ? d.until.trim() : "";
   // What was typed is kept even when it is not a usable number, so the event is refused rather than quietly changed.
@@ -183,5 +186,5 @@ export function newDraft(now: number, span?: { start: number; end: number }, vis
   const next = Math.min(DAY_MINUTES - 60, Math.ceil((minuteOfDay(now) + 1) / 30) * 30);
   const start = span?.start ?? atMinute(day, next);
   const end = span?.end ?? start + 60 * MINUTE;
-  return { title: "", kind: "meeting", date: dateInput(start), start: timeInput(start), end: timeInput(end), lastDay: undefined, people: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, visibility };
+  return { title: "", kind: "meeting", date: dateInput(start), start: timeInput(start), end: timeInput(end), lastDay: undefined, people: "", place: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, visibility };
 }

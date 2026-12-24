@@ -4,6 +4,7 @@
 import { ORIGIN_LIMITS, appId, cutTo, isRecord, oneLine, plainText, readBack, webAddress, type Origin } from "./origin";
 import { DAY_MINUTES, LIMITS, MINUTE, atMinute, dayFromKey, dayKey, isJoinLink, minuteOfDay, startOfDay, type WeekStart } from "./model";
 import { minuteOfInput, type Draft } from "./form";
+import { joinPlace, whereabouts } from "./place";
 import { readStretch, stretchSaid } from "./stretch";
 import { readLine, typedDraft, type Typed } from "./typeEvent";
 
@@ -187,7 +188,7 @@ function saidThen(f: Found | null, alone: boolean): string | null {
 
 /** Sites people hold calls on: an address there is where to join, so it goes in Join link. Any other page goes with the notes. */
 const CALLS = /(?:^|\.)(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|meet\.jit\.si|gotomeeting\.com|gotomeet\.me|chime\.aws|around\.co|meet\.ffmuc\.net)$/i;
-const isCall = (url: string): boolean => { try { return isJoinLink(url) && CALLS.test(new URL(url).hostname); } catch { return false; } };
+export const isCall = (url: string): boolean => { try { return isJoinLink(url) && CALLS.test(new URL(url).hostname); } catch { return false; } };
 const callIn = (text: string): string | null => [...text.matchAll(/https:\/\/[^\s<>"'`)\]]+/g)].map((m) => m[0].replace(/[.,;:!?]+$/, "")).find(isCall) ?? null;
 
 export interface SentDraft { draft: Draft; /** What was read from the words, or empty. */ said: string; /** The length was said, so nothing may shorten it. */ exact: boolean }
@@ -195,34 +196,36 @@ export interface SentDraft { draft: Draft; /** What was read from the words, or 
 /** The New event form for what was sent. `base` is the form a plain New event opens with: what was not said comes from it. */
 export function sentDraft(s: Sent, o: { base: Draft; now: number; weekStart: WeekStart }): SentDraft {
   // The notes of an event another app named itself are about it, and may speak of other days: there only the name is read.
-  const read = s.reads ? s.text : "";
+  // The place and the link to join have fields of their own; the lines that only said them go.
+  const where = whereabouts(s.text, { isCall, bare }), text = where.rest, read = s.reads ? text : "";
   const sent = s.card ? "" : s.title, found = s.when ? null : findWhen(sent ? `${sent}\n${read}` : read, o.now, o.weekStart);
-  let title = sent, notes = s.text;
+  let title = sent, notes = text;
   if (title) {
-    if (s.words) title = saidThen(found, !s.text.includes("\n")) ?? title;
+    if (s.words) title = saidThen(found, !text.trim().includes("\n")) ?? title;
     // A note often begins with its own title, which the form shows already.
     const first = firstLine(notes);
     if (first && first.words.toLowerCase() === s.title.toLowerCase()) notes = notes.split("\n").filter((_, i) => i !== first.at).join("\n");
   }
   if (!title) {
-    const first = firstLine(s.text);
+    const first = firstLine(text) ?? firstLine(s.text);
     if (first) {
       // "Lunch with Sam tomorrow at 1pm": the words the time was read from are not part of the name.
       const left = found && found.from === first.words && found.typed.repeat === "none" ? found.typed.title.replace(/[\s,;:–—-]+$/, "") : "";
       const name = /\p{L}{2}/u.test(left) && !LABEL.test(left) ? left : first.words;
       title = cutTo(name, LIMITS.title);
       // A long first line is a paragraph: it stays whole in the notes, and the title is its start.
-      if (name.length <= LIMITS.title) notes = s.text.split("\n").filter((_, i) => i !== first.at).join("\n");
+      if (name.length <= LIMITS.title) notes = text.split("\n").filter((_, i) => i !== first.at).join("\n");
     } else title = hostOf(s.url);
   }
   notes = notes.replace(/\n{3,}/g, "\n\n").trim();
-  const link = s.url && isCall(s.url) ? s.url : callIn(s.text) ?? "";
-  const page = s.url && s.url !== link && !notes.includes(s.url) ? s.url : "";
-  notes = page ? [cutWell(notes, LIMITS.notes - page.length - 2), page].filter(Boolean).join("\n\n").slice(0, LIMITS.notes) : cutWell(notes, LIMITS.notes);
+  const link = s.url && isCall(s.url) ? s.url : where.link || (callIn(s.text) ?? "");
+  // One address beside the one to join is kept to read.
+  const page = [s.url, where.link].find((u) => u && u !== link && !notes.includes(u)) ?? "", most = LIMITS.notes - joinPlace(where.place, "").length - 1;
+  notes = page ? [cutWell(notes, most - page.length - 2), page].filter(Boolean).join("\n\n").slice(0, most) : cutWell(notes, most);
   const when: When = s.when ?? (found ? { ...found.typed, last: found.typed.start === null ? found.last ?? found.typed.day : null } : { day: null, start: null, length: null, last: null });
   const typed: Typed = { title, day: when.day, dayNamed: when.day !== null, start: when.start, length: when.length, ends: false, people: [], repeat: "none", every: 1, until: "", notes: [] };
   return {
-    draft: { ...typedDraft(o.base, typed), lastDay: when.last === null ? undefined : dayKey(when.last), notes, link, ...(s.origin ? { from: s.origin } : {}) },
+    draft: { ...typedDraft(o.base, typed), lastDay: when.last === null ? undefined : dayKey(when.last), place: where.place, notes, link, ...(s.origin ? { from: s.origin } : {}) },
     said: found ? whenSaid(found, o.now) : "",
     exact: when.length !== null || when.last !== null,
   };
