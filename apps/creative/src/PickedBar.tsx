@@ -1,6 +1,7 @@
 // What to do with the cards picked on the board (picked.ts): one quiet bar under it, there only while cards are picked.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { TASK_ICON } from "./addToTask";
 import { LABEL_ICON, LABEL_TEXT, LABELS, type Label } from "./model";
 import { cardsText, pickedSaid } from "./picked";
 import "./picked.css";
@@ -8,12 +9,14 @@ import "./picked.css";
 const MENU_WIDTH = 200;
 const COPIED_MS = 1500;
 
-export function PickedBar({ count, lanes, readonly, onMove, onLabel, onCopy, onDelete, onClear }: {
+export function PickedBar({ count, lanes, readonly, onMove, onLabel, onTasks, onCopy, onDelete, onClear }: {
   count: number;
   lanes: readonly { value: string; label: string }[];
   readonly: boolean;
   onMove: (lane: string) => void;
   onLabel: (label: Label | null) => void;
+  /** Make tasks: the sheet What next opens, with these cards (MakeTasks.tsx). */
+  onTasks?: () => void;
   /** Settles true once the words are on the clipboard. */
   onCopy: () => Promise<boolean>;
   onDelete: () => void;
@@ -39,6 +42,7 @@ export function PickedBar({ count, lanes, readonly, onMove, onLabel, onCopy, onD
       <span class="picked-n">{pickedSaid(count)}</span>
       {!readonly && <Button size="sm" kind="ghost" icon="move" haspopup="menu" expanded={menu?.of === "move"} onClick={open("move")}>Move to</Button>}
       {!readonly && <Button size="sm" kind="ghost" icon="tag" haspopup="menu" expanded={menu?.of === "label"} onClick={open("label")}>Label</Button>}
+      {!readonly && onTasks && <Button size="sm" kind="ghost" icon={TASK_ICON} haspopup="dialog" onClick={onTasks}>Make tasks</Button>}
       <Button size="sm" kind="ghost" icon={copied ? "check" : "copy"} onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
       {!readonly && <Button size="sm" kind="ghost" icon="trash" title={`Delete ${cardsText(count)}`} onClick={onDelete}>Delete</Button>}
       <IconButton icon="x" size={14} label="Clear the selection" onClick={onClear} />
