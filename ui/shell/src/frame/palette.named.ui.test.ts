@@ -11,8 +11,8 @@ import { usageInfo } from "../state/usage";
 import { Palette } from "./Palette";
 
 const A = (id: string, appId: string, appName: string, title = id, description = "") => ({ id, appId, appName, title, description, sideEffect: "none", input: { type: "object", properties: {} } });
-// A big catalog whose descriptions all hold what is typed, inside another word.
-const MANY = Array.from({ length: 150 }, (_, i) => A(`tools.job${i}.v1`, "dev.mini.tools", "Tools", `Job ${i}`, "Look up one entry, count what changed and hand it over to the next step before prelunchtime"));
+// A big catalog whose names all hold what is typed, inside another word. (It used to be in their descriptions, where a word inside another no longer matches.)
+const MANY = Array.from({ length: 150 }, (_, i) => A(`tools.job${i}.v1`, "dev.mini.tools", "Tools", `Prelunchtime job ${i}`, "Look up one entry, count what changed and hand it over to the next step"));
 let extra: ReturnType<typeof A>[] = [];
 let tabs: { id: string; title: string; url: string }[] = [];
 let found: Record<string, unknown> = {};
