@@ -43,7 +43,7 @@ export const isNews = (m: Mine, place: string, now: number): boolean => !m.known
 
 // ------------------------------------------------------------------ who
 
-export interface Member { userId: string; name: string; role: string }
+export interface Member { userId: string; name: string; role: string; /** The address they sign in with. Never shown here. */ mail?: string }
 export interface Face { id: string; name: string; /** What to say about them; absent for anyone else. */ word?: string; here: boolean }
 
 /** Whoever helps most first: who leads it, who is here now, who looks after it, then by name. */
@@ -74,20 +74,21 @@ export function parseBoard(raw: unknown): OnBoard {
 }
 
 export interface ShelfThing { id: string; title: string; note?: string }
-export type Thing = { key: string; title: string; sub: string } & ({ kind: "task"; taskId: string } | { kind: "shelf"; entryId: string } | { kind: "hello"; eventId: string });
+export type Thing = { key: string; title: string; sub: string } & ({ kind: "task"; taskId: string; /** Kept for them and nobody has it: theirs when they take it. */ take?: true } | { kind: "shelf"; entryId: string } | { kind: "hello"; eventId: string });
 
 const byDue = (a: BoardTask, b: BoardTask) => (a.due ?? "9999").localeCompare(b.due ?? "9999");
 /**
  * What matters now, the first thing to do first: a task that is already theirs, then what the team keeps on its shelf, and when no
  * task is theirs, one that nobody has. `mayTake`: they can change tasks here. `from`: who gave them a task as their first one, by the
- * task's id: it leads.
+ * task's id: it leads, and one that was kept for them before they were here waits for them to take it.
  */
 export function thingsFirst(board: OnBoard, shelf: readonly ShelfThing[], me: string, mayTake: boolean, day: (key: string) => string, from: ReadonlyMap<string, string> = new Map()): Thing[] {
   const open = board.tasks.filter((t) => t.column !== board.done).sort(byDue), mine = open.filter((t) => t.assignee === `user:${me}`).sort((a, b) => Number(from.has(b.id)) - Number(from.has(a.id)));
   const yours = (t: BoardTask) => task(t, from.has(t.id) ? `From ${from.get(t.id)}` : "Yours");
   const task = (t: BoardTask, said: string): Thing => ({ kind: "task", key: `task:${t.id}`, taskId: t.id, title: t.title, sub: t.due ? `${said}, due ${day(t.due)}` : said });
-  const free = mine.length || !mayTake ? undefined : open.find((t) => !t.assignee);
+  const waits = mayTake ? open.find((t) => !t.assignee && from.has(t.id)) : undefined, free = mine.length || waits || !mayTake ? undefined : open.find((t) => !t.assignee);
+  const lead: Thing[] = waits ? [{ ...task(waits, `Kept for you by ${from.get(waits.id)}`), take: true } as Thing] : [];
   const kept = shelf.map((s): Thing => ({ kind: "shelf", key: `shelf:${s.id}`, entryId: s.id, title: s.title, sub: s.note ? `On the team shelf: ${s.note}` : "On the team shelf" }));
   const rest = [...mine.slice(1).map(yours), ...(free ? [task(free, "Nobody has this yet")] : [])];
-  return [...mine.slice(0, 1).map(yours), ...kept.slice(0, 2), ...rest].slice(0, THINGS_MAX);
+  return [...lead, ...mine.slice(0, 1).map(yours), ...kept.slice(0, 2), ...rest].slice(0, THINGS_MAX);
 }

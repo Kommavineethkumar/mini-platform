@@ -480,7 +480,7 @@ export function checkChord(chord: string, cmd: string, slot: Slot, overrides: Ov
   const mods = new Set(parsed.mods);
   const fkey = /^F\d+$/.test(parsed.key);
   const main = o.os === "mac" ? "⌘ or ⌃" : "Ctrl";
-  if (slot === "hyper" && !mods.has("Hyper")) return { kind: "invalid", reason: "A Hyper chord needs Hyper." };
+  if (slot === "hyper" && !mods.has("Hyper")) return { kind: "invalid", reason: "A Hyper shortcut needs Hyper." };
   if (!fkey && (mods.size === 0 || (mods.size === 1 && mods.has("Shift")))) return { kind: "invalid", reason: `Add ${main} or Hyper, so typing never sets it off.` };
   if (!fkey && !mods.has("Hyper") && !mods.has("Mod") && !mods.has("Ctrl") && !mods.has("Super") && mods.has("Alt")) return { kind: "invalid", reason: o.os === "linux" ? "Alt on its own opens menus and moves windows. Add Ctrl or Hyper." : `${o.os === "mac" ? "⌥ on its own types characters, and holding it shows the command behind an action" : "Alt with a key opens menus"}. Add ${main} or Hyper.` };
   if (parsed.key === "Escape" && !mods.has("Hyper")) return { kind: "invalid", reason: "Esc closes dialogs and menus everywhere. Pick another key." };
