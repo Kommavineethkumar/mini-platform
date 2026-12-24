@@ -611,14 +611,15 @@ The drawing is made of cards: the goal, the parts of the work (stores, limits, s
 
 ### It explains itself
 
-When the Agent opens the board on its own, it comes in with a light from the right edge, and starts to explain the work like a short film: the view moves to one part after another, a thought bubble says what it is and why, and where seeing helps there is a drawing. You can leave it running beside the chat, or take the board at any time: a press or a scroll on it stops the film where it is.
+When the Agent opens the board on its own, it comes in with a light from the right edge, and starts to explain the work like a short film: the view moves to one part after another, a line of words at the foot says what it is and why, and where seeing helps there is a drawing. You can leave it running beside the chat, or take the board at any time: a press or a scroll on it stops the film where it is.
 
-- The bar at the foot plays, pauses and goes to any part. `Read` turns the same parts into an article, and `Watch` goes back.
+- The Agent takes little room on the board. It is a small face at the foot while nothing is said, and a line of words while it speaks. Hover over it, tab to it, press it or pick a card, and it opens where it is: a box to type in, and the film's bar under it. Move away, press the board or press Escape, and it folds. The ring round the face shows how far the film is.
+- The bar plays, pauses and goes to any part. `Read` turns the same parts into an article, and `Watch` goes back.
 - `Simpler` tells it in everyday words, and `Go deeper` tells how it works underneath. You can also type them. The board remembers which you like.
 - Type in the box to ask something or say what should change. On a chat's own board it goes to the Agent, which answers at its next step, on the board. Select a card first to talk about that card. Once the task has ended, the answer comes from a new turn in the same chat.
-- The Agent writes the words, and Mini does the drawing: tables, work shared by several, trips, how much a check would notice, bars, code, and small Mermaid flowcharts and mind maps. What the Agent says nothing about is explained from the cards themselves, so there is something to watch with any model.
+- The Agent writes the words, and Mini does the drawing: steps and dates, sides compared, a quote with the words that matter marked, a whole and its parts, tables, bars, work shared by several, groups, how much a check would notice, code, and small Mermaid flowcharts and mind maps. They fit any kind of work, from a contract to a bug. What the Agent says nothing about is explained from the cards themselves, so there is something to watch with any model.
 - With reduced motion on, nothing starts by itself: press `Play`, or read it. On a shared board you can watch and read, and change cards, but the box is not there.
-- The cross puts it away, and the face in the corner brings it back.
+- The cross puts it away, and a small face in the corner brings it back.
 
 ### Changing a card
 
@@ -1131,7 +1132,7 @@ Board timer is a Labs feature and is off by default. Turn it on in Settings › 
 
 Talk to the board is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Talk to the board`; the Canvas also lists it under its own settings as `Labs: Talk to the board`.
 
-- A thought bubble and a small box stand at the foot of the board. Ask about your notes, or say what to do with them, such as `group these`, `make a plan` or `add three ideas`.
+- A small face stands at the foot of the board, and opens into a box when you hover over it or tab to it. Ask about your notes, or say what to do with them, such as `group these`, `make a plan` or `add three ideas`.
 - What you type goes to the model you chose in Settings › Models, with the words of the notes you selected, or of up to 120 notes on the board when nothing is selected.
 - It can sort notes into columns under headings, reword a note, add notes, and draw a flowchart or mind map. It never deletes a note, and it does not take one out of its frame. `Undo` in the box, or the usual Undo, takes a change back.
 - A board the Agent explains (see Session boards) has its own box, which goes to the Agent instead.

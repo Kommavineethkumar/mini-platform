@@ -226,7 +226,7 @@
       "key": "labsBoardTalk",
       "type": "boolean",
       "title": "Labs: Talk to the board",
-      "description": "A small box and a thought bubble at the foot of the board. Ask about your notes, or say what to do with them: group these, make a plan, add three ideas. The words of your notes (the selected ones, or up to 120) go to the model you chose in Settings › Models. It can move, reword and add, and never deletes; each change is one Undo. Off by default; also in Settings › Labs.",
+      "description": "A small face at the foot of the board that opens into a box when you hover over it or tab to it. Ask about your notes, or say what to do with them: group these, make a plan, add three ideas. The words of your notes (the selected ones, or up to 120) go to the model you chose in Settings › Models. It can move, reword and add, and never deletes; each change is one Undo. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

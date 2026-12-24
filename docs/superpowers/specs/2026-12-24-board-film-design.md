@@ -1,6 +1,6 @@
 # The board explains itself (Labs: Live board) and Talk to the board
 
-Asked for by the owner in December 2026: the Agent works on the left, the Canvas opens on the right by itself with a glow, and helps the person learn what is being done and how it works underneath, like a film or an article. It must not feel like a form. A small box and a thought bubble let them talk to it, on any board.
+Asked for by the owner in December 2026: the Agent works on the left, the Canvas opens on the right by itself with a glow, and helps the person learn what is being done and how it works underneath, like a film or an article. It must not feel like a form. A small box and a thought bubble let them talk to it, on any board. After seeing the first build they asked for the Agent on the board to be subtle: shown on hover and focus, and minimal.
 
 ## What was decided
 
@@ -22,6 +22,8 @@ A new kind earns its place when a film in `test/films.ts` cannot say something w
 
 A film made from the cards keeps every check when there are more cards than scenes, and sets options with the same facts side by side in a table.
 
+8. **One pill, three sizes** (`BoardDock.tsx`): a face at rest, a line of words while it speaks, and the box and bar on hover, focus, a press or a picked card. It opens 120 ms after the pointer arrives and closes 380 ms after it leaves, stays for the caret and a draft, and folds after something was sent so that the board can be seen. The view keeps clear of the words only. More controls of the Agent go in the same quiet row (`tools`), not in a panel on the board.
+
 ## Where it is
 
 | Part | File |
@@ -32,7 +34,7 @@ A film made from the cards keeps every check when there are more cards than scen
 | Films of seven kinds of work, as tests | `ui/boardkit/test/films.ts` |
 | `board_explain` | `apps/agent/src/core/liveboard/film.ts`, `tools.ts`, `board.ts` |
 | How it plays | `apps/canvas/src/film.ts` (rules), `useFilm.tsx` (view, clock, box), `filmPicture.ts` (drawings) |
-| Bubble, box, bar, article | `apps/canvas/src/BoardDock.tsx`, `FilmArticle.tsx`, `boardDock.css` |
+| The pill (words, box, bar) and the article | `apps/canvas/src/BoardDock.tsx`, `FilmArticle.tsx`, `boardDock.css` |
 | Talk to the board | `apps/canvas/src/boardAsk.ts`, `useBoardAsk.tsx` |
 | The light a pane arrives with | `ui/shell/src/frame/glowOpen.ts` |
 

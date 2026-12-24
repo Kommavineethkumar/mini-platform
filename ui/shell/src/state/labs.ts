@@ -403,7 +403,7 @@ export const LABS: readonly Lab[] = [
     where: "Canvas, the toolbar or the command menu",
     switch: { kind: "app", app: CANVAS_APP, key: "labsDiagram" },
   },
-  // The live board's thought bubble and box (board film), on any board: the person's own model answers and does small jobs with the
+  // The live board's small pill (BoardDock.tsx), on any board: the person's own model answers and does small jobs with the
   // notes (apps/canvas/src/boardAsk.ts). Off: no box, and nothing on a board is sent to a model by it.
   {
     id: "boardtalk",
