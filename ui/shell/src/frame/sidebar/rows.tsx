@@ -358,7 +358,7 @@ function PickedMenu({ m, rows, onClose, onSnooze }: EntryMenuProps & { rows: rea
   const keepPlace = useRevealFocus();
   const run = (act: () => unknown) => () => { onClose(); void act(); };
   return (
-    <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={`${n} picked tabs`}>
+    <Popover x={m.x} y={m.y} width={260} onClose={onClose} label={`${n} picked tabs`}>
       <MenuItem icon="layers" shortcut={stackKeyShown(e, list, picked) ? chordLabel("makeStack") : undefined} onClick={run(() => { makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); })}>{stackMenuLabel(e, list, picked)}</MenuItem>
       {pin && <MenuItem icon="pin" onClick={run(() => actOnRows(rows, "pin", (t) => `Pinned ${t}.`))}>Pin {n} tabs</MenuItem>}
       {links && <MenuItem icon="copy" onClick={run(() => copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()))}>{links}</MenuItem>}
