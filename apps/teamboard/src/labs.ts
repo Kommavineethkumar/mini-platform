@@ -17,6 +17,9 @@ export const SEVERAL_LAB = "labsSeveralTasks";
 /** Due dates ahead: open tasks by day, the next two weeks (dueAhead.ts, DueStrip.tsx). */
 export const DUE_LAB = "labsDueAhead";
 
+/** Conversations as briefs: the Inbox's list, letters and answers to one line (brief.ts, InboxBrief.tsx). */
+export const INBOX_LAB = "labsInboxBrief";
+
 /** Whether one Labs switch is on in Board's settings. Anything but a plain `true` reads as off. */
 export function boardLab(settings: unknown, key: string): boolean {
   return typeof settings === "object" && settings !== null && (settings as Record<string, unknown>)[key] === true;
