@@ -8,6 +8,7 @@ import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ASKS_KEY } from "./core/ask";
+import { canvasShelf } from "./core/kitShelf";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
 import { connect } from "./core/connect";
@@ -74,12 +75,16 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
   } catch { /* The visual studio works without connected actions. */ return []; }
 }
 
-/** Mini's installed apps, id and version: Publish looks here to see when the person added the app. */
-async function installedApps(): Promise<{ id: string; version: string }[]> {
+/** The name an installed app goes by. */
+const nameIn = (manifest: unknown): { name?: string } =>
+  manifest && typeof manifest === "object" && "name" in manifest && typeof manifest.name === "string" ? { name: manifest.name } : {};
+
+/** Mini's installed apps, id, version and name: Publish looks here to see when the person added the app. */
+async function installedApps(): Promise<{ id: string; version: string; name?: string }[]> {
   const result: unknown = await mini.request("GET", "/api/v1/apps");
   const rows: unknown[] = Array.isArray(result) ? result : [];
   return rows.flatMap((r) => r && typeof r === "object" && "id" in r && typeof r.id === "string"
-    ? [{ id: r.id, version: "version" in r && typeof r.version === "string" ? r.version : "" }] : []);
+    ? [{ id: r.id, version: "version" in r && typeof r.version === "string" ? r.version : "", ...nameIn("manifest" in r ? r.manifest : null) }] : []);
 }
 
 /** The pane a deep link names: `open` in the view's params, or `?open=` on the page's own address. */
@@ -137,6 +142,8 @@ async function boot() {
           new Promise<string>((_, no) => setTimeout(() => no(new Error("The agent took too long.")), 45000)),
         ])
       : null,
+    kits: inside ? canvasShelf((action, input) => mini.call(action, input)) : null,
+    ...(inside ? { kitTeam: () => import("./core/kitTeam").then((m) => m.openKitTeam(mini.collab)) } : {}),
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
     embedded: inShell(),
     loadWorkshop,
@@ -183,7 +190,7 @@ async function boot() {
         credits: { get: () => mini.kv.get(TOGETHER_CREDITS_KEY), set: (v: unknown) => mini.kv.set(TOGETHER_CREDITS_KEY, v) },
       },
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
-      install: (name: string, base64: string) => { parent.postMessage({ type: "mini.builder.install", name, base64 }, "*"); },
+      install: (name: string, base64: string, how?: { naming: true }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
       installed: installedApps,
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },

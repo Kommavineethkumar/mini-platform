@@ -17,6 +17,7 @@ import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forward
 import { createEventClient, eventsUrl } from "./events";
 import { mini } from "./mini";
 import { recordOpen } from "./usage";
+import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
   CORE, absorb, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
@@ -164,7 +165,13 @@ export const paletteOpen = signal(false);
 export const paletteSeed = signal("");
 /** The row the palette opens at, by its id (`launch:<app>/<command>`, `own:<id>` …), when `launcher.open` named one. Gone once it closes. */
 export const paletteRow = signal<string | null>(null);
-paletteOpen.subscribe((open) => { if (!open) paletteRow.value = null; });
+/** The row the palette presses, as Return would, once it lists it (`pressLauncherRow`). Taken once; gone when the palette closes. */
+export const palettePress = signal<string | null>(null);
+paletteOpen.subscribe((open) => { if (!open) { paletteRow.value = null; palettePress.value = null; } });
+/** Open the launcher and press one of its rows: what a key bound to `row:<id>` does (state/shortcuts.ts). It asks what that row asks. */
+export function pressLauncherRow(row: string): void {
+  batch(() => { openWorkspaceSearch(""); paletteRow.value = row; palettePress.value = row; });
+}
 /**
  * Open workspace search: the palette's "All" scope, which searches the open Browser tabs, the files open in the Editor and
  * the agent's chats of the workspace in front (state/crossSearch.ts). `query` fills the field (a palette that is already
@@ -1749,6 +1756,7 @@ function appsIn(context: Context | undefined): Promise<ShellApp[]> {
 
 function applyApps(list: ShellApp[]) {
   appInventoryRefresh.value = undefined;
+  noteAppIcons(list);
   apps.value = list;
   islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
 }
@@ -2373,6 +2381,7 @@ export async function initAuxiliary() {
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
     motionSync.sync(settings);
     syncAppearance(settings);
+    noteAppIcons(appList);
     apps.value = appList;
     boot.value = { state: "ready" };
   } catch (e) {

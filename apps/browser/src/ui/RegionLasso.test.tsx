@@ -83,8 +83,8 @@ describe("Lasso a region layer (BRW-22)", () => {
     regionLasso.value = { phase: "picked", tabId: "t1", url: "https://h.example/", bounds, page, rect: { x: 120, y: 308, w: 620, h: 204 }, share: "62×34%", picture: page };
     await show();
     const card = root.querySelector<HTMLElement>("[role=dialog]") as HTMLElement;
-    expect(card.textContent).toContain("Region selected");
-    expect(card.textContent).toContain("62×34%");
+    expect(card.textContent).toContain("Part selected");
+    expect(card.textContent).toMatch(/\b\d+% of the page/);
     const press = async (name: string) => { const b = [...card.querySelectorAll("button")].find((x) => x.textContent?.includes(name)); await act(async () => { b?.click(); }); };
     await press("Ask about it");
     expect(askAboutRegion).toHaveBeenCalled();

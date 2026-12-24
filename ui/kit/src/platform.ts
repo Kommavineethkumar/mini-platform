@@ -37,6 +37,9 @@ export const isApplePlatform = (p: PlatformKind = platformKind()): boolean => p 
 /** The primary modifier as people read it: "⌘" on Apple devices, "Ctrl" elsewhere. */
 export const modKey = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "⌘" : "Ctrl");
 
+/** The Enter key as a sentence names it: "Return" on Apple devices, "Enter" elsewhere ("Press Enter to copy it"). */
+export const enterWord = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "Return" : "Enter");
+
 type Mod = "ctrl" | "alt" | "shift" | "mod" | "super";
 const APPLE_MODS: Record<Mod, string> = { ctrl: "⌃", alt: "⌥", shift: "⇧", mod: "⌘", super: "⌘" };
 const otherMods = (p: PlatformKind): Record<Mod, string> => ({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", mod: "Ctrl", super: p === "windows" ? "Win" : "Super" });
@@ -89,8 +92,78 @@ export function formatShortcut(shortcut: string, p: PlatformKind = platformKind(
   return [...unique, k].filter(Boolean).join("+");
 }
 
+const SPOKEN: Record<string, [apple: string, other: string]> = {
+  "⌘": ["Command", "Command"], "⌃": ["Control", "Control"], "⌥": ["Option", "Alt"], "⇧": ["Shift", "Shift"],
+  "↵": ["Return", "Enter"], "⏎": ["Return", "Enter"], "⇥": ["Tab", "Tab"], "⌫": ["Delete", "Backspace"], "⌦": ["Forward delete", "Delete"],
+  "⎋": ["Escape", "Escape"], "␣": ["Space", "Space"], "⇞": ["Page up", "Page up"], "⇟": ["Page down", "Page down"],
+  "↑": ["Up arrow", "Up arrow"], "↓": ["Down arrow", "Down arrow"], "←": ["Left arrow", "Left arrow"], "→": ["Right arrow", "Right arrow"],
+};
+const SPOKEN_MARKS: Record<string, string> = { ",": "Comma", ".": "Period", "/": "Slash", "\\": "Backslash", ";": "Semicolon", "'": "Quote", "`": "Backquote", "[": "Left bracket", "]": "Right bracket", "-": "Minus", "=": "Equals", "+": "Plus" };
+
+/** A shortcut that holds key glyphs, in words for a screen reader: "⇧⌘K" is "Shift Command K", "↵" is "Return" (or "Enter" off Apple devices). Undefined when there is no glyph to say. */
+export function spokenKeys(keys: string | undefined, p: PlatformKind = platformKind()): string | undefined {
+  if (!keys) return undefined;
+  const at = isApplePlatform(p) ? 0 : 1;
+  const words: string[] = [];
+  let rest = "";
+  let found = false;
+  // What stands between glyphs is kept as it is, less the "+" that joined it to the next key; a mark on its own gets its name.
+  const flush = (last: boolean) => {
+    const t = rest.trim();
+    rest = "";
+    if (!t || (t === "+" && !last)) return;
+    words.push(SPOKEN_MARKS[t] ?? (last ? t : t.replace(/\+$/, "")));
+  };
+  for (const c of keys) {
+    const named = SPOKEN[c];
+    if (!named) { rest += c; continue; }
+    flush(false);
+    found = true;
+    words.push(named[at]);
+  }
+  flush(true);
+  return found ? words.join(" ") : undefined;
+}
+
+/**
+ * Words an app wrote for every computer ("⌘/Ctrl+Shift+Space", "⇧⌘Space by default"), with the keys this one has: unchanged
+ * on Apple devices, "Ctrl+Shift+Space" elsewhere. For text from a manifest or a widget, which cannot ask where it is shown.
+ */
+export function localKeys(text: string, p: PlatformKind = platformKind()): string {
+  if (isApplePlatform(p) || !/[⌃⌥⇧⌘]/.test(text)) return text;
+  return text
+    .replaceAll("⌘/Ctrl", "Ctrl")
+    .replace(/[⌃⌥⇧⌘]+(?=\+)/g, (m) => (m === "⌘" ? otherMods(p).super : m))
+    .replace(/([⌃⌥⇧⌘]+)(Space|Enter|[A-Z0-9])(?![a-z])/g, (_, mods: string, key: string) => formatShortcut([...mods, key].join("+"), p));
+}
+
 /** A tooltip with its shortcut: `shortcutTitle("Command palette", "Mod+K")` → "Command palette (⌘K)". */
 export const shortcutTitle = (label: string, shortcut: string, p: PlatformKind = platformKind()): string => `${label} (${formatShortcut(shortcut, p)})`;
+
+// The keys whose printed names differ between keyboards, as a sentence says them ("press Return", "hold Option").
+const KEY_WORDS: Record<string, [apple: string, other: string]> = {
+  enter: ["Return", "Enter"], return: ["Return", "Enter"], alt: ["Option", "Alt"], option: ["Option", "Alt"],
+  mod: ["Command", "Ctrl"], ctrl: ["Control", "Ctrl"], control: ["Control", "Ctrl"], backspace: ["Delete", "Backspace"],
+};
+
+/** A key's name inside a sentence, as this keyboard prints it: `keyWord("Enter")` is "Return" on Apple devices and "Enter"
+ *  elsewhere, `keyWord("Alt")` "Option" or "Alt", `keyWord("Mod")` "Command" or "Ctrl". A key with one name comes back as given. */
+export const keyWord = (key: string, p: PlatformKind = platformKind()): string => KEY_WORDS[key.toLowerCase()]?.[isApplePlatform(p) ? 0 : 1] ?? key;
+
+/** A press with the mouse and a key held: `keyClick("Alt")` is "Option-click" on a Mac and "Alt-click" elsewhere, `keyClick("Mod")` "⌘-click" or "Ctrl-click". */
+export const keyClick = (mod: string, p: PlatformKind = platformKind()): string => `${modOf(mod) === "mod" ? modKey(p) : keyWord(mod, p)}-click`;
+
+/** The system by name in a sentence ("while Windows asks for less motion"): "macOS", "Windows", or "your system" where there are many. */
+export const systemName = (p: PlatformKind = platformKind()): string => (p === "mac" ? "macOS" : p === "windows" ? "Windows" : "your system");
+
+/** What the system calls the app that shows a person's files: "Finder", "File Explorer", or "your file manager" where there are many. */
+export const fileManagerName = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "Finder" : p === "windows" ? "File Explorer" : "your file manager");
+
+/** Where a program's icon shows while it runs: "the Dock", "the taskbar", or "the app launcher" on Linux. */
+export const dockName = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "the Dock" : p === "windows" ? "the taskbar" : "the app launcher");
+
+/** The pad a laptop's fingers move the pointer on: "trackpad" on Apple devices, "touchpad" elsewhere. */
+export const trackpadName = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "trackpad" : "touchpad");
 
 // The modifiers as `aria-keyshortcuts` names them, in its order (Control, Alt, Shift, Meta).
 type AriaMod = "Control" | "Alt" | "Shift" | "Meta";
@@ -179,6 +252,16 @@ export function inShell(win: Window | undefined = typeof window === "undefined" 
   try { return !!win && win.parent !== win; } catch { return false; }
 }
 
+/** Whether scrollbars take room in the page ("classic") or float over it ("overlay"), measured on a hidden box. */
+function scrollbarKind(doc: Document, root: HTMLElement): "classic" | "overlay" {
+  const box = doc.createElement("div");
+  box.style.cssText = "position:absolute;visibility:hidden;width:60px;height:60px;overflow:scroll;scrollbar-width:auto";
+  root.appendChild(box);
+  const room = box.offsetWidth - box.clientWidth;
+  box.remove();
+  return room > 0 ? "classic" : "overlay";
+}
+
 /** Mark the document with its platform, pointer and shell host state (`html[data-platform]`, `html[data-pointer]`,
  *  `html[data-in-shell]`). Safe to call again. */
 export function applyPlatform(doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
@@ -190,6 +273,8 @@ export function applyPlatform(doc: Document | undefined = typeof document === "u
     el.setAttribute("data-pointer", pointerKind());
     if (inShell()) el.setAttribute("data-in-shell", "true");
     else el.removeAttribute?.("data-in-shell");
+    // Linux only: the desktop chooses between the two kinds (linux.css draws the classic ones).
+    if (doc && platformKind() === "linux" && !el.hasAttribute("data-scrollbars")) el.setAttribute("data-scrollbars", scrollbarKind(doc, el));
   } catch { /* a stubbed DOM */ }
 }
 

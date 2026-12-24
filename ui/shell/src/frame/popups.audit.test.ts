@@ -66,6 +66,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/circleIt.css": { holder: "frame/CircleIt.tsx", matches: /useOverlayHold\("circleit", /, }, // Circle it's prompt while it asks (labs.circleit); the pen trace takes no pointer events and may sit under a native page
   "frame/pointerTail.css": { holder: "frame/PointerTail.tsx", matches: /useOverlayHold\("pointer-tail-steer"\)/ }, // the Steer box (labs.pointertail); its menu is the kit's Popover, and the folded tail takes no pointer but its own and may sit under a native page
   "frame/remoteHand.css": { why: "the remote hand's second cursor (labs.remotehand): a pointer that takes no pointer events; over a native page it may sit under it, and the hand never presses inside a page in a pane" },
+  "frame/windowCaption.css": { why: "the window buttons on Windows, in the title bar where no native page is ever placed" },
   "frame/pop.css": { why: "the root of a pop-out window, which is the whole window" },
   "frame/voice/voice.css": { holder: "frame/voice/modeController.ts", matches: /occlude\(OCCLUSION_REASON\)/ },
   "frame/Frame.tsx": { why: "the first-run gate's skip button: onboarding has no native pages" },
@@ -132,7 +133,8 @@ describe("menus all go through the kit's Popover", () => {
   });
 
   it("nobody draws a menu by hand", () => {
-    const hand = tsx.filter((f) => /role="menu"/.test(readFileSync(f, "utf8"))).map(rel);
+    // `[role="menu"]` is a selector that finds the kit's menus, not a menu.
+    const hand = tsx.filter((f) => /(?<!\[)role="menu"/.test(readFileSync(f, "utf8"))).map(rel);
     // Overlays.tsx: the workspace list inside the move dialog (a list in a dialog, not a pop-up).
     expect(hand.filter((r) => r !== "frame/Overlays.tsx")).toEqual([]);
   });

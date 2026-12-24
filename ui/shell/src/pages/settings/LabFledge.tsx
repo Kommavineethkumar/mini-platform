@@ -2,7 +2,8 @@
 // (state/fledge.ts, docs/design/fledge.md step 6), each with its icon, whether its window is open, Open and Remove. Remove
 // closes the app's own window and takes its icon out of the Dock, the taskbar or the app launcher; the app stays in Mini.
 import { useState } from "preact/hooks";
-import { AppIcon, Button } from "@mini/kit";
+import { AppIcon, Button, dockName } from "@mini/kit";
+import { onLinux } from "../../state/desktopWords";
 import { api } from "../../api/client";
 import { listOwnApps, openOwnApp, removeOwnApp, type OwnApp } from "../../state/fledge";
 import { isDesktop } from "../../state/popWindows";
@@ -26,7 +27,7 @@ export function FledgeApps({ toast }: { toast: (text: string) => void }) {
   };
   const remove = (a: OwnApp) => askConfirm({
     title: `Remove ${nameOf(a)} as an app of its own?`,
-    body: "Its window closes and its icon leaves the Dock, the taskbar or the app launcher. The app stays in Mini, with everything in it.",
+    body: `Its window closes and its icon leaves ${onLinux("the taskbar and the app launcher", dockName())}. The app stays in Mini, with everything in it.`,
     confirm: "Remove", danger: true,
     run: () => act(a, () => removeOwnApp(a.appId), `${nameOf(a)} is back to being part of Mini only.`),
   });

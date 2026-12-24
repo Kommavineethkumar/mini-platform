@@ -105,6 +105,33 @@ describe("bodies", () => {
     expect(r.textContent).toBe("25%");
   });
 
+  it("says a ring's words once, and lists what is left beside it when the app names it", () => {
+    render(<WidgetCard size="m" title="Delivered today" data={{ kind: "progress", progress: { value: 3, max: 5, label: "Two before noon" } }} />, root);
+    expect(root.textContent?.split("Two before noon")).toHaveLength(2);
+    expect(root.querySelector(".wg-solid")?.textContent).toContain("2 left");
+    render(<WidgetCard size="m" title="Delivered today" data={{ kind: "progress", progress: { value: 3, max: 5 }, items: [{ title: "Lee Wong" }, { title: "Sara Holm" }] }} />, root);
+    expect(root.querySelector(".wg-glass")?.textContent).toContain("3 of 5");
+    expect(root.querySelector(".wg-solid")?.textContent).toMatch(/Lee Wong.*Sara Holm/);
+  });
+
+  it("says a chart's caption once", () => {
+    const points = [["Mon", 3], ["Tue", 7]] as [string, number][];
+    render(<WidgetCard size="m" title="This week" data={{ kind: "chart", caption: "Best on Tuesday", series: [{ name: "Best on Tuesday", points }] }} />, root);
+    expect(root.textContent?.split("Best on Tuesday")).toHaveLength(2);
+    render(<WidgetCard size="m" title="This week" data={{ kind: "chart", caption: "Best on Tuesday", series: [{ name: "Orders", points }] }} />, root);
+    expect(root.textContent).toMatch(/Orders.*Best on Tuesday/);
+  });
+
+  it("shows the figure an app gives for a chart, and the newest point without one", () => {
+    const series = [{ name: "", points: [["Mon", 3], ["Tue", 7], ["Wed", 5]] as [string, number][] }];
+    for (const size of ["s", "m"] as const) {
+      render(<WidgetCard size={size} title="This week" data={{ kind: "chart", chart: "bar", value: 15, series }} />, root);
+      expect([root.querySelector(".wv-value")?.textContent, root.textContent?.includes("since")]).toEqual(["15", false]);
+      render(<WidgetCard size={size} title="Weight" data={{ kind: "chart", series }} />, root);
+      expect(root.querySelector(".wv-value")?.textContent).toBe("5");
+    }
+  });
+
   it("marks the item that is now (the next one to come) in a timeline", () => {
     const now = 1_000_000_000;
     expect(nowIndex([{ title: "past", time: now - 3_600_000 }, { title: "next", time: now + 600_000 }, { title: "later", time: now + 7_200_000 }], now)).toBe(1);

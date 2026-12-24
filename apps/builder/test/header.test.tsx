@@ -127,139 +127,51 @@ describe("Working screen header", () => {
     await until(() => frameDoc().includes("<h1>Two</h1>"), "the second turn's app on the stage");
   });
 
-  it("the app name is renamed in place: Enter keeps the new name, Escape keeps the old one", async () => {
+  it("the app name opens Name and icon: Save keeps both as one step, and Undo takes them back", async () => {
     await mount();
+    const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+    const field = () => dialog()?.querySelector<HTMLInputElement>("input") ?? null;
+    const inDialog = (name: string) => [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+    const before = appName()?.textContent?.trim();
+    const icon = () => head()?.querySelector(".bd-work-name img")?.getAttribute("src");
+    const drawn = icon();
     await act(async () => { appName()?.click(); });
-    let field = head()?.querySelector<HTMLInputElement>('input[aria-label="App name"]');
-    expect(field).toBeTruthy();
-    expect(document.activeElement).toBe(field);
+    await until(() => field() !== null, "Name and icon");
+    expect(document.activeElement).toBe(field());
+    expect(inDialog("Save")?.disabled).toBe(true);
     await act(async () => {
-      if (!field) return;
-      field.value = "Score";
-      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      const f = field();
+      if (!f) return;
+      f.value = "Score";
+      f.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(appName()?.textContent?.trim()).toBe("Score");
-    expect(document.activeElement).toBe(appName());
+    await act(async () => { inDialog("Truck")?.click(); });
+    expect(inDialog("Truck")?.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { inDialog("Save")?.click(); });
+    await until(() => appName()?.textContent?.trim() === "Score", "the new name");
+    expect(dialog()).toBeNull();
+    expect(icon()).not.toBe(drawn);
+    await act(async () => { control("Undo")?.click(); });
+    await settle();
+    expect(appName()?.textContent?.trim()).toBe(before);
+    expect(icon()).toBe(drawn);
+  });
 
+  it("Cancel and an empty name change nothing", async () => {
+    await mount();
+    const before = appName()?.textContent?.trim();
     await act(async () => { appName()?.click(); });
-    field = head()?.querySelector<HTMLInputElement>('input[aria-label="App name"]');
+    await until(() => document.querySelector('[role="dialog"] input') !== null, "Name and icon");
     await act(async () => {
-      if (!field) return;
-      field.value = "Nope";
-      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      const f = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+      if (!f) return;
+      f.value = "  ";
+      f.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(appName()?.textContent?.trim()).toBe("Score");
-    expect(document.activeElement).toBe(appName());
-  });
-  it("keeps the name on blur without taking focus from where the person went", async () => {
-    await mount();
-    await act(async () => { appName()?.click(); });
-    const field = head()?.querySelector<HTMLInputElement>('input[aria-label="App name"]');
-    const chat = root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea");
-    expect(field).toBeTruthy();
-    expect(chat).toBeTruthy();
-    await act(async () => {
-      if (!field) return;
-      field.value = "Agenda board";
-      chat?.focus();
-    });
-    expect(appName()?.textContent?.trim()).toBe("Agenda board");
-    expect(document.activeElement).toBe(chat);
-  });
-});
-
-describe("More menu", () => {
-  it("for an app draft outside an organisation, leaves out the team, page-editing and bot rows", async () => {
-    await mount();
-    await openMore();
-    expect(control("More")?.getAttribute("aria-expanded")).toBe("true");
-    const rows = menuRows();
-    expect(rows).not.toContain("Share with my team");
-    expect(rows).not.toContain("Edit the page");
-    expect(rows).not.toContain("Try the bot");
-    expect(rows).toEqual(["About this app", "Keyboard shortcuts", "Code", "Export the project"]);
-  });
-
-  it("puts the developer rows under a \"For developers\" separator", async () => {
-    await mount();
-    await openMore();
-    const dev = menu()?.querySelector<HTMLElement>('[role="group"][aria-label="For developers"]');
-    expect(dev?.textContent).toContain("For developers");
-    expect([...(dev?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent?.trim())).toEqual(["Code", "Export the project"]);
-    expect(dev?.previousElementSibling?.getAttribute("role")).toBe("separator");
-  });
-
-  it("never has more than ten rows, and shows the team, page and bot rows when they apply", () => {
-    const all = moreRows({ visual: true, bot: true, org: true });
-    expect(all.length).toBeLessThanOrEqual(10);
-    expect(all.map((r) => r.label)).toEqual(expect.arrayContaining(["Share with my team", "Edit the page", "Try the bot"]));
-    expect(moreRows({ visual: false, bot: false, org: false })).toHaveLength(6);
-  });
-
-  it("the studio's panes an app no longer lists in More are one press away from Code", async () => {
-    await mount();
-    await openMore();
-    await pickRow("Code");
-    await settle();
-    const side = [...root.querySelectorAll(".bd-side button")].map((b) => b.textContent ?? "");
-    for (const pane of ["Widget", "Readiness", "Problems", "Ship"]) expect(side.some((t) => t.includes(pane)), pane).toBe(true);
-  });
-
-  const paneRows: [string, string][] = [
-    ["Code", "Code"],
-    ["Export the project", "Ship"],
-  ];
-  it.each(paneRows)("%s opens its pane, marked current, and Back to chat returns", async (row, pane) => {
-    await mount();
-    await openMore();
-    await pickRow(row);
-    await settle();
-    expect(menu()).toBeNull();
-    expect(head()).toBeNull();
-    const current = root.querySelector('.bd-side [aria-current="page"]');
-    expect(current?.textContent).toContain(pane);
-    expect(root.querySelectorAll('.bd-side [aria-current="page"]')).toHaveLength(1);
-    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Back to chat")?.click(); });
-    expect(head()).toBeTruthy();
-  });
-
-  it("Share with my team opens the Workshop pane inside an organisation", async () => {
-    const store = { subscribe: () => () => {} } as unknown as WorkshopStore;
-    await mount({ loadWorkshop: async () => store });
-    await openMore();
-    expect(menuRows()).toContain("Share with my team");
-    await pickRow("Share with my team");
-    await settle();
-    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Workshop");
-  });
-
-  it("opens on Start with No-code enabled, and Apps comes back to it", async () => {
-    await mount({ settings: () => ({ labsNoCode: true }) });
-    expect(root.querySelector(".bd-start")).toBeTruthy();
-    expect(head()).toBeNull();
-    const resume = root.querySelector<HTMLButtonElement>(".bd-start-continue");
-    expect(resume?.textContent).toContain("Tally");
-    await act(async () => { resume!.click(); });
-    expect(appName()?.textContent?.trim()).toBe("Tally");
-    await act(async () => { control("Apps")?.click(); });
-    expect(root.querySelector(".bd-start")).toBeTruthy();
-  });
-
-  it("Apps goes to the Start screen, where the other apps and a new one are", async () => {
-    await mount();
-    await act(async () => { control("Apps")?.click(); });
-    expect(root.querySelector(".bd-start")).toBeTruthy();
-    expect(head()).toBeNull();
-  });
-
-  it("Code keeps the model's last reply, collapsed", async () => {
-    await mount();
-    await openMore();
-    await pickRow("Code");
-    await settle();
-    const last = root.querySelector<HTMLDetailsElement>("details.bd-last");
-    expect(last?.open).toBe(false);
-    expect(last?.querySelector("summary")?.textContent).toBe("Last reply");
-    expect(last?.querySelector("pre")?.textContent).toBe("@@SAY second reply");
+    const press = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === name);
+    expect(press("Save")?.disabled).toBe(true);
+    await act(async () => { press("Cancel")?.click(); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(appName()?.textContent?.trim()).toBe(before);
   });
 });

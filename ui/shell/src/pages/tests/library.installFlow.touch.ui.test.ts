@@ -9,6 +9,7 @@ import { InstallFlow, ReadyDialog, ReviewDialog } from "../library/InstallFlow";
 import { apps } from "../../state/store";
 import { reviewLines } from "../library/logic";
 import { labTouch, resetLabsForTest } from "../../state/labs";
+import { hereWords } from "../common/hereWords";
 
 let root: HTMLElement;
 // The app icon is fetched from the host; there is none here.
@@ -39,7 +40,7 @@ it("lists the permissions with the switch off, as today", async () => {
   const text = document.body.textContent ?? "";
   expect(text).toContain("Review install");
   expect(text).toContain("Permissions");
-  expect(text).toContain("Open terminal sessions on this computer");
+  expect(text).toContain(hereWords("Open terminal sessions on this computer"));
   expect(document.body.querySelector('[data-testid="capability-map"]')).toBeNull();
   expect(document.body.querySelectorAll('input[type="checkbox"]').length).toBe(2);
 });
@@ -54,7 +55,7 @@ it("shows the map in place of the list with the switch on", async () => {
   const pty = map.querySelector<HTMLElement>('[data-cap="host.pty"]')!;
   expect(pty.dataset.state).toBe("lit");
   expect(pty.hasAttribute("data-amber")).toBe(true);
-  expect(pty.textContent).toContain("Open terminal sessions on this computer");
+  expect(pty.textContent).toContain(hereWords("Open terminal sessions on this computer"));
   expect(map.querySelector<HTMLElement>('[data-cap="host.process"]')!.dataset.state).toBe("dim");
   expect(map.querySelector<HTMLElement>('[data-cap="storage.kv"]')!.textContent).toContain("Automatic.");
 });

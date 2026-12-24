@@ -236,7 +236,7 @@ export function Members() {
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} /> },
               { key: "role", title: "Role", width: 140, render: roleCell },
               { key: "status", title: "Status", width: 100, render: (m) => <StatusPill status={m.status} /> },
-              ...(manage ? [{ key: "act", title: "", width: 150, align: "right" as const, render: actions }] : []),
+              ...(manage ? [{ key: "act", title: <span class="sr-only">Actions</span>, width: 150, align: "right" as const, render: actions }] : []),
             ]} /></TableRows>
           )}
         </Async>
@@ -258,7 +258,7 @@ export function Members() {
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} /> },
               { key: "role", title: "Role they had", width: 150, render: (m) => ROLE_LABEL[m.role as OrgRole] ?? m.role },
               { key: "left", title: "Can be restored", width: 170, render: (m) => <span class="muted">{daysLeftText(m)}</span> },
-              { key: "act", title: "", width: 110, align: "right", render: restoreButton },
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 110, align: "right", render: restoreButton },
             ]} /></TableRows></>
           )}
         </Async>
@@ -281,7 +281,7 @@ export function Members() {
               { key: "role", title: "Role", width: 110, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
               { key: "state", title: "Status", width: 120, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
               { key: "dates", title: "Dates", width: 240, render: (i) => <span class="muted">{inviteDates(i)}</span> },
-              { key: "act", title: "", width: 90, align: "right", render: revokeButton },
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: revokeButton },
             ]} /></TableRows>
           )}
         </Async>
@@ -302,7 +302,7 @@ const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 da
 export function CodeRow({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-      <span class="muted" style={{ width: 80, fontSize: "var(--fs-sm)" }}>{label}</span>
+      <span class="muted" style={{ flex: "none", minWidth: 80, whiteSpace: "nowrap", fontSize: "var(--fs-sm)" }}>{label}</span>
       <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: "var(--fs-sm)" }} /><CopyButton text={value} />
     </div>
   );
@@ -724,7 +724,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
   return (
     <Dialog title={`Invite people to ${s.org.name}`} sub="Each person gets their own invitation." width={600} onClose={close}
-      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><Button kind="primary" disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
+      footer={<><Button kind="ghost" disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><span style={{ flex: 1 }} /><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" title={!emails.length && !draft.trim() ? "Add at least one email address first" : undefined} disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
       {resuming}
       <div>
         <label class="lbl" for="invite-emails">People</label>

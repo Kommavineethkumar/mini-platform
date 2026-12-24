@@ -188,6 +188,9 @@ h1, h2, h3, p { margin: 0; }
   align-items: start;
 }
 .item-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-direction: column;
   background: var(--c-card-c, var(--raised));

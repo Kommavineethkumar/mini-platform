@@ -1,5 +1,6 @@
 // Small pure helpers (unit-tested).
 
+import { isTeamWorkspace } from "@mini/types/workspace";
 /** Strip the account prefix a host adds to ids ("acct_1/ws_2" -> "ws_2"). */
 export function bare(id: string | undefined | null): string {
   if (!id) return "";
@@ -36,9 +37,7 @@ export function workspaceDisplayNames(workspaces: readonly WorkspaceLabelInput[]
 }
 
 export function isLocalContext(ctx: { account?: string; workspace?: string } | undefined | null): boolean {
-  if (!ctx) return true;
-  if (!ctx.account) return true;
-  return !!ctx.workspace && ctx.workspace.startsWith("local:");
+  return !isTeamWorkspace(ctx);
 }
 
 const EMAIL = /^[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]{2,}$/;
@@ -132,7 +131,7 @@ export function hourlyBuckets(times: number[], now = Date.now()): number[] {
 
 export function fmtTime(ms: number | undefined | null): string {
   if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 946_684_800_000) return "";
-  return new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 export function fmtDate(ms: number | undefined | null): string {
   // Anything before 2000 is a missing or zeroed timestamp (or seconds written as milliseconds), never a real date for this product: show nothing rather than 1970.
@@ -151,13 +150,14 @@ export function whenOptions(now: number = Date.now()): WhenOption[] {
   let toFri = (5 - d.getDay() + 7) % 7;
   let friday = at18(d, toFri);
   if (friday <= now + 3_600_000) friday = at18(d, toFri + 7);
-  const fmt = (t: number) => new Date(t).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  // The clock alone: cutting it out of a longer string left only "PM" where the time is written with one.
+  const clock = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const out: WhenOption[] = [
     { value: "now", label: "Now", at: now },
     { value: "1h", label: "In 1 hour", at: now + 3_600_000 },
-    { value: "tomorrow", label: `Tomorrow ${fmt(tomorrow).split(" ").slice(-1)[0]}`, at: tomorrow },
+    { value: "tomorrow", label: `Tomorrow, ${clock(tomorrow)}`, at: tomorrow },
   ];
-  if (Math.abs(friday - tomorrow) > 3_600_000) out.push({ value: "friday", label: `Friday ${fmt(friday).split(" ").slice(-1)[0]}`, at: friday });
+  if (Math.abs(friday - tomorrow) > 3_600_000) out.push({ value: "friday", label: `Friday, ${clock(friday)}`, at: friday });
   out.push({ value: "custom", label: "Pick a date and time" });
   return out;
 }

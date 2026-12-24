@@ -24,6 +24,8 @@ describe("island.setMode handshake", () => {
     expect(s.sent).toEqual([{ mini: 1, type: "island.mode", id: expect.any(String), mode: "bar" }]);
     s.send(ev({ re: s.sent[0].id }));
     const a = await p;
+    expect(parseIslandModeEvent(ev({ safeRight: 138 }))?.safeRight).toBe(138);
+    expect(parseIslandModeEvent(ev({ safeRight: "138" }))?.safeRight).toBeUndefined();
     expect(a).toMatchObject({ mode: "bar", from: "rest", phase: "start", durationMs: 540, safeLeft: 12, unsolicited: false });
     expect(island.mode).toBe("bar");
   });

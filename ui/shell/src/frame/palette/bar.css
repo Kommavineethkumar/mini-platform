@@ -2,8 +2,6 @@
    pane: Palette.tsx sets left (its centre: the palette keeps translateX(-50%)), width and --pal-top from the pane's box,
    so the max-height rule in styles.css still keeps it clear of the window's bottom. */
 .palette.anchored .pal-head { padding: var(--sp-25) var(--sp-3); }
-/* Smaller than today's palette, so the detail panel gives the list room. */
-.palette.anchored .pal-detail { width: min(320px, 44%); }
 
 /* Following focus or a resize moves the bar; with reduced motion it jumps (the token is also 1 ms then). */
 @media (prefers-reduced-motion: no-preference) {
@@ -122,4 +120,9 @@
     border-top: var(--bw) solid var(--hair);
     background: var(--sheet);
   }
+}
+/* The same over a narrow pane in a wide window: the launcher is too narrow for a list and a side, so the list has it all. */
+@container pal-root (max-width: 40em) {
+  .pal-detail:not(.asking) { display: none; }
+  .pal-detail.asking { position: absolute; inset: auto 0 0; width: auto; max-height: 80%; border-left: 0; border-top: var(--bw) solid var(--hair); background: var(--sheet); }
 }

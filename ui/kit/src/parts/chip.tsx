@@ -17,13 +17,16 @@
 //   tone       neutral (default) · ok · agent · warn · danger · progress · private: the status washes, as Pill.
 //   size       md (default) · sm (smaller type and padding). Interactive chips of both sizes and the × are --hit-sm, which
 //              density and a coarse pointer resize, so compact keeps it crisp and a finger gets a full target.
-//   slots      `icon` (a kit icon name) or `lead` (anything: an avatar, a thumbnail), `count` (a trailing number).
+//   slots      `icon` (a kit icon name) or `lead` (anything: an avatar, a thumbnail), `count` (a trailing number, which rolls
+//              to its new value after a press: roll.tsx).
 //
 // ChipGroup is the row: role="group" with a name, wrapping, with the kit's gap.
 import { ComponentChildren, JSX } from "preact";
 import { useRef } from "preact/hooks";
 import { Icon } from "../components";
+import { focusPlace, giveBack } from "../focusPlace";
 import { IconName } from "../icons";
+import { RollingTally } from "../roll";
 import "./chip.css";
 
 export type ChipTone = "neutral" | "ok" | "agent" | "warn" | "danger" | "progress" | "private";
@@ -74,9 +77,14 @@ export function Chip(props: { children?: ComponentChildren; tone?: ChipTone; siz
     if (disabled || !onRemove) return;
     const chip = ref.current;
     const next = neighbour(chip);
+    const place = chip?.contains(document.activeElement) ? focusPlace(document.activeElement) : null;
     onRemove();
     // The caller drops the chip on its next render; focus moves on only once it is gone (a confirm may keep it).
-    setTimeout(() => { if (chip && !chip.isConnected && next?.isConnected) next.focus(); }, 0);
+    // One that leaves later (the server had to agree) takes the keyboard with it unless its neighbour gets it then.
+    setTimeout(() => {
+      if (chip && !chip.isConnected) { if (next?.isConnected) next.focus(); }
+      else if (place && document.activeElement === place.el) giveBack(place);
+    }, 0);
   };
   const keys = (e: KeyboardEvent) => {
     if (!onRemove || (e.key !== "Delete" && e.key !== "Backspace")) return;
@@ -90,7 +98,7 @@ export function Chip(props: { children?: ComponentChildren; tone?: ChipTone; siz
       {pressed && <Icon name="check" size={iconPx} />}
       {icon && <Icon name={icon} size={iconPx} />}
       {children !== undefined && <span class="mini-chip-t">{children}</span>}
-      {count !== undefined && <span class="num mini-chip-n">{count}</span>}
+      {typeof count === "number" || typeof count === "string" ? <RollingTally class="num mini-chip-n" value={count} /> : count !== undefined && <span class="num mini-chip-n">{count}</span>}
     </>
   );
   // A static body named by `label`: the label is read, the visible text is not (it would be read twice).

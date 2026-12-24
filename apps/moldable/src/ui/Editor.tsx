@@ -1,6 +1,7 @@
 // A plain textarea with a line-number gutter. Tab indents; Escape then Tab leaves it (so keyboard users are never trapped).
 import { useRef } from "preact/hooks";
 import { Icon } from "@mini/kit";
+import { macCtrl } from "./hooks";
 
 export type RunMode = "run" | "inspect" | "print";
 
@@ -16,7 +17,7 @@ export function Editor({ value, onChange, errorLine, onRun }: Props) {
     const wasEscaped = escaped.current;
     escaped.current = e.key === "Escape";
     if (mod && e.key === "Enter") onRun(e.shiftKey ? "inspect" : "run");
-    else if (mod && e.key.toLowerCase() === "p") onRun("print");
+    else if (mod && !macCtrl(e) && e.key.toLowerCase() === "p") onRun("print");
     else if (e.key === "Tab" && !e.shiftKey && !wasEscaped && !mod && !e.altKey) {
       t.setRangeText("  ", t.selectionStart, t.selectionEnd, "end");
       onChange(t.value);

@@ -2,6 +2,8 @@
 // Pure data and lookups, so the page, its search and the command palette all read the same names and cannot drift apart.
 // Every section keeps its id: old links, aliases and search results still land where the setting lives.
 
+import { onLinux } from "../../state/desktopWords";
+
 export type Section = "appearance" | "general" | "tabs" | "shortcuts" | "menubar" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "channels" | "handoff" | "labs";
 
 export interface NavTab {
@@ -25,14 +27,14 @@ export interface NavItem {
 
 export const SETTINGS_NAV: readonly NavItem[] = [
   { id: "general", label: "General", icon: "gear", tabs: [
-    { section: "general", label: "General", keywords: ["start page", "layout", "login", "background", "tips", "quicklinks", "import"] },
+    { section: "general", label: "General", keywords: ["start page", "layout", "login", "background", "tips", "quicklinks", "import", "launcher", "commands", "aliases", "hidden"] },
     { section: "tabs", label: "Tabs", keywords: ["tab layout", "sleep", "tidy", "tab groups", "memory"] },
     // Its own side-list item until round 2; a tab here keeps the list within ten, and its id and address are unchanged.
     { section: "shortcuts", label: "Shortcuts", keywords: ["keyboard", "keys", "hotkeys", "hyper key"] },
   ] },
   { id: "appearance", label: "Appearance", icon: "eye", tabs: [
     { section: "appearance", label: "Look", keywords: ["theme", "dark", "light", "sidebar", "accent", "text size", "font", "contrast", "motion", "density", "accessibility"] },
-    { section: "menubar", label: "Menu bar", keywords: ["tray", "popover", "widgets", "quick actions"] },
+    { section: "menubar", label: onLinux("System tray", "Menu bar"), keywords: ["tray", "popover", "widgets", "quick actions"] },
   ] },
   { id: "notifications", label: "Notifications", icon: "bell", tabs: [
     { section: "notifications", label: "Notifications", keywords: ["alerts", "banners", "do not disturb"] },

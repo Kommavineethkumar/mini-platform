@@ -443,8 +443,56 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .load-said { flex: none; margin: 0; padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 /* Too narrow for the words: the bar stays, and the words are in its tooltip and for a screen reader. */
 @container sched-app (max-width: 640px) { .schedule-app .load-words { display: none; } }
+/* A phone's width: the day's name sits over its number, so seven days still fit with the largest text. */
+@container sched-app (max-width: 420px) {
+  .schedule-app .day-head { flex-flow: column nowrap; align-items: center; justify-content: flex-start; gap: 0; padding-inline: 0; letter-spacing: 0; }
+  .schedule-app .day-head .day-load { flex: none; align-self: stretch; }
+}
 /* The bar's colours are dropped where the system chooses them: it takes the system's own. */
 @media (forced-colors: active) { .schedule-app .load-bar { outline: 1px solid CanvasText; } .schedule-app .load-fill { background: Highlight; } }
 
 /* ---------------------------------------------------------------- end a little early (Labs: labsEndEarly), under the form's times */
 .event-form .early-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); margin: calc(-1 * var(--sp-15)) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- share when you are free (Labs: labsShareFree), a panel from More */
+.share-free { display: flex; flex-direction: column; gap: var(--sp-2); }
+.share-free .share-choose { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-bottom: var(--sp-1); }
+.share-free h3.lbl { margin: 0; }
+/* The list scrolls in itself, so the text it makes stays in sight below it. */
+.share-free .share-times { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 28vh; margin: 0; padding: var(--sp-05) var(--sp-1); overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.share-free .share-time { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); font-variant-numeric: tabular-nums; }
+.share-free .share-long { color: var(--muted); }
+.share-free .share-text { display: block; width: 100%; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; resize: none; }
+.share-free .share-by { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.share-said { color: var(--muted); font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- everyone's day (Labs: labsEveryonesDay), in place of Day's one column */
+.schedule-app .together-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .together-line p { flex: 0 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+/* One area scrolls both ways. The names stay at its top and the hours at its left. */
+.schedule-app .together-scroll { isolation: isolate; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-padding: var(--sp-6) 0 0 var(--gutter); }
+.schedule-app :is(.together-names, .together-body) { display: flex; min-width: calc(var(--gutter) + var(--people) * 112px); /* style-ok: the narrowest a column still reads at */ }
+.schedule-app .together-names { position: sticky; top: 0; z-index: 5; /* style-ok: the names stay over the events that scroll under them, inside this area only */ border-bottom: 1px solid var(--hair); background: var(--ground); }
+.schedule-app .together-name { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-05); min-height: var(--hit); padding: 0 var(--sp-05) 0 var(--sp-15); border-left: 1px solid var(--hair); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+/* Leaving someone out rests out of sight like "Join link": the name reveals it on hover or focus. */
+.schedule-app .together-name .ib { opacity: 0; }
+.schedule-app .together-name:hover .ib, .schedule-app .together-name:focus-within .ib { opacity: 1; }
+@media (hover: none) {
+  .schedule-app .together-name .ib { opacity: 1; }
+}
+.schedule-app .together-scroll .gutter { position: sticky; left: 0; z-index: 4; /* style-ok: the hours stay over the events, under the names, inside this area only */ background: var(--ground); }
+.schedule-app .together-cols { position: relative; flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(var(--people), minmax(0, 1fr)); }
+/* The columns lie over the open times and let a press between their events through to them. */
+.schedule-app .together-col { margin: 0; padding: 0; list-style: none; pointer-events: none; }
+.schedule-app .together-col .ev { pointer-events: auto; }
+.schedule-app .together-col .ev .ev-body { touch-action: auto; }
+.schedule-app .together-col .ev.faint { opacity: var(--op-disabled); }
+.schedule-app .together-busy { --k: var(--muted); --k-wash: var(--fill2); --k-ink: var(--ink2); }
+.schedule-app .together-open { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; }
+.schedule-app .together-open li { position: absolute; left: 0; right: 0; background: var(--ok-wash); }
+.schedule-app .together-open button { display: flex; align-items: flex-start; width: 100%; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.schedule-app .together-open button:hover { background: var(--ok-wash); }
+.schedule-app .together-open button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The word stays in sight at the left edge while the columns scroll under it. */
+.schedule-app .together-word { position: sticky; left: var(--gutter); display: inline-block; padding: var(--sp-05) var(--sp-15); color: var(--ok-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) { .schedule-app .together-open li { outline: 1px dashed CanvasText; outline-offset: -1px; } }

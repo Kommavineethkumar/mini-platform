@@ -128,6 +128,9 @@ importers:
 
   apps/builder:
     dependencies:
+      '@mini/boardkit':
+        specifier: workspace:*
+        version: link:../../ui/boardkit
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit

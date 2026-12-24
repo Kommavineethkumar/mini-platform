@@ -38,7 +38,7 @@ describe("One surface on the Team board", () => {
   it("only the personal board, open and writable, holds a linked card; a team board is refused and says why", () => {
     const ok = { personal: true, loaded: true, canWrite: true };
     expect(surfaceRefusal(ok)).toBeNull();
-    expect(surfaceRefusal({ ...ok, personal: false })).toBe("This is your team's board, and a linked card stays on this device. Only your personal board, in a local workspace, can hold one.");
+    expect(surfaceRefusal({ ...ok, personal: false })).toBe("This is your team's board, and a linked card stays on this device. Only your personal board, in a personal workspace, can hold one.");
     expect(surfaceRefusal({ ...ok, loaded: false })).toMatch(/not open yet/);
     expect(surfaceRefusal({ ...ok, canWrite: false })).toMatch(/view only/);
   });

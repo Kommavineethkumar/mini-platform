@@ -126,7 +126,7 @@ await run("tide", s, [
   ["Tide off with Missed notices on: no line and nothing collects; the line is gone", async () => {
     await raise();
     await away();
-    await setLab(page, "Tide", false);
+    await setLab(page, "Notices that wait while you read", false);
     await wait(300);
     await back();
     await clearToasts();
@@ -164,10 +164,10 @@ await run("tide", s, [
         t.removeEventListener = (n, ...rest) => { if (["focus", "blur", "visibilitychange"].includes(n)) log.rm[key(n)] = (log.rm[key(n)] ?? 0) + 1; return r(n, ...rest); };
       }
     });
-    await setLab(page, "Tide", true);
+    await setLab(page, "Notices that wait while you read", true);
     await wait(200);
     const on = await page.evaluate(() => JSON.parse(JSON.stringify(window.__ev)));
-    await setLab(page, "Tide", false);
+    await setLab(page, "Notices that wait while you read", false);
     await wait(200);
     const off = await page.evaluate(() => JSON.parse(JSON.stringify(window.__ev)));
     for (const k of ["w:focus", "w:blur", "d:visibilitychange"]) {
@@ -177,7 +177,7 @@ await run("tide", s, [
   }],
   ["Tide back on after a toast raised with it off: it picks up pause and countdown (flip with a toast on screen)", async () => {
     await raise();
-    await setLab(page, "Tide", true);
+    await setLab(page, "Notices that wait while you read", true);
     await page.locator(".mini-toast").first().waitFor();
     await wait(300);
     assert((await page.locator(".mini-toast .tbar").count()) > 0, "no countdown after Tide went on with a toast up");
@@ -193,7 +193,7 @@ await run("tide", s, [
   }],
   ["Everything off again: nothing drawn", async () => {
     await setLab(page, "Missed notices", false);
-    await setLab(page, "Tide", false);
+    await setLab(page, "Notices that wait while you read", false);
     await wait(300);
     assert((await lineCount()) === 0, "line left");
     await reload(page);

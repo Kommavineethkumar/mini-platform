@@ -1,6 +1,7 @@
 import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
 import { handleNativePageFocus } from "./state/menusCore";
 import { receiveFullScreen } from "./state/fullScreen";
+import { receiveDesktopAccent } from "./state/desktopAccent";
 import { receiveWindowKey } from "./state/windowKey";
 import { render } from "preact";
 import { installAssetRecovery } from "./state/assetRecovery";
@@ -23,6 +24,7 @@ import "./frame/frames/tint/tint.css";
 import "./motion.css";
 import "./frame/unfold.css";
 import "./frame/fledge.css";
+import "./frame/linux.css";
 import { isLabKey, isRecentAct, isRunKey, isShellKey } from "@mini/types/shellKeys";
 import { App, preloadWindow } from "./App";
 import { windowModule } from "./windowModule";
@@ -32,7 +34,7 @@ import { receiveScreenShared } from "./state/glanceSafeStore";
 import { isDesktop, parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
 import { receiveShortcutResult } from "./state/menubarKey";
-import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeSent } from "./state/runtimeBus";
+import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeShowTab, receiveRuntimeSent } from "./state/runtimeBus";
 import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 import { installViewport } from "./frame/viewport";
 import { installTooltips } from "./state/tooltipSetup";
@@ -75,6 +77,7 @@ function bootShell() {
       runtimeAbsorb(m: unknown): boolean;
       runtimeSent(m: unknown): boolean;
       runtimeSendAll(m: unknown): boolean;
+      runtimeShowTab(m: unknown): boolean;
       paletteShown(m: unknown): boolean;
       paletteDispatch(m: unknown): boolean;
       clipboardHistory(m: unknown): boolean;
@@ -92,6 +95,7 @@ function bootShell() {
       islandShape(m: unknown): boolean;
       fullScreen(on: unknown): boolean;
       windowKey(on: unknown): boolean;
+      desktopAccent(hex: unknown): boolean;
       screenShared(on: unknown): boolean;
     };
   }).__MINI_SHELL__ = {
@@ -133,6 +137,7 @@ function bootShell() {
     runtimeAbsorb: receiveRuntimeAbsorb,
     runtimeSent: receiveRuntimeSent,
     runtimeSendAll: receiveRuntimeSendAll,
+    runtimeShowTab: receiveRuntimeShowTab,
     // Global floating palette, menu bar popover, and native App Menu sync.
     paletteShown: receivePaletteShown,
     paletteDispatch: receivePaletteDispatch,
@@ -157,6 +162,8 @@ function bootShell() {
     fullScreen: receiveFullScreen,
     // The window became or resigned key (state/windowKey.ts): the chrome and the sidebar selection dim while it is not.
     windowKey: receiveWindowKey,
+    // Linux: the desktop's accent colour, which System stands for (state/desktopAccent.ts).
+    desktopAccent: receiveDesktopAccent,
     // Glance-safe (Labs, state/glanceSafeStore.ts): the screen is being shared. A slot for the desktop; none sends it yet.
     screenShared: receiveScreenShared,
   };
@@ -194,6 +201,8 @@ function bootShell() {
       void import("./frame/Palette").catch(() => {});
     });
     if (isRuntimeWindow) void import("./frame/PopWindow").catch(() => {}); // the runtime window's panes, one hop sooner
+    // A tab this window holds, pressed in another window's sidebar.
+    whenIdle(() => { void import("./frame/sidebar/tabFromWindow").then((m) => { m.startTabFromWindow(); }, () => {}); });
     // Kin (Labs): another window's ask to bring one of this window's tabs to the front (frame/sidebar/kinShowTab.ts). Its own
     // chunk, once the window is quiet; it reads nothing until asked, and acts only while Kin is on here.
     whenIdle(() => { void import("./frame/sidebar/kinShowTab").then((m) => { m.startShowTab(); }, () => {}); });

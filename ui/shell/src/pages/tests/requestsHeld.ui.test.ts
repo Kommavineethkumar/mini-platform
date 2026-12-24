@@ -55,7 +55,7 @@ const rows = () => [...root.querySelectorAll<HTMLButtonElement>("button.row")];
 /** Each row's summary, the second line of its words. */
 const summaries = () => rows().map((b) => b.children[1]?.children[1]?.textContent ?? "");
 const tab = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === name);
-const detailTitle = () => root.querySelector("h2")?.textContent ?? "";
+const detailTitle = () => root.querySelector("h2.t-title")?.textContent ?? "";
 const page = () => h(RequestsPage, { navigate() {}, openApp() {}, toast() {}, params: {} } as unknown as PageProps);
 /** A live change as the shell hears it: the store's read of what waits again, which reads the page again; waits for that read. */
 const live = async () => {

@@ -44,8 +44,8 @@ export const isScopeGroup = (g: PaletteGroup): g is ScopeGroup => !!g.key?.start
 /** What a screen reader hears for a heading: "Browser, 3 results". */
 export const scopeGroupLabel = (g: Pick<ScopeGroup, "title" | "count">): string => `${g.title}, ${g.count} ${g.count === 1 ? "result" : "results"}`;
 
-/** The label in the head: "Scoped to Design". A workspace without a name reads as "this workspace". */
-export const scopedLabel = (workspaceName: string | undefined): string => `Scoped to ${workspaceName?.trim() || "this workspace"}`;
+/** The label in the head: "Only looking in Design". A workspace without a name reads as "this workspace". */
+export const scopedLabel = (workspaceName: string | undefined): string => `Only looking in ${workspaceName?.trim() || "this workspace"}`;
 
 /** The line shown while the scoped search has nothing to show. */
 export function scopedEmpty(query: string, minChars: number, workspaceName: string | undefined): string {

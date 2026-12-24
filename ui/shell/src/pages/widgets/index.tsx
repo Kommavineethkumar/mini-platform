@@ -6,9 +6,10 @@ import { normalizeWidgetStyle, type WidgetStyleMode } from "@mini/types";
 import type { WidgetPlacement } from "@mini/types";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { useSettleSm } from "../common/hooks";
+import { useRowMotion, useSettleSm } from "../common/hooks";
 import { filterGallery, SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { removeFromSidebar, sidebarWidgets, styleInSidebar } from "../../state/widgets";
+import { SaidWhenSettled } from "../common/said";
 import { PreviewCard } from "./Gallery";
 import { GalleryGrid, useGallery } from "./Gallery";
 import { SuggestedShelf } from "./Suggested";
@@ -34,11 +35,12 @@ export function WidgetsPage(props: PageProps) {
           <span style={{ flex: 1 }} />
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search widgets" />
         </div>
+        <SaidWhenSettled text={(q.trim() || where !== "all") && !g.loading ? (shown.length ? `${shown.length} ${shown.length === 1 ? "widget matches" : "widgets match"}` : "No widgets match") : ""} />
         <SidebarShelf widgets={g.widgets} />
         <SuggestedShelf />
         {g.error ? <ErrorState error={g.error} cause={g.cause} onRetry={g.reload} title="Mini cannot load the gallery" safe="Your widgets were not changed." />
           : g.loading ? <Loading rows={4} />
-          : <div ref={grid}><GalleryGrid widgets={shown} tree={g.tree} toast={props.toast} onPlaced={() => void g.reload()}
+          : <div ref={grid}><h2 class="sr-only">All widgets</h2><GalleryGrid widgets={shown} tree={g.tree} toast={props.toast} onPlaced={() => void g.reload()}
               empty={{ title: q || where !== "all" ? "No widgets match" : "No widgets yet", sub: q || where !== "all" ? "Try another search." : "Apps that offer widgets show up here, installed or not." }} /></div>}
       </Body>
     </Page>
@@ -48,18 +50,21 @@ export function WidgetsPage(props: PageProps) {
 /** The widgets in the sidebar, with the per-widget theme (Auto follows Mini, Light and Dark pin that one widget) and Remove. */
 function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
   const list = sidebarWidgets.value;
+  // A widget added below settles into the shelf, and one removed leaves it.
+  const shelf = useRef<HTMLDivElement>(null);
+  useRowMotion(shelf, list.map((w) => w.id));
   return (
     <section class="wg-side" aria-label="In your sidebar">
       <div class="wg-side-h"><h2>In your sidebar</h2><span class="muted num">{list.length} of {SIDEBAR_WIDGETS_MAX}</span></div>
       {!list.length ? <EmptyPanel size="compact" icon={null} title="Nothing yet." body="Add a widget below, or drag a card onto the sidebar." /> : (
-        <div class="wg-side-list">
+        <div class="wg-side-list" ref={shelf}>
           {list.map((w) => {
             const g = widgets.find((x) => x.appId === w.app && x.widget === w.widget);
             const style = normalizeWidgetStyle(w.style);
             const title = g?.title ?? w.widget;
             return (
               // The theme and Remove rest until the row is hovered or focused (frame/quiet.css); they stay in the tab order.
-              <div class="wg-side-i" key={w.id} data-widget={`${w.app}/${w.widget}`} data-rest-scope="">
+              <div class="wg-side-i" key={w.id} data-flip-key={w.id} data-widget={`${w.app}/${w.widget}`} data-rest-scope="">
                 {g && <div class="wg-side-pv"><PreviewCard w={g} size="s" width={96} /></div>}
                 <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? w.app}</span></div>
                 <span data-rest="hover">

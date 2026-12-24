@@ -6,8 +6,11 @@ import type { PaletteItem, PaletteKind } from "../../state/rank";
 
 /** A pane narrower than this keeps today's window-centred palette: an anchored bar would be too cramped to read. */
 export const BAR_MIN_PANE = 420;
-/** The widest an anchored bar gets (today's palette is up to 740 px; anchored bars are smaller, as in screen 07). */
-export const BAR_MAX_WIDTH = 640;
+/** An anchored bar's usual width (screen 07), and the widest it gets: over a wide pane it takes `BAR_SHARE` of the pane, so
+ *  it keeps its proportion there and still leaves the pane it acts on in view. */
+export const BAR_WIDTH = 640;
+export const BAR_MAX_WIDTH = 860;
+export const BAR_SHARE = 0.62;
 /** Space kept between the bar and the pane's sides, and between the bar and the window's edges. */
 export const BAR_PANE_INSET = 12;
 export const BAR_EDGE = 8;
@@ -34,11 +37,12 @@ export interface BarPlacement {
 
 /**
  * Where the bar opens over a pane: centred on it, just under its header, clamped to the window. Null (today's centred
- * palette) when there is no pane box or the pane is narrower than `BAR_MIN_PANE`.
+ * palette) when there is no pane box or the pane is narrower than `BAR_MIN_PANE`. `scale` is the person's text size: larger
+ * words get a wider bar, as far as the pane goes.
  */
-export function barPlacement(pane: BarPaneRect | null | undefined, win: { w: number; h: number }): BarPlacement | null {
+export function barPlacement(pane: BarPaneRect | null | undefined, win: { w: number; h: number }, scale = 1): BarPlacement | null {
   if (!pane || !(pane.width >= BAR_MIN_PANE) || !(pane.height > 0)) return null;
-  const width = Math.max(0, Math.min(BAR_MAX_WIDTH, pane.width - 2 * BAR_PANE_INSET, win.w - 2 * BAR_EDGE));
+  const width = Math.max(0, Math.min(Math.min(Math.max(BAR_WIDTH, pane.width * BAR_SHARE), BAR_MAX_WIDTH) * scale, pane.width - 2 * BAR_PANE_INSET, win.w - 2 * BAR_EDGE));
   if (width <= 0) return null;
   const paneCentre = pane.left + pane.width / 2;
   const half = width / 2;

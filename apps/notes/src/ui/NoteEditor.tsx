@@ -4,7 +4,7 @@
 // which note it last showed, so another note settles into place).
 import type { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
@@ -87,6 +87,27 @@ function selKey(sel: Sel): string {
   return sel.kind === "note" || sel.kind === "trash" ? `${sel.kind}:${sel.id}` : sel.kind;
 }
 
+/**
+ * What a screen reader hears about saving. Notes saves at every pause in typing, so "Saved" is said for the first save of a
+ * note and for the one that follows a failure; a failure is always said (`err` empty: a card on screen already says it).
+ */
+function useSaveWords(note: string, save: SaveState, err: string): string {
+  const [words, setWords] = useState("");
+  const heard = useRef({ note, saved: false });
+  useEffect(() => {
+    const was = heard.current;
+    // A new note gets its id on its first save: it is the same note.
+    if (was.note !== note) {
+      heard.current = { note, saved: was.note === "new" && was.saved };
+      if (was.note !== "new") setWords("");
+    }
+    if (save === "saved" && !heard.current.saved) { heard.current.saved = true; setWords("Saved"); }
+    else if (save === "stored") setWords("Stored text matches your draft");
+    else if (save === "error") { heard.current.saved = false; setWords(err); }
+  }, [note, save, err]);
+  return words;
+}
+
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
@@ -125,6 +146,7 @@ export function NoteEditor({
   if (drawn.current.mode !== mode) drawn.current = { mode, visit, top: drawn.current.visit === visit ? topLine(taRef.current, previewRef.current) : 0 };
   else drawn.current.visit = visit;
   useLayoutEffect(() => { if (drawn.current.top) scrollToTopLine(drawn.current.top, taRef.current, previewRef.current); }, [mode]);
+  const saveWords = useSaveWords(key, save, failCard ? "" : checkSavedNote ? saveErr ?? "" : `Not saved: ${saveErr}`);
   const quickInsert = useLabSwitch("labsQuickInsert");
   const related = useLabSwitch("labsRelated");
   const noteTables = useLabSwitch("labsNoteTables");
@@ -249,7 +271,9 @@ export function NoteEditor({
                   : undefined} />
             </div>
           )}
-          <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
+          {/* The words and the save state change with every pause in typing, so the bar is read when asked for and the line under it speaks. */}
+          <span class="sr-only" role="status">{saveWords}</span>
+          <div class="foot" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
             {save === "saving" && <><Spinner color="currentColor" /> Saving…</>}
             {blank && <>Saves as you type</>}
             {save === "saved" && !previewing && !blank && <><Icon name="check" size={11} /> Saved</>}
@@ -258,9 +282,9 @@ export function NoteEditor({
             {previewing && <><Icon name="history" size={11} /> Previewing a version from {agoLow(previewing.at)} · read only</>}
             {save === "unsaved" && <>Unsaved changes</>}
             {save === "stored" && <>Stored text matches your draft</>}
-            {!previewing && save === "idle" && current && <>Edited {agoLow(current.updatedAt)}</>}
+            {!previewing && save === "idle" && current && <span class="edited">Edited {agoLow(current.updatedAt)}</span>}
             <span style={{ flex: 1 }} />
-            {agentsOnlyRead(current) && <span class="agents-read" title="Only you can change this note. Change this under More."><Icon name="lock" size={11} /> Agents can only read</span>}
+            {agentsOnlyRead(current) && <span class="agents-read" title="Agents can only read. Only you can change this note. Change this under More."><Icon name="lock" size={11} /><span class="agents-words">Agents can only read</span></span>}
             <span class="count" title="Reading time at about 220 words a minute">{wordsLine(previewing?.words ?? wordsCount)}</span>
           </div>
         </>

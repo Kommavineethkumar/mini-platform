@@ -1,10 +1,11 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx, Waiting } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
+import { focusIsLost } from "../common/keepPlace";
 import { useAction, useLoad, useSettleSm } from "../common/hooks";
 import { scopeLabel } from "../common/scopes";
 import { AppIcon, Body, Chips, ErrorState, Loading, Page } from "../common/ui";
@@ -16,6 +17,7 @@ import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
 import { agentInstalled, openAgentToBuild } from "../../state/builderHook";
 import { UpdateButton } from "../../frame/UpdateButton";
+import { updateIsIn } from "../../state/updates";
 import { offerFromEntry } from "../../state/updatesModel";
 import { labGrow, labLibBlocked, labPoint, labStreet } from "../../state/labs";
 import { appPartFilterFrom } from "./appPartFilter";
@@ -38,6 +40,7 @@ import { SORT_OPTIONS, countLine, readSort, saveSort, sortCatalog, type CatalogS
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
 import { activeContext, appInventoryRefresh, contexts, relaySessionId } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
+import { UpdateAllButton } from "./UpdateAllButton";
 import { UpdatesList } from "./UpdatesList";
 import { UpdateStatus } from "./UpdateStatus";
 import { askedOf } from "./installSteps";
@@ -164,7 +167,7 @@ export function LibraryPage(props: PageProps) {
   const checkingContext = catalogReceipt.current?.data !== catalog.data || catalogReceipt.current?.context !== ctxKey;
   // A newer catalogue mirror can be browsed, but its metadata never describes a built-in update.
   const localBrowserRows = !checkingContext && !catalog.error && !catalog.loading
-    ? (catalog.data?.entries as RichEntry[] | undefined)?.filter(e => e.packageId === BROWSER_ID && e.source === "local" && e.installed === true && e.updateAvailable === true) ?? []
+    ? (catalog.data?.entries as RichEntry[] | undefined)?.filter(e => e.packageId === BROWSER_ID && e.source === "local" && e.installed === true && e.updateAvailable === true && !updateIsIn(e.packageId, e.version)) ?? []
     : [];
   const candidate = localBrowserRows[0];
   const browserUpdate = localBrowserRows.length === 1 && candidate && typeof candidate.version === "string" && candidate.version.trim()
@@ -244,6 +247,15 @@ export function LibraryPage(props: PageProps) {
   useEffect(() => { if (tab === "installed") void loadUsage(); }, [tab]);
 
   const appId = typeof p.appId === "string" ? p.appId : sub.startsWith("app/") ? sub.slice(4) : undefined;
+  // Back from an app's settings: the keyboard returns to that app in the list, not to the top of the page.
+  const backTo = useRef<string>();
+  if (appId) backTo.current = appId;
+  useLayoutEffect(() => {
+    if (appId || !backTo.current || !apps.data) return;
+    const at = panel.current?.querySelector<HTMLElement>(`[data-app-row="${CSS.escape(backTo.current)}"]`);
+    backTo.current = undefined;
+    if (at && focusIsLost()) (at.closest<HTMLElement>("tr") ?? at).focus();
+  }, [appId, !apps.data]);
   const refresh = () => { void catalog.reload(); void apps.reload(); };
 
   // LIB-27: the last good list of each source is saved on this device; an offline source shows it, marked with its date.
@@ -264,6 +276,9 @@ export function LibraryPage(props: PageProps) {
   const sourceList = useMemo(() => sourceRows({ live: catalog.data?.entries ?? [], saved: savedCat, offline, portals, tree: tree.data }), [catalog.data, savedCat, offlineKey, portals, tree.data]); // eslint-disable-line react-hooks/exhaustive-deps
   // LIB-24: every source that offers a package, for the source pills on its card.
   const sources = useMemo(() => sourcesByPackage(catalog.data?.entries ?? []), [catalog.data]);
+  // An update that is in is over here at once, whatever the catalogue said before it: the next read asks every portal again.
+  const isIn = (e: { packageId: string; version: string; updateAvailable?: boolean }) => !!e.updateAvailable && updateIsIn(e.packageId, e.version);
+  const doneUpdates = (catalog.data?.entries ?? localPreview ?? []).filter(isIn).map((e) => e.packageId).join(" ");
   const entries = useMemo(() => {
     const installedIds = new Set((apps.data ?? []).map((a) => a.id));
     const liveEntries = (catalog.data?.entries ?? localPreview ?? []) as RichEntry[];
@@ -275,11 +290,12 @@ export function LibraryPage(props: PageProps) {
       ? saved.map((e) => (e.savedAt && !offline.has(e.source) ? { ...e, savedAt: undefined } : e))
       : saved;
     return ready.map(e => {
+      if (isIn(e)) return { ...e, updateAvailable: false, installedVersion: e.version, permissionsAdded: [] };
       if (e.packageId === BROWSER_ID && browserUpdate && catalogKey(e) === catalogKey(browserUpdate)
           && e.version === browserUpdate.version && e.sha256 === browserUpdate.sha256) return browserUpdate;
       return (e.packageId === BROWSER_ID || catalog.error) && e.updateAvailable ? { ...e, updateAvailable: false } : e;
     });
-  }, [catalog.data, catalog.loading, catalog.error, localPreview, savedCat, offlineKey, apps.data, browserUpdate]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [catalog.data, catalog.loading, catalog.error, localPreview, savedCat, offlineKey, apps.data, browserUpdate, doneUpdates]); // eslint-disable-line react-hooks/exhaustive-deps
   const unchecked = catalog.data?.uncheckedUpdates ?? [];
   const scopeOptions = scopeFilterOptions(tree.data);
   const scopeUnavailable = !!tree.data && scope.startsWith("org:") && !scopeOptions.some(o => o.value === scope);
@@ -410,7 +426,7 @@ export function LibraryPage(props: PageProps) {
             empty={installedEmpty}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
-              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{installedOffLine(a)}</span>}<InstalledUseLine app={a} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })} /></span></span> },
+              { key: "app", title: "App", render: ({ app: a }) => <span data-app-row={a.id} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{installedOffLine(a)}</span>}<InstalledUseLine app={a} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })} /></span></span> },
               { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>{e.installs.map((i) => {
                 const blocked = i.active && !!blockedHostNotice(e.app);
                 // One copy that runs here is the usual case: plain words, so a coloured pill still means something needs a look.
@@ -531,6 +547,9 @@ export function LibraryPage(props: PageProps) {
             <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>
             <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{updates.length} {updates.length === 1 ? "update" : "updates"} ready:</b> <span class="muted">{nameTwo(updates)}</span></span>
             <Button size="sm" onClick={() => setTab("updates")}>Review updates</Button>
+            {!checkingContext && !catalog.error && <UpdateAllButton offers={updates.flatMap((e) => offerFromEntry(e) ?? [])} onDone={refresh}
+              onGone={() => { if (focusIsLost()) document.querySelector<HTMLElement>('.lib-bar [role="tab"][aria-selected="true"]')?.focus(); }}
+              mayStart={(o) => updates.some((e) => e.packageId === o.appId && mayStartUpdate(e))} />}
           </div>
         )}
         {tab === "updates" && browserUnverified && <div role="status" class="lib-strip">Couldn’t verify the built-in Browser update.</div>}
@@ -687,7 +706,7 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
 /** The catalogue while its first answer is on the way: the cards' own shape, so nothing jumps when they arrive. */
 function CardsLoading() {
   return (
-    <div role="status">
+    <Waiting role="status">
       <span class="sr-only">Loading…</span>
       <div class="lib-grid lib-grid-wait" aria-hidden="true">
         {Array.from({ length: 8 }, (_, i) => (
@@ -697,7 +716,7 @@ function CardsLoading() {
           </div>
         ))}
       </div>
-    </div>
+    </Waiting>
   );
 }
 

@@ -224,6 +224,9 @@ pub(crate) fn startup_snapshot(bg: &Background) -> Snapshot {
     Snapshot { prefs: bg.prefs(), glance: Glance { locked: true, ..Default::default() } }
 }
 
+/// How long an answer to "may the icon move?" holds while it moves.
+const MOVES_AGE: Duration = Duration::from_secs(5);
+
 /// The main-thread side. One per process.
 pub(crate) struct BgRuntime {
     proxy: EventLoopProxy<UserEvent>,
@@ -234,6 +237,9 @@ pub(crate) struct BgRuntime {
     /// What the main shell's glance model says for the icon; kept here so an icon made later starts with it.
     mark: crate::glance::TrayMark,
     working: bool,
+    /// Whether the icon moves, and when it was last asked whether it may.
+    lively: crate::unfold_dock::Pref,
+    moves_read: Option<std::time::Instant>,
     /// macOS: is the Dock icon shown now?
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     dock_shown: bool,
@@ -250,7 +256,7 @@ pub(crate) struct BgRuntime {
 
 impl BgRuntime {
     pub fn new(proxy: EventLoopProxy<UserEvent>, bg: Background, facts: SharedFacts, snap: Snapshot) -> Self {
-        BgRuntime { proxy, bg, facts, snap, tray: None, mark: Default::default(), working: false, dock_shown: true, shown: watch::channel(true).0, own_apps: None, serving_standalone: false, quit_asked: false }
+        BgRuntime { proxy, bg, facts, snap, tray: None, mark: Default::default(), working: false, lively: Default::default(), moves_read: None, dock_shown: true, shown: watch::channel(true).0, own_apps: None, serving_standalone: false, quit_asked: false }
     }
 
     /// Count Fledge's satellites through the host's own record of their beats.
@@ -311,10 +317,43 @@ impl BgRuntime {
         self.draw_look();
     }
 
+    /// Whether the icon moves (lab `labs.unfold`, the motion setting): the shell said so, or this is a start with what it said last.
+    pub fn set_motion(&mut self, pref: crate::unfold_dock::Pref) {
+        self.lively = pref;
+        self.moves_read = None;
+    }
+
+    /// Keep the icon's movement going. Says when the event loop has to come back for it; `None` while the icon rests.
+    pub fn tick_icon(&mut self, now: std::time::Instant) -> Option<std::time::Instant> {
+        // The system's own wishes (reduced motion, power saving) are read when something starts to move and now and then while it does.
+        if self.moves_read.is_none_or(|t| now.saturating_duration_since(t) > MOVES_AGE && self.tray.as_ref().is_some_and(|t| t.is_due(now))) {
+            self.read_moves(now);
+        }
+        self.tray.as_mut()?.tick(now)
+    }
+
+    fn read_moves(&mut self, now: std::time::Instant) {
+        self.moves_read = Some(now);
+        if let Some(t) = self.tray.as_mut() {
+            t.set_moves(tray::moves(self.lively));
+        }
+    }
+
+    /// The menu bar window comes out of the icon.
+    pub fn icon_opened(&mut self) {
+        self.read_moves(std::time::Instant::now());
+        if let Some(t) = self.tray.as_mut() {
+            t.press();
+        }
+    }
+
     /// The icon as the glance model and the snapshot (is background work paused?) have it now.
     fn draw_look(&mut self) {
         let g = &self.snap.glance;
         let look = crate::glance::TrayLook { face: crate::glance::tray_face(self.working, g.paused_until.is_some(), g.locked), mark: self.mark };
+        if self.tray.as_ref().is_some_and(|t| t.look() != look) {
+            self.read_moves(std::time::Instant::now());
+        }
         if let Some(t) = self.tray.as_mut() {
             t.set_look(look);
         }
@@ -357,6 +396,17 @@ impl BgRuntime {
             t.update(&self.snap);
         }
         self.draw_look();
+    }
+
+    /// A tray host came or went: put the icon up, or take it down, and let Settings know which it is.
+    #[cfg(target_os = "linux")]
+    pub fn tray_host_changed(&mut self) {
+        let host = tray::host_available();
+        if host.is_err() && self.tray.take().is_some() {
+            tracing::info!("the system tray is gone, and Mini's icon with it");
+        }
+        self.set_tray_fact(host);
+        self.apply(self.snap.clone());
     }
 
     fn set_tray_fact(&self, tray: Result<(), String>) {

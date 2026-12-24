@@ -3,11 +3,13 @@ import { Button, Checkbox, Field, Icon, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
 import { useHeld } from "./drafts";
+import { focusFell } from "./focus";
 import { useRecipeFileMore } from "./RecipeFile";
 import { PracticeButton, PracticePanel, usePractice } from "./Practice";
 
@@ -44,7 +46,7 @@ export function InputsForm({ recipe, values, onChange, onComposition }: {
 function projectKey() {
   if (!mini.isReady) return null;
   const { account, org, workspace, project } = mini.context;
-  return account && org && workspace && !workspace.startsWith("local:") && project
+  return isTeamWorkspace({ account, workspace }) && org && project
     ? JSON.stringify([account, org, workspace, project]) : null;
 }
 
@@ -174,6 +176,18 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
     finally { running.current = false; if (visible.current) setBusy(null); }
   };
 
+  // Run turns off while it asks or runs, and a button that is off drops focus: the question takes it (the question itself, so a
+  // held Enter answers nothing), and Run has it again when the question or the run is over.
+  const ask = useRef<HTMLFieldSetElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const idle = review === null && busy === null;
+  const wasIdle = useRef(idle);
+  useLayoutEffect(() => {
+    if (review !== null) ask.current?.focus();
+    else if (idle && !wasIdle.current && focusFell()) body.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>(".df .btn.primary")?.focus({ preventScroll: true });
+    wasIdle.current = idle;
+  }, [review, idle]);
+
   // "Keep in Notes" (a copy the person makes, as a recipe note): offered when Notes is there, or when the list is unknown.
   const notesThere = installed.size === 0 || installed.has(NOTES_APP);
   const [keeping, setKeeping] = useState(false);
@@ -214,7 +228,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
         </div>
       )}
 
-      <div>
+      <div ref={body}>
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <div class="lbl" style={{ flex: 1 }}>What it does</div>
           {stepsText(recipe) && <Button size="sm" kind="ghost" icon="copy" title="Copy the steps as a numbered list" onClick={() => copyText(stepsText(recipe), "Steps copied")}>Copy steps</Button>}
@@ -247,7 +261,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
       )}
 
       {review !== null && (
-        <fieldset class="rc-ask">
+        <fieldset ref={ask} tabIndex={-1} class="rc-ask">
           <legend class="lbl">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
           <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i]?.label ?? recipe.steps[i]?.action}</li>)}</ul>
           <div class="rc-sub">You confirmed {asking.length === 1 ? "it" : "them"} when you did {asking.length === 1 ? "it" : "them"}, so the recipe asks again each run. Run without {asking.length === 1 ? "it" : "them"} and {asking.length === 1 ? "it is" : "they are"} skipped.</div>

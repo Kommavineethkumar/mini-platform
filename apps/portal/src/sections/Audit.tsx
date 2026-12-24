@@ -107,14 +107,14 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       <Card style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", alignItems: "center", gap: "var(--sp-2) 18px", flexWrap: "wrap" }}>
         <div class="cap adm-keep">Events per hour</div>
         <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden", display: "flex", justifyContent: "flex-end" }}><Bars values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{!current ? "Event count not confirmed" : peak > 0 ? `Peak ${peak} at ${peakHour.getHours().toString().padStart(2, "0")}:00` : "No events in the last 24 hours"}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{!current ? "Event count not confirmed" : peak > 0 ? `Peak ${peak} at ${new Date(peakHour.setMinutes(0, 0, 0)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "No events in the last 24 hours"}</div>
       </Card>
       {cutOff && <Note icon="info">Showing the latest <span class="num">{AUDIT_LIMIT}</span> events. Older ones match too: narrow the time range or the filters to reach them.</Note>}
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub="Widen the time range or clear the filters." />}>
         {() => rows.length === 0 ? <EmptyState icon="filter" title="No events about that target" sub={`None of the ${res.data?.length ?? 0} events loaded mention “${dTarget}”.`} action={<Button onClick={() => changeFilter(setTarget)("")}>Clear target filter</Button>} /> : (
           <div class="portal-table portal-audit">
           <div class="muted adm-table-note" aria-live="polite"><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{dTarget.trim() ? ` about “${dTarget.trim()}”` : ""}. Select a row for its details.</div>
-          <Table rows={rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[
+          <Table label="Audit events" rows={rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[
             { key: "t", title: "Time", width: 130, render: (r) => <span class="num muted" title={fmtTime(r.at)}>{whenWords(r.at)}</span> },
             { key: "a", title: "Who", width: 190, render: (r) => r.actorKind === "user" && r.actorUserId ? <Who name={r.actor?.name ?? s.nameOf(r.actorUserId)} size={22} /> : <Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{r.actorKind === "agent" ? "Agent" : "System"}</Pill> },
             { key: "d", title: "Did", render: (r) => <span title={r.action}>{auditWords(r.action)}</span> },
@@ -128,7 +128,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
         <Sheet title={auditWords(open.action)} sub="Activity" onClose={() => setOpen(null)}
           footer={<CopyButton text={JSON.stringify(open, null, 2)} label="Copy details" />}>
           <KV keyWidth={80} rows={[
-            ["Who", open.actorKind === "user" ? open.actor?.name ?? s.nameOf(open.actorUserId) : open.actorKind === "agent" ? "Agent" : "System"],
+            ["Who", open.actorKind === "user" ? <Who name={open.actor?.name ?? s.nameOf(open.actorUserId)} size={20} /> : open.actorKind === "agent" ? "Agent" : "System"],
             ["What", auditAbout(open, appName)],
             ["When", `${fmtTime(open.at)} (${ago(open.at)})`],
           ]} />

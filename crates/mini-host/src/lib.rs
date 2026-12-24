@@ -28,7 +28,7 @@ pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --li
 pub use bundled::{register_bundled_assets, BundledAssets, ShellFileRef};
 pub mod auth;
 pub mod background;
-pub mod biometric; // Touch ID as an extra confirmation (macOS); the desktop installs the gate
+pub mod biometric; // Touch ID or the system's password prompt as an extra confirmation; the desktop installs the gate
 pub mod bgwork; // AK11: services and background tasks
 pub mod botwork; // bot work: claim a bot's queued tasks and run them headless in the Agent
 pub mod backends;
@@ -47,8 +47,10 @@ pub mod error;
 mod grants; // per-app file grants: an app's files reach only its own frame
 pub mod hygiene;
 mod packet_presence;
+mod icon_tile; // a bare outline icon on a coloured tile, so an app is recognisable wherever it is shown
 mod housekeeping; // request expiry, portal refresh, token purge: event-driven, no polling
 pub mod intents;
+pub mod linux_desktop; // which Linux desktop this is, its words and folders, and starting other programs from it
 pub mod links; // `mini://` links clicked outside Mini, held for the shell
 pub mod listing;
 pub mod logfile;

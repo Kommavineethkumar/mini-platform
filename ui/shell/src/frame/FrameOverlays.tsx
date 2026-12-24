@@ -9,6 +9,7 @@ import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { switchSheet } from "../state/islandSwitch";
 import { launcherOpen } from "../state/launcher";
 import { stainKeptAsk } from "../state/stainKeptAsk";
+import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
@@ -47,6 +48,8 @@ const RecipeSaveDialog = lazyComponent(() => import("./RecipeSaveDialog").then((
 const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMount));
 // What joining an organisation did, once per workspace, and its suggested apps (flows ACC-03, ACC-06).
 const JoinAppsMount = lazyComponent(() => import("../pages/common/JoinApps").then((m) => m.JoinAppsMount));
+// The sidebar's workspace menu: rename or remove the open workspace, with the dialogs Settings › Workspaces has.
+const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Workspaces").then((m) => m.WorkspaceEditDialog));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
 const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
@@ -82,6 +85,7 @@ export function Overlays() {
       {updateReview.value && <UpdateReview />}
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
+      {workspaceEdit.value && <WorkspaceEditDialog />}
       <MakeStackMount />
       <RenameTabMount />
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}

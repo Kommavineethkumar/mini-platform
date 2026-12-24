@@ -35,6 +35,10 @@ tray-icon = { version = "0.26", default-features = false }
 # Same version wry/tao already use (gtk 0.18.2 in Cargo.lock).
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+# Hands an XDG activation token to GDK on a second launch; tao already links it.
+gdkwayland-sys = "0.18"
+# The X server's time, for a window the person just asked for; tao links it too.
+gdkx11-sys = "0.18"
 tray-icon = { version = "0.26", default-features = false, features = ["ksni"] }
 # `webkit_web_view_get_snapshot` for occlusion and `capture`: the exact version wry already links (Cargo.lock).
 webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
@@ -138,6 +142,8 @@ windows = { version = "0.62", features = [
   "Win32_Security_Cryptography",
   "Win32_System_Com",
   "Win32_System_Console",
+  # Battery saver, under which the notification-area icon stays still (GetSystemPowerStatus)
+  "Win32_System_Power",
   "Win32_System_Registry",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",

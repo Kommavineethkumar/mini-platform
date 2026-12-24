@@ -15,6 +15,7 @@ import { useState } from "preact/hooks";
 import { BotAvatar } from "./botAvatar";
 import { Icon } from "./components";
 import { ICONS } from "./icons";
+import { localKeys } from "./platform";
 
 export type WgSize = "s" | "m" | "l" | "xl";
 export type WgMode = "auto" | "light" | "dark";
@@ -208,7 +209,7 @@ function Row({ it, act, now, timeline, isNow }: { it: WgItem; act?: WgActions; n
         <span class="wv-title">{it.title}</span>
         {timeline && typeof it.time === "number"
           ? <span class={`wv-when num${isNow ? " wv-accent" : ""}`}><Icon name="clock" size={11} />{wgWhen(it.time, now)}{it.subtitle ? ` · ${it.subtitle}` : ""}</span>
-          : it.subtitle && <span class="wv-sub">{it.subtitle}</span>}
+          : it.subtitle && <span class="wv-sub">{localKeys(it.subtitle)}</span>}
       </span>
       {it.badge && <span class="wv-badge num" title={it.badge} data-tint={it.tint} style={it.tint ? { color: tintVar(it.tint) } : undefined}>{it.badge}</span>}
       {!timeline && typeof it.time === "number" && <span class="wv-time num">{wgAgo(it.time, now)}</span>}
@@ -259,7 +260,8 @@ function Delta({ delta }: { delta: { value: number; good?: boolean } }) {
   return <span class={`wv-delta num${delta.good === false ? " bad" : delta.good ? " good" : ""}`}><Icon name={delta.value >= 0 ? "up" : "down"} size={10} stroke={2} />{wgNumber(Math.abs(delta.value))}</span>;
 }
 
-function ChartView({ d, slots, tall }: { d: WgData; slots?: WgSlots; tall?: boolean }) {
+/** `under` is the line under the chart: the series' name unless something else (or nothing) is given. */
+function ChartView({ d, slots, tall, under = d.series?.[0]?.name }: { d: WgData; slots?: WgSlots; tall?: boolean; under?: string }) {
   if (slots?.chart) return <>{slots.chart(d)}</>;
   const s = d.series?.[0];
   const kind = d.chart ?? "line";
@@ -274,7 +276,7 @@ function ChartView({ d, slots, tall }: { d: WgData; slots?: WgSlots; tall?: bool
         <svg viewBox="0 0 100 28" preserveAspectRatio="none" role="img" aria-label={label}>
           {pts.map((p, i) => { const h = Math.max(1, (Math.max(0, p[1]) / hi) * 26); return <rect x={i * w + w * 0.18} y={28 - h} width={w * 0.64} height={h} rx="1" class="wv-bar-r" />; })}
         </svg>
-        {s?.name && <div class="wv-cap">{s.name}</div>}
+        {under && <div class="wv-cap">{under}</div>}
       </div>
     );
   }
@@ -285,7 +287,7 @@ function ChartView({ d, slots, tall }: { d: WgData; slots?: WgSlots; tall?: bool
         {kind === "area" && <path d={`${path} L100 28 L0 28 Z`} class="wv-area" />}
         <path d={path} fill="none" class="wv-line" stroke-width="1.75" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
-      {s?.name && <div class="wv-cap">{s.name}</div>}
+      {under && <div class="wv-cap">{under}</div>}
     </div>
   );
 }
@@ -418,7 +420,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
     case "chart": {
       const pts = d.series?.[0]?.points ?? [];
       const last = pts[pts.length - 1];
-      body = <div class="wv-small">{last && <div class="wv-mrow"><span class="wv-value num">{wgNumber(last[1])}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</div>}<ChartView d={d} slots={undefined} /></div>;
+      body = <div class="wv-small">{last && <div class="wv-mrow"><span class="wv-value num">{wgNumber(d.value ?? last[1])}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</div>}<ChartView d={d} slots={undefined} /></div>;
       void slots;
       break;
     }
@@ -458,9 +460,10 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
     case "chart": {
       const pts = d.series?.[0]?.points ?? [];
       const last = pts[pts.length - 1], first = pts[0];
-      head = <><span class="wv-value num">{last ? wgNumber(last[1]) : "–"}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</>;
+      // The figure is the newest point, unless the app says what it is (a week's total): then "since Monday" would not be about it.
+      head = <><span class="wv-value num">{last ? wgNumber(d.value ?? last[1]) : "–"}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</>;
       label = d.series?.[0]?.name || d.caption;
-      if (last && first && first !== last) meta = <span class="wv-meta"><Delta delta={{ value: Math.round((last[1] - first[1]) * 100) / 100 }} /><span>since {String(first[0])}</span></span>;
+      if (d.value === undefined && last && first && first !== last) meta = <span class="wv-meta"><Delta delta={{ value: Math.round((last[1] - first[1]) * 100) / 100 }} /><span>since {String(first[0])}</span></span>;
       break;
     }
     case "table": {
@@ -473,7 +476,8 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
     case "progress": {
       const pr = d.progress ?? { value: 0, max: 100 };
       head = <Ring value={pr.value} max={pr.max} label={pr.label ?? d.title ?? "Progress"} size={big ? 96 : 62} stroke={big ? 9 : 7} />;
-      label = pr.label;
+      // The other pane has the words, where there is room for them. When it lists what is left, the count is said here.
+      label = d.items?.length ? `${wgNumber(pr.value)} of ${wgNumber(pr.max)}` : undefined;
       break;
     }
     case "markdown": {
@@ -504,11 +508,13 @@ export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
   let body: ComponentChildren;
   switch (d.kind) {
     case "list": case "timeline": body = <ListView d={d} act={p.act} max={max} now={now} />; break;
-    case "chart": body = <ChartView d={d} slots={p.slots} tall />; break;
+    // The glass pane says the series' name, so under the chart there is only a caption that says something else.
+    case "chart": body = <ChartView d={d} slots={p.slots} tall under={d.series?.[0]?.name && d.caption !== d.series[0].name ? d.caption : ""} />; break;
     case "table": body = <TableView d={d} max={max} />; break;
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} max={max + 1} skip={1} />; break;
     case "progress": {
       const pr = d.progress ?? { value: 0, max: 100 };
+      if (d.items?.length) { body = <ListView d={d} act={p.act} max={max} now={now} />; break; }
       const left = Math.max(0, pr.max - pr.value);
       body = (
         <div class="wv-pdetail">
@@ -546,7 +552,7 @@ export function RedactedBody({ lines, note, rows = 3 }: { lines: { text?: string
 
 /** A widget at the `glance` level: one short line (and an icon), never an item. */
 export function GlanceBody({ text, icon, tint }: { text: string; icon?: string; tint?: string }) {
-  return <div class="wv wv-glance" data-tint={tint}>{knownIcon(icon) && <Icon name={icon!} size={16} />}<span>{text}</span></div>;
+  return <div class="wv wv-glance" data-tint={tint}>{knownIcon(icon) && <Icon name={icon!} size={16} />}<span>{localKeys(text)}</span></div>;
 }
 
 /** A widget hidden for the audience (locked, presenting). */

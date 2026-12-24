@@ -23,6 +23,23 @@ use windows::Win32::System::Com::{CoTaskMemFree, IStream, STREAM_SEEK_SET};
 use windows::Win32::UI::Shell::{SHCreateMemStream, SHGetKnownFolderPath, ShellExecuteW, FOLDERID_Downloads, KF_FLAG_DEFAULT};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+/// "Animation effects" in Windows' accessibility settings.
+pub fn animation_effects() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};
+    let mut on = windows::core::BOOL(1);
+    // SAFETY: this setting writes one BOOL, and `on` is one. Refused, it keeps the default.
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    on.as_bool()
+}
+
+/// Battery saver is on.
+pub fn battery_saver() -> bool {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut now = SYSTEM_POWER_STATUS::default();
+    // SAFETY: the call fills the struct it is given.
+    unsafe { GetSystemPowerStatus(&mut now) }.is_ok() && now.SystemStatusFlag == 1
+}
+
 /// The part of the screen at this physical point that windows may use (without the taskbar), physical `(x, y, w, h)`.
 pub fn work_area_at(x: f64, y: f64) -> Option<(f64, f64, f64, f64)> {
     use windows::Win32::Foundation::POINT;

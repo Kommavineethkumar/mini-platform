@@ -1,0 +1,85 @@
+/* The menu bar window coming out of Mini's icon (unfold.tsx; docs/design/menubar-motion.md): Mini's opening (frame/unfold.css), small and
+   quick, for a window that opens many times a day. One clock (--mu-t), keyframes in percent of it:
+     0-22   a drop of warm glass falls out of the icon, drawn long by its weight, with Mini's face in it;
+     22-58  it lands flat and grows to the window's own rounded edge, and the face goes to its place in the head;
+     58-100 the glass lightens and clears, the rows rise under it, and Mini blinks.
+   unfold.tsx sets the geometry in px, mirrored for an icon under the window: --mu-x (how far along the edge the icon is), --mu-y0 (just
+   outside that edge), --mu-y1 and --mu-yf (the end of the fall, for the drop and for the face in its front), --mu-x2/--mu-y2 (where it
+   lies flat), --mu-cx/--mu-cy and --mu-kx/--mu-ky (over the whole window), --mu-fx/--mu-fy and --mu-k (the face's place and size in the
+   head). Only at full motion: unfold.tsx never builds this layer otherwise. */
+
+.mb-pop.is-open[data-unfold] {
+  --mu-t: calc(1.75 * var(--dur-settle));
+  --mb-wait: calc(.52 * var(--mu-t));
+  animation: none;
+}
+
+.mb-pop.is-open[data-unfold="wait"] { opacity: 0; }
+.mb-pop.is-open[data-unfold="play"] { animation: mu-under var(--mu-t) linear both; }
+/* The person is already typing or pressing: nothing waits for the motion. */
+.mb-pop.is-open[data-unfold="skip"] { --mb-wait: 0ms; }
+.mb-pop.is-open[data-unfold] .mb-head .mb-face { animation: none; }
+/* The head's own face is there a moment before the one that flew leaves, so there is never a frame with neither. */
+.mb-pop.is-open[data-unfold="play"] .mb-head .mb-face { animation: mu-land var(--mu-t) linear both; }
+
+/* Under the glass the window is not there yet, and what macOS draws behind it shows only once the glass is over it. Opacity and transform
+   only, here and below: a new page is busy when its window opens, and these run apart from it and keep step with each other. */
+@keyframes mu-land { 0%, 90% { opacity: 0; } 91%, 100% { opacity: 1; } }
+@keyframes mu-under { 0%, 57.9% { opacity: 0; } 58%, 100% { opacity: 1; } }
+
+.mb-unfold {
+  --mu-t: calc(1.75 * var(--dur-settle)); --mu-warm: var(--x-unfold, #fc9e3d);
+  position: absolute; inset: 0; z-index: 1; /* style-ok: over the window's own rows; menus open on their own layer above it */
+  overflow: hidden; pointer-events: none; border-radius: var(--r-xl); contain: strict;
+}
+.mb-unfold > *, .mu-y, .mu-body { position: absolute; display: block; }
+.mb-unfold[data-skip] { opacity: 0; transition: opacity var(--dur-base) var(--ease-exit); }
+
+/* The warm glass: one round drop, stretched, squashed and grown past the window's edges, which cut it to the window's shape. It is drawn
+   700px wide, so growing it for a tall window leaves it sharp where it is seen. */
+.mu-drop {
+  left: -350px; top: -350px; width: 700px; height: 700px; border-radius: 50%; opacity: 0; /* style-ok: a drop, whatever the theme's corners */
+  background: radial-gradient(circle at 50% 30%, var(--mu-warm), color-mix(in srgb, var(--mu-warm) 62%, #ffe489) 60%, color-mix(in srgb, var(--mu-warm) 40%, #ffe9a6)); /* style-ok: the Mini mark's own glass and warm colours (assets/brand/mini), not theme tokens */
+  animation: mu-drop var(--mu-t) linear both;
+  will-change: transform, opacity;
+}
+
+@keyframes mu-drop {
+  0% { opacity: 1; transform: translate(var(--mu-x), var(--mu-y0)) scale(.026); animation-timing-function: cubic-bezier(.5, 0, .9, .7); }
+  22% { opacity: 1; transform: translate(var(--mu-x), var(--mu-y1)) scale(.052, .13); animation-timing-function: cubic-bezier(.2, .6, .3, 1); }
+  36% { opacity: 1; transform: translate(var(--mu-x2), var(--mu-y2)) scale(.33, .2); animation-timing-function: cubic-bezier(.45, 0, .2, 1); }
+  58% { opacity: 1; transform: translate(var(--mu-cx), var(--mu-cy)) scale(var(--mu-kx), var(--mu-ky)); animation-timing-function: cubic-bezier(.3, 0, .5, 1); }
+  92%, 100% { opacity: 0; transform: translate(var(--mu-cx), var(--mu-cy)) scale(var(--mu-kx), var(--mu-ky)); }
+}
+
+/* Mini's face, in the front of the drop: x and y on their own easing, so it falls first and then swings over to the head. */
+.mu-x { left: 0; top: 0; width: 0; height: 0; animation: mu-x var(--mu-t) linear both; }
+.mu-y { left: 0; top: 0; width: 0; height: 0; animation: mu-y var(--mu-t) linear both; }
+.mu-body { left: -32px; top: -32px; animation: mu-body var(--mu-t) linear both; }
+
+@keyframes mu-x {
+  0%, 27% { transform: translateX(var(--mu-x)); animation-timing-function: cubic-bezier(.45, 0, .2, 1); }
+  65%, 100% { transform: translateX(var(--mu-fx)); }
+}
+@keyframes mu-y {
+  0% { transform: translateY(var(--mu-y0)); animation-timing-function: cubic-bezier(.5, 0, .9, .7); }
+  22% { transform: translateY(var(--mu-yf)); animation-timing-function: cubic-bezier(.3, .3, .3, 1); }
+  58%, 100% { transform: translateY(var(--mu-fy)); }
+}
+@keyframes mu-body {
+  0% { transform: scale(.28); animation-timing-function: cubic-bezier(.4, 0, .7, 1); }
+  18% { transform: scale(.38, .56); animation-timing-function: cubic-bezier(.3, 0, .3, 1); }
+  32% { transform: scale(.66, .46); animation-timing-function: cubic-bezier(.3, 0, .4, 1); }
+  54% { transform: scale(calc(var(--mu-k) * 1.02), calc(var(--mu-k) * 1.02)); animation-timing-function: cubic-bezier(.3, 0, .4, 1); }
+  63% { transform: scale(calc(var(--mu-k) * 1.12), calc(var(--mu-k) * .86)); animation-timing-function: cubic-bezier(.3, 0, .4, 1); }
+  74% { transform: scale(calc(var(--mu-k) * .96), calc(var(--mu-k) * 1.05)); animation-timing-function: cubic-bezier(.3, 0, .4, 1); }
+  85%, 100% { transform: scale(var(--mu-k)); }
+}
+.mu-body .mb-face-eyes { transform-origin: 32px 31px; animation: mu-blink var(--mu-t) linear both; }
+@keyframes mu-blink { 0%, 80% { transform: none; } 87% { transform: scaleY(.08); } 95%, 100% { transform: none; } }
+
+/* No face in this view (the control panel, a bot's conversation): Mini melts into the glass. */
+.mb-unfold[data-gone] .mu-x { animation-name: mu-x, mu-gone; }
+@keyframes mu-gone { 0%, 44% { opacity: 1; } 66%, 100% { opacity: 0; } }
+
+@media (forced-colors: active) { .mb-unfold { display: none; } }

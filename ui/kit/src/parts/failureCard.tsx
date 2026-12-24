@@ -156,7 +156,8 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
 
   const toggle = staged?.onToggleLine;
   const diff = staged?.diff?.length ? (
-    <ul class="mini-fail-diff" aria-label={L.diff}>
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+    <ul role="list" class="mini-fail-diff" aria-label={L.diff}>
       {staged.diff.map((d, i) => {
         const line: FailureDiffLine = typeof d === "string" ? { text: d } : d;
         const code = line.then

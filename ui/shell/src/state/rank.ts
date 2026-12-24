@@ -132,6 +132,20 @@ export function tokenScore(token: string, text: string): number {
   return tokenScoreNorm(token, norm(text), WORD_SEP.test(token));
 }
 
+/**
+ * How well what is typed names a title: 3 is the title itself, 2 its beginning or the beginning of one of its words for every
+ * word typed, 1 every word somewhere inside it, 0 not named by it.
+ */
+export function titleMatch(query: string, title: string): 0 | 1 | 2 | 3 {
+  const one = (s: string) => norm(s).trim().replace(/\s+/g, " ");
+  const q = one(query), t = one(title);
+  if (!q || !t) return 0;
+  if (t === q) return 3;
+  if (t.startsWith(q)) return 2;
+  const worst = Math.min(...prepareTokens(q).map((w) => tokenScoreNorm(w.text, t, w.hasSep)));
+  return worst >= 62 ? 2 : worst >= 45 ? 1 : 0;
+}
+
 interface NormItem {
   title: string;
   titleClean: string;

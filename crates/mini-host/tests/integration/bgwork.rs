@@ -53,7 +53,14 @@ impl WorkerExecutor for W {
     fn run_measured(&self, app: InstalledApp, action: String, input: Value, actor: Actor, context: Context, _task: Option<String>, env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<(Value, RunStats)>> {
         let log = self.log.clone();
         Box::pin(async move {
-            log.lock().unwrap().push((app.id.clone(), action.clone(), input));
+            log.lock().unwrap().push((app.id.clone(), action.clone(), input.clone()));
+            // `*.ask.v1` calls the action its input names and answers with what came back.
+            if action.contains(".ask.") {
+                let req = serde_json::from_value(json!({ "action": input["call"], "input": {}, "context": context })).unwrap();
+                let res = env.invoke(actor, req).await?;
+                log.lock().unwrap().push((app.id, "answer".into(), serde_json::to_value(res).unwrap()));
+                return Ok((json!({ "ok": true }), RunStats { cpu_micros: 2_000, heap_bytes: 4096 }));
+            }
             // Through the checked capability path, so the claim that narrows a background run is really in force.
             env.cap(actor, app.id, context, "storage.kv".into(), "set".into(), json!({ "key": "last", "value": action })).await?;
             if action.contains(".slow.") {
@@ -423,6 +430,71 @@ async fn a_package_that_calls_itself_mini_is_still_third_party_and_needs_enablin
     let (st, r) = t.install_by(B, "dev.mini.core", json!([{ "id": "boot", "on": "startup", "action": format!("{}.run.v1", prefix(B)) }])).await;
     assert_ne!(st, 200, "{r}");
     assert!(t.runs_of(B).is_empty());
+    let _ = t.host.stop().await;
+}
+
+/// A background run is held to its own list, and Notes needs its own storage to answer: reading works, changing does not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_background_run_reads_another_app_with_that_apps_own_permissions_and_changes_nothing_there() {
+    let t = start().await;
+    let install = |file: PathBuf, grants: Value| {
+        let t = &t;
+        async move {
+            let (st, r) = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": file }, "scope": { "kind": "user" } })).await;
+            assert_eq!(st, 200, "{r}");
+            if r["status"] != "review" {
+                return String::new();
+            }
+            let lines = r["review"]["background"]["lines"].to_string();
+            let (st, c) = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r["review"]["id"], "grants": grants })).await;
+            assert_eq!(st, 200, "{c}");
+            lines
+        }
+    };
+    let base = |id: &str, actions: Value, caps: Value| {
+        json!({ "schema": "mini.app/v1", "id": id, "name": id, "version": "1.0.0", "publisher": { "id": "test", "name": "Test" }, "icon": "icon.svg",
+                "entry": { "worker": "worker.js" }, "actions": actions, "capabilities": caps })
+    };
+    let pack = |id: &str, manifest: Value| {
+        let out = t.dir.join(format!("{id}.minipkg"));
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+        for (path, c) in [("manifest.json", manifest.to_string()), ("worker.js", "export default {}".into()), ("icon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".into())] {
+            zip.start_file(path, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(c.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        out
+    };
+    let notes = base(
+        "dev.test.notes",
+        json!([{ "id": "tnotes.list.v1", "title": "List", "sideEffect": "none", "handler": "worker" }, { "id": "tnotes.change.v1", "title": "Change", "sideEffect": "local", "handler": "worker" }]),
+        json!([{ "id": "storage.kv", "reason": "Keep the notes" }]),
+    );
+    install(pack("dev.test.notes", notes), json!(["storage.kv"])).await;
+
+    let mut asker = base(
+        "dev.test.asker",
+        json!([{ "id": "tasker.ask.v1", "title": "Ask", "sideEffect": "local", "handler": "worker" }]),
+        json!([{ "id": "actions.invoke", "reason": "Read notes", "actions": ["tnotes.list.v1", "tnotes.change.v1"] }]),
+    );
+    let trigger = |id: &str, call: &str| json!({ "id": id, "on": "interval", "everySec": 3600, "action": "tasker.ask.v1", "input": { "call": call } });
+    asker["background"] = json!({ "triggers": [trigger("read", "tnotes.list.v1"), trigger("change", "tnotes.change.v1")], "capabilities": ["actions.invoke"] });
+    let lines = install(pack("dev.test.asker", asker), json!(["actions.invoke"])).await;
+    assert!(lines.contains("May read from other apps while it works in the background"), "{lines}");
+    assert_eq!(t.act("dev.test.asker", "enable", json!({})).await.0, 200);
+
+    let answer = |t: &T| t.runs_of("dev.test.asker").into_iter().rev().find(|(a, _)| a == "answer").map(|(_, v)| v);
+    let (st, r) = t.act("dev.test.asker", "run", json!({ "trigger": "read", "wait": true })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(answer(&t).expect("an answer")["status"], "ok", "Notes read its own storage for a background run");
+
+    let before = t.runs_of("dev.test.asker").len();
+    let (_, r) = t.act("dev.test.asker", "run", json!({ "trigger": "change", "wait": true })).await;
+    let row = t.row("dev.test.asker").await;
+    let after = t.runs_of("dev.test.asker");
+    assert_eq!(after.len(), before + 1, "no answer came back: {r} {after:?}");
+    assert_eq!(row["lastStatus"], "error", "{row}");
+    assert!(row["lastError"].as_str().unwrap_or_default().contains("storage.kv"), "a change keeps the background run's own list: {row}");
     let _ = t.host.stop().await;
 }
 

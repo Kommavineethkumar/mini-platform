@@ -20,9 +20,9 @@ vi.mock("../state", () => ({
   settings, tabs, ready, history, allHistory, bookmarks, bm: () => bookmarks.value,
   clearHistory: async () => true, loadHostHistory: async () => {}, hostHistoryStatus: signal(undefined), mutateBookmarks: async () => {}, uid: (p: string) => `${p}1`,
 }));
-vi.mock("../mini", () => ({ mini: { kv: {} } }));
+vi.mock("../mini", () => ({ standalone: false, isVisible: () => true, mini: { kv: {} } }));
 vi.mock("../peekLink", () => ({ peekFromIntent: async () => false }));
-vi.mock("./common", () => ({ SiteTile: () => null, SiteBadge: () => null }));
+vi.mock("./common", async (original) => ({ ...await original<typeof import("./common")>(), SiteTile: () => null, SiteBadge: () => null }));
 
 const { HistoryPage } = await import("./Pages");
 const L = await import("../lookAgain");

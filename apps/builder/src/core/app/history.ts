@@ -8,7 +8,9 @@
 // MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON, and a single source over MAX_SOURCE_BYTES is
 // refused before it is ever stored. The first and the current sources are never pruned.
 // Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
+import { readIcon } from "../draw/iconArt";
 import type { AppHeader, AppPermission } from "./format";
+import { reviveIcon } from "../appIcon";
 import { isTeamKey, newTeamKey } from "./team";
 import type { AppDraft, Draft, Turn, TurnStatus } from "../types";
 import { reviveUses } from "./uses";
@@ -44,6 +46,8 @@ export interface TurnInput {
   reply?: string;
   /** Plan first: the brief (first turn) or the change plan (a large change) this turn was made from. Kept on the turn. */
   plan?: string;
+  /** This turn changed the app's name or icon. */
+  naming?: Turn["naming"];
   at?: number;
 }
 
@@ -84,6 +88,7 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     fixes: input.fixes ?? 0,
     added: [...(input.added ?? [])],
     ...(input.plan?.trim() ? { plan: planOf(input.plan, kept.length === 0) } : {}),
+    ...(input.naming ? { naming: input.naming } : {}),
   };
   const turns = [...kept, turn];
   const reply = input.reply ?? app?.lastReply;
@@ -185,11 +190,25 @@ function reviveHeader(raw: unknown): AppHeader | undefined {
   if (!isRecord(raw) || !isString(raw.name) || !isString(raw.description) || !isString(raw.icon)) return undefined;
   const permissions = Array.isArray(raw.permissions) ? raw.permissions.filter((p): p is AppPermission => isString(p) && PERMISSIONS.has(p)) : [];
   const uses = reviveUses(raw.uses);
-  return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)], ...(uses.length ? { uses } : {}) };
+  const drawn = raw.drawn === undefined ? undefined : readIcon(raw.drawn);
+  return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)], ...(uses.length ? { uses } : {}), ...(drawn?.ok ? { drawn: drawn.art } : {}) };
+}
+
+/** A name change from storage; dropped whole when either side cannot be read, so an undo never sets half of it. */
+function reviveNaming(raw: unknown): Turn["naming"] {
+  const side = (v: unknown) => {
+    if (!isRecord(v) || !isString(v.name)) return undefined;
+    const icon = reviveIcon(v.icon);
+    return { name: v.name, ...(icon ? { icon } : {}) };
+  };
+  if (!isRecord(raw)) return undefined;
+  const from = side(raw.from), to = side(raw.to);
+  return from && to ? { from, to } : undefined;
 }
 
 function reviveTurn(raw: unknown, index: number): Turn | undefined {
   if (!isRecord(raw) || !isString(raw.id) || !isString(raw.ask) || !isString(raw.sha) || !isString(raw.status) || !STATUSES.has(raw.status)) return undefined;
+  const naming = reviveNaming(raw.naming);
   return {
     id: raw.id,
     at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : 0,
@@ -202,6 +221,7 @@ function reviveTurn(raw: unknown, index: number): Turn | undefined {
     fixes: typeof raw.fixes === "number" && Number.isInteger(raw.fixes) && raw.fixes >= 0 ? raw.fixes : 0,
     added: Array.isArray(raw.added) ? raw.added.filter(isString) : [],
     ...(isString(raw.plan) && raw.plan.trim() ? { plan: planOf(raw.plan, index === 0) } : {}),
+    ...(naming ? { naming } : {}),
   };
 }
 

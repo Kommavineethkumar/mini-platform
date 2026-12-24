@@ -2,8 +2,10 @@ import { Button, Icon, Sheet } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
+import type { AppFace } from "../core/appIcon";
 import { inMini, keptThings, reachOf, screensOf, whatItDoes } from "../core/appDetails";
 import type { AppDraft } from "../core/types";
+import { FaceTile } from "./AppFace";
 
 // More › About this app (docs/design/builder-no-code.md, part 2): one sheet that answers what the app does, what it keeps, what
 // it does in Mini and what it can use, with the few things a person may want to do about it. It takes the place of four studio
@@ -16,6 +18,8 @@ type Check = { kind: "idle" } | { kind: "running" } | { kind: "passed" } | { kin
 
 export interface AppDetailsProps {
   name: string;
+  /** The app's icon. */
+  face?: AppFace;
   /** "Version 3". */
   version: string;
   description: string;
@@ -26,6 +30,8 @@ export interface AppDetailsProps {
   onAsk: (ask: string) => void;
   /** Save the app as a file. Rejects with a sentence for the person when it cannot. */
   onDownload: () => Promise<void>;
+  /** Opens Name and icon. */
+  onName?: () => void;
   onClose: () => void;
 }
 
@@ -47,7 +53,7 @@ function Part({ name, about, act, title, onPress }: { name: string; about: strin
 }
 
 /** What the app is, what it keeps, what it does in Mini, what it can use, a check and a copy to keep. */
-export function AppDetails({ name, version, description, app, check, onAsk, onDownload, onClose }: AppDetailsProps) {
+export function AppDetails({ name, face, version, description, app, check, onAsk, onDownload, onName, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
   const [saveNote, setSaveNote] = useState<string | null>(null);
@@ -80,6 +86,12 @@ export function AppDetails({ name, version, description, app, check, onAsk, onDo
   return (
     <Sheet title={name} sub={version} label="About this app" scrim width={440} onClose={onClose}>
       <div class="bd-about">
+        {face && onName && (
+          <div class="bd-about-id">
+            <FaceTile face={face} size={44} />
+            <Button size="sm" onClick={() => { onClose(); onName(); }}>Change name or icon</Button>
+          </div>
+        )}
         {description.trim() && <p class="bd-about-say">{description}</p>}
         {does.length > 0 && (
           <Section title="What you can do">

@@ -8,7 +8,8 @@ export interface BarRow { id: string; label: string; value: number; display: str
 export function Bars({ rows, label, max }: { rows: BarRow[]; label: string; max?: number }) {
   const top = Math.max(max ?? 0, ...rows.map((r) => r.value), 1);
   return (
-    <ul class="bars" aria-label={label}>
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
+    <ul class="bars" role="list" aria-label={label}>
       {rows.map((r) => (
         <li key={r.id} class="bar-row">
           <div class="bar-head">

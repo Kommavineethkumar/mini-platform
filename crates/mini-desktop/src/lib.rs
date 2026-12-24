@@ -47,6 +47,7 @@ pub mod shortcuts;
 pub mod sysapps;
 pub mod titlebar;
 pub mod window_state;
+pub mod winlook; // Windows: what its windows, icons, menus and start-up messages look like, decided without Win32
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod cef_surface;
@@ -77,9 +78,15 @@ mod lift_gtk;
 #[cfg(target_os = "linux")]
 mod print_gtk;
 #[cfg(target_os = "linux")]
+mod polkit;
+#[cfg(target_os = "linux")]
 mod gtk_cookies;
 #[cfg(target_os = "linux")]
 mod gtk_appearance;
+#[cfg(target_os = "linux")]
+mod gtk_compositing;
+#[cfg(target_os = "linux")]
+mod gtk_window;
 #[cfg(windows)]
 mod auto_win;
 #[cfg(windows)]
@@ -90,6 +97,8 @@ mod icon;
 mod bgrun;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod tray;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod tray_motion;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod app;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

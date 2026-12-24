@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "preact/hooks";
-import type { DocOp, SketchedPart } from "./model";
+import type { Doc, DocOp, SketchedPart } from "./model";
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -13,7 +13,8 @@ import { FEEDBACK_ROOM, tally, threads, type Note } from "./feedback";
 import { collabScopeKey, type CollabScope } from "@mini/types";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
-import { frameOf, pinTally, shapeName, } from "./review";
+import { frameOf, layerName, pinTally, shapeName, } from "./review";
+import { deletedWords, movedWords, orderWords, travelWords } from "./boardSay";
 import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
@@ -50,6 +51,7 @@ import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool, Viewport } from "./tools";
 import { alignOps, distributeOps, tidyTargets } from "./align";
 import { createSnapper } from "./snap";
+import { panned, placedRect, resizeStepOps } from "./keyMoves";
 import { useBoardKeys, useFindKey, useLineUpKey, useSnapKeys, useTidyKeys, type ZoomKey } from "./keymap";
 import type { TidyAction } from "./Tidy";
 import { annotateLab, queueKey, target } from "./annotate";
@@ -93,6 +95,7 @@ import { cardMeasureFor, cardName, cardOf, editCard, type CardChange } from "./c
 import { isChatBoard } from "./chatBoard";
 import { sweepGone } from "./chatGone";
 import { fontOf } from "./textFit";
+import { kitInUse } from "./kits";
 import { outsideOn } from "./outside";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
 import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefusal, quoteStickyHeight, quoteStickyText, quoteUndoRefusal, seamShape, sourceChangedSeam, sourceSeams, SEAM_QUOTE, SEAM_UNDO, type QuoteBoardState } from "./seams";
@@ -172,6 +175,8 @@ const reviewIdentity = (s: CollabScope) => s.kind !== "personal" && s.account &&
   ? JSON.stringify([s.kind, s.key, s.account, s.orgId, s.workspaceId, s.projectId, s.self.id, s.role]) : undefined;
 
 
+/** How long after the last arrow key a moved selection says where it is. */
+const NUDGE_REST_MS = 500;
 const TOOLS = TOOL_ENTRIES;
 /** Quick-add: Alt/Option with an arrow key adds a connected copy of the selected shape on that side. */
 const STATUS_LOADING = { kind: "neutral" as const, text: "Loading" };
@@ -593,6 +598,7 @@ export function App() {
     place: () => placeOf(contextNow()),
     openingHidden: () => mini.visible === false && copyBoard === null && !error,
     outside: () => { try { return outsideOn(mini.settings); } catch { return false; /* not hosted yet */ } },
+    kit: () => kitInUse({ get: async (key) => mini.kv.get(key) }),
     link: (frame) => encodeLink([frame], copyBoard, placeOf(contextNow())),
     call: (action, input) => mini.call(action, input),
   }, handleAction, rs.entries);
@@ -691,8 +697,10 @@ export function App() {
         setHistoryLen({ undo, redo });
         if (deleteLanding.current) deleteLanding.current = false; else setDeleted(null);
         if (arriveLanding.current) arriveLanding.current = false; else setLanded(null);
+        const step = travelled.current;
+        if (step && step.doc !== store.current.doc) { travelled.current = null; sayEdit(travelWords(step.dir, step.doc, store.current.doc, nameIn)); }
       },
-      failed: e => { deleteLanding.current = false; setDeleted(null); arriveLanding.current = false; setLanded(null); if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
+      failed: e => { travelled.current = null; deleteLanding.current = false; setDeleted(null); arriveLanding.current = false; setLanded(null); if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
       incomplete: setIncomplete,
       replaced() {
         boardEpoch.current++;
@@ -716,8 +724,18 @@ export function App() {
       offAccess(); offStatus(); edits.current = null;
     };
   }, [room]);
-  const commit = (ops: DocOp[], extend = false) => edits.current?.commit(ops, extend) ?? false;
-  const travel = (dir: "undo" | "redo") => { if (mode.current.kind === "idle") edits.current?.travel(dir); };
+  // What the keyboard changes on the board is told on its status line (boardSay.ts): nothing on the board can be read there.
+  // The same words twice in a row are told twice: a no-break space comes and goes at their end, so the line still changes.
+  const sayEdit = (text: string) => say((was) => (was === text ? `${text}\u00a0` : text));
+  const nameIn = (id: ShapeId, doc: Doc) => { const s = doc.get(id); return s ? layerName(s) : "Shape"; };
+  const namesNow = (ids: readonly ShapeId[]) => ids.map((id) => nameIn(id, store.current.doc));
+  const travelled = useRef<{ dir: "undo" | "redo"; doc: Doc } | null>(null);
+  const commit = (ops: DocOp[], extend = false) => { travelled.current = null; return edits.current?.commit(ops, extend) ?? false; };
+  const travel = (dir: "undo" | "redo") => {
+    if (mode.current.kind !== "idle" || !edits.current) return;
+    if (historyLen[dir]) travelled.current = { dir, doc: store.current.doc };
+    edits.current.travel(dir);
+  };
 
   /** `words`, when given, are the new shape's text from the start (a kept Cursor chat bubble); it is not opened for typing. */
   const create = (kind: BoxKind, rect: Rect, words?: string): ShapeId | null => {
@@ -929,17 +947,28 @@ export function App() {
   };
   const removeSelection = () => {
     const { doc, tree } = store.current, ids = topLevel(tree, selRef.current);
+    const names = namesNow(ids);
     if (!commit(removeOps(doc, tree, ids))) return;
+    sayEdit(deletedWords(names));
     setSelection([]);
     deleteLanding.current = true;
     setDeleted({ n: ids.length, at: Date.now() });
   };
   const undoDelete = () => { setDeleted(null); travel("undo"); };
-  const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
+  const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; const ids = topLevel(tree, selRef.current); if (commit(reorder(doc, tree, ids, side))) sayEdit(orderWords(namesNow(ids), side)); };
   // A nudge moves and nothing else: only letting go of a drag puts a shape in the frame under it or takes it out.
+  // Where it came to rest is told once the arrow keys stop, not on every press.
+  const nudgeRest = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(nudgeRest.current), []);
   const nudge = (dx: number, dy: number) => {
     if (!selRef.current.length) return;
-    commit(moveOps(store.current, selRef.current, dx, dy, false));
+    if (commit(moveOps(store.current, selRef.current, dx, dy, false))) {
+      clearTimeout(nudgeRest.current);
+      nudgeRest.current = setTimeout(() => {
+        const { doc, tree } = store.current, ids = topLevel(tree, selRef.current), [first] = ids, one = ids.length === 1 && first ? doc.get(first) : undefined;
+        if (ids.length) sayEdit(movedWords(namesNow(ids), isBox(one) ? one : undefined));
+      }, NUDGE_REST_MS);
+    }
     // Frame hop (Labs): a nudge only moves; when it leaves the selection over another frame, offer the step a drop takes.
     if (hopOnRef.current) { const ids = [...selRef.current], t = hopTarget(store.current, ids); setHop(t && { ids, ...t }); }
   };
@@ -1354,10 +1383,11 @@ export function App() {
     setFinding((was) => (was ? { ...was, ask: was.ask + 1 } : { query: "", at: null, ask: 0 }));
   };
   useFindKey(() => findAct.current.open(), (t) => findOnRef.current && (!t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t) || !!t.closest?.(".find-bar")));
-  // What the board draws while finding: the matches lit, the rest stepped back, easing in and (once closed) back out.
+  // What the board draws while finding: the matches lit, the rest stepped back, easing in and (once closed, or
+  // when nothing matches: there is no match to stand out, so the board stays as it is) back out.
   useEffect(() => {
     const was = findLook.current;
-    if (finding && findOn && finding.query.trim()) {
+    if (finding && findOn && findHits.length) {
       const ids = new Set(findHits.map((m) => m.id));
       if (was && !was.leaving && was.current === finding.at && sameIds(was.matches, ids)) return;
       findLook.current = { matches: ids, current: finding.at, since: was && !was.leaving ? was.since : performance.now(), leaving: false };
@@ -1387,8 +1417,20 @@ export function App() {
     else if (what === "actual") zoomBy(1 / vpRef.current.zoom);
     else if (selRef.current.length) nav.goTo(selRef.current);
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, mindKey: mind.key };
+  /** The keyboard's pan, resize and place (keyMoves.ts), for the same keys on every board. */
+  const pan = (dir: Dir, far: boolean) => setViewport(panned(vpRef.current, dir, far));
+  const resize = (dir: Dir) => { const [id, more] = selRef.current; if (id && !more) commit(resizeStepOps(store.current.doc, id, dir)); };
+  const place = (): boolean => {
+    const t = toolRef.current;
+    if (t === "select") return false;
+    if (t !== "connector") { create(t, placedRect(viewMiddle(), DEFAULT_SIZE[t], [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? []))); return true; }
+    const [a, b, more] = selRef.current;
+    if (a && b && !more) connect({ type: "connect", id: null, end: "to", fixed: { shape: a }, tip: { shape: b } });
+    else setToast("Select two shapes to join them.");
+    return true;
+  };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({

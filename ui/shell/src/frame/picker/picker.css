@@ -4,6 +4,11 @@
 .pal-root > .pal-body { position: relative; }
 .lp { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .lp[hidden] { display: none; }
+/* A step into a form, a question or a screen, and back out of one, is a quick fade: nothing travels, and it is still when the
+   person asks for less motion. */
+.lp { animation: mini-fade-c var(--dur-fast) var(--ease); }
+:root[data-motion="reduced"] .lp { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .lp { animation: none; } }
 .lp-form, .lp > [role="group"] { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .lp-body { position: relative; display: flex; flex: 1; min-height: 0; }
 .lp-pad { flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); overflow-y: auto; }
@@ -25,6 +30,8 @@
 .lp-grid .pal-sec { grid-column: 1 / -1; padding-inline: 0; }
 .pal-item.lp-tile { flex-direction: column; justify-content: center; gap: var(--sp-2); min-height: 104px; padding: var(--sp-25) var(--sp-15); text-align: center; }
 .pal-item.lp-tile .tl { flex: none; width: 100%; }
+/* A tile, a card and a row that shows its call line keep their words one under the other. */
+.pal-item:is(.with-call, .pal-reel-card, .lp-tile) .tl { display: block; }
 .lp-detail h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .lp-detail.wide { flex: 1; min-width: 0; padding: var(--sp-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); outline: none; }
 .lp-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.5; user-select: text; }
@@ -34,14 +41,22 @@
 .lp-detail dd { margin: 0; text-align: end; overflow-wrap: anywhere; user-select: text; }
 .lp-problem { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--danger-ink); }
 .lp-problem > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.lp-foot { flex-wrap: nowrap; }
-.lp-foot-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pal-foot button:not(.pal-call-toggle, .pal-retry) { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; appearance: none; border: 0; background: none; padding: var(--sp-1) var(--sp-15); margin: calc(-1 * var(--sp-1)) 0; border-radius: var(--r-sm); color: var(--ink); font: inherit; }
+.lp-foot-name { flex: 1 1 8em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-foot button:not(.pal-call-toggle, .pal-retry) { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; min-height: var(--hit); max-width: 100%; appearance: none; border: 0; background: none; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); color: var(--ink); font: inherit; }
 .pal-foot button:not(.pal-call-toggle, .pal-retry):hover { background: var(--hover); }
+.pal-foot .pal-foot-main { font-weight: var(--fw-medium); }
+.pal-foot-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The launcher's own width decides what fits, not the window's: over a narrow pane in a wide window it is narrow too. The foot
+   loses its second hint first, then both, so Actions never falls onto a line of its own. */
+.pal-root { container: pal-root / inline-size; }
+@container pal-root (max-width: 54em) { .pal-foot > .pal-tip ~ .pal-tip { display: none; } }
+@container pal-root (max-width: 40em) { .pal-foot > .pal-tip { display: none; } }
+/* The hints are for a keyboard: a narrow window keeps the name and the buttons. */
+@media (max-width: 560px) { .pal-foot > :is(.pal-tip, .pal-tip-esc, .pal-call-toggle) { display: none; } }
 
 /* The Actions menu sits over the list, at the foot's end, where its button is. */
 .lp-actions-away { position: absolute; inset: 0; z-index: 1; /* style-ok: over the list inside the launcher only */ }
-.lp-actions { position: absolute; z-index: 2; /* style-ok: over the list inside the launcher only */ right: var(--sp-2); bottom: var(--sp-2); width: min(320px, calc(100% - 2 * var(--sp-2))); max-height: calc(100% - 2 * var(--sp-2)); display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; animation: mini-fade-c var(--dur-fast) var(--ease); }
+.lp-actions { position: absolute; z-index: 2; /* style-ok: over the list inside the launcher only */ inset-inline-end: var(--sp-2); bottom: var(--sp-2); width: min(320px, calc(100% - 2 * var(--sp-2))); max-height: calc(100% - 2 * var(--sp-2)); display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; animation: mini-fade-c var(--dur-fast) var(--ease); }
 .lp-actions-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
 .lp-actions-head input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-body)); }
 .lp-actions-list { overflow-y: auto; padding: var(--sp-1); }
@@ -51,6 +66,7 @@
 .lp-act.danger { color: var(--danger-ink); }
 .lp-act.apart { margin-top: var(--sp-2); }
 .lp-actions-none { padding: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+.pal-list > .pal-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); min-height: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
 /* An alias on its row. */
 .lp-alias { flex: none; padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-sm); color: var(--muted); font-size: var(--fs-meta); }
 @media (max-width: 760px) { .lp-crumb { max-width: 60%; } }

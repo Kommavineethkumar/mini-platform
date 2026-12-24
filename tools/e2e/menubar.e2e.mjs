@@ -125,8 +125,11 @@ try {
     await box().fill("Tell me slowly again");
     await box().press("Enter");
     await menu.locator('.mb-mini[data-state="working"] .mb-answer').waitFor({ timeout: 10000 });
+    // From the box at home, too: the words go to the conversation and wait there.
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
     await box().fill("Just say hello instead");
     await box().press("Enter");
+    await menu.locator(".mb-head.is-chat").waitFor({ timeout: 3000 });
     await menu.getByRole("button", { name: "Send now" }).waitFor();
     await shot("menubar-send-now");
     const gap = () => menu.locator(".mb-body").evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight);
