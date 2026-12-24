@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.49.0",
-    "sha256": "1352f127320dba5e8e0538ddc8ab6d9ef9250e1caf54024592102c5f12c46539",
-    "size": 2117710,
+    "version": "1.50.0",
+    "sha256": "dde911b02518dd534d5b310a87dda752886d21856919106ac049b8ab8c782a88",
+    "size": 2139764,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19016,14 +19016,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.11.0",
-    "sha256": "f91a4a7d7770b166e9e4018166dfc8eb06a0a651b4afaf1fb5628c01d20b5c5d",
-    "size": 1155676,
+    "version": "1.12.0",
+    "sha256": "bc84c50e0b65e9db2cf875485c8fc58f920d45d441b38bcd4152e9330be6e5a4",
+    "size": 1156532,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30385,14 +30385,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.16.0",
-    "sha256": "2039444c39688831f3762c210e6b3e358a420a6e548cfb0fecabd62d08e2ed34",
-    "size": 1119199,
+    "version": "1.17.0",
+    "sha256": "a088d40b11e572127855d8b4d3d0f023742fd839d5b2c9bda6c6407fff5d82d9",
+    "size": 1120372,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54528,14 +54528,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.14.0",
-    "sha256": "b7b7b6c64a8bdf8fe7bf2cc6465ee872e9b2244bbd58b28feac97b3c380a5983",
-    "size": 1068276,
+    "version": "1.15.0",
+    "sha256": "b040e08ce0de5820143247bb17aeae9735b0fb438d89444bea003024724a684d",
+    "size": 1133943,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -58284,14 +58284,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.40.0",
-    "sha256": "cf14993caeec23ca06dbb34b33628730a88ecd63b6a6a745ef95c180243bf6ec",
-    "size": 449854,
+    "version": "0.41.0",
+    "sha256": "0c5785e11ae6edb0567ec8a977fd5674b6e506e4e10d7bc9158ec3428448946d",
+    "size": 454454,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.40.0",
+      "version": "0.41.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -68467,14 +68467,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.22.0",
-    "sha256": "570402dc4563316ecc86fb7fbb6b132383e5a96f44fd118c3914992d8418c897",
-    "size": 663916,
+    "version": "1.23.0",
+    "sha256": "7aaa09977108c38a5e9bf4cfdd652c5c7e0ca16738cc79b8cd4571881bfbb6a2",
+    "size": 672020,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.22.0",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -70562,7 +70562,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
+          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
         },
         {
           "id": "portal.api",
