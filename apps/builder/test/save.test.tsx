@@ -3,9 +3,12 @@
 import { render, h } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatShortcut } from "@mini/kit";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import { App, type Host } from "../src/ui/App";
+
+const SAVE = formatShortcut("Mod+S");
 
 let root: HTMLElement | undefined;
 afterEach(() => { if (root) { render(null, root); root.remove(); root = undefined; } vi.restoreAllMocks(); });
@@ -48,7 +51,7 @@ describe("⌘S in the code editor", () => {
     expect(JSON.stringify(save.mock.calls[0]![0])).toContain("// kept");
     expect(frame().getAttribute("srcdoc")).not.toBe(before); // no 260 ms wait
     expect(frame().getAttribute("srcdoc")).toContain("// kept");
-    expect(pill("Saved")?.textContent).toContain("⌘S");
+    expect(pill("Saved")?.textContent).toContain(SAVE);
     await type(`${editor().value}\n// more`);
     expect(pill("Saved")).toBeUndefined();
     await wait(450); // the pause passes: the usual save keeps the draft too, with one write
@@ -88,9 +91,9 @@ describe("the Saved pill", () => {
     await type(`${editor().value}\n// kept`);
     key({ key: "s", metaKey: true });
     await act(async () => { await Promise.resolve(); });
-    expect(pill("Saved")?.textContent).toBe("Saved ⌘S"); // swapped, the frame has not loaded yet
+    expect(pill("Saved")?.textContent).toBe(`Saved ${SAVE}`); // swapped, the frame has not loaded yet
     await act(async () => { frame().dispatchEvent(new Event("load")); });
-    expect(pill("Saved")?.textContent).toMatch(/^Saved · Reloaded in \d+ ms ⌘S$/);
+    expect(pill("Saved")?.textContent).toMatch(new RegExp(`^Saved · Reloaded in \\d+ ms ${SAVE.replace("+", "\\+")}$`));
     // A rebuild from typing does not count as the save's.
     await type(`${editor().value}\n// more`);
     expect(pill("Saved")).toBeUndefined();
@@ -103,7 +106,7 @@ describe("the Saved pill", () => {
     await act(async () => { await Promise.resolve(); });
     expect(frame().getAttribute("srcdoc")).not.toBe(before);
     await act(async () => { frame().dispatchEvent(new Event("load")); });
-    expect(pill("Saved")?.textContent).toMatch(/^Saved · Reloaded in \d+ ms ⌘S$/);
+    expect(pill("Saved")?.textContent).toMatch(new RegExp(`^Saved · Reloaded in \\d+ ms ${SAVE.replace("+", "\\+")}$`));
   });
 });
 

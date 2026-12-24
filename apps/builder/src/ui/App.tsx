@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, formatShortcut, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop } from "@mini/kit";
 import { DEFAULT_BLUEPRINT, blueprint } from "../core/blueprints";
 import { manifestJson, slugify } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -1796,7 +1796,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {draft.app && !(showCompose && noCode && host.model) && <Button onClick={() => setWorking(true)}>Back to chat</Button>}
             {pane === "code" && lens === "build" && (
               <>
-                {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved{saveReload?.saves === saves ? ` · Reloaded in ${saveReload.ms} ms` : ""} <Kbd>⌘S</Kbd></Chip></span>}
+                {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved{saveReload?.saves === saves ? ` · Reloaded in ${saveReload.ms} ms` : ""} <Kbd>{formatShortcut("Mod+S")}</Kbd></Chip></span>}
                 <Button onClick={save}>Save</Button>
               </>
             )}

@@ -2,6 +2,7 @@
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Checkbox, ErrorNote, Toggle, fontOptions, formatShortcut, getTextFont, getTextSize, onMotion, onTextFont, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextFont, setTextSize, TEXT_SIZES, type MotionPref, type TextFont, type TextSize, Range } from "@mini/kit";
+import { rowHere } from "../../state/desktopWords";
 import { toast } from "../../state/store";
 import { apps as installedApps, motionPref, themePref, type ThemePref } from "../../state";
 import { switchTheme } from "../../state/themeWipeShell";
@@ -104,8 +105,9 @@ export function Appearance(props: PageProps) {
     <>
       <SectionHead title="Appearance" sub="How Mini looks" />
       <SettingGroup>
-        <LookSetting />
-        <GlassHereSetting />
+        {/* Linux draws no system glass, so neither row could ever change anything there. */}
+        {rowHere("appearance", "look") && <LookSetting />}
+        {rowHere("appearance", "glass-here") && <GlassHereSetting />}
         <MaterialSetting />
         <Setting id="theme" title="Theme" sub="Light, dark, or follow your system."
           control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={switchTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />

@@ -1,7 +1,11 @@
 // Settings, Privacy and data: the words and rules that do not need a screen (unit tested in tests/privacy.model.test.ts).
+import { onLinux } from "../../state/desktopWords";
 import type { AutoLock, BackupInfo, DataProtectionStatus, RestoreReport } from "../../api/client";
 
 type Keystore = DataProtectionStatus["keystore"];
+
+/** The system's own key store, by its everyday name: GNOME and KDE have a keyring. */
+export const KEYS = onLinux("keyring", "keychain");
 
 /** The host's `keystore.backend` ids (mini-seal osstore) in plain words. */
 export function storeName(backend: string): string {
@@ -51,8 +55,8 @@ export function levelNote(level: string, ks: Keystore): string {
     case "Passphrase": return "Your passphrase guards the key. It is as strong as the passphrase.";
     case "Weak":
       return ks.backend === "key-file"
-        ? "The key sits in a file next to your data. This only stops other user accounts. Use a passphrase or a keychain."
-        : "This computer has no keychain Mini can use. Use a passphrase.";
+        ? `The key sits in a file next to your data. This only stops other user accounts. Use a passphrase or a ${KEYS}.`
+        : `This computer has no ${KEYS} Mini can use. Use a passphrase.`;
     default: return "";
   }
 }

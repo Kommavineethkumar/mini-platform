@@ -71,7 +71,7 @@ export function diagnosticsSummary(i: DiagnosticsInput): DiagnosticsSummary {
     { label: "This window", value: `${count(i.shell.panes, "pane")} · ${count(i.shell.frames, "app frame")}` },
     { label: "Apps", value: `${on} on of ${i.apps.length} installed${dev ? ` · ${dev} linked for development` : ""}` },
     ...(i.shell.heapBytes !== undefined ? [{ label: "Shell memory", value: `${bytesText(i.shell.heapBytes)} (script heap)` }] : []),
-    { label: "Engine", value: `${plain(i.shell.engine, "unknown")} on ${plain(i.shell.platform, "unknown")}` },
+    { label: "Engine", value: `${plain(i.shell.engine, "unknown")} on ${i.shell.platform === "linux" ? "Linux" : plain(i.shell.platform, "unknown")}` },
   ];
   return { host, shell };
 }

@@ -37,6 +37,9 @@ export const isApplePlatform = (p: PlatformKind = platformKind()): boolean => p 
 /** The primary modifier as people read it: "⌘" on Apple devices, "Ctrl" elsewhere. */
 export const modKey = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "⌘" : "Ctrl");
 
+/** The Enter key as a sentence names it: "Return" on Apple devices, "Enter" elsewhere ("Press Enter to copy it"). */
+export const enterWord = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "Return" : "Enter");
+
 type Mod = "ctrl" | "alt" | "shift" | "mod" | "super";
 const APPLE_MODS: Record<Mod, string> = { ctrl: "⌃", alt: "⌥", shift: "⇧", mod: "⌘", super: "⌘" };
 const otherMods = (p: PlatformKind): Record<Mod, string> => ({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", mod: "Ctrl", super: p === "windows" ? "Win" : "Super" });
@@ -87,6 +90,18 @@ export function formatShortcut(shortcut: string, p: PlatformKind = platformKind(
   const unique = labels.filter((l, i) => labels.indexOf(l) === i);
   if (apple) return unique.join("") + k;
   return [...unique, k].filter(Boolean).join("+");
+}
+
+/**
+ * Words an app wrote for every computer ("⌘/Ctrl+Shift+Space", "⇧⌘Space by default"), with the keys this one has: unchanged
+ * on Apple devices, "Ctrl+Shift+Space" elsewhere. For text from a manifest or a widget, which cannot ask where it is shown.
+ */
+export function localKeys(text: string, p: PlatformKind = platformKind()): string {
+  if (isApplePlatform(p) || !/[⌃⌥⇧⌘]/.test(text)) return text;
+  return text
+    .replaceAll("⌘/Ctrl", "Ctrl")
+    .replace(/[⌃⌥⇧⌘]+(?=\+)/g, (m) => (m === "⌘" ? otherMods(p).super : m))
+    .replace(/([⌃⌥⇧⌘]+)(Space|Enter|[A-Z0-9])(?![a-z])/g, (_, mods: string, key: string) => formatShortcut([...mods, key].join("+"), p));
 }
 
 /** A tooltip with its shortcut: `shortcutTitle("Command palette", "Mod+K")` → "Command palette (⌘K)". */

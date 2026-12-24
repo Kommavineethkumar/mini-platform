@@ -2,6 +2,7 @@
 // The palette's calculator (P3), quicklinks (P5), cross-app results (P6) and combobox semantics (Z1), and the
 // launcher's combobox (Z1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enterWord } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, paletteOpen } from "../state/store";
@@ -177,6 +178,6 @@ describe("launcher", () => {
     expect(f.hasAttribute("aria-activedescendant")).toBe(false);
     expect(root.querySelector(`#${CSS.escape(launcherOptionId("dev.mini.terminal"))}`)).not.toBeNull();
     expect(root.querySelector('.lc-row[data-default]')?.getAttribute("data-app")).toBe("dev.mini.terminal");
-    expect(must(root.querySelector('[aria-live="polite"]'), "live region").textContent).toBe("1 app matches. Return opens Terminal.");
+    expect(must(root.querySelector('[aria-live="polite"]'), "live region").textContent).toBe(`1 app matches. ${enterWord()} opens Terminal.`);
   });
 });
