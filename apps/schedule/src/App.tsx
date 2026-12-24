@@ -2507,7 +2507,7 @@ export function App() {
   const hasMore = offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || copiesWeek || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours || restCan;
   const fitRow = fitShown && !moreAt?.fitOnLine;
   const moreGroups = useMenuGroups("schedule-more");
-  const moreRows = offered.length + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
+  const moreRows = offered.length + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
     offersAway, teamAway.state === "failed", offersKept, meets.open.length > 0, meets.state === "failed" || (meets.state === "ready" && !meets.readOnly), offersBusy, labs.shareFree, labs.workHours].filter(Boolean).length;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
