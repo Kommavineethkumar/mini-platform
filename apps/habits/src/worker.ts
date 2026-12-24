@@ -5,6 +5,7 @@ import { findScreen, tickScreen, todayWidget } from "./cards";
 import { type Habit, type HabitView, type HistoryView, historyView, reminderText, tally, type Tally } from "./core";
 import { dateText, localDay, longDate } from "./days";
 import { checkNameFree, cleanDay, conflict, type Details, edited, findHabit, invalid, newHabit, paused, pausedUntil, skipped, stopped, ticked, type TickInput, type Which } from "./edits";
+import { follow, type Followed } from "./follow";
 import { remind } from "./remind";
 import { addHabit, allMarks, changeHabit, changeMark, deletedHabits, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
 
@@ -24,6 +25,7 @@ export type Actions = {
   "habits.delete.v1": { input: Which; output: { id: string; name: string } };
   "habits.deleted.v1": { input: Record<string, never>; output: { habits: Deleted[] } };
   "habits.restore.v1": { input: { id: string }; output: OneHabit };
+  "habits.follow.v1": { input: Record<string, never>; output: { ticked: Followed[] } };
   "habits.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "habits.widget.today.v1": { input: Record<string, never>; output: WidgetData };
   "habits.launcher.tick.v1": { input: Record<string, never>; output: LauncherAnswer };
@@ -120,7 +122,12 @@ export default defineWorker<Actions>({
     const today = localDay();
     return { habits: (await deletedHabits(ctx, Date.now())).map(({ habit, at }) => { const day = localDay(new Date(at)); return { id: habit.id, name: habit.name, when: day === today ? "Deleted today" : `Deleted on ${longDate(day, today)}` }; }) };
   },
-  async "habits.remind.v1"(_input, ctx) { return remind(ctx, async () => reminderText(await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), localDay()))); },
+  async "habits.follow.v1"(_input, ctx) {
+    const today = localDay(), ticked = await follow(ctx, today);
+    if (ticked.length) await pushWidget(ctx, today);
+    return { ticked };
+  },
+  async "habits.remind.v1"(_input, ctx) { return remind(ctx, async () => { await follow(ctx, localDay()); return reminderText(await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), localDay())); }); },
   async "habits.widget.today.v1"(_input, ctx) { return widget(ctx, localDay()); },
   async "habits.launcher.tick.v1"(_input, ctx) {
     const today = localDay();

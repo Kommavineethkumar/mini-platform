@@ -9,7 +9,8 @@ import {
   DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
 } from "./model";
-import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
+import { folded } from "./appDates";
+import { overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./overlays";
 import type { Visibility } from "./form";
 import type { SharedMilestone } from "./portfolioWeek";
 import { planColumn, spanIn } from "./secondClock";
@@ -248,7 +249,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
   }, [entries, gesture]);
 
   const overlaysByDay = useMemo(() => days.map((d) => overlaysOnDay(overlays, d)), [days, overlays]);
-  const allDay = useMemo(() => overlaysByDay.map((x) => x.allDay), [overlaysByDay]);
+  // A day on its own has room for all of them.
+  const allDay = useMemo(() => overlaysByDay.map((x) => (days.length > 1 ? folded(x.allDay) : x.allDay)), [overlaysByDay]);
   const sharedByDay = useMemo(() => days.map(d => sharedMilestones?.filter(item => item.day === dayKey(d)) ?? []), [days, sharedMilestones]);
   const anyAllDay = !!sharedMilestones?.length || allDay.some(x => x.length > 0);
   const layouts = useMemo(() => {
@@ -440,10 +442,10 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
         class={`ev ov ${it.source} ${size}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
       >
-        <button type="button" class="ov-body" data-event={it.id} {...stopProps(b.value, day)} aria-label={itemLabel(it, time)} title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
-          <span class="ev-title"><Icon name={OVERLAY_ICON[it.source]} size={12} /><span class="t">{it.title}</span></span>
+        <button type="button" class="ov-body" data-event={it.id} {...stopProps(b.value, day)} aria-label={itemLabel(it, time)} title={`Open in ${overlayApp(it)}`} onClick={() => onOpenItem(it)}>
+          <span class="ev-title"><Icon name={overlayIcon(it)} size={12} /><span class="t">{it.title}</span></span>
           <span class="ev-time">{time}</span>
-          {size === "md" && <span class="ev-meta">{OVERLAY_APP[it.source]}{it.detail ? ` · ${it.detail}` : ""}</span>}
+          {size === "md" && <span class="ev-meta">{overlayApp(it)}{it.detail ? ` · ${it.detail}` : ""}</span>}
         </button>
       </div>
     );
@@ -466,7 +468,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
   };
 
   const itemLabel = (it: OverlayItem, when: string) =>
-    `${it.title}, from ${OVERLAY_APP[it.source]}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. Opens in ${OVERLAY_APP[it.source]}`;
+    `${it.title}, from ${overlayApp(it)}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. Opens in ${overlayApp(it)}`;
 
   /** A column in words: the date, whether it is today, and how many events are on it, which the header row only draws. */
   const columnLabel = (d: number, i: number) => {
@@ -503,8 +505,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
                 </span>
               )}
               {(allDay[i] ?? []).map((it) => (
-                <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={it.source === "notes" ? `${it.title}${it.detail ? ` · ${it.detail}` : ""} · Open in Notes` : `Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
-                  <Icon name={OVERLAY_ICON[it.source]} size={11} /><span class="t">{it.title}</span>
+                <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={it.source === "notes" || it.source === "app" ? `${it.title}${it.detail ? ` · ${it.detail}` : ""} · Open in ${overlayApp(it)}` : `Open in ${overlayApp(it)}`} onClick={() => onOpenItem(it)}>
+                  <Icon name={overlayIcon(it)} size={11} /><span class="t">{it.title}</span>
                 </button>
               ))}
             </div>
