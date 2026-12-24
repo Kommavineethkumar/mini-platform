@@ -7,7 +7,7 @@ import { inputProblems } from "./step-failure";
 import { coerceArguments } from "./tool-repair";
 import type { ActionInfo, AgentHooks, Mode, PermissionRule, RiskClass, Run } from "./types";
 
-/** `mustAsk`: a hook asked for the person's yes, so a permission they gave for good does not answer it. */
+/** `mustAsk`: a hook, or a rule the person wrote, asked for the person's yes, so a permission they gave for good does not answer it. */
 export interface PreparedToolCall { mustAsk?: true; cause?: import("./observability").StepCause; action: string; input: unknown; risk: RiskClass; mode: Mode; requiresApproval: boolean }
 export type GateResult = { kind: "ready"; call: PreparedToolCall } | { kind: "denied"; call: PreparedToolCall; reason: string; /** The request was wrong, which the model can put right. Nobody refused anything. */ wrongInput?: true };
 
@@ -38,7 +38,7 @@ function permissionHost(input: unknown, fallback?: string): string | undefined {
   return fallback;
 }
 
-export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionInfo, "sideEffect">; schema?: unknown; input: unknown; mode: Mode; rules?: PermissionRule[]; host?: string; hooks?: AgentHooks; run: Run; signal?: AbortSignal }): Promise<GateResult> {
+export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionInfo, "sideEffect"> & Partial<Pick<ActionInfo, "appId" | "appName">>; schema?: unknown; input: unknown; mode: Mode; rules?: PermissionRule[]; host?: string; hooks?: AgentHooks; run: Run; signal?: AbortSignal }): Promise<GateResult> {
   // A script only looks and writes down: each change on its list comes through here again, with the risk of its own.
   const riskOf = (input: unknown): RiskClass => (ctx.action === SCRIPT_ACTION ? "read" : classifyActionRisk(ctx.action, ctx.info, input));
   const call: PreparedToolCall = { action: ctx.action, input: ctx.input, mode: ctx.mode, requiresApproval: false, risk: riskOf(ctx.input) };
@@ -82,6 +82,13 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
         if (call.mode === "ask") call.requiresApproval = true;
       } else call.risk = "read";
       if (!validateArguments(call.input, ctx.schema)) return wrongInput();
+    }
+    // Last, so that the person's rules judge the very input that would run. They can stop a call or ask first, never allow one.
+    const ruled = await ctx.hooks?.rules?.judge({ action: call.action, input: call.input, risk: call.risk, info: ctx.info, host: permissionHost(call.input, ctx.host) }, ctx.run);
+    if (ruled) {
+      call.cause = { kind: "rule", ref: ruled.rule, text: ruled.reason };
+      if (ruled.then === "stop") return deny(ruled.reason);
+      call.mode = minMode(call.mode, "ask"); call.requiresApproval = true; call.mustAsk = true;
     }
     return { kind: "ready", call };
   } catch (e) { return deny(`A hook failed: ${e instanceof Error ? e.message : String(e)}`); }

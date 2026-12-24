@@ -62,9 +62,11 @@ try {
 | [Browser](app-actions/browser.md) | Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. | 47 |
 | [Canvas](app-actions/canvas.md) | A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. | 9 |
 | [Capital](app-actions/capital.md) | Plan and review your hours privately. | 23 |
+| [Car and bike](app-actions/vehicles.md) | For the car, scooter or bike at home: fill-ups and how far a litre goes, work done and what it cost, and which papers run out next. | 8 |
 | [Check-ins](app-actions/checkin.md) | Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, bring it to a meeting so that everyone sees where it will be talked about, turn a blocker into a task, hand over what is yours before you are away, not wait for whoever is away, go round them together, and sign off a release. | 12 |
 | [Chores](app-actions/chores.md) | Remembers when you last did the things that come round again, and says what is due. | 20 |
 | [Cookbook](app-actions/cookbook.md) | Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. | 30 |
+| [Countdowns](app-actions/countdowns.md) | How long until a day comes, and how long it has been since another: an exam, a wedding, the day you stopped smoking. | 5 |
 | [Dashboard](app-actions/dashboard.md) | Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. | 6 |
 | [Editor](app-actions/editor.md) | A small code editor for your workspace folder: file tree, tabs, quick open, find in files, Markdown preview, diff, and Explain, Review or Fix a selection with the agent. | 8 |
 | [Files](app-actions/files.md) | Browse, search, preview, copy and move workspace files. | 45 |
@@ -78,6 +80,7 @@ try {
 | [People](app-actions/people.md) | Your own contacts, kept on this device. | 1 |
 | [Platform tools](app-actions/platform.md) | Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. | 69 |
 | [Portal](app-actions/portal.md) | Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit. | 3 |
+| [QR codes](app-actions/qrcodes.md) | Makes a QR code from a link, some text, your Wi-Fi, a contact or a UPI payment. | 5 |
 | [Reader](app-actions/reader.md) | Read PDFs in light, dark or sepia, or as plain text that fits a small screen. | 19 |
 | [Recipes](app-actions/recipes.md) | Reusable tasks for Notes, Browser, Terminal, Editor and the Board. | 26 |
 | [Remote](app-actions/remote.md) | Buttons for the app you are using, in a bar under your work: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere. | 2 |
@@ -88,6 +91,7 @@ try {
 | [Tables](app-actions/tables.md) | Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. | 11 |
 | [Terminal](app-actions/terminal.md) | Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. | 12 |
 | [Tests](app-actions/testing.md) | Send a request to a web API, read the answer, and turn what you see into checks that pass or fail. | 1 |
+| [Text tools](app-actions/texttools.md) | Tidy, sort, count, compare and change a longer text, and see the result at once. | 3 |
 | [Trips](app-actions/trips.md) | The plan, the bookings and the packing list of each trip, together in one place. | 30 |
 | [Vault](app-actions/vault.md) | Keep logins, API keys and private notes locked on this computer, make strong passwords, and get your 2FA codes. | 1 |
 | [Voice](app-actions/voice.md) | Talk to Mini, and have it read to you. | 5 |
