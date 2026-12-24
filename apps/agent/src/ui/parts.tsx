@@ -463,7 +463,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   // What it reported, once it is done, as one muted line under its head (the row above it reads as the task only).
   const said = state === "done" ? subReport(step, masked) : "";
   return (
-    <div class="sub-card" role="group" data-state={visibleState} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}>
+    <div class="sub-card" role="group" data-state={visibleState} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Helper"}: ${step.subBotTitle ?? name}`}>
       <div class="sub-head">
         {c?.state
           ? <AgentFace s={c.state} role={step.subRole} botId={step.subBotId} id={step.id} kind={step.virtual === "handoff" ? "hand-off" : "sub-task"} state={visibleState} bare={unconfirmed} size="xs" />
@@ -482,7 +482,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
           {unconfirmed && unavailable && canRead && <LinkButton tone="muted" onClick={() => retryStarter.current?.()}>Retry status</LinkButton>}
           {subRunId && c && (
             <span class="sub-more">
-              {going && <LinkButton tone="muted" label={`Cancel sub-agent: ${who}`} onClick={() => void c.requestStop(subRunId)}>Cancel sub-agent</LinkButton>}
+              {going && <LinkButton tone="muted" label={`Stop ${who}`} onClick={() => void c.requestStop(subRunId)}>Stop</LinkButton>}
               <LinkButton tone="muted" label={`See steps of ${name}`} onClick={() => openRun(c, subRunId)}>See steps</LinkButton>
             </span>
           )}
@@ -493,7 +493,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
       {state === "lost" && <div class="muted sub-lost">{SUB_LOST}</div>}
       {earlier > 0 && <div class="muted sub-earlier">{earlier} earlier step{earlier === 1 ? "" : "s"}</div>}
       {shown.length > 0 && (
-        <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${name}`}>
+        <div class="sub-steps" role="group" aria-label={`Steps of the helper: ${name}`}>
           <QuietLiveSteps.Provider value={true}>{shown.map((x) => <StepRow key={x.id} step={x} compact c={c} runId={sub?.id} />)}</QuietLiveSteps.Provider>
         </div>
       )}
@@ -552,15 +552,15 @@ function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChi
   const cardBelow = useContext(CardBelow);
   const quietWait = state === "waiting" && !queued && cardBelow.has(stepId);
   return (
-    <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${who}: ${child.task}`}>
+    <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${child.title ?? who}: ${child.task}`}>
       <div class="fan-head">
         {c?.state
           ? <AgentFace s={c.state} role={child.role} id={pieceId} state={state} queued={queued} size="xs" />
           : <Icon name="agent" size={12} color="var(--agent)" />}
-        <span class="fan-name">{who}</span>
+        <span class="fan-name" title={child.title ? child.task : undefined}>{child.title ?? who}</span>
         <span class={quietWait ? "fan-status visually-hidden" : "fan-status"} data-state={state} data-queued={queued ? "" : undefined}>{agentStateWord({ state, queued })}</span>
       </div>
-      <div class="fan-task" title={child.task}>{child.task}</div>
+      {!child.title && <div class="fan-task" title={child.task}>{child.task}</div>}
       <div class="fan-meta muted num">
         <AgentTime class="run-clock" node={{ state, queued, startedAt: child.startedAt, endedAt: child.endedAt }} />
         {/* Counted as a single sub-agent's card counts: "2 steps", none at zero. */}
@@ -569,17 +569,17 @@ function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChi
       </div>
       {child.status === "error"
         // The state word beside the name says it failed: the reason line says why, without a "Failed:" of its own.
-        ? <div class="fan-report error">{failReason(childLine(child.summary ?? subError)) || "The sub-agent failed."}</div>
+        ? <div class="fan-report error">{failReason(childLine(child.summary ?? subError)) || "The helper failed."}</div>
         : report ? <div class="fan-report">{report}</div>
-        : live && child.lastAction ? <div class="fan-report muted">{child.lastAction}</div> : null}
+        : live && child.lastAction ? <div class="fan-report muted">{withoutEngineIds(child.lastAction)}</div> : null}
       {/* The model and the links are the card's last row in every card, so the header is one line and the task starts at one height across a row of cards. */}
       {(child.model || acts) && (
         <div class="fan-foot">
           <span class="fan-model muted num" title={child.model}>{child.model}</span>
           {acts && (
             <span class="fan-acts">
-              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`See steps of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
-              {view && rootId && <LinkButton tone="muted" label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
+              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`See steps of ${child.title ?? `helper ${child.id}`}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
+              {view && rootId && <LinkButton tone="muted" label={`View ${child.title ?? who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
             </span>
           )}
         </div>
@@ -611,10 +611,10 @@ function FanoutCard({ step, runId, c }: { step: Step; runId?: string; c?: Contro
   const view = useContext(AgentViewContext);
   const rootId = view && c ? familyRootId(c.state.runs, leadRunOf(c, step)?.id) : undefined;
   return (
-    <div class="fan-card" role="group" aria-label={line ? `Parallel sub-agents: ${line}` : "Parallel sub-agents"}>
+    <div class="fan-card" role="group" aria-label={line ? `Helpers: ${line}` : "Helpers"}>
       <div class="fan-top">
         <Icon name="users" size={14} color="var(--agent)" />
-        <b>{kids.length === 1 ? "1 sub-agent in parallel" : `${kids.length} sub-agents in parallel`}</b>
+        <b>{kids.length === 1 ? "1 helper" : `${kids.length} helpers`}</b>
         {line && <span class="muted num">{line}</span>}
       </div>
       <ul class="fan-grid">{kids.map((k) => <FanoutChildCard key={k.id} child={k} stepId={step.id} c={c} rootId={rootId} />)}</ul>
@@ -732,7 +732,7 @@ export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "v
   return at > 0 ? title.slice(at) : title;
 }
 
-const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "sub-task", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface" };
+const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "helper", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface" };
 
 /**
  * One step, the same wherever it is shown (the thread, the run view, a sub-agent's card): edits with their diff,
@@ -906,9 +906,9 @@ const isFanout = (st: Pick<Step, "virtualKind" | "children">): boolean => st.vir
  */
 export const HeadCounts = createContext(false);
 
-/** A fan-out's title without its count: "Parallel sub-agents · 4 tasks" reads "Parallel sub-agents". */
+/** A fan-out's title without its count: "Side by side · 4 helpers" reads "Side by side". */
 export function fanRowTitle(title: string): string {
-  return title.replace(/\s*·\s*\d+ tasks?$/, "") || title;
+  return title.replace(/\s*·\s*\d+ (?:helper|task)s?$/, "") || title;
 }
 
 /**

@@ -99,6 +99,7 @@ pub mod retention;
 pub mod schedule;
 pub mod service;
 pub mod service_data;
+pub mod team_server;
 pub mod shell_env; // PATH and API keys from the login shell, imported once at startup
 pub mod card; // Trust: the approval card the host builds for a request (TRUST-SPEC.md 5.2)
 pub mod sidebar;

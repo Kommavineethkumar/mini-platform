@@ -10,7 +10,8 @@ const plain = (s: string): string => (/^[=@\t]|^[+-](?![\d.,\p{Sc} ])/u.test(s) 
 const cell = (s: string): string => (/[",;\r\n\t]|^\s|\s$/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
 
 /** Without the line of the total: opened as a table it would be counted once more. */
-export const answerCsv = (sheet: Sheet, a: Answer): string => [BOM, ...answerTable(sheet, a, false).map((line) => `${line.map((s) => cell(plain(s))).join(",")}\r\n`)].join("");
+export const answerCsv = (sheet: Sheet, a: Answer): string => csvOf(answerTable(sheet, a, false));
+export const csvOf = (lines: readonly (readonly string[])[]): string => [BOM, ...lines.map((line) => `${line.map((s) => cell(plain(s))).join(",")}\r\n`)].join("");
 
 /** "Workshop budget.csv" → "Workshop budget, Actual added up for each Category.csv". */
 export function answerName(file: string, sheetName: string, sheet: Sheet, a: Answer): string {

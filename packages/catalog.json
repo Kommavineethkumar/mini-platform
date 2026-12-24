@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.58.0",
-    "sha256": "d933595cbe55f0095c41e88be3b688f6645806e31ef429b815f0ba010b8868f9",
-    "size": 2240099,
+    "version": "1.59.0",
+    "sha256": "43e3b0e8e9a3507bb52243928fb4b77fbdf419b48f15d7346cbffdabb3561135",
+    "size": 2120936,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.58.0",
+      "version": "1.59.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5699,14 +5699,14 @@
           "key": "labsCrew",
           "type": "boolean",
           "title": "Labs: See the Agent's helpers",
-          "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
+          "description": "When the agent splits a task between helpers, see its plan, a live card for each helper and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsHelperStory",
           "type": "boolean",
           "title": "Labs: A helper's work, told in order",
-          "description": "Open a sub-agent and read its work as a story: what it looked at, what it did, then its answer. Press a figure in the answer to see where it was read, and choose which steps of its plan to send to the chat. Off by default; also in Settings › Labs.",
+          "description": "Open a helper and read its work as a story: what it looked at, what it did, then its answer. Press a figure in the answer to see where it was read, and choose which steps of its plan to send to the chat. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -15051,14 +15051,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.46.0",
+    "version": "1.47.0",
     "sha256": "b346651a6775bddccc0b87ce0ceb7e8606eb34b176f02a1e5e5c2974123f2f67",
     "size": 1316051,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.46.0",
+      "version": "1.47.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -75280,19 +75280,19 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.5.1",
-    "sha256": "d6b67b8b47006059a49cd1438e56635e1032265a68ecc6f73571a2aefdd80586",
-    "size": 347539,
+    "version": "0.6.0",
+    "sha256": "8103ccbefe9e224552b2b5b4ca60201c50a306cbd2a0d3a1f6fc39f9b0b5eb37",
+    "size": 357545,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Start a new table, paste one, or take one from a web page.",
+      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Add columns from another table, or see what is new, gone and changed between two. Start a new table, paste one, or take one from a web page.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
