@@ -100,6 +100,7 @@ import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { SetupActions } from "./controllerSetups";
 import type { ModelCheckActions } from "./controllerModelCheck";
+import type { DiagnoseActions } from "./controllerDiagnose";
 import type { TeamBotActions } from "./controllerTeamBots";
 import { prices, type PriceTable } from "../core/pricing";
 import { usageAdvice, usageQuestion, type UsageAdvice } from "../core/usage-advice";
@@ -485,6 +486,8 @@ export class Controller {
   private backgroundLoading: Promise<BackgroundActions> | undefined;
   /** "Move to another model" (controllerModelCheck.ts), once loaded. */
   private modelCheckLoaded: ModelCheckActions | undefined;
+  /** "What went wrong?" about a finished run (controllerDiagnose.ts), once loaded. */
+  private diagnoseLoaded: DiagnoseActions | undefined;
   private teamBotsLoaded: TeamBotActions | undefined;
   /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42), once loaded (`loadPlaybooks`). */
   private playbooksLoaded: PlaybookActions | undefined;
@@ -2975,6 +2978,23 @@ export class Controller {
   }
   modelCheckAct(act: (a: ModelCheckActions) => void | Promise<void>): void { if (this.modelCheckLoaded) void act(this.modelCheckLoaded); }
   closeModelCheck(): void { this.modelCheckLoaded?.close(); }
+  /** Open "What went wrong?" on a finished run. It reads and shows; a model is asked only on its own press. */
+  async openDiagnose(runId: string): Promise<void> {
+    try {
+      const { DiagnoseActions } = await import("./controllerDiagnose");
+      if (this.disposed) return;
+      this.diagnoseLoaded ??= new DiagnoseActions({
+        mini: this.mini, store: this.store, kv: this.platform.store, complete: (req, signal) => this.platform.complete(req, signal),
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+        loadModels: () => this.loadModels(), runNotice: (run) => this.runNotice(run), background: () => this.loadBackground(),
+        openBotStudio: (id) => this.openBotStudio(id, "builder"),
+      });
+      await this.diagnoseLoaded.open(runId);
+    } catch (e) {
+      this.set({ error: `Could not open this: ${errMessage(e)}` });
+    }
+  }
+  diagnoseAct(act: (a: DiagnoseActions) => unknown): void { if (this.diagnoseLoaded) void act(this.diagnoseLoaded); }
 
   /** Run a bot action once the actions are loaded. */
   private async bots<R>(act: (b: BotActions) => R): Promise<Awaited<R>> {
@@ -8909,6 +8929,11 @@ export class Controller {
     this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
   }
 
+  /** Put a prompt the team shares in the open chat's message box, after what is typed there. It is never sent from here. */
+  usePrompt(text: string): void {
+    this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
+  }
+
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */
   attachBotMention(botId: string) {
     const bot = this.state.convs.find((c) => c.id === botId && c.bot);
@@ -9433,7 +9458,7 @@ export class Controller {
   }
 
   closeBotStudio() {
-    this.set({ studioOpen: false });
+    this.set({ studioOpen: false, studioFix: undefined });
   }
 
   /** Open a bot's profile: who it is, what it can do, what makes it run and how it is doing. */

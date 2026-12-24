@@ -65,6 +65,34 @@ export interface Target {
 
 const personOf = (a: unknown): string | undefined => { const p = typeof a === "string" ? addressParts(a) : null; return p?.kind === "user" && p.host === null ? p.id : undefined; };
 
+/** One thing said, for a person who is about to answer. */
+export interface Line { id: string; who: string; words: string; /** What the row is about. */ here?: true }
+/** Lines shown above the box: what came just before the words answered, and what came after. */
+const BEFORE = 3, AFTER = 2;
+/** The lines around the one with this id; the last ones when it is not among them. Nothing when that line is all there is. */
+function around(lines: readonly Line[], id: string | undefined): Line[] {
+  const at = id ? lines.findIndex((l) => l.id === id) : -1;
+  if (at < 0) return id ? [] : lines.slice(-BEFORE);
+  const out = lines.slice(Math.max(0, at - BEFORE), at + 1 + AFTER).map((l) => (l.id === id ? { ...l, here: true as const } : l));
+  return out.length > 1 ? out : [];
+}
+/** What was said in a conversation around a message, oldest first. An id is never shown. */
+export function linesOfTalk(n: Extract<OrgNotification, { kind: "message" }>, conv: MailItem, said: readonly Message[], me: string): Line[] {
+  const names: Names = conv.names ?? {}, nameOf = (id: string) => names[`user:${id}` as Address];
+  const lines = [...said].sort((a, b) => a.seq - b.seq).flatMap((m): Line[] => {
+    if (m.notice) return []; // from the Portal itself
+    const words = m.body ? plainWords(m.body, me, nameOf) : "", id = personOf(m.from);
+    return words ? [{ id: m.id, who: id === me ? "You" : (names[m.from as Address] ?? (m.id === n.messageId ? n.sender : "Someone")), words }] : [];
+  });
+  return around(lines, n.messageId);
+}
+/** The last comments of a task, or those around the one that mentions the reader, oldest first. */
+export function linesOfTask(comments: readonly HandoverComment[], me: string, commentId?: string): Line[] {
+  const nameOf = (id: string) => comments.find((c) => c.author.id === id)?.author.name;
+  const lines = [...comments].sort((a, b) => a.createdAt - b.createdAt).flatMap((c): Line[] => { const words = plainWords(c.body, me, nameOf); return words ? [{ id: c.id, who: c.author.id === me && !c.from ? "You" : c.author.name, words }] : []; });
+  return around(lines, commentId);
+}
+
 /** Answering a message: the writer is named in the answer, because a reply alone tells nobody. In a direct message it does not have to be. */
 export function messageTarget(n: Extract<OrgNotification, { kind: "message" }>, conv: MailItem, said: readonly Message[], me: string): Target {
   const names: Names = conv.names ?? {};
