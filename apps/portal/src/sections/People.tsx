@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Segmented, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
-import { Async, EmptyState, Note, Page, SearchBox, StatusPill, copyText, toast, useDebounced, useResource, useWidth, PageHead } from "../kitx";
+import { useNarrow } from "../fitTable";
+import { Async, EmptyState, Note, Page, SearchBox, StatusPill, copyText, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { fetchNetwork } from "../network";
 import type { NetFilter, NetworkData, Selection } from "../network";
 import { buildChart } from "../orgchart";
@@ -113,8 +114,7 @@ export function People() {
   // What each says of themselves, under their name: an extra that the list never waits for.
   const { said, now } = useStatuses(s, visible.map((m) => m.userId), view === "list" || !hasChart);
   // In a narrow pane the list keeps the person (with their title) and the role, so nothing scrolls sideways.
-  const [boxRef, width] = useWidth<HTMLDivElement>();
-  const narrow = width > 0 && width < 600;
+  const [boxRef, narrow] = useNarrow();
   const compactIdentity = (m: Member) => JSON.stringify([m.name?.trim(), m.title?.trim(), m.role]);
   const compactAddresses = new Map<string, Set<string>>();
   if (narrow && !guest && !res.loading && !res.error) {
