@@ -11,7 +11,7 @@ import { wroteWords } from "./lookBackWords";
 
 const titleOf = (a: EveryoneAsk): string => (a.kind === "poll" ? a.poll.poll.question.text : a.look.look.about);
 const whereOf = ({ scope }: EveryoneAsk): string => (scope.label.project ? `${scope.label.project} in ${scope.label.workspace}` : scope.label.workspace);
-const lineOf = (a: EveryoneAsk): string => (a.kind === "poll" ? `asks everyone in ${placeName(a.scope)}` : `asks everyone in ${placeName(a.scope)} how it went`);
+const lineOf = (a: EveryoneAsk): string => (a.kind === "poll" ? "asks everyone" : "asks how it went");
 
 /** `follow` is asked before a row goes, and what it returns runs once it went, so the keyboard goes on to the next row. */
 export function EveryoneGroup({ asks, follow }: { asks: readonly EveryoneAsk[]; follow: (key: string) => () => void }) {

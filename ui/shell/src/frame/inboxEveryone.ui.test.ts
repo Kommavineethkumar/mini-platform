@@ -65,7 +65,7 @@ it("lists what waits in every place of the team, the newest first, and the bell 
   poll("ws", "a", "Which day?"); look("p1", "b", "The fair");
   poll("ws", "mine", "Asked by me", {}, "u_me"); poll("two", "over", "Closed", { closed: { people: 1 } });
   await start();
-  expect(rows().map((r) => words(r).slice(0, 2))).toEqual([["Asha asks everyone in Design", "Which day?"], ["Asha asks everyone in Fair how it went", "The fair"]]);
+  expect(rows().map((r) => words(r).slice(0, 2))).toEqual([["Asha asks everyone", "Which day?"], ["Asha asks how it went", "The fair"]]);
   expect(words(rows()[1])[2]).toContain("Fair in Sales");
   expect(bell()).toBe("Inbox, 2 unread");
   expect(panel().textContent).not.toContain("No notifications yet");
