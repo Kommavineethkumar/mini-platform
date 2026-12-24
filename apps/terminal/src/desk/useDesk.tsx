@@ -1,7 +1,7 @@
 // The Terminal's part of "A project keeps its files and terminals" (Labs; model.ts holds the rules). App.tsx keeps one `Desk`, asks it which
 // tabs show and which is in front, and places what `useDesk` returns. With the switch off every tab shows and nothing here is drawn.
 import { MenuItem, MenuSep, Popover, ProjectChip, ProjectSwatch, arrive, deskName, goToProject, markActed, motionLevel, onProjectDesk, projectDeskNow, type DeskProject } from "@mini/kit";
-import { hostFolder } from "@mini/kit/src/workspacePath";
+import { type FolderStat, hostFolder } from "@mini/kit/src/workspacePath";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren, JSX, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -10,6 +10,8 @@ import { folderWords } from "../openTerminal";
 import type { SessionView } from "../sessions";
 import "./desk.css";
 import { Desk, byHand, byUrgency, doing, inProject, newsOf, openWords } from "./model";
+import type { Past } from "./past";
+import { FolderPlaces, homeFrom, strayIn } from "./where";
 
 /** Terminals elsewhere in sight in the menu, the most urgent of them; "More" opens the rest in place. */
 const SHOWN = 8;
@@ -28,6 +30,13 @@ export function sayFolderGone(cwd: string): void {
   mini.ui.toast(`The project's folder, ${folderWords(cwd)}, is gone or can't be opened. The terminal started in the usual folder.`);
 }
 
+/** Programs whose shell is on another computer: what they say of a folder is not about one here. */
+const FAR = /^(?:ssh|mosh(?:-client)?|telnet|docker|podman|kubectl)$/;
+const folders = new FolderPlaces(((p) => mini.fs.stat(p)) as FolderStat);
+let home = "";
+/** A terminal was started in `cwd`, as asked for: the first in `~/…` says where the home folder is (where.ts). Kept while Terminal is open. */
+export function startedIn(cwd: string | undefined, got: unknown): void { home = homeFrom(cwd, got) || home; }
+
 let asked = Number.NEGATIVE_INFINITY;
 /** Take Mini to the desk that shows this tab, when this one does not. The tab is in front there already (`Desk.front`); the shell's word follows. */
 export function follow(desk: Desk, t: Tab | undefined): void {
@@ -43,6 +52,11 @@ export interface DeskDeps {
   tabs: Tab[];
   sessions: readonly SessionView[];
   label(t: Tab): string;
+  /** The key of the tab in front, and the folder a session's shell is in now. */
+  front: string | null;
+  folder(id: string): string;
+  /** Where past commands ran hears the shell's word too. */
+  past: Past;
   /** The tabs are read. Until then the word waits in the desk, and reading them takes it into account. */
   loaded(): boolean;
   /** The desk shows other tabs now: bring the one that belongs in front there. */
@@ -60,8 +74,10 @@ export interface DeskView {
   chip: JSX.Element;
   /** How many terminals are elsewhere and what they do, with its menu; null when there are none. */
   elsewhere: JSX.Element | null;
-  /** Which project a tab is of, where tabs of several show together. */
-  mark(t: Tab): { tile: JSX.Element; said: string } | null;
+  /** Which project a tab is of, where tabs of several show together, and for the one in front whose folder it is in when that is another. */
+  mark(t: Tab): { tile: JSX.Element | null; said: string } | null;
+  /** "In Trip's folder", beside how the last command ended: the terminal in front is in the folder of a project its tab is not of. */
+  folder: JSX.Element | null;
   /** The row of a tab's menu that puts it in a project or takes it out; null when there is nothing to offer. */
   row(t: Tab, at: { x: number; y: number }, close: () => void): JSX.Element | null;
   /** The list of projects that row opens. */
@@ -78,8 +94,9 @@ export function useDesk(d: DeskDeps): DeskView {
   const ease = useRef(false);
   useLayoutEffect(() => {
     const hear = (word: Parameters<Desk["hear"]>[0]) => {
-      const was = desk.word, key = desk.key;
-      if (!desk.hear(word)) return;
+      const was = desk.word, key = desk.key, news = desk.hear(word);
+      now.current.past.heard();
+      if (!news) return;
       redraw((n) => n + 1);
       if (!now.current.loaded()) return;
       if (was && word && key !== desk.key && motionLevel() === "full") { ease.current = true; markActed(); } // a press in Mini's sidebar is not seen from here
@@ -96,6 +113,9 @@ export function useDesk(d: DeskDeps): DeskView {
     ease.current = false;
   });
 
+  const front = d.tabs.find((t) => t.key === d.front), stray = useStray(desk, front, front && d.sessions.find((s) => s.id === front.focus), d.folder);
+  const inFolder = stray && (stray.name ? `${stray.name}'s folder` : "a project's folder");
+
   const [moving, setMoving] = useState<{ x: number; y: number; key: string } | null>(null);
   const { word, here } = desk, projects = word?.projects ?? [];
   const states = (tabs: Tab[]) => tabs.map((t) => doing(t, d.sessions).state);
@@ -110,10 +130,15 @@ export function useDesk(d: DeskDeps): DeskView {
     elsewhere: away.length ? <Elsewhere desk={desk} tabs={away} sessions={d.sessions} label={d.label} pick={d.pick} /> : null,
     mark: (t) => {
       const homes = here ? [] : desk.homes(t);
-      if (!homes[0]) return null;
-      const names = homes.map((p) => p.name).filter(Boolean);
-      return { tile: <ProjectSwatch color={homes[0].color || "var(--muted)"} />, said: names.length ? `In ${names.join(" and ")}` : "In a project" };
+      const names = homes.map((p) => p.name).filter(Boolean), at = inFolder && t === front ? inFolder : "";
+      if (!homes[0]) return at ? { tile: null, said: `In ${at}` } : null;
+      return { tile: <ProjectSwatch color={homes[0].color || "var(--muted)"} />, said: `${names.length ? `In ${names.join(" and ")}` : "In a project"}${at && `, in ${at}`}` };
     },
+    folder: stray && (
+      <span class="desk-at" title={`This terminal is in ${inFolder}. Its tab is not in that project.`}>
+        <ProjectSwatch color={stray.color || "var(--muted)"} /><span class="desk-at-words">In {inFolder}</span>
+      </span>
+    ),
     row: (t, at, close) => {
       const mine = own(t), to = targets(t), only = to[0];
       if (!mine && !only) return null;
@@ -127,6 +152,23 @@ export function useDesk(d: DeskDeps): DeskView {
       : null,
     none: here ? { title: `No terminal in ${here.name || "this project"} yet.`, ...(here.folder ? { body: <>A new one starts in <span class="desk-in">{here.folder}</span></> } : {}) } : null,
   };
+}
+
+/** The project whose folder this tab's terminal is in, when it is none of the tab's. Null until the host said where that folder is. */
+function useStray(desk: Desk, tab: Tab | undefined, view: SessionView | undefined, folder: (id: string) => string): DeskProject | null {
+  const { word } = desk, workspace = word?.workspace ?? "";
+  const cwd = word?.projects.some((p) => p.folder) && view && !view.ended && !FAR.test(view.fg ?? "") ? folder(view.id) : "";
+  const [got, setGot] = useState<{ workspace: string; cwd: string; rel: string | null } | null>(null);
+  const known = cwd ? folders.get(workspace, cwd) : undefined;
+  // Asked when the terminal in front comes to a folder that was not asked about yet, never for a key or a line of output.
+  useEffect(() => {
+    if (!cwd || known !== undefined) return;
+    let dead = false;
+    void folders.ask(workspace, cwd).then((rel) => { if (!dead) setGot({ workspace, cwd, rel }); });
+    return () => { dead = true; };
+  }, [workspace, cwd]);
+  const rel = known ?? (got && got.cwd === cwd && got.workspace === workspace ? got.rel : undefined);
+  return cwd && tab && rel !== undefined ? strayIn(word, cwd, { rel, home }, desk.homes(tab)) : null;
 }
 
 /** A project inside a sentence. */

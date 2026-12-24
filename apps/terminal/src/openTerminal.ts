@@ -36,6 +36,13 @@ export interface TerminalAsk {
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 export const folderWords = (cwd: string): string => (cwd.replace(/\/+$/, "") === WORKSPACE ? "Your workspace folder" : pathName(cwd));
 const noFolderWords = (what: string): string => `${what} is gone or can't be opened, so no terminal was opened.`;
+/** No terminal opened because the folder it was asked for can't be: says so. False when it was something else. */
+export function sayNoFolder(cwd: string | undefined, e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  if (!cwd || (code !== "invalid_input" && code !== "not_found" && code !== "forbidden")) return false;
+  mini.ui.toastError(noFolderWords(folderWords(cwd)));
+  return true;
+}
 
 /** `from`: who sent it, as the host stamped it. */
 export function readTerminalAsk(data: unknown, from?: string): TerminalAsk {
@@ -115,12 +122,7 @@ export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
     if (closed) return false;
     const id = await d.start({
       cwd: ask.cwd, name: ask.name,
-      failed: (e) => {
-        const code = (e as { code?: unknown } | null)?.code;
-        if (!ask.cwd || (code !== "invalid_input" && code !== "not_found" && code !== "forbidden")) return false;
-        mini.ui.toastError(noFolderWords(folderWords(ask.cwd)));
-        return true;
-      },
+      failed: (e) => sayNoFolder(ask.cwd, e),
     });
     if (!id) return false;
     if (ask.refused) mini.ui.toast(ask.refused);
