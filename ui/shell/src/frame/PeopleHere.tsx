@@ -1,10 +1,14 @@
 // "Who is here" in the top bar: the faces of the teammates in this workspace or project, the list they open (who has what open, go
-// there, follow), and the pill that says whom this window follows. State is in state/peopleHere.ts, the rules in peopleHereLogic.ts.
+// there, follow, ask them to come here), and the pill that says whom this window follows. State is in state/peopleHere.ts and
+// state/joinMe.ts, the rules in peopleHereLogic.ts and joinMeLogic.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Empty, Popover, Toggle, useKeepFocus, useScrollEdges } from "@mini/kit";
 import { inboxTeam } from "../state/inbox";
 import { presenceLabel } from "../state/inboxLogic";
+import { acceptAsk, askShowsMore, askToJoin, askedPeople, asksToMe, canAsk, canAskAll, declineAsk, joinClock, joinItem, wireJoinMe } from "../state/joinMe";
+import { askedNote, whom } from "../state/joinMeLogic";
 import { follow, followedPerson, following, goToPerson, peopleHere, peopleOpen, setShowOpen, showOpen, stopFollowing, wirePeopleHere } from "../state/peopleHere";
+import { announce } from "../state/announce";
 import { followNote, placeOf, type Person } from "../state/peopleHereLogic";
 import { activeLabel, toast } from "../state/store";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
@@ -39,7 +43,7 @@ export function PresenceStack() {
 
 /** Under a theme frame there is no top bar: "Who is here" (command bar) opens the list at the window's top right, and following says how to stop. */
 export function FramePeopleHere() {
-  useEffect(wirePeopleHere, []);
+  useEffect(() => { wirePeopleHere(); wireJoinMe(); }, []);
   const f = following.value;
   const id = f?.id;
   useEffect(() => { if (f) toast(`Following ${f.name}`, { icon: "users", action: "Stop", onAction: () => { if (following.peek()?.id === id) stopFollowing(); } }); }, [id]);
@@ -63,14 +67,20 @@ function PeopleList({ onClose }: { onClose: () => void }) {
   const people = peopleHere.value;
   const followed = following.value?.id;
   const where = activeLabel.value;
+  // Choosing whom to ask turns each row's buttons into one, "Ask", until Done.
+  const [picking, setPicking] = useState(false);
+  const item = picking ? joinItem.value : null;
+  const free = new Set(canAsk.value.map((p) => p.id));
   const list = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   useScrollEdges(body, people.length);
   useKeepFocus(list); // someone who leaves while their row has the keyboard hands it to the next one
 
   const go = (p: Person) => {
-    if (!p.item) return;
+    const theirs = asksToMe.peek().get(p.id);
+    if (item || (!theirs && !p.item)) return;
     peopleOpen.value = false;
+    if (theirs) { acceptAsk(theirs); return; }
     if (goToPerson(p)) focusFrontView();
   };
   const toggleFollow = (p: Person) => {
@@ -104,27 +114,71 @@ function PeopleList({ onClose }: { onClose: () => void }) {
       <div class="inbox-body mini-scroll-fade" ref={body}>
         {!people.length ? <Empty icon="users" title="Nobody else is here now" sub="When a teammate opens Mini in this workspace, you see here what they have open." /> : (
           <ul class="inbox-list">
-            {people.map((p) => (
-              // biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a row is the list's own key, above
-              <li key={p.id} class="inbox-row people-row" data-people-row={p.id} tabIndex={-1} aria-label={`${p.name}. ${placeOf(p)}.`} aria-keyshortcuts={p.item ? "Enter" : undefined}
-                onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) go(p); }}>
-                <span class="inbox-lead" aria-hidden="true"><Avatar name={p.name} size={28} /></span>
-                <div class="inbox-text">
-                  <div class="people-name" title={p.name}>{p.name}</div>
-                  <div class="people-place" title={placeOf(p)}>{placeOf(p)}</div>
-                </div>
-                <div class="inbox-actions">
-                  {p.item && <Button size="sm" label={`Go to ${p.item.title}`} title={`Go to ${p.item.title}`} onClick={() => go(p)}>Go there</Button>}
-                  {(p.app || followed === p.id) && <Button size="sm" kind="ghost" label={followed === p.id ? `Stop following ${p.name}` : `Follow ${p.name}`} title={followed === p.id ? "Stop going where they go" : "Go where they go"} onClick={() => toggleFollow(p)}>{followed === p.id ? "Stop" : "Follow"}</Button>}
-                </div>
-              </li>
-            ))}
+            {people.map((p) => {
+              const theirs = item ? undefined : asksToMe.value.get(p.id);
+              const note = askedNote(p, askedPeople.value.get(p.id), joinClock.value);
+              const place = theirs ? `Asks you to join them in ${theirs.item.title}` : placeOf(p);
+              const goes = theirs?.item ?? p.item;
+              return (
+                // biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a row is the list's own key, above
+                <li key={p.id} class="inbox-row people-row" data-people-row={p.id} tabIndex={-1} aria-label={`${p.name}. ${note ? `${note}. ` : ""}${place}.`} aria-keyshortcuts={!item && goes ? "Enter" : undefined}
+                  onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) go(p); }}>
+                  <span class="inbox-lead" aria-hidden="true"><Avatar name={p.name} size={28} /></span>
+                  <div class="inbox-text">
+                    <div class="people-name" title={p.name}>{p.name}</div>
+                    <div class="people-place" title={place}>{note && <span class="people-note">{note} · </span>}{place}</div>
+                  </div>
+                  {item ? (
+                    <div class="inbox-actions">{free.has(p.id) && <Button size="sm" label={`Ask ${p.name} to join you in ${item.title}`} onClick={() => ask([p.id])}>Ask</Button>}</div>
+                  ) : (
+                    <div class="inbox-actions">
+                      {goes && <Button size="sm" label={`Go to ${goes.title}`} title={`Go to ${goes.title}`} onClick={() => go(p)}>Go there</Button>}
+                      {theirs ? <Button size="sm" kind="ghost" label={`Tell ${p.name} not now`} onClick={() => declineAsk(theirs)}>Not now</Button>
+                        : (p.app || followed === p.id) && <Button size="sm" kind="ghost" label={followed === p.id ? `Stop following ${p.name}` : `Follow ${p.name}`} title={followed === p.id ? "Stop going where they go" : "Go where they go"} onClick={() => toggleFollow(p)}>{followed === p.id ? "Stop" : "Follow"}</Button>}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
+      <AskBar picking={picking} onPick={setPicking} />
       <div class="people-foot">
         <span aria-hidden="true">Show teammates what I have open</span>
         <Toggle label="Show teammates what I have open" on={showOpen.value !== false} onChange={setShowOpen} />
+      </div>
+    </div>
+  );
+}
+
+/** Ask, and say so to a screen reader; the rows show it. */
+function ask(ids: string[]): void {
+  const asked = askToJoin(ids);
+  if (asked.length) announce(`You asked ${whom(asked)}.`, { key: "join-me" });
+}
+
+/** Under the list while a shared item is in front: one button, which turns the rows into whom to ask. Nothing without an item or anyone to ask. */
+function AskBar({ picking, onPick }: { picking: boolean; onPick: (on: boolean) => void }) {
+  const bar = useRef<HTMLDivElement>(null);
+  const item = joinItem.value, free = canAsk.value;
+  // The button that was pressed is gone: the keyboard goes to what took its place.
+  const was = useRef(picking);
+  useEffect(() => { if (was.current !== picking) { was.current = picking; bar.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }); } }, [picking]);
+  if (!item || (!picking && !free.length)) return null;
+  if (!picking) {
+    return (
+      <div class="people-ask" ref={bar}>
+        <Button size="sm" kind="ghost" icon="users" title={`Ask teammates to look at ${item.title} with you. They will see that you have it open.`} onClick={() => onPick(true)}>Ask to join you</Button>
+      </div>
+    );
+  }
+  return (
+    <div class="people-ask" ref={bar}>
+      <p id="people-ask-why">{free.length ? `Choose who to ask to join you in ${item.title}.` : "Everyone here is asked or already there."}{askShowsMore.value && " They will see that you have it open."}</p>
+      <div class="people-ask-do">
+        {canAskAll.value && <Button size="sm" describedBy="people-ask-why" onClick={() => ask(free.map((p) => p.id))}>Ask everyone</Button>}
+        <Button size="sm" kind="ghost" describedBy="people-ask-why" onClick={() => onPick(false)}>Done</Button>
       </div>
     </div>
   );
