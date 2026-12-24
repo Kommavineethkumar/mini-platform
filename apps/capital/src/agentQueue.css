@@ -1,5 +1,5 @@
 /* Agent queue: status chip filters. Tokens only. */
-.aq-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: var(--sp-4) 0 var(--sp-1); padding: 0; list-style: none; }
+.aq-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: var(--sp-4) 0 var(--sp-3); padding: 0; list-style: none; }
 .aq-chips button {
   display: inline-flex;
   align-items: baseline;

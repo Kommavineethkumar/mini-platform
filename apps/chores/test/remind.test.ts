@@ -39,6 +39,41 @@ describe("the morning reminder", () => {
     at(25, 9); expect(await fire()).toEqual({ sent: true });
     at(26, 14); expect(await fire()).toEqual({ sent: true });
   });
+  describe("of the shared chores", () => {
+    const AT = "collab/v1/t/w:acc/org/ws/chores";
+    let seq = 0;
+    const put = (id: string, by: string, value: object) => host.kv.set(`${AT}/e/${id}`, { value, seq: ++seq, by, at: seq });
+    const chore = (id: string, log: string[], x: object = {}) => put(`c:${id}`, "u1", { v: 1, name: `Chore ${id}`, every: 1, unit: "week", log, ...x });
+    const joins = (id: string, who: string, name: string) => put(`t:${id}:${who}`, who, { name, since: ++seq });
+    const said = async () => { await fire(); return mini.told.map((t) => t.text); };
+    beforeEach(() => { host.kv.set("me:w:acc/org/ws", { v: 1, id: "u2", on: "2026-12-20" }); host.kv.set(`${AT}/meta`, { head: 1 }); });
+    it("says how many wait for me, and opens the shared list when that is all there is", async () => {
+      for (const id of ["mine1", "mine2", "mine3"]) { chore(id, ["2026-12-10"]); joins(id, "u2", "Ben"); }
+      chore("mine4", ["2026-12-23"]); joins("mine4", "u2", "Ben"); // not due
+      chore("asha1", ["2026-12-10"]); joins("asha1", "u1", "Asha"); joins("asha1", "u2", "Ben");
+      chore("free1", ["2026-12-10"]); // nobody takes turns on it
+      chore("gone1", ["2026-12-10"], { gone: "2026-12-20" }); joins("gone1", "u2", "Ben");
+      expect(await said()).toEqual(["It is your turn on 3 shared chores due today"]);
+      expect(mini.told[0]).toMatchObject({ view: { viewId: "main", params: { side: "shared" } } });
+    });
+    it("says it after my own", async () => {
+      await add("Wash the car"); chore("mine1", ["2026-12-10"]); joins("mine1", "u2", "Ben");
+      expect(await said()).toEqual(["1 chore is due today, and it is your turn on 1 shared chore"]);
+      expect(mini.told[0]).toMatchObject({ view: { viewId: "main" } });
+      expect(JSON.stringify(mini.told[0])).not.toContain("side");
+    });
+    it("says nothing of them while I am away, once I left, or when nobody opened them here for a month", async () => {
+      chore("mine1", ["2026-12-10"]); joins("mine1", "u2", "Ben"); joins("mine1", "u1", "Asha");
+      put("a:u2", "u2", { name: "Ben", times: [{ from: "2026-12-24", until: "2026-12-25" }] });
+      expect(await said()).toEqual([]);
+      host.kv.set(`${AT}/access-removed`, true); at(25, 9);
+      expect(await said()).toEqual([]);
+      host.kv.delete(`${AT}/access-removed`); host.kv.set("me:w:acc/org/ws", { v: 1, id: "u2", on: "2026-11-20" }); at(26, 9);
+      expect(await said()).toEqual([]);
+      host.kv.set("me:w:acc/org/ws", { v: 1, id: "u2", on: "2026-12-24" }); at(27, 9);
+      expect(await said()).toEqual(["It is your turn on 1 shared chore due today"]);
+    });
+  });
   it("answers nobody but Chores", async () => {
     await add("Wash the car");
     for (const actor of [{ kind: "user" as const }, { kind: "app" as const, appId: "dev.mini.agent" }]) await expect(fire(undefined, { actor })).rejects.toThrow("Only the reminder itself does this");

@@ -219,11 +219,12 @@ export function inTabOrder(sessions: readonly SessionView[], shown: readonly str
 }
 
 /** A tab's name in words: what its dot, its marks and its count draw, and not the close button inside it. */
-export function tabSaid(t: { name: string; sessions: number; state: ReturnType<typeof dotState>; agent: string; broadcast: boolean; bell: boolean }): string {
+export function tabSaid(t: { name: string; sessions: number; state: ReturnType<typeof dotState>; agent: string; broadcast: boolean; bell: boolean; repeats?: boolean }): string {
   return [
     t.name,
     t.sessions > 1 ? `${t.sessions} sessions` : "",
     t.agent || { ended: "ended", failed: "last command failed", busy: "running a command", idle: "" }[t.state],
+    t.repeats ? "repeats on save" : "",
     t.broadcast ? "typing goes to every pane" : "",
     t.bell ? "rang the bell" : "",
   ].filter(Boolean).join(", ");

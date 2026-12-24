@@ -25,6 +25,7 @@
 .inbox-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* The last thing used was a key: WebKit does not call the row it moved to focus-visible when the inbox was opened with a click. */
 .inbox[data-keys] .inbox-row:focus { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.inbox[data-keys] .inbox-more button:focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* Unread: a dot on the picture and a heavier title. The words "New" and "Unread" say it too. */
 .inbox-lead { position: relative; flex: none; display: inline-flex; margin-top: var(--sp-05); }
 .inbox-dot { position: absolute; top: -4px; right: -4px; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid var(--pop); border-radius: var(--r-round); background: var(--sys-accent); }
@@ -60,3 +61,15 @@
 .inbox-done { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink2); }
 /* While a reply is written the row's own buttons step aside, so there is one Send and nothing else to press by mistake. */
 .inbox-row:has(.inbox-say) .inbox-actions { visibility: hidden; }
+/* When to have it back and what to mute, offered in the row: a word, then its choices. */
+.inbox-more { flex: 1 0 100%; display: grid; row-gap: var(--sp-15); min-width: 0; margin: var(--sp-15) 0 var(--sp-1); padding: 0; border: 0; scroll-margin-bottom: var(--sp-5); }
+.inbox-more-line { display: grid; grid-template-columns: 4em minmax(0, 1fr); align-items: baseline; font-size: var(--fs-sm); }
+.inbox-more-name { color: var(--muted); }
+.inbox-more-set { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+/* What is snoozed and what is muted: a quiet line each at the end, and under it what is away. */
+.inbox-aside { margin: var(--sp-1) var(--sp-1) 0; }
+.inbox-aside .mini-disc-title { font-size: var(--fs-sm); color: var(--muted); }
+.inbox-aside .mini-disc-body { padding: 0; }
+.inbox-aside-note { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+/* Bring back and Unmute are what these lists are for, so they do not wait for the pointer. */
+.inbox-aside .mini-lr-actions { opacity: 1; }
