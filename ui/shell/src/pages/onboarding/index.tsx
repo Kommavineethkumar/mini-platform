@@ -7,7 +7,9 @@
 // Progress (path, step, quick start, picked apps, name) is kept in localStorage, so quitting half-way resumes at the same
 // step. Picked apps are installed on the last step, so a quit before it leaves the profile untouched (first run shows again).
 import "./onboarding.css";
+import "./stage.css";
 import { LeadTile } from "../../frame/LeadTile";
+import { type ComponentChildren, Fragment, isValidElement, toChildArray } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx, useScrollEdges } from "@mini/kit";
 import type { AccountNode, CatalogEntry } from "@mini/types";
@@ -40,6 +42,7 @@ import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { needsRecovery } from "./recoveryModel";
 import { labBackdrop } from "../../state/labSignals";
 import { RequiredAppsReadiness } from "./RequiredAppsReadiness";
+import { Bloom, petalsAt, PETALS, type RingApp, Scene } from "./Bloom";
 import { LookPicker, OnboardingBackdrop } from "./Backdrop";
 import {
   DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
@@ -121,7 +124,6 @@ export function OnboardingPage(props: PageProps) {
   const [portal, setPortal] = useState<{ initialPortal: string; setupCode?: string; email?: string; password?: string }>();
   const dir = useRef<1 | -1>(1);
   const [cheer, setCheer] = useState(false);
-  const stage = useStagePointer();
   useEffect(() => { writeProgress({ v: 1, start, step, apps: picked, ...(express ? { express: true } : {}), name, ...(start !== "me" && connectedAccount ? { connectedAccount, joinedDestination } : {}) }); }, [start, step, picked, express, name, connectedAccount, joinedDestination]);
   const go = (s: Step, d: 1 | -1) => { dir.current = d; setStep(s); };
   const next = () => go(nextStep(start, step, express), 1);
@@ -209,13 +211,27 @@ export function OnboardingPage(props: PageProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  // The flower's petals: one more with each step; while the apps install, one more as each group of them lands.
+  const installing = Object.keys(rows).length;
+  const before = express ? 0 : PETALS - 1;
+  const lit = step === "welcome" ? PETALS : step !== "done" ? petalsAt(info.index - 1, info.total - 1)
+    : cheer ? PETALS : Math.max(before, installing ? Math.floor((settledCount(rows) / installing) * (PETALS - 1)) : before);
+
+  // Round the flower: the starter pack, and any other app once it is picked. Before the apps step they are what Mini comes with.
+  const catalog = sortFirstParty(localEntries(cat.data ?? []));
+  const starter = catalog.filter((e) => e.installed || installedIds.includes(e.packageId) || defaultSelection(catalog).includes(e.packageId) || picked?.includes(e.packageId));
+  const ring: RingApp[] = starter.map((e) => {
+    const has = e.installed || installedIds.includes(e.packageId), row = rows[e.packageId];
+    const on = step === "done" ? has || row === "installed" : step === "apps" || step === "model" ? has || !picked || picked.includes(e.packageId) : true;
+    return { id: e.packageId, state: on ? "on" : row === "installing" ? "busy" : "off", art: <AppIcon icon={e.icon} name={e.name} category={e.category} size={56} /> };
+  });
+
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
     <Page>
-      {labBackdrop.value ? <OnboardingBackdrop /> : <div class="onb-aurora" aria-hidden="true"><i /><i /><i /><b class="onb-glow" /></div>}
-      {step === "done" && cheer && <Confetti />}
-      <div ref={stage} class={`onb-wrap onb-stage${labBackdrop.value ? " has-backdrop" : ""}${step === "welcome" && firstWelcome ? " intro" : ""}`} data-step={step}>
-        {step !== "welcome" && <div class="onb-progress" aria-hidden="true"><i style={{ transform: `scaleX(${step === "done" ? 1 : Math.min(1, Math.max(0.04, (info.index - 1) / Math.max(1, info.total - 1)))})` }} /></div>}
+      {labBackdrop.value && <OnboardingBackdrop />}
+      <div class={`onb-wrap onb-stage${labBackdrop.value ? " has-backdrop" : ""}`} data-step={step} data-onb-page>
+        {labBackdrop.value && step !== "welcome" && <div class="onb-progress" aria-hidden="true"><i style={{ transform: `scaleX(${step === "done" ? 1 : Math.min(1, Math.max(0.04, (info.index - 1) / Math.max(1, info.total - 1)))})` }} /></div>}
         <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
           <OnboardingStepper start={start} step={step} express={express} wide={wide} />
           <fieldset key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
@@ -233,56 +249,23 @@ export function OnboardingPage(props: PageProps) {
           </fieldset>
           <div class="sr-only" role="status" data-onb-announce>{announce}</div>
         </div>
+        {!labBackdrop.value && (
+          <Scene apps={ring}>
+            <Bloom step={step} lit={lit} mood={step !== "done" ? "awake" : cheer ? "happy" : "busy"} />
+            {step === "done" && cheer && <Falling />}
+          </Scene>
+        )}
       </div>
     </Page>
   );
 }
 
-/** The welcome screen plays its long opening once per window; coming back to it is quick. */
-let firstWelcome = true;
-
-/** The pointer on the stage, as CSS variables: the glow follows it, the floating pieces part round it, and the card
- *  under it tilts and lights where it is touched. Decoration only; nothing reads these but onboarding.css. */
-function useStagePointer() {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current, root = el?.parentElement;
-    if (!el || !root) return;
-    let raf = 0, last: PointerEvent | undefined;
-    const apply = () => {
-      raf = 0;
-      const e = last; if (!e) return;
-      const r = root.getBoundingClientRect();
-      if (!r.width || !r.height) return;
-      root.style.setProperty("--mx", ((e.clientX - r.left) / r.width * 2 - 1).toFixed(3));
-      root.style.setProperty("--my", ((e.clientY - r.top) / r.height * 2 - 1).toFixed(3));
-      root.style.setProperty("--gx", `${(e.clientX - r.left).toFixed(0)}px`);
-      root.style.setProperty("--gy", `${(e.clientY - r.top).toFixed(0)}px`);
-      const card = (e.target as Element | null)?.closest?.<HTMLElement>(".onb-mode-card, .onb-app, .onb-engine");
-      if (card) {
-        const c = card.getBoundingClientRect();
-        card.style.setProperty("--px", `${(e.clientX - c.left).toFixed(0)}px`);
-        card.style.setProperty("--py", `${(e.clientY - c.top).toFixed(0)}px`);
-        card.style.setProperty("--tx", ((e.clientX - c.left) / c.width * 2 - 1).toFixed(3));
-        card.style.setProperty("--ty", ((e.clientY - c.top) / c.height * 2 - 1).toFixed(3));
-      }
-    };
-    const on = (e: PointerEvent) => { last = e; if (!raf) raf = requestAnimationFrame(apply); };
-    root.addEventListener("pointermove", on, { passive: true });
-    const t = setTimeout(() => { firstWelcome = false; }, 0);
-    return () => { root.removeEventListener("pointermove", on); if (raf) cancelAnimationFrame(raf); clearTimeout(t); };
-  }, []);
-  return ref;
-}
-
-/** Paper falling across the whole stage when setup is done. Decoration; Reduce motion draws none. */
-const Confetti = () => (
-  <div class="onb-confetti" aria-hidden="true">
-    {Array.from({ length: 44 }, (_, i) => <i style={{ "--x": `${(i * 37) % 100}%`, "--d": `${(i * 53) % 900}ms`, "--r": `${(i * 47) % 360}deg`, "--s": `${1800 + ((i * 71) % 1400)}ms`, "--h": i % 4 }} />)}
+/** Petals falling through the picture, once, when setup is done. Decoration; Reduce motion draws none. */
+const Falling = () => (
+  <div class="onb-falling" aria-hidden="true">
+    {Array.from({ length: 18 }, (_, i) => <i key={i} style={{ "--x": `${(i * 37 + 9) % 100}%`, "--d": `${(i * 53) % 700}ms`, "--r": `${(i * 47) % 360}deg`, "--s": `${2200 + ((i * 71) % 1200)}ms`, "--h": i % 4 }} />)}
   </div>
 );
-/** A heading whose words land one after another. Its text is unchanged. */
-const Words = ({ text }: { text: string }) => <>{text.split(" ").map((w, i) => <>{i > 0 && " "}<span class="onb-word" style={{ "--w": i }}>{w}</span></>)}</>;
 
 export interface Ctx { start: Start; next: () => void; back: () => void; toast: PageProps["toast"]; navigate: PageProps["navigate"]; info: { index: number; total: number } }
 
@@ -326,21 +309,25 @@ function OnboardingStepper({ start, step, express, wide }: { start: Start; step:
   );
 }
 
-function Frame({ title, sub, children, left, right, lead }: { title: string; sub?: string; children?: any; left?: any; right?: any; lead?: any }) {
-  // A step taller than the card scrolls inside it: the cut edge fades (kit .mini-scroll-fade) instead of ending at the footer's line.
+/** A step's buttons in the order they are seen and reached: the one that goes on first, then the ways round it, Back last. */
+function inReadingOrder(right: ComponentChildren): ComponentChildren {
+  if (!isValidElement(right) || right.type !== Fragment) return right;
+  return toChildArray((right.props as { children?: ComponentChildren }).children).reverse();
+}
+
+function Frame({ title, sub, children, left, right }: { title: string; sub?: string; children?: any; left?: any; right?: any }) {
+  // A step taller than the window scrolls inside it: the cut edge fades (kit .mini-scroll-fade), and the buttons stay in view.
   const body = useRef<HTMLDivElement>(null);
   useScrollEdges(body);
   return (
     <>
       <div class="onb-head">
-        {lead}
-        <h1 class={`t-head${sub && !/[.!?…]$/.test(title) ? " onb-stop" : ""}`} style={{ margin: lead ? "14px 0 0" : 0 }}><Words key={title} text={title} /></h1>
-        {sub && <div class="muted onb-desc" style={{ fontSize: "var(--fs-body)", marginTop: "var(--sp-1)", lineHeight: 1.45 }}>{sub}</div>}
+        {left && <div class="onb-where num">{left}</div>}
+        <h1 class="t-head">{title}</h1>
+        {sub && <p class="muted onb-desc onb-lede">{sub}</p>}
       </div>
       <div ref={body} class="onb-body mini-scroll-fade">{children}</div>
-      <div class="onb-foot">
-        <span class="muted num" style={{ fontSize: "var(--fs-sm)" }}>{left}</span><span style={{ flex: 1 }} />{right}
-      </div>
+      <div class="onb-foot">{inReadingOrder(right)}</div>
     </>
   );
 }
@@ -376,10 +363,8 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<v
   };
   return (
     <div class="onb-hello">
-      <span class="onb-mark" aria-hidden="true">mi</span>
-      <span class="onb-roll" aria-hidden="true">One calm window to <span class="onb-roll-win"><span class="onb-roll-list"><b>browse</b><b>ask</b><b>build</b><b>focus</b><b>browse</b></span></span></span>
-      <h1 class="t-head onb-hero-title"><Words text="Welcome to Mini" /></h1>
-      <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. <span class="onb-ask">How do you want to use it?</span></p>
+      <h1 class="t-head onb-hero-title">Welcome to Mini</h1>
+      <p class="muted onb-desc onb-lede">A calm browser, an agent that asks first, and apps that work together. <span class="onb-ask">How do you want to use it?</span></p>
       <div class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
         {WELCOME_PATHS.map((p, i) => {
           const on = sel === p.v, shown = on && open === p.v;
@@ -389,15 +374,15 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<v
               <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} class="onb-mode-hit onb-press" ref={(el) => { refs.current[i] = el; }}
                 aria-describedby={shown ? `onb-path-${p.v}` : undefined} onClick={() => choose(p.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i, p.v)}>
                 <span class="onb-tile" aria-hidden="true"><Icon name={p.icon} size={p.lead ? 18 : 16} /></span>
-                <span class="onb-mode-tx">{p.lead && <span class="onb-lead-tag">Recommended</span>}<b>{p.title}</b><span class="muted onb-desc">{p.sub}</span></span>
+                <span class="onb-mode-tx"><b>{p.title}{p.lead && <span class="onb-lead-tag">Recommended</span>}</b><span class="muted onb-desc">{p.sub}</span></span>
                 <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>
               </button>
               {shown && (
                 <div class="onb-path-more" id={`onb-path-${p.v}`} data-onb-path-open={p.v}>
-                  <p class="muted onb-desc onb-fine">{p.detail}</p>
+                  {p.v !== "me" && <p class="muted onb-desc onb-fine">{p.detail}</p>}
                   {p.v === "me" ? (
                     <div class="onb-hello-acts">
-                      <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-quick onClick={() => void quick()} disabled={busy}>
+                      <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-quick aria-describedby="onb-quick-what" onClick={() => void quick()} disabled={busy}>
                         {busy ? <><Spinner size={12} />Setting up…</> : <>Quick start<Icon name="right" size={13} /></>}
                       </button>
                       <button type="button" class="btn onb-act onb-press" data-onb-guided onClick={() => c.onPath("me")} disabled={busy} aria-describedby="onb-guided-what">Get started</button>
@@ -407,7 +392,7 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<v
                       <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-continue={p.v} onClick={() => c.onPath(p.v)} disabled={busy}>Continue<Icon name="right" size={13} /></button>
                     </div>
                   )}
-                  {p.v === "me" && <p id="onb-guided-what" class="muted onb-desc onb-fine">Get started walks you through the workspace name, browser engine, starter apps and model.</p>}
+                  {p.v === "me" && <p class="muted onb-desc onb-fine"><span id="onb-quick-what">{p.detail}</span> <span id="onb-guided-what">Get started walks you through the workspace name, browser engine, starter apps and model.</span></p>}
                 </div>
               )}
             </div>
@@ -495,6 +480,12 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
   const selectable = (ids: string[]) => ids.filter(id => entries.some(e => e.packageId === id && !e.installed));
   useEffect(() => { if (cat.data && !leaving.current) c.onPick(previous => previous ?? defaults()); }, [cat.data]);
   const chosen = selectable(c.picked ?? defaults());
+  // The starter pack is in sight; every other built-in app is one press away, and in sight at once when one of them is picked.
+  const starter = new Set(defaults());
+  const rest = entries.filter((e) => !starter.has(e.packageId) && !e.installed);
+  const [opened, setAll] = useState<boolean>();
+  const all = opened ?? rest.some((e) => chosen.includes(e.packageId));
+  const shown = all ? entries : entries.filter((e) => !rest.includes(e));
   const toggle = (id: string) => {
     if (leaving.current) return;
     c.onPick(previous => {
@@ -519,23 +510,22 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
         : cat.loading && !cat.data ? <Loading rows={4} />
         : entries.length === 0 ? <Empty icon="grid" title="No built-in apps found" sub="This Mini has no local catalog. You can still install apps from the Library later." />
         : (
-          <div class="onb-apps" role="group" aria-label="Starter apps">
-            {entries.map((e) => {
-              const on = e.installed || chosen.includes(e.packageId);
-              const dash = dashboardId([e.packageId]) !== undefined;
-              return (
-                <button type="button" class={`onb-app onb-press${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-disabled={e.installed} data-app={e.packageId}
-                  onClick={() => { if (!e.installed) toggle(e.packageId); }}>
-                  <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={32} />
-                  <span class="tx">
-                    <span class="nm">{e.name}{dash && <Pill kind="progress">Start here</Pill>}</span>
-                    <span class="ds onb-desc" title={e.description}>{e.description}</span>
-                  </span>
-                  <span class="ck" aria-hidden="true">{e.installed ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Installed</span> : on && <SwapIcon k="on" name="check" size={11} />}</span>
-                </button>
-              );
-            })}
-          </div>
+          <>
+            <div class="onb-apps" role="group" aria-label="Starter apps">
+              {shown.map((e) => {
+                const on = e.installed || chosen.includes(e.packageId);
+                return (
+                  <button key={e.packageId} type="button" class={`onb-app${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-disabled={e.installed} data-app={e.packageId}
+                    onClick={() => { if (!e.installed) toggle(e.packageId); }}>
+                    <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={26} />
+                    <span class="tx"><span class="nm">{e.name}</span><span class="ds" title={e.description}>{e.description}</span></span>
+                    <span class="ck" aria-hidden="true">{e.installed ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Installed</span> : on && <SwapIcon k="on" name="check" size={12} />}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {rest.length > 0 && <Button kind="ghost" size="sm" icon={all ? "up" : "down"} expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer apps" : `Show ${rest.length} more ${rest.length === 1 ? "app" : "apps"}`}</Button>}
+          </>
         )}
       {entries.length > 0 && <SidebarNote>Picked apps wait in the sidebar with a download mark. Nothing installs until the last step.</SidebarNote>}
     </Frame>
@@ -1412,7 +1402,6 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   return (
     <Frame title={busy ? "Setting up Mini" : "You’re all set"} sub={busy ? "Installing your starter apps." : "Mini is ready. Change anything in Settings."}
       left={busy ? <span class="onb-count">{total ? `${settled} of ${total} apps` : ""}</span> : <span class="onb-count">{c.express || steps <= 0 ? "Quick start done" : `${steps} of ${steps} done`}</span>}
-      lead={busy ? <span class="onb-mark busy" aria-hidden="true"><Spinner size={18} color="var(--on-accent)" /></span> : <span class="onb-cheer"><span class="onb-burst" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i style={{ "--a": `${i * 30}deg`, "--d": `${(i % 3) * 40}ms` }} />)}</span><Tile icon="check" size={44} radius={13} color="var(--ok-ink)" bg="var(--ok-wash)" /></span>}
       right={busy ? <Button kind="ghost" onClick={c.back} disabled>Back</Button>
         : <><Button kind="ghost" onClick={c.back} disabled={finishing.busy}>Back</Button><Button kind="primary" onClick={finish} disabled={finishing.busy}>{fifteenRoom && fifteenRoom.id === "room" ? `Open ${fifteenRoom.name}` : dash ? "Open Dashboard" : "Start using Mini"}<Icon name="right" size={13} /></Button></>}>
       {total > 0 && (
@@ -1424,7 +1413,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
               const st = rows[e.packageId]!;
               return (
                 <div class="onb-row" data-state={st} data-app={e.packageId}>
-                  <AppIcon icon={e.icon} name={e.name} category={e.category} size={24} />
+                  <AppIcon icon={e.icon} name={e.name} category={e.category} size={44} />
                   <span class="onb-row-nm" title={e.name}>{e.name}</span>
                   <span class="onb-st">
                     {st === "installing" ? <Breath size={6} />

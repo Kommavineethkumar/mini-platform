@@ -1,0 +1,155 @@
+/* First run's page (docs/design/onboarding-and-tactile-craft.md, section 1.2): one large line and one choice or one form at
+   the left, on Mini's plain ground; at the right a picture, Mini's flower with the apps gathered round it (Bloom.tsx). The
+   flower opens a petal with each step and an app lights up as it is picked, so the picture is also the progress.
+
+   The left side is all kit tokens, so a theme pack, Increase contrast and the rest apply to it as anywhere. Only the
+   picture has colours of its own: the mark's butter and apricot by day, its indigo by night (assets/brand/mini). */
+
+.onb-stage { --onb-move: cubic-bezier(.3, .9, .25, 1); --onb-r-outer: 20px; --onb-pad: 6px; --onb-r-inner: 14px; --onb-hit: 42px;
+  /* This page's one strong colour is ink: the picture has the colour, and one black button is the next step. */
+  --sys-accent: var(--ink); --accent: var(--ink); --accent-fill: var(--ink-fill); --on-accent: var(--on-ink); --accent-text: var(--ink); --focus-ring: var(--ink);
+  position: relative; z-index: 1; container: onb-page / size; display: block; overflow: hidden; padding: 0; background: transparent; } /* style-ok: the page is the stage; its size decides the two sides */
+.onb-stage > .onb-card { position: absolute; inset: 0 auto 0 0; width: 49%; max-width: none; max-height: none; box-sizing: border-box; display: flex; flex-direction: column; background: transparent; border: 0; box-shadow: none; border-radius: 0; overflow: hidden; animation: none; /* style-ok: the page is the card */
+  padding: calc(clamp(20px, 5cqh, 48px) + var(--safe-top)) clamp(24px, 3.6cqw, 44px) calc(clamp(16px, 4cqh, 40px) + var(--bottom-inset)) calc(clamp(24px, 5.6cqw, 68px) + var(--safe-left)); } /* style-ok: the margins follow the page's width */
+.onb-stage .onb-step { flex: 1 1 auto; justify-content: center; min-height: 0; }
+
+/* ---------------------------------------------------------------- the picture */
+.onb-scene { position: absolute; inset: 14px 14px 14px 49%; border-radius: 24px; overflow: hidden; container: onb-scene / size; /* style-ok: a framed picture beside the words */
+  --onb-field: radial-gradient(110% 80% at 50% 58%, #ffcf6b 0, #ffdf90 36%, #ffedba 68%, #fff4d6 100%); --onb-glow: rgba(214, 112, 14, .26); --onb-off: rgba(33, 23, 66, .1); /* style-ok: the field, from the petals' two colours */
+  background: var(--onb-field); }
+.dark .onb-scene { --onb-field: radial-gradient(90% 70% at 50% 58%, #5b3660 0, #39275c 40%, #241a49 74%, #1b1339 100%); --onb-glow: rgba(252, 158, 61, .34); --onb-off: rgba(255, 238, 200, .13); } /* style-ok: the field by night, from the mark's indigo */
+.onb-ring { --onb-box: min(94cqw, 86cqh, 660px); position: absolute; left: 50%; top: 50%; width: var(--onb-box); height: var(--onb-box); transform: translate(-50%, -50%); } /* style-ok: the ring's own size, from the picture's */
+.onb-orbit { position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); display: flex; width: 0; height: 0; align-items: center; justify-content: center; }
+.onb-orbit > * { flex: none; width: calc(var(--onb-box) * .105) !important; height: calc(var(--onb-box) * .105) !important; filter: drop-shadow(0 8px 10px rgba(80, 40, 0, .22)); transition: transform 420ms cubic-bezier(.34, 1.45, .5, 1), opacity var(--dur-slow) var(--ease), filter var(--dur-slow) var(--ease); /* style-ok: an app lights up with a small spring */
+  animation: onb-gather 700ms var(--onb-move) backwards; animation-delay: calc(200ms + var(--k) * 28ms); } /* style-ok: the apps gather in turn, once */
+.onb-ring[data-two] .onb-orbit > * { width: calc(var(--onb-box) * .088) !important; height: calc(var(--onb-box) * .088) !important; }
+@keyframes onb-gather { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+.onb-orbit[data-app-state="off"] > * { opacity: .3; filter: grayscale(1); transform: scale(.82); }
+.onb-orbit[data-app-state="busy"] > * { opacity: .75; transform: scale(.92); }
+
+.onb-bloom { --face-hi: #ffe489; --face-lo: #fc9e3d; --face-eye: #211742; --ex: -3.6px; --ey: .4px; /* style-ok: the mark's own colours (assets/brand/mini), and where it looks before anything moves */
+  position: absolute; left: 50%; top: 50%; width: 54%; height: 54%; transform: translate(-50%, -50%); transition: transform 700ms var(--onb-move); } /* style-ok: the flower in the middle of its ring */
+.onb-ring[data-two] .onb-bloom { transform: translate(-50%, -50%) scale(.8); }
+.onb-bloom::before { content: ""; position: absolute; inset: -14%; border-radius: var(--r-round); background: radial-gradient(circle, var(--onb-glow) 40%, transparent 70%); }
+.onb-bloom > svg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; }
+.onb-petal-hi { stop-color: var(--face-hi); } .onb-petal-lo { stop-color: var(--face-lo); }
+.onb-core { fill: var(--face-lo); }
+.onb-petals { transform-origin: 32px 32px; }
+.onb-petals-off { fill: var(--onb-off); }
+/* A petal opens out from the centre. */
+.onb-petal { transform-origin: 32px 32px; opacity: 0; transform: scale(.55); transition: transform 620ms cubic-bezier(.34, 1.45, .5, 1), opacity 180ms linear; } /* style-ok: a petal opening */
+.onb-petal[data-on] { opacity: 1; transform: none; }
+.onb-gaze { fill: var(--face-eye); transform: translate(var(--ex), var(--ey)); transition: transform 260ms cubic-bezier(.2, .8, .2, 1); } /* style-ok: the eyes follow, a beat behind */
+.onb-lids, .onb-smile { fill: none; stroke: var(--face-eye); stroke-width: 2.4; stroke-linecap: round; opacity: 0; }
+.onb-eyes { transform-origin: 32px 31px; animation: onb-blink 3.4s linear 1.2s 1; } /* style-ok: two blinks after a step opens, then still */
+@keyframes onb-blink { 0%, 6%, 74%, 80%, 100% { transform: none; } 3%, 77% { transform: scaleY(.08); } }
+.onb-bloom[data-shut] .onb-eyes, .onb-bloom[data-mood="happy"] .onb-eyes { opacity: 0; }
+.onb-bloom[data-shut] .onb-lids, .onb-bloom[data-mood="happy"]:not([data-shut]) .onb-smile { opacity: 1; }
+.onb-bloom[data-mood="busy"] .onb-petals { animation: onb-turn 9s linear infinite; } /* style-ok: it turns only while the apps install */
+@keyframes onb-turn { to { transform: rotate(360deg); } }
+
+/* ---------------------------------------------------------------- the words */
+.onb-stage :is(.onb-head, .onb-body, .onb-foot, .onb-hello) { padding-inline: 0; }
+.onb-stage .t-head { margin: 0; font-size: calc(clamp(26px, 3cqw, 36px) * var(--text-scale)); line-height: 1.06; letter-spacing: -.035em; font-weight: 640; text-wrap: balance; } /* style-ok: the one large line of each step */
+.onb-stage .onb-hero-title { font-size: calc(clamp(32px, 4.1cqw, 48px) * var(--text-scale)); line-height: 1.02; letter-spacing: -.04em; } /* style-ok: the welcome line */
+.onb-stage .onb-lede { margin: var(--sp-3) 0 0; max-width: 44ch; font-size: var(--fs-lead); line-height: 1.5; text-align: left; }
+.onb-stage .onb-ask { display: inline; }
+.onb-where { margin-bottom: var(--sp-3); font-size: var(--fs-body); font-weight: var(--fw-medium, 500); color: var(--muted); }
+.onb-stage .onb-head { padding-block: 0 var(--sp-1); }
+.onb-stage .onb-body { flex: 0 1 auto; gap: var(--sp-35); padding-block: var(--sp-5) var(--sp-4); margin-inline: -4px -14px; padding-inline: 4px 14px; } /* style-ok: room for the edges and focus rings of what scrolls */
+.onb-stage .onb-body > p { margin: 0; }
+.onb-stage .onb-body .mini-seg { align-self: flex-start; }
+.onb-stage .onb-foot { border-top: 0; background: transparent; justify-content: flex-start; flex-wrap: wrap; gap: var(--sp-15); padding-block: var(--sp-3) var(--sp-1); }
+.onb-stage :is(.onb-foot .btn, .onb-act:not(.sm)) { min-height: var(--onb-hit); padding-inline: 18px; border-radius: var(--c-btn-r, var(--r-xl)); font-size: calc(14px * var(--text-scale)); font-weight: var(--fw-semibold); gap: var(--sp-2); } /* style-ok: the stage's own button size */
+.onb-stage .onb-foot .btn.ghost { padding-inline: var(--sp-3); color: var(--muted); font-weight: var(--fw-medium, 500); }
+.onb-stage .onb-foot .btn.ghost:hover:not(:disabled) { color: var(--ink); }
+.onb-stage .inp { --field-h: 42px; border-radius: var(--c-field-r, var(--r-xl)); padding-inline: var(--sp-35); font-size: var(--fs-title); } /* style-ok: fields at the stage's size */
+.onb-stage[data-step="workspace"] .inp { --field-h: 58px; font-size: calc(21px * var(--text-scale)); font-weight: 600; letter-spacing: -.015em; padding-inline: 18px; border-radius: var(--c-field-r, 16px); } /* style-ok: the one field of its step is as large as what it names */
+
+/* The named steps stay for screen readers; the flower and "Step 2 of 5" say it to everyone else. */
+.onb-stage .onb-dots { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } /* style-ok: kept for screen readers only */
+/* The lab's backdrop has no picture: a line across the top says how far along setup is. */
+.onb-progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 2; background: var(--hair); overflow: hidden; } /* style-ok: a hairline of progress */
+.onb-progress > i { display: block; height: 100%; background: var(--sys-accent); transform-origin: left center; transition: transform 700ms var(--onb-move); } /* style-ok: the line grows with each step */
+:root[dir="rtl"] .onb-progress > i { transform-origin: right center; }
+
+/* ---------------------------------------------------------------- choices: one list with hairlines, a row each, the chosen row open */
+.onb-stage .onb-hello { align-items: stretch; text-align: left; gap: 0; padding-block: 0; min-height: 0; }
+.onb-stage .onb-hello > * { animation: none; }
+.onb-stage :is(.onb-bento, .onb-modes, .onb-choices) { display: flex; flex-direction: column; gap: 0; width: 100%; max-width: none; margin: 0; border-top: 1px solid var(--hair); }
+.onb-stage .onb-bento { margin-top: clamp(18px, 3.6cqh, 32px); } /* style-ok: closes up in a short window */
+.onb-stage :is(.onb-mode-card, .onb-engine) { padding: 0; background: transparent; box-shadow: none; border-radius: 0; border-bottom: 1px solid var(--hair); }
+.onb-stage :is(.onb-mode-card, .onb-engine)::after { display: none; }
+.onb-stage .onb-mode-hit { flex: none; gap: var(--sp-35); padding: var(--sp-4) 0; align-items: flex-start; min-height: 0; border-radius: var(--r-md); }
+.onb-stage .onb-engine { gap: var(--sp-35); padding: var(--sp-4) 0; }
+.onb-stage :is(.onb-mode-hit, .onb-engine) :is(.onb-tile, .lead-tile) { display: none; }
+/* The ring that marks the choice leads the row, as on any list of choices, and fills with a dot. */
+.onb-stage .onb-pick { order: -1; margin-top: 2px; } /* style-ok: on the first line's height */
+.onb-stage .onb-pick > svg { display: none; }
+.onb-stage .onb-pick::before { inset: 3px; background: var(--ink); }
+.onb-stage :is(.onb-mode-card.on, .onb-engine[aria-checked="true"]) .onb-pick { border-color: var(--ink); }
+.onb-stage :is(.onb-mode-card:not(.on), .onb-engine:not([aria-checked="true"], [aria-disabled="true"])):hover .onb-pick { border-color: var(--ink); }
+.onb-stage .onb-mode-tx b { font-size: var(--fs-lead); letter-spacing: -.01em; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); }
+.onb-stage .onb-mode-tx .muted { font-size: var(--fs-body); }
+.onb-stage .onb-lead-tag { font-size: var(--fs-sm); font-weight: var(--fw-regular); letter-spacing: 0; color: var(--muted); }
+.onb-stage .onb-path-more { gap: var(--sp-3); padding: 0 0 var(--sp-5) 32px; } /* style-ok: under the words, past the ring */
+.onb-stage .onb-path-more .onb-fine { display: block; }
+
+/* ---------------------------------------------------------------- the starter apps: a list to tick; the picture answers */
+.onb-stage .onb-apps { display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--hair); }
+.onb-stage .onb-app { gap: var(--sp-3); min-height: 41px; padding: var(--sp-1) 0; border-radius: 0; background: none; box-shadow: none; border-bottom: 1px solid var(--hair); }
+.onb-stage .onb-app:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-md); }
+.onb-stage .onb-app .mini-app-icon { transition: opacity var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); }
+.onb-stage .onb-app:not(.on) .mini-app-icon { filter: grayscale(1); opacity: .5; }
+.onb-stage .onb-app .tx { flex-direction: row; align-items: baseline; gap: var(--sp-25); }
+.onb-stage .onb-app .nm { flex: none; font-size: var(--fs-title); }
+.onb-stage .onb-app .ds { flex: 1; min-width: 0; display: block; font-size: var(--fs-body); white-space: nowrap; text-overflow: ellipsis; }
+.onb-stage .onb-app .ck { width: 18px; height: 18px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1.5px var(--ctl-line); color: var(--on-accent); }
+.onb-stage .onb-app.on .ck { background: var(--accent-fill); box-shadow: none; }
+.onb-stage .onb-app[aria-disabled="true"] .ck { width: auto; background: none; }
+.onb-stage .onb-body > .btn.ghost.sm { align-self: flex-start; margin-inline-start: calc(-1 * var(--sp-2)); color: var(--muted); }
+
+/* ---------------------------------------------------------------- setting up, then done */
+/* The picture shows each app land, and the line of progress says how many: the rows are for screen readers, and for the eye only when
+   an app needs something (a review, or it failed). The lab's backdrop has no picture, so there every row shows. */
+.onb-stage:not(.has-backdrop) .onb-row:is([data-state="waiting"], [data-state="installing"], [data-state="installed"]) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); } /* style-ok: kept for screen readers only */
+.onb-stage .onb-list:has(.onb-row) { position: relative; }
+.onb-stage .onb-rows { grid-template-columns: repeat(auto-fill, minmax(calc(76px * var(--text-scale)), 1fr)); gap: var(--sp-4) var(--sp-15); } /* style-ok: the pictures' own grid */
+.onb-stage .onb-row { position: relative; flex-direction: column; justify-content: flex-start; gap: var(--sp-15); min-width: 0; min-height: 0; padding: 0; background: none; box-shadow: none; text-align: center; }
+.onb-stage .onb-row-nm { flex: none; max-width: 100%; font-weight: var(--fw-medium, 500); white-space: normal; overflow-wrap: break-word; }
+.onb-stage .onb-row > :first-child { transition: opacity var(--dur-slow) var(--ease), transform 420ms cubic-bezier(.34, 1.45, .5, 1); } /* style-ok: an app lands as it is ready */
+.onb-stage .onb-row[data-state="waiting"] > :first-child { opacity: .35; transform: scale(.86); }
+.onb-stage .onb-row[data-state="installing"] > :first-child { opacity: .7; transform: scale(.92); }
+.onb-stage .onb-row[data-state="installed"] .onb-st > span:first-child { position: absolute; top: -5px; left: calc(50% + 12px); width: 20px; height: 20px; border-radius: var(--r-round); align-items: center; justify-content: center; background: var(--accent-fill); color: var(--on-accent) !important; } /* style-ok: the tick sits on the picture's corner */
+.onb-conn { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; font-size: var(--fs-body); }
+.onb-dest { display: block; }
+
+/* Petals fall once across the stage when setup is done. */
+.onb-falling { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; } /* style-ok: over the stage, takes no pointer */
+.onb-falling > i { position: absolute; top: -24px; left: var(--x); width: 18px; height: 18px; border-radius: 90% 10% 90% 30%; background: linear-gradient(140deg, #ffe489, #fc9e3d); opacity: 0; animation: onb-fall var(--s) cubic-bezier(.3, .4, .5, 1) var(--d) both; } /* style-ok: a petal, in the mark's colours */
+@keyframes onb-fall { 0% { opacity: 0; transform: translateY(0) rotate(var(--r)); } 8%, 78% { opacity: 1; } 100% { opacity: 0; transform: translateY(calc(92 * var(--dvh))) translateX(calc((var(--h) - 1.5) * 42px)) rotate(calc(var(--r) + 300deg)); } }
+
+/* ---------------------------------------------------------------- how a step comes in: the words, then what it holds, then the buttons */
+.onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot) { animation: onb-rise-in 520ms var(--onb-move) backwards; } /* style-ok: stage motion */
+.onb-stage .onb-step .onb-body, .onb-stage .onb-hello > :nth-child(2) { animation-delay: 70ms !important; } /* style-ok: stagger */
+.onb-stage .onb-step .onb-foot, .onb-stage .onb-hello > :nth-child(n + 3) { animation-delay: 140ms; } /* style-ok: stagger */
+@keyframes onb-rise-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+
+/* ---------------------------------------------------------------- narrow windows: the picture becomes a band above the words */
+@container onb-page (max-width: 820px) {
+  .onb-stage > .onb-card { inset: clamp(96px, 24cqh, 210px) 0 0 0; width: auto; padding-block-start: clamp(16px, 3.4cqh, 32px); } /* style-ok: the words take the page's width under the picture */
+  .onb-stage .onb-step { justify-content: flex-start; }
+  .onb-scene { inset: 10px 10px auto 10px; height: calc(clamp(96px, 24cqh, 210px) - 10px); border-radius: 18px; } /* style-ok: the same picture as a band */
+  .onb-ring { --onb-box: min(120cqw, 760px); top: 50%; } /* style-ok: the ring runs past the band, the flower stays whole */
+  .onb-ring .onb-bloom, .onb-ring[data-two] .onb-bloom { width: 84cqh; height: 84cqh; transform: translate(-50%, -50%); }
+}
+
+/* ---------------------------------------------------------------- reduced motion, forced colours */
+:root[data-motion="reduced"] :is(.onb-bloom, .onb-petal, .onb-gaze, .onb-orbit > *, .onb-row > :first-child, .onb-progress > i) { transition: none; }
+:root[data-motion="reduced"] :is(.onb-eyes, .onb-petals, .onb-falling > i, .onb-orbit > *) { animation: none !important; }
+:root[data-motion="reduced"] :is(.onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.onb-bloom, .onb-petal, .onb-gaze, .onb-orbit > *, .onb-row > :first-child, .onb-progress > i) { transition: none; }
+  :root:not([data-motion="full"]) :is(.onb-eyes, .onb-petals, .onb-falling > i, .onb-orbit > *) { animation: none !important; }
+  :root:not([data-motion="full"]) :is(.onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
+}
