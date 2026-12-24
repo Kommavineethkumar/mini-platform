@@ -75,17 +75,16 @@ export function oneEvent(stored: readonly Stored[], input: EventAsk | undefined,
   const before = input?.before;
   if (before !== undefined && !Object.hasOwn(BEFORE, before)) throw Object.assign(new Error(`"before" must be one of: ${Object.keys(BEFORE).join(", ")}.`), { code: "invalid_input" });
   const e = at.value;
-  const people = [...new Set([e.host, ...e.attendees].filter((p) => !o.me.includes(p.id)).map((p) => clean(p.name, 64)).filter(Boolean))];
-  // Alone on it, the host is the person: nobody else is named.
-  const others = s.private && !e.attendees.length ? [] : people;
+  // An Only me event is the person's own: its host is them, and is not somebody to greet or to list as coming.
+  const people = [...new Set([...(s.private ? [] : [e.host]), ...e.attendees].filter((p) => !o.me.includes(p.id)).map((p) => clean(p.name, 64)).filter(Boolean))];
   const title = clean(e.title, 120) || "An event", when = whenWords(e.start, e.end), notes = linesOf(e.notes);
   const link = isJoinLink(e.link) ? e.link : undefined;
   const remind = before ? e.start - BEFORE[before] * MINUTE : 0;
   return {
     id: key, title, day: at.day, date: dayWords(at.day), start: localStamp(e.start), end: localStamp(e.end), when,
-    people: others, who: others.length ? andList(others) : "everyone", notes, noteKey: key,
+    people, who: people.length ? andList(people) : "everyone", notes, noteKey: key,
     ...(link ? { link } : {}), ...(remind > now ? { remindAt: withOffset(remind) } : {}), ...(s.private ? { private: true as const } : {}),
     untrusted: { source: "your schedule", notice: UNTRUSTED_NOTICE },
-    text: [`When: ${when}`, ...(others.length ? [`Who: ${andList(others)}`] : []), ...(link ? [`Join: ${link}`] : [])].join("\n") + (notes ? `\n\n${notes}` : ""), count: 1,
+    text: [`When: ${when}`, ...(people.length ? [`Who: ${andList(people)}`] : []), ...(link ? [`Join: ${link}`] : [])].join("\n") + (notes ? `\n\n${notes}` : ""), count: 1,
   };
 }

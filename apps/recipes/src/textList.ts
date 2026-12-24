@@ -80,6 +80,21 @@ function timeOf(v: unknown, tz: number): { ms: number; day: boolean } | undefine
   return { ms: wall - off * 60_000, day: false };
 }
 
+/**
+ * The start of a thing that also has an end, when both are midnight: it takes whole days, and no time is said. "2 Jan", "2 to 4 Jan",
+ * "30 Dec to 2 Jan 2027". Undefined for anything else.
+ */
+function wholeDays(start: unknown, end: unknown, tz: number, now: number): string | undefined {
+  const a = timeOf(start, tz), b = timeOf(end, tz);
+  if (!a || !b || a.day || b.day || b.ms <= a.ms) return undefined;
+  const midnight = (ms: number) => { const p = localParts(ms, tz); return p.h === 0 && p.min === 0; };
+  if (!midnight(a.ms) || !midnight(b.ms)) return undefined;
+  const first = shortDate(a.ms, tz, now, true) ?? "", last = shortDate(b.ms - 1, tz, now, true) ?? "";
+  if (first === last) return first;
+  const p = localParts(a.ms, tz), q = localParts(b.ms - 1, tz);
+  return p.m === q.m && p.y === q.y ? `${p.d} to ${last}` : `${p.y === q.y ? first.replace(/ \d{4}$/, "") : first} to ${last}`;
+}
+
 /** "24 Dec", "24 Dec 14:30", and the year when it is another one. */
 export function shortDate(v: unknown, tz: number, now: number, dayOnly = false): string | undefined {
   const t = timeOf(v, tz);
@@ -184,7 +199,8 @@ export function textList(input: TextListInput | undefined, o: { tz: number; now:
 
   const value = (item: unknown, path: string, dayOnly = false) => {
     const v = at(item, path);
-    return (dates.has(path) ? shortDate(v, tz, now, dayOnly) : undefined) ?? words(v);
+    const span = dates.has(path) && !dayOnly && path === "start" ? wholeDays(v, at(item, "end"), tz, now) : undefined;
+    return span ?? (dates.has(path) ? shortDate(v, tz, now, dayOnly) : undefined) ?? words(v);
   };
   const lineOf = (item: unknown, n: number): string => {
     let out = "", last = 0;
@@ -192,7 +208,11 @@ export function textList(input: TextListInput | undefined, o: { tz: number; now:
       out += line.slice(last, m.index);
       last = (m.index ?? 0) + m[0].length;
       const path = m[1] ?? "";
-      out += path === "itemNumber" ? String(n) : path === "item" ? safe(words(item), out) : path.startsWith("item.") ? safe(value(item, path.slice(5)), out) : "";
+      const said = path === "itemNumber" ? String(n) : path === "item" ? words(item) : path.startsWith("item.") ? value(item, path.slice(5)) : "";
+      // "[[{{item.title}}]]" links to a note. A title with brackets of its own, or one that was cut, stands there as plain words:
+      // no link finds that note (Notes' own lists do the same).
+      if ((!said || /[[\]|]|…$/.test(said)) && out.endsWith("[[") && line.startsWith("]]", last)) { out = out.slice(0, -2); last += 2; }
+      out += path === "itemNumber" ? said : safe(said, out);
     }
     return (out + line.slice(last)).trimEnd();
   };
