@@ -23,6 +23,13 @@ describe("the morning reminder", () => {
     expect(mini.told).toEqual([{ text: "Your trip starts tomorrow, 2 things are not packed yet", action: "Open", view: { viewId: "main" }, deliver: true }]);
     at(13, 18); expect(await fire({ remind: true, remindAt: "18:00" })).toEqual({ sent: false });
   });
+  it("says the day before what is not booked yet too", async () => {
+    const id = await add("Tuscany", "2027-05-14", "2027-05-16");
+    await into(id, "packing.add", { items: ["Passport", "Socks"] });
+    await into(id, "booking.add", { title: "Hotel in Pisa", bookedBy: "" }); await into(id, "booking.add", { title: "Hotel Giotto" });
+    await fire();
+    expect(mini.told.map((t) => t.text)).toEqual(["Your trip starts tomorrow, 2 things are not packed yet and 1 thing is not booked yet"]);
+  });
   it("says on the days of the trip how much is planned, and nothing on an empty one or any other day", async () => {
     const id = await add("Tuscany", "2027-05-14", "2027-05-16");
     await into(id, "plan.add", { text: "10:00 Uffizi", day: "2027-05-15" }); await into(id, "plan.add", { text: "Dinner", day: "2027-05-15" });

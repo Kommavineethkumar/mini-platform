@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.49.0",
-    "sha256": "bf9dd26d475f1412b7e511e763c3f161f289ac62caba34449e3d1391a43eda87",
-    "size": 2139249,
+    "version": "1.52.0",
+    "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
+    "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.49.0",
+      "version": "1.52.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5372,6 +5372,13 @@
           "default": 25
         },
         {
+          "key": "goOn",
+          "type": "boolean",
+          "title": "Keep going on a long job",
+          "description": "While its checklist is getting done, the agent goes on past the step limit by itself, up to four times as far. It costs more. Your spending limits still hold.",
+          "default": false
+        },
+        {
           "key": "maxConcurrentRuns",
           "type": "number",
           "title": "Runs at once",
@@ -5821,8 +5828,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.3.0",
-    "sha256": "45e2a99b1ba055e860d6690b9d33d460b3f6fee8d81d5f8d4023a6f1c62498cf",
-    "size": 323114,
+    "sha256": "c76159082536270597e804d4001187021d037bb2df43566b50d555351ece2b91",
+    "size": 322511,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7802,14 +7809,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.12.0",
-    "sha256": "3e8c5e64cf1be6dcf7f0857ddd5e594fbb46485a428ee10a5ebb2d55d642bc42",
-    "size": 281679,
+    "version": "0.11.0",
+    "sha256": "483d3a3bb36056a3d7056dd18976d185ca6960e45cc3caa42e9cea117de03d04",
+    "size": 278484,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.12.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10662,14 +10669,6 @@
                       "type": "string",
                       "description": "Only when it does not work: who said so, when, and what is wrong"
                     },
-                    "lastSeen": {
-                      "type": "string",
-                      "description": "The last day somebody said where it is, and who"
-                    },
-                    "notFound": {
-                      "type": "string",
-                      "description": "Only when somebody looked for it and did not find it: who, and when"
-                    },
                     "keptIn": {
                       "type": "string"
                     },
@@ -10976,8 +10975,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.14.0",
-    "sha256": "60265a399f7120c417fefbfc808bafbfe18a0da83db73debf0807ce3c752d107",
-    "size": 287626,
+    "sha256": "ab7798aef06998d864b7625de50325f8fcb4ce5522ed28d4cb005e1e3205e207",
+    "size": 287405,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -14818,8 +14817,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.42.0",
-    "sha256": "668b4e92ed0deda16d5dc1867cc784b2a5711389ccade680d0cb0b8bb5ef346d",
-    "size": 1263227,
+    "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
+    "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -17478,46 +17477,6 @@
           "handler": "worker"
         },
         {
-          "id": "browser.team.pages.v1",
-          "title": "See the team's pages",
-          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "summary": {
-                "type": "string",
-                "description": "The answer in a sentence or two"
-              },
-              "place": {
-                "type": "string",
-                "description": "The workspace or project whose pages these are"
-              },
-              "readAt": {
-                "type": "number",
-                "description": "When the list was last read on this computer, in milliseconds"
-              },
-              "pages": {
-                "type": "array"
-              },
-              "siteNotes": {
-                "type": "array"
-              },
-              "count": {
-                "type": "number"
-              },
-              "untrusted": {
-                "type": "object"
-              }
-            }
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
           "id": "browser.bookmark.add.v1",
           "title": "Add a bookmark",
           "description": "Bookmarks a web address, optionally into a folder (created if missing).",
@@ -19457,14 +19416,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.11.0",
-    "sha256": "e84af9f66c514a525d87139002c8cb1124ef4fbb5d74834ca5b84ce0b3abe0cd",
-    "size": 1156416,
+    "version": "1.12.0",
+    "sha256": "557437067b4537c9b3e2e62ad56f89f509f59b863bbcf668f25fa9c65036f4db",
+    "size": 1156754,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20374,8 +20333,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.19.0",
-    "sha256": "eb1fdc06089332f6b2cb02929d66f581e3f81c73ca067d2b3f07c40372ed4f19",
-    "size": 793083,
+    "sha256": "7b5ed8b3833923c6b818eea4d6b69917573f5b1e9171fb273c16b1ec0b5cada3",
+    "size": 787755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -22207,8 +22166,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.10.0",
-    "sha256": "25376fe7712882c13ee9e769934202b4774c5855e6ee313434caf1fec406f2c6",
-    "size": 250477,
+    "sha256": "90d8fe07d974dd74f6ec0803b65c13b8fc8065411ebb88b8638ca85f28ff37c0",
+    "size": 250163,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -23241,8 +23200,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.17.0",
-    "sha256": "6fc159c0e5581e8b35e92467ee90de169a78b4a2efacf4f75195a8740d5efaca",
-    "size": 307657,
+    "sha256": "b64c10ad054680296408d30370215730f5a0553552d62ac198c3fb9d4e3a67fe",
+    "size": 307057,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -23741,8 +23700,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.15.0",
-    "sha256": "6b49858014b7953be439457a0c8e357801cd5c4fe30b20c102a3660d7cccf1da",
-    "size": 260788,
+    "sha256": "4f5d5297bb1a4068c0f76d43b17c59b63b7b6741043e0f19e72eb5b92bdcd8dd",
+    "size": 260568,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -26514,8 +26473,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.13.0",
-    "sha256": "a5f6d7b4a1d7a157109257de431add027747e5c66a521596f7f28f47a187e7e6",
-    "size": 313257,
+    "sha256": "bd9d14e42dd99e5d84782c14eb1aa8a8f43cab5fc89d1dd2bebfb0319b017bbf",
+    "size": 312668,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -29866,8 +29825,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.28.0",
-    "sha256": "b3555672931a2e34710b638f1784e10638bc007a875c09050e11a72d2ac712f4",
-    "size": 809938,
+    "sha256": "edb6fc4ac85704c6c23e021c959158f45327821948446c3b51d3b49fbe651c3a",
+    "size": 809352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -30719,14 +30678,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.21.0",
-    "sha256": "6e0f7c94204c94e7360082e8282f61752dfcfdaf0f17a4f484d12ef46dbd0033",
-    "size": 441832,
+    "version": "1.22.0",
+    "sha256": "ceb3972b3775499aed7454da86cddfbf31c743e7f268122aa5f0b29f81729193",
+    "size": 441158,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.21.0",
+      "version": "1.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -31239,14 +31198,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.16.0",
-    "sha256": "91b2a4e8a3f71cdf52eec418c315ff6a3f995dd34bb907fdebbd8e24c08fdab8",
-    "size": 1120227,
+    "version": "1.17.0",
+    "sha256": "2d22db2ee9c6c222f72c78212cd897c494f9cfafbec9799aaf7457e03765ea1e",
+    "size": 1120557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32286,8 +32245,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "3863b512638db31c5e830cd9217f324f2a72166a2ee40b6124f586c9abd17d01",
-    "size": 176745,
+    "sha256": "bde2511717f2f1e59fc9fd1d9fd5acfbcaaf093bd96c92ad3214963bb5ac54c8",
+    "size": 176544,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -32379,8 +32338,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.19.0",
-    "sha256": "da4d913abe3a4f2879ab2d97905dc35a30babf5a4f5be06864812c41b53e2e8e",
-    "size": 1189395,
+    "sha256": "e594d90f08439f1bf0ea1b8c55dd3d6428ee3d1bf4ae418b69cb66f58ca1f180",
+    "size": 1188738,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -34904,8 +34863,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.14.1",
-    "sha256": "64466899069c0546c730b1d4014fe6af81c8442052a06f41afbc7685be61f902",
-    "size": 268913,
+    "sha256": "0fad6226a2819eceadcecec3ed6b76acaf3eadaf85ae73778498e1baeddb4baa",
+    "size": 268325,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -37772,8 +37731,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.20.0",
-    "sha256": "178251b6d1413a8781afe57fc8cea31f805a710df5fbb3aa1a0bf03d2215c698",
-    "size": 275977,
+    "sha256": "0cd323e14bdb4249a7f6310545b9c4ea9b50cc8b04972726283b2782002ce4fc",
+    "size": 275759,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -38716,8 +38675,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.9.0",
-    "sha256": "af128dc5bf3ca249c6796c8e101b4d59a0f380d4ef05f982d362a78e59cc8b5a",
-    "size": 254510,
+    "sha256": "011dd3fcd25ea9a6a5ecccc8611eb8a669d4d9e39b2d32d6184e2898fbeef7e3",
+    "size": 251793,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -38727,7 +38686,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on, say in a line how it went or find a time to do it together.",
+      "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on or say in a line how it went.",
       "audience": "person",
       "icon": "icon.svg",
       "category": "productivity",
@@ -42371,8 +42330,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.3.0",
-    "sha256": "e55ebd37edcca6a0d8ba47acc9336dc3b2f851b851224fe77e06a67d7ca99e7f",
-    "size": 194115,
+    "sha256": "3e7c15bef8e213a85e6370c9b162461fdcb3bcb699039fbfed26f3c364aaa1be",
+    "size": 193859,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -42463,8 +42422,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.6.0",
-    "sha256": "8f91318ba412f6eef563f5adce5aa730bdfb097a1be4b4698d1d16ed8fa15fdb",
-    "size": 242671,
+    "sha256": "05cd8d8d7cdfdf2ec3cc94e4084be8a4a37e7731b09ed529100a14f4888e40c2",
+    "size": 242085,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -45611,8 +45570,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.20.0",
-    "sha256": "eb8ed74b740460d80d996cbcbd5b6aabf5ca0131c3d9d384d3228c3e2d0413e2",
-    "size": 348915,
+    "sha256": "c7e1f06734a4d95f0b37e27ddabacef177311c6a611e1ada5dcd23a1cdd0b3bc",
+    "size": 348295,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -46246,14 +46205,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.43.0",
-    "sha256": "3d3cf25cd88a576a8bdf3ce597faa1f0542c33ed11433370c2246d7388d29291",
-    "size": 843045,
+    "version": "1.44.0",
+    "sha256": "1a48244c3e3f4584e0ea20fef09e15dff0f5dfa1173752f87efe35a005ac71d0",
+    "size": 866737,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.43.0",
+      "version": "1.44.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -49153,7 +49112,7 @@
         },
         {
           "id": "model",
-          "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask)"
+          "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask) and Reword what you choose (the words you chose in a note, and how to change them, go to the same model, only when you pick a way)"
         },
         {
           "id": "storage.kv",
@@ -49310,6 +49269,13 @@
           "default": false
         },
         {
+          "key": "labsKeptLists",
+          "type": "boolean",
+          "title": "Labs: Lists you keep",
+          "description": "While a search, a tag, a kind or a quick filter is on, Keep this list keeps it under a name in the list of sources, with how many notes it finds. Also tagged… asks for a second tag. In a list for a tag, New note starts with that tag. When Tidy your tags gives a tag another name, your lists follow. Lists are kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPictures",
           "type": "boolean",
           "title": "Labs: Pictures in notes",
@@ -49342,6 +49308,13 @@
           "type": "boolean",
           "title": "Labs: Format the words you choose",
           "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsReword",
+          "type": "boolean",
+          "title": "Labs: Reword what you choose",
+          "description": "Choose some words in an open note and press Reword, or Cmd+J (Ctrl+J on Windows and Linux). Pick Fix spelling and grammar, Shorter, Clearer, More formal, Friendlier or As a list, or say how in your own words. You see the change word by word in its place, and nothing in the note changes until you take it. Links, ticks and code are kept, and a number, date or name that is gone or new is pointed out. Only the words you chose go to the model you chose in Settings › Models, once you pick. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -49431,8 +49404,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.7.0",
-    "sha256": "f2a8c496e83b5887f4b44090b8e9995a208e32359c74f0e7bc85236432c4218e",
-    "size": 312757,
+    "sha256": "27f7430ccccde6ebe1928d638572c9180c1ce814cd067395f33ea305fb963403",
+    "size": 312712,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -50593,14 +50566,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.21.0",
-    "sha256": "136b808e993e2d6b82c3454df6531bf0f5b6dd40a6a886f937edb6cf9a8e4dd2",
-    "size": 66541,
+    "version": "1.22.0",
+    "sha256": "c934abe4a379cd5057d256102db122f96ea61f56968b3a8fa9c05f5f98fb62af",
+    "size": 61208,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.21.0",
+      "version": "1.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52179,7 +52152,7 @@
         {
           "id": "platform.reminder.set.v1",
           "title": "Set a reminder",
-          "description": "Shows the person a notification with your text on a timer while Mini is open: once at a moment (at) or in a while (inMinutes), every so often (every) or once a day at a time (daily). Give one of them. Give the same id again to change it. For work an agent should redo on a timer, a bot or a routine fits better.",
+          "description": "Shows the person a notification with your text on a timer while Mini is open: once at a moment (at) or in a while (inMinutes), every so often (every) or once a day at a time (daily), on every day or only on some days of the week (days). Give one of at, inMinutes, every and daily. Give the same id again to change it. For work an agent should redo on a timer, a bot or a routine fits better.",
           "input": {
             "type": "object",
             "properties": {
@@ -52219,6 +52192,17 @@
                 "description": "A time of day in 24-hour form, such as \"09:00\".",
                 "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
               },
+              "days": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 7,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6
+                },
+                "description": "With daily: only on these days of the week, 0 (Sunday) to 6 (Saturday). [1,2,3,4,5] is every weekday. Leave out for every day."
+              },
               "tzOffsetMinutes": {
                 "type": "integer",
                 "minimum": -840,
@@ -52254,6 +52238,12 @@
               },
               "daily": {
                 "type": "string"
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
               }
             },
             "required": [
@@ -52301,6 +52291,12 @@
                     },
                     "daily": {
                       "type": "string"
+                    },
+                    "days": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
                     }
                   },
                   "required": [
@@ -55514,8 +55510,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.17.0",
-    "sha256": "04240edd74a922843c0a76097318777566bd81cc37dd3b8d5754f21142af04de",
-    "size": 832025,
+    "sha256": "39c04719b16192026cce99843a53582c92ba4b73c85d6b5ea761582f816b6427",
+    "size": 831482,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -56332,14 +56328,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.14.0",
-    "sha256": "42f44c8cb556c7144c7db04fa5f3cc7ead4becc0d1ff15b50e351b21b7f81354",
-    "size": 1133769,
+    "version": "1.15.0",
+    "sha256": "21f1dc0a529686cb0c9025ee74823b9a92724f1e6e000c7b2eff2dff2d5f6589",
+    "size": 1134136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -57428,14 +57424,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.22.0",
-    "sha256": "91fc86b1aa088ac17c5202e9dda78b766269be9a2f5cb275f0813925d46f9b45",
-    "size": 462704,
+    "version": "1.21.0",
+    "sha256": "ae94dff7ac074354a44f24a31a653a7b6a8833a1625238f2d40753605e64b15c",
+    "size": 460348,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.22.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59743,14 +59739,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.14.0",
-    "sha256": "256059549f071ad02165f5a4e4b854c3e4ac3a0b784aa4e515e57c59de67cf1a",
-    "size": 377950,
+    "version": "1.15.0",
+    "sha256": "fe6dbcb3d81c0df9768b0c5b824be7a21d3dd4f9fd4c64ae7f64beb1c3896cfc",
+    "size": 371655,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -60088,14 +60084,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.41.0",
-    "sha256": "348229d3c6a575ff68201208cad4d448eb52acbfbcaa73dafc02a9f8b28acb33",
-    "size": 454628,
+    "version": "0.45.0",
+    "sha256": "21b6bbbed1aa7362e9deec21aadc1d326740931c8c92ed699d38b9ed203575bb",
+    "size": 439904,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.41.0",
+      "version": "0.45.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61745,6 +61741,13 @@
           "default": false
         },
         {
+          "key": "labsNextSteps",
+          "type": "boolean",
+          "title": "Labs: Your next steps",
+          "description": "Adds “Your next steps…” to More: what you said you would do in the meetings on this schedule, what is due first, and below it what others took on in your meetings or because you wrote it down for them. Tick a step off there or in its event, make it a task on the Board, or open the meeting it came from. Everyone on the schedule sees in the event that a step is done, and who said so. A step that is a task already is left to the Board. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "meetingReminders",
           "type": "boolean",
           "title": "Remind me before my events",
@@ -61820,8 +61823,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.12.0",
-    "sha256": "86159df863337e7b1e56cdf3daa4d5eeb401e76970b267cf2cded400a142c51c",
-    "size": 314504,
+    "sha256": "5c9b3e0dffedc70d283ce2f1a3004f07b5f775f0c6af924fe2e658ec86efe46d",
+    "size": 314283,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -68015,8 +68018,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.3.0",
-    "sha256": "42ff96094aeb38dd237f8dadbb1b8f70b3f365afc2dd4634838728099520d437",
-    "size": 246285,
+    "sha256": "054877e0274a7f7f4e53e959a74f289356cdc0bf3c63e6705741b6e989e94cf9",
+    "size": 245699,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -69715,8 +69718,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "b868b097d55b24f1e3f4670eddd9d9b147d1e12d8991c94e711771d064fc1083",
-    "size": 255426,
+    "sha256": "784211853a16affd348b67e1b70f2af5a5034a70e8d681d780f436590fa63a1b",
+    "size": 255204,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -70187,8 +70190,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.5.0",
-    "sha256": "7bed443d7ddc139ef0667ceeb42eef722f56fa157f9020e08a9ba7f284b0ec87",
-    "size": 342445,
+    "sha256": "b7f5b3532360cd8784141c731ddb7387a663d87071fe4b9f707b2f33c4f887a0",
+    "size": 341817,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -70613,14 +70616,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.23.0",
-    "sha256": "c8300a91a0baef4feb5bf2c4ab75ba45ba5566fe7900f637677af3c1a6276c70",
-    "size": 664737,
+    "version": "1.25.0",
+    "sha256": "15e1b23d3ffe2b965d677077b8956b711020fe2a832da0162aa7896d65cd7b0f",
+    "size": 672448,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.23.0",
+      "version": "1.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -72728,7 +72731,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
+          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
         },
         {
           "id": "portal.api",
@@ -72767,8 +72770,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.26.0",
-    "sha256": "147b5796a44cfd98f6ff213a47b92c19d17de6ab79e08d2d7b0ff72a2b72092f",
-    "size": 613977,
+    "sha256": "fe8293720275fcd0694aee0ecaff4ce9eb375f420a7a4639740454f29405a521",
+    "size": 613320,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -74363,8 +74366,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.2.0",
-    "sha256": "fa0bba6c2b7a2f65988a10268e24e99e3560ff43bfe640a23c1feb93095a3153",
-    "size": 288801,
+    "sha256": "a955308a888f91d2dc99bff201f0afd2e63e78e3d4e9611e533cc77e41710c38",
+    "size": 288178,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -74944,8 +74947,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.13.0",
-    "sha256": "1c72c8d509a75acc8694bcb701e66c9e04445c765c3f7071dda820023492c50b",
-    "size": 318104,
+    "sha256": "8471106f0ba4e971467dd3ef839db4da01c284f6387b0e51f04a42efa6e9d31c",
+    "size": 317888,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -78923,8 +78926,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.10.0",
-    "sha256": "67c55a55e68784ef782cda7601b56d62eda9c3fa0c4c71bb64e5b6f76b80b254",
-    "size": 229258,
+    "sha256": "b7ea3e5fc8cca1d7af681894107d0f42f2a36e26f402c9e8b0a00567ee67dd3b",
+    "size": 228947,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -79094,8 +79097,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.13.0",
-    "sha256": "d4ff34b8fd7a1c681bf7a8946e352a4ed9405b8d48f6999a59d43b4db7e65b61",
-    "size": 311484,
+    "sha256": "02b8c9e6408344af3cfedc1f3ff5d009c352f528a00ac897cdc19bbde3c4a105",
+    "size": 310866,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

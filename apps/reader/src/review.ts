@@ -44,6 +44,18 @@ export function reviewTarget(raw: unknown): ReviewRef | null {
   return { reviewId: id, revision, page, ...(quote ? { quote } : {}), ...(commentId ? { commentId } : {}) };
 }
 
+const KEY = /^([A-Za-z0-9_-]{1,80})(?:~([A-Za-z0-9_-]{1,80}))?$/;
+/** What a review is called as a shared item (`mini.shared`): its id, and `~` and a comment's id for a link to one comment. Null for one no link can name. */
+export function reviewKey(reviewId: string, commentId?: string): string | null {
+  const key = commentId === undefined ? reviewId : `${reviewId}~${commentId}`;
+  return key.length <= 120 && KEY.test(key) ? key : null;
+}
+/** The review, and the comment in it, that a key from a teammate names; null for anything else. */
+export function parseReviewKey(key: string): { reviewId: string; commentId?: string } | null {
+  const m = KEY.exec(key);
+  return m?.[1] ? { reviewId: m[1], ...(m[2] ? { commentId: m[2] } : {}) } : null;
+}
+
 /** What another app sends to open the Reader at a note: the same shape `reviewTarget` reads. */
 export const reviewOpen = (ref: ReviewRef) => ({ app: "dev.mini.reader", view: "main", params: { review: ref } });
 

@@ -47,8 +47,8 @@ it("shows five rows above Teams, who gave each, and opens one on its board", asy
   expect(list()).toHaveLength(6);
   await press(/^b\. Launch\. They gave you this\. Open on the board$/);
   expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ workspace: "ws_1", project: "p1", task: "b" }) }));
-  // One read for the sheet, and nothing on the board opens once the sheet was closed.
-  expect(fx.request).toHaveBeenCalledTimes(1);
+  // One read of the tasks and one of what teammates say of themselves, and nothing on the board opens once the sheet was closed.
+  expect(fx.request.mock.calls.map((c) => String(c[2]).split("?")[0]).sort()).toEqual(["/orgs/org_1/collab/workspace/ws_1/core/status", "/orgs/org_1/tasks"]);
   const row = button(/^b\. /);
   await act(async () => { button("Close")?.click(); row?.click(); });
   expect(fx.openView).toHaveBeenCalledTimes(1);

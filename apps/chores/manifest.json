@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -321,6 +321,28 @@
                     "required": [
                       "name",
                       "back"
+                    ]
+                  }
+                },
+                "parts": {
+                  "type": "array",
+                  "description": "What it takes, for a chore that several people do together",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "doneBy": {
+                        "type": "array",
+                        "description": "Who did it this time, “You” for the person. Missing while nobody has",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name"
                     ]
                   }
                 },
