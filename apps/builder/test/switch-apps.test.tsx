@@ -184,6 +184,24 @@ describe("while a change runs", () => {
   });
 });
 
+describe("a narrow window", () => {
+  const was = window.innerWidth;
+  afterEach(() => { Object.defineProperty(window, "innerWidth", { value: was, configurable: true }); });
+
+  it("turns to the chat when a question is being answered there", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 420, configurable: true });
+    const model = gated(["It counts things."]);
+    await two({ model, settings: () => ({ labsAskAbout: true }) });
+    const side = () => root.querySelector(".bd-working")?.getAttribute("data-side");
+    expect(side()).toBe("app");
+    await type("what does it count?");
+    await click("Ask");
+    await until(() => side() === "chat", "the chat");
+    model.release();
+    await until(() => root.textContent!.includes("It counts things."), "the answer");
+  });
+});
+
 describe("Publish while things change", () => {
   const slow = () => { let done: (r: SmokeResult) => void = () => {}; return { smoke: () => new Promise<SmokeResult>((r) => { done = r; }), finish: () => done(passed()) }; };
 
