@@ -28,7 +28,7 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import { MAX_TEXT, validShape, type BoxShape as Shape, type Doc, type ShapeId } from "../src/model";
 import {
-  QUOTE_STEP, SEAM_QUOTE, SEAM_UNDO, createQuoteLandings, quoteCorner, quoteRefusal, quoteSourceLines, quoteStickyHeight, quoteStickyText, quoteUndoRefusal,
+  QUOTE_STEP, SEAM_QUOTE, SEAM_UNDO, createQuoteLandings, quoteCorner, quoteRefusal, quoteSource, quoteSourceLine, quoteStickyHeight, quoteStickyText, quoteUndoRefusal,
   type QuoteBoardState,
 } from "../src/seams";
 
@@ -49,17 +49,21 @@ const QUOTE = { text: "roasted within 48 hours of order", title: "Tideline Coffe
 
 describe("a quote on the board, by itself", () => {
   it("says the words, a blank line and where they came from", () => {
-    expect(quoteSourceLines(QUOTE)).toEqual(["Tideline Coffee", "https://tideline.example/beans"]);
-    expect(quoteSourceLines({ from: "Notes" })).toEqual(["From Notes"]);
-    expect(quoteSourceLines({})).toEqual([]);
+    expect(quoteSourceLine(QUOTE)).toBe("Tideline Coffee · tideline.example");
+    expect(quoteSourceLine({ url: QUOTE.url })).toBe("tideline.example");
+    expect(quoteSourceLine({ title: "A page", from: "Notes" })).toBe("A page");
+    expect(quoteSourceLine({ from: "Notes" })).toBe("From Notes");
+    expect(quoteSourceLine({})).toBe("");
     const q = must(parseSeamQuote(QUOTE));
-    expect(quoteStickyText(q)).toBe("roasted within 48 hours of order\n\nTideline Coffee\nhttps://tideline.example/beans");
+    expect(quoteStickyText(q)).toBe("roasted within 48 hours of order\n\nTideline Coffee · tideline.example");
     expect(quoteStickyText({ text: "one\n\n\n\ntwo  " })).toBe("one\n\ntwo");
   });
 
   it("takes the address only without its query or fragment, as the bridge cleans it", () => {
     const q = must(parseSeamQuote({ text: "x", url: "https://me:pw@tideline.example/a?session=1#top" }));
-    expect(quoteStickyText(q)).toBe("x\n\nhttps://tideline.example/a");
+    expect(quoteStickyText(q)).toBe("x\n\ntideline.example");
+    expect(quoteSource(q)).toEqual({ kind: "page", url: "https://tideline.example/a", quote: "x" });
+    expect(quoteSource({ text: "x", from: "Notes" })).toBeNull();
   });
 
   it("refuses a quote longer than a shape holds rather than cutting it", () => {
@@ -191,7 +195,7 @@ describe("Quote the selection onto the Canvas", () => {
     expect(got.ok).toBe(true);
     expect(got.landing).toMatch(/^[A-Za-z0-9_.-]{1,64}$/);
     const [s] = stickies();
-    expect(s?.text).toBe("roasted within 48 hours of order\n\nTideline Coffee\nhttps://tideline.example/beans");
+    expect(s?.text).toBe("roasted within 48 hours of order\n\nTideline Coffee · tideline.example");
     expect(s?.parent.id).toBe("root");
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
     expect(document.activeElement).toBe(before);
