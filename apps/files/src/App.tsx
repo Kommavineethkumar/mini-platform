@@ -24,7 +24,8 @@ import { MoreMenu, type MoreRow } from "./MoreMenu";
 import { focusFell } from "./focus";
 import { useDraftKeep } from "./draftKeep";
 import { placeOfKey, shownPlace, stillThere, useOpenPlaces } from "./openPlaces";
-import { itemCount, jsonKind, kindWord } from "./previewWords";
+import { jsonNode } from "./previews/jsonTree";
+import { itemCount, kindWord } from "./previewWords";
 import { useCompare } from "./compare/useCompare";
 import { NOTE_KEY, useFolderNote } from "./foldernote/useFolderNote";
 import { labSwitchOn, useLabSwitch } from "./labSwitch";
@@ -32,6 +33,7 @@ import { PageView } from "./previews/PageView";
 import { PicturesGrid } from "./previews/PicturesGrid";
 import { PictureView } from "./previews/PictureView";
 import { PickBox, usePicking } from "./pick/usePicking";
+import { useShelf } from "./shelf/useShelf";
 import { useSpace } from "./space/useSpace";
 import { useTidy } from "./tidy/useTidy";
 import { useTree } from "./tree/useTree";
@@ -106,23 +108,6 @@ async function copyText(text: string, current: () => boolean = () => true): Prom
     return document.execCommand("copy");
   } catch { return false; }
   finally { ta.remove(); }
-}
-
-type JsonBudget = { nodes: number; truncated: boolean };
-function jsonNode(value: unknown, label: string, depth: number, budget: JsonBudget): JSX.Element | null {
-  if (++budget.nodes > 500 || depth > 8) { budget.truncated = true; return null; }
-  if (value === null || typeof value !== "object") return <div key={label} class="json-leaf"><span class="json-label">{label}</span><code>{JSON.stringify(value)}</code></div>;
-  const isArray = Array.isArray(value);
-  const entries: [string, unknown][] = isArray
-    ? value.slice(0, 200).map((item, index) => [String(index), item])
-    : Object.entries(value as Record<string, unknown>).slice(0, 200);
-  const clipped = (isArray ? value.length : Object.keys(value).length) > entries.length;
-  const kind = jsonKind(isArray, entries.length, clipped);
-  if (!entries.length) return <div key={label} class="json-leaf"><span class="json-label">{label}</span><code>{isArray ? "[]" : "{}"}</code></div>;
-  return <details key={label} class="json-node" open={depth === 0}>
-    <summary><span class="json-label">{label}</span><span class="json-kind">{kind}</span></summary>
-    <div class="json-children">{entries.map(([key, child]) => jsonNode(child, key, depth + 1, budget))}{(clipped || budget.truncated) && <span class="json-truncated">More values omitted for safety</span>}</div>
-  </details>;
 }
 
 /** A storage call that may be missing (an older SDK, a test) or fail: the no-folder memory is a nicety, never a blocker. */
@@ -1125,6 +1110,8 @@ export function App() {
     },
     gone: (target) => followItem(target, null), refresh: refreshShownFolder,
   });
+  // Files shared with the workspace (Labs: shelf/)
+  const shelf = useShelf({ folder: path, workspace: itemWorkspace, narrow, available: itemsAvailable, run: runItem, holdsDraft, refresh: refreshShownFolder });
   const writeAtEnd = useRef(false);
   const folderNote = useFolderNote({ // A folder's own notes (Labs: foldernote/)
     folder: path, workspace: itemWorkspace, entries, selection, unchosen: selection !== null && selection === autoFile, narrow, available: itemsAvailable, run: runItem, open: (file) => void openFile(file),
@@ -1862,7 +1849,7 @@ export function App() {
   // Saved folders are rows of the same menu: the first few show, the rest wait behind "More…".
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   const sortRows: MoreRow[] = SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
-  const trashRows: MoreRow[] = [...space.rows, ...tidy.rows, { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
+  const trashRows: MoreRow[] = [...shelf.folderRows, ...space.rows, ...tidy.rows, { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
   const folderItemRows: MoreRow[] = path ? [
@@ -1972,6 +1959,7 @@ export function App() {
         </div>}
         {tree.on && <span class="sr-only" role="status">{tree.said}</span>}
         {picking.foot(!listLoading && shown.length > 0 && (!searching || !!result?.rows) && <p class="folder-summary" data-mini-region="file-column/summary" data-mini-region-label="Folder summary">{searching ? matchSummary(shown.length) : folderSummary(shown)}</p>)}
+        {searching && shelf.found(query)}
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">
           <p role="alert">{result.error}</p>
@@ -1989,7 +1977,7 @@ export function App() {
           { key: "copy-name", label: "Copy file name", icon: "copy", onSelect: () => void copyText(basename(selection)) },
           { key: "rename-file", label: "Rename file", icon: "edit", disabled: savingFile || renamingFile.current, onSelect: renameFile },
           { key: "create-checkpoint", label: "Create checkpoint", icon: "history", disabled: checkpointCreating, onSelect: () => void createCheckpoint() },
-          ...comparing.rows(selection),
+          ...comparing.rows(selection), ...shelf.rows(selection),
         ], [
           { key: "duplicate-file", label: "Duplicate", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(selection) },
           { key: "copy-file", label: "Copy to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", selection) },
@@ -2023,7 +2011,7 @@ export function App() {
     </div>
     {picking.layers}
     {space.layer}
-    {comparing.layer}
+    {comparing.layer}{shelf.layer}
     {tidy.layer}
     {diskReview && <Dialog title="Compare with disk" sub="Read-only snapshot, up to 500 lines. Your draft and the version used for Save are unchanged." onClose={closeDiskReview} footer={<>
       {"retry" in diskReview && <Button onClick={() => {

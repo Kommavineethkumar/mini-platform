@@ -146,6 +146,13 @@
       "title": "Labs: The whole folder tree",
       "description": "Adds “Show as a tree” to the More menu in Files. Folders then open in place with their own arrow, or with the right and left arrow keys, so you can see several at once, and the folders of the open file open for you. Kept for each workspace. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsShelf",
+      "type": "boolean",
+      "title": "Labs: Shared files",
+      "description": "In a team workspace, adds “Share with” to a file's More menu and “Shared files” to the folder's. Sharing puts a copy of that one file where everyone in the workspace can look at it, comment on it and save it; nothing is shared until you press “Share file”. Personal workspaces have no teammates, so nothing changes there. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ]
 }
