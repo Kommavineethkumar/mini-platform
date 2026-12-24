@@ -1,5 +1,4 @@
 // How one of an app's things looks in the launcher's list and beside it: what the app gave, drawn as on its own screen.
-import { textPx } from "@mini/kit";
 import type { PaletteItem } from "../../state/rank";
 import { thingOf } from "./appThings";
 import { Detail, Mark } from "./ScreenParts";
@@ -13,7 +12,7 @@ export function thingMark(it: PaletteItem, size: number) {
 
 export function ThingDetail({ it }: { it: PaletteItem }) {
   const thing = thingOf(it), typed = typedOf(it);
-  if (thing) return <>{thing.item.detail && <Detail key={thing.item.id} d={thing.item.detail} bare />}<div class="muted" style={{ fontSize: textPx(12.5) }}>Found in {thing.search.appName}.</div></>;
+  if (thing) return <>{thing.item.detail && <Detail key={thing.item.id} d={thing.item.detail} bare />}<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Found in {thing.search.appName}.</div></>;
   if (!typed) return null;
-  return <div class="muted" style={{ fontSize: textPx(12.5) }}>{"look" in typed ? `${typed.look.appName} did not come with Mini, so it gets what you type only when you press this.` : "Runs as you, with the text you typed."}</div>;
+  return <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{"look" in typed ? `${typed.look.appName} did not come with Mini, so it gets what you type only when you press this.` : "Runs as you, with the text you typed."}</div>;
 }
