@@ -277,7 +277,7 @@ function TidySetting({ c, mode, onChosen }: { c: Controller; mode: DreamMode; on
   };
   return (
     <div class="mem-tidy-setting">
-      <Select<DreamMode> label="Tidying" value={mode} options={TIDY_MODES} onChange={(v) => void choose(v)} disabled={saving} width={160}
+      <Select<DreamMode> label="Tidying" value={mode} options={TIDY_MODES} onChange={(v) => void choose(v)} disabled={saving}
         hint="Apply tidies on its own, and each tidy can be undone. Propose waits for your yes under Suggested. Off never tidies." />
       {error && <ErrorNote error={error} />}
     </div>

@@ -556,13 +556,14 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .mem-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
 .mem-acts { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; min-width: 0; margin-inline: calc(-1 * var(--sp-2)); }
 .mem-acts select.inp { height: 24px; padding-block: 0; font-size: var(--fs-sm); }
-.mem-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.mem-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .mem-foot > .muted { flex: 1 1 100%; font-size: var(--fs-sm); padding-bottom: var(--sp-05); }
-.mem-foot > .btn:first-of-type { margin-inline-start: calc(-1 * var(--sp-2)); }
+.mem-foot > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
 .mem-kinds { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-2) 0 0; margin: 0; border: 0; min-width: 0; }
 /* Memory as files, and its history: a row opens a file or a commit's changes, shown as the plain text the agent reads. */
 .mem-list li.mem-commit { flex-direction: column; align-items: stretch; gap: 0; }
 .mem-tidy-setting { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) 0 var(--sp-2); }
+.mem-tidy-setting select.inp { max-width: 12rem; }
 .mem-commit-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .mem-filerow { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: 0; border: 0; background: transparent; color: var(--ink); font-size: var(--fs-body); text-align: left; }
 .mem-filerow .muted { flex: none; font-size: calc(11.5px * var(--text-scale)); }
@@ -587,10 +588,11 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .nb-count, .nb-note { font-size: var(--fs-sm); }
 .nb-section .menu-head { padding: var(--sp-2) 0 var(--sp-05); }
 .nb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.nb-line { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--hair); border-radius: var(--c-row-r, var(--r-md)); }
+.nb-line { display: flex; align-items: flex-start; gap: var(--sp-2); margin-inline: calc(var(--sp-2) * -1); padding: var(--sp-2); border-bottom: 1px solid var(--hair); border-radius: var(--c-row-r, var(--r-md)); }
 .nb-line:last-child { border-bottom: 0; }
 .nb-line.used { background: var(--agent-wash); }
-.nb-line.waiting { background: var(--warn-wash); }
+.nb-line.waiting { background: var(--warn-wash); border-bottom: 0; }
+.nb-line.waiting + .nb-line.waiting { margin-top: var(--sp-1); }
 .nb-line.struck .nb-text { color: var(--muted); }
 .nb-body { flex: 1; min-width: 0; }
 .nb-text { display: block; font-size: var(--fs-body); line-height: 1.45; overflow-wrap: anywhere; }
@@ -598,7 +600,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .nb-said { font-weight: var(--fw-semibold); }
 .nb-said.you { color: var(--ok-ink); }
 .nb-said.inferred { color: var(--agent-ink); }
-.nb-why, .nb-usedline { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); margin-top: var(--sp-05); }
+.nb-why, .nb-usedline { display: flex; align-items: flex-start; gap: var(--sp-1); font-size: var(--fs-meta); margin-top: var(--sp-05); }
+:where(.nb-why, .nb-usedline) > svg { flex: none; margin-top: var(--sp-05); }
 .nb-why { color: var(--warn-ink); }
 .nb-usedline { color: var(--agent-ink); }
 .nb-acts { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; }
@@ -1985,6 +1988,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail { max-width: 760px; margin: 0 auto; padding: 22px var(--sp-6) 28px; display: flex; flex-direction: column; gap: var(--sp-4); }
 .ag-mail-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; font-size: var(--fs-sm); }
 /* The bots' cards sit in one panel (it settles when the tab changes), so the page's own gap no longer reaches between them. */
+.ag-mail-bar > :where(.muted) { flex: 1 1 18rem; line-height: 1.45; }
 .ag-mail-panel { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .ag-mail-panel > p { margin: 0; font-size: var(--fs-sm); }
 .ag-mail-bot { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
@@ -1995,9 +1999,11 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-list li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; gap: var(--sp-25); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
 .ag-mail-list li:first-child { border-top: 0; }
 .ag-mail-bot > p { margin: 0; font-size: var(--fs-sm); }
+.ag-mail-bot > .mini-empty-panel[data-size="inline"] { padding-inline: 0; }
 .ag-mail-from { font-family: var(--mono); font-size: var(--fs-meta); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-subject { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The portal's own notice is a sentence to read, not a subject to cut. */
+.ag-mail-notice > .ag-mail-from { display: inline-flex; align-items: center; gap: var(--sp-1); font-family: inherit; }
 .ag-mail-notice > .ag-mail-subject { white-space: normal; overflow-wrap: anywhere; }
 /* Why a run failed can be a whole sentence: the kit's pill keeps to one line and ran out of the card. */
 .ag-mail-state { grid-column: 4; min-width: 0; }
@@ -2022,6 +2028,8 @@ button.todo-strip:hover { background: var(--hover); }
 @media (max-width: 560px) {
   .ag-mail { padding: var(--sp-4) var(--sp-35) var(--sp-5); }
   .ag-mail-list { grid-template-columns: minmax(0, 1fr) auto; }
+  .ag-mail-list li { row-gap: var(--sp-1); padding-block: var(--sp-25); }
+  .ag-mail-acts { padding-top: var(--sp-1); }
   .ag-mail-state { grid-column: 1 / -1; }
   .ag-mail-subject { grid-column: 1 / -1; grid-row: 2; }
 }
@@ -2250,11 +2258,12 @@ button.todo-strip:hover { background: var(--hover); }
 /* Every column's header is one height whether or not it holds the Clear link, so they stand on one line and their cards start level. */
 .nc-colh { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); margin: 0 0 var(--sp-15); font-size: var(--fs-meta); text-transform: uppercase; }
 .nc-none { font-size: var(--fs-meta); margin: 0; }
-.nc-card { padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair)); display: flex; flex-direction: column; gap: var(--sp-1); }
+.nc-card { padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair)); display: flex; flex-direction: column; gap: var(--sp-15); }
 .nc-card.is-need { box-shadow: inset 0 0 0 var(--bw) var(--warn); }
 .nc-ctitle { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; overflow-wrap: anywhere; }
-.nc-cwhy { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); }
-.nc-cact { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.nc-cwhy { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); }
+.nc-cact { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-height: var(--hit-sm); }
+.nc-cact > :where(.ib) { margin-left: auto; margin-right: calc(var(--sp-1) * -1); }
 /* Every secondary link on the board and the standup ("Show what it wrote", "Open its chat", "Queue again", the Done
    column's "Clear"): one quiet style, the muted link used across the app (the kit's muted link button), small, body
    colour and the line only under the pointer or the keyboard; the focus ring is the global one. In a column header it
@@ -2263,11 +2272,12 @@ button.todo-strip:hover { background: var(--hover); }
 .nc-more { align-self: flex-start; }
 :is(.nc-more, .nc-link):is(:hover, :focus-visible) { color: var(--ink); text-decoration-color: currentColor; }
 .nc-result { white-space: pre-wrap; font-size: var(--fs-meta); padding: var(--sp-15); border-radius: var(--r-sm); background: var(--wash); max-height: 240px; overflow: auto; }
-.nc-paper { padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair)); }
+.nc-paper { padding: var(--sp-35); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair)); }
 .nc-paper h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-body); }
-.nc-paper h4 { margin: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-meta); text-transform: uppercase; }
+.nc-paper h4 { margin: var(--sp-35) 0 var(--sp-15); font-size: var(--fs-meta); text-transform: uppercase; color: var(--muted); }
 .nc-paper p { margin: 0 0 var(--sp-15); }
-.nc-needs, .nc-lines { margin: 0; padding-left: var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); }
+.nc-needs, .nc-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); line-height: 1.45; }
+.nc-needs { gap: var(--sp-2); }
 /* The standup's "Open its chat" stands on its own line under the item's text, at its left edge, as a card's links stand
    under the card's text: the one .nc-link rule above sets its size, nothing here does. */
 .nc-needs .nc-link { display: block; margin-top: var(--sp-1); }
