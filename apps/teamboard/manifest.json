@@ -976,7 +976,8 @@
         "title": "$.title",
         "notes": "$.notes",
         "due": "$.due"
-      }
+      },
+      "result": { "view": "main", "params": { "task": "$.task.id" } }
     },
     {
       "intent": "share.url",
@@ -985,7 +986,8 @@
       "map": {
         "title": "$.title",
         "notes": "{$.url}\n\n{$.excerpt}"
-      }
+      },
+      "result": { "view": "main", "params": { "task": "$.task.id" } }
     }
   ],
   "settings": [

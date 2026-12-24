@@ -14,7 +14,9 @@ import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
+import { starterSheet } from "../state/starters";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
+import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
@@ -66,6 +68,8 @@ const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) =
 // Until its code is here, a field takes the keyboard, so what is typed right after Ctrl+K is kept (palette/early.tsx).
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
+/** Start a place with a set of first items. */
+const StarterDialog = lazyComponent(() => import("./StarterDialog").then((m) => m.StarterDialog));
 const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamShelf));
 // Widgets at a glance (labs.widgetglance)
 const WidgetGlance = lazyComponent(() => import("./WidgetGlance").then((m) => m.WidgetGlance));
@@ -79,7 +83,7 @@ function DiscussionMount() {
 
 /** The team shelf, in any window. What is on it is read once the window is quiet. */
 function ShelfMount() {
-  useEffect(() => whenIdle(wireShelf), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); }), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
 
@@ -107,6 +111,7 @@ export function Overlays() {
       {widgetGlanceOpen.value && <WidgetGlance />}
       <DiscussionMount />
       <ShelfMount />
+      {starterSheet.value && <StarterDialog />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {stainKeptAsk.value && <StainKeptAskSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}

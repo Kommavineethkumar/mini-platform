@@ -473,3 +473,14 @@ describe("a widget row's button", () => {
     for (const k of ["appId", "widget", "id", "label"]) expect(parseGlanceAct({ ...press, [k]: k === "id" ? 1 : "" }), k).toBeNull();
   });
 });
+
+describe("sound from the menu bar window", () => {
+  const mic = (said: unknown) => parseGlanceAct({ kind: "mic", id: "m1", said });
+  it("is a level, a recording or a problem, each checked", () => {
+    expect(mic({ op: "open", mime: "audio/webm;codecs=opus" })).toEqual({ kind: "mic", id: "m1", said: { op: "open", mime: "audio/webm;codecs=opus" } });
+    expect(mic({ op: "level", v: 7 })).toMatchObject({ said: { v: 1 } });
+    expect(mic({ op: "clip", mime: "audio/mp4", audio: "AAAA" })).toMatchObject({ said: { audio: "AAAA" } });
+    expect(mic({ op: "error", name: "x".repeat(99) })).toMatchObject({ said: { op: "error", message: "" } });
+    for (const bad of [null, { op: "open", mime: "text/html" }, { op: "level", v: "loud" }, { op: "clip", mime: "audio/webm", audio: "<script>" }, { op: "clip", mime: "audio/webm", audio: "A".repeat(1_900_001) }, { op: "more" }]) expect(mic(bad)).toBeNull();
+  });
+});

@@ -5,6 +5,8 @@ import { digestText } from "./digestText";
 import { cleanTitle } from "./blockPlan";
 import { focusScreen } from "./launcherScreen";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
+import { changeKey, readKey } from "./store";
+import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
 import { placeOf, type TaskPlace } from "./focusTasks";
 import { taskIdOf } from "./planned";
 import { KEPT_BLOCKS } from "./spentTime";
@@ -13,7 +15,7 @@ import { showBlock } from "./blockActivity";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1", Action>;
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; /** The board that task is on: the one in front when the block was started. */ linkedPlace?: TaskPlace; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string; /** Started by a recipe or an agent: its end starts no routine. */ unattended?: true };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
@@ -266,6 +268,40 @@ async function replaceSession(c: WorkerCtx, i: Input, expected: Session | undefi
   }
 }
 
+/** Sites that wait (Labs) are between the person, Focus and the Browser: which sites someone keeps away from, and what they reached
+ *  for, is nobody else's. An agent, an app acting for one, another app or an outside assistant is refused. */
+function onlyBrowser(c: WorkerCtx, person: boolean) {
+ const a = c.actor as { kind: string; appId?: string };
+ if (!c.task && ((a.kind === "app" && a.appId === BROWSER_APP) || (person && a.kind === "user"))) return;
+ throw Object.assign(new Error("Only the Browser may ask Focus about the sites that wait."), { code: "forbidden" });
+}
+/** Asked by the Browser only while the switch is on (it hears that from Mini), so nothing here is read with it off. */
+async function sitesNow(i: Input, c: WorkerCtx) {
+ onlyBrowser(c, true); guard(i,c);
+ const ws = c.context.workspace, [stored, s] = await Promise.all([readKey(c, SITES_KEY, ws), get<Session>(c,"focus.session")]);
+ const w = parseSites(stored), now = Date.now(), tied = tieOpen(w, s, now);
+ if (tied !== w) await changeKey(c, SITES_KEY, ws, (v) => packSites(tieOpen(parseSites(v), s, now))).catch(() => {});
+ // The Browser asks at every start of a block and of itself, so a kept page whose day is over goes even if Focus is never opened.
+ await changeKey(c, KEPT_KEY, ws, (v) => pruneKept(v, now)).catch(() => {});
+ const waits = waitsNow(tied, s, now);
+ return waits ? { waits } : {};
+}
+/** A page the person reached for during a block, or (`opened`) one they have opened after all. Only while a block is on. */
+async function sitesKeep(i: Input, c: WorkerCtx) {
+ onlyBrowser(c, false); guard(i,c);
+ const ws = c.context.workspace, now = Date.now();
+ if (i.opened === true) {
+  if (typeof i.id === "string") { const id = i.id; await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withoutKept(l, id); return n === l ? v : packKept(n); }); }
+  return { kept: false };
+ }
+ const page = keptFrom(i, now);
+ if (!page) throw Object.assign(new Error("That is not a page Focus can keep."), { code: "invalid_input" });
+ const s = await get<Session>(c,"focus.session");
+ if (s?.status !== "active") return { kept: false };
+ await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withKept(l, page); return n === l ? v : packKept(n); });
+ return { kept: true };
+}
+
 /** The board task a block is for, with the board it is on. Anything that is not a task id is left out, and the block starts all the same. */
 function linkedTask(i: Input, c: WorkerCtx): Pick<Session, "linkedTaskId" | "linkedPlace"> {
   const linkedTaskId = taskIdOf(i.linkedTaskId), linkedPlace = placeOf(c.context);
@@ -326,4 +362,6 @@ export default defineWorker<Actions>({
  },
  // What the block is about is private: only the person reads it here, as in the widget.
  async "focus.launcher.timer.v1"(_i,c) { const [s,presets]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY)]); const person=c.actor.kind === "user" && !c.task; return focusScreen({status:s.status === "active" || s.status === "paused" ? s.status : "idle",title:person ? s.session?.title ?? "" : "",minutesLeft:Math.ceil(s.remainingSeconds/60),plannedMinutes:s.session?.durationMin ?? 0,todayCount:s.todayCount},validPresets(presets) ? presets : defaults); },
+ async "focus.sites.now.v1"(i,c) { return sitesNow(i,c); },
+ async "focus.sites.keep.v1"(i,c) { return sitesKeep(i,c); },
 });

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.9.0",
+  "version": "1.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -449,6 +449,11 @@
       ]
     },
     {
+      "intent": "show.changes",
+      "title": "Show changes",
+      "view": "main"
+    },
+    {
       "intent": "share.text",
       "title": "Edit as a draft",
       "view": "main"
@@ -466,7 +471,7 @@
     {
       "id": "project",
       "title": "Project",
-      "description": "Your workspace folder and the files changed in it lately, so you can pick up where you left off.",
+      "description": "Your workspace folder, the line you edited last and the files changed lately, so you can pick up where you left off.",
       "action": "editor.widget.project.v1",
       "sizes": [
         "s",
@@ -491,8 +496,8 @@
         "items": [
           {
             "id": "src/App.tsx",
-            "title": "App.tsx",
-            "subtitle": "src",
+            "title": "App.tsx, line 128",
+            "subtitle": "Your last edit · src",
             "icon": "code",
             "time": 1763640000000,
             "private": true,
@@ -500,7 +505,8 @@
               "app": "dev.mini.editor",
               "view": "main",
               "params": {
-                "path": "src/App.tsx"
+                "path": "src/App.tsx",
+                "line": 128
               }
             }
           },
@@ -831,7 +837,14 @@
       "key": "labsGitChanges",
       "type": "boolean",
       "title": "Labs: Changes since your last commit",
-      "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review before you commit. It only reads git. Off by default; also in Settings › Labs.",
+      "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change, or review them one after another, tick what looks fine and write notes for the Agent. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review before you commit. Earlier versions in More compares the open file with an older commit and can put that text back into the editor. It only reads git. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRunErrors",
+      "type": "boolean",
+      "title": "Labs: Errors from your last run, in the code",
+      "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -853,6 +866,27 @@
       "type": "boolean",
       "title": "Labs: Replace in every file",
       "description": "Find in files gains Replace: type the new words, see each line as it is and as it will be, untick what should stay, and change them all with one button. A file that changed in the meantime is left alone and named, and Undo puts everything back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsJsonView",
+      "type": "boolean",
+      "title": "Labs: Read JSON as an outline",
+      "description": "JSON files gain Outline next to Edit: rows that fold and say what is inside, with search, dates in plain words, and a button to copy the path or the value of a row. A list of similar items can be read as a table. Outline only shows the file, and Go to line leads back to the text. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLogView",
+      "type": "boolean",
+      "title": "Labs: Read a log file",
+      "description": "Log files (.log, .out, .err and the numbered ones) open at their newest lines, however large they are. A strip shows when errors and warnings came, Problems gathers like errors into one row each, and new lines come in as they are written. It only reads the file. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCodeLeftOff",
+      "type": "boolean",
+      "title": "Labs: Where you left off in the code",
+      "description": "When you come back to the Editor after a few hours or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button puts your changes in the Agent's box so it can catch you up. At most once a day. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -899,6 +933,13 @@
       "ui": {
         "slot": "context-menu"
       }
+    }
+  ],
+  "consumes": [
+    {
+      "id": "coding.lastrun",
+      "range": "^1.0.0",
+      "optional": true
     }
   ],
   "roles": [
