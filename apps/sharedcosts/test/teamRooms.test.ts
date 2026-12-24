@@ -601,7 +601,7 @@ describe("a cost that was deleted", () => {
 it("does not show what was deleted in an earlier sharing, which an older Shared costs left behind", async () => {
   await bothHave();
   asha.groups.show(flat);
-  await asha.here("sharedcosts.entry.delete.v1", { id: (await asha.full(flat)).entries.find((e) => e.what === "Rent")?.id });
+  await asha.here("sharedcosts.entry.delete.v1", { id: String((await asha.full(flat)).entries.find((e) => e.what === "Rent")?.id) });
   await asha.groups.past(flat)?.open();
   const kept = team.room(pastRoomName(roomOf(flat))), left = await until(() => (kept.size ? new Map(kept) : null));
   await asha.groups.stop(flat);
