@@ -257,6 +257,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   roundup: "Gathers a week's check-ins from everyone into one page to read or copy.",
   whosin: "Says how many people have checked in, and who has not yet.",
   sayitshort: "Shows each check-in as short lists instead of one block of text.",
+  whatholds: "Release gates lists the tasks and sign-offs that stand in the way, not only how many.",
   // Notes
   todos: "Every open to-do from all your notes on one page, ready to tick.",
   todaynote: "One note for each day, with yesterday's open to-dos brought over in one press.",
@@ -276,6 +277,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
   calmboard: "Softens the widgets that say the same as when you last looked.",
+  dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
   // Terminal
   termsetups: "Save your open tabs and folders, and open them again in one press.",
   localsite: "A button opens the local address a running command printed.",

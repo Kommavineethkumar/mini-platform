@@ -9,6 +9,7 @@ import { builtinSpec } from "../core/builtins";
 import { fieldsOf } from "../core/schemaForm";
 import { SIZES, type Instance, type Size } from "../core/types";
 import { modal, useStore } from "./ctx";
+import { PartField } from "./DayPartsLine";
 
 const TINT_LABEL: { value: WidgetStyleTint | ""; label: string }[] = [
   { value: "", label: "None" }, { value: "accent", label: "Orange" }, { value: "agent", label: "Coral" }, { value: "ok", label: "Green" }, { value: "warn", label: "Amber" }, { value: "danger", label: "Red" },
@@ -40,6 +41,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
           <Segmented<Size> label="Size" value={inst.size} onChange={(s) => { store.resize(inst.id, s); say(`size ${s.toUpperCase()}`); }}
             items={SIZES.filter((s) => sizes.includes(s)).map((s) => ({ value: s, label: SIZE_NAME[s] }))} />
         </div>
+        {store.editing.value && store.dayParts.on && <PartField store={store} inst={inst} title={title} />}
         <Disclosure title="More look options" defaultOpen={!!inst.style || lookOpen()} onToggle={keepLook}>
         <div class="ew-f">
           <span class="ew-l">Theme</span>
