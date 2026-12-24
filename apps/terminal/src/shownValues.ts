@@ -40,7 +40,7 @@ export function openIn(s: string): number {
   return deep;
 }
 /** The value in what follows the mark: on one line, cut, with what looks like a secret covered. */
-export function valueOf(rest: string): string {
+export function valueIn(rest: string): string {
   const safe = maskedText(rest.slice(0, MOST)).replace(/[\s\p{Cc}]+/gu, " ").trim(), named = NAMED.exec(safe), eq = safe.indexOf(" = ");
   // Node says where a circle begins; the "Circular" in it is enough.
   const said = (named ? (named[1] ?? "") : safe.endsWith(" =") ? "" : eq >= 0 ? safe.slice(eq + 3) : safe).replace(/^<ref \*\d+> /, "");
@@ -56,20 +56,20 @@ export class ValueReader {
     if (h && !m) {
       // `[web] ` and the like stands before every line of a program that was started by another.
       h.text += `\n${h.before && text.startsWith(h.before) ? text.slice(h.before.length) : text}`;
-      if (openIn(h.text) <= 0) { this.held = null; this.found(h.id, valueOf(h.text)); }
+      if (openIn(h.text) <= 0) { this.held = null; this.found(h.id, valueIn(h.text)); }
       else if (++h.lines >= MORE_LINES || h.text.length > MOST) this.flush(h.text.length > MOST);
       return;
     }
     this.flush();
     if (!m) return;
     const rest = text.slice(m.index + m[0].length).trim(), id = m[1] as string;
-    if (openIn(rest) > 0) this.held = { id, before: text.slice(0, m.index), text: rest, first: rest, lines: 1 }; else this.found(id, valueOf(rest));
+    if (openIn(rest) > 0) this.held = { id, before: text.slice(0, m.index), text: rest, first: rest, lines: 1 }; else this.found(id, valueIn(rest));
   }
   /** What was held never closed: its first line is what is known, or (`whole`) all of a very long one. */
   flush(whole = false): void {
     const h = this.held;
     this.held = null;
-    if (h) this.found(h.id, `${valueOf(whole ? h.text : h.first).slice(0, VALUES_LIMITS.chars - 1).replace(/…$/, "")}…`);
+    if (h) this.found(h.id, `${valueIn(whole ? h.text : h.first).slice(0, VALUES_LIMITS.chars - 1).replace(/…$/, "")}…`);
   }
 }
 

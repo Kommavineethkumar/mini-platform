@@ -35,6 +35,7 @@ export function SeeValueViews({ desk, view }: { desk: SeeValueDesk; view: { curr
     {s.card && card && <Popover x={s.card.x} y={s.card.y} width={wide(420)} label={`Values of ${card.name}`} onClose={desk.close}>
       <div class="ed-values-head mono" title={card.name}>{card.name}</div>
       <p class="ed-values-note">{card.note.place && card.note.run && card.note.value !== null ? `${capital(times(card.note.place.n))} in ${by(card.note.run)}${card.note.run.endedAt === null ? ", still running" : ""}.${card.note.place.n > (s.card.values?.length ?? 0) && (s.card.values?.length ?? 0) > 1 ? ` The last ${s.card.values?.length}, newest first:` : (s.card.values?.length ?? 0) > 1 ? " Newest first:" : ""}` : card.note.title}</p>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long list scrolls from the keyboard */}
       {card.note.value !== null && !!s.card.values?.length && <ol class="ed-values-list" tabIndex={0} aria-label="The last values, newest first">{s.card.values.map((v, i) => <li key={i} class="mono">{v || "(empty)"}</li>)}</ol>}
       <MenuSep />
       {card.note.value !== null && <MenuItem icon="copy" onClick={act(desk, () => void copyText(s.card?.values?.[0] ?? card.note.value ?? "").then((ok) => mini.ui.toast(ok ? "Copied the last value" : "The value could not be copied")))}>Copy the last value</MenuItem>}

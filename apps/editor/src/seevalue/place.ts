@@ -4,7 +4,7 @@
 // The rules: the line stands where the value is known, as a statement of its own. After the statement; before one that leaves
 // (return, throw) or that decides with the value (if); first in the body for what a loop or a function's brackets name. Never where
 // the program would do something twice, or would stop because the value is only there some of the time.
-import { CODE, COMMENT, partsOf } from "../commit/codeParts";
+import { COMMENT, partsOf } from "../commit/codeParts";
 import type { Lang } from "../langs/names";
 import { type Family, familyOf, lineFor, type Words } from "./lines";
 import { placePlain } from "./plain";

@@ -45,12 +45,14 @@ const drawn = (lines: readonly AddedLine[], notes: ReadonlyMap<string, Note>, cb
 /** The lines after an edit: moved along when it was elsewhere, read again when it touched one or brought one. */
 function after(v: Value, tr: Transaction, cb: FieldCallbacks): readonly AddedLine[] {
   let near = false;
+  const none = !v.lines.length;
   tr.changes.iterChanges((from, to, _f, _t, put) => {
+    if (none && !put.length) return;
     const text = put.length ? put.toString() : "";
     if (text.includes("mini:") || v.lines.some((l) => from <= l.to + 1 && to >= l.from - 1) || /["'`]|\/\*|\*\//.test(text) || (to > from && v.lines.length && /["'`]|\/\*|\*\//.test(tr.startState.sliceDoc(from, Math.min(to, from + 2_000))))) near = true;
   });
   if (near) return v.lines.length || tr.state.doc.length < 2_000_000 ? addedIn(tr.state.doc.toString(), cb.lang()) : [];
-  return v.lines.map((l) => { const from = tr.changes.mapPos(l.from, 1); return { ...l, from, to: tr.changes.mapPos(l.to, -1), line: tr.state.doc.lineAt(from).number }; });
+  return none ? v.lines : v.lines.map((l) => { const from = tr.changes.mapPos(l.from, 1); return { ...l, from, to: tr.changes.mapPos(l.to, -1), line: tr.state.doc.lineAt(from).number }; });
 }
 
 const fields = new WeakMap<FieldCallbacks, StateField<Value>>();

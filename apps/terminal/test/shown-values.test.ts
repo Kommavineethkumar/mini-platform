@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fitValues, NO_VALUES, parseValueList, parseValues, VALUES_LIMITS, type ValuesState } from "@mini/sdk/shown-values";
 import { LINK_LIMITS } from "@mini/sdk/link";
 import { LastCommand } from "../src/lastCommand";
-import { ShownValues, TELL_MS, valueOf } from "../src/shownValues";
+import { ShownValues, TELL_MS, valueIn } from "../src/shownValues";
 import { parseOsc133 } from "../src/shellint";
 
 vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 0));
@@ -91,9 +91,9 @@ it("opened after it ran: what is still on the screen counts; a new run starts fr
 
 it("what looks like a secret is covered, and nothing that is printed becomes more than words", async () => {
   const key = `sk-ant-${"a1B2c3D4".repeat(6)}`;
-  expect(valueOf(`{ token: '${key}' }`)).not.toContain(key.slice(10, 40));
-  expect(valueOf("html = <img src=x>\u0007")).toBe("<img src=x>");
-  expect(valueOf("a =")).toBe("");
+  expect(valueIn(`{ token: '${key}' }`)).not.toContain(key.slice(10, 40));
+  expect(valueIn("html = <img src=x>\u0007")).toBe("<img src=x>");
+  expect(valueIn("a =")).toBe("");
 });
 
 it("the state fits its link, however much there is, and what can't be trusted is dropped", () => {

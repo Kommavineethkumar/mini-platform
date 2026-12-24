@@ -127,7 +127,7 @@ it("a program does and prints the same with every line it would add", { timeout:
   const text = [
     'const items = [{ name: "Oat", qty: 2 }, { name: "Tea", qty: 1 }];', "const user = null;", "function total(list, { rate = 2, ...rest } = {}) {", "  let sum = 0;", "  for (const item of list) {", "    sum += item.qty * rate;", "  }",
     "  let n = 2;", "  while (n > 0) {", "    n--;", "  }", "  if (sum > 30) {", "    return sum;", "  } else if (user && user.name) {", "    return user.name;", "  }", "  return sum", "    + Object.keys(rest).length;", "}",
-    "const loop = { items };", "loop.self = loop;", "try { null.x; } catch (err) {", "  console.log(err.message);", "}", "switch (items.length) {", "  case 2: {", "    const deep = `in ${items.length} now`;", "    console.log(deep);", "  }", "}",
+    "const loop = { items };", "loop.self = loop;", "try { null.x; } catch (err) {", "  console.log(err.message);", "}", "switch (items.length) {", "  case 2: {", "    const deep = `in $" + "{items.length} now`;", "    console.log(deep);", "  }", "}",
     'console.log(total(items), user ? user.name : 0, items.map((i) => i.name).join());', "",
   ].join("\n");
   const dir = mkdtempSync(join(tmpdir(), "see-value-")), run = (t: string) => { writeFileSync(join(dir, "a.mjs"), t); const r = spawnSync(process.execPath, [join(dir, "a.mjs")], { encoding: "utf8" }); return { code: r.status, out: r.stdout.replace(/^mini:ab2c (?:\{\n[\s\S]*?^\}|.*)\n/gm, "") }; };

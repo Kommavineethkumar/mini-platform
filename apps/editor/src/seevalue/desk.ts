@@ -17,6 +17,7 @@ import type { ReplaceHost } from "../replace/useReplaceFiles";
 import { rootOf } from "../runerrors/model";
 import type { SearchOptions, SearchResult } from "../search";
 import { type FieldCallbacks, linesNow, lookAgain, setNotes, valuesExtension } from "./field";
+import { LINES_BACK } from "./key";
 import { type AddedLine, ANY_LINE, addedIn, cutOf, familyOf, newId, without } from "./lines";
 import { lineAt, SAY, type Spot, whereTo } from "./place";
 import { linesWord, type Note, noteFor } from "./words";
@@ -46,7 +47,6 @@ export interface SeeValueState {
   menu: { x: number; y: number; id: string | null; spot: boolean; picked: boolean } | null;
   card: { id: string; x: number; y: number; top: number; values: readonly string[] | null } | null;
 }
-export const UNDO_VALUES = "Put them back";
 
 const ms = (t: number): number => (t > 0 && t < 1e11 ? t * 1000 : t);
 const slashed = (s: string): string => `${s.replace(/\/+$/, "")}/`;
@@ -61,8 +61,9 @@ export function seeValueDesk(d: () => SeeValueParts) {
   const core = (): { v: EditorView; c: EditorCore } | null => { const v = d().view.current, c = loadedEditorCore(); return v && c ? { v, c } : null; };
 
   // ---- what stands beside the lines
+  const hides = (path: string): boolean => secretName(path) || maySecret(path);
   const notesOf = (lines: readonly AddedLine[]): Map<string, Note> => {
-    const t = front(), family = familyOf(t?.lang ?? null);
+    const t = front(), family = t && !hides(t.path) ? familyOf(t.lang) : null;
     if (!t || !family) return new Map();
     const disk = t.draft ? undefined : d().saved(t.path)?.toString() ?? "";
     return new Map(lines.map((l) => [l.id, noteFor(told, { id: l.id, path: t.path, family, savedAt: disk?.includes(`mini:${l.id}`) ? ms(t.mtime) : null, here: (r) => rooted.get(r.folder) === true })]));
@@ -112,7 +113,7 @@ export function seeValueDesk(d: () => SeeValueParts) {
   const spotAt = (from: number, to: number): Spot => {
     const at = core(), t = front();
     if (!at || !t) return { ok: false, why: SAY.pick };
-    if (secretName(t.path) || maySecret(t.path)) return { ok: false, why: "This file may hold passwords or keys, so its values are not shown" };
+    if (hides(t.path)) return { ok: false, why: "This file may hold passwords or keys, so its values are not shown" };
     if (at.v.state.readOnly) return { ok: false, why: "This file can only be read" };
     return whereTo(at.v.state.doc.toString(), t.lang, at.c.treeOf(at.v.state), from, to, t.path);
   };
@@ -160,7 +161,7 @@ export function seeValueDesk(d: () => SeeValueParts) {
     const ids = new Map(jobs.map((j) => [j.path, new Set(j.lines.map((l) => l.id))])), langs = new Map(jobs.map((j) => [j.path, d().tabs.current?.find((t) => t.path === j.path)?.lang ?? langOf(j.path, j.text)]));
     await d().host.run(jobs, "", { turn: (path, text) => without(text, addedIn(text, langs.get(path) ?? null).filter((l) => !l.needed && ids.get(path)?.has(l.id))) });
     const { end } = d().host.state();
-    if (end) mini.ui.toast(`${end.line.replace(/^Removed ([\d,]+) in/, (_, n: string) => `Took out ${n === "1" ? "1 line" : `${n} lines`} in`)}${stay(kept)}${all.part ? " Not every file could be looked at." : ""}`, end.canUndo ? UNDO_VALUES : undefined);
+    if (end) mini.ui.toast(`${end.line.replace(/^Removed ([\d,]+) in/, (_, n: string) => `Took out ${n === "1" ? "1 line" : `${n} lines`} in`)}${stay(kept)}${all.part ? " Not every file could be looked at." : ""}`, end.canUndo ? LINES_BACK : undefined);
     paint();
   };
 

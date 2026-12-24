@@ -107,7 +107,7 @@ import { useProblems } from "./problems/useProblems";
 import { useScripts } from "./scripts/useScripts";
 import { LastRunStatus } from "./runerrors/LastRunStatus";
 import { useRunErrors } from "./runerrors/useRunErrors";
-import { SEE_KEY } from "./seevalue/key";
+import { LINES_BACK, SEE_KEY } from "./seevalue/key";
 import { useSeeValue } from "./seevalue/useSeeValue";
 import { SiteStatus } from "./site/SiteStatus";
 import { useSite } from "./site/useSite";
@@ -2540,7 +2540,7 @@ export function App() {
     // New params for a view that is already open (the shell's search, another app's "open at line").
     const offCmd = mini.on("command", (c) => {
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO_RENAME) void act.current.undoRename();
-      if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === "Put them back") void act.current.linesBack();
+      if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === LINES_BACK) void act.current.linesBack();
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === PUT_BACK) void act.current.untrash();
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === EDITS_BACK) void act.current.editsBack();
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === BRING_BACK && dropped.current !== null) void act.current.reopenClosed(dropped.current);

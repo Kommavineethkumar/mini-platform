@@ -48,7 +48,7 @@ export function placePlain(text: string, lang: Lang, family: "ruby" | "shell", a
       if (line[w0 - 1] === ":" && line[w0 - 2] !== ":" || line[w1] === ":" && line[w1 + 1] !== ":" && !/\?/.test(line)) return no(SAY.pick);
       // `cart.total`: with what it is read out of, when it only reads.
       const lead = /(?:[@\w]+\.)+$/.exec(line.slice(0, w0));
-      if (lead) { if (`${lead[0]}${expr}`.split(".").slice(1).some((c) => ACTS.test(c)) || /^(?:\(|\s*(?:\{|do\b)|\s+["':\[\w](?!nd\b|r\b|f\b|nless\b))/.test(line.slice(w1))) return no(SAY.twice); s = w0 - lead[0].length; expr = line.slice(s, w1); }
+      if (lead) { if (`${lead[0]}${expr}`.split(".").slice(1).some((c) => ACTS.test(c)) || /^(?:\(|\s*(?:\{|do\b)|\s+["':[\w](?!nd\b|r\b|f\b|nless\b))/.test(line.slice(w1))) return no(SAY.twice); s = w0 - lead[0].length; expr = line.slice(s, w1); }
       else if (/[.&]$/.test(line.slice(0, w0)) || /<<[~-]?["']?$/.test(line.slice(0, w0))) return no(SAY.pick);
       if (RUBY_WORDS.test(expr) || /^\d/.test(expr) || /^\s*(?:def|class|module)\s+(?:self\.)?$/.test(line.slice(0, s))) return no(RUBY_WORDS.test(expr) || /^\d/.test(expr) ? SAY.pick : SAY.func);
       if (line[w1] === "(" ) return no(SAY.func);
