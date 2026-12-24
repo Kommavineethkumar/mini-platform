@@ -2,7 +2,7 @@
 // The line in an app that shares records: what it says for each state, that it survives an app redrawing its page, and that
 // a page with no SDK reaches team rooms through the bridge its boot gives it.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { barView, mountTeamBar, namesOf, newsRow, saysMe } from "../src/teamBar";
+import { barView, didWords, mountTeamBar, namesOf, newsRow, saysMe, titleOfAll } from "../src/teamBar";
 import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
@@ -318,8 +318,8 @@ describe("comments on a record", () => {
   const ben = (text: string, over: Partial<Said> = {}): Said => ({ key: `b-${text}`, table: "deals", id: "a", by: "Ben", mine: false, text, at: Date.now(), ...over });
 
   it("from the line to a record found by name, and a comment on it", async () => {
-    const { team, comment } = talkTeam();
-    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    const { team, comment } = talkTeam(), did = vi.fn();
+    off = mountTeamBar(team, document, undefined, { words, did }); await tick();
     await press("Comment");
     expect(document.activeElement).toBe(box());
     expect(rows()).toEqual(["Beta", "Acorn", "Acme"]);
@@ -337,6 +337,7 @@ describe("comments on a record", () => {
     expect(comment).toHaveBeenLastCalledWith("deals", "a", "");
     await type("Call them"); await key("Enter", { ctrlKey: true });
     expect(comment).toHaveBeenLastCalledWith("deals", "a", "Call them");
+    expect(did).toHaveBeenLastCalledWith("commented on", "deals");
     expect(box().value).toBe("");
     expect(document.activeElement).toBe(box());
     expect(rows().at(-1)).toBe("Call them | You");
@@ -427,6 +428,41 @@ describe("comments on a record", () => {
     for (const t of ["@Kim can you?", "Ask @kim.", "(@KIM PARK)", "Kim Park has it"]) expect(saysMe(t, "Kim Park")).toBe(true);
     for (const t of ["Kimono", "@Kimmy", "mail@kim", "Kim has it", "Kim Parker has it", ""]) expect(saysMe(t, "Kim Park")).toBe(false);
     expect(saysMe("anything", "")).toBe(false);
+  });
+});
+
+describe("for the team's What changed", () => {
+  const words = { deals: { one: "deal", many: "deals", title: "name" }, people: { one: "attendee", many: "people", title: "name" }, dayOff: { one: "", title: "name" } };
+  it("says what was done and to how many, and what the records are called", () => {
+    expect([didWords("added", "deals", words), didWords("removed", "people", words), didWords("changed", "deals", words, 12), didWords("added", "people", words, 3), didWords("put back", "gone", words), didWords("shared", null, words)])
+      .toEqual(["added a deal", "removed an attendee", "changed 12 deals", "added 3 people", "put back a record", "shared these records"]);
+    expect([titleOfAll(["deals"], words), titleOfAll(["deals", "people"], words), titleOfAll(["dayOff"], words), titleOfAll([], words)]).toEqual(["Deals", "Deals and people", "Day off", "Records"]);
+  });
+  const news = (at: number): TeamChange[] => [{ table: "deals", id: "a", value: { name: "Acme" }, by: "Ben", at, added: true }];
+  it("opened from there, the list of what is new comes up once it is known, and not over something else", async () => {
+    let ask = () => {};
+    const { team, to } = fakeTeam({ shared: true, using: "team" });
+    Object.assign(team, { news: () => (team.state().news ? news(Date.now()) : []), readNews: async () => to({ news: 0 }) });
+    off = mountTeamBar(team, document, undefined, { words, onNews: (cb) => { ask = cb; } }); await tick();
+    ask(); await tick();
+    expect(bar()?.textContent).not.toContain("New since");
+    to({ news: 1 }); await tick();
+    expect(bar()?.textContent).toContain("Ben added Acme");
+    expect(bar()?.contains(document.activeElement)).toBe(true);
+    await press("Got it");
+    to({ news: 1 }); await tick();
+    expect(bar()?.textContent).not.toContain("New since");
+    await press("Manage"); ask(); await tick();
+    expect(bar()?.textContent).toContain("Everyone in Design can see these records.");
+  });
+  it("hears of a share only once it went through", async () => {
+    const { team } = fakeTeam({}, 2), did = vi.fn();
+    team.share.mockRejectedValueOnce(new Error("No."));
+    off = mountTeamBar(team, document, undefined, { words, did }); await tick();
+    await press("Share"); await press("Share without them");
+    expect(did).not.toHaveBeenCalled();
+    await press("Share without them");
+    expect(did.mock.calls).toEqual([["shared", null]]);
   });
 });
 
