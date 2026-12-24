@@ -452,7 +452,12 @@ export function liveFilm(entries: Iterable<{ id: string; value: LiveEntry }>, bo
     const shapes: Record<string, ShapeId> = {};
     for (const [id, w] of Object.entries(t.steps)) shapes[id] = w[0];
     for (const [id, w] of Object.entries(t.extra ?? {})) if (id.startsWith("k:")) shapes[id.slice(2)] = w[0];
-    return { task, title: t.title, active: t.status === "active", scenes: film.scenes, said: film.said ?? [], frame: t.frame[0], shapes, ...(isNowEntry(now) ? { now: { at: now.at, now: now.now } } : {}) };
+    // Those between the cards of the picture first, then those between its steps.
+    const cables = Object.entries(t.lines ?? {}).sort(([a], [b]) => Number(b.startsWith("k:")) - Number(a.startsWith("k:"))).flatMap(([key, w]) => {
+      const [from, to, more] = (key.startsWith("k:") ? key.slice(2) : key).split(">");
+      return !key.startsWith("note:") && to && more === undefined && Object.hasOwn(shapes, from) && Object.hasOwn(shapes, to) ? [{ from, to, shape: w[0] }] : [];
+    });
+    return { task, title: t.title, active: t.status === "active", scenes: film.scenes, said: film.said ?? [], frame: t.frame[0], shapes, ...(cables.length ? { cables } : {}), ...(isNowEntry(now) ? { now: { at: now.at, now: now.now } } : {}) };
   }
   return null;
 }

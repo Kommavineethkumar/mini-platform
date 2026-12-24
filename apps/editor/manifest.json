@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -750,6 +750,20 @@
       "default": false
     },
     {
+      "key": "labsJsonView",
+      "type": "boolean",
+      "title": "Labs: Read JSON as an outline",
+      "description": "JSON files gain Outline next to Edit: rows that fold and say what is inside, with search, dates in plain words, and a button to copy the path or the value of a row. A list of similar items can be read as a table. Outline only shows the file, and Go to line leads back to the text. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLogView",
+      "type": "boolean",
+      "title": "Labs: Read a log file",
+      "description": "Log files (.log, .out, .err and the numbered ones) open at their newest lines, however large they are. A strip shows when errors and warnings came, Problems gathers like errors into one row each, and new lines come in as they are written. It only reads the file. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsCodeLeftOff",
       "type": "boolean",
       "title": "Labs: Where you left off in the code",
@@ -760,7 +774,7 @@
       "key": "labsComments",
       "type": "boolean",
       "title": "Labs: Comments on a line",
-      "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it; the marks stay with their lines as the text changes. While a file has comments, teammates can see that you have it open. F7 goes to the next comment. Off by default; also in Settings › Labs.",
+      "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it; the marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

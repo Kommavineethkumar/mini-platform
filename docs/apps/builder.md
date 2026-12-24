@@ -24,7 +24,8 @@ line says where they will be. `Start from a template`, which opens the developer
 shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
 
 In a workspace or project, `Shown in <its name>` under that lists the apps that people there are making and want a look at: try one,
-comment on it or on a part of it, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one there
+comment on it or on a part of it, reply to a comment, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one there,
+and in a copy `Suggest to <maker>…` gives them your version to try and use
 ([Builder: showing an app to the team](../design/builder-team-apps.md)).
 
 ## The working screen
