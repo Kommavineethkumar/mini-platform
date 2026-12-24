@@ -13,7 +13,7 @@ import { keepFix, scopeOf } from "../common/fixKeep";
 import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { CellName, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
 import { tildePath } from "./pathWords";
 import { EFFECT_TEXT, MCP_PRESETS, STATUS_META, bodyOf, consentText, draftOfServer, emptyMcpDraft, envWithToken, presetDraft, presetProblems, primaryAction, validateMcp, type McpDraft, type McpPreset, type McpPresetId, type McpServer } from "./mcpServersModel";
@@ -64,7 +64,7 @@ export function McpServers(props: PageProps) {
               empty={<SettingsNone icon="server" title="No servers yet" sub="A server gives the agent more tools, like Slack or Figma." />}
               columns={[
                 { key: "n", title: "Server", render: (s) => <span><b>{s.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
-                { key: "t", title: "Tools", render: (s) => (s.tools.length ? `${s.tools.length}` : <span class="muted">Not listed yet</span>) },
+                { key: "t", title: "Tools", render: (s) => <><CellName>Tools</CellName>{s.tools.length ? `${s.tools.length}` : <span class="muted">Not listed yet</span>}</> },
                 { key: "e", title: "Effect", render: (s) => EFFECT_TEXT[s.sideEffect] ?? s.sideEffect },
                 { key: "s", title: "Status", render: (s) => <span><Pill kind={STATUS_META[s.status].pill}>{STATUS_META[s.status].text}</Pill>{s.error && <span style={{ display: "block", fontSize: textPx(11.5), color: "var(--danger)" }}>{s.error}</span>}</span> },
                 { key: "a", title: "", width: 150, align: "right", render: (s) => { const p = primaryAction(s); return p ? <Button size="sm" disabled={act.busy} onClick={() => press(s)}>{p.label}</Button> : null; } },

@@ -225,6 +225,12 @@ export function SettingsPage(props: PageProps) {
     if (to === "page") back.current?.focus({ preventScroll: true });
     else if (to === "list") scope?.querySelector<HTMLElement>(":scope > nav button.row[aria-current]")?.focus({ preventScroll: true });
     else if (to === "search") { search.current?.focus(); search.current?.select(); }
+    else {
+      // Another section opened by a link or a search while the keyboard was on the tab strip: it goes on to the tab that is now
+      // chosen, so the ring is never drawn round one tab while another is open.
+      const at = document.activeElement;
+      if (at?.matches('.set-tabs [role="tab"][aria-selected="false"]') && scope?.contains(at)) scope.querySelector<HTMLElement>('.set-tabs [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    }
   }, [drill, section]);
   // Escape on a drilled-into section (not in a field or a dialog, which keep their own Escape) goes back to the list.
   const toListRef = useRef(toList);

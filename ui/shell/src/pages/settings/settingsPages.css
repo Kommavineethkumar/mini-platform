@@ -19,6 +19,23 @@
 :is(.set-table, .set-list) .tbl td { vertical-align: middle; }
 :is(.set-table, .set-list) .tbl :is(th, td):first-child { padding-left: 0; }
 :is(.set-table, .set-list) .tbl :is(th, td):last-child { padding-right: 0; }
+/* On a phone, or in a third of the window, a row's cells stand under its name instead of running out of the card, where only a
+   sideways scroll would find them. The headings go with the columns, so a cell that needs its heading says it (CellName). */
+:is(.set-table, .set-list) { container: set-tbl / inline-size; }
+.set-cell-name { display: none; }
+@container set-tbl (max-width: 480px) {
+  :is(.set-table, .set-list) .tbl, :is(.set-table, .set-list) .tbl tbody { display: block; }
+  :is(.set-table, .set-list) .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(.set-table, .set-list) .tbl tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); }
+  :is(.set-table, .set-list) .tbl tbody tr:first-child { border-top: 0; }
+  /* biome-ignore lint/complexity/noImportantStyles: the kit's compact table sets each cell's height inline */
+  :is(.set-table, .set-list) .tbl tbody tr td { display: block; max-width: 100%; height: auto !important; padding: 0; border: 0; text-align: start; }
+  :is(.set-table, .set-list) .tbl tbody tr td:first-child { flex: 1 0 100%; max-width: 100%; }
+  :is(.set-table, .set-list) .tbl tbody tr td:empty { display: none; }
+  /* Its button (and its menu) end the row. */
+  :is(.set-table, .set-list) .tbl tbody tr td:has(> .btn, > .set-row-acts):not(:first-child) { margin-inline-start: auto; }
+  .set-cell-name { display: inline; color: var(--muted); }
+}
 
 /* Tools for the agent: a long command gives way first, so a server's button stays in the card. */
 .mcp-list .tbl td:first-child { max-width: 158px; }
