@@ -4,6 +4,7 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
+import * as MINI from "@mini/types/appIds";
 import { labsKnown, labMakeApp, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labFileDrag, labPieces, labLibRollBack, labTypedFields, labWentTo, labSendPlace, labMolt, labUnfold, labProjects, labProjectDesk, labProjectEvents, labPagesAcross, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance, labOpenLinks, labKeepWidget, labAcrossDay, labKeptOnHome } from "./labSignals";
 import { formatShortcut, isApplePlatform, keyClick, keyWord, platformKind, dockName } from "@mini/kit";
 import { api } from "../api/client";
@@ -558,30 +559,30 @@ export interface Lab {
   alsoNeedsFor?: string;
 }
 
-export const AGENT_APP = "dev.mini.agent";
-export const BROWSER_APP = "dev.mini.browser";
-export const CANVAS_APP = "dev.mini.canvas";
-export const BUILDER_APP = "dev.mini.builder";
-export const CREATIVE_APP = "dev.mini.creative";
-export const PORTAL_APP = "dev.mini.portal";
-export const TERMINAL_APP = "dev.mini.terminal";
-export const CAPITAL_APP = "dev.mini.capital";
-export const SCHEDULE_APP = "dev.mini.schedule";
-export const SYSMON_APP = "dev.mini.sysmon";
-export const MOLDABLE_APP = "dev.mini.moldable";
-export const REMOTE_APP = "dev.mini.remote";
-export const VOICE_APP = "dev.mini.voice";
-export const READER_APP = "dev.mini.reader";
-export const RECIPES_APP = "dev.mini.recipes";
-export const ARTICLES_APP = "dev.mini.articles";
-export const TESTING_APP = "dev.mini.testing";
-export const EDITOR_APP = "dev.mini.editor";
-export const FILES_APP = "dev.mini.files";
-export const NOTES_APP = "dev.mini.notes";
-export const FOCUS_APP = "dev.mini.focus";
-export const TEAMBOARD_APP = "dev.mini.teamboard";
-export const CHECKIN_APP = "dev.mini.checkin";
-export const DASHBOARD_APP = "dev.mini.dashboard";
+export const AGENT_APP = MINI.agent;
+export const BROWSER_APP = MINI.browser;
+export const CANVAS_APP = MINI.canvas;
+export const BUILDER_APP = MINI.builder;
+export const CREATIVE_APP = MINI.creative;
+export const PORTAL_APP = MINI.portal;
+export const TERMINAL_APP = MINI.terminal;
+export const CAPITAL_APP = MINI.capital;
+export const SCHEDULE_APP = MINI.schedule;
+export const SYSMON_APP = MINI.sysmon;
+export const MOLDABLE_APP = MINI.moldable;
+export const REMOTE_APP = MINI.remote;
+export const VOICE_APP = MINI.voice;
+export const READER_APP = MINI.reader;
+export const RECIPES_APP = MINI.recipes;
+export const ARTICLES_APP = MINI.articles;
+export const TESTING_APP = MINI.testing;
+export const EDITOR_APP = MINI.editor;
+export const FILES_APP = MINI.files;
+export const NOTES_APP = MINI.notes;
+export const FOCUS_APP = MINI.focus;
+export const TEAMBOARD_APP = MINI.teamboard;
+export const CHECKIN_APP = MINI.checkin;
+export const DASHBOARD_APP = MINI.dashboard;
 
 // The keys in a lab's words, as the platform writes them: a Mac reads what it always did, everyone else reads "Ctrl+Shift+D".
 const MAC = isApplePlatform();
@@ -3372,7 +3373,7 @@ export const LABS: readonly Lab[] = [
     sentence: "It looks at the apps, rooms and tabs you open and at your Schedule. Why? lists what it noticed, and you can switch any of it off. Nothing changes until you press Add. Worked out on this device, with no model.",
     where: "Dashboard, the \"Written for you\" row above your widgets",
     switch: { kind: "core", key: "labs.dashwrite" },
-    place: "dev.mini.dashboard",
+    place: MINI.dashboard,
   },
   // Settings hub: Materials, not themes (settings.html#materials). Quick Style gets a tray of swatches (Paper, Slate, Linen) that
   // colour the shell's chrome (sidebar, top band, pane heads) as a second axis beside Light and Dark, by press or by dragging
@@ -3557,7 +3558,7 @@ export const LABS: readonly Lab[] = [
     sentence: "It is one note, not a copy. Deleting it in one place leaves the others. Only notes and boards on this device are linked, never a team's board. Turning this off forgets the links and keeps every note, sticky and card.",
     where: "Notes: \"Put on a canvas\", \"Put on a board\", \"Also on\" above a note and the \"Also on…\" menu; Canvas: \"Also on\" and \"Put in Notes\" on a selected sticky; Team board: \"Also on\" on a card, in the Table and Timeline views and in its sheet, with \"Put in Notes\"",
     switch: { kind: "core", key: "labs.surface" },
-    place: "dev.mini.notes",
+    place: MINI.notes,
   },
   // Apps hub: Moldable by talking (apps.html, CRITIQUE row 3/4/2). Lives entirely in Moldable (core/molds.ts, ui/MoldTalk.tsx),
   // so the switch is Moldable's own setting. A request about a saved table, list, bar chart or tree view becomes separate changes
@@ -3686,7 +3687,7 @@ export const LABS: readonly Lab[] = [
     sentence: "Circle a paragraph, strike it through or draw an arrow to another pane. Mini asks first, like \"Cut this paragraph?\", and acts when you press Do it, with Undo. Asking the Agent only fills its message box, unsent.",
     where: "Notes, the Editor and the lines between panes, with a pen; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\", \"Undo the last pen command\"",
     switch: { kind: "core", key: "labs.circleit" },
-    place: "dev.mini.notes",
+    place: MINI.notes,
     alsoNeeds: "cables",
     alsoNeedsFor: "arrows and scribbles",
   },
@@ -3699,7 +3700,7 @@ export const LABS: readonly Lab[] = [
     sentence: "When you stop, take the edits that still fit one at a time or all at once. Where you changed the same words, you see both versions. They wait with the note on this device, and its History keeps all the Agent wrote.",
     where: "Notes: the line under a note's toolbar",
     switch: { kind: "core", key: "labs.baton" },
-    place: "dev.mini.notes",
+    place: MINI.notes,
   },
   // Moonshots hub, the grounded set: Tab for the desk (moonshots.html, "Tab for the desk, finish what you just did across apps";
   // Excel Flash Fill and Cursor Tab are the same gesture). It reads only the shell's own record of what the person did (Recipes by

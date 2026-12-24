@@ -4,6 +4,7 @@
 // A rule belongs to one workspace or project and acts only there, on what somebody in it did. It runs in that person's own Mini and as
 // them, so it can do nothing they could not. A rule never sets off a rule. Any teammate's Mini can write the rooms, so each part is
 // checked, cut, and drawn as text.
+import * as MINI from "./appIds.ts";
 import type { CoreEntry } from "./coreRoom";
 import { ID, actor, type Actor } from "./discussionIndex";
 import { shortHash } from "./itemDiscussion";
@@ -53,7 +54,7 @@ export const startsWithTask = (on: On): boolean => TASK_ON.includes(on);
 export const stepsFor = (on: On): readonly Do[] => (startsWithTask(on) ? ["task", "say", "give", "move", "shelf", "note", "event"]
   : (["task", "say", "hand", "shelf", "note", "event"] as const).filter((d) => !(on === "kept" && d === "shelf") && !(on === "handed" && d === "hand") && !(on === "settled" && d === "say")));
 /** Its data is a person's own, also where the app is used in a team: nothing done there starts a rule. */
-export const RULES_LEAVE: ReadonlySet<string> = new Set(["dev.mini.vault", "dev.mini.capital", "dev.mini.spending", "dev.mini.keepintouch", "dev.mini.sysmon"]);
+export const RULES_LEAVE: ReadonlySet<string> = new Set([MINI.vault, MINI.capital, MINI.spending, MINI.keepintouch, MINI.sysmon]);
 /** How long the event is that a rule puts on the Schedule. */
 export const EVENT_MINUTES = 30;
 export interface RuleWords { when: When; does: Step[] }

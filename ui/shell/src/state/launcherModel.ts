@@ -3,6 +3,7 @@
 // What the sidebar shows is a choice, not a limit. The person pins apps; the sidebar shows one row of pins (`pinSlots`) and
 // the rest are one press away in the launcher, whose Pinned section lists every pin. Before the person has pinned anything
 // the sidebar shows what everybody uses first (`EVERYDAY_FIRST`), then the usual order.
+import * as MINI from "@mini/types/appIds";
 import { signal, type ReadonlySignal } from "@preact/signals";
 import type { ShellApp } from "../api/client";
 import { everydayWords } from "./appWords";
@@ -31,7 +32,7 @@ export type Origin = "personal" | "org";
 export const originOf = (a: Pick<ShellApp, "scope">): Origin => (a.scope?.kind === "user" || !a.scope ? "personal" : "org");
 
 /** Simple first: until a person pins their own, the row starts with what most people open, not with the developer's tools. */
-export const EVERYDAY_FIRST: readonly string[] = ["dev.mini.browser", "dev.mini.agent", "dev.mini.notes", "dev.mini.files"];
+export const EVERYDAY_FIRST: readonly string[] = [MINI.browser, MINI.agent, MINI.notes, MINI.files];
 
 const everydayOrder = (apps: ShellApp[]): ShellApp[] => {
   const first = EVERYDAY_FIRST.flatMap((id) => apps.filter((a) => a.id === id));
