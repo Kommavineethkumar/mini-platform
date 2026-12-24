@@ -4552,6 +4552,35 @@
           "handler": "ui"
         },
         {
+          "id": "agent.page.links.v1",
+          "title": "Pages in your chats",
+          "description": "For the Browser's count of what links to the page in front: your chats that a web page is part of (you typed its address, attached it, or a run read it), and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Left out: archived chats, a bot's, mail and task chats, and any chat with a run that used a private tab, ran Incognito or is kept in a Room. Changes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "more": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "agent.kept.list.v1",
           "title": "List what the Agent keeps",
           "description": "Lists what the Agent keeps, as rows for Notes (kept.items v1): its skills (name, description and where each comes from, never the instructions) and, only for the Notes app showing them to the person, their memory notes for this workspace and project. Any other caller, an agent run included, gets the skills alone. query narrows by plain words, source by memory or skills; pinned first, then newest. Read-only.",
@@ -15052,8 +15081,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.50.0",
-    "sha256": "d92c8836f3ef508bf9456dbbb5d47c3a55f1f70ce6badb68124cc14af5decc56",
-    "size": 1371819,
+    "sha256": "44750b8fb9aaa285c24103a22b7fc5076ac9b68d03cf75b8d3db41cc6429c859",
+    "size": 1375290,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -20365,7 +20394,7 @@
           "key": "labsPageLinks",
           "type": "boolean",
           "title": "Labs: What links to this page",
-          "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
+          "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Words from their titles also find the page in the address field, History and Bookmarks. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -20387,6 +20416,13 @@
           "type": "boolean",
           "title": "Labs: Fill in your details",
           "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSameTab",
+          "type": "boolean",
+          "title": "Labs: A link goes to the page you already have open",
+          "description": "When you press a web link in another Mini app and that page is already open, the Browser shows that tab instead of opening one more. If the link points to another part of the page, or you want a second copy, one press opens it. What you typed on the page stays. Private tabs, the Agent's tabs and tabs in another profile are never used. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -31411,14 +31447,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.32.0",
+    "version": "0.33.0",
     "sha256": "36f79c164819588aacaa9cd8012dd32732fe8ef28fb10b195854e7b687234306",
     "size": 840752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.32.0",
+      "version": "0.33.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -60584,14 +60620,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.21.0",
+    "version": "0.22.0",
     "sha256": "30f7e123ad6a31b02eea83b572affdad20f0447aad56e7c2b470190375969713",
     "size": 882971,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -77120,14 +77156,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.35.1",
+    "version": "1.36.0",
     "sha256": "7d421f2637b4929e3a35fd44b2ef03d4c9a9829996560bdc1bc3f07c1c6185e3",
     "size": 707307,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.35.1",
+      "version": "1.36.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

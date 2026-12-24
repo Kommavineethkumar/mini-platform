@@ -274,6 +274,8 @@ export const changeRing = (fn: (list: ClosedTab[]) => ClosedTab[]): Promise<void
   await mini.kv.set(KV.closed, next);
   keepClosed(next);
 });
+/** The person closed this tab; it is in the list only until its page is gone. */
+export const isClosing = (id: string): boolean => pagesClosing.has(id);
 
 /**
  * Reserve a tab's page in `pagesClosing` (synchronously, so a same-turn reopen queues behind it), run `finish` once `ready` is
