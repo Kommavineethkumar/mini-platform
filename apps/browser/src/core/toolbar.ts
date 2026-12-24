@@ -65,6 +65,8 @@ export interface ToolbarInput {
   liveCard?: boolean;
   /** Labs, Practice copy: the page can be copied to build an action on (core/practice.ts). */
   practice?: boolean;
+  /** Labs, Page checks (pagecheck/): the list is offered everywhere, recording only on a page of the person's own. */
+  pageChecks?: "list" | "record";
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
@@ -118,6 +120,8 @@ const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
 const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
+const MENU_PAGE_CHECKS: ToolbarMenuEntry = { id: "menu:pageChecks", label: "Page checks", icon: "list" };
+const MENU_RECORD_CHECK: ToolbarMenuEntry = { id: "menu:recordCheck", label: "Record a page check", icon: "play" };
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
@@ -235,6 +239,8 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
   if (i.web && !i.standalone && i.liveCard) m.push(MENU_LIVE_CARD);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
+  if (!i.standalone && i.pageChecks) m.push(MENU_PAGE_CHECKS);
+  if (i.web && !i.standalone && i.pageChecks === "record") m.push(MENU_RECORD_CHECK);
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   if (i.web && i.tables) m.push(MENU_TABLES);
   if (i.web) {
