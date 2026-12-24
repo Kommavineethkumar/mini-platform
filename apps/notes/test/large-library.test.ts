@@ -484,7 +484,7 @@ describe("widgets and the sidebar while the index cannot answer", () => {
     expect(recent.title).toBe("Recent notes");
     expect(recent.items).toHaveLength(20);
     expect(recent.items?.slice(0, 3).map((i) => i.id)).toEqual(["n_00617", "n_00618", "n_00619"]);
-    expect(recent.footer?.text).toBe("1008 more");
+    expect(recent.value).toBe((recent.items?.length ?? 0) + 1008);
 
     const sent = await sidebarAfterPin(h, "n_00001");
     expect(sent).toEqual({ entries: published(inKeyOrder(h.store)) });
@@ -532,7 +532,7 @@ describe("widgets and the sidebar while the index cannot answer", () => {
     expect(stamp(await w["notes.widget.pinned.v1"](undefined, h.ctx))).toEqual(stamp(pinnedWidget([], 5)));
     const recent = await w["notes.widget.recent.v1"](undefined, h.ctx);
     expect(recent.items).toHaveLength(5);
-    expect(recent.footer?.text).toBe("5 more"); // 10 live notes past the trashed 80, none of them in the first window
+    expect(recent.value).toBe(10); // 10 live notes past the trashed 80, none of them in the first window
     for (const [k, v] of h.store) h.store.set(k, { ...(v as Note), trashedAt: 1 });
     expect(stamp(await w["notes.widget.recent.v1"](undefined, h.ctx))).toEqual(stamp(recentWidget([], 5)));
   });

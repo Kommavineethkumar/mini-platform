@@ -5,6 +5,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { MAX_ROWS, READ_CAP, asPage, describePage, recentPagesWidget } from "../src/widgets";
+import { pageRequest } from "../src/openPages";
 import type { Page } from "../src/core/notebook";
 
 const page = (id: string, title: string, updated: number, kinds: string[] = ["text"]): Page => ({ id, title, updated, snippets: kinds.map((kind, i) => ({ id: `s${i}`, kind: kind as never, source: "x" })) });
@@ -63,6 +64,7 @@ describe("Recent pages shaping", () => {
     expect(samples.kind).toBe("empty");
     expect(samples.empty!.text).toMatch(/No pages edited yet/);
     expect(samples.glance.text).toBe("1 page");
+    expect([none.footer?.text, samples.footer?.text]).toEqual(["New page", "New page"]);
     expect(checkWidgetData(none)).toBeNull();
     expect(checkWidgetData(samples)).toBeNull();
   });
@@ -70,14 +72,17 @@ describe("Recent pages shaping", () => {
     const one = recentPagesWidget([page("a", "Solo", 5, ["script"])], 1, 10);
     expect(one.items).toHaveLength(1);
     expect(one.items![0]).toMatchObject({ title: "Solo", subtitle: "1 script", time: 5, private: true });
-    expect(one.footer!.text).toBe("Open Moldable");
+    // A row opens its own page, and there is always a way to start one.
+    expect(one.items?.[0]?.open.params).toEqual({ page: "a" });
+    expect(one.footer?.text).toBe("New page");
+    expect(pageRequest(one.footer?.open.params)).toEqual({ page: "p_a", fresh: true });
     expect(one.glance.text).toBe("1 page");
     const pages = Array.from({ length: 9 }, (_, i) => page(`p${i}`, i === 0 ? "t".repeat(300) : i === 1 ? "  " : `<img onerror=x> ${i}`, i + 1));
     const many = recentPagesWidget(pages, 20);
     expect(many.items).toHaveLength(MAX_ROWS);
     expect(many.items![0]!.time).toBe(9);
     expect(many.items!.map((i) => i.time)).toEqual([9, 8, 7, 6, 5]);
-    expect(many.footer!.text).toBe("15 more in the notebook");
+    expect([many.value, many.subtitle]).toEqual([20, "pages"]);
     expect(many.glance.text).toBe("20 pages");
     const odd = recentPagesWidget([pages[0]!, pages[1]!], 2);
     expect(odd.items![0]!.title.length).toBeLessThanOrEqual(60);

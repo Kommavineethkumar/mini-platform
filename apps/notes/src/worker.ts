@@ -1,7 +1,7 @@
 // Headless implementation of the Notes actions. Runs in the host's QuickJS runtime, so the agent, the CLI,
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
-import type { DocumentFacet, DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
+import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
 import { APP_ID, KEY_PREFIX, LISTED, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
@@ -11,7 +11,8 @@ import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
-import { dateOf, datedTodos, dayOf, type DatedTodo } from "./todos/model";
+import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
+import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -482,7 +483,33 @@ async function publishSidebar(ctx: WorkerCtx) {
 /** The most dated to-dos one answer holds. */
 const DATED_MOST = 500;
 
-export default defineWorker<NotesActions>({
+/** The open to-dos of the notes edited last, newest note first, and whether there was more than a widget may read. */
+async function recentTodos(ctx: WorkerCtx, today: string): Promise<{ todos: Todo[]; more: boolean }> {
+  const page = await indexedDocumentList(ctx, "updated", WIDGET_NOTES);
+  // Without the index: a note's id begins with the time it was made, so the last keys are the newest notes.
+  const all = page ? page.rows.map((r) => r.key) : (await listKeys(ctx)).reverse();
+  const keys = all.slice(0, WIDGET_NOTES);
+  const read = manyReader(ctx);
+  const todos: Todo[] = [];
+  let text = WIDGET_TEXT, boxed = WIDGET_LINES_TEXT, seen = 0;
+  for (let i = 0; i < keys.length && text > 0 && boxed > 0; i += MANY_BATCH) {
+    const window = keys.slice(i, i + MANY_BATCH);
+    const got = await read(window);
+    for (const k of window) {
+      if (text <= 0 || boxed <= 0) break;
+      seen++;
+      const n = got.get(k) as Note | undefined;
+      if (!isNote(n) || isTrashed(n) || typeof n.text !== "string") continue;
+      text -= n.text.length;
+      if (!n.text.includes("[ ]")) continue;
+      boxed -= n.text.length;
+      todos.push(...todosIn([n], today));
+    }
+  }
+  return { todos, more: seen < keys.length || (page?.total ?? all.length) > keys.length };
+}
+
+const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
   async "notes.create.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     // A capture (an intent with a source) keeps where it came from as a citation footer.
@@ -602,6 +629,39 @@ export default defineWorker<NotesActions>({
     const limit = clampLimit(input?.limit, 5, 20);
     const { notes, total } = (await indexedLive(ctx, "updated", limit, false)) ?? (await newestLive(ctx, limit, false));
     return recentWidget(notes, limit, undefined, total);
+  },
+
+  /** Open to-dos across the notes edited last: today's and overdue first, each with a box that ticks its line. */
+  async "notes.widget.todos.v1"(input, ctx) {
+    const today = dayOf(new Date());
+    const { todos, more } = await recentTodos(ctx, today);
+    return todosWidget(todos, today, { limit: clampLimit(input?.limit, 8, 20), more });
+  },
+
+  /** Tick (or untick) one line of a note, by its words: a note that no longer has them is left as it is. */
+  async "notes.todo.set.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const cur = await kv.get(ctx, id, input.expectedWorkspace);
+    if (!cur) throw new Error("That note is no longer here.");
+    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    const text = tickIn(cur.text, input);
+    // The note's own update keeps the version before, says who wrote it and refuses a note that changed since this read.
+    const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
+    return { note, undo: undoTick(input, text) };
+  },
+
+  /** One more to-do in the note kept for them; that note is made on the first one, and again if it was put in Trash. */
+  async "notes.todo.add.v1"(input, ctx) {
+    const words = todoWords(input?.text);
+    const kept = (await ctx.cap<{ value?: { id?: unknown } | null }>("storage.kv", "get", { key: TODO_NOTE_KEY }))?.value?.id;
+    const cur = typeof kept === "string" ? await kv.get(ctx, kept, input.expectedWorkspace) : null;
+    if (cur && !isTrashed(cur)) {
+      const { note, undo } = await worker["notes.update.v1"]({ id: cur.id, text: withTodo(cur.text, words), expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
+      return undo ? { note, undo } : { note };
+    }
+    const { note, undo } = await worker["notes.create.v1"]({ text: newTodoNote(words), expectedWorkspace: input.expectedWorkspace }, ctx);
+    await ctx.cap("storage.kv", "set", { key: TODO_NOTE_KEY, value: { id: note.id } });
+    return undo ? { note, undo } : { note };
   },
 
   async "notes.launcher.search.v1"(input, ctx) {
@@ -804,3 +864,5 @@ export default defineWorker<NotesActions>({
     });
   },
 });
+
+export default worker;

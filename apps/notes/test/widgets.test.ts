@@ -8,7 +8,7 @@ import { fakeCtx } from "./fake-ctx";
 describe("Notes widgets and intents", () => {
   it("the manifest's widgets and intents are valid", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    expect(manifest.widgets.map((w) => [w.id, w.action])).toEqual([["pinned", "notes.widget.pinned.v1"], ["recent", "notes.widget.recent.v1"]]);
+    expect(manifest.widgets.map((w) => [w.id, w.action])).toEqual([["pinned", "notes.widget.pinned.v1"], ["recent", "notes.widget.recent.v1"], ["todos", "notes.widget.todos.v1"]]);
     // AK8: both can go in the sidebar and on the Dashboard, and each ships a preview for the Widget Gallery.
     for (const w of manifest.widgets) { expect(w.placements).toEqual(["sidebar", "dashboard"]); expect(checkWidgetData(w.preview)).toBeNull(); }
     expect(manifest.intents.map((i) => i.intent).sort()).toEqual(["create.note", "share.text", "share.url"]);
@@ -50,7 +50,10 @@ describe("Notes widgets and intents", () => {
     const w = await worker["notes.widget.recent.v1"]({ limit: 1 }, ctx);
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items!.map((i) => [i.id, i.icon])).toEqual([[b.id, "pin"]]);
-    expect(w.footer!.text).toBe("1 more");
+    expect([w.value, w.subtitle]).toEqual([2, "notes"]);
+    // Writing one down does not need the app: the box makes a note.
+    expect(w.add).toMatchObject({ id: "notes.create.v1", field: "text" });
+    expect(empty.add).toEqual(w.add);
     const all = await worker["notes.widget.recent.v1"](undefined, ctx);
     expect(all.items!.map((i) => i.id)).toEqual([b.id, a.id]);
     expect(all.items![1]!.icon).toBe("note");
