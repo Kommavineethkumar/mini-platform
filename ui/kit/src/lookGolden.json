@@ -472,7 +472,7 @@
   "[data-exit] *, [data-exit] *::before, [data-exit] *::after{animation: none !important;transition: none !important;}",
   ".mini-scrim, .mini-sheet-scrim{--exit: on;}",
   ".mini-dialog{--exit: on;--exit-scale: var(--motion-pop);}",
-  ".mini-menu{--exit: on;}",
+  ".mini-menu, .collab-pop{--exit: on;}",
   ".mini-sheet{--exit: on;--exit-x: calc(100% + 16px);--exit-dur: var(--dur-layout);}",
   "@media (max-width: 560px){.mini-sheet{--exit-x: 0px;--exit-y: calc(100% + 16px);}}",
   "@keyframes mini-tick{from{opacity: 0;transform: scale(.5)}}",

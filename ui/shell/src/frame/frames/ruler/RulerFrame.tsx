@@ -21,7 +21,7 @@ import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import { useNarrow } from "../narrow";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { appStatusLabel, entryHint, paneKind, SCROLL_MARGIN, SplitButton, TabCloseButton, useScrollMore, WorkingStatusPill } from "../shared";
+import { appStatusLabel, entryHint, paneKind, SCROLL_MARGIN, RowRun, SplitButton, TabCloseButton, useScrollMore, WorkingStatusPill } from "../shared";
 import { useOptimisticCurrent } from "../useCurrent";
 import { CLOSED, isOpen, lensOf, reduceRuler, type RulerEvent } from "./lens";
 
@@ -63,6 +63,7 @@ function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick:
       <button type="button" class="ruler-hit" title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <i class="ruler-mark" aria-hidden="true" />
         <span class="ruler-lb"><span>{e.title}</span></span>
+        <RowRun e={e} />
       </button>
       <TabCloseButton entry={e} class="ruler-x" size={11} stroke={2} />
     </li>
