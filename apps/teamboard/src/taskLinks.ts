@@ -53,5 +53,5 @@ export function thingSent(a: Pick<Arrival, "from" | "title" | "page">): AnyWork 
   return thing && title ? { ...thing, title } as AnyWork : null;
 }
 
-/** A page sent without a title is called by where it is. */
-const pageTitle = (url: string): string => taskLinkTitle(`${siteOf(url)}${new URL(url).pathname.replace(/\/$/, "")}`);
+/** A page without a title is called by where it is. */
+export const pageTitle = (url: string): string => taskLinkTitle(`${siteOf(url)}${new URL(url).pathname.replace(/\/$/, "")}`);

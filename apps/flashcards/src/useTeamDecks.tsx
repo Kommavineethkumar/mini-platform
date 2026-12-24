@@ -6,10 +6,12 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { call } from "./api";
 import { dayOf, grouped } from "./days";
 import type { DeckRow } from "./decks";
-import { LATE_MS, type Question, ROUND, ROUND_MS, roundProblem, roundRoom, type RoundValue, questionEntry } from "./round";
-import { type Asked, askedEntry, byEntry, cardEntry, cleanWho, deckProblem, deckRoom, HEAD, type Head, indexProblem, INDEX_ROOM, type KnowBy, listEntry, type Listed, type Live, liveEntry, type Outgoing, planEntry, TEAM_CARDS_MAX, type TeamCard } from "./team";
+import { AFTER_DAYS, LATE_MS, ownRoom, type Question, ROUND, ROUND_MS, roundProblem, roundRoom, type RoundValue, questionEntry } from "./round";
+import { earlierRoom, keep, spent, type TakenOut, type Was, wasEntry, wasProblem } from "./earlier";
+import { type Asked, askedEntry, byEntry, cardEntry, cleanWho, deckProblem, deckRoom, HEAD, type Head, indexProblem, INDEX_ROOM, type KnowBy, listEntry, type Listed, type Live, liveEntry, type Open, openEntry, type Own, ownEntry, type Outgoing, planEntry, saying, TEAM_CARDS_MAX, type TeamCard } from "./team";
 import { useTeam, useTeamRoom } from "./teamRoom";
 import { type Check, leftProblem } from "./checks";
+import type { WantedValue } from "./wanted";
 import { waysRoom, type WayValue } from "./ways";
 
 /** Decks followed at a time, the one on screen first. The others catch up when they are opened. */
@@ -18,6 +20,8 @@ const PART = 200;
 const ANSWER_MS = 10_000;
 
 type Value = Head | TeamCard;
+/** What the list of shared decks holds. */
+type Beside = Listed | Live | KnowBy | Asked | Open | Own;
 type Room = CollabRoom<Value, never>;
 export interface Shared extends Listed { id: string }
 /** How a deck of the person's own and the workspace's stand. */
@@ -61,14 +65,29 @@ export interface TeamDecks {
   askedOf: (id: string) => number;
   /** Puts that right, by whoever has the deck in front of them. */
   setAsked: (id: string, name: string, n: number) => Promise<void>;
+  /** How many of its cards wait for an answer, and the same for that. */
+  openOf: (id: string) => number;
+  setOpen: (id: string, name: string, n: number) => Promise<void>;
   /** Starts a round of a shared deck, in place of one that was there. */
   startRound: (deck: DeckRow, cards: Question[]) => Promise<void>;
+  /** Rounds that people take in their own time, the one that ends first before the others. One whose last day is over stays for a while,
+   *  for those who want to see how it went. */
+  ownRounds: (Own & { id: string })[];
+  /** Starts one, in place of one that was there. `day`: the last one to answer on. */
+  startOwn: (deck: DeckRow, cards: Question[], day: number) => Promise<void>;
+  /** Another last day, or with null the round is taken away. Answers with the way back. */
+  changeOwn: (id: string, day: number | null) => Promise<() => Promise<void>>;
   /** Takes a round off the list. `clear`: its tag, when nobody needs what is in its room any more. */
   endRound: (id: string, clear?: string) => Promise<void>;
+  /** Puts a card back that somebody took out, for everyone. Answers with the way back. */
+  bringBack: (id: string, card: TakenOut) => Promise<() => Promise<void>>;
   share: (deck: DeckRow) => Promise<void>;
   add: (deck: Shared) => Promise<{ id: string; name: string }>;
   leave: (deck: DeckRow) => Promise<void>;
   rejoin: (deck: DeckRow) => Promise<void>;
+  /** For the team's "What changed": what this person did to a shared deck by hand, once it is saved. Never what is on a card, and never
+   *  a review. Nothing is said of a deck that is not shared here. */
+  did: (id: string | undefined, words: string) => void;
   stop: (deck: DeckRow) => Promise<void>;
   /** For App.tsx to draw: nothing to see, one for each deck that is followed. */
   following: FollowProps[];
@@ -96,7 +115,7 @@ async function withRoom<T, V = Value>(id: string, place: string, name: string, w
 /** Undefined in a personal workspace, and for someone whose access was removed. */
 export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: string | undefined, onGone: (deck: DeckRow) => void): TeamDecks | undefined {
   const team = useTeam(), key = team?.key, me = team?.self?.id;
-  const { room: index, rs, unopened } = useTeamRoom<Listed | Live | KnowBy | Asked>(INDEX_ROOM, key, indexProblem);
+  const { room: index, rs, unopened } = useTeamRoom<Beside>(INDEX_ROOM, key, indexProblem);
   const [standing, setStanding] = useState<Record<string, Standing>>({});
   const onStanding = useCallback((deck: string, s: Standing | undefined) => setStanding((all) => {
     if (s) return { ...all, [deck]: s };
@@ -109,45 +128,88 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
   const mayWrite = !!me && (index ? !rs.readOnly : team.capabilities.canWrite);
   const here = decks.filter((d) => d.team?.place === key), mine = new Set(here.map((d) => d.team?.id));
   /** Takes a deck off the list. One that stays there by mistake is taken off by whoever finds that it is gone. */
-  const unlist = async (id: string) => { for (const e of [listEntry(id), liveEntry(id), planEntry(id), byEntry(id), askedEntry(id)]) if (index?.get(e)) await index.remove(e).catch(() => {}); };
+  const unlist = async (id: string) => { for (const e of [listEntry(id), liveEntry(id), planEntry(id), byEntry(id), askedEntry(id), openEntry(id), ownEntry(id)]) if (index?.get(e)) await index.remove(e).catch(() => {}); };
   /** Puts something about a deck beside it on the list, or takes it off. Answers with what was there. */
-  const set = async (entry: string, id: string, name: string, value: { at: number } | { day: number } | { asked: number } | null) => {
+  const set = async (entry: string, id: string, name: string, value: { at: number } | { day: number } | { asked: number } | { open: number } | null) => {
     if (index?.status !== "live") throw new Error(`${place} cannot be reached right now. Try again in a moment.`);
     const was = index.get(entry)?.value;
     await (value === null ? index.remove(entry) : index.update(entry, { name: index.get(listEntry(id))?.value.name ?? name, from: me ?? "", who, ...value }));
     return was;
   };
+  /** Puts the cards of a round in its room, and the round itself last: whoever sees it has its cards. */
+  const deal = (of: string, by: Head, cards: Question[]) => withRoom<void, RoundValue>(of, key, place, async (room) => {
+    await room.batch(room.entries().filter((e) => e.id !== ROUND).map((e) => ({ op: "del", id: e.id })));
+    await room.batch([...cards.map((q, n) => ({ op: "set" as const, id: questionEntry(n), value: q })), { op: "set", id: ROUND, value: { tag: cards[0]?.tag ?? "", ...by, cards: cards.length, n: -1, shown: false, over: false } }]);
+  }, of, roundProblem);
   const listed = rs.entries.filter((e): e is typeof e & { value: Listed } => e.id.startsWith("d:"));
+  const did = (id: string | undefined, words: string) => {
+    const name = id && mayWrite ? index?.get(listEntry(id))?.value.name : undefined;
+    if (id && name) mini.shared?.did(words, { key: id, title: name });
+  };
   return {
-    key, place, me: me ?? "", who, mayWrite,
+    key, place, me: me ?? "", who, mayWrite, did,
     others: listed.flatMap((e) => (mine.has(e.id.slice(2)) ? [] : [{ id: e.id.slice(2), ...e.value }])).sort((a, b) => a.name.localeCompare(b.name)),
     ready: !!index && index.scope.key === key && rs.status === "live", unread: unopened || rs.status === "offline",
     of: (d) => (d.team?.place === key ? standing[d.id] : undefined),
     deckOf: (id) => here.find((d) => d.team?.id === id),
     rounds: rs.entries.filter((e): e is typeof e & { value: Live } => e.id.startsWith("r:") && Date.now() - (e.value as Live).at < ROUND_MS).map((e) => ({ id: e.id.slice(2), ...e.value })),
     plans: rs.entries.filter((e): e is typeof e & { value: Live } => e.id.startsWith("t:")).map((e) => ({ id: e.id.slice(2), ...e.value, name: index?.get(listEntry(e.id.slice(2)))?.value.name ?? e.value.name })).sort((a, b) => a.at - b.at),
-    planRound: async (id, name, at) => ((await set(planEntry(id), id, name, at === null ? null : { at })) as Live | undefined)?.at ?? null,
+    planRound: async (id, name, at) => {
+      const was = (await set(planEntry(id), id, name, at === null ? null : { at })) as Live | undefined;
+      if (at !== null) did(id, "set a time for a live round");
+      return was?.at ?? null;
+    },
     dayFor: (id) => { const by = rs.entries.find((e) => e.id === byEntry(id))?.value as KnowBy | undefined; return by && by.day >= dayOf(Date.now()) ? by : undefined; },
-    setDay: async (id, name, day) => ((await set(byEntry(id), id, name, day === null ? null : { day })) as KnowBy | undefined)?.day ?? null,
+    setDay: async (id, name, day) => {
+      const was = (await set(byEntry(id), id, name, day === null ? null : { day })) as KnowBy | undefined;
+      if (day !== null) did(id, "set a day to know it by");
+      return was?.day ?? null;
+    },
     askedOf: (id) => (rs.entries.find((e) => e.id === askedEntry(id))?.value as Asked | undefined)?.asked ?? 0,
     setAsked: async (id, name, n) => { await set(askedEntry(id), id, name, n ? { asked: n } : null); },
+    openOf: (id) => (rs.entries.find((e) => e.id === openEntry(id))?.value as Open | undefined)?.open ?? 0,
+    setOpen: async (id, name, n) => { await set(openEntry(id), id, name, n ? { open: n } : null); },
     startRound: async (deck, cards) => {
       const id = deck.team?.id, tag = cards[0]?.tag;
       if (!id || !tag || !index) return;
       const by = { name: index.get(listEntry(id))?.value.name ?? deck.name, from: me ?? "", who };
-      await withRoom<void, RoundValue>(id, key, place, async (room) => {
-        // The round itself last: whoever sees it has its cards.
-        await room.batch(room.entries().filter((e) => e.id !== ROUND).map((e) => ({ op: "del", id: e.id })));
-        await room.batch([...cards.map((q, n) => ({ op: "set" as const, id: questionEntry(n), value: q })), { op: "set", id: ROUND, value: { tag, ...by, cards: cards.length, n: -1, shown: false, over: false } }]);
-      }, roundRoom(id), roundProblem);
+      await deal(roundRoom(id), by, cards);
       await index.update(liveEntry(id), { ...by, at: Date.now() });
+      did(id, "started a live round");
       // The round that was planned for about now is this one.
       const plan = index.get(planEntry(id))?.value as Live | undefined;
       if (plan && plan.at - Date.now() < LATE_MS) await index.remove(planEntry(id)).catch(() => {});
     },
+    ownRounds: rs.entries.filter((e): e is typeof e & { value: Own } => e.id.startsWith("o:") && (e.value as Own).day + AFTER_DAYS >= dayOf(Date.now()) && !!index?.get(listEntry(e.id.slice(2)))).map((e) => ({ id: e.id.slice(2), ...e.value, name: index?.get(listEntry(e.id.slice(2)))?.value.name ?? e.value.name })).sort((a, b) => a.day - b.day),
+    startOwn: async (deck, cards, day) => {
+      const id = deck.team?.id, tag = cards[0]?.tag;
+      if (!id || !tag || index?.status !== "live") throw new Error(`${place} cannot be reached right now. Try again in a moment.`);
+      const by = { name: index.get(listEntry(id))?.value.name ?? deck.name, from: me ?? "", who };
+      await deal(ownRoom(id), by, cards);
+      await index.update(ownEntry(id), { ...by, tag, day, cards: cards.length });
+      did(id, "started a round to take any time");
+    },
+    changeOwn: async (id, day) => {
+      const was = index?.get(ownEntry(id))?.value as Own | undefined;
+      if (index?.status !== "live") throw new Error(`${place} cannot be reached right now. Try again in a moment.`);
+      if (!was) throw new Error("That round is not there any more.");
+      // What people answered stays in its room until the next one, so the way back has it all.
+      await (day === null ? index.remove(ownEntry(id)) : index.update(ownEntry(id), { ...was, day }));
+      return async () => { await index.update(ownEntry(id), was); };
+    },
     endRound: async (id, clear) => {
       if (index?.get(liveEntry(id))) await index.remove(liveEntry(id)).catch(() => {});
       if (clear) await withRoom<void, RoundValue>(id, key, place, (room) => room.batch(room.entries().filter((e) => e.value.tag === clear).map((e) => ({ op: "del", id: e.id }))), roundRoom(id), roundProblem).catch(() => {});
+    },
+    bringBack: async (id, { card, front, back }) => {
+      const put = (value: TeamCard | null) => withRoom(id, key, place, async (room) => {
+        if (!room.get(HEAD)) throw new Error("This deck is not shared any more.");
+        await (value ? room.update(cardEntry(card), value) : room.remove(cardEntry(card)));
+      });
+      // As the same card: everyone's copy still knows how well they knew it (team.ts, `past`).
+      await put({ front, back, who });
+      did(id, "put a card back");
+      return () => put(null);
     },
     share: async (deck) => {
       if (deck.cards > TEAM_CARDS_MAX) throw new Error(`A shared deck holds up to ${grouped(TEAM_CARDS_MAX)} cards, and this one has ${grouped(deck.cards)}.`);
@@ -156,6 +218,8 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
         await room.update(HEAD, { name: deck.name, from: me ?? "", who });
         await call("flashcards.team.link.v1", { deck: deck.id, name: deck.name, place: key, where: place, id }).catch(async (e) => { await room.remove(HEAD).catch(() => {}); throw e; });
       });
+      // It is on the list a moment later, when its cards have gone there.
+      mini.shared?.did("shared the deck", { key: id, title: deck.name });
     },
     add: (shared) => withRoom(shared.id, key, place, async (room) => {
       const head = room.get(HEAD)?.value as Head | undefined;
@@ -174,7 +238,9 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
         await call("flashcards.team.unlink.v1", { deck: deck.id });
         await unlist(id);
         await room.batch(room.entries().map((e) => ({ op: "del", id: e.id }))).catch(() => {});
-        await withRoom<void, WayValue | Check>(id, key, place, (r) => r.batch(r.entries().map((e) => ({ op: "del", id: e.id }))), waysRoom(id), leftProblem).catch(() => {});
+        await withRoom<void, WayValue | Check | WantedValue>(id, key, place, (r) => r.batch(r.entries().map((e) => ({ op: "del", id: e.id }))), waysRoom(id), leftProblem).catch(() => {});
+        await withRoom<void, RoundValue>(id, key, place, (r) => r.batch(r.entries().map((e) => ({ op: "del", id: e.id }))), ownRoom(id), roundProblem).catch(() => {});
+        await withRoom<void, Was>(id, key, place, (r) => r.batch(r.entries().map((e) => ({ op: "del", id: e.id }))), earlierRoom(id), wasProblem).catch(() => {});
       }).finally(() => stopping.delete(id));
     },
     following: [...here].sort((a, b) => Number(b.id === onScreen) - Number(a.id === onScreen)).slice(0, FOLLOW_MAX).map((deck) => ({ deck, place: key, me: me ?? "", who, index, onStanding, onGone })),
@@ -182,7 +248,7 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
 }
 
 export interface FollowProps {
-  deck: DeckRow; place: string; me: string; who: string; index: CollabRoom<Listed | Live | KnowBy | Asked, never> | undefined;
+  deck: DeckRow; place: string; me: string; who: string; index: CollabRoom<Beside, never> | undefined;
   onStanding: (deck: string, s: Standing | undefined) => void; onGone: (deck: DeckRow) => void;
 }
 
@@ -194,6 +260,8 @@ export function Follow({ deck, place, me, who, index, onStanding, onGone }: Foll
   const working = useRef(false), refused = useRef(""), told = useRef(false);
   /** The entries the worker has had, by the number of their last change. */
   const had = useRef<{ room?: Room; seqs: Map<string, number> }>({ seqs: new Map() });
+  /** What this page wrote of each card last. */
+  const wrote = useRef(new Map<string, string>());
   const latest = useRef({ entries: rs.entries, edits });
   latest.current = { entries: rs.entries, edits };
 
@@ -203,24 +271,41 @@ export function Follow({ deck, place, me, who, index, onStanding, onGone }: Foll
     return () => { for (const off of offs) off(); onStanding(deck.id, undefined); };
   }, []);
 
+  /** Keeps what cards said before the person changed them or took them out (earlier.ts). One at a time: the next one builds on it. Not
+   *  kept is not told: the change itself is done, and there is nothing for them to do about it. */
+  const kept = useRef(Promise.resolve());
+  function remember(cards: { id: string; gone: boolean; was: TeamCard & { fresh: boolean }; from: string; who: string }[]): void {
+    if (!cards.length) return;
+    const today = dayOf(Date.now());
+    kept.current = kept.current.then(() => withRoom<void, Was>(id, place, "", async (r) => {
+      const ops = cards.flatMap(({ id: card, gone, was, ...by }) => {
+        const next = keep(r.get(wasEntry(card))?.value, was, by, today, gone);
+        return next ? [{ op: "set" as const, id: wasEntry(card), value: next }] : [];
+      });
+      if (ops.length) await r.batch([...spent(r.entries(), today).map((e) => ({ op: "del" as const, id: e })), ...ops]);
+    }, earlierRoom(id), wasProblem)).catch(() => {});
+  }
+
   /** Sends the worker what is new, writes what it answers. True when there is nothing left to do. */
   async function bring(room: Room, head: Head): Promise<void> {
     if (had.current.room !== room) had.current = { room, seqs: new Map() };
     // By their ids, which is as they were added (worker.ts).
     const { seqs } = had.current, cards = room.entries().filter(isCard).sort((a, b) => (a.id < b.id ? -1 : 1)), fresh = cards.filter((e) => !e.pending && seqs.get(e.id) !== e.seq);
-    const ids = cards.map((e) => e.id.slice(2)), part = (i: number) => fresh.slice(i, i + PART).map((e) => ({ id: e.id.slice(2), front: e.value.front, back: e.value.back, ...(e.by === me ? { mine: true } : {}) }));
+    const ids = cards.map((e) => e.id.slice(2)), part = (i: number) => fresh.slice(i, i + PART).map((e) => ({ id: e.id.slice(2), front: e.value.front, back: e.value.back, ...(e.by === me ? { mine: true, ...(wrote.current.get(e.id) === saying(e.value) ? { sent: true } : {}) } : {}) }));
     const write = !room.readOnly;
     let out: Outgoing | undefined;
     for (let i = 0; !out; i += PART) {
-      const last = i + PART >= fresh.length;
+      const last = i + PART >= fresh.length, theirs = new Map(fresh.slice(i, i + PART).map((e) => [e.id, e]));
       const answer = await call("flashcards.team.sync.v1", { deck: deck.id, id, cards: part(i), ...(last ? { all: { ids, name: head.name } } : {}), write });
+      // Somebody else changed the same card first, and their words stand: the person's own can still be brought back.
+      if (!room.readOnly) remember((answer.lost ?? []).flatMap(({ id: card, front, back }) => { const e = theirs.get(cardEntry(card)); return e ? [{ id: card, gone: false, was: { front, back, who, fresh: false }, from: e.by, who: e.value.who }] : []; }));
       if (last) out = answer;
     }
     for (const e of fresh) seqs.set(e.id, e.seq);
     setHere(out.here);
     const says = (c: { id: string; front: string; back: string }) => { const v = room.get(cardEntry(c.id))?.value as TeamCard | undefined; return v?.front === c.front && v.back === c.back; };
     const ops = [
-      ...out.set.filter((c) => !says(c)).map((c) => ({ op: "set" as const, id: cardEntry(c.id), value: { front: c.front, back: c.back, who } })),
+      ...out.set.filter((c) => !says(c)).map((c) => ({ op: "set" as const, id: cardEntry(c.id), value: { front: c.front, back: c.back, who }, ifSeq: room.get(cardEntry(c.id))?.seq ?? 0 })),
       ...out.del.filter((c) => room.get(cardEntry(c))).map((c) => ({ op: "del" as const, id: cardEntry(c) })),
       ...(out.name && out.name !== head.name ? [{ op: "set" as const, id: HEAD, value: { ...head, name: out.name } }] : []),
     ];
@@ -232,7 +317,9 @@ export function Follow({ deck, place, me, who, index, onStanding, onGone }: Foll
     }
     const asked = JSON.stringify(ops);
     if (asked === refused.current) return;
-    await room.batch(ops).then(() => setUnsent(false), () => { refused.current = asked; setUnsent(true); });
+    const before = ops.flatMap((o) => { const was = o.id === HEAD ? undefined : room.get(o.id); return was && isCard(was) ? [{ id: o.id.slice(2), gone: o.op === "del", was: { ...was.value, fresh: was.by === me && dayOf(was.at) === dayOf(Date.now()) }, from: me, who }] : []; });
+    for (const o of ops) if (o.op === "set" && o.id !== HEAD) wrote.current.set(o.id, saying(o.value as TeamCard));
+    await room.batch(ops).then(() => { setUnsent(false); remember(before); }, () => { refused.current = asked; setUnsent(true); });
   }
 
   useEffect(() => {

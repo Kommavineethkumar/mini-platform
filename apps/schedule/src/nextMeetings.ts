@@ -1,5 +1,5 @@
 // The person's next meetings, for a list they opened themselves in Board or Check-ins to put something on ("Bring up in a
-// meeting…"): schedule.meetings.next.v1. Pure: the worker reads the events and passes them in.
+// meeting…"), or in Board to link one to a task ("Link something…"): schedule.meetings.next.v1. Pure: the worker reads the events and passes them in.
 //
 // The list Chat and other apps read (schedule.events.list.v1) says only "busy" for an Only me event. This one says its title,
 // because the person has to recognise their own meeting, so it is answered to Mini's own two apps that show such a list and

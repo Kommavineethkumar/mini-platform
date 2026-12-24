@@ -743,10 +743,14 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/conversations", get(list_conversations).post(create_conversation))
         .route("/orgs/{org}/conversations/search", get(search_messages))
+        .route("/orgs/{org}/conversations/questions", get(asked_questions))
         .route("/orgs/{org}/conversations/{id}", get(get_conversation))
         .route("/orgs/{org}/conversations/{id}/messages", get(conversation_messages).post(send_message))
         .route("/orgs/{org}/conversations/{id}/messages/receipts/{client_id}", get(conversation_message_receipt))
         .route("/orgs/{org}/conversations/{id}/reactions", get(conversation_reactions))
+        .route("/orgs/{org}/conversations/{id}/pins", get(conversation_pins))
+        .route("/orgs/{org}/conversations/{id}/messages/{message}/pin", post(pin_message))
+        .route("/orgs/{org}/conversations/{id}/messages/{message}", axum::routing::patch(correct_message).delete(take_back_message))
         .route("/orgs/{org}/conversations/{id}/messages/{message}/reactions", post(react_to_message))
         .route("/orgs/{org}/conversations/{id}/read", post(read_conversation))
         .route("/orgs/{org}/conversations/{id}/members", post(conversation_members_change))
@@ -3215,10 +3219,11 @@ async fn collab_delete(
 
 // ---------------------------------------------------------------- conversations and messages
 
-use crate::service::{message_marks, message_search, messages};
+use crate::service::{message_changes, message_marks, message_pins, message_questions, message_search, messages};
 
 tx_handlers! {
     read list_conversations(Path(org): Path<String>, Q(q): Q<messages::ListQ>) |tx, u| messages::list(tx, u, &org, q);
+    read asked_questions(Path(org): Path<String>) |tx, u| message_questions::asked(tx, u, &org);
     read search_messages(Path(org): Path<String>, Q(q): Q<message_search::MessageSearchQ>) |tx, u| message_search::search(tx, u, &org, q);
 }
 async fn create_conversation(
@@ -3234,6 +3239,7 @@ async fn create_conversation(
 tx_handlers! {
     read get_conversation(Path((org, id)): Path<(String, String)>) |tx, u| messages::get(tx, u, &org, &id);
     read conversation_reactions(Path((org, id)): Path<(String, String)>, Q(q): Q<message_marks::MarksQ>) |tx, u| message_marks::list(tx, u, &org, &id, q);
+    read conversation_pins(Path((org, id)): Path<(String, String)>) |tx, u| message_pins::list(tx, u, &org, &id);
     read conversation_messages(Path((org, id)): Path<(String, String)>, Q(q): Q<messages::HistoryQ>) |tx, u| messages::history(tx, u, &org, &id, q);
 }
 async fn conversation_message_receipt(
@@ -3284,6 +3290,67 @@ async fn react_to_message(
             move |hub, (answer, event)| {
                 if let Some(event) = event {
                     hub.publish_message_reacted(event);
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
+}
+
+async fn pin_message(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id, message)): Path<(String, String, String)>,
+    JsonIn(b): JsonIn<message_pins::PinIn>,
+) -> ApiResult {
+    let user = c.user;
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| message_pins::set(tx, &user, &org, &id, &message, b),
+            move |hub, (answer, event)| {
+                if let Some(event) = event {
+                    hub.publish_message_pinned(event);
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
+}
+
+async fn correct_message(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id, message)): Path<(String, String, String)>,
+    JsonIn(b): JsonIn<message_changes::CorrectIn>,
+) -> ApiResult {
+    let user = c.user;
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| message_changes::correct(tx, &user, &org, &id, &message, b),
+            move |hub, (answer, event)| {
+                if let Some(event) = event {
+                    hub.publish_message_changed(event);
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
+}
+
+async fn take_back_message(State(s): State<PortalState>, Auth(c): Auth, Path((org, id, message)): Path<(String, String, String)>) -> ApiResult {
+    let user = c.user;
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| message_changes::take_back(tx, &user, &org, &id, &message),
+            move |hub, (answer, event)| {
+                if let Some(event) = event {
+                    hub.publish_message_changed(event);
                 }
                 answer
             },

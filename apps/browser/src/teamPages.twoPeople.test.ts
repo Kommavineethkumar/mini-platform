@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Mini } from "@mini/sdk";
 import { team, until } from "../../../tools/e2e/two-people";
 import { unshared } from "./core/teamGroups";
-import type { TeamEntry } from "./core/teamPages";
+import { linkFor } from "./core/teamLinks";
+import { teamOffer, type TeamEntry } from "./core/teamPages";
 
 const APP = "dev.mini.browser";
 
@@ -22,8 +23,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     const m = await import("./teamPages");
     m.startTeamPages();
     await until(`${name}'s list`, () => (m.teamPagesStatus.value === "ready" ? true : undefined), 20_000);
-    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), state = await import("./state");
-    return { ...m, ...g, ...q, ...k, ...n, state, mini };
+    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), l = await import("./teamLinks"), state = await import("./state");
+    return { ...m, ...g, ...q, ...k, ...n, ...l, state, mini };
   }
 
   it("carries a page, its reason and its readers from one to the other", async () => {
@@ -108,6 +109,28 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     for (const stop of stops) stop();
   }, 120_000);
 
+  it("gives a short name one page for everybody, and of two at once the second hears that it is taken", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    const offer = (url: string, title: string) => { const o = teamOffer({ url, title }); if (typeof o === "string") throw new Error(o); return o; };
+    const plan = offer("https://plan.example/2027", "The plan"), other = offer("https://other.example/", "Another plan");
+    const both = await Promise.all([asha.saveTeamLink(plan, "Plan", undefined), ben.saveTeamLink(other, "plan", undefined)]);
+    expect(both.filter((x) => x === null)).toHaveLength(1);
+    expect(both).toContain("Somebody has just used go/plan for another page.");
+    const [won, lost, mine] = both[0] === null ? [asha, ben, plan] : [ben, asha, other];
+    for (const [who, p] of [["the other", lost], ["Vic", vic]] as const) await until(`the link at ${who}'s`, () => (linkFor("go/plan", p.teamLinks.value)?.url === mine.url ? true : undefined), 20_000);
+
+    // Pointed elsewhere by who was told where it leads, then renamed by them. Vic may type it and not change it.
+    const old = lost.teamLinks.value[0], next = mine === plan ? other : plan;
+    expect(await lost.saveTeamLink(next, "plan", old)).toBeNull();
+    await until("the new page", () => (linkFor("go/plan", won.teamLinks.value)?.url === next.url ? true : undefined), 20_000);
+    expect(await lost.saveTeamLink(next, "plan-2027", undefined, lost.teamLinks.value[0])).toBeNull();
+    await until("the new name at Vic's", () => (vic.teamLinks.value.map((x) => x.name).join() === "plan-2027" ? true : undefined), 20_000);
+    expect(await vic.saveTeamLink(next, "mine", undefined)).not.toBeNull();
+    expect(await vic.removeTeamLink("l:plan-2027")).not.toBeNull();
+    expect(await won.removeTeamLink("l:plan-2027")).toBeNull();
+    await until("the link gone", () => (vic.teamLinks.value.length ? undefined : true), 20_000);
+  }, 120_000);
+
   it("shows everybody who picked which page of a group, and the one that was chosen", async () => {
     const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
     await asha.state.dispatch({ type: "createGroup", id: "gstay", name: "Stay", tabId: "" });
@@ -168,5 +191,29 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     await until("the group gone at Ben's", () => (ben.teamGroups.value.length ? undefined : true), 20_000);
     expect(here(ben)).toEqual(["ferry.example", "hotel.example", "museum.example"]);
     for (const stop of stops) stop();
+  }, 120_000);
+
+  it("opens a walkthrough to the team, and closes it again", async () => {
+    const asha = await store("Asha"), ashaCall = await import("./walkthroughCall");
+    const ben = await store("Ben"), benCall = await import("./walkthroughCall");
+    const vic = await store("Vic"), vicCall = await import("./walkthroughCall");
+    const invite = { room: "walkthrough-1f2e3d4c-5b6a", presenter: asha.mini.collab.scope().self?.id ?? "" };
+    const theirs = await asha.mini.collab.room(invite.room);
+    expect(ashaCall.canCall(theirs.scope.key)).toBe(true);
+    expect(ashaCall.canCall("another project")).toBe(false);
+    expect(await ashaCall.callTeam(invite, " Harbour\n tour ")).toBeNull();
+    expect(ashaCall.calledRoom.value).toBe(invite.room);
+    const row = await until("the walkthrough at Ben's", () => benCall.walksNow.value[0], 20_000);
+    expect(row).toMatchObject({ room: invite.room, title: "Harbour tour", by: { name: "Asha", id: invite.presenter } });
+    await until("the walkthrough at Vic's", () => vicCall.walksNow.value[0], 20_000);
+    expect(ashaCall.walksNow.value).toEqual([]);
+    // Nobody opens one in another person's name, and who may only read opens none.
+    expect(await benCall.callTeam(invite, "Not mine")).not.toBeNull();
+    expect(await vicCall.callTeam({ ...invite, presenter: vic.mini.collab.scope().self?.id ?? "" }, "Mine")).not.toBeNull();
+    expect(vicCall.calledRoom.value).toBeNull();
+    ashaCall.forgetCall();
+    await until("nothing to join at Ben's", () => (benCall.walksNow.value.length ? undefined : true), 20_000);
+    theirs.close();
+    for (const p of [asha, ben, vic]) expect(p.teamWalks.value).toEqual([]);
   }, 120_000);
 });

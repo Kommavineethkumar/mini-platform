@@ -15,17 +15,18 @@ export function columnsFor(width: number): Cols {
 }
 
 /** Cells a size covers in a grid that is `cols` wide: wider widgets shrink to the grid, never overflow it. `low`: what it shows is
- *  one line across a full row (the Greeting), so extra large takes a single row where the grid has all its columns. */
-export function cellsFor(size: Size, cols: Cols, low = false): { w: number; h: number } {
+ *  one line across a full row (the Greeting), so extra large takes a single row, and a narrow grid does not open on empty space. `rest`: it has
+ *  nothing to show but one line saying so, at any size: one row until there is something. */
+export function cellsFor(size: Size, cols: Cols, low = false, rest = false): { w: number; h: number } {
   const [w, h] = SIZE_CELLS[size];
-  return { w: Math.min(w, cols), h: low && size === "xl" && cols === 4 ? 1 : h };
+  return { w: Math.min(w, cols), h: rest || (low && size === "xl") ? 1 : h };
 }
 
 export interface Placed { id: string; col: number; row: number; w: number; h: number }
 export interface PackResult { placed: Placed[]; rows: number }
 
 /** Dense, order-preserving packing: each widget takes the earliest free spot that fits it (row by row, left to right). */
-export function pack(items: { id: string; size: Size; low?: boolean }[], cols: Cols): PackResult {
+export function pack(items: { id: string; size: Size; low?: boolean; rest?: boolean }[], cols: Cols): PackResult {
   const taken: boolean[][] = [];
   const free = (r: number, c: number, w: number, h: number) => {
     if (c + w > cols) return false;
@@ -35,7 +36,7 @@ export function pack(items: { id: string; size: Size; low?: boolean }[], cols: C
   const placed: Placed[] = [];
   let rows = 0;
   for (const it of items) {
-    const { w, h } = cellsFor(it.size, cols, it.low);
+    const { w, h } = cellsFor(it.size, cols, it.low, it.rest);
     let r = 0, c = 0;
     search: for (r = 0; ; r++) for (c = 0; c < cols; c++) if (free(r, c, w, h)) break search;
     for (let y = r; y < r + h; y++) { taken[y] ??= []; for (let x = c; x < c + w; x++) taken[y][x] = true; }

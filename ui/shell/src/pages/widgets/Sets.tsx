@@ -11,6 +11,7 @@ import type { GalleryWidget } from "../../state/widgetsModel";
 import { shellToast, type PageProps } from "../common/shell";
 import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
 import { installSource, type RichEntry } from "../library/logic";
+import { askedOf } from "../library/installSteps";
 import { PreviewCard } from "./Gallery";
 import "./sets.css";
 
@@ -67,7 +68,7 @@ function SetCard({ s, busy, onAdd, onGet, onDashboard }: { s: SetState; busy: bo
         {s.widgets.map((w) => (
           <div class="wset-pv" key={w.key} data-missing={w.availability === "installed" ? undefined : ""}>
             <PreviewCard w={w} size={w.sizes.includes("s") ? "s" : w.defaultSize} width={128} />
-            {has.has(w.key) && <span class="wset-tick" title="In your sidebar"><Icon name="check" size={11} /></span>}
+            {has.has(w.key) && <span class="wset-tick" title="In your sidebar"><Icon name="check" size={12} /></span>}
           </div>
         ))}
       </div>
@@ -122,7 +123,7 @@ export function WidgetSets({ widgets, tree, toast, onPlaced, q = "" }: { widgets
     }
     if (!w.catalog) return;
     const e = w.catalog as CatalogEntry & RichEntry;
-    setFlow({ target: { source: installSource(e), name: e.name, icon: e.icon, category: e.category }, after: () => place([w]) });
+    setFlow({ target: { source: installSource(e), name: e.name, icon: e.icon, category: e.category, version: e.version, asks: askedOf(e) }, after: () => place([w]) });
   };
   return (
     <section class="wsets" aria-labelledby="wsets-h" data-testid="widget-sets">

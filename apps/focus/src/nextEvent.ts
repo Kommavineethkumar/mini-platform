@@ -84,13 +84,15 @@ export function untilMinutes(e: DayEvent, now: number): number | null {
   return n >= UNTIL_MIN && n <= UNTIL_MAX ? n : null;
 }
 
+/** An end in the same minute as the start is not past it: a block has whole minutes, and one set to end at 3:00 ends some seconds after. */
+const past = (end: number, start: number): boolean => Math.floor(end / MIN) > Math.floor(start / MIN);
 /** Whether `minutes` from now goes past the start of the next event. */
-export const runsInto = (e: DayEvent, minutes: number, now: number): boolean => now + minutes * MIN > e.start;
+export const runsInto = (e: DayEvent, minutes: number, now: number): boolean => past(now + minutes * MIN, e.start);
 
 /** The event a block that ends at `deadline` would run into, and when the block can end instead: a minute from now at the least. */
 export function cutShort(events: readonly DayEvent[], deadline: number, now: number): { event: DayEvent; endAt: number | null } | null {
   const event = nextOf(events, now);
-  if (!event || event.start >= deadline) return null;
+  if (!event || !past(deadline, event.start)) return null;
   return { event, endAt: untilTime(event) - now >= MIN ? untilTime(event) : null };
 }
 

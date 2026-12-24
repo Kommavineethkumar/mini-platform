@@ -24,7 +24,7 @@ describe("Board widgets", () => {
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
     for (const w of manifest.widgets) expect(se[w.action]).toBe("none");
     expect(manifest.widgets.map((w) => w.id)).toEqual(["due-soon", "my-open", "today"]);
-    expect(manifest.intents.map((i) => [i.intent, i.action ?? `view:${i.view}`])).toEqual([["create.task", "teamboard.task.create.v1"], ["share.url", "view:main"], ["task.link", "view:main"], ["share.text", "view:main"]]);
+    expect(manifest.intents.map((i) => [i.intent, i.action ?? `view:${i.view}`])).toEqual([["show.task", "view:main"], ["create.task", "teamboard.task.create.v1"], ["share.url", "view:main"], ["task.link", "view:main"], ["share.text", "view:main"]]);
   });
 
   it("Due soon: overdue first, done and far-off tasks left out, tinted by urgency", () => {
@@ -50,6 +50,18 @@ describe("Board widgets", () => {
     expect(w.items!.map((i) => [i.id, i.subtitle])).toEqual([["b", "Due 20 Nov · Doing"], ["a", undefined]]);
     expect(myOpenWidget(board([]), undefined, NOW)).toMatchObject({ kind: "empty" });
     expect(checkWidgetData(myOpenWidget(board([]), undefined, NOW))).toBeNull();
+  });
+
+  it("one label: only its tasks are counted and listed, the title says it, and a new task gets it", () => {
+    const labelled = { ...task("a", "todo", "2026-11-05"), labels: ["Home"] };
+    const w = myOpenWidget(board([labelled, task("b", "todo", null)]), { label: "home" }, NOW);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w).toMatchObject({ value: 1, chosen: { text: "home" }, glance: { text: "1 open, 1 overdue" }, add: { input: { assignee: "me", labels: ["home"] } } });
+    // Two choices read as one line; with nothing chosen nothing is said, and no task carries a board of its own.
+    expect(dueSoonWidget(board([labelled]), { label: "home", project: "prj_1" }, NOW).chosen).toEqual({ text: "Mini 1.4, home" });
+    const plain = dueSoonWidget(board([labelled]), undefined, NOW);
+    expect(plain.chosen).toBeUndefined();
+    expect(plain.items?.[0]?.action?.input ?? {}).not.toHaveProperty("project");
   });
 
   it("My open tasks: the glance counts what is open and overdue, with no title, and there is none when nothing is open", () => {
@@ -105,6 +117,7 @@ describe("Board widgets", () => {
       ["Move to tomorrow", { id: "late", due: "2026-11-08" }, { id: "late", due: "2026-11-05" }],
       ["Move to next week", { id: "late", due: "2026-11-09" }, { id: "late", due: "2026-11-05" }], start("late"),
     ]);
+    expect(w.items?.find((i) => i.id === "late")?.more?.map((a) => a.hint)).toEqual(["Sun 8 Nov", "Mon 9 Nov", undefined]);
     expect(more(w, "begun")?.map((a) => a[0])).toEqual(["Move to tomorrow", "Move to next week"]);
     expect(more(w, "next")?.map((a) => a[0])).toEqual(["Move to next week", "Start"]);
     expect(more(w, "far")).toEqual([start("far")]);

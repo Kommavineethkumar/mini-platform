@@ -8,6 +8,7 @@ import {
   Button,
   Chip,
   ChipGroup,
+  Icon,
   Pill,
   useCollabRoom,
 } from "@mini/kit";
@@ -31,6 +32,7 @@ import { moreWords } from "../unreadTalk";
 import { useTalkRows, useWaiting } from "../waiting";
 import { Rows } from "../moves";
 import { readable } from "../answerHere";
+import { asRead } from "../sendTo";
 import { AnswerHere } from "./AnswerHere";
 import { useKeptRows } from "./answerParts";
 import { namesOf } from "./answerPorts";
@@ -42,6 +44,8 @@ export type NeedsExtra = {
   today?: string | undefined;
   /** Approvals waiting; leave undefined for someone who may not open Approvals. */
   approvals?: number | undefined;
+  /** The same approvals in words, who and what, the longest waiting first. */
+  approvalLines?: readonly string[] | undefined;
   onApprovals?: (() => void) | undefined;
 };
 export type InboxLayoutProps = { inbox: Resource<OrgNotification[]>; needs: (extra?: NeedsExtra) => ComponentChildren };
@@ -240,7 +244,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         <div class="pt-need-body">
           <b>{words.who}</b> {words.action} {item.kind === "message" && !item.title?.trim() ? "a direct message" : <b>{title}</b>}
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
-          {(item.kind === "task" || item.kind === "message") && <p>{readable(item.body, namesOf(s))}</p>}
+          {(item.kind === "task" || item.kind === "message") && <p>{readable(item.kind === "message" ? asRead(item).body : item.body, namesOf(s))}</p>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}
           {answer.lines}
           {it.due && <DueLine due={it.due} />}
@@ -257,7 +261,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         ) : <>{answer.actions}<Button size="sm" kind={answer.actions ? "ghost" : undefined} {...(messageLabel ? { label: messageLabel } : {})} {...(destinationId ? { describedBy: destinationId } : {})} disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
           {openLabel}
         </Button></>}
-        {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot">●</span>}
+        {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot" />}
         {answer.panel}
       </li>}</AnswerHere>
     );
@@ -297,7 +301,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
       </p>}
       {visible.length > 0 && (
         <Rows keys={visible.map((it) => it.key)} view={filter} class="portal-list" aria-label="Items that need you">
-          {visible.map((it) => it.type === "approvals" ? <ApprovalsRow key={it.key} count={it.count} onOpen={extra?.onApprovals} />
+          {visible.map((it) => it.type === "approvals" ? <ApprovalsRow key={it.key} count={it.count} lines={extra?.approvalLines} onOpen={extra?.onApprovals} />
             : it.type === "unread" ? <UnreadRow key={it.key} unread={it.unread} onOpen={() => s.go("messages", it.unread.conversation ? { conversation: it.unread.conversation } : {})} />
             : it.type === "task" ? <TaskRow key={it.key} item={it} onOpen={() => openTask(it.task)} />
             : it.type === "talk" ? <TalkLine key={it.key} item={it} onOpen={() => s.go("messages", { conversation: it.talk.id })} />
@@ -415,7 +419,7 @@ function ExternalReviewLine({ account, review, onRefreshed }: { account: string;
     <section class="muted" style={{ marginTop: "var(--sp-1)", fontSize: "var(--fs-body)" }} aria-label="Linked review outside Mini">
       <div>
         {w.label} · {w.upstream} ·{" "}
-        {w.href ? <a href={w.href} target="_blank" rel="noopener noreferrer">{w.open} ↗</a> : <span>{w.open}</span>}
+        {w.href ? <a href={w.href} target="_blank" rel="noopener noreferrer" class="pt-outlink">{w.open}<Icon name="popout" size={12} /></a> : <span>{w.open}</span>}
       </div>
       <div style={{ color }} role="status">
         {saved && <span>Portal saved this review status.{" "}</span>}

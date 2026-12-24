@@ -15,7 +15,7 @@
 // was taken back and whether the app heard it at once (touchTaken.ts), long after the toast is gone. It only shows.
 // Round one hundred and three: across your apps too. A tile says which apps it was taken back from and when, and a tile no
 // app reaches any more, which says so, can still be pressed to pick it, so the page can list what each app heard. It only shows.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
@@ -37,6 +37,8 @@ export interface CapabilityMapProps {
   onToggle?: (id: string, on: boolean) => void;
   /** Installed: a lit tile revokes what the app holds. */
   onRevoke?: (id: string) => void;
+  /** Installed: an off tile is something it asks for and may not use; a press asks the person to allow it. */
+  onAllow?: (id: string) => void;
   busy?: boolean;
   title?: string;
   /** Installed: tiles revoked from the map a moment ago, each with its inline "Revoked · Undo" while the undo window lasts. */
@@ -123,7 +125,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const sinceVersion = tiles.find((t) => t.since)?.since;
   const who = (id: string) => { const n = props.holders?.[id]; return n?.length ? holdersText(n) : undefined; };
   const says = plainWords(areas, mode, props.appName, mode === "across" ? who : undefined);
-  const off = mode === "review" ? switchedOff(areas) : [];
+  const off = mode === "review" || props.onAllow ? switchedOff(areas) : [];
   // The tile and its line light together: the tile under the pointer, else the tile with focus; a line under the
   // pointer lights its tile. Focus never moves on its own, and the list adds no Tab stop.
   const [hover, setHover] = useState<string>();
@@ -174,7 +176,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
                 <ul class="cmap-tiles" role="list">
                   {a.tiles.map((t) => {
                     i++;
-                    return <Tile key={t.id} t={t} mode={mode} current={current === t.id} tabIndex={grid.tabIndex(i)} busy={props.busy} onToggle={props.onToggle} onRevoke={props.onRevoke}
+                    return <Tile key={t.id} t={t} mode={mode} current={current === t.id} tabIndex={grid.tabIndex(i)} busy={props.busy} onToggle={props.onToggle} onRevoke={props.onRevoke} onAllow={props.onAllow}
                       onPick={props.onPick} picked={props.picked === t.id} who={mode === "across" && t.state === "lit" ? who(t.id) : undefined}
                       recent={mode === "installed" ? props.recent?.find((r) => r.id === t.id) : undefined}
                       taken={takenOf(t)}
@@ -186,7 +188,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
             ))}
           </div>
         </div>
-        {(says.length > 0 || off.length > 0) && <PlainWords uid={uid} says={says} off={off} current={current} />}
+        {(says.length > 0 || off.length > 0) && <PlainWords uid={uid} says={says} off={off} installed={mode === "installed"} current={current} />}
       </div>
       {usage && usage.sentences.length > 0 && (
         <section class="cmap-use" aria-labelledby={`${uid}-use`} data-testid="cmap-use">
@@ -198,6 +200,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
         {away.length > 0 && !whole ? awayText(away.map((t) => t.name), tiles.some((t) => t.state !== "dim")) : mode === "across"
           ? (anyLit ? "Nothing else is lit: no app can reach anything else. Press a lit area to see which apps can reach it." : "Nothing is lit: no app reaches anything outside itself.")
           : anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}
+        {off.length > 0 && mode === "installed" && " Press an area marked Not allowed to allow it."}
         {anyRevocable && " Press a lit area that isn’t marked Automatic to revoke it."}
         {mode === "installed" && anyLit && !anyRevocable && " The lit areas are automatic and can’t be revoked here."}
         {anyTakenDim && " Press an area that was taken back to see what each app heard."}
@@ -208,9 +211,9 @@ export function CapabilityMap(props: CapabilityMapProps) {
   );
 }
 
-function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, picked, who, recent, taken, lastUsed, used }: {
+function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onAllow, onPick, picked, who, recent, taken, lastUsed, used }: {
   t: TouchTile; mode: MapMode; current: boolean; tabIndex: 0 | -1; busy?: boolean;
-  onToggle?: (id: string, on: boolean) => void; onRevoke?: (id: string) => void;
+  onToggle?: (id: string, on: boolean) => void; onRevoke?: (id: string) => void; onAllow?: (id: string) => void;
   /** Across your apps: a press picks the tile; `who` names the apps that can reach it. */
   onPick?: (id: string) => void; picked?: boolean; who?: string;
   recent?: RecentRevoke; lastUsed?: number;
@@ -224,7 +227,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
   const hasUndo = Boolean(recent?.onUndo);
   // The pressed tile turns from a button into a plain tile once the grant is gone, which drops focus on the page: the
   // inline Undo takes it, or the tile itself when there is no undo, so the keyboard stays where the person was.
-  const plainRef = useRef<HTMLDivElement>(null);
+  const plainRef = useRef<HTMLDivElement>(null), plainId = useId();
   const revoked = Boolean(recent) && t.state !== "lit";
   useEffect(() => {
     if ((hasUndo || revoked) && focusIsLost()) (undoRef.current ?? plainRef.current)?.focus();
@@ -254,7 +257,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
         : lastUsed !== undefined && <span class="cmap-last" data-testid="cmap-last">{lastUsedText(lastUsed)}</span>}
       {(t.state === "off" || t.perUse || t.autoGranted) && (
         <span class="cmap-tags" aria-hidden="true">
-          {t.state === "off" && <span class="cmap-tag">Off</span>}
+          {t.state === "off" && <span class="cmap-tag">{mode === "installed" ? "Not allowed" : "Off"}</span>}
           {t.perUse && <span class="cmap-tag">Asks each time</span>}
           {t.autoGranted && <span class="cmap-tag">Automatic</span>}
         </span>
@@ -278,6 +281,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
   const revokes = mode === "installed" && onRevoke && t.state === "lit" && !t.autoGranted;
+  const allows = mode === "installed" && onAllow && t.state === "off";
   // "Tick it again": a tile revoked from the map that can still come back is a button whose press is its Undo.
   const putsBack = mode === "installed" && t.state !== "lit" && recent?.onUndo;
   if (putsBack && recent) {
@@ -309,17 +313,19 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
       </li>
     );
   }
-  if (toggles || revokes) {
+  if (toggles || revokes || allows) {
     return (
       <li class="cmap-cell" data-grid-cell>
         <button type="button" {...attrs} data-grid-focus tabIndex={tabIndex} aria-disabled={busy ? "true" : undefined}
           aria-pressed={toggles ? t.state === "lit" : undefined}
-          onClick={() => { if (busy) return; if (toggles) onToggle?.(t.id, t.state !== "lit"); else onRevoke?.(t.id); }}>{body}</button>
+          onClick={() => { if (busy) return; if (toggles) onToggle?.(t.id, t.state !== "lit"); else if (allows) onAllow(t.id); else onRevoke?.(t.id); }}>{body}</button>
         {after}
       </li>
     );
   }
-  return <li class="cmap-cell" data-grid-cell><div ref={plainRef} {...attrs} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
+  // The arrows stop here too, so it says what it is: a group, called by the words in it.
+  // biome-ignore lint/a11y/useSemanticElements: a tile of plain words, not a fieldset of a form
+  return <li class="cmap-cell" data-grid-cell><div ref={plainRef} {...attrs} id={plainId} role="group" aria-labelledby={plainId} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
 }
 
 /**
@@ -327,7 +333,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
  * the app's own reason, and what was switched off in a review. The line for the tile in focus or under the pointer is
  * lit with it. A plain list: every action stays on the tiles.
  */
-function PlainWords({ uid, says, off, current }: { uid: string; says: readonly PlainLine[]; off: readonly string[]; current?: string }) {
+function PlainWords({ uid, says, off, installed, current }: { uid: string; says: readonly PlainLine[]; off: readonly string[]; installed?: boolean; current?: string }) {
   return (
     <section class="cmap-says" aria-labelledby={`${uid}-says`} data-testid="cmap-says">
       <div class="cmap-says-h" id={`${uid}-says`}>In plain words</div>
@@ -346,13 +352,16 @@ function PlainWords({ uid, says, off, current }: { uid: string; says: readonly P
         {off.length > 0 && (
           <li data-says-off="">
             <span class="cmap-dot" data-off="" aria-hidden="true" />
-            <span class="cmap-says-text muted">Switched off: {andList(off)}. It won't get {off.length === 1 ? "this" : "these"}.</span>
+            <span class="cmap-says-text muted">{installed ? `Not allowed: ${andList(off)}.` : `Switched off: ${andList(off)}. It won't get ${off.length === 1 ? "this" : "these"}.`}</span>
           </li>
         )}
       </ul>
     </section>
   );
 }
+
+/** A yes from a review or a dev folder has no undo, but it can be given again at any time (AllowAccess.tsx). */
+export const ALLOW_AGAIN = "You can allow it again on its page in the Library";
 
 type MapGrant = Pick<Grant, "id" | "capability" | "decision" | "grantedBy">;
 export type MapNotify = (text: string, o?: { action?: string; onAction?: () => void; icon?: string; ttl?: number }) => void;
@@ -361,12 +370,12 @@ export type MapNotify = (text: string, o?: { action?: string; onAction?: () => v
  * Press-to-revoke on an installed app's map, with its undo. A press revokes everything held for that capability; when
  * every grant it took is one the host keeps a tombstone for, a toast with Undo and the tile's inline "Revoked · Undo"
  * put back exactly those grants (never a new or wider one: the host re-inserts the stored grant). Otherwise the tile
- * says there is no undo here. `notify` is the shell's toast; `reload` refetches the app.
+ * says how to allow it again. `notify` is the shell's toast; `reload` refetches the app.
  * Round fifty-five: a revoke that can be put back is kept in the window's put-backs (touchPutBack.ts) for 10 minutes, keyed by
  * `appId`, so it is still there after leaving the page and coming back, and a revoke made on Settings' across-apps map shows
  * here as a revoked tile too. Every place shares one put-back per press.
  */
-export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; appId?: string; appName: string; notify: MapNotify; reload: () => void }) {
+export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; appId?: string; appName: string; notify: MapNotify; reload: () => void; /** How a revoke with no undo is given back, said where the map is not on the app's own page. */ again?: string }) {
   const act = useAction();
   // Only a revoke with no undo stays here, for its note's 10 seconds; one Mini can put back lives in the window's put-backs.
   const [notes, setNotes] = useState<Record<string, { r: MapRevoke; note: string }>>({});
@@ -399,7 +408,6 @@ export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; a
   };
   const revoke = async (id: string) => {
     const { api, grants, appName, appId, notify, reload } = live.current;
-    const held = grants.filter((g) => g.capability === id && g.decision !== "deny");
     const r = await act.run(() => revokeFromMap(api, grants, id));
     if (!r) return;
     // Round sixty-nine: the app's open views are told at once that it lost the area (frame/touchTold.ts); the toast, once
@@ -414,8 +422,7 @@ export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; a
       keepPutBack({ appId: key, appName, r });
       notify(withTold(lost, appName, tell ? await tell : false), { action: "Undo", onAction: () => { void undo(r); }, ttl: TOUCH_UNDO_MS });
     } else {
-      const fromInstall = held.some((g) => r.deleted.includes(g.id) && g.grantedBy === "user");
-      const note = fromInstall ? "Allowed when it was installed, so there is no undo here" : "There is no undo here";
+      const note = live.current.again ?? ALLOW_AGAIN;
       setNotes((cur) => ({ ...cur, [id]: { r, note } }));
       timers.current.set(id, { r, t: setTimeout(() => dropNote(id, r), TOUCH_UNDO_MS) });
       notify(withTold(`${lost}. ${note}.`, appName, tell ? await tell : false));

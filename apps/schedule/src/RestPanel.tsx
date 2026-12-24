@@ -1,18 +1,16 @@
-// "Move the rest of the day" (Labs) as it is drawn: one line above the grid while today's plan no longer holds, and the panel beside
-// Week and Day (a sheet in a narrow pane) that shows where everything would go. What it all means is in useRestOfDay.ts.
-import { Button, Checkbox, Icon, IconButton, Segmented, Sheet } from "@mini/kit";
-import type { ComponentChildren } from "preact";
+// "Move the rest of the day" (Labs) as it is drawn: one line above the grid while Focus goes on into the next block, and the panel
+// beside Week and Day (a sheet in a narrow pane) that shows where everything would go. What it all means is in useRestOfDay.ts.
+import { Button, Checkbox, Disclosure, Icon, IconButton, Segmented, Sheet } from "@mini/kit";
 import { useEffect, useId, useRef } from "preact/hooks";
-import { shortLength, workDay } from "./lengths";
-import { MINUTE, addDays, clock, daysBetween, rangeLabel, startOfDay, type Span } from "./model";
-import { moves, type Later } from "./restOfDay";
+import { shortLength } from "./lengths";
+import { MINUTE, clock, daysBetween, rangeLabel, type Span } from "./model";
+import { LATER, moves, type Overrun } from "./restOfDay";
 import { listWords } from "./river";
 import { whenSaid } from "./taskBlocks";
-import type { RestLine, RestOfDay, Row } from "./useRestOfDay";
+import type { RestOfDay, Row } from "./useRestOfDay";
 
 const SHEET_WIDTH = 420;
-const CHOICES: { value: string; label: string }[] = [{ value: "15", label: "15 min" }, { value: "30", label: "30 min" }, { value: "45", label: "45 min" }, { value: "60", label: "1 hr" }, { value: "now", label: "From now" }];
-const laterOf = (v: string): Later => (v === "15" ? 15 : v === "45" ? 45 : v === "60" ? 60 : v === "now" ? "now" : 30);
+const CHOICES = [...LATER.map((m) => ({ value: String(m), label: shortLength(m * MINUTE) })), { value: "now", label: "From now" }];
 const quoted = (s: string) => `“${s}”`;
 const blocksWord = (n: number) => `${n} ${n === 1 ? "block" : "blocks"}`;
 
@@ -24,132 +22,73 @@ const nextWhen = (s: Span, now: number, hour12: boolean): string => (daysBetween
 /** When a row is after all of this, and what is behind it, in words. */
 function When({ row, now, hour12 }: { row: Row; now: number; hour12: boolean }) {
   const { block: b, end, placed } = row, range = rangeLabel(b.start, b.end, hour12);
-  if (!row.taken) return <span>{row.group === "earlier" ? `Was ${range}` : row.freed ? <><s>{range}</s> open again</> : `Stays at ${range}`}</span>;
-  if (row.short && !moves(b, end)) return <><span>No room left today. Stays at {range}</span>{row.over && <span class="rest-warn"><Icon name="warn" size={12} />Overlaps {quoted(row.over)}</span>}</>;
-  if (!moves(b, end) && !placed?.stops) return <span>Stays at {range}</span>;
-  const stops = placed?.stops;
-  if (placed?.goesOn) {
+  if (!row.taken) return <span>{row.group === "earlier" ? `Was ${range}` : `Stays at ${range}`}</span>;
+  if (placed?.goesOn && (placed.until !== undefined || moves(b, end))) {
     return <>
       <span><span class="rest-to">Goes on until {clock(end.end, hour12)}</span>{moves(b, end) && <> <span class="rest-was">was {clock(b.end, hour12)}</span></>}</span>
-      {stops && <span>{quoted(stops.for)} starts then. {shortLength(stops.open * MINUTE)} after it stay open, to finish.</span>}
+      {placed.until !== undefined && <span>{quoted(placed.until)} starts then</span>}
     </>;
   }
   return <>
-    <span><span class="rest-to">{row.short ? nextWhen(end, now, hour12) : rangeLabel(end.start, end.end, hour12)}</span> <span class="rest-was">was {clock(b.start, hour12)}</span></span>
+    {moves(b, end) ? <span><span class="rest-to">{row.short ? nextWhen(end, now, hour12) : rangeLabel(end.start, end.end, hour12)}</span> <span class="rest-was">was {clock(b.start, hour12)}</span></span> : <span>Stays at {range}</span>}
     {row.short && <span>No room left today</span>}
-    {placed?.before && <span>Before {quoted(placed.before)}, so that more fits today</span>}
   </>;
 }
 
-function RestRow({ rest, row, now, hour12 }: Common & { row: Row }) {
-  const { block: b } = row, title = <span class="fit-title" title={b.title}>{b.title}</span>;
-  const sub = <span class="fit-sub">{row.group === "done" && !row.freed && <span>The task is done. Tick to free this time</span>}<When row={row} now={now} hour12={hour12} /></span>;
+function Rows({ rows, rest, now, hour12 }: Common & { rows: Row[] }) {
   return (
-    <li class={`fit-task${row.taken && moves(b, row.end) ? " goes" : ""}`} data-rest={b.id}>
-      {rest.finding ? <div class="rest-one">{title}{sub}</div>
-        : <Checkbox checked={row.group === "done" ? row.freed : row.taken} disabled={rest.writing} label={title} sub={sub} onChange={(v) => (row.group === "done" ? rest.free(b.id, v) : rest.tick(b.id, v))} />}
-    </li>
-  );
-}
-
-function Rows({ rows, title, about, ...common }: Common & { rows: Row[]; /** Left out, the panel's own heading says it. */ title?: string; about?: string }) {
-  const heading = useId();
-  if (rows.length === 0) return null;
-  return (
-    <section {...(title ? { "aria-labelledby": heading } : {})}>
-      {title && <h3 id={heading}>{title}</h3>}
-      {about && <p class="fit-by rest-about">{about}</p>}
-      <ul class="fit-list">{rows.map((r) => <RestRow key={r.block.id} row={r} {...common} />)}</ul>
-    </section>
-  );
-}
-
-/**
- * What the grid shows, for a pane where the panel lies over it: the rest of the day as two lanes, as it was planned and as it would
- * be, with what stays going through both. The list below says the same, so it is only for the eye.
- */
-function Lanes({ rows, stays, now, hour12 }: { rows: Row[]; stays: Span[]; now: number; hour12: boolean }) {
-  const day = startOfDay(now), shown = rows.filter((r) => r.taken && r.group !== "earlier");
-  const all = [...shown.flatMap((r) => [r.block as Span, r.end]), ...stays].filter((s) => s.end > now && s.start < addDays(day, 1));
-  const from = new Date(Math.min(now, ...shown.map((r) => r.block.start))).setMinutes(0, 0, 0), to = Math.min(addDays(day, 1), Math.max(workDay(day).to, ...all.map((s) => s.end)));
-  if (shown.length === 0 || to <= from) return null;
-  const at = (s: Span) => ({ left: `${(Math.max(0, s.start - from) / (to - from)) * 100}%`, width: `${(Math.max(0, Math.min(to, s.end) - Math.max(from, s.start)) / (to - from)) * 100}%` });
-  const here = (s: Span) => s.end > from && s.start < to;
-  return (
-    <div class="rest-lanes" aria-hidden="true">
-      <div class="rest-track">
-        {stays.filter(here).map((s) => <span key={`s${s.start}-${s.end}`} class="stay" style={at(s)} />)}
-        {shown.filter((r) => here(r.block)).map((r) => <span key={`a${r.block.id}`} class="before" style={at(r.block)} />)}
-        {shown.filter((r) => here(r.end)).map((r) => <span key={`b${r.block.id}`} class={`after${moves(r.block, r.end) ? " goes" : ""}`} style={at(r.end)} />)}
-        <span class="at" style={{ left: `${((now - from) / (to - from)) * 100}%` }} />
-      </div>
-      <div class="rest-ends"><span>{clock(from, hour12)}</span><span>{clock(to, hour12)}</span></div>
-    </div>
+    <ul class="fit-list">{rows.map((row) => (
+      <li key={row.block.id} class="fit-task" data-rest={row.block.id}>
+        <Checkbox checked={row.taken} disabled={rest.writing} onChange={(v) => rest.tick(row.block.id, v)}
+          label={<span class="fit-title" title={row.block.title}>{row.block.title}</span>} sub={<span class="fit-sub"><When row={row} now={now} hour12={hour12} /></span>} />
+      </li>
+    ))}</ul>
   );
 }
 
 /** What the chosen step does, in one sentence. */
-function stepSaid(rest: RestOfDay): string {
-  const first = rest.on ?? rest.rows.find((r) => r.taken)?.block;
+function stepSaid({ on, rows, later }: RestOfDay): string {
+  const first = on ?? rows.find((r) => r.taken)?.block;
   if (!first) return "";
-  if (rest.later === "now") return `${quoted(first.title)} starts now, at its full length. The rest moves only as far as it has to.`;
-  const by = shortLength(rest.later * MINUTE);
-  return `${quoted(first.title)} ${rest.on ? `goes on ${by} longer` : `starts ${by} later`}. The rest moves only as far as it has to.`;
+  const does = later === "now" ? "starts now, at its full length" : `${on ? "goes on" : "starts"} ${shortLength(later * MINUTE)} ${on ? "longer" : "later"}`;
+  return `${quoted(first.title)} ${does}. The rest moves only as far as it has to.`;
 }
 
-/** The days the ones without room would go to, as one choice. */
-function nextLabel(spans: Span[], now: number): string {
-  const days = new Set(spans.map((s) => startOfDay(s.start))), [one] = days;
-  if (days.size !== 1 || one === undefined) return "Next open times";
-  return daysBetween(now, one) === 1 ? "Tomorrow" : new Date(one).toLocaleDateString(undefined, { weekday: "long", ...(daysBetween(now, one) > 6 ? { month: "short", day: "numeric" } : {}) });
-}
-
-function Body({ rest, now, hour12, lanes }: Common & { lanes: ComponentChildren }) {
-  const of = (g: Row["group"]) => rest.rows.filter((r) => r.group === g);
-  const common = { rest, now, hour12 };
-  const planned = of("rest"), step = rest.finding ? "" : stepSaid(rest);
+function Body({ rest, ...at }: Common) {
+  const planned = rest.rows.filter((r) => r.group === "rest"), others = rest.rows.filter((r) => r.group !== "rest");
+  const heading = useId(), step = stepSaid(rest);
   return (
     <>
-      {!rest.finding && rest.rows.length > 0 && <div class="rest-step">
-        <Segmented kind="choice" label="How much later" value={String(rest.later)} items={CHOICES} onChange={(v) => rest.setLater(laterOf(v))} />
+      {rest.rows.length > 0 && <div class="rest-step">
+        <Segmented kind="choice" label="How much later" value={String(rest.later)} items={CHOICES} onChange={(v) => rest.setLater(LATER.find((m) => String(m) === v) ?? "now")} />
         {step && <p class="fit-by">{step}</p>}
       </div>}
-      {lanes}
-      {rest.finding ? <Rows rows={rest.rows} {...common} />
-        : <>
-            {planned.length > 0 ? <Rows rows={planned} title="Time you set aside" {...common} />
-              : <p class="fit-by" role="status">None of the time you set aside for tasks or focus is left today.{rest.rows.length > 0 ? " You can still tick something below." : ""}</p>}
-            <Rows rows={of("done")} title="Done already" {...common} />
-            <Rows rows={of("earlier")} title="Earlier today, still open" {...common} />
-            <Rows rows={of("own")} title="Your other events" about="These stay, unless you tick them. Something like an appointment cannot always move." {...common} />
-          </>}
+      {planned.length === 0 ? <p class="fit-by" role="status">None of the time you set aside for tasks or focus is left today.</p>
+        : <section aria-labelledby={heading}><h3 id={heading}>Time you set aside</h3><Rows rows={planned} rest={rest} {...at} /></section>}
+      {others.length > 0 && <Disclosure title={`Other blocks today (${others.length})`} sub="These stay unless you tick them" defaultOpen={planned.length === 0}><Rows rows={others} rest={rest} {...at} /></Disclosure>}
     </>
   );
 }
 
-/** Beside the button, since it is part of what the button does: what has no room today, and one choice for all of it. */
-function Foot({ rest, now, onClose }: { rest: RestOfDay; now: number; onClose: () => void }) {
-  const short = rest.rows.filter((r) => r.short), spans = short.flatMap((r) => rest.next.get(r.block.id) ?? []);
-  const { moving, freeing } = rest, all = moving + freeing;
-  const said = rest.note ?? (all === 0 && rest.rows.some((r) => r.taken) ? (rest.finding ? "No other open time was found." : "Nothing has to move.") : "");
+/** What has no room today, with one choice for all of it, stands by the button: it is part of what the button does. */
+function Foot({ rest, onClose }: { rest: RestOfDay; onClose: () => void }) {
+  const { moving, writing } = rest, short = rest.rows.filter((r) => r.short).map((r) => quoted(r.block.title));
   return (
     <div class="fit-foot">
-      {short.length > 0 && spans.length > 0 && <div class="rest-short">
-        <p>{listWords(short.slice(0, 2).map((r) => quoted(r.block.title)))}{short.length > 2 ? ` and ${short.length - 2} more` : ""} {short.length === 1 ? "does" : "do"} not fit today.</p>
-        <Segmented kind="choice" label="What does not fit today" value={rest.rest} onChange={rest.setRest} items={[{ value: "next", label: nextLabel(spans, now) }, { value: "stay", label: "Leave as it is" }]} />
+      {short.length > 0 && <div class="rest-short">
+        <p>{listWords(short.length > 3 ? [...short.slice(0, 2), `${short.length - 2} more`] : short)} {short.length === 1 ? "does" : "do"} not fit today.</p>
+        {rest.hasNext && <Segmented kind="choice" label="What does not fit today" value={rest.rest} onChange={rest.setRest} items={[{ value: "next", label: "Next open time" }, { value: "stay", label: "Leave as it is" }]} />}
       </div>}
       {/* Another step redraws the list above: what came of it is said once, and on the button for everyone else. */}
-      <p class="sr-only" role="status">{all > 0 && !rest.writing ? `${blocksWord(moving)} would move${short.length > 0 ? `, ${short.length} with no room today` : ""}.` : ""}</p>
-      <p class="fit-said" role="status">{said}</p>
+      <p class="sr-only" role="status">{moving > 0 && !writing ? `${blocksWord(moving)} would move.` : ""}</p>
+      <p class="fit-said" role="status">{rest.note ?? (moving === 0 && rest.rows.some((r) => r.taken) ? "Nothing has to move." : "")}</p>
       <div class="fit-do">
-        {all > 0 && <Button kind="primary" disabled={rest.writing} onClick={rest.move}>{rest.writing ? "Moving…" : moving === 0 ? `Free ${blocksWord(freeing)}` : `Move ${blocksWord(moving)}${freeing > 0 ? ` and free ${freeing}` : ""}`}</Button>}
-        <Button kind="ghost" disabled={rest.writing} onClick={onClose}>{all > 0 ? "Cancel" : "Close"}</Button>
+        {moving > 0 && <Button kind="primary" disabled={writing} onClick={rest.move}>{writing ? "Moving…" : `Move ${blocksWord(moving)}`}</Button>}
+        <Button kind="ghost" disabled={writing} onClick={onClose}>{moving > 0 ? "Cancel" : "Close"}</Button>
       </div>
     </div>
   );
 }
-
-const sub = (othersSeeBusy: boolean) => `Nothing moves until you press Move, and meetings stay. ${othersSeeBusy ? "Others here see only that you are busy then." : "Nobody is told."}`;
 
 export interface RestPanelProps extends Common {
   narrow: boolean;
@@ -158,45 +97,34 @@ export interface RestPanelProps extends Common {
 }
 
 /** Beside the grid in a wide pane, where the new times are drawn; a sheet over it in a narrow one. */
-export function RestPanel({ rest, now, hour12, narrow, othersSeeBusy, onClose }: RestPanelProps) {
-  const panel = useRef<HTMLElement>(null), heading = useId(), title = rest.finding ? "Find another time" : "Move the rest of today";
-  // A pressed dashed block leads to its own row; the sheet takes focus by itself.
-  useEffect(() => {
-    const box = rest.revealed && document.querySelector<HTMLElement>(`[data-rest="${CSS.escape(rest.revealed.id)}"] input`);
-    if (box) box.focus(); else if (!narrow) (panel.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? panel.current)?.focus({ preventScroll: true });
-  }, [narrow, rest.revealed]);
-  if (narrow) {
-    const lanes = <Lanes rows={rest.rows} stays={rest.stays} now={now} hour12={hour12} />;
-    return <Sheet title={title} sub={sub(othersSeeBusy)} width={SHEET_WIDTH} scrim onClose={onClose} footer={<Foot rest={rest} now={now} onClose={onClose} />}><div class="fit-body rest-body"><Body rest={rest} now={now} hour12={hour12} lanes={lanes} /></div></Sheet>;
-  }
+export function RestPanel({ narrow, othersSeeBusy, onClose, ...common }: RestPanelProps) {
+  const panel = useRef<HTMLElement>(null), heading = useId(), title = "Move the rest of today";
+  const sub = `Nothing moves until you press Move, and meetings stay. ${othersSeeBusy ? "Others here see only that you are busy then." : "Nobody is told."}`;
+  // The sheet takes focus by itself.
+  useEffect(() => { if (!narrow) (panel.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? panel.current)?.focus({ preventScroll: true }); }, [narrow]);
+  if (narrow) return <Sheet title={title} sub={sub} width={SHEET_WIDTH} scrim onClose={onClose} footer={<Foot rest={common.rest} onClose={onClose} />}><div class="fit-body"><Body {...common} /></div></Sheet>;
   return (
     <aside ref={panel} class="fit-panel rest-panel" tabIndex={-1} aria-labelledby={heading} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>
-      <header class="fit-head"><div><h2 id={heading}>{title}</h2><p>{sub(othersSeeBusy)}</p></div><IconButton icon="x" label="Close" onClick={onClose} /></header>
-      <div class="fit-body fit-scroll rest-body"><Body rest={rest} now={now} hour12={hour12} lanes={null} /></div>
-      <Foot rest={rest} now={now} onClose={onClose} />
+      <header class="fit-head"><div><h2 id={heading}>{title}</h2><p>{sub}</p></div><IconButton icon="x" label="Close" onClick={onClose} /></header>
+      <div class="fit-body fit-scroll"><Body {...common} /></div>
+      <Foot rest={common.rest} onClose={onClose} />
     </aside>
   );
 }
 
-/** What changed, in a sentence that is about the day and not about the person, and what a press would show. */
-export function restLineSays(line: RestLine, hour12: boolean): { said: string; press: string } {
-  if (line.kind === "late") {
-    const { block, next, until, later } = line.over;
-    return { said: `${block ? quoted(block.title) : "Focus"} goes on until ${clock(until, hour12)}, and ${quoted(next.title)} is planned for ${clock(next.start, hour12)}.`, press: `Move the rest by ${shortLength(later * MINUTE)}` };
-  }
-  const [one] = line.all;
-  return line.all.length === 1 && one ? { said: `${quoted(one.block.title)} now overlaps ${quoted(one.with.title)}.`, press: "Find it another time" }
-    : { said: `${blocksWord(line.all.length)} now overlap ${one && line.all.every((o) => o.with.id === one.with.id) ? quoted(one.with.title) : "other events today"}.`, press: "Find other times" };
-}
+/** A pressed dashed block leads to its own row. */
+export const toRow = (id: string): void => document.querySelector<HTMLElement>(`[data-rest="${CSS.escape(id)}"] input`)?.focus();
 
-export function RestLineView({ rest, line, hour12 }: { rest: RestOfDay; line: RestLine; hour12: boolean }) {
-  const { said, press } = restLineSays(line, hour12);
+/** "“Write the spec” goes on until 11:10 AM, and “Budget sheet” is planned for 11 AM." About the day, not about the person. */
+export function RestLine({ rest, line, hour12 }: { rest: RestOfDay; line: Overrun; hour12: boolean }) {
   return (
     <section class="hold-line rest-line" aria-label="Today’s plan">
       <Icon name="clock" size={13} />
-      <span class="hold-said" role="status">{said}</span>
-      <Button size="sm" haspopup="dialog" onClick={rest.follow}>{press}</Button>
-      <IconButton icon="x" size={14} label="Hide this for today" onClick={rest.dismiss} />
+      <span class="hold-said" role="status">{line.block ? quoted(line.block.title) : "Focus"} goes on until {clock(line.until, hour12)}, and {quoted(line.next.title)} is planned for {clock(line.next.start, hour12)}.</span>
+      <span class="landed-acts">
+        <Button size="sm" haspopup="dialog" onClick={rest.start}>Move the rest…</Button>
+        <Button size="sm" kind="ghost" onClick={rest.hide}>Leave it</Button>
+      </span>
     </section>
   );
 }

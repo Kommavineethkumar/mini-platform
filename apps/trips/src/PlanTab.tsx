@@ -110,7 +110,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
       {menu && at && (menu.days ? (
         <Popover x={menu.x} y={menu.y} width={MENU} label={`Move ${at.text} to`} onClose={() => setMenu(null)}>
           {days.filter((d) => d.day !== at.day).map((d) => <MenuItem key={d.day} sub={`Day ${d.number}`} onClick={ask(() => void move(at, d.day))}>{d.title}</MenuItem>)}
-          {at.day && <MenuItem onClick={ask(() => void move(at, ""))}>Ideas</MenuItem>}
+          {at.day && <MenuItem key="ideas" onClick={ask(() => void move(at, ""))}>Ideas</MenuItem>}
         </Popover>
       ) : (
         <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.text}`} onClose={() => setMenu(null)}>
@@ -119,7 +119,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
           <MenuSep />
           {next && <MenuItem icon="down" shortcut="Alt+Down" onClick={ask(() => void move(at, next))}>{`Move to ${dayTitle(next)}`}</MenuItem>}
           {back && <MenuItem icon="up" shortcut="Alt+Up" onClick={ask(() => void move(at, back))}>{`Move to ${dayTitle(back)}`}</MenuItem>}
-          {days.length > 1 && <MenuItem icon="right" onClick={() => setMenu({ ...menu, days: true })}>Move to another day…</MenuItem>}
+          {days.length > 1 && <MenuItem icon="move" onClick={() => setMenu({ ...menu, days: true })}>Move to another day…</MenuItem>}
           {at.day && <MenuItem icon="star" onClick={ask(() => void move(at, ""))}>Move to Ideas</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>

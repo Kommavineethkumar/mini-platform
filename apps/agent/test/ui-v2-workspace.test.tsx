@@ -361,13 +361,13 @@ describe("4 · Queue tray, and plan and review cards", () => {
     expect(c.session.resume).toHaveBeenCalled();
   });
 
-  it("Approve & Execute approves the plan of the chat's last run", async () => {
+  it("Approve & execute approves the plan of the chat's last run", async () => {
     const { c } = await setup();
     await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan, interactionMode: "plan" })]);
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     await show(c);
     expect(root.querySelector('[aria-label="Plan: Tag the notes"]')).not.toBeNull();
-    await click(btn("Approve & Execute", root));
+    await click(btn("Approve & execute", root));
     expect(approve).toHaveBeenCalledWith("conv_1", plan, undefined);
   });
 
@@ -413,7 +413,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
     const replacement = { ...plan, id: "plan_2", title: "Review the note titles" };
     await c.store.modifyConversation("conv_1", latest => { latest.activePlan = replacement; });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Approve & Execute", root));
+    await click(btn("Approve & execute", root));
     await vi.waitFor(async () => {
       expect((await c.store.getConversation("conv_1"))?.activePlan).toEqual(replacement);
       expect(send).not.toHaveBeenCalled();
@@ -463,7 +463,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
       return when === "before" ? modify(...args) : saved;
     });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Approve & Execute", root));
+    await click(btn("Approve & execute", root));
     await started;
     try {
       await act(async () => { await c.open("conv_2"); });
@@ -747,6 +747,10 @@ describe("6 · Inspector", () => {
     return r;
   };
   const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
+  /** Undo beside a change in "Changes you can undo". */
+  const undoOf = (el: ParentNode) => byLabel("Undo this reply's changes to 1 file: Before the edit", el as HTMLElement);
+  const undoes = (c: Controller) => vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (_id, o) => (o?.dryRun
+    ? { restored: 0, errors: [], steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" as const }] } : { restored: 1, errors: [] }));
   const tab = (name: string) => must([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name), `the ${name} tab`);
   // The sections that are not tabs are rows of the Inspector's "More sections" menu.
   const sectionRows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More sections"] [role="menuitem"]')];
@@ -770,38 +774,47 @@ describe("6 · Inspector", () => {
     expect(body.textContent).toContain("Mode" + "Work");
     await click(btn("See steps", body));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "r1" } });
-    expect(must(body.querySelector(".ag-checkpoint-list"), "the checkpoint list").textContent).toContain("Before the edit");
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    await click(byLabel("Restore files of checkpoint Before the edit", body));
+    expect(must(body.querySelector(".ag-checkpoint-list"), "the changes you can undo").textContent).toContain("Before the edit");
+    const restore = undoes(c);
+    // As under the reply: the press only checks, and asks once.
+    await click(undoOf(body));
     await settle();
-    expect(restore).toHaveBeenCalledWith("cp_1");
-    expect(body.textContent).toContain("Restored 1 file.");
+    expect(restore.mock.calls).toEqual([["cp_1", { dryRun: true }]]);
+    await click(btn("Yes, undo", body));
+    await settle();
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { targets: [{ path: "src/a.ts", action: "editor.write.v1" }] });
+    expect(body.textContent).toContain("Put back 1 file.");
     await click(byLabel("Close inspector", pane()));
     expect(root.querySelector(".ag-inspector")).toBeNull();
   });
 
-  it("Run: claims one checkpoint restore before repaint", async () => {
+  it("Run: claims one undo before repaint", async () => {
     const { c } = await openOn();
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    const button = byLabel("Restore files of checkpoint Before the edit", pane());
-    assert(button, "Missing checkpoint restore button");
-    await act(() => { button.click(); button.click(); });
+    const restore = undoes(c);
+    await click(undoOf(pane()));
     await settle();
-    expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
-    expect(pane().textContent).toContain("Restored 1 file.");
+    const yes = must(btn("Yes, undo", pane()), "the confirmation");
+    await act(() => { yes.click(); yes.click(); });
+    await settle();
+    expect(restore.mock.calls.filter(([, o]) => !o?.dryRun)).toHaveLength(1);
+    expect(pane().textContent).toContain("Put back 1 file.");
   });
 
-  it("Run: a checkpoint button is retired as soon as Inspector closes", async () => {
+  it("Run: an undo waiting for its answer is retired as soon as Inspector closes", async () => {
     const { c } = await openOn();
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    const close = byLabel("Close inspector", pane());
-    const stale = byLabel("Restore files of checkpoint Before the edit", pane());
-    assert(close && stale, "Missing inspector close or restore button");
-    await act(() => { close.click(); stale.click(); });
-    expect(restore).not.toHaveBeenCalled();
+    const restore = undoes(c);
+    const writes = () => restore.mock.calls.filter(([, o]) => !o?.dryRun);
+    await click(undoOf(pane()));
+    await settle();
+    const stale = must(btn("Yes, undo", pane()), "the confirmation");
+    await click(byLabel("Close inspector", pane()));
+    await act(() => { stale.click(); });
+    expect(writes()).toEqual([]);
     await click(await headerAction("Details"));
-    await click(byLabel("Restore files of checkpoint Before the edit", pane()));
-    expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
+    await click(undoOf(pane()));
+    await settle();
+    await click(btn("Yes, undo", pane()));
+    expect(writes()).toHaveLength(1);
   });
 
   it("Plan and Files: the chat's plan with its actions, and what the run changed", async () => {
@@ -812,7 +825,7 @@ describe("6 · Inspector", () => {
     expect(tab("Plan").getAttribute("aria-selected")).toBe("true");
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     expect(must(pane().querySelector('[aria-label="Plan: Tag the notes"]'), "the plan").textContent).toContain("List the notes");
-    await click(btn("Approve & Execute", pane()));
+    await click(btn("Approve & execute", pane()));
     expect(approve).toHaveBeenCalled();
     await click(tab("Changes"));
     expect(must(pane().querySelector(".ag-inspector-body"), "the inspector body").getAttribute("aria-label")).toBe("Changes");

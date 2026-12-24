@@ -6,9 +6,12 @@ import type { Context, InvokeResponse } from "@mini/sdk";
 import { ID, SENT_MAX, arrived, needsOf, peopleOf, sentOf, surelySent, tasksOf, type BoardNow, type BoardTask, type Sent } from "./model";
 
 export const CREATE = "teamboard.task.create.v1";
-const TASKS = "teamboard.tasks.list.v1", PEOPLE = "teamboard.project.people.v1", FIELDS = "teamboard.fields.list.v1";
+/** Moving a task to the board's last column, and back (finish.ts). */
+export const UPDATE = "teamboard.task.update.v1";
+export const TASKS = "teamboard.tasks.list.v1";
+const PEOPLE = "teamboard.project.people.v1", FIELDS = "teamboard.fields.list.v1";
 /** Every action of Board that Notes calls (manifest.json lists the same). */
-export const BOARD_ACTIONS: readonly string[] = [TASKS, PEOPLE, FIELDS, CREATE];
+export const BOARD_ACTIONS: readonly string[] = [TASKS, PEOPLE, FIELDS, CREATE, UPDATE];
 /** The most tasks Board lists at once. */
 const MOST = 500;
 
@@ -81,7 +84,7 @@ async function changeSent(deps: BoardDeps, noteId: string, change: (all: Sent[])
   throw new Error("Another window is changing it.");
 }
 const settleSent = (deps: BoardDeps, noteId: string, key: string, id: string | null) =>
-  changeSent(deps, noteId, (all) => (id ? all.map((s) => (s.key === key ? { key, board: s.board, words: s.words, title: s.title, id, at: s.at } : s)) : all.filter((s) => s.key !== key)));
+  changeSent(deps, noteId, (all) => (id ? all.map((s) => (s.key === key ? { key, board: s.board, words: s.words, title: s.title, id, at: s.at, ...(s.decision ? { decision: true as const } : {}) } : s)) : all.filter((s) => s.key !== key)));
 
 const taken = (sent: readonly Sent[]): Set<string> => new Set(sent.flatMap((s) => (s.id ? [s.id] : [])));
 
@@ -107,6 +110,8 @@ export interface Adding {
   noteId: string; board: string; today: string;
   /** The line as it stands in the note. */
   words: string;
+  /** The line is a decision. */
+  decision?: boolean;
   input: Record<string, unknown> & { title?: unknown };
   /** The remembered lines this sheet knows about, its own included; this one is added. A line remembered elsewhere since then stops the send. */
   seen: Set<string>;
@@ -121,7 +126,7 @@ export interface Adding {
 /** Add one task. It answers in words the person can act on and never throws. */
 export async function addOne(deps: BoardDeps, a: Adding): Promise<Added> {
   const title = String(a.input.title ?? ""), key = (deps.newKey ?? newKey)(), before = a.tasks.flatMap((t) => (t.title === title ? [t.id] : [])).slice(0, 20);
-  const mark: Sent = { key, board: a.board, words: a.words, title, id: null, at: (deps.now ?? Date.now)(), ...(before.length ? { before } : {}) };
+  const mark: Sent = { key, board: a.board, words: a.words, title, id: null, at: (deps.now ?? Date.now)(), ...(before.length ? { before } : {}), ...(a.decision ? { decision: true } : {}) };
   let all: Sent[] | null;
   try {
     // Asked for before and never confirmed: it may have come since.
@@ -129,7 +134,7 @@ export async function addOne(deps: BoardDeps, a: Adding): Promise<Added> {
       const now = await readSent(deps, a.noteId, a.board), found = arrived(a.instead, await look(deps, a.instead.title), taken(now));
       if (found) { await settleSent(deps, a.noteId, a.instead.key, found.id); return { is: "added", id: found.id, title: found.title }; }
     }
-    all = await changeSent(deps, a.noteId, (now) => (surelySent(a.words, now.filter((s) => s.board === a.board && !a.seen.has(s.key)), a.today) ? null : [...now.filter((s) => s.key !== a.instead?.key), mark]));
+    all = await changeSent(deps, a.noteId, (now) => (surelySent(a.words, now.filter((s) => s.board === a.board && !a.seen.has(s.key)), a.today, a.decision) ? null : [...now.filter((s) => s.key !== a.instead?.key), mark]));
   } catch (e) {
     return { is: "failed", why: `It was not sent, because Notes could not check first. ${why(e)}` };
   }

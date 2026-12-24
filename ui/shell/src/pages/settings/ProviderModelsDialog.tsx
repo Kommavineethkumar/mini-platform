@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, IconButton, Pill } from "@mini/kit";
 import { api, type ModelProvider } from "../../api/client";
 import { useAction } from "../common/hooks";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import { ROUTING_TASKS, kindLabel, parseModels } from "./modelsLogic";
 import { clearRoutes, routesLost, saveModels } from "./providerUse";
 import "./providerModels.css";
@@ -28,6 +29,7 @@ export function ProviderModelsDialog({ provider: p, providers, routing, onClose,
     const all = box.current?.querySelectorAll<HTMLElement>(".pm-row .ib") ?? [];
     (all[Math.min(i, all.length - 1)] ?? box.current?.querySelector<HTMLElement>("input"))?.focus();
   }, [models]);
+  useRowStops(() => box.current, ".pm-row", models.length > STOPS_FROM);
   const name = kindLabel(p.kind);
   // Asking for the list needs the key, which the vault never gives back: only a provider without one can be asked from here.
   const canLook = !p.apiKeyItem && (p.kind === "ollama" || p.kind === "openai_compatible");
@@ -74,7 +76,7 @@ export function ProviderModelsDialog({ provider: p, providers, routing, onClose,
           {offered.slice(0, OFFERED).map((m) => <Button key={m} size="sm" icon="plus" label={`Add ${m}`} onClick={() => setModels([...models, m])}>{m}</Button>)}
           {offered.length > OFFERED && <span class="muted">and {offered.length - OFFERED} more. Type to find one.</span>}
         </fieldset> : <div class="muted pm-note">{typed.trim() ? "No other model has that in its name." : `Every model ${name} has is in the list.`}</div>)}
-        {lostNames.length > 0 && <div class="pm-note" role="status">{lostNames.join(", ")} {lostNames.length === 1 ? "uses" : "use"} a model you took out. {lostNames.length === 1 ? "It goes" : "They go"} back to the provider default.</div>}
+        {lostNames.length > 0 && <div class="pm-note" role="status">{lostNames.join(", ")} {lostNames.length === 1 ? "uses" : "use"} a model you took out. {lostNames.length === 1 ? "It goes" : "They go"} back to the default model.</div>}
         <ErrorNote error={save.error ?? look.error} />
       </div>
     </Dialog>

@@ -634,6 +634,10 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
 .rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }
 
+/* More choices in a routine's schedule (ui/CalendarFields.tsx) */
+.rc-cal-more { margin-top: var(--sp-2); }
+.rc-next ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
 /* Why a run started, under its line in the history. */
 .rc-why { display: block; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 
@@ -716,6 +720,27 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rf-note.ok { color: var(--ok-ink); }
 .rt-goes { padding-top: var(--sp-3); border-top: var(--bw) solid var(--hair); }
 .rt-goes-t { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+/* A run's question to the person (RunQuestion.tsx) */
+.rq { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; outline: none; font-size: var(--fs-sm); }
+.rq .pr-step:first-child { border-top: 0; }
+.rq-ask { padding: var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); background: var(--wash); box-shadow: var(--c-group-sh, inset 0 0 0 var(--bw) var(--hair)); scroll-margin-block: var(--sp-4); }
+.rq-set { margin: 0; padding: 0; border: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--sp-25); }
+.rq-q { padding: 0; margin: 0 0 var(--sp-25); font-size: var(--fs-lead); font-weight: var(--fw-semibold); color: var(--ink); overflow-wrap: anywhere; line-height: 1.35; }
+.rq-list { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 var(--bw) var(--hair); padding: var(--sp-1); min-width: 0; }
+.rq-many { max-height: 260px; overflow: auto; }
+.rq-opt { display: flex; flex-direction: column; min-width: 0; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); overflow-wrap: anywhere; }
+.rq-opt > .mini-radio { flex: 1; min-width: 0; }
+.rq-opt:hover { background: var(--hover); }
+.rq-opt[data-on] { background: var(--sel); }
+.rq-t { font-size: var(--fs-body); color: var(--ink); }
+.rq-none { padding: var(--sp-2); }
+.rq-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.rq-busy { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.rc-fail.waits { background: var(--warn-wash); }
+.rc-fail.waits { color: var(--ink); }
+.rc-fail.waits .rc-fail-t { color: var(--warn-ink); }
+.rc-step-t { align-self: end; padding-bottom: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-medium); }
+@media (forced-colors: active) { .rq-opt[data-on] { outline: 1px solid Highlight; outline-offset: -1px; } .rq-ask { border: 1px solid CanvasText; } }
 
 /* In a recipe's sheet: a need with a second line, and what a run leaves behind. */
 .rc-before .grow > .rc-sub { display: block; }

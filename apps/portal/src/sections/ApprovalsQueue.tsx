@@ -1,14 +1,15 @@
 // PTL-37: the kinds of request the Approvals queue gathers beside agent requests — listings, devices, joint runs and
 // project access — as chips with counts, the rows under each, and the decision for a listing. Each kind is decided
 // through the endpoint its own page already uses; joint runs open on the Runs with partners page, which holds the money check.
-import type { RefObject } from "preact";
+import type { RefObject, VNode } from "preact";
+import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Field, Kbd, ListRow, Tile, ago, useGrantReady } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { EmptyState, Note, confirmDialog, run, toast, useBusy } from "../kitx";
 import { useSession } from "../session";
-import { bare } from "../util";
+import { bare, fmtTime } from "../util";
 import { waitingWords } from "../sla";
 import { osName } from "../adminWords";
 import { KIND_LABEL, QUEUE_KINDS, jointTitle, listingSub, listingTitle, reasonError, type QueueCounts, type QueueKind } from "../approvalsQueue";
@@ -16,13 +17,14 @@ import { sponsorLine, type JointRun } from "../jointRun";
 import { CapabilitiesCard, ChangesCard, ScanCard } from "./ListingFacts";
 import { ownSubmissionNote } from "../listingChanges";
 import type { Device, Listing } from "../types";
-import { answered, Rows } from "../moves";
+import { answered, Rows, useShown } from "../moves";
 import { useDecline, usePageKeys, useRowKeys } from "../approvalKeys";
 
-export function QueueChips({ counts, kind, onPick, projectCountKnown = true }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void; projectCountKnown?: boolean }) {
+export function QueueChips({ counts, kind, onPick, projectCountKnown = true, projectFailed = false }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void; projectCountKnown?: boolean; projectFailed?: boolean }) {
   // A kind with nothing waiting is not a choice, except agent requests (their Decided list is behind that chip) and a
-  // count nobody has yet.
-  const shown = QUEUE_KINDS.filter((k) => counts[k] > 0 || k === kind || k === "agent" || (k === "project" && !projectCountKnown));
+  // count that could not be read. One kind alone is no choice at all: the list says what it is.
+  const shown = QUEUE_KINDS.filter((k) => counts[k] > 0 || k === kind || k === "agent" || (k === "project" && projectFailed));
+  if (shown.length < 2) return null;
   return (
     <ChipGroup label="Kind of request" class="pt-queue-chips">
       {shown.map((k) => <Chip key={k} pressed={kind === k} count={k === "project" && !projectCountKnown ? undefined : counts[k]} onClick={() => onPick(k)}>{KIND_LABEL[k]}</Chip>)}
@@ -126,13 +128,46 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
   );
 }
 
-/** A device's Approve, which waits half a second as its row appears or moves to another place in the list. */
-function ApproveDevice({ d, place, busy, onApprove }: { d: Device; place: number; busy: boolean; onApprove: () => void }) {
-  const ready = useGrantReady(`${d.id} ${place}`);
-  return <Button size="sm" disabled={busy || !ready} onClick={onApprove}>Approve</Button>;
+/**
+ * The chosen request beside its list, for the kinds that need no scan or reason: who asks and since when, what they would get
+ * and what a refusal means, and the two answers at the foot. Where Approve counts
+ * at once (`guard`) it waits half a second as another request comes into view.
+ */
+function RequestPanel({ id, icon, title, by, since, now, facts, gets, refused, busy, hint, guard = false, onDeny, onApprove }: {
+  id: string; icon: string; title: string; by: string; since: number | null | undefined; now?: number;
+  facts: [string, string][]; gets: string; refused: string; busy: boolean; hint: string; guard?: boolean; onDeny: () => void; onApprove: () => void;
+}) {
+  const box = useRef<HTMLElement>(null);
+  const ready = useGrantReady(id);
+  useShown(box, id);
+  return (
+    <section ref={box} class="pt-queue-detail" aria-label="The chosen request">
+      <ListRow lead={<Tile icon={icon} size={32} />} title={title} sub={[`${by} asked`, since ? ago(since) : ""].filter(Boolean).join(" · ")} wrap />
+      <dl class="pt-card-cells" aria-label="The request">
+        {[["Who asks", by] as const, ...facts, ...(since ? [["Since", `${fmtTime(since)}. ${waitingWords(since, now)}.`] as const] : [])].map(([k, v]) => (
+          <div key={k} class="pt-card-cell"><dt class="cap">{k}</dt><dd>{v}</dd></div>
+        ))}
+      </dl>
+      <div class="pt-queue-answers">
+        <p><b>If you approve</b><span>{gets}</span></p>
+        <p><b>If you deny</b><span>{refused}</span></p>
+      </div>
+      <div class="pt-queue-acts">
+        <span class="muted pt-queue-hint">{hint}</span>
+        <Button disabled={busy} onClick={onDeny}>Deny</Button>
+        <Button kind="primary" disabled={busy || (guard && !ready)} onClick={onApprove}>Approve</Button>
+      </div>
+    </section>
+  );
 }
 
-export function DeviceRows({ list, onDecided, now }: { now?: number; list: Device[]; onDecided: () => unknown }) {
+/** The panel in the page's own right side (`side`), or under the list where there is none. Under the list, a pick brings it into sight. */
+const beside = (side: HTMLElement | null | undefined, panel: VNode) => (side ? createPortal(panel, side) : panel);
+const showSide = (side: HTMLElement | null | undefined) => requestAnimationFrame(() => side?.scrollIntoView?.({ block: "nearest" }));
+
+type RowsProps<T> = { now?: number; list: T[]; onDecided: () => unknown; /** Where the chosen request is shown. */ side?: HTMLElement | null };
+
+export function DeviceRows({ list, onDecided, now, side }: RowsProps<Device>) {
   const s = useSession();
   const org = bare(s.org.id);
   const [busy, wrap] = useBusy();
@@ -156,21 +191,24 @@ export function DeviceRows({ list, onDecided, now }: { now?: number; list: Devic
     await wrap(() => run({ done: `${d.name} ${approve ? "approved" : "denied"}` }, () => (approve ? api.approveDevice : api.revokeDevice)(org, d.id), onDecided));
   };
   const find = (id: string) => list.find((d) => d.id === id);
-  const { box, current } = useRowKeys(list.map((d) => d.id), { a: (id) => void decide(find(id), true, true), d: (id) => void decide(find(id), false, true) });
+  const { box, current, pick } = useRowKeys(list.map((d) => d.id), { a: (id) => void decide(find(id), true, true), d: (id) => void decide(find(id), false, true) });
   if (!list.length) return <QueueEmpty kind="devices" />;
-  return (
+  const cur = list.find((d) => d.id === current);
+  return (<>
     <div ref={box}><Rows keys={list.map((d) => d.id)} class="pt-queue-list" role="list" aria-label="Devices">
-      {list.map((d, i) => (
-        <li key={d.id} data-queue-row="" tabIndex={-1} aria-current={current === d.id ? "true" : undefined}>
-          <ListRow class="decide-row" wrap selected={current === d.id} icon="laptop" title={d.name} sub={[owner(d), osName(d.os), waitingWords(d.createdAt, now)].filter(Boolean).join(" · ")}
-            actions={<>
-              <Button size="sm" disabled={busy} onClick={() => void decide(d, false, true)}>Deny</Button>
-              <ApproveDevice d={d} place={i} busy={busy} onApprove={() => void decide(d, true, false)} />
-            </>} />
+      {list.map((d) => (
+        <li key={d.id} data-queue-row="">
+          <ListRow wrap selected={current === d.id} icon="laptop" title={d.name} sub={[owner(d), osName(d.os), waitingWords(d.createdAt, now)].filter(Boolean).join(" · ")}
+            onClick={() => { pick(d.id); showSide(side); }} />
         </li>
       ))}
     </Rows></div>
-  );
+    {cur && beside(side, <RequestPanel id={cur.id} icon="laptop" title={cur.name} by={owner(cur)} since={cur.createdAt} now={now} busy={busy}
+      facts={[["Runs on", [osName(cur.os), cur.miniVersion && `Mini ${cur.miniVersion}`].filter(Boolean).join(", ")]]}
+      gets={`${owner(cur)} can use ${s.org.name} on this device, with the access they already have.`}
+      refused={`This device stays blocked from signing in to ${s.org.name}.`} hint="You can remove a device later, on Devices" guard
+      onDeny={() => void decide(cur, false, true)} onApprove={() => void decide(cur, true, false)} />)}
+  </>);
 }
 
 export function JointRows({ list }: { list: JointRun[] }) {
@@ -187,7 +225,7 @@ export function JointRows({ list }: { list: JointRun[] }) {
   );
 }
 
-export function ProjectAccessRows({ list, onDecided, now }: { now?: number; list: api.ProjectAccessToDecide[]; onDecided: () => unknown }) {
+export function ProjectAccessRows({ list, onDecided, now, side }: RowsProps<api.ProjectAccessToDecide>) {
   const [busy, wrap] = useBusy();
   const pending = useRef<{ controller: AbortController; row: api.ProjectAccessToDecide; submitted: boolean }>();
   const latest = useRef(list);
@@ -228,19 +266,21 @@ export function ProjectAccessRows({ list, onDecided, now }: { now?: number; list
     } finally { pending.current = undefined; }
   };
   const byKey = (id: string, decision: "approve" | "deny") => { const r = list.find((x) => x.id === id); if (r && !busy) void decide(r, decision); };
-  const { box, current } = useRowKeys(list.map((r) => r.id), { a: (id) => byKey(id, "approve"), d: (id) => byKey(id, "deny") });
+  const { box, current, pick } = useRowKeys(list.map((r) => r.id), { a: (id) => byKey(id, "approve"), d: (id) => byKey(id, "deny") });
   if (!list.length) return <QueueEmpty kind="project" />;
-  return (
+  const cur = list.find((r) => r.id === current);
+  return (<>
     <div ref={box}><Rows keys={list.map((r) => r.id)} class="pt-queue-list" role="list" aria-label="Project access">
       {list.map((r) => (
-        <li key={r.id} data-queue-row="" tabIndex={-1} aria-current={current === r.id ? "true" : undefined}>
-          <ListRow class="decide-row" wrap selected={current === r.id} icon="folder" title={`${r.requester} wants back into ${r.projectName}`} sub={waitingWords(r.createdAt, now) || undefined}
-            actions={<>
-              <Button size="sm" disabled={busy} onClick={() => void decide(r, "deny")}>Deny</Button>
-              <Button size="sm" disabled={busy} onClick={() => void decide(r, "approve")}>Approve</Button>
-            </>} />
+        <li key={r.id} data-queue-row="">
+          <ListRow wrap selected={current === r.id} icon="folder" title={`${r.requester} wants back into ${r.projectName}`} sub={waitingWords(r.createdAt, now) || undefined}
+            onClick={() => { pick(r.id); showSide(side); }} />
         </li>
       ))}
     </Rows></div>
-  );
+    {cur && beside(side, <RequestPanel id={cur.id} icon="folder" title={`${cur.requester} wants back into ${cur.projectName}`} by={cur.requester} since={cur.createdAt} now={now} busy={busy}
+      facts={[["Project", cur.projectName]]}
+      gets={`${cur.requester} rejoins ${cur.projectName} as a member.`} refused={`${cur.requester} stays out of ${cur.projectName}. They can ask again.`}
+      hint="You are asked once more before it counts" onDeny={() => void decide(cur, "deny")} onApprove={() => void decide(cur, "approve")} />)}
+  </>);
 }

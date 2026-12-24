@@ -18,6 +18,8 @@ export interface Suggestion {
   tabId?: string;
   /** On a "site" row: picking it keeps the field open and searches this site (core/siteSearch.ts). */
   site?: SiteScope;
+  /** On a "team" row: it is the page of the very "go/name" that was typed, so Enter opens it (core/teamLinks.ts). */
+  link?: true;
 }
 
 export interface SuggestInput {
@@ -103,6 +105,22 @@ function scoreOf(toks: string[], joined: string, t: string, key: string, host: s
   if (key.startsWith(joined)) score += 30;
   if (t.startsWith(joined)) score += 15;
   return score;
+}
+
+/**
+ * The best `limit` of `rows` (already in order), with at most half of them from one site while other sites match too: forty tabs
+ * of one site never push the page that was meant out of the list. Order is kept, and one site alone still fills it.
+ */
+function mixSites(rows: readonly Suggestion[], limit: number): Suggestion[] {
+  if (limit <= 0 || rows.length <= limit) return rows.slice(0, Math.max(0, limit));
+  const most = Math.ceil(limit / 2), seen = new Map<string, number>(), over: number[] = [], kept: number[] = [];
+  for (let i = 0; i < rows.length && kept.length < limit; i++) {
+    const site = rows[i]?.sub ?? "", n = seen.get(site) ?? 0;
+    if (site && n >= most) { over.push(i); continue; }
+    seen.set(site, n + 1);
+    kept.push(i);
+  }
+  return [...kept, ...over.slice(0, limit - kept.length)].sort((a, b) => a - b).flatMap((i) => rows[i] ?? []);
 }
 
 function rel(h: HistoryEntry, now: number): number {
@@ -321,6 +339,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   let known = byKey.has(typedKey);
   const history: Suggestion[] = [];
   let floor = -Infinity;
+  let keptSites: ReadonlySet<string | undefined> = new Set();
   const pages = historyPages(inp.history);
   for (let i = 0; i < pages.length; i++) {
     const { h, n, a, t, hay } = pages[i]!;
@@ -328,18 +347,21 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
     if (sc < 0) continue;
     if (a.key === typedKey) known = true;
     const points = KIND_BASE.history + sc + rel(h, now) + (n >= 6 ? 8 : Math.min(8, Math.log2(n + 1) * 3));
-    if (points < floor) continue;
-    const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: unicodeHost(a.host), score: points };
+    const site = unicodeHost(a.host);
+    // Under the lowest row kept, a visit still counts when it is on a site that is not in the list yet.
+    if (points < floor && (!site || keptSites.has(site))) continue;
+    const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: site, score: points };
     if (byKey.has(a.key)) put(a.key, row);
     else history.push(row);
     if (limit > 0 && history.length === 2 * limit) {
       history.sort(rank);
-      history.length = limit;
+      history.splice(0, history.length, ...mixSites(history, limit));
       floor = history[limit - 1]?.score ?? -Infinity;
+      keptSites = new Set(history.map((r) => r.sub));
     }
   }
 
-  const rows = [...byKey.values(), ...history].sort(rank).slice(0, limit);
+  const rows = mixSites([...byKey.values(), ...history].sort(rank), limit);
   if (rows[0]) rows[0] = { ...rows[0], top: true, label: rows[0].kind === "tab" ? "Open tab" : "Top hit" };
 
   // If what was typed is itself a URL, offer "Go to" first unless a known page already is the top hit for it.

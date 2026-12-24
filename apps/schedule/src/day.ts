@@ -8,8 +8,9 @@
 import { listEvents, type AgentEvent } from "./agentEvents";
 import type { Asker } from "./about";
 import { labsOf } from "./labs";
+import { isPlanned } from "./landedOn";
 import type { Stored } from "./model";
-import { mineKind } from "./restOfDay";
+import { mayMove } from "./restOfDay";
 
 export const DAY_ACTION = "schedule.day.v1";
 
@@ -67,8 +68,7 @@ const MOVES_APP = "dev.mini.focus";
 /** The ids of the events it may offer that for; none while the Labs switch is off, or for any other app. */
 export function movableFor(stored: Stored[], actor: Asker | undefined, settings: unknown): ReadonlySet<string> | undefined {
   if (actor?.kind !== "app" || actor.appId !== MOVES_APP || !labsOf(settings).restOfDay) return undefined;
-  // Whose the event is does not matter here: time set aside is always the person's own.
-  return new Set(stored.filter((s) => s.private && (mineKind({ ...s, readOnly: false }, false, s.value.host) ?? "own") !== "own").map((s) => s.id));
+  return new Set(stored.filter((s) => s.private && isPlanned(s, false) && mayMove({ ...s, readOnly: false }, false, s.value.host)).map((s) => s.id));
 }
 
 /** The same days and limits as the list action, whose rules this rests on; each event is cut down to what is named above. */

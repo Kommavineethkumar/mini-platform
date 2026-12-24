@@ -24,6 +24,10 @@ import {
   defaultCatchUp,
 } from "../core";
 
+import type { Answer } from "../asking";
+import { tellWaiting } from "../waitingRuns";
+import { isCalendarKind } from "../calendar";
+import { onceMissedWords, onceOver } from "../once";
 import { chainProblem, mayOf } from "../chain";
 import { FINISHED } from "../events";
 import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
@@ -114,6 +118,16 @@ export const api = {
   /** `confirmed`: the steps that ask first which the person said yes to for this run. */
   run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = []): Promise<RunOutput> =>
     recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}) }),
+  /** The person's answer to a run that stopped to ask, or their Stop (../waitingRuns.ts). The run as it went on. */
+  answer: (run: RunRecord, answer: Answer | "stop"): Promise<RunOutput> =>
+    recipes.call("recipes.run.answer.v1", { runId: run.id, step: run.waiting?.step ?? -1, ...(answer === "stop" ? { stop: true } : answer) }),
+  /** A kept run, from its routine's history or the ones run by hand. */
+  keptRun: async ({ runId, routineId }: { runId: string; routineId?: string }): Promise<RunRecord | null> => {
+    const list = await mini.kv.get<RunRecord[]>(routineId ? KEY.history + routineId : KEY.recent);
+    return (Array.isArray(list) ? list : []).find((r) => r?.id === runId) ?? null;
+  },
+  /** A run stopped to ask after its sheet was closed: say so, with the way back to it. */
+  tellWaiting: (run: RunRecord, name = "A recipe") => { void tellWaiting(mini, "toast", run, name); },
   /** Stop a run that is going, from its entry in the island: the step under way still ends. */
   stopRun: (runId: string) => recipes.call("recipes.run.stop.v1", { runId }),
   /** "Undo this run" (../runUndo.ts), on the person's press. `confirmed`: the steps whose undo deletes something, said yes to. */
@@ -168,7 +182,9 @@ export const api = {
     try {
       // Rows carry their history and host entry for display; only the routine itself is stored.
       const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
-      if (r.enabled) delete r.pausedReason;
+      if (r.enabled) { delete r.pausedReason; delete r.ranOnce; }
+      // A deleted one-time routine put back after its day has nothing to run for: it comes back off, and says so.
+      if (r.enabled && onceOver(r, Date.now())) { r.enabled = false; r.pausedReason = onceMissedWords(r, Date.now()); }
       // Checked against what is there now, whatever the sheet knew: another window may have made the other half of a circle.
       if (r.enabled && r.triggerOnEvent === FINISHED) {
         const circle = chainProblem(r, await api.routines(), mayOf(await api.list()));
@@ -293,6 +309,7 @@ function hostSchedule(r: Routine) {
     id: r.id,
     ...plan.args,
     catchUp: r.catchUp ?? defaultCatchUp(r.schedule),
+    ...(isCalendarKind(r.schedule.kind) ? { missed: (r.catchUp ?? defaultCatchUp(r.schedule)) ? "once" : "skip" } : {}),
     tzOffsetMinutes: plan.tzOffsetMinutes,
     action: FIRE_ACTION,
     input: { routineId: r.id },

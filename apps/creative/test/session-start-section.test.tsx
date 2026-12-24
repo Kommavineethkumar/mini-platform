@@ -8,7 +8,7 @@ import { type CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Opening } from "../src/model";
+import { timerLast, TIMER_LAST_SAID, type Opening } from "../src/model";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({
@@ -191,4 +191,78 @@ it("uses token timings and holds still under reduced motion", () => {
   const reduced = css.split("\n").filter((l) => l.startsWith("@media (prefers-reduced-motion: reduce)")).join("\n");
   expect(reduced).toContain(".creative-app .start.start-in, .creative-app .session-time-tick { transition: none; animation: none; }");
   expect(css).toContain(':root[data-motion="reduced"] .creative-app .start.start-in, :root[data-motion="reduced"] .creative-app .session-time-tick { transition: none; animation: none; }');
+});
+
+it("is one slim line with the same button once the session holds cards, and has its explanation back when it is empty", async () => {
+  await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, [card]);
+  expect(section()?.classList.contains("slim")).toBe(true);
+  expect(section()?.querySelector(":scope > div")?.textContent).toBe("This session has not started.");
+  const start = section()?.querySelector<HTMLButtonElement>("button.start-now");
+  expect(start?.textContent).toBe("Start session");
+  expect(start?.title).toBe("Starting adds a timer, raised hands and reactions.");
+  await act(() => render(null, root));
+  await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" });
+  expect(section()?.classList.contains("slim")).toBe(false);
+  expect(section()?.textContent).toContain("Starting adds a timer, raised hands and reactions.");
+});
+
+it("waits to become slim until nobody is typing, so the field does not move under the first card", async () => {
+  const rows: Row[] = [];
+  await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, rows);
+  const field = root.querySelector<HTMLTextAreaElement>(".lane-add textarea");
+  field?.focus();
+  await act(() => { rows.push(card); (fx.room as ReturnType<typeof fakeRoom>).change(); });
+  expect(root.querySelector('[data-card="c1"]')).toBeTruthy();
+  expect(section()?.classList.contains("slim")).toBe(false);
+  await act(async () => { field?.blur(); });
+  await wait(1);
+  expect(section()?.classList.contains("slim")).toBe(true);
+});
+
+it("gives its place to a line that says more, and is back when that line has gone", async () => {
+  await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, [card]);
+  const list = root.querySelector<HTMLElement>("main.session") as HTMLElement;
+  const lines = () => [...list.children].filter((n) => n.matches(".creative-notice-slot, .start"));
+  expect(lines()).toEqual([section()]);
+  const c = root.querySelector<HTMLElement>('[data-card="c1"]') as HTMLElement;
+  await act(async () => { c.focus(); c.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true })); });
+  await vi.waitFor(() => expect(lines()).toHaveLength(1));
+  expect(section()).toBeNull();
+  expect(lines()[0]?.classList.contains("in-place")).toBe(true);
+  expect(lines()[0]?.textContent).toContain("Undo");
+  await act(async () => { lines()[0]?.querySelector<HTMLButtonElement>(".mini-banner-dismiss button")?.click(); });
+  await vi.waitFor(() => expect(section()?.classList.contains("slim")).toBe(true));
+  expect(lines()).toEqual([section()]);
+});
+
+describe("the host's timer, to be read from across a room", () => {
+  const withTimer = (minutes: number, ago = 0) => ({ ...hosting(), state: { ...(hosting().state as object), timer: { label: "", startedAt: Date.now() - ago, endsAt: Date.now() - ago + minutes * MIN } } });
+  const last = () => root.querySelector<HTMLElement>(".live-bar + .timer-last");
+  const said = () => root.querySelector("main.creative-app > .sr-only[role=status]")?.textContent;
+  it("marks its last minute and says it once, and leaves the end to Time is up", async () => {
+    await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, [card]);
+    await live(withTimer(3));
+    expect(last()?.hasAttribute("data-last")).toBe(false);
+    await wait(2 * MIN + 10);
+    expect(last()?.hasAttribute("data-last")).toBe(true);
+    expect(said()).toBe(TIMER_LAST_SAID);
+    await wait(MIN);
+    expect(last()?.hasAttribute("data-last")).toBe(false);
+    expect(root.querySelector(".live-timer")?.getAttribute("data-done")).toBe("true");
+    // Another timer begins plain again.
+    await live(withTimer(5));
+    expect(last()?.hasAttribute("data-last")).toBe(false);
+  });
+  it("shows it to someone who joins in the last minute without reading it out", async () => {
+    fx.snap = withTimer(3, 2.5 * MIN);
+    await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, [card]);
+    expect(last()?.hasAttribute("data-last")).toBe(true);
+    expect(said()).not.toBe(TIMER_LAST_SAID);
+  });
+  it("has no last minute when it is a minute long", () => {
+    expect(timerLast({ startedAt: 0, endsAt: MIN }, 10)).toEqual({ last: false, next: null });
+    expect(timerLast({ startedAt: 0, endsAt: 3 * MIN }, MIN)).toEqual({ last: false, next: MIN });
+    expect(timerLast({ startedAt: 0, endsAt: 3 * MIN }, 2 * MIN)).toEqual({ last: true, next: MIN });
+    expect(timerLast(null, 0)).toEqual({ last: false, next: null });
+  });
 });

@@ -8,7 +8,7 @@ import { focusField, SideField } from "./parts";
 import { deckText } from "./paste";
 
 /** A dialog with one thing to do. `act` says a sentence when it cannot, or throws; the dialog then stays open with it. */
-export function Ask({ title, sub, verb, act, onClose, children }: { title: string; sub?: string; verb: string; act: () => Promise<void> | string; onClose: () => void; children: (submit: () => void, /** For the field that the problem is about. */ wrong: { invalid: boolean; describedBy: string }) => ComponentChildren }) {
+export function Ask({ title, sub, verb, typed, act, onClose, children }: { title: string; sub?: string; verb: string; /** What its form holds, if losing it would be a pity: the dialog then asks first. */ typed?: unknown[]; act: () => Promise<void> | string; onClose: () => void; children: (submit: () => void, /** For the field that the problem is about. */ wrong: { invalid: boolean; describedBy: string }) => ComponentChildren }) {
   const [error, setError] = useState(""), errorId = useFieldId("ask");
   const busy = useRef(false);
   const submit = async () => {
@@ -17,21 +17,22 @@ export function Ask({ title, sub, verb, act, onClose, children }: { title: strin
     try { const r = act(); if (typeof r === "string") setError(r); else await r; } catch (e) { setError(words(e)); } finally { busy.current = false; }
   };
   return (
-    <Dialog title={title} sub={sub} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={submit}>{verb}</Button></>}>
+    <Dialog title={title} sub={sub} width={420} typed={typed} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={submit}>{verb}</Button></>}>
       <div class="form">{children(submit, { invalid: !!error, describedBy: errorId })}<ErrorNote id={errorId} error={error} /></div>
     </Dialog>
   );
 }
 
-export function EditCard({ card, sub, onSave, onClose }: { card: Card; sub?: string; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
+export function EditCard({ card, sub, below, onSave, onClose }: { card: Card; sub?: string; /** Under the two sides, with a way to fill them in. */ below?: (use: (p: Pair) => void) => ComponentChildren; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
   const [front, setFront] = useState(card.front), [back, setBack] = useState(card.back);
   const form = useRef<HTMLDivElement>(null), unfit = (side: string) => !tidy(side) || tidy(side).length > TEXT_MAX;
   return (
-    <Ask title="Edit card" sub={sub} verb="Save card" onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair); }}>
+    <Ask title="Edit card" sub={sub} verb="Save card" typed={[front, back]} onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair); }}>
       {(submit, wrong) => (
         <div class="form" ref={form}>
           <SideField label="Front" {...wrong} invalid={wrong.invalid && unfit(front)} value={front} onInput={setFront} rows={3} onEnter={() => focusField(form.current, 1)} />
           <SideField label="Back" {...wrong} invalid={wrong.invalid && unfit(back)} value={back} onInput={setBack} rows={3} onEnter={submit} />
+          {below?.((p) => { setFront(p.front); setBack(p.back); focusField(form.current, 0); })}
         </div>
       )}
     </Ask>
@@ -50,7 +51,7 @@ export function MoveCard({ card, decks, onMove, onClose }: { card: Card; decks: 
 export function RenameDeck({ name, onSave, onClose }: { name: string; onSave: (name: string) => Promise<void>; onClose: () => void }) {
   const [value, setValue] = useState(name);
   return (
-    <Ask title="Rename deck" verb="Rename deck" onClose={onClose} act={() => nameProblem(tidyName(value)) ?? onSave(tidyName(value))}>
+    <Ask title="Rename deck" verb="Rename deck" typed={[value]} onClose={onClose} act={() => nameProblem(tidyName(value)) ?? onSave(tidyName(value))}>
       {(submit, wrong) => <Field label="Name" {...wrong} value={value} onInput={(v) => setValue(v.slice(0, NAME_MAX))} onEnter={submit} />}
     </Ask>
   );

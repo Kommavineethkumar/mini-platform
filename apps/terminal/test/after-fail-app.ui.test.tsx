@@ -262,6 +262,15 @@ it("offers what comes next after a failure, and goes when the next command start
   expect(root.querySelector(".after-box, .has-after")).toBeNull();
 });
 
+it("says in words that git did not change the branch, and puts the command that sets the changes aside at the prompt", async () => {
+  await boot({ labsAfterFail: true });
+  await feed(ran("git switch side", "error: Your local changes to the following files would be overwritten by checkout:\r\n\ta.ts\r\n\tsrc/b.ts\r\nPlease commit your changes or stash them before you switch branches.\r\nAborting\r\n", 1));
+  await failedBar("Your changes to 2 files would be lost, so git did not switch");
+  expect([...(bar()?.querySelectorAll<HTMLElement>("button:not(.after-said)") ?? [])].map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Set them aside first", "Ask the Agent", "Close"]);
+  await press(by("button", "Set them aside first"));
+  expect(typed()).toContain("git stash push --include-untracked && git switch side"); expect(typed()).not.toContain("\r");
+});
+
 it("counts the errors in one place when they can also be opened from a list, and opens that list from the line", async () => {
   await boot({ labsAfterFail: true, labsOpenErrors: true });
   await feed(ran("make", ERRORS(3), 2));

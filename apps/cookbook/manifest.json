@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.12.1",
+  "version": "0.15.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -904,7 +904,7 @@
     {
       "id": "cookbook.team.v1",
       "title": "See what the team shares",
-      "description": "Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks and who eats along, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.",
+      "description": "Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks, who eats along and who brings what, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.",
       "input": {
         "type": "object",
         "properties": {}
@@ -966,6 +966,25 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "brings": {
+                  "type": "array",
+                  "description": "What people bring along, “You” for the person",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "what": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "what"
+                    ]
+                  }
                 }
               },
               "required": [
@@ -974,7 +993,8 @@
                 "name",
                 "cooks",
                 "eatAlong",
-                "notThisTime"
+                "notThisTime",
+                "brings"
               ]
             }
           },
@@ -1047,6 +1067,26 @@
               "required": [
                 "name",
                 "for"
+              ]
+            }
+          },
+          "goesShopping": {
+            "type": "array",
+            "description": "Who said they go shopping for the shared list, the first to go first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "who": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Like “today at 6:00 PM”"
+                }
+              },
+              "required": [
+                "who",
+                "when"
               ]
             }
           },

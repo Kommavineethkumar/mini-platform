@@ -8,6 +8,7 @@
 //     the plan of the day it is carried to, on this device, and its own date, or having none, stays as it is. So does one that
 //     only had a time set aside today that is over; planning a new time for it is Schedule's (closeDay.ts).
 //   - Nothing happens before the press, and the press says what it does. A task nobody decided about stays as it is.
+import type { WorkingDays } from "@mini/kit";
 import type { OpenTarget } from "./types";
 import type { Planned } from "./closeDay";
 import { dayAfter, dayOf } from "./days";
@@ -33,7 +34,7 @@ export interface Board {
   doneName: string;
   /** The done column's id. */
   doneColumn: string;
-  /** Marking done goes through a review here, so it is done on the task's own card. */
+  /** Marking done goes through a review here, or is only for a person on the board itself, so it is done on the task's own card. */
   review: boolean;
   readOnly: boolean;
   /** The project's name, else the workspace's. */
@@ -52,7 +53,7 @@ export function boardOf(out: unknown): Board | null {
     if (!id || !title) return [];
     return [{ id, title, due: isDay(t.due) ? t.due : "", column: text(t.columnId, 200), done: t.columnId === done.id, changed: count(t.updatedAt), blocked: t.blocked === true, bot: typeof t.assignee === "string" && /^(?:bot|agent):/.test(t.assignee) }];
   });
-  return { tasks, doneName: text(done.name, 40) || "Done", doneColumn: text(done.id, 200), review: typeof board.doneColumn === "string", readOnly: board.readOnly === true, place: text(board.project, 80) || text(board.workspace, 80), held: out.tasks.length };
+  return { tasks, doneName: text(done.name, 40) || "Done", doneColumn: text(done.id, 200), review: typeof board.doneColumn === "string" || board.finishOnBoard === true, readOnly: board.readOnly === true, place: text(board.project, 80) || text(board.workspace, 80), held: out.tasks.length };
 }
 /** The ids picked for `today` in Board's "Plan today" (`teamboard.today.list.v1`), in the person's order. A list of another day is not today's. */
 export function picksOf(out: unknown, today: string): string[] {
@@ -76,15 +77,34 @@ const after = (day: string): string => dayAfter(noon(day).getTime());
 
 /** `next` is the default. `to` is how the day reads after "to" and "for". */
 export interface CarryDay { id: "next" | "tomorrow" | "week"; day: string; label: string; to: string; sub: string }
-/** Where a task can go: the next working day, named when that is not tomorrow; tomorrow all the same; and the start of next week. A day is offered once. */
-export function carryDays(now: number, off: readonly number[] = daysOff()): CarryDay[] {
+/**
+ * The days off that part one week from the next, for someone whose own days off are `own`: of the runs of days off, the one that
+ * falls on the weekend where they are, else the longest. A free Wednesday does not start a new week. With no day off, `off` stands.
+ */
+function weekendOf(own: readonly number[], off: readonly number[]): readonly number[] {
+  const at = (d: number) => ((d - 1 + 7) % 7) + 1;
+  const runs = own.filter((d) => !own.includes(at(d - 1))).map((first) => { const run = [first]; while (own.includes(at(first + run.length))) run.push(at(first + run.length)); return run; });
+  const shared = (r: readonly number[]) => r.filter((d) => off.includes(d)).length;
+  return runs.sort((a, b) => shared(b) - shared(a) || b.length - a.length)[0] ?? off;
+}
+/** How many days ahead `carryDays` can look: next week's first working day is never further. */
+export const CARRY_AHEAD = 15;
+
+/**
+ * Where a task can go: the next working day, named when that is not tomorrow; tomorrow all the same; and the start of next week. A
+ * day is offered once. `known`: the person's own working days, where they set them in Schedule; else the weekend where they are counts.
+ */
+export function carryDays(now: number, locale: readonly number[] = daysOff(), known?: WorkingDays): CarryDay[] {
   const today = dayOf(now), tomorrow = after(today);
+  const own = known?.size ? [...new Set([...known].flatMap(([d, w]) => (w.off ? [noon(d).getDay() || 7] : [])))] : null;
+  const off = own ?? locale, weekend = own ? weekendOf(own, locale) : locale;
   let next = tomorrow;
   for (let i = 0; i < 6 && isOff(next, off); i++) next = after(next);
   // Next week starts after the coming days off, or after these when today is one.
   let week = today;
-  for (let i = 0; i < 7 && !isOff(week, off); i++) week = after(week);
-  for (let i = 0; i < 7 && isOff(week, off); i++) week = after(week);
+  for (let i = 0; i < 7 && !isOff(week, weekend); i++) week = after(week);
+  for (let i = 0; i < 7 && isOff(week, weekend); i++) week = after(week);
+  for (let i = 0; i < 6 && isOff(week, off); i++) week = after(week);
   const sub = (day: string) => noon(day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
   const name = noon(next).toLocaleDateString(undefined, { weekday: "long" });
   const all: CarryDay[] = [

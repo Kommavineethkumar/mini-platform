@@ -6,12 +6,14 @@ import { computed, effect, signal } from "@preact/signals";
 import type { AppNotification, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
-import { arrivalSentence, arrivals, applyPresence, hush, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { arrivalSentence, arrivals, applyPresence, hush, leadsTo, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { bellWaiting, wireBell } from "./inboxBell";
 import { inSight, keepBack, muteInSight } from "./inboxMuteLogic";
 import { mutes, wireMutes } from "./inboxMutes";
 import { backWords, beyond, putAway } from "./inboxSnoozeLogic";
 import { snoozeNow, snoozes, unsnooze, wireSnoozes } from "./inboxSnoozes";
 import { noteWords, openDiscussed } from "./itemDiscussions";
+import { openShared } from "./sharedItems";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { appById, contexts, eventTaps, openView, failToast, toast, windowAttended } from "./store";
 import { visibleInterval } from "./visibleInterval";
@@ -52,7 +54,13 @@ const sorted = computed(() => {
 });
 export const inboxHeard = computed(() => sorted.value.heard);
 export const inboxHeld = computed(() => sorted.value.held);
-export const inboxUnread = computed(() => unreadCount(inboxHeard.value));
+/** Of `items`, what the bell counts and Mini brings up: all of it, or only what waits on the person and what they snoozed until now (state/inboxBell.ts). */
+export function counted(items: readonly InboxItem[]): readonly InboxItem[] {
+  if (!bellWaiting.value) return items;
+  const due = inboxBack.value, waits = new Set(waiting(items, noteWords).map((i) => i.key));
+  return items.filter((i) => waits.has(i.key) || due.has(workKey(i)));
+}
+export const inboxUnread = computed(() => unreadCount(counted(inboxHeard.value)));
 export const teammatesOnline = computed(() => onlineIn(book.value, contexts.value?.active, now.value));
 
 let known: Set<string> | null = null;
@@ -76,7 +84,7 @@ export async function refreshInbox(): Promise<void> {
     merged.push(...beyond(incoming, snoozes.peek(), team.account, team.org).filter((i) => inSight(contexts.peek(), i)));
     inboxItems.value = merged;
     inboxError.value = null;
-    const heard = new Set(inboxHeard.peek().map((i) => i.key)), aloud = fresh.filter((i) => heard.has(i.key));
+    const heard = new Set(inboxHeard.peek().map((i) => i.key)), aloud = counted(fresh.filter((i) => heard.has(i.key)));
     // With no window in front it waits for the one catch-up (inboxCatchUp.ts).
     // During a focus block (labs.focusdim) new rows are not read out: mentions and reviews show as the band chip's soft dot.
     if (aloud.length && windowAttended() && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), aloud, Date.now(), noteWords), { key: "inbox", coalesceMs: 6000 });
@@ -115,9 +123,13 @@ export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY
  * Open what a row is about through `openView` (Team Board's task sheet, Canvas's chat, or Portal's Messages), and mark
  * the row's work read. A row in another workspace switches there first (`openView` returns no id for that).
  */
-export function openInboxItem(key: string): void {
+export function openInboxItem(key: string, how: { conversation?: boolean } = {}): void {
   const it = inboxItems.peek().find((i) => i.key === key);
-  if (!it) return;
+  if (it) openItem(it, how);
+}
+/** The same for something that is no notification, such as a question the reader asked. */
+export function openItem(it: InboxItem, { conversation = false }: { conversation?: boolean } = {}): void {
+  const { key } = it;
   // Letting someone share an app is one yes or no, asked where the person is.
   if (it.note.kind === "app_review") { inboxOpen.value = false; appReview.value = { account: it.account, org: it.org, note: it.note }; void markInboxRead(key); return; }
   // Already added since: open it.
@@ -136,6 +148,17 @@ export function openInboxItem(key: string): void {
       void openDiscussed(it.note.title ?? "", at).then((opened) => {
         if (opened || openView({ appId: t.appId, viewId: t.viewId, params: t.params }) !== null) void markInboxRead(key);
       });
+      return;
+    }
+  }
+  // A message about a place in an item: that place. The conversation is a line under More, and what opens when the item is not to be had here.
+  const link = conversation ? null : leadsTo(it.note, noteWords), own = link && appById.peek().get(link.app);
+  if (link?.workspace && own?.enabled) {
+    const at = resolveContext(contexts.peek(), { account: it.account, org: bareId(it.org), workspace: `${it.account}/${link.workspace}`, ...(link.project ? { project: link.project } : {}) });
+    if (at && (!link.project || at.project)) {
+      inboxOpen.value = false;
+      openShared(link.app, link.key, link.view, at);
+      void markInboxRead(key);
       return;
     }
   }
@@ -162,6 +185,7 @@ export function wireInbox(): void {
   wired = true;
   wireMutes();
   wireSnoozes();
+  wireBell();
   const soon = (): void => { clearTimeout(readTimer); readTimer = setTimeout(() => { void refreshInbox(); }, 400); };
   eventTaps.add((ev: MiniEvent) => {
     if (ev.type === "portal.event") {

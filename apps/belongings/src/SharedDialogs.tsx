@@ -1,16 +1,17 @@
 // The forms of a shared thing: what the team sees of it, the day it is back, and asking for it.
-import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, Radio, TextArea } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, Radio, Select, TextArea } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
 import { dateText } from "./days";
 import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, FAULT_MAX, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
 import { readPictures } from "./image";
+import type { Keeper } from "./keeper";
 import { PictureAdder } from "./Pictures";
 import { NAME_MAX, PLACE_MAX } from "./thing";
 
 /** A small form that stays open, with what was typed, until its change is made. */
-function Form({ title, sub, yes, check, onSave, onClose, children }: { title: string; sub?: string; yes: string; check?: () => string; onSave: () => Promise<void>; onClose: () => void; children: (save: () => void) => ComponentChildren }) {
+function Form({ title, sub, yes, typed, check, onSave, onClose, children }: { title: string; sub?: string; yes: string; /** All that it holds, for the dialog to ask before it is lost. */ typed?: unknown[]; check?: () => string; onSave: () => Promise<void>; onClose: () => void; children: (save: () => void) => ComponentChildren }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   async function save() {
     if (busy) return;
@@ -21,7 +22,7 @@ function Form({ title, sub, yes, check, onSave, onClose, children }: { title: st
     try { await onSave(); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return (
-    <Dialog title={title} {...(sub ? { sub } : {})} width={420} onClose={onClose}
+    <Dialog title={title} {...(sub ? { sub } : {})} width={420} typed={typed} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{yes}</BusyButton></>}>
       <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>{children(() => void save())}<ErrorNote error={error} /></form>
     </Dialog>
@@ -55,7 +56,7 @@ export function TellDialog({ team, item, picture, own, cover, start, onSave, onC
   const over = (what: string, v: string, max: number) => (v.trim().length > max ? `Shorten the ${what} to ${max} characters.` : "");
   return (
     <Form title={item ? `Change what ${team} sees` : own ? `Share with ${team}` : "Add a shared thing"} sub={own ? `Everyone in ${team} sees only what is on this form. The price, serial number, notes and ${cover ? "other photos" : "photos"} stay with you.` : `Everyone in ${team} sees it, and who has it.`}
-      yes={item ? "Save changes" : own ? "Share it" : "Add it"} onSave={() => onSave({ name, place, about, ask, picture: shown })} onClose={onClose}
+      yes={item ? "Save changes" : own ? "Share it" : "Add it"} typed={[name, place, about, ask, shown]} onSave={() => onSave({ name, place, about, ask, picture: shown })} onClose={onClose}
       check={() => (!name.trim() ? "Give it a name, like “Projector”." : over("name", name, NAME_MAX) || over("place", place, PLACE_MAX) || over("last field", about, ABOUT_MAX))}>
       {(save) => <>
         <Field label="What is it" value={name} onInput={setName} placeholder="Projector" onEnter={save} autoFocus />
@@ -74,7 +75,7 @@ export function TellDialog({ team, item, picture, own, cover, start, onSave, onC
 export function DayDialog({ item, today, onSave, onClose }: { item: Item; today: string; onSave: (day: string) => Promise<void>; onClose: () => void }) {
   const [day, setDay] = useState(item.holder?.back ?? ""), next = booked(item, today).find((b) => b.id !== item.holder?.id);
   return (
-    <Form title="When is it back?" sub={item.name} yes="Save" onSave={() => onSave(day)} onClose={onClose} check={() => (day && day < today ? "Pick today or a later day." : "")}>
+    <Form title="When is it back?" sub={item.name} yes="Save" typed={[day]} onSave={() => onSave(day)} onClose={onClose} check={() => (day && day < today ? "Pick today or a later day." : "")}>
       {() => <DateField label="Back by" value={day} min={today} onInput={setDay} hint={next ? `${next.name} has booked it from ${dateText(next.from, today)}.` : "Everyone sees this day. Leave it empty when you don't know yet."} />}
     </Form>
   );
@@ -84,7 +85,7 @@ export function BookDialog({ row, me, today, onSave, onClose }: { row: Row; me: 
   const { item } = row, days = booked(item, today), back = item.holder?.id !== me.id ? item.holder?.back : undefined;
   const [[from, to], setDays] = useState(() => { const day = firstFree(item, me, today); return [day, day]; });
   return (
-    <Form title="Book days" sub={`${item.name}. Everyone sees that you have it then.`} yes="Book it" onSave={() => onSave(from, to)} onClose={onClose} check={() => bookProblem(item, from, to, me, today)}>
+    <Form title="Book days" sub={`${item.name}. Everyone sees that you have it then.`} yes="Book it" typed={[from, to]} onSave={() => onSave(from, to)} onClose={onClose} check={() => bookProblem(item, from, to, me, today)}>
       {() => <>
         <div class="bl-pair">
           <DateField label="From" value={from} min={today} onInput={(day) => setDays([day, to && to >= day ? to : day])} />
@@ -97,10 +98,34 @@ export function BookDialog({ row, me, today, onSave, onClose }: { row: Row; me: 
   );
 }
 
+export function CheckDialog({ team, count, onSave, onClose }: { team: string; count: number; onSave: () => Promise<void>; onClose: () => void }) {
+  return (
+    <Form title="Check what is where" sub={`Everyone in ${team} is asked where ${count === 1 ? "the shared thing is" : `the ${count} shared things are`}: whoever has a thing, or else whoever looks after it.`} yes="Ask everyone" typed={[]} onSave={onSave} onClose={onClose}>
+      {() => <p class="hint">You see here what was found and what was not. Taking a thing or bringing it back counts too.</p>}
+    </Form>
+  );
+}
+
+/** `all`: whose things this person may hand over, their own first. */
+export function StepBackDialog({ team, all, me, onSave, onClose }: { team: string; all: readonly Keeper[]; me: Me; onSave: (rows: Row[]) => Promise<void>; onClose: () => void }) {
+  const [of, setOf] = useState(all[0]?.id ?? ""), [left, setLeft] = useState<readonly string[]>([]);
+  const keeper = all.find((k) => k.id === of), rows = keeper?.rows ?? [], picked = rows.filter((r) => !left.includes(r.key)), mine = of === me.id;
+  return (
+    <Form title="Find someone to look after them" sub={`Everyone in ${team} sees which things need someone, and takes over the ones they want. Until then ${mine ? "you look" : `${keeper?.name} looks`} after them.`} yes="Ask everyone" typed={[of, [...left].sort()]} onSave={() => onSave(picked)} onClose={onClose}
+      check={() => (picked.length ? "" : "Pick at least one thing.")}>
+      {() => <>
+        {all.length > 1 && <Select label="Looked after by" value={of} onChange={(id) => { setOf(id); setLeft([]); }} options={all.map((k) => ({ value: k.id, label: k.id === me.id ? "You" : k.name }))} />}
+        <fieldset class="bl-field"><legend class="lbl">Things</legend>
+          <div class="bl-picks">{rows.map((r) => <Checkbox key={r.key} checked={!left.includes(r.key)} onChange={(on) => setLeft(on ? left.filter((k) => k !== r.key) : [...left, r.key])} label={r.item.name} />)}</div></fieldset>
+      </>}
+    </Form>
+  );
+}
+
 export function BrokenDialog({ row, me, team, onSave, onClose }: { row: Row; me: Me; team: string; onSave: (note: string) => Promise<void>; onClose: () => void }) {
   const [note, setNote] = useState(""), { item } = row;
   return (
-    <Form title="It does not work" sub={`${item.name}. ${item.owner.id === me.id ? `Everyone in ${team} sees it, so nobody takes it.` : `${item.owner.name} looks after it and sees this first. Nobody else takes it until it works again.`}`} yes="Tell the team" onSave={() => onSave(note)} onClose={onClose}
+    <Form title="It does not work" sub={`${item.name}. ${item.owner.id === me.id ? `Everyone in ${team} sees it, so nobody takes it.` : `${item.owner.name} looks after it and sees this first. Nobody else takes it until it works again.`}`} yes="Tell the team" typed={[note]} onSave={() => onSave(note)} onClose={onClose}
       check={() => (note.trim().length > FAULT_MAX ? `Shorten it to ${FAULT_MAX} characters.` : "")}>
       {(save) => <Field label="What is wrong (optional)" value={note} onInput={setNote} placeholder="The lamp does not come on" onEnter={save} autoFocus />}
     </Form>
@@ -111,7 +136,7 @@ export function AskDialog({ row, onSave, onClose }: { row: Row; onSave: (note: s
   const [note, setNote] = useState("");
   const { item } = row, whom = askWhom(item).name;
   return (
-    <Form title="Ask for it" sub={`${item.name}. ${whom} sees your ask here in Belongings.`} yes="Ask for it" onSave={() => onSave(note)} onClose={onClose} check={() => (note.trim().length > ASK_MAX ? `Shorten it to ${ASK_MAX} characters.` : "")}>
+    <Form title="Ask for it" sub={`${item.name}. ${whom} sees your ask here in Belongings.`} yes="Ask for it" typed={[note]} onSave={() => onSave(note)} onClose={onClose} check={() => (note.trim().length > ASK_MAX ? `Shorten it to ${ASK_MAX} characters.` : "")}>
       {(save) => <Field label="When or what for (optional)" value={note} onInput={setNote} placeholder="Friday's demo" onEnter={save} autoFocus />}
     </Form>
   );
