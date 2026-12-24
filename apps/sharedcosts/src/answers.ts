@@ -10,7 +10,7 @@ import { called, capital, forWords, groupState, needsCode, otherWords, paidWords
 
 /** A group a team shares: with whom, by whom, whether that was the person themselves, and whether its costs are still to be read. */
 export interface SharedOut { with: string; by: string; mine: boolean; notRead?: boolean }
-export interface GroupRow { shared?: SharedOut; id: string; name: string; currency: string; people: string[]; archived: boolean; state: string; payments: number; costs: number; total: number; myBalance: number; mine: string; /** My shares are written into Spending, from this day on. */ intoSpending?: string }
+export interface GroupRow { shared?: SharedOut; id: string; name: string; currency: string; people: string[]; archived: boolean; state: string; payments: number; costs: number; total: number; myBalance: number; mine: string; /** My shares are written into Spending, from this day on. */ intoSpending?: string; /** The trip these costs are for, by its id in Trips. */ trip?: string }
 export interface PersonOut { /** Someone in the workspace said that this is them. */ linked?: boolean; id: string; name: string; me: boolean; balance: number; state: string; entries: number }
 export interface PayOut { from: string; to: string; amount: number; text: string }
 export interface EntryOut {
@@ -31,7 +31,7 @@ export interface EntryOut {
   /** My share was written into Spending. */
   inSpending?: true;
 }
-export interface GroupOut { shared?: SharedOut; id: string; name: string; currency: string; archived: boolean; state: string; total: number; costs: number; people: PersonOut[]; payments: PayOut[]; /** As in GroupRow. */ intoSpending?: string }
+export interface GroupOut { shared?: SharedOut; id: string; name: string; currency: string; archived: boolean; state: string; total: number; costs: number; people: PersonOut[]; payments: PayOut[]; /** As in GroupRow. */ intoSpending?: string; trip?: string }
 export interface GroupFull extends GroupOut { entries: EntryOut[]; more: number; lastPayer: string | null }
 export interface ExplainLine { id: string; kind: "cost" | "payment"; date: string; what: string; paid: number; part: number; change: number }
 export interface ExplainOut { person: string; group: string; currency: string; balance: number; state: string; lines: ExplainLine[] }
@@ -54,7 +54,7 @@ export function groupRow(g: Group): GroupRow {
   return {
     id: g.id, name: g.name, currency: g.currency, people: g.people.map((p) => p.name), archived: !!g.archived, state: stateOf(g, g.sums), payments: g.sums.payments, costs: g.sums.costs,
     total: dec(g.sums.total), myBalance: dec(g.sums.mine), mine: knowsMe(g) ? sentence({ id: "", name: ME, me: true }, g.sums.mine, g.currency, say) : g.team?.unread ? NOT_READ : "You have not said who you are in this group",
-    ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}),
+    ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}), ...(g.trip ? { trip: g.trip } : {}),
   };
 }
 
@@ -63,7 +63,7 @@ export function groupOut(g: Group, entries: readonly Entry[]): GroupOut {
   return {
     id: g.id, name: g.name, currency: g.currency, archived: !!g.archived, state: stateOf(g, { entries: entries.length, payments: moves.length }), total: dec(total), costs,
     people: g.people.map((p, i) => ({ id: p.id, name: p.name, me: !!p.me, balance: dec(balances[i] ?? 0), state: sentence(p, balances[i] ?? 0, g.currency, say), entries: named[i] ?? 0, ...(p.user ? { linked: true } : {}) })),
-    payments: moves.map((m) => payOut(m, g, say)), ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}),
+    payments: moves.map((m) => payOut(m, g, say)), ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}), ...(g.trip ? { trip: g.trip } : {}),
   };
 }
 

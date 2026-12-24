@@ -49,7 +49,7 @@ import { viewForgot, viewSaid } from "../state/viewRows";
 import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
-import { askShared, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
@@ -83,6 +83,13 @@ export { appMenu } from "../state/appMenu";
 
 const SAFE_PATH = /^[A-Za-z0-9._\-/]+$/;
 const enc = encodeURIComponent;
+
+/**
+ * What an app's page may do by itself. Never Mini's origin, and never the window it is in. A new window is a website Mini did not ask
+ * about, so only an app that came with Mini may open one; any other sends `open.url`, which asks (`asksForSite`, state/intents.ts).
+ */
+export const frameSandbox = (app: { firstParty?: boolean }) =>
+  `allow-scripts allow-forms ${app.firstParty === false ? "" : "allow-popups "}allow-modals allow-downloads`;
 
 export function frameSrc(app: ShellApp, viewId: string, instance: string): string | null {
   const entry = app.manifest.entry?.ui;
@@ -688,6 +695,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "shared.show":
           sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
+        case "shared.did": // also from a view just put aside: its save can end after that
+          sharedDid(it.id, msg.words);
+          break;
         case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
           phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
           break;
@@ -1104,7 +1114,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         key={`${src}:${attempt}`} ref={ref} src={viaGrant ? initialGrantedSrc : bootSrc} data-item={item.id}
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
-        sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
+        sandbox={frameSandbox(app)} allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
       />
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote app={app} />

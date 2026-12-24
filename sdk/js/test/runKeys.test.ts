@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RECENT_ACTS, RUN_KEYS, isRecentAct, isRunChord, isRunKey, runChordMatches, runKeyOf, type RunChord } from "@mini/types/shellKeys";
+import { RECENT_ACTS, RUN_KEYS, TOAST_EVENT, isRecentAct, isRunChord, isRunKey, runChordMatches, runKeyOf, type RunChord } from "@mini/types/shellKeys";
 import { installRecentsListener, installRunKeys } from "../src/shellKeys";
 
 const mods = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
@@ -130,6 +130,23 @@ describe("a run chord the person moved", () => {
     expect(press("Digit3", { altKey: true })).toBe(false);
     expect(press("KeyY", { ctrlKey: true, shiftKey: true, defaultPrevented: true })).toBe(false);
     expect(posts).toEqual([{ type: "shell.run", payload: { key: "Mod+Shift+Y" } }, { type: "shell.run", payload: { key: "Alt+2" } }]);
+  });
+  it("asks the app for a notification of its own first, and tells the shell only when there is none", () => {
+    const posts: unknown[] = [], asked: string[] = [];
+    const f = fakeDoc();
+    let shows = true;
+    Object.assign(f.doc.defaultView as object, {
+      CustomEvent: class { constructor(public type: string, init: object) { Object.assign(this, init); } },
+      dispatchEvent: (e: Event) => { asked.push(e.type); return !(shows && e.type === TOAST_EVENT); },
+    });
+    installRunKeys({ post: (type, payload) => { posts.push({ type, payload }); } }, f.doc, [], { mac: false, chords: [{ ...y, toast: true }, chord("Mod+Shift+U", "KeyU", { ctrl: true, shift: true })] });
+    const press = (code: string) => f.handlers.get("keydown")?.({ isTrusted: true, defaultPrevented: false, isComposing: false, repeat: false, key: "", code, ...mods, ctrlKey: true, shiftKey: true, getModifierState: () => false, preventDefault() {} } as unknown as KeyboardEvent);
+    press("KeyY");
+    expect(posts).toEqual([]);
+    shows = false;
+    press("KeyY"); press("KeyU");
+    expect(posts).toEqual([{ type: "shell.run", payload: { key: "Mod+Shift+Y" } }, { type: "shell.run", payload: { key: "Mod+Shift+U" } }]);
+    expect(asked).toEqual([TOAST_EVENT, TOAST_EVENT]);
   });
   it("installs for a list of chords alone", () => {
     const f = fakeDoc();
