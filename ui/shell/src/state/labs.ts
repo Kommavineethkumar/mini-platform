@@ -79,6 +79,7 @@ export type LabId =
   | "listnotes"
   | "speakernotes"
   | "boardtime"
+  | "boardthings"
   | "porthole"
   | "leash"
   | "desktop"
@@ -228,6 +229,7 @@ export type LabId =
   | "designpick"
   | "practice"
   | "pagechecks"
+  | "pagecalls"
   | "testrows"
   | "testcompare"
   | "testwatch"
@@ -397,10 +399,15 @@ export type LabId =
   | "nexttotasks"
   | "fittasks"
   | "plantoday"
+  | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
   | "pdfreviewmarks"
   | "teammarks"
+  | "phonepresent"
+  | "passon"
+  | "readto"
+  | "papertag"
   | "scripts"
   | "runerrors"
   | "codeleftoff"
@@ -426,10 +433,10 @@ export type LabId =
   | "picknotes"
   | "tidytags"
   | "noteparts"
-  | "noteformat"
+  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards" | "keptlists" | "reword"
   | "editpicture"
   | "morekinds"
-  | "filefinder"
+  | "filefinder" | "fileflags" | "foldersetup" | "newhere"
   | "focusgoal"
   | "pagewatch"
   | "recipewhen"
@@ -448,7 +455,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards" | "during";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1091,6 +1098,13 @@ export const LABS: readonly Lab[] = [
     where: "Canvas, right-click a sticky note: Plan time; Schedule, in an event: Open its board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsBoardTime" },
   },
+  {
+    id: "boardthings",
+    name: "Cards from your other apps",
+    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now and opens the real thing. On a board other people can open, only tasks from its own Board can be added.",
+    where: "Canvas, the shapes menu or a right-click on the board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsThings" },
+  },
   // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
   {
     id: "porthole",
@@ -1314,7 +1328,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pdfreviewmarks",
     name: "Review notes on the page",
-    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, and see who says it looks good or needs changes.",
+    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, see who says it looks good or needs changes, and make a task of a comment.",
     where: "Reader, with a review open: a marker in the margin, or a comment in the panel, and \"Ask teammates to look…\" at its top; what waits for you is on Reader's start screen in a project",
     switch: { kind: "app", app: READER_APP, key: "labsReviewMarks" },
   },
@@ -1324,6 +1338,34 @@ export const LABS: readonly Lab[] = [
     sentence: "Share the passages you highlight in a PDF, and your notes, with teammates who have the same file. You see each other's on the page and in the reading view, and can reply.",
     where: "Reader, with a PDF open in a team workspace: More, \"Share highlights with …\"",
     switch: { kind: "app", app: READER_APP, key: "labsTeamMarks" },
+  },
+  {
+    id: "phonepresent",
+    name: "Present from your phone",
+    sentence: "While you present a PDF, your paired phone turns the pages and shows your own notes for the one on screen. It can also turn the screen black.",
+    where: "Reader, More › More… › Present, with a phone paired in Remote",
+    switch: { kind: "app", app: READER_APP, key: "labsPhonePresent" },
+  },
+  {
+    id: "passon",
+    name: "Turn words into a task, event or card",
+    sentence: "Select words in a PDF and add them to Board, Schedule or Flashcards. The page keeps a pen mark round them, and a note in the margin says where the task or event stands now.",
+    where: "Reader, with a PDF of your workspace open: select some words",
+    switch: { kind: "app", app: READER_APP, key: "labsPassOn" },
+  },
+  {
+    id: "readto",
+    name: "Read to here",
+    sentence: "Pull a ribbon down to where you will stop in a long PDF, by chapters and minutes. Then start, or set a time aside for it on your Schedule. The ribbon shows what is left, and a line on the page marks your stop.",
+    where: "Reader, with a PDF of five pages or more open: the ribbon at the top right, or More › Read to here…",
+    switch: { kind: "app", app: READER_APP, key: "labsReadTo" },
+  },
+  {
+    id: "papertag",
+    name: "Put a PDF where it belongs",
+    sentence: "When you open a bill, a receipt, a booking or a recipe as a PDF, a small tag hangs at the top of its first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook.",
+    where: "Reader, open a bill, a receipt, a booking or a recipe: the tag at the top of page 1",
+    switch: { kind: "app", app: READER_APP, key: "labsPaperTag" },
   },
   {
     id: "fillsign",
@@ -2265,6 +2307,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsPlanToday" },
   },
   {
+    id: "taskseverywhere",
+    name: "My tasks everywhere",
+    sentence: "My tasks shows your open tasks from every workspace you have in one list, by day: each organisation's on every account, and your personal boards'. Press one to open it on its own board.",
+    where: "Board: My tasks in the sidebar, Everywhere",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsEverywhere" },
+  },
+  {
     id: "inboxbrief",
     name: "Conversations as briefs",
     sentence: "Open a conversation to see what is still asked, the dates in it and what was agreed, and answer one question beside it. You can put one aside until a day, and undo what you just sent.",
@@ -2524,6 +2573,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsDuring" },
   },
   {
+    id: "nextSteps",
+    name: "Your next steps",
+    sentence: "One list of what you said you would do, over all of your meetings: what is due first, then the rest. Tick a step off there or in the event, make it a task, or open the meeting it came from. What others took on in your meetings is below it.",
+    where: "Schedule, More, \"Your next steps…\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsNextSteps" },
+  },
+  {
     id: "todos",
     name: "To-dos in one place",
     sentence: "Every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line.",
@@ -2608,6 +2664,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsTemplates" },
   },
   {
+    id: "keptlists",
+    name: "Lists you keep",
+    sentence: "Press Keep this list when the notes list shows what you often look for, such as #work with to-dos. It stays in the list of sources with a count, always up to date. A list can ask for several tags, and a new note made in it gets them.",
+    where: "Notes list: \"Keep this list\", while a search or filter is on",
+    switch: { kind: "app", app: NOTES_APP, key: "labsKeptLists" },
+  },
+  {
     id: "notepictures",
     name: "Pictures in notes",
     sentence: "The picture is saved in your Pictures folder, and the note stays plain text with a line that names it. Pictures on the web stay links.",
@@ -2643,6 +2706,34 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsFormat" },
   },
   {
+    id: "livemarks",
+    name: "Text that looks like what it means",
+    sentence: "While you write, headings stand out, bold looks bold, ticked to-dos fade and the marks around them step back. The note stays plain text, and it looks the same width and place as before, so nothing jumps.",
+    where: "Open note: Write",
+    switch: { kind: "app", app: NOTES_APP, key: "labsLiveMarks" },
+  },
+  {
+    id: "bringback",
+    name: "Bring a note back later",
+    sentence: "Say when you want to see a note again: tomorrow, next week or any day. It waits out of the way and stands at the top of your notes that day, with why you kept it, until you say done or later.",
+    where: "Open note: More, \"Bring back…\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsBringBack" },
+  },
+  {
+    id: "movewords",
+    name: "Move words to another note",
+    sentence: "Choose some lines and send them to another note, under the heading you pick or at its end. Find the note by typing. The words leave here and arrive there in one step, and one Undo puts both back.",
+    where: "Open note: choose lines, then More, \"Move to another note…\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsMoveWords" },
+  },
+  {
+    id: "notecards",
+    name: "See your notes as cards",
+    sentence: "Lay your notes out as cards, with the first lines, open to-dos and picture of each. Group them by day, tag or kind, and see more of them at once. Press one to open it, and go back to where you were.",
+    where: "Notes list: the button beside the sort button, \"Show as cards\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsCards" },
+  },
+  {
     id: "printnote",
     name: "Print a note",
     sentence: "Print the open note, or save it as a PDF from the print window. Headings, to-dos, tables and pictures come out in black on white, with a page number and none of Mini around them.",
@@ -2655,6 +2746,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Adds Today to a team's notes: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type, and arrows walk between the days.",
     where: "Notes in a team workspace or project, top of the list: \"Today\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsTeamToday" },
+  },
+  {
+    id: "reword",
+    name: "Reword what you choose",
+    sentence: "Choose some words in a note and have your model fix the spelling, make them shorter, clearer or friendlier, or change them the way you say. You see what goes and what comes, word by word, and nothing changes until you take it. Only the words you chose are sent.",
+    where: "Open note: choose some words, then \"Reword\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsReword" },
   },
   {
     id: "notecomments",
@@ -2781,6 +2879,27 @@ export const LABS: readonly Lab[] = [
     sentence: "Say what you still know: the kind of file, when it changed, how big it was, or a word inside it. Files looks through every folder and shows what fits, newest first. Keep a search to run it again.",
     where: "Files: the folder's More, \"Find a file…\"",
     switch: { kind: "app", app: FILES_APP, key: "labsFinder" },
+  },
+  {
+    id: "fileflags",
+    name: "Files to come back to",
+    sentence: "Mark a file with a colour and a few words on what it waits for, like \"to sign by Friday\". Marked files stand together in one list with their days, wherever they are kept. The file itself never changes.",
+    where: "Files: a file's More, \"Mark…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsFlags" },
+  },
+  {
+    id: "foldersetup",
+    name: "Start a folder the way you always do",
+    sentence: "Keep the layout of a folder, its subfolders and the files you always start with. Next time, make a new one in a press, with the name, date and client filled in where you want them.",
+    where: "Files: the folder's More or the + button, \"New from a layout…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsFolderSetup" },
+  },
+  {
+    id: "newhere",
+    name: "What is new here",
+    sentence: "See what was added, changed or went away in a folder since you last looked. New files carry a small dot, and one page lists them by day. Look back over a day, a week or since a day you choose.",
+    where: "Files: the folder's More, \"What is new here…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsNewHere" },
   },
   {
     id: "foldercheckpoint",
@@ -2987,7 +3106,7 @@ export const LABS: readonly Lab[] = [
     id: "door",
     name: "See an organisation before you join",
     sentence: "It shows who invited you, your role, and what the organisation can manage, can see and never sees, from the invite and Portal's rules. It also says what Mini cannot know. Nothing changes until you press Accept.",
-    where: "Settings › Accounts › Connect a portal › I have an invite, and the Join step of setup",
+    where: "Settings › Accounts › Join an organisation › I have an invite, and the Join step of setup",
     switch: { kind: "core", key: "labs.door" },
     place: "start",
   },
@@ -3455,6 +3574,14 @@ export const LABS: readonly Lab[] = [
     where: "Browser menu: \"Record a page check\" and \"Page checks\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageChecks" },
   },
+  // Calls this page makes: the Browser's own setting (apps/browser src/pagecalls). Off, no menu entry is shown and no engine is asked.
+  {
+    id: "pagecalls",
+    name: "See what a page asks its server for",
+    sentence: "In the Browser, see the calls a page makes, the failed and slow ones first, in words. Press Watch what this does, do one thing, and see only what that sent. Open a call in Tests or copy it for a bug report, keys covered. It can't see headers or what was sent. Nothing is kept.",
+    where: "Browser menu: \"Calls this page makes\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageCalls" },
+  },
   // Run once for each row: Tests' own setting (apps/testing src/core/rows.ts, table.ts, src/ui/Rows.tsx). Off, no way to give a table is
   // shown, a table given before is not used, and a check compares with what is typed in it.
   {
@@ -3723,7 +3850,7 @@ export const LABS: readonly Lab[] = [
   // fields the host does not send yet, and nothing stops or rolls back an installed copy on a block.
   {
     id: "libblocked",
-    name: "Blocked or yanked, in words",
+    name: "Why a version was blocked",
     sentence: "The app's card says whether your copy keeps working, cannot be installed again or will be moved by an update. It shows what the Library reports; nothing is stopped, removed or sent.",
     where: "Library › Apps: the card and detail sheet of a blocked or yanked app",
     switch: { kind: "core", key: "labs.libblocked" },

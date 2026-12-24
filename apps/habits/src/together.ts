@@ -8,6 +8,7 @@
 //   g:<habit>                    how many times in a week they want to do it, all of them added up; anyone who keeps it may change it
 //   u:<habit>                    the last day they keep it together, and the day that was agreed; anyone who keeps it may change it
 //   a:<person>                   that this person is away from everything they keep here, and the day they are back; said by themselves
+//   t: and i:                    a time to do it together, and who is in (meet.ts)
 //   n:<habit>:<person>           a line this person wrote about the newest day they did it; it is taken away again two days later
 // While a habit has a last day, `m:` also says how many days its person did it since that was agreed, so it can be added up at the end.
 // Never a day before the person joined, never a skip, a pause or a day not done, and nothing of any other habit.
@@ -18,6 +19,7 @@
 // the next time Habits is open. A worker cannot open a room, so nothing is written while it is closed.
 // `tag` tells a person's own computers apart: each writes its own entry, and they are read as one.
 import { AMOUNT_MAX, type Every, type HabitView, howOften, NAME_MAX, oneLine, UNIT_MAX } from "./core";
+import { inId, type In, isIn, isOn, isSuggested, type Meet, meetId, PLACE_MAX, type Suggested, whenWords } from "./meet";
 import { DAY_IDS, type DayId, dateText, longDate, mondayOf, parseDate, shortDate, weekdayOf, wordList } from "./days";
 
 export const ROOM = "together";
@@ -43,7 +45,7 @@ export interface End { from: string; until: string }
 export interface Away { name: string; from: string; back: string }
 export interface Words { day: string; text: string }
 export interface RoomEntry { id: string; by: string; value: unknown }
-export type Op = { op: "set"; id: string; value: SharedHabit | Member | Cheer | Goal | End | Words | Away } | { op: "del"; id: string };
+export type Op = { op: "set"; id: string; value: SharedHabit | Member | Cheer | Goal | End | Words | Away | Suggested | In } | { op: "del"; id: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isDate = (v: unknown): v is string => typeof v === "string" && DATE.test(v) && parseDate(v) !== null;
@@ -65,7 +67,7 @@ const isAway = (v: unknown): v is Away => isObj(v) && isText(v.name, PERSON_MAX)
 
 /** For the room: why a value is not one of ours, or null. */
 export function entryProblem(id: string, value: unknown): string | null {
-  const good = id.startsWith("h:") ? isHabit(value) : id.startsWith("m:") ? isMember(value) : id.startsWith("c:") ? isCheer(value) : id.startsWith("g:") ? isGoal(value) : id.startsWith("u:") ? isEnd(value) : id.startsWith("n:") ? isWords(value) : id.startsWith("a:") ? isAway(value) : false;
+  const good = id.startsWith("h:") ? isHabit(value) : id.startsWith("m:") ? isMember(value) : id.startsWith("c:") ? isCheer(value) : id.startsWith("g:") ? isGoal(value) : id.startsWith("u:") ? isEnd(value) : id.startsWith("n:") ? isWords(value) : id.startsWith("a:") ? isAway(value) : id.startsWith("t:") ? isSuggested(value) : id.startsWith("i:") ? isIn(value) : false;
   return good ? null : "not an entry of a habit kept together";
 }
 
@@ -105,7 +107,7 @@ export const unlinked = (l: Links, link: Pick<Link, "place" | "id">): Links =>
 
 export interface Person { id: string; name: string; me: boolean; done: Set<string>; away?: { from: number; back: number }; /** The most any of their computers counted. */ sum?: Sum }
 export interface CheerFor { from: string; name: string; to: string; day: string }
-export interface Group { id: string; habit: SharedHabit; people: Person[]; cheers: CheerFor[]; /** Times in a week, everyone added up. */ goal?: number; /** The last day they keep it together. */ end?: { from: number; until: number }; /** What people wrote about a day, by who wrote it. */ words: Map<string, Words> }
+export interface Group { id: string; habit: SharedHabit; people: Person[]; cheers: CheerFor[]; /** Times in a week, everyone added up. */ goal?: number; /** The last day they keep it together. */ end?: { from: number; until: number }; /** What people wrote about a day, by who wrote it. */ words: Map<string, Words>; /** Times to do it together, whether over or not. */ meets: Meet[] }
 
 // Characters that steer the direction of the text round them: a name may not turn the line about.
 const STEER = /[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
@@ -114,11 +116,13 @@ export const cleanPerson = (name: string): string => oneLine(name.replace(STEER,
 /** One line, as it is sent and as it is shown. */
 export const cleanWords = (text: string): string => oneLine(text.replace(STEER, " "), WORDS_MAX);
 
+export const cleanPlace = (text: string): string => oneLine(text.replace(STEER, " "), PLACE_MAX);
+
 /** Every habit somebody keeps here, by name; the person looking comes first among its people. */
 export function groups(entries: readonly RoomEntry[], me: string | undefined): Group[] {
   const all = new Map<string, Group>(), away = new Map<string, Person["away"]>();
   for (const e of entries) {
-    if (e.id.startsWith("h:") && isHabit(e.value)) all.set(about(e.id), { id: about(e.id), habit: { ...e.value, name: oneLine(e.value.name.replace(STEER, " "), NAME_MAX) || "A habit" }, people: [], cheers: [], words: new Map() });
+    if (e.id.startsWith("h:") && isHabit(e.value)) all.set(about(e.id), { id: about(e.id), habit: { ...e.value, name: oneLine(e.value.name.replace(STEER, " "), NAME_MAX) || "A habit" }, people: [], cheers: [], words: new Map(), meets: [] });
   }
   for (const e of entries) if (e.id === awayId(e.by) && isAway(e.value)) away.set(e.by, { from: parseDate(e.value.from) ?? 0, back: parseDate(e.value.back) ?? 0 });
   for (const e of entries) {
@@ -127,6 +131,7 @@ export function groups(entries: readonly RoomEntry[], me: string | undefined): G
     if (e.id === goalId(g.id) && isGoal(e.value)) g.goal = e.value.times;
     else if (e.id === endId(g.id) && isEnd(e.value)) g.end = { from: parseDate(e.value.from) ?? 0, until: parseDate(e.value.until) ?? 0 };
     else if (e.id === wordsId(g.id, e.by) && isWords(e.value)) g.words.set(e.by, { day: e.value.day, text: cleanWords(e.value.text) });
+    else if (e.id === meetId(g.id, e.by) && isSuggested(e.value)) g.meets.push({ from: e.by, name: "", mine: e.by === me, at: e.value.at, place: cleanPlace(e.value.place ?? ""), ins: [] });
     else if (e.id.startsWith("m:") && isMember(e.value)) {
       const [, , tag = ""] = e.id.split(":"), { name, since, done, sum } = e.value;
       if (e.id !== memberId(g.id, tag, e.by)) continue;
@@ -142,8 +147,16 @@ export function groups(entries: readonly RoomEntry[], me: string | undefined): G
       if (to && to !== e.by && e.id === cheerId(g.id, to, e.by)) g.cheers.push({ from: e.by, name: cleanPerson(e.value.name), to, day: e.value.day });
     }
   }
-  const kept = [...all.values()].filter((g) => g.people.length);
-  for (const g of kept) g.people.sort((a, b) => Number(b.me) - Number(a.me) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+  const kept = [...all.values()].filter((g) => g.people.length), said = new Map(entries.filter((e) => e.id.startsWith("i:")).map((e) => [e.id, e]));
+  for (const g of kept) {
+    g.people.sort((a, b) => Number(b.me) - Number(a.me) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+    // Only of people who keep it, and in only for the time as it is now.
+    g.meets = g.meets.flatMap((m) => {
+      const who = g.people.find((p) => p.id === m.from);
+      const isInFor = ({ id }: Person) => { const e = id === m.from ? undefined : said.get(inId(g.id, m.from, id)); return e?.by === id && isIn(e.value) && e.value.at === m.at; };
+      return who ? [{ ...m, name: who.name, ins: g.people.filter(isInFor).map(({ id, name, me: self }) => ({ id, name, me: self })) }] : [];
+    }).sort((a, b) => a.at - b.at || (a.from < b.from ? -1 : 1));
+  }
   return kept.sort((a, b) => a.habit.name.localeCompare(b.habit.name) || (a.id < b.id ? -1 : 1));
 }
 
@@ -206,6 +219,18 @@ export function endWords(g: Group, today: number): { when: string; came: string 
   return { when: left === 0 ? "Today is the last day." : `Until ${longDate(until, today)}, ${left === 1 ? "1 day" : `${left} days`} left.`, came: n ? `Done ${often(n)} between you so far.` : "" };
 }
 
+const SOON_MS = 86_400_000;
+/** The times that are still to come, or have only just started. */
+export const meetsNow = (g: Group, now: number): Meet[] => g.meets.filter((m) => isOn(m.at, now));
+/** Who will be there, apart from the person looking. */
+const peopleOf = (m: Meet): string[] => [...(m.mine ? [] : [m.name]), ...m.ins.filter((p) => !p.me).map((p) => p.name)];
+/** Whose idea a time was, and who else is in. */
+export function meetWords(m: Meet): string {
+  const first = m.mine ? "You suggested it" : `${m.name} suggested it`, self = m.ins.some((p) => p.me), rest = m.ins.filter((p) => !p.me).map((p) => p.name);
+  if (!m.ins.length) return `${first}.`;
+  return `${first}, and ${names([...rest, ...(self ? ["you"] : [])])} ${m.ins.length > 1 || self ? "are" : "is"} in.`;
+}
+
 const SHOWN = 3;
 /** "Asha, Ben and 4 others". */
 export function names(list: readonly string[]): string {
@@ -218,8 +243,11 @@ export const oftenOf = (h: SharedHabit): string => howOften({ from: 0, every: h.
 export const untilWords = (g: Group, today: number): string => (g.end && !isOver(g, today) ? `until ${shortDate(g.end.until, today)}` : "");
 
 /** What a habit kept together adds to its line in the list: a cheer, or who it is kept with. */
-export function noteWith(g: Group, today: number): string {
+export function noteWith(g: Group, today: number, now: number): string {
   const me = g.people.find((p) => p.me), cheered = me ? cheersFor(g, me, today).map((c) => c.name) : [];
+  const [meet] = meetsNow(g, now), coming = meet && (meet.mine ? meet.ins.length > 0 : meet.ins.some((p) => p.me)), when = meet ? whenWords(meet.at, now) : "";
+  if (meet && !coming) return meet.mine ? `you suggested doing it together ${when}` : `${meet.name} suggests doing it together ${when}`;
+  if (meet && meet.at < now + SOON_MS) return `together ${when} with ${names(peopleOf(meet))}`;
   if (cheered.length) return `${names(cheered)} cheered you on`;
   const rest = others(g);
   if (!rest.length) return "";
@@ -232,6 +260,8 @@ export function noteWith(g: Group, today: number): string {
 
 export const sharedOf = (h: HabitView): SharedHabit => ({ name: h.name, every: h.every, days: h.every === "days" ? [...h.days] : [], times: h.every === "week" ? h.times : 0, amount: h.amount, unit: h.unit });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** A time that is over leaves the room once nobody's clock can still show it. */
+const MEET_KEPT_MS = 86_400_000;
 const orderedHabit = (h: SharedHabit) => [h.name, h.every, h.days, h.times, h.amount, h.unit];
 
 /**
@@ -239,8 +269,8 @@ const orderedHabit = (h: SharedHabit) => [h.name, h.every, h.days, h.times, h.am
  * `counts`: the days done since a last day was agreed, by what the habit is kept as; one not counted yet stays as it is there.
  * Only the person's own entries are written. A habit nobody keeps any more leaves with the last of them.
  */
-export function wanted(o: { entries: readonly RoomEntry[]; me: string; name: string; place: string; links: Links; habits: readonly HabitView[]; today: number; counts?: ReadonlyMap<string, Sum> }): Op[] {
-  const { entries, me, links, today } = o, ops: Op[] = [];
+export function wanted(o: { entries: readonly RoomEntry[]; me: string; name: string; place: string; links: Links; habits: readonly HabitView[]; today: number; now?: number; counts?: ReadonlyMap<string, Sum> }): Op[] {
+  const { entries, me, links, today, now = Date.now() } = o, ops: Op[] = [];
   const at = new Map(entries.map((e) => [e.id, e])), name = [...o.name].slice(0, PERSON_MAX).join("");
   const mine = new Set<string>();
   for (const link of links.list) {
@@ -265,11 +295,13 @@ export function wanted(o: { entries: readonly RoomEntry[]; me: string; name: str
   // Being away counts for the week it was in. After that, or when nothing is kept here any more, nobody needs to know.
   const away = at.get(awayId(me));
   if (away?.by === me && (!isAway(away.value) || (parseDate(away.value.back) ?? 0) <= mondayOf(today) || (!mine.size && !entries.some((e) => e.by === me && e.id.startsWith("m:") && !gone.has(e.id))))) ops.push({ op: "del", id: away.id });
+  // In for a time that was called off, or is another one now.
+  const answersNothing = (e: RoomEntry) => { const to = at.get(e.id.replace(/^i:/, "t:").slice(0, -(me.length + 1)))?.value; return e.id.startsWith("i:") && !(isSuggested(to) && isIn(e.value) && to.at === e.value.at); };
   for (const e of entries) {
-    if (!e.id.startsWith("c:") && !e.id.startsWith("n:")) continue;
+    if (!/^[cnti]:/.test(e.id)) continue;
     const id = about(e.id);
-    const old = e.by === me && (!(isCheer(e.value) || isWords(e.value)) || (parseDate(e.value.day) ?? 0) < today - 2);
-    // A cheer, or a line about a day, goes with its habit, and a person's own when they leave it.
+    const old = e.by === me && (/^[ti]:/.test(e.id) ? !(isSuggested(e.value) || isIn(e.value)) || e.value.at + MEET_KEPT_MS < now || answersNothing(e) : !(isCheer(e.value) || isWords(e.value)) || (parseDate(e.value.day) ?? 0) < today - 2);
+    // A cheer, a line about a day or a time to do it together goes with its habit, and a person's own when they leave it.
     if (old || (left.has(id) && (!kept(id) || (e.by === me && !kept(id, me))))) ops.push({ op: "del", id: e.id });
   }
   return ops;

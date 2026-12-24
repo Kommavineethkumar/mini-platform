@@ -13,7 +13,7 @@ import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../
 import { Labs, labRowId, openLabGroups } from "./Labs";
 import { labWords } from "./labWords";
 import { labGroupId, labGroups } from "./labsGroups";
-import { focusSettingSoon } from "./SettingsUi";
+import { focusSetting, focusSettingSoon } from "./SettingsUi";
 
 // The update flow itself (review dialog, probation, molt) has its own tests; here it only has to land or not.
 vi.mock("../../state/updates", async (real) => ({
@@ -68,7 +68,11 @@ describe("Settings › Labs", () => {
   it("opens as a short list of groups, all closed, with every lab once under its app or its part of Mini", async () => {
     await mount();
     const { parts, apps: appGroups } = labGroups();
-    expect([...root.querySelectorAll(".set-group-head .t")].map((t) => t.textContent)).toEqual(["Good ones to try first", "Sets", "Parts of Mini", "Mini apps"]);
+    expect([...root.querySelectorAll(".set-group-head .t")].map((t) => t.textContent)).toEqual(["Good ones to try first", "Sets", "Turned on", "Parts of Mini", "Mini apps"]);
+    // Simple first: the groups themselves wait under one fold.
+    const every = must(root.querySelector<HTMLDetailsElement>('details[data-more="labs-all"]'), "All experiments");
+    expect(every.open).toBe(false);
+    expect(every.querySelector("summary")?.textContent).toBe("All experiments");
     const folds = [...root.querySelectorAll<HTMLDetailsElement>("details.lab-group")];
     expect(folds.every((d) => !d.open)).toBe(true);
     // The apps that are here come first; the rest wait together under one more fold.
@@ -91,6 +95,26 @@ describe("Settings › Labs", () => {
       expect(fold(g.place).textContent?.match(/not installed/g), g.name).toHaveLength(1);
       expect(must([...fold(g.place).querySelectorAll("button")].find((b) => b.textContent === "Open Library"), g.name)).toBeDefined();
     }
+  });
+
+  it("shows what is turned on in sight, the person's own first, and a link to any lab opens the folds around its row", async () => {
+    core = { "labs.tape": true };
+    await mount();
+    const card = () => must(root.querySelector<HTMLElement>('[data-setting="labs-on"]'), "Turned on");
+    expect(card().closest("details")).toBeNull();
+    const first = () => must(card().querySelector<HTMLElement>(".set-row"), "the first row");
+    expect(first().querySelector(".ti")?.textContent).toContain(labOf("tape").name);
+    // Turned off there, it stays for the visit so it can be turned back on.
+    act(() => must(first().querySelector<HTMLButtonElement>('[role="switch"]'), "its switch").click());
+    await settle();
+    expect(core["labs.tape"]).toBe(false);
+    expect(card().textContent).toContain(labOf("tape").name);
+    const every = must(root.querySelector<HTMLDetailsElement>('details[data-more="labs-all"]'), "All experiments");
+    expect(every.open).toBe(false);
+    act(() => { expect(focusSetting(labRowId("pond"), root)).toBe(true); });
+    await settle();
+    expect(every.open).toBe(true);
+    expect(fold(SYSMON_APP).open).toBe(true);
   });
 
   it("says on each group how many of its switches are on, as they are turned", async () => {

@@ -60,6 +60,17 @@ const OWN_SKILLS_SOURCE = "app:dev.mini.agent";
 /** One of the skills this Agent ships, as opposed to one the person or their team added. */
 export const isStarterSkill = (skill: Pick<SkillInfo, "source">): boolean => skill.source === OWN_SKILLS_SOURCE;
 
+/** What each skill this Agent ships has to read before it can do its job. One not named here works on words the person gives it. */
+const STARTER_READS: Partial<Record<string, readonly RegExp[]>> = {
+  "explain-error": [/^terminal\./],
+  "recap-my-browsing": [/^browser\./],
+  "summarize-page": [/^browser\./],
+  "weekly-reading-digest": [/^browser\./, /^notes\./],
+};
+/** Whether a skill this Agent ships can do its job with these actions. It is only about what a new chat offers: "/" still lists them all. */
+export const starterSkillFits = (skill: Pick<SkillInfo, "name">, actions: readonly { id: string }[]): boolean =>
+  (STARTER_READS[skill.name] ?? []).every((re) => actions.some((a) => re.test(a.id)));
+
 /**
  * How the person's Edit treats a listed skill: "own" (a saved skill, edited in place), "copy" (their copy of a starter skill,
  * which Reset removes), "starter" (saving makes their copy). Undefined for team and other apps' skills, which are not theirs

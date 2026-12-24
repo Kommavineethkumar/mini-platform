@@ -503,7 +503,8 @@ export function keptLines(history: readonly ModelMessage[]): string[] | undefine
 /** What the person changed in the kept lines, by their place in `keptLines`: a line nobody touched keeps every character. */
 export interface KeptEdit { drop?: number[]; change?: { line: number; text: string }[]; add?: string[] }
 /** Writes the person's changes into the stored summary. Their own lines say so. False: there was nothing to change. */
-const BY_PERSON = " (written by the person)";
+/** After a line that the person wrote themselves: the model takes it as their word. */
+export const BY_PERSON = " (written by the person)";
 const plain = (line: string): string => line.replace(BULLET, "").replace(/\s+/g, " ").replaceAll(BY_PERSON, "").replaceAll(BY_PERSON.trim(), "").trim();
 const ownLine = (text: string): string => `- ${plain(text)}${BY_PERSON}`;
 /** Answers with the person's own lines as they are now, or nothing when there was nothing to change. */
