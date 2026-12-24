@@ -1,11 +1,14 @@
 // The one list made from a team's shelf and its discussions: the order, the words, and what a teammate cannot make it say (teamItems.ts).
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import type { Place } from "./itemDiscussions";
 import { TEAM_DAYS, appChips, findRows, foundChips, inTurn, itemAt, itemText, itemWords, lately, placesOf, teamItems, type TeamItem } from "./teamItems";
 
 const CANVAS = "dev.mini.canvas", NOTES = "dev.mini.notes", PORTAL = "dev.mini.portal";
 const NOW = 1_800_000_000_000, HOUR = 3_600_000, DAY = 24 * HOUR;
+// What a teammate wrote counts as "now" when it is more than a day ahead of the clock, so the clock stands at NOW here.
+beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"], now: NOW }); });
+afterAll(() => { vi.useRealTimers(); });
 const project: Place = { kind: "project", id: "p1", workspaceId: "ws1" };
 type Entry = readonly [string, { value: unknown; seq: number }];
 const room = (...e: Entry[]) => ({ head: 9, entries: Object.fromEntries(e) });

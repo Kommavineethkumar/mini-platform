@@ -4,7 +4,7 @@ import { Button, Icon } from "@mini/kit";
 import { landedSaid, moveLabel, type Move, type Said } from "./landedOn";
 import type { Landed } from "./useLanded";
 
-const Words = ({ said }: { said: Said }) => <>{said.map((s, i) => (typeof s === "string" ? s : <bdi key={i} class="landed-name">{s.name}</bdi>))}</>;
+export const Words = ({ said }: { said: Said }) => <>{said.map((s, i) => (typeof s === "string" ? s : <bdi key={i} class="landed-name">{s.name}</bdi>))}</>;
 
 export interface LandedLineProps {
   landed: Landed;

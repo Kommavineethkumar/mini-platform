@@ -3,7 +3,7 @@
 // the person chose to start from it ("Choose what it shows…") does, in `chosen` and in the button's own input, which are left out
 // wherever the widget is not shown in full.
 // `markdown` stays beside every kind: Recipes and the Dashboard's briefing read these words.
-import type { WidgetChoice } from "@mini/types";
+import type { WidgetChoice, WidgetDays } from "@mini/types";
 import { extendProblem, MORE_MIN } from "./moreTime";
 
 export interface FocusWidgetInput {
@@ -14,6 +14,8 @@ export interface FocusWidgetInput {
   plannedMin: number;
   /** Minutes of the blocks finished today. */
   todayMinutes: number;
+  /** The last 7 days, shown while no block is on: then the time left is the one thing to see. */
+  days?: WidgetDays;
   presets: readonly { minutes: number }[];
   /** The workspace this was read in: a press made after a switch is refused instead of changing the other timer. */
   workspace?: string;
@@ -66,7 +68,7 @@ export function focusWidget(w: FocusWidgetInput) {
     // Set to one length or one thing to focus on: one button, for just that.
     const { minutes: one, about } = w.start ?? {}, lengths = startLengths(w.presets);
     const idle = {
-      ...base, markdown: "Focus · Idle", ...(one || about ? { chosen: { text: [about, one ? minutesText(one) : ""].filter(Boolean).join(", ") } } : {}),
+      ...base, markdown: "Focus · Idle", ...(w.days ? { days: w.days } : {}), ...(one || about ? { chosen: { text: [about, one ? minutesText(one) : ""].filter(Boolean).join(", ") } } : {}),
       actions: (one ? [one] : about ? lengths.slice(0, 1) : lengths).map((minutes, i) => ({
         id: "focus.session.start.v1", label: `Start ${minutes} min`, ...(i ? {} : { icon: "play" }), input: { minutes, ...(about ? { title: about } : {}), ...here },
         done: `Focus started, ${minutes} min`, undo: { id: "focus.session.cancel.v1", input: here },

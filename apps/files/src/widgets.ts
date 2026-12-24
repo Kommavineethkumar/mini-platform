@@ -8,10 +8,12 @@ export interface RecentFile { path: string; size: number; mtime: number }
 const CHECKPOINT_MOST = 900_000;
 
 const nameOf = (path: string) => path.split("/").at(-1) || path;
+/** A row's id is at most 300 characters (CONTRACT § 3.7), or the whole widget is refused. The end of a path tells two apart. */
+const rowId = (path: string) => path.slice(-300);
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 /** Where a file is, short enough for a row: a deep folder keeps its last two names. */
 export function folderShown(path: string): string {
-  const parts = folderOf(path).split("/").filter(Boolean);
+  const parts = folderOf(path).split("/").filter(Boolean).map((p) => (p.length > 60 ? `${p.slice(0, 59)}…` : p));
   return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : parts.join("/");
 }
 const MD = /\.(md|markdown|txt|rtf|docx?|odt)$/i;
@@ -36,7 +38,7 @@ export function recentFilesWidget(records: readonly RecentFile[], limit = 5, now
   return {
     kind: "list", title, updatedAt: now, value: n, subtitle: n === 1 ? "file" : "files", glance: { text: `${n} recent file${n === 1 ? "" : "s"}`, icon: "file" },
     items: records.slice(0, limit).map((r) => ({
-      id: r.path, title: nameOf(r.path), subtitle: [folderShown(r.path), formatBytes(r.size)].filter(Boolean).join(" · "),
+      id: rowId(r.path), title: nameOf(r.path), subtitle: [folderShown(r.path), formatBytes(r.size)].filter(Boolean).join(" · "),
       icon: iconOf(r.path), time: r.mtime, open: { app: APP, view: "main", params: { path: r.path } },
     })),
   };
@@ -52,7 +54,7 @@ export function folderFilesWidget(folder: string, files: readonly RecentFile[], 
   return {
     ...base, kind: "list", value: n, subtitle: n === 1 ? "file" : "files", glance: { text: `${n > 9999 ? "9999+" : n} file${n === 1 ? "" : "s"}`, icon: "folder" },
     items: [...files].sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path)).slice(0, limit).map((r) => ({
-      id: r.path, title: nameOf(r.path), subtitle: formatBytes(r.size), icon: iconOf(r.path), time: r.mtime, open: { app: APP, view: "main", params: { path: r.path } },
+      id: rowId(r.path), title: nameOf(r.path), subtitle: formatBytes(r.size), icon: iconOf(r.path), time: r.mtime, open: { app: APP, view: "main", params: { path: r.path } },
     })),
   };
 }

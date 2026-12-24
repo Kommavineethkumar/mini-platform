@@ -102,6 +102,24 @@ describe("CollabStatusPill", () => {
     expect(pill().dataset.state).toBe("edit"); // offline is appended; the state under it is unchanged
   });
 
+  it("says how many changes wait to be sent, in words, in the label and in the popover, and says nothing at 0", () => {
+    mount(<CollabStatusPill scope={team} status="offline" waiting={3} />);
+    expect(pill().textContent).toBe("Design review · Can edit · Offline· 3 to send");
+    expect(pill().getAttribute("aria-label")).toBe("Team workspace Design review, you can edit as member, no one else has this open, offline, 3 changes waiting to send");
+    act(() => pill().click());
+    expect(document.querySelector(".collab-pop")!.textContent).toContain("You are offline. 3 changes are kept here and sent when the connection is back.");
+    // Online again, still sending: the count stays until the last one is out, on the quiet icon form too.
+    mount(<CollabStatusPill scope={team} status="live" workspaceLabel="icon" waiting={1} />);
+    expect(pill().dataset.waiting).toBe("true");
+    expect(pill().dataset.compact).toBe("true");
+    expect(pill().querySelector(".collab-pill-waiting")!.textContent).toBe("· 1 to send");
+    expect(document.querySelector(".collab-pop")!.textContent).toContain("1 change is kept here for now. Mini keeps trying to send it.");
+    mount(<CollabStatusPill scope={team} status="live" workspaceLabel="icon" waiting={0} />);
+    expect(pill().hasAttribute("data-waiting")).toBe(false);
+    expect(pill().querySelector(".collab-pill-waiting")).toBeNull();
+    expect(document.querySelector(".collab-pop")!.textContent).not.toContain("kept here");
+  });
+
   it("uses a different icon shape for each state", () => {
     const shapes = new Set<string>();
     for (const [scope, copy] of [[personal, false], [team, false], [guest, false], [team, true]] as const) {

@@ -14,8 +14,11 @@ import { aboutOf, abouts, lookAbout, notSaidYet, openTeam } from "../state/about
 import { aboutWords, topicsOf } from "../state/whoToAsk";
 import { explained } from "../state/teamWords";
 import { openWord, openWords, teamWords, wordsIn } from "../state/teamWordsStore";
+import { addAllWords } from "../state/teamApps";
+import { addTeamApps, addingApps, appsMissing } from "../state/teamAppsStore";
 import { asks, lookAsk, openAsk } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
+import { LookOnly } from "./LookOnly";
 import { keepHomeFocus } from "./NextThingCard";
 import "./newHere.css";
 
@@ -27,7 +30,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
   const up = !!it;
   useEffect(() => { if (up) { void lookAsk(); void lookAbout(); } }, [up, place, online]);
   if (!it || quiet) return null;
-  const { scope, started, people, words, things, first, join, past } = it;
+  const { scope, started, people, words, things, first, join, past, guest } = it;
   const others = (abouts.value ?? []).some((a) => a.who !== scope.self?.id);
   const open = (t: Thing) => { if (openThing(t)) focusFrontView(); };
   return (
@@ -63,10 +66,13 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
           ))}
         </ul>
       )}
+      {/* On a first day this is how the place works, not something that is missing: what they can do comes first. */}
+      {!scope.capabilities.canWrite && <LookOnly scope={scope} class="in-welcome">{guest ? `You are a guest of ${scope.label.org ?? "this organisation"}. You can open and read everything that is shared here, but not change it or write messages.` : "You can open and read everything that is shared here, but not change it."}</LookOnly>}
       <div class="new-here-acts">
         {first && <Button size="sm" kind="primary" onClick={() => { if (first.kind !== "task" || !first.take) open(first); else if (takeThing(first)) focusFrontView(); }}>{first.kind !== "task" ? "Read what the team keeps" : first.take ? "Take the first task" : "Open the first task"}</Button>}
         {join && <Button size="sm" kind="primary" onClick={() => { if (joinThem(join.id)) focusFrontView(); }}>See what {join.name} has open</Button>}
         {past && <Button size="sm" onClick={() => openStory(scope)}>Read the story so far</Button>}
+        {appsMissing.value.length > 0 && <Button size="sm" disabled={addingApps.value} onClick={() => void addTeamApps()}>{addingApps.value ? "Adding…" : addAllWords(appsMissing.value)}</Button>}
         {/* The list of people says who to ask about what too, so one of the two is enough here. */}
         {others ? <Button size="sm" onClick={() => openTeam()}>Meet your team</Button> : asks.value.length > 0 && <Button size="sm" onClick={() => openAsk(scope)}>See who to ask</Button>}
         {notSaidYet.value && <Button size="sm" onClick={() => openTeam({ write: true })}>Introduce yourself</Button>}
