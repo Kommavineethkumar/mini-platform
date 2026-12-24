@@ -65,4 +65,7 @@ describe("which app leads", () => {
     expect(lastHandler("share.text")).toBeUndefined();
     expect(lastHandler("constructor")).toBeUndefined();
   });
+  it("shows a note's first lines without its marks, and its title once", () => {
+    expect(sentPreview("share.text", { title: "Budget", text: "# Budget\n\n- [x] Venue **deposit**\n> Keep some aside\n" })).toEqual({ title: "Budget", lines: "Venue deposit\nKeep some aside", also: expect.any(String) });
+  });
 });
