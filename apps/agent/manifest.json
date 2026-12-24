@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.61.0",
+  "version": "1.64.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3789,6 +3789,35 @@
         "template": "Opens a new, empty chat in the Agent view; chats that are running keep going"
       },
       "handler": "ui"
+    },
+    {
+      "id": "agent.page.links.v1",
+      "title": "Pages in your chats",
+      "description": "For the Browser's count of what links to the page in front: your chats that a web page is part of (you typed its address, attached it, or a run read it), and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Left out: archived chats, a bot's, mail and task chats, and any chat with a run that used a private tab, ran Incognito or is kept in a Room. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "agent.kept.list.v1",

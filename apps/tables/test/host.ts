@@ -15,6 +15,11 @@ export class FakeHost {
   toasts: { text: string; action?: string; error?: boolean }[] = [];
   opened: unknown[] = [];
   sent: { intent: string; data: Record<string, unknown> }[] = [];
+  /** The actions other apps offer, what was asked of them, and what they answer. */
+  offered: string[] = [];
+  asked: { action: string; input: unknown }[] = [];
+  answer: (action: string, input: unknown) => unknown = () => null;
+  active = new Set<(on: boolean) => void>();
   /** Whether handing over breaks. */
   sendBreaks = false;
   title = "";
@@ -120,7 +125,9 @@ export class FakeHost {
           yield { type: "done" };
         },
       },
-      cap: (_id: string, op: string, a: Args) => host.fs(op, a),
+      cap: (id: string, op: string, a: Args) => (id === "actions.invoke" ? Promise.resolve({ actions: host.offered.map((x) => ({ id: x })) }) : host.fs(op, a)),
+      call: async (action: string, input: unknown) => { host.asked.push({ action, input }); return host.answer(action, input); },
+      onActive: (cb: (on: boolean) => void) => { host.active.add(cb); cb(true); return () => { host.active.delete(cb); }; },
       fs: { watch: async (path: string, tell: () => void) => { const w = { path: path.replace("${workspace}/", ""), tell }; host.watches.add(w); return () => { host.watches.delete(w); }; } },
       kv: {
         get: async (k: string, ws?: string) => { guard(ws); return structuredClone(host.kv.get(key(k))); },
@@ -155,6 +162,6 @@ export class FakeHost {
   async touched(path: string): Promise<void> { for (const w of this.watches) if (w.path === path) w.tell(); }
   reset(): void {
     for (const m of [this.files, this.kv, this.rows, this.listeners, this.handlers, this.sidebar]) m.clear();
-    this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.sendBreaks = false; this.params = {}; this.workspace = "ws-a"; this.collab = undefined; this.onShow = null; this.did = []; this.openers.clear(); this.fault = this.after = undefined;
+    this.active.clear(); this.offered = []; this.asked = []; this.answer = () => null; this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.sendBreaks = false; this.params = {}; this.workspace = "ws-a"; this.collab = undefined; this.onShow = null; this.did = []; this.openers.clear(); this.fault = this.after = undefined;
   }
 }

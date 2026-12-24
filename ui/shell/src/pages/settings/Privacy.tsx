@@ -24,7 +24,7 @@ import { ClipboardSection } from "./PrivacyClipboard";
 import { ReceiptSection } from "./PrivacyReceipt";
 import { TeamSection } from "./PrivacyTeam";
 import { TouchSection } from "./PrivacyTouch";
-import { AGENT_STORAGE_NOT_DELETED, CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, agentStorageOffered, clearBody, clearQuestion, clearScope, clearWarning, clearedLine, keepLabel, keepOptions, levelNote, noKeychain, unlockText } from "./privacyModel";
+import { AGENT_STORAGE_NOT_DELETED, CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, agentStorageOffered, clearBody, clearQuestion, clearScope, clearWarning, clearedLine, keepLabel, keepOptions, levelNote, noKeychain, unlockText, shorterLine } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
 const RELEASE: { key: "cli" | "mcp" | "integration"; title: string; sub: string }[] = [
@@ -210,6 +210,7 @@ function RetentionSection() {
   if (!d) return <SettingGroup id="retention" title="How long Mini keeps things">{r.error ? <ErrorNote error={r.error} /> : <Loading rows={2} />}</SettingGroup>;
   const shown = (c: RetentionClass) => draft[c] ?? d.classes[c].personDays;
   const changed = CLASSES.filter((c) => shown(c.id) !== d.classes[c.id].personDays);
+  const shorter = shorterLine(CLASSES.map((c) => ({ id: c.id, what: c.title.charAt(0).toLowerCase() + c.title.slice(1), pick: shown(c.id), now: d.classes[c.id] })), d.preview.answered === "keep");
   const save = async () => {
     const body: Partial<Record<RetentionClass, number>> = {};
     for (const c of changed) body[c.id] = shown(c.id);
@@ -237,6 +238,7 @@ function RetentionSection() {
         );
       })}
       <ErrorNote error={act.error} />
+      <div role="status" class="muted" data-testid="retention-shorter" style={{ fontSize: "var(--fs-sm)" }}>{shorter && <div style={{ padding: "0 0 var(--sp-2)" }}>{shorter}</div>}</div>
       <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}><Button kind="primary" disabled={!changed.length || act.busy} onClick={() => void save()}>{act.busy ? "Saving…" : "Save"}</Button></div>
     </SettingGroup>
   );

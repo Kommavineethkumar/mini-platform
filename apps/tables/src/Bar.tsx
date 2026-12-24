@@ -4,8 +4,10 @@ import { BusyButton, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popove
 import { MAKE_APP_LABEL } from "@mini/sdk";
 import type { RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
+import type { OnBoard } from "@mini/sdk/onBoards";
 import type { Bringing } from "./Bring";
 import type { Desk, OpenFile } from "./desk";
+import { boardPath, LayOutRow, OnBoardRows, onBoardRows } from "./onBoards";
 import { folderOf } from "./policy";
 import { count } from "./words";
 
@@ -15,6 +17,8 @@ const atEnd = (el: HTMLElement, width: number): At => { const r = el.getBounding
 
 export interface BarProps {
   desk: Desk; file: OpenFile; unsaved: number; canSave: boolean;
+  /** The boards in Canvas this file is on (onBoards.tsx); null where that is not offered. */
+  onBoards: readonly OnBoard[] | null;
   words: string; onWords: (words: string) => void; finding: boolean; onFinding: (on: boolean) => void; findRef: RefObject<HTMLInputElement>;
   onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onTidy: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void; onBring: (what: Bringing) => void;
   /** The team workspace or project a copy can go to, and the way there. Left out in a personal one. */
@@ -54,7 +58,7 @@ export function Bar(p: BarProps) {
 
 const placeOf = (f: OpenFile): string => (f.made ? "Not saved yet" : folderOf(f.path) || (f.path ? "Workspace folder" : "This computer"));
 
-function FileButton({ desk, file, onHome, onNew, unsaved }: BarProps) {
+function FileButton({ desk, file, onBoards, onHome, onNew, unsaved }: BarProps) {
   const [at, setAt] = useState<At>();
   const others = desk.files.filter((f) => f !== file), close = () => setAt(undefined);
   const pick = (go: () => void) => () => { close(); go(); };
@@ -66,7 +70,8 @@ function FileButton({ desk, file, onHome, onNew, unsaved }: BarProps) {
     </button>
     {at && <Popover x={at.x} y={at.y} width={320} label="Files" onClose={close}>
       <MenuItem icon="grid" check sub={placeOf(file)} onClick={close}>{file.name}</MenuItem>
-      {others.slice(0, 7).map((f) => <MenuItem key={f.id} icon="grid" sub={desk.unsaved(f) ? "Not saved" : placeOf(f)} onClick={pick(() => { desk.show(f); void desk.look(f); })}>{f.name}</MenuItem>)}
+      <OnBoardRows on={onBoards} close={close} />
+      {others.slice(0, 7 - onBoardRows(onBoards)).map((f) => <MenuItem key={f.id} icon="grid" sub={desk.unsaved(f) ? "Not saved" : placeOf(f)} onClick={pick(() => { desk.show(f); void desk.look(f); })}>{f.name}</MenuItem>)}
       <MenuSep />
       <MenuItem icon="plus" onClick={pick(onNew)}>New table</MenuItem>
       <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>
@@ -75,7 +80,7 @@ function FileButton({ desk, file, onHome, onNew, unsaved }: BarProps) {
 }
 
 const MORE_W = 272;
-function MoreMenu({ desk, file, unsaved, onTidy, onCopy, onClose, onHome, onUndo, onRedo, onMakeApp, onBring, shareWith, onShare }: BarProps) {
+function MoreMenu({ desk, file, onBoards, unsaved, onTidy, onCopy, onClose, onHome, onUndo, onRedo, onMakeApp, onBring, shareWith, onShare }: BarProps) {
   const [at, setAt] = useState<At>();
   const close = () => setAt(undefined), rows = (desk.view(file)?.shown.rows ?? 0) > 0, ready = file.status === "ready";
   const pick = (go: () => void) => () => { close(); go(); };
@@ -93,6 +98,7 @@ function MoreMenu({ desk, file, unsaved, onTidy, onCopy, onClose, onHome, onUndo
       {ready && rows && <MenuSep />}
       {ready && !file.made && <MenuItem icon="copy" onClick={pick(onCopy)}>Save a copy…</MenuItem>}
       {ready && rows && shareWith && <MenuItem icon="share" onClick={pick(onShare)}>Share with {shareWith}…</MenuItem>}
+      <LayOutRow on={onBoards} path={boardPath(file)} unsaved={unsaved > 0} close={close} />
       {onMakeApp && <MenuItem icon="puzzle" onClick={pick(onMakeApp)}>{MAKE_APP_LABEL}</MenuItem>}
       {/* Ten rows at most: with sharing among them, this one is in the file's own menu. */}
       {!(ready && rows && shareWith) && <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>}

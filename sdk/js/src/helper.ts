@@ -59,7 +59,13 @@ export interface Helper {
   dispose(): void;
 }
 
-interface ServiceView { port?: number; proxy?: string; logTail?: string; running?: boolean }
+interface ServiceView {
+  port?: number; proxy?: string; logTail?: string; running?: boolean; workspace?: string | null;
+  exit?: { code?: number | null; expected?: boolean } | null;
+}
+
+const exitMessage = (command: string, code: unknown): string =>
+  `${command} stopped unexpectedly${typeof code === "number" ? ` (exit code ${code})` : ""}.`;
 
 const MAX_LOG_CHARS = 2000;
 
@@ -76,6 +82,18 @@ export function describeStartFailure(command: string, e: unknown): { message: st
   const code = e instanceof MiniApiError ? e.code : "";
   const detail = e instanceof MiniApiError && isRecord(e.detail) ? e.detail : {};
   const logTail = cleanLogTail(detail.logTail);
+  if (detail.reason === "command_missing") {
+    return { message: `${command} is not installed on this computer. Install it and try again.`, logTail };
+  }
+  if (detail.reason === "no_workspace_folder") {
+    return { message: `This workspace has no folder for ${command} to work in. Choose one in the workspace's settings and try again.`, logTail };
+  }
+  if (detail.reason === "workspace_not_granted") {
+    return { message: `Mini did not let this app use the workspace's folder, which ${command} needs. Turn on its access to files in the app's permissions and try again.`, logTail };
+  }
+  if (detail.reason === "other_workspace") {
+    return { message: `${command} is still running for another workspace. Restart it to use it here.`, logTail };
+  }
   if (code === "forbidden" || code === "capability_not_declared" || code === "capability_not_granted") {
     return { message: `Mini did not let this app run ${command}. Turn on its helper program in the app's permissions and try again.`, logTail };
   }
@@ -167,8 +185,7 @@ export function createHelper(host: HelperHost, options: HelperOptions): Helper {
   const offExit = host.on("service.exited", (e) => {
     if (e.id !== id || e.expected === true || current.phase !== "ready") return;
     if (typeof e.proxy === "string" && e.proxy !== current.proxy) return; // the same helper in another workspace
-    const code = typeof e.code === "number" ? ` (exit code ${e.code})` : "";
-    const base = { phase: "failed" as const, message: `${command} stopped unexpectedly${code}.`, logTail: "" };
+    const base = { phase: "failed" as const, message: exitMessage(command, e.code), logTail: "" };
     set(base);
     host.cap<{ service?: ServiceView }>("host.service", "status", { id }).then(
       (r) => { if (current === base) set({ ...base, logTail: cleanLogTail(r.service?.logTail) }); },
@@ -210,6 +227,244 @@ export function createHelper(host: HelperHost, options: HelperOptions): Helper {
       disposed = true;
       offExit();
       listeners.clear();
+    },
+  };
+}
+
+// ---------------------------------------------------------------- stdio helpers
+//
+// A program that talks over stdin and stdout in `Content-Length` frames (a language server, a debug adapter):
+//
+//   const ls = createStdioHelper(mini, { id: "ts", command: "typescript-language-server", args: ["--stdio"], workspace: true, unusedStopMs: 60000 });
+//   ls.onMessage((text) => receive(JSON.parse(text)));
+//   ls.onState((s) => render(s));        // starting → ready { workspace } | failed { message, logTail, reason }
+//   await ls.start();
+//   ls.send(JSON.stringify(request));    // one message each way is one whole body: the host adds and removes the framing
+
+export interface StdioHelperOptions {
+  /** Names the helper inside this app. Starting an id that already runs returns that helper. One view at a time can be connected to it. */
+  id: string;
+  /** One of the `commands` the manifest declares for `host.service`. */
+  command: string;
+  /** `${dataDir}` becomes the app's own folder. */
+  args?: string[];
+  /** Work in the workspace's folder. The app must also hold `host.fs` with a `${workspace}` root. */
+  workspace?: boolean;
+  /** Stop the program once no view has been connected for this long (5 000 to 600 000 ms). Without it, it runs until the app stops. */
+  unusedStopMs?: number;
+}
+
+export type StdioHelperState =
+  | { phase: "idle" }
+  /** `note` is a plain sentence while Mini first downloads the language the program needs, with how far it is. */
+  | { phase: "starting"; note?: string }
+  /** `workspace` is the absolute path of the folder it works in, when it was started with `workspace: true`. */
+  | { phase: "ready"; workspace?: string }
+  /** The socket dropped and is being opened again; the program still runs. `send` waits for it. A message that was on its way can be lost. */
+  | { phase: "reconnecting"; workspace?: string }
+  /** `reason` is the host's `detail.reason` when it gave one (`command_missing`, `no_workspace_folder`, `other_workspace`…). */
+  | { phase: "failed"; message: string; logTail: string; reason?: string };
+
+/** The parts of a `WebSocket` this uses. */
+export type StdioSocket = Pick<WebSocket, "send" | "close" | "onopen" | "onmessage" | "onclose">;
+
+export interface StdioHelperHost extends Pick<HelperHost, "cap" | "wsUrl"> {
+  /** Opens the socket. Left out, the page's own `WebSocket` does; a test passes a fake. */
+  openSocket?(url: string): StdioSocket;
+}
+
+export interface StdioHelper {
+  state(): StdioHelperState;
+  /** Calls `fn` now and after every change. Returns an unsubscribe function. */
+  onState(fn: (state: StdioHelperState) => void): () => void;
+  /** Calls `fn` with each message the program writes. Subscribe before `start`: a message nobody listens for is dropped. */
+  onMessage(fn: (text: string) => void): () => void;
+  /** Starts the program and connects. Settles when it is ready or has failed (a failure is a state, not a throw). Does nothing while it runs. */
+  start(): Promise<void>;
+  /** Sends one message body. Throws a plain sentence while the program is not ready. */
+  send(text: string): void;
+  /** Stops the program, in whichever view it was started. The state goes back to `idle`. */
+  stop(): Promise<void>;
+  /** Closes the socket and stops listening. The program is left to `unusedStopMs`, or to the app's end. */
+  dispose(): void;
+}
+
+/** Before the one new try at a socket: a view that just closed may still hold the helper for a moment. */
+const RECONNECT_MS = 300;
+
+export function createStdioHelper(host: StdioHelperHost, options: StdioHelperOptions): StdioHelper {
+  const { id, command } = options;
+  let current: StdioHelperState = { phase: "idle" };
+  let disposed = false;
+  let socket: StdioSocket | undefined;
+  let waiting: string[] = [];
+  // Set when a connection lost its one new try: given back when the program says something, so a socket that opens and
+  // closes at once does not loop.
+  let retried = false;
+  let queue: Promise<void> = Promise.resolve();
+  const states = new Set<(s: StdioHelperState) => void>();
+  const messages = new Set<(text: string) => void>();
+
+  const set = (next: StdioHelperState) => {
+    if (disposed) return;
+    current = next;
+    for (const fn of [...states]) fn(next);
+  };
+  const enqueue = (work: () => Promise<void>): Promise<void> => {
+    const run = queue.then(work);
+    queue = run.catch(() => undefined);
+    return run;
+  };
+  const drop = () => {
+    const s = socket;
+    socket = undefined;
+    waiting = [];
+    s?.close();
+  };
+  const fail = (message: string, logTail: string, reason?: string) => {
+    drop();
+    set({ phase: "failed", message, logTail, ...(reason ? { reason } : {}) });
+  };
+  const status = () => host.cap<{ service?: ServiceView | null }>("host.service", "status", { id }).then((r) => r.service ?? undefined);
+
+  /** One try at a socket; true once it is open. While it is open it is `socket`, and its close is a drop. */
+  function open(proxy: string): Promise<boolean> {
+    return new Promise((settle) => {
+      let s: StdioSocket;
+      try {
+        const url = host.wsUrl(proxy); // asked for on each try: it carries the token of now
+        s = host.openSocket ? host.openSocket(url) : new WebSocket(url);
+      } catch { settle(false); return; }
+      socket = s;
+      s.onopen = () => settle(true);
+      s.onmessage = (e: MessageEvent) => {
+        if (socket !== s || typeof e.data !== "string") return;
+        retried = false;
+        for (const fn of [...messages]) fn(e.data);
+      };
+      s.onclose = () => {
+        settle(false);
+        if (socket !== s) return;
+        socket = undefined;
+        if (current.phase === "ready") void reconnect(proxy, current.workspace);
+      };
+    });
+  }
+
+  const ready = (workspace: string | undefined) => {
+    set({ phase: "ready", ...(workspace ? { workspace } : {}) });
+    for (const text of waiting.splice(0)) socket?.send(text);
+  };
+
+  /** The one new try, for a first connection as for a dropped one. The host closes the socket when the program ends, so
+   *  this is also where an exit is noticed: what the host says of the program decides. `still` is false once the caller was
+   *  overtaken by a stop or a dispose. */
+  async function again(proxy: string, workspace: string | undefined, still: () => boolean): Promise<void> {
+    await new Promise((r) => setTimeout(r, RECONNECT_MS));
+    let service: ServiceView | undefined;
+    try {
+      service = await status();
+    } catch {
+      if (still()) fail(`Mini lost its connection to ${command}. Try again.`, "");
+      return;
+    }
+    if (!still()) return;
+    if (service?.running && !retried) {
+      retried = true;
+      const opened = await open(proxy);
+      if (!still()) { if (opened) drop(); return; }
+      if (opened) return ready(workspace);
+    }
+    ended(service);
+  }
+
+  /** What a helper that cannot be reached comes to. */
+  function ended(service: ServiceView | undefined): void {
+    const logTail = cleanLogTail(service?.logTail);
+    if (service?.running) {
+      fail(`${command} is running, but this view could not connect to it. It may be in use in another view.`, logTail);
+    } else if (service?.exit && service.exit.expected !== true) {
+      fail(exitMessage(command, service.exit.code), logTail);
+    } else {
+      drop();
+      set({ phase: "idle" }); // stopped on purpose: by another view, or because it was unused
+    }
+  }
+
+  async function reconnect(proxy: string, workspace: string | undefined): Promise<void> {
+    const mine: StdioHelperState = { phase: "reconnecting", ...(workspace ? { workspace } : {}) };
+    set(mine);
+    await again(proxy, workspace, () => !disposed && current === mine);
+  }
+
+  async function launch(): Promise<void> {
+    let mine: StdioHelperState = { phase: "starting" };
+    set(mine);
+    const still = () => !disposed && current === mine;
+    retried = false;
+    const args: Record<string, unknown> = { id, command, transport: "stdio" };
+    if (options.args) args.args = options.args;
+    if (options.workspace) args.workspace = true;
+    if (options.unusedStopMs !== undefined) args.unusedStopMs = options.unusedStopMs;
+    let service: ServiceView | undefined;
+    while (!service) {
+      try {
+        service = (await host.cap<{ service: ServiceView }>("host.service", "start", args)).service;
+      } catch (e) {
+        if (!still()) return;
+        const { message, logTail } = describeStartFailure(command, e);
+        const reason = e instanceof MiniApiError && isRecord(e.detail) && typeof e.detail.reason === "string" ? e.detail.reason : undefined;
+        if (reason !== "getting_ready") return fail(message, logTail, reason);
+        // Mini is still getting the program's language: ask again.
+        mine = { phase: "starting", note: message };
+        set(mine);
+        await new Promise((r) => setTimeout(r, 1000));
+        if (!still()) return;
+      }
+    }
+    if (!still()) return;
+    const proxy = service.proxy ?? "";
+    const workspace = service.workspace ?? undefined;
+    const opened = await open(proxy);
+    if (!still()) { if (opened) drop(); return; }
+    if (opened) ready(workspace);
+    else await again(proxy, workspace, still);
+  }
+
+  return {
+    state: () => current,
+    onState(fn) {
+      states.add(fn);
+      fn(current);
+      return () => { states.delete(fn); };
+    },
+    onMessage(fn) {
+      messages.add(fn);
+      return () => { messages.delete(fn); };
+    },
+    start: () => enqueue(async () => {
+      if (disposed || current.phase === "ready" || current.phase === "reconnecting") return;
+      await launch();
+    }),
+    send(text) {
+      if (current.phase === "reconnecting") waiting.push(text);
+      else if (current.phase === "ready" && socket) socket.send(text);
+      else throw new MiniApiError("not_ready", `${command} is not running yet.`);
+    },
+    stop: () => enqueue(async () => {
+      drop();
+      set({ phase: "idle" });
+      try {
+        await host.cap("host.service", "stop", { id });
+      } catch {
+        // Nothing to stop: the goal is met.
+      }
+    }),
+    dispose() {
+      drop();
+      disposed = true;
+      states.clear();
+      messages.clear();
     },
   };
 }

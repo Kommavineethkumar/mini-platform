@@ -17,6 +17,7 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: (account: string, method: string, path: string, body?: unknown) => req(method, `/api/v1/portal/${account}/${path}`, body) } };
 });
 
+import { lookedAt, missedHere, tellMissing } from "./stepsMissingStore";
 import { countDone } from "./firstSteps";
 import { keepSteps, lookSteps, mySteps, putAway, readSteps, resetStepsForTests, tick, undoSteps, welcomeSteps } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
@@ -64,6 +65,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one writes the steps, the other finds t
     expect(newHere.value).not.toBeNull();
     expect(mySteps.value).toMatchObject({ n: 0, list: { steps, by: { id: asha.id, name: "Asha" } } });
     void tick("a", true); void tick("b", true); await tick("b", false);
+    // Something was missing in them: he tells her, and it is not on his own Home.
+    await tellMissing(scope, "Where the logo files are"); await (await tellMissing(scope, "A slip"))();
+    await lookSteps(true);
+    expect(missedHere.value).toBeNull();
     gotIt();
     await be(ben, false);
     await home();
@@ -72,6 +77,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one writes the steps, the other finds t
     // Asha sees how far he is, and changes the words of one step: his tick stays.
     scope = await be(asha);
     const seen = await readSteps(scope);
+    await lookSteps(true);
+    expect(missedHere.value?.all).toMatchObject([{ who: { id: ben.id, name: "Ben" }, text: "Where the logo files are" }]);
+    await lookedAt(scope, seen.missing.map((m) => m.id)); await lookSteps(true);
+    expect(missedHere.value).toBeNull();
     expect(seen.progress).toMatchObject([{ who: { id: ben.id, name: "Ben" }, done: ["a"] }]);
     const kept = await keepSteps(scope, [{ ...steps[0], text: "Read the brief twice" }, steps[1]], seen.list);
     let now = await readSteps(scope);

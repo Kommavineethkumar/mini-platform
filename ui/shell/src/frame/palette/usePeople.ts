@@ -8,7 +8,7 @@ import type { ActionInfo, Context } from "@mini/types";
 import { api } from "../../api/client";
 import type { CrossHit } from "../../state/crossSearch";
 import { PORTAL_APP } from "../../state/inboxLogic";
-import { CARD_NAMES, CARD_REACH, EVENTS_LIST, KEPT_GET, KEPT_SEARCH, PEOPLE_LIST, TASKS_LIST, contactsOf, keptHas, keptPeople, nameMatch, openTasks, readPerson, sharedEvents, teamPeople, threadWith, whoIsMeant, withContacts, type Contact, type FoundPerson, type Together, type Want } from "../../state/people";
+import { CARD_NAMES, CARD_REACH, EVENTS_LIST, KEPT_GET, KEPT_SEARCH, PEOPLE_LIST, TASKS_LIST, contactsOf, keptHas, keptPeople, nameMatch, openTasks, readPerson, sharedEvents, teamPeople, threadWith, whoIsMeant, withContacts, withKept, type Contact, type FoundPerson, type Together, type Want } from "../../state/people";
 import { peopleHere } from "../../state/peopleHere";
 import { placeOf } from "../../state/peopleHereLogic";
 import { addDays, dateOrder } from "../../state/quickAdd";
@@ -105,24 +105,25 @@ export function usePeople({ on, standalone, q, actions, context, session, before
     void read(actions, PEOPLE_LIST, {}, context).then((out) => { if (live) { before(); setBoard({ ws, out }); } });
     return () => { live = false; };
   }, [wanted, ws, board, actions]);
+  // The floating launcher does not hear who is here, so it does not say that anyone is away.
+  const here = on && team && !standalone ? peopleHere.value : null;
+  const mates = useMemo(() => (team ? teamPeople(board?.ws === ws ? board.out : null, here?.map((p) => ({ id: p.id, name: p.name, place: placeOf(p), ...(p.item ? { item: p.item.title } : {}) })) ?? null, me) : []), [team, board, here, me, ws]);
+
+  // Keep in touch and People are told the addresses of the teammates the words name, which are on screen already, and say who has
+  // one, so that a teammate is one row with their card and with themself in Keep in touch.
+  const theirMail = useMemo(() => (ask ? mates.flatMap((p) => (p.email && nameMatch(ask.name, p) ? [p.email] : [])).slice(0, 20).join("\n") : ""), [ask, mates]);
   const name = ask && ask.want !== "tasks" && ask.want !== "assign" && canList(actions, KEPT_SEARCH) ? ask.name : "";
   useEffect(() => {
     if (!name) return;
     let live = true;
     const t = setTimeout(() => {
-      void read(actions, KEPT_SEARCH, { query: name, limit: 20 }, context).then((out) => { if (live) { before(); setKept({ ws, name, list: keptPeople(out) }); } });
+      void read(actions, KEPT_SEARCH, { query: name, limit: 20, ...(theirMail ? { emails: theirMail.split("\n") } : {}) }, context).then((out) => { if (live) { before(); setKept({ ws, name, list: keptPeople(out) }); } });
     }, AFTER_MS);
     return () => { live = false; clearTimeout(t); };
-  }, [name, ws, actions]);
+  }, [name, theirMail, ws, actions]);
 
-  // The floating launcher does not hear who is here, so it does not say that anyone is away.
-  const here = on && team && !standalone ? peopleHere.value : null;
-  const mates = useMemo(() => (team ? teamPeople(board?.ws === ws ? board.out : null, here?.map((p) => ({ id: p.id, name: p.name, place: placeOf(p), ...(p.item ? { item: p.item.title } : {}) })) ?? null, me) : []), [team, board, here, me, ws]);
-
-  // Contacts are the same in every workspace. People is told the addresses of the teammates the words name, which are on screen
-  // already, and says whose card holds one, so that a teammate and their card are one row.
+  // Contacts are the same in every workspace.
   const called = ask && ask.want !== "tasks" && ask.want !== "assign" && canList(actions, CARD_NAMES) ? ask.name : "";
-  const theirMail = called ? mates.flatMap((p) => (p.email && nameMatch(called, p) ? [p.email] : [])).slice(0, 20).join("\n") : "";
   const [cards, setCards] = useState<{ name: string; list: Contact[] }>({ name: "", list: [] });
   useEffect(() => { setCards({ name: "", list: [] }); }, [session, on]);
   useEffect(() => {
@@ -133,12 +134,16 @@ export function usePeople({ on, standalone, q, actions, context, session, before
     }, AFTER_MS);
     return () => { live = false; clearTimeout(t); };
   }, [called, theirMail, actions]);
-  const list = useMemo(() => withContacts([...mates, ...(kept.ws === ws && name ? kept.list : [])], called ? cards.list : []), [mates, kept, ws, name, called, cards]);
+  const list = useMemo(() => withContacts(withKept(mates, kept.ws === ws && name ? kept.list : []), called ? cards.list : []), [mates, kept, ws, name, called, cards]);
   const meant = useMemo(() => whoIsMeant(ask, list), [ask, list]);
   const tasks = useMemo(() => { order ??= dateOrder(); return taskFor(meant, actions, Date.now(), order); }, [meant, actions]);
 
   const keyOf = (p: FoundPerson): string => `${ws}\n${p.key}`;
+  /** A teammate who is in Keep in touch too, as that app has them: what it holds is asked, and kept, apart. */
+  const inKept = (p: FoundPerson): FoundPerson | null => (p.from === "team" && p.kept ? { key: `kept:${p.kept}`, id: p.kept, from: "kept", name: p.name, here: false, state: "" } : null);
   const look = (p: FoundPerson): void => {
+    const too = inKept(p);
+    if (too) look(too);
     const key = keyOf(p), mine = opening;
     if (known.peek().has(key) || asking.has(key)) return;
     asking.add(key);
@@ -151,10 +156,10 @@ export function usePeople({ on, standalone, q, actions, context, session, before
   };
   // "tasks for Sam" and "call Sam" are answered by what is read, so the one they name is read at once.
   const only = meant && meant.people.length === 1 && (meant.ask.want === "tasks" || meant.ask.want === "call" || meant.ask.want === "email") ? meant.people[0]?.p : undefined;
-  useEffect(() => { if (only) look(only); }, [only?.key, actions]);
+  useEffect(() => { if (only) look(only); }, [only?.key, only?.kept, actions]);
 
   const all = known.value;
-  const togetherWith = (p: FoundPerson): Together | null => all.get(keyOf(p)) ?? null;
+  const togetherWith = (p: FoundPerson): Together | null => { const t = all.get(keyOf(p)), too = inKept(p), k = too && all.get(keyOf(too)); return t ? { ...k, ...t } : null; };
   const portal = on && team && portalHere();
   const have = (): PeopleHave => ({ actions, portal, standalone, now: Date.now() });
   const items = useMemo(() => (meant && !tasks.length ? meant.people.flatMap(({ p }) => personItem(rowFor(p, meant.ask.want, !!only, togetherWith(p)), togetherWith(p), have()) ?? []) : []), [meant, tasks, all, actions, portal]);
