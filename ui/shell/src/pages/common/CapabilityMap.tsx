@@ -126,6 +126,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
         </span>
       </div>
       <div class="cmap-body" onPointerOver={(e) => setHover(capOf(e))} onPointerLeave={() => setHover(undefined)}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: only follows which tile has the keyboard; every action is on the tiles */}
         <div class="cmap-mapcol"
           onFocusIn={(e) => {
             // Only for the keyboard: a sheet that opens with its first tile focused must not look as if someone pointed at it.
