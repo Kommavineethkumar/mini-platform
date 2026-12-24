@@ -220,6 +220,11 @@ it("leaves out what is unticked, and names a file it can't open while the others
   expect(sheet()?.textContent).toContain("This is not a picture Files can open.");
   await press(sheet()?.querySelector<HTMLElement>('.ready-list li:has([title="Chair.jpg"]) input'));
   expect(main()?.textContent).toBe("Make 2 copies");
+  expect(sheet()?.querySelector(".ready-where")?.textContent).toBe("They go to a new folder, “Ready to send”");
+  // One that is left goes beside its original, and the sheet says so.
+  await press(sheet()?.querySelector<HTMLElement>('.ready-list li:has([title="Logo.jpg"]) input'));
+  expect(sheet()?.querySelector(".ready-where")?.textContent).toBe("Goes beside the original, as “Bike ready to send.jpg”");
+  await press(sheet()?.querySelector<HTMLElement>('.ready-list li:has([title="Logo.jpg"]) input'));
   await press(main());
   await ended(/Made 2 copies/);
   expect(paths().filter((path) => path.startsWith("Ready"))).toEqual(["Ready to send/Bike.jpg", "Ready to send/Logo.jpg"]);

@@ -83,9 +83,10 @@ export function ReadySheet({ pictures, more, onMake, onClose }: {
     </li>;
   };
 
-  const make = () => setRefused(onMake(known.filter(({ outcome: result }) => !result || "made" in result).map((picture) => ({ path: picture.path, size: picture.size, make: () => work.copy(picture) }))) ?? "");
-  const single = known[0]?.outcome, footer: ComponentChildren = ready ? <Button onClick={onClose}>Close</Button> : <>
-    <span class="ready-where">{one ? single && "made" in single ? <>Goes beside it, as “{copyName(pictures[0]?.path ?? "", single.made.kind, true)}”</> : "Goes beside the original" : <>They go to a new folder, “{READY_FOLDER}”</>}</span>
+  const going = known.filter(({ outcome: result }) => !result || "made" in result), [first] = going, single = first?.outcome;
+  const make = () => setRefused(onMake(going.map((picture) => ({ path: picture.path, size: picture.size, make: () => work.copy(picture) }))) ?? "");
+  const footer: ComponentChildren = ready ? <Button onClick={onClose}>Close</Button> : <>
+    <span class="ready-where">{going.length === 1 ? first && single && "made" in single ? <>Goes beside the original, as “{copyName(first.path, single.made.kind, true)}”</> : "Goes beside the original" : <>They go to a new folder, “{READY_FOLDER}”</>}</span>
     <Button kind="primary" disabled={!want || looking || !copies} onClick={make}>{copies === 1 ? "Make a copy" : `Make ${copies} copies`}</Button>
   </>;
 
