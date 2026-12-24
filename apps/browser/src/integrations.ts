@@ -3,6 +3,7 @@ import { evalIn, pages } from "./pages";
 import { tabs } from "./state";
 import { citedPageOf, citedTabOf } from "./core/kinCited";
 import { quietToast } from "./live";
+import { recipesFor } from "./recipeThis";
 
 export const readPageSelection = (tabId: string) => evalIn<string>(tabId, 'String(window.getSelection?.() ?? "").trim().slice(0, 4000)');
 /** How much of a page's text "Save page to Notes" reads for the sheet's "Whole page" choice. */
@@ -35,7 +36,7 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
   const source = captured ?? capturePageActionSource(tabId);
   if (!source || source.tabId !== tabId || !isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
   try {
-    if (action === "recipe") { mini.ui.openView({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "summarise-page", inputs: { url: tab.url } } }); return; }
+    if (action === "recipe") { mini.ui.openView(recipesFor(tab)); return; }
     if (source.loading) { quietToast("Wait for this page to finish loading before sharing."); return; }
     const title = tab.title || tab.url;
     let text: string;

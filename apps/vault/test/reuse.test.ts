@@ -36,6 +36,21 @@ describe("reused passwords", () => {
     expect(t.groups(["a", "c"]).size).toBe(0);
   });
 
+  it("drops the fingerprint of a login that was changed elsewhere, since its password may be another one now", () => {
+    const t = createReuseTracker(salt);
+    t.note("a", "same-secret");
+    t.note("b", "same-secret");
+    t.settle([{ id: "a", updatedAt: 1 }, { id: "b", updatedAt: 1 }]);
+    t.settle([{ id: "a", updatedAt: 1 }, { id: "b", updatedAt: 1 }, { id: "c", updatedAt: 5 }]);
+    expect(t.groups(["a", "b"]).size).toBe(2);
+    t.settle([{ id: "a", updatedAt: 2 }, { id: "b", updatedAt: 1 }]);
+    expect(t.groups(["a", "b"]).size).toBe(0);
+    // Saved here again: the new time is this save's own.
+    t.note("a", "same-secret");
+    t.settle([{ id: "a", updatedAt: 3 }, { id: "b", updatedAt: 1 }]);
+    expect(t.groups(["a", "b"]).size).toBe(2);
+  });
+
   it("treats passwords exactly: case and spaces matter, an empty one is never noted", () => {
     const t = createReuseTracker(salt);
     t.note("a", "Secret");

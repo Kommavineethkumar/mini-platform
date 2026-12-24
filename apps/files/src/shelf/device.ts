@@ -1,0 +1,57 @@
+// What this device remembers about shared files, in this app's own storage: which ones the person has seen, which version they
+// saved, where their own file is, and which copies still have to be cleared away. None of it goes into a shared room.
+import { mini } from "@mini/sdk";
+import { MINE_PREFIX } from "./shelf";
+
+const KINDS = ["seen", "saved", "mine", "loose"] as const;
+type Kind = typeof KINDS[number];
+/** The person's own file behind a share, as it was when its copy was made. */
+export interface OwnFile { path: string; size: number; mtime: number | null }
+/** A room whose content should go: `drop` at once, otherwise only when nothing came of it (an app closed half way through). */
+export interface Loose { at: number; drop?: true }
+interface Shapes { seen: number; saved: number; mine: OwnFile; loose: Loose }
+
+const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const good: { [K in Kind]: (v: unknown) => boolean } = {
+  seen: (v) => typeof v === "number",
+  saved: (v) => typeof v === "number",
+  mine: (v) => isMap(v) && typeof v.path === "string" && typeof v.size === "number" && (v.mtime === null || typeof v.mtime === "number"),
+  loose: (v) => isMap(v) && typeof v.at === "number",
+};
+
+export interface Device {
+  read<K extends Kind>(kind: K): Promise<Record<string, Shapes[K]>>;
+  /** Change one map. Changes to it wait for each other, so none is lost. */
+  change<K extends Kind>(kind: K, edit: (now: Record<string, Shapes[K]>) => void): Promise<void>;
+  /** Forget what Mini kept of this room on the device. Looking at a shared file leaves no copy of it behind. */
+  forget(room: string): Promise<void>;
+}
+
+/** The notes for one workspace or project. Every read and write is refused by the host once the workspace has changed. */
+export function deviceFor(workspace: string | undefined, scopeKey: string): Device {
+  const key = (kind: Kind) => kind === "mine" ? MINE_PREFIX + scopeKey : `shelf:${kind}:${scopeKey}`;
+  const queue = new Map<Kind, Promise<unknown>>();
+  const read = async <K extends Kind>(kind: K): Promise<Record<string, Shapes[K]>> => {
+    const saved = await mini.kv.get(key(kind), workspace);
+    return Object.fromEntries(isMap(saved) ? Object.entries(saved).filter(([, v]) => good[kind](v)) : []) as Record<string, Shapes[K]>;
+  };
+  return {
+    read,
+    change(kind, edit) {
+      const next = (queue.get(kind) ?? Promise.resolve()).catch(() => {}).then(async () => {
+        const now = await read(kind), before = JSON.stringify(now);
+        edit(now);
+        if (JSON.stringify(now) !== before) await mini.kv.set(key(kind), now, workspace);
+      });
+      queue.set(kind, next);
+      return next;
+    },
+    async forget(room) {
+      // `t` holds what Mini fetched, `u` what it could not send.
+      for (const prefix of [`collab/v1/t/${scopeKey}/${room}/`, `collab/v1/u/${scopeKey}/${room}`]) {
+        const keys = await mini.kv.list(prefix, workspace);
+        for (let i = 0; i < keys.length; i += 16) await Promise.all(keys.slice(i, i + 16).map((k) => mini.kv.delete(k, workspace)));
+      }
+    },
+  };
+}

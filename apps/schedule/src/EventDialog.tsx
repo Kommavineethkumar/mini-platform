@@ -65,7 +65,9 @@ export interface EventDialogProps {
   replies?: ComponentChildren;
   /** This person was asked and has not answered, so the dialog opens on the question and not on the title. */
   asksFirst?: boolean;
-  /** "Find a time" (Labs): what to show for the people on the event. `pick` fills in the date, the start and the end. */
+  /** What Only me means here, and the choice to share when this person is busy (BusyView.tsx). Left out, nothing is shared. */
+  onlyMeNote?: ComponentChildren;
+  /** "Find a time" (Labs), or without it who shares that they are busy then: what to show for the people on the event. `pick` fills in the date, the start and the end. */
   finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean) => ComponentChildren) | undefined;
   /** "Second clock" (Labs): the chosen time, in words, in another zone. */
   elsewhere?: ((span: Span) => string) | undefined;
@@ -75,6 +77,8 @@ export interface EventDialogProps {
   blank?: Draft | undefined;
   /** "Take notes" for the event as it is saved (TakeNotes.tsx). `changed`: the form holds changes that are not saved. */
   notesFor?: ((changed: boolean) => ComponentChildren) | undefined;
+  /** "Ask which time suits" (WhichTimeView.tsx): leave the form for it, with what it holds. Left out where nobody can be asked. */
+  onAskTimes?: ((draft: Draft) => void) | undefined;
   /** What the time was set aside for in another app: the words, its title there, and what opens it. */
   about?: { said: string; title: string; open: () => void } | undefined;
 }
@@ -103,7 +107,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, finder, elsewhere, early, blank, notesFor, about }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is.
   const [only, setOnly] = useState(false);
@@ -469,6 +473,9 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
           {when && <p class="when-said" aria-live="polite">{when}</p>}
           {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           {ending.note}
+          {onAskTimes && when && draft.visibility === "everyone" && draft.repeat === "none" && (
+            <p class="when-said ask-times">Not sure when? <button type="button" onClick={() => onAskTimes(currentDraft.current)}>Ask which time suits</button></p>
+          )}
           {!moreOpen && finding}
           {about && <p class="when-said about-line">{about.said} <button type="button" class="about-open" onClick={about.open}>{about.title}</button></p>}
           {savedTiming && draft.visibility === initial.visibility && <section aria-label="Saved timing changes" class="when-said" role="status">
@@ -486,7 +493,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
                 ? <span class="kind-item"><Icon name={draft.visibility === "me" ? "lock" : "users"} size={12} />{draft.visibility === "me" ? "Only me" : "Everyone here"}</span>
                 : <Segmented label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
               {/* "Everyone here" needs no sentence: the dialog's sub line already names who can see it. */}
-              {draft.visibility === "me" && <p class="when-said">Stays on this device. It is not shared and not synced to anyone.</p>}
+              {draft.visibility === "me" && (onlyMeNote ?? <p class="when-said">Stays on this device. It is not shared and not synced to anyone.</p>)}
             </div>
           )}
           <Disclosure title="More options" sub={moreOpen ? undefined : oneDate ? "People, join link, live session, notes" : "Repeat, people, join link, live session, notes"} open={moreOpen} onToggle={setMoreOpen}>

@@ -30,6 +30,8 @@ export interface ExportMenuProps {
   say: (message: string, ok: boolean) => void;
   /** Copy these shapes as a Mermaid flowchart (mermaid.tsx); none means the whole board. Absent: the item is not offered. */
   onCopyMermaid?: (ids: readonly ShapeId[]) => void;
+  /** Open Notes' sheet with the words of these shapes and where they came from (boardWords.ts). Absent: the item is not offered. */
+  onSaveNotes?: (scope: ExportScope) => void;
 }
 
 type ScopeKind = ExportScope["kind"];
@@ -71,7 +73,7 @@ export function ExportMenu(props: ExportMenuProps) {
   return <BoardExportMenu key={props.boardKey ?? ""} {...props} />;
 }
 
-function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMermaid }: ExportMenuProps) {
+function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMermaid, onSaveNotes }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number; id: symbol } | null>(null);
   const openReview = useRef<symbol>();
   const present = useRef(true);
@@ -190,6 +192,12 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
     void navigator.clipboard.writeText(text).then(() => report(`Copied ${lines} ${lines === 1 ? "line" : "lines"} of text.`, true), failed);
   };
 
+  const saveNotes = () => {
+    if (!at || busy?.id === at.id || !close(at.id)) return;
+    const scope = scopeNow(doc());
+    if (scope) onSaveNotes?.(scope); else say("Nothing to save. Choose what to save and try again.", false);
+  };
+
   const copyMermaid = () => {
     if (!at || busy?.id === at.id || !close(at.id)) return;
     const scope = scopeNow(doc());
@@ -223,6 +231,7 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
           ))}
           {/* Named by its format like the rows above; the count beside it stays short, because the menu's width cuts a longer one. */}
           {slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`${slides} ${slides === 1 ? "slide" : "slides"}`}>{working === "pptx" ? "Exporting…" : "Download PowerPoint"}</MenuItem>}
+          {onSaveNotes && <MenuItem icon="note" disabled={!canExport || working !== null} onClick={saveNotes}>Save to Notes</MenuItem>}
           <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyText}>Copy as text<span class="canvas-new" aria-hidden="true">New</span></MenuItem>
           {onCopyMermaid && <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
         </Popover>

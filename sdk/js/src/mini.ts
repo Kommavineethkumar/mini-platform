@@ -21,6 +21,8 @@ import { makePoint, type MiniPoint } from "./pointParts";
 import { makeBar, type MiniBar } from "./barPreview";
 import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
+import { makeShared } from "./shared";
+import { sharedKeyOf } from "@mini/types/sharedItem";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
 import { makeSurface } from "./oneSurface";
 import { type FrameRect, frameRect, makeWebview } from "./webview";
@@ -673,6 +675,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     b.on("team", (m) => { if (setTeam(m.team)) emit("team", team); });
     b.on("room", (m) => { if (setRoom(m.room)) emit("room", room); });
     b.on("rect", (m) => emit("rect", frameRect(m)));
+    b.on("shared.info", (m) => shared.heard(m));
     b.on("settings", (m) => { if (isRecord(m.settings)) { settingsRevision++; need().settings = m.settings; emit("settings", m.settings); } });
     b.on("command", (m) => void onCommand(b, m));
     b.on("slot", (m) => {
@@ -827,6 +830,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
   async function onCommand(b: Bridge, m: Envelope) {
     const name = String(m.name ?? "");
+    // Mini opens a shared item: `mini.shared.onOpen` hears it, and no other listener, which was not written for a teammate's word.
+    const sharedKey = name === "view.params" ? sharedKeyOf(paramsOf(m)) : null;
+    if (sharedKey !== null) {
+      shared.open(sharedKey);
+      if (m.id) b.reply(m.id, "commandResult", { output: { received: true, applied: true } });
+      return;
+    }
     emit("command", { name, args: m.args });
     const seq = name === "view.params" ? ++paramsArrived : 0;
     if (name === "view.params" && (heldParams.length || !consumesParams(m))) {
@@ -970,6 +980,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
         });
       }
       state = init;
+      const sharedKey = sharedKeyOf(init.view.params);
+      if (sharedKey !== null) { shared.open(sharedKey); init.view.params = undefined; }
       initParams = init.view.params;
       claimedInstance = opts.standalone ? opts.standalone.view?.instance : init.view?.instance;
       client = new HostClient(init.hostUrl, init.token, e.fetch, claimedInstance);
@@ -990,6 +1002,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       wire(bridge);
       if (!opts.standalone && bridge.initMessage) applyInitBundle(bridge.initMessage);
       layoutEdit?.announce();
+      shared.connected();
       announceMode(); // a consumer that subscribed or left while the handshake was in flight
       for (const fn of awaitingInit.splice(0)) if (applyListeners.has(fn)) deliverInit(fn);
       markReady();
@@ -1134,6 +1147,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const status = makeStatus(callerBase, (name, fn) => mini.handle(name, fn));
   const activities = makeActivities(callerBase, (name, fn) => mini.handle(name, fn));
   const duplicate = makeDuplicate((name, fn) => mini.handle(name, fn));
+  const shared = makeShared({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; } });
   const actionDid = makeActionDid((type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; });
   const surface = makeSurface((type, payload) => bridge?.post(type, payload), (name, fn) => mini.handle(name, fn));
   const link = makeLink(() => bridge ?? (() => { throw notReady(); })(), (name, fn) => mini.handle(name, fn));
@@ -1321,7 +1335,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
     kv: kvApi,
     fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),
-    /** `host.git`: status, diffs, branches, worktrees, staging and commits inside the granted folders. */
+    /** `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. */
     git: makeGit({ ...callerBase }),
     net: makeNet({ ...callerBase }),
     model: makeModel({ ...callerBase }),
@@ -1345,6 +1359,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     bar: { onPreview: (h) => barRt.onPreview(h), onFill: (h) => barRt.onFill(h) } satisfies MiniBar,
     /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
     duplicate,
+    /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`. CONTRACT § 5, "Shared items". */
+    shared: shared.api,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */
     surface,
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */

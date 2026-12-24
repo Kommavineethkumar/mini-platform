@@ -128,3 +128,74 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("leave a note for someone in focus", asy
     for (const p of [again, ben, cara, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("focus together at a time", async () => {
+  // The clock of the pages alone, moved on by hand: the Portal, the hosts and their timers keep the real one.
+  const Real = globalThis.Date;
+  let ahead = 0;
+  class Moved extends Real { constructor(...a: unknown[]) { super(...((a.length ? a : [Real.now() + ahead]) as [number])); } static now() { return Real.now() + ahead; } }
+  const goTo = (ms: number) => { ahead = ms - Real.now(); document.dispatchEvent(new Event("visibilitychange")); };
+  const t = await team({ people: ["Asha", "Ben", "Cara", "Dov", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openFocus(mini)) }; };
+    const asha = await open("Asha"), ben = await open("Ben"), cara = await open("Cara"), dov = await open("Dov"), vic = await open("Vic");
+    globalThis.Date = Moved as DateConstructor;
+    type Page = typeof asha;
+    const plans = (p: Page) => [...p.root.querySelectorAll(".coming li")].map((l) => l.textContent ?? "").join();
+    const due = (p: { root: Element }) => p.root.querySelector(".coming-due")?.textContent ?? "";
+    const chip = (p: Page) => p.root.querySelector<HTMLButtonElement>(".coming li button[aria-pressed]");
+    const session = async (who: string) => (await t.of(who).action("focus.session.status.v1") as { session: { title: string; status: string; endsAt: string; durationMin: number } }).session;
+
+    // Asha proposes the next half hour, for 45 minutes. Everyone reads it, and Vic has nothing to press.
+    await asha.press("Propose a time");
+    const f = await until("the form", () => asha.root.querySelector("fieldset"));
+    const words = f.querySelector<HTMLInputElement>(".note-field input"), length = f.querySelectorAll("select")[1];
+    if (!words || !length) throw new Error("No form");
+    length.value = "45"; length.dispatchEvent(new Event("change", { bubbles: true }));
+    words.value = "Writing hour"; words.dispatchEvent(new Event("input", { bubbles: true }));
+    await asha.press("Propose");
+    for (const p of [ben, cara, dov, vic]) await until("the plan", () => /45 min.*Writing hour.*Asha is in/.test(plans(p)));
+    expect(vic.root.querySelector(".in-focus button")).toBeNull();
+
+    // Ben, Cara and Dov are in, then Dov is not. Each wrote only their own entry, and nobody's timer is shown.
+    for (const [p, words] of [[ben, "Asha and Ben are in"], [cara, "Asha, Ben and Cara are in"], [dov, "Asha, Ben and 2 others are in"]] as const) { (await until("I’m in", () => chip(p))).click(); await until(words, () => plans(vic).includes(words)); }
+    chip(dov)?.click();
+    await until("Dov out", () => plans(vic).includes("Asha, Ben and Cara are in"));
+    const room = await vic.mini.collab.room("focus-plans", { presenceMs: 0 });
+    await until("three entries", () => room.entries().length === 3);
+    const entries = room.entries().map((e) => ({ by: e.by, own: e.id.endsWith(`:${e.by}`), ...(e.value as { start: number; minutes: number }) }));
+    expect(entries.map((e) => e.by).sort()).toEqual(["Asha", "Ben", "Cara"].map((w) => t.of(w).id).sort());
+    expect(entries.every((e) => e.own && e.start === entries[0]?.start && e.minutes === 45)).toBe(true);
+    for (const p of [asha, ben, cara]) expect(p.toggle()?.getAttribute("aria-checked")).toBe("false");
+    const start = entries[0]?.start ?? 0;
+
+    // Cara's Focus is closed when the time comes. Asha and Ben each read one line, Dov none, and nothing starts by itself.
+    cara.close();
+    await until("room in this minute", () => new Real().getSeconds() < 50);
+    goTo(start + 2_000);
+    await until("Asha's line", () => due(asha).startsWith("Your block with Ben and Cara starts now"));
+    await until("Ben's line", () => due(ben).startsWith("Your block with Asha and Cara starts now"));
+    await until("gone for the others", () => !plans(dov) && !plans(vic));
+    expect(due(dov) + due(vic)).toBe("");
+    expect(await session("Asha")).toBeUndefined();
+    const go = async (p: { root: Element }) => (await until("Start", () => [...p.root.querySelectorAll<HTMLButtonElement>(".coming-due button")].find((b) => b.textContent === "Start"))).click();
+    await go(asha); await go(ben);
+    await until("both timers", () => asha.button("Pause") && ben.button("Pause"));
+    const [a, b] = [await session("Asha"), await session("Ben")];
+    expect([a.title, a.durationMin, b.title, b.durationMin]).toEqual(["Writing hour", 45, "Writing hour", 45]);
+    expect(Math.abs(Real.parse(a.endsAt) - Real.parse(b.endsAt))).toBeLessThan(5_000);
+    expect(due(asha) + due(ben)).toBe("");
+    // The wider choice is still off for both: Dov sees nobody in focus.
+    expect(dov.lines()).toEqual([]);
+
+    // Cara opens Focus ten minutes later: what is left of it, so that she ends with them.
+    goTo(start + 10 * 60_000 + 2_000);
+    const late = await openFocus(cara.mini);
+    await until("Cara's line", () => /^Your block with Asha and Ben started at /.test(due(late)));
+    await go(late);
+    await until("Cara's timer", () => late.button("Pause"));
+    expect((await session("Cara")).durationMin).toBe(35);
+    room.close();
+    for (const p of [asha, ben, late, dov, vic]) p.close();
+  } finally { globalThis.Date = Real; vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 60_000);

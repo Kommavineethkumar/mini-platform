@@ -83,7 +83,7 @@ describe("Downloads land", () => {
     on(true); await show();
     await finish("a", "report.pdf");
     await act(async () => { btn("Open report.pdf in Reader")!.click(); });
-    expect(mini.intents.send).toHaveBeenCalledWith({ intent: "open.file", data: { path: "/Users/me/Downloads/report.pdf", mime: "application/pdf" } });
+    expect(mini.intents.send).toHaveBeenCalledWith({ intent: "open.file", data: { path: "/Users/me/Downloads/report.pdf", mime: "application/pdf", source: { kind: "page", url: "https://files.example/report.pdf" } } });
   });
 
   it("offers no Open for a file Reader cannot take, only copy and drag", async () => {

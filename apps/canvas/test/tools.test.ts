@@ -83,9 +83,27 @@ describe("tool state machine", () => {
     expect(esc.effects.at(-1)).toEqual({ type: "live", live: null });
   });
 
+  it("Shift keeps a drag straight across or down, whichever way it went further, and lets go of the line with the key", () => {
+    const at = (x: number, y: number, shift: boolean): Input => ({ ...move(x, y), shift } as Input);
+    const drag = (...inputs: Input[]) => run([[down(0, 0, { hit: "a:1" })], ...inputs.map((i): [Input] => [i])]);
+    expect(drag(at(60, 20, true)).mode).toMatchObject({ dx: 60, dy: 0, straight: true });
+    expect(drag(at(60, 20, true), at(60, -80, true)).mode).toMatchObject({ dx: 0, dy: -80 });
+    expect(drag(at(60, 20, true), at(60, 20, false)).mode).toMatchObject({ dx: 60, dy: 20 });
+    // Alt, for a copy, keeps the line that Shift asked for.
+    expect(drag(at(60, 20, true), { ...move(60, 20), alt: true } as Input, { type: "up" }).effects.at(-1)).toEqual({ type: "copy", ids: ["a:1"], dx: 60, dy: 0 });
+  });
+
+  it("Shift on a selected shape moves the whole selection straight once it is dragged, and takes nothing out", () => {
+    const both = { selection: ["a:1", "b:1"] as ShapeId[] };
+    const r = run([[down(5, 5, { hit: "a:1", shift: true }), both], [{ ...move(45, 15), shift: true } as Input, both], [{ type: "up" }, both]]);
+    expect(r.effects.filter((e) => e.type === "select")).toEqual([]);
+    expect(r.effects).toContainEqual({ type: "move", ids: ["a:1", "b:1"], dx: 40, dy: 0, final: true });
+  });
+
   it("shift toggles; an empty press starts a marquee that keeps the shift selection", () => {
     expect(run([[down(5, 5, { hit: "b:1", shift: true }), { selection: ["a:1"] }]]).effects).toEqual([{ type: "select", ids: ["a:1", "b:1"] }]);
-    const off = run([[down(5, 5, { hit: "a:1", shift: true }), { selection: ["a:1", "b:1"] }]]);
+    const both = { selection: ["a:1", "b:1"] as ShapeId[] };
+    const off = run([[down(5, 5, { hit: "a:1", shift: true }), both], [move(6, 6), both], [{ type: "up" }, both]]);
     expect(off).toEqual({ mode: idle, effects: [{ type: "select", ids: ["b:1"] }] });
     const marquee = run([[down(-10, -10, { shift: true }), { selection: ["b:1"] }], [move(120, 70)], [{ type: "up" }]]);
     expect(marquee.effects).toEqual([{ type: "select", ids: ["b:1", "a:1"] }]);

@@ -47,6 +47,27 @@ describe("pane rules", () => {
   });
 });
 
+describe("copy as a table", () => {
+  it("copies what the table shows, in its order, for a spreadsheet", async () => {
+    const { services } = fakeServices();
+    const t = showPane(services, [{ name: "Bo", note: "two\nlines" }, { name: "Ana", note: "" }]);
+    await settle();
+    click(must(t.q("th button")));
+    click(must(t.q('button[aria-label="More"]')));
+    click(menuItem("Copy as a table"));
+    await settle();
+    expect(services.copy).toHaveBeenCalledWith('name\tnote\nAna\t\nBo\t"two\nlines"');
+    expect(t.q(".mo-pane-said")!.textContent).toBe("Copied 2 rows.");
+  });
+  it("is not offered for a view that is not a table", async () => {
+    const { services } = fakeServices();
+    const t = showPane(services, "a\nb");
+    await settle();
+    click(must(t.q('button[aria-label="More"]')));
+    expect(document.body.textContent).not.toContain("Copy as a table");
+  });
+});
+
 describe("default tab", () => {
   it("is the first view a person wrote, else Raw", () => {
     const session = new Session();

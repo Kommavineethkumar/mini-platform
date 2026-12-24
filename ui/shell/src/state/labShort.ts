@@ -34,6 +34,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   xray: "Lists the other sites a page contacts, and shows what each one added.",
   exthole: "On an extension's store page, see what it does and what Mini can already do.",
   designpick: "Pick part of a page and tell the Agent what to change.",
+  pagemarkup: "Picture a page, number what you mean and cover what is private.",
   practice: "Build and test an action for a website on a safe copy of the page.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
   enginesites: "Lists the sites you always open in one engine, so you can remove any.",
@@ -287,6 +288,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
   // Terminal
   termsetups: "Save your open tabs and folders, and open them again in one press.",
+  termsay: "A command from plain words, and plain words for a command that failed.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
   coversecrets: "Covers what looks like keys and passwords while you share your screen.",
@@ -305,7 +307,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   recipeideas: "Offers a recipe for things you do again and again.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
   stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
-  practicerun: "See what each step of a recipe would do before it changes anything.",
   routineweek: "See when your routines run over the next seven days.",
   rundetail: "See what each step of a run returned and what is new since last time.",
   // Notes
@@ -313,16 +314,25 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   relatednotes: "Shows other notes that share this one's unusual words, ready to link.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
+  notepictures: "Paste or drop a picture into a note, see it there, and press it to see it large.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
   tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
+  filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
+  sharedfiles: "Share a copy of a file with your team, and see what they shared.",
+  clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
+  askfolder: "Finds where your files talk about a question, and answers from there.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
+  codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
+  commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
+  runandfix: "Run your tests from the file you write in, and step through what failed.",
+  findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
 };

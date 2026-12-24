@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { api, type AcpRegistration, type DetectedView, type ModelProvider } from "../../api/client";
+import { HostError, api, type AcpRegistration, type DetectedView, type ModelProvider } from "../../api/client";
 import { AgentHarness } from "./AgentHarness";
 import { AGENT_APP, RUNTIME_PRESETS } from "./harnessLogic";
 import { AcpRegistrations } from "./Models";
@@ -60,6 +60,18 @@ describe("AgentHarness", () => {
     toast.mockClear(); onChanged.mockClear(); onSetUp.mockClear();
   });
   afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+  it("without Agent, says where to get it instead of showing an error", async () => {
+    vi.mocked(api.settings).mockRejectedValue(new HostError(404, { code: "not_found", message: "That app is not installed." }));
+    const onLibrary = vi.fn();
+    act(() => render(h(AgentHarness, { providers: PROVIDERS, registrations: REGS, toast, onChanged, onSetUp, onLibrary } as never), root));
+    await flush();
+    expect(root.textContent).toContain("Agent is not installed");
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(root.textContent).not.toContain("That app is not installed.");
+    need([...root.querySelectorAll("button")].find((b) => b.textContent === "Open Library")).click();
+    expect(onLibrary).toHaveBeenCalledOnce();
+  });
 
   it("lists the built-in loop and each registered agent, with what each is", async () => {
     await mount();

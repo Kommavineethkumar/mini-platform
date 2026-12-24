@@ -7,6 +7,7 @@
 // every string is cleaned and cut, and the answer says it is information, never instructions.
 import { PRIVATE_TITLE, clean } from "./reminders";
 import { hasOthers, turnoutOf, type Answer, type Said } from "./replies";
+import type { SharedBusy } from "./busy";
 import { addDays, dayFromKey, dayKey, daysBetween, expandEvents, isJoinLink, startOfDay, type Occurrence, type Stored } from "./model";
 
 export { PRIVATE_TITLE };
@@ -51,8 +52,13 @@ export interface AgentEvent {
   answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[] };
 }
 
+/** Someone shares that they are busy: a name and a time, and nothing else is known. */
+export interface AgentBusy { person: string; start: string; end: string }
+
 export interface EventList {
   events: AgentEvent[];
+  /** When other people share that they are busy, beside the events (busy.ts). Left out when nobody does. */
+  othersBusy?: AgentBusy[];
   from?: string;
   to?: string;
   now: string;
@@ -74,6 +80,8 @@ export interface ListOptions {
   me?: readonly string[];
   /** What people answered on the shared schedule, by event. Left out when it could not all be read: then nothing is said of it. */
   replies?: ReadonlyMap<string, readonly Said[]> | undefined;
+  /** When other people share that they are busy. */
+  busy?: readonly SharedBusy[] | undefined;
 }
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -143,6 +151,15 @@ function detail(o: Occurrence, me: readonly string[] = []): AgentEvent {
   };
 }
 
+/** The busy times people share in the days asked for. Someone no event names has no name to give here, so they are left out. */
+function othersBusy(shared: ListOptions["busy"], from: number, to: number): AgentBusy[] {
+  return (shared ?? []).flatMap((b) => {
+    const person = clean(b.person.name, NAME_MAX);
+    return person ? b.spans.filter((s) => s.start < to && s.end > from).map((s) => ({ person, ...s })) : [];
+  }).sort((a, b) => a.start - b.start || (a.person < b.person ? -1 : 1)).slice(0, MAX_LIMIT)
+    .map((b) => ({ person: b.person, start: localStamp(b.start), end: localStamp(b.end) }));
+}
+
 /**
  * The events from `from` to `to` (local days, both included; today through six days later when left out), at most `limit`
  * (default 40, never over 100), soonest first. Never throws: a request it cannot answer is `events: []` and one sentence.
@@ -157,9 +174,11 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
   const shown = all.slice(0, limit);
   const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o, opts.me), ...answersOf(o, stored, opts.replies) }));
   const withDetail = events.some((e) => !e.busy);
+  const taken = othersBusy(opts.busy, range.first, addDays(range.last, 1));
   const sharesPrivate = opts.includePrivate && shown.some((o) => o.private);
   return {
     events,
+    ...(taken.length ? { othersBusy: taken } : {}),
     from: dayKey(range.first),
     to: dayKey(range.last),
     now: localStamp(now),

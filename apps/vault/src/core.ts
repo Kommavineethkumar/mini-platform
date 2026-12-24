@@ -1,9 +1,11 @@
+import { isOldLogin } from "./age";
 import { WORDS } from "./wordlist";
-export interface Item { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean }
-export type Filter = "all" | "login" | "api_key" | "note" | "totp";
+export interface Item { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean; /** Unix ms of the last change to anything on it. */ updatedAt?: number }
+export type Filter = "all" | "login" | "api_key" | "note" | "totp" | "old";
+const passes = (item: Item, filter: Filter): boolean => filter === "all" || (filter === "totp" ? item.hasTotp : filter === "old" ? isOldLogin(item) : item.kind === filter);
 export function filterItems(items: Item[], query: string, filter: Filter): Item[] {
   const q = query.trim().toLocaleLowerCase();
-  return items.filter(item => (filter === "all" || (filter === "totp" ? item.hasTotp : item.kind === filter)) && [item.name, item.site, item.username].some(value => value?.toLocaleLowerCase().includes(q)));
+  return items.filter(item => passes(item, filter) && [item.name, item.site, item.username].some(value => value?.toLocaleLowerCase().includes(q)));
 }
 
 /** "Nothing matches “bank”", "No API keys match “bank”", "No 2FA items yet": says what was looked for, in plain words. */
@@ -33,13 +35,14 @@ export function siteUrl(site: string | undefined): string | null {
   } catch { return null; }
 }
 export const kindLabel = (kind: string): string => kind === "login" ? "Login" : kind === "api_key" ? "API key" : "Secure note";
-const filterOrder: Filter[] = ["login", "api_key", "note", "totp"];
-// A chip is offered only when it would split the list (some items match, not all); the chosen one always stays.
+const filterOrder: Filter[] = ["login", "api_key", "note", "totp", "old"];
+// A chip is offered only when it would split the list (some items match, not all); the chosen one always stays. "old" also
+// shows when every login is: it is there to say so.
 export function visibleFilters(items: Item[], selected: Filter): Filter[] {
   return ["all", ...filterOrder.filter(f => {
     if (f === selected) return true;
-    const n = items.filter(item => f === "totp" ? item.hasTotp : item.kind === f).length;
-    return n > 0 && n < items.length;
+    const n = items.filter(item => passes(item, f)).length;
+    return n > 0 && (f === "old" || n < items.length);
   })];
 }
 export const groups = { lower: "abcdefghijklmnopqrstuvwxyz", upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", digits: "0123456789", symbols: "!@#$%^&*()-_=+" };

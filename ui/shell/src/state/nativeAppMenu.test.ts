@@ -99,6 +99,20 @@ describe("the Browser's App menu", () => {
     expect(items).toContainEqual({ id: "browser.copyMarkdownLink", label: "Copy Page Link as Markdown", shortcut: "Alt+Shift+c" });
     for (const id of ["browser.newTabInGroup", "browser.copyMarkdownLink"]) expect(id).toMatch(DESKTOP_MENU_ID);
   });
+  it("lists Find in All Tabs under Find in Page (⌥⌘F)", () => {
+    const id = "dev.mini.browser";
+    const { items } = buildNativeAppMenu(view(id), app(id, "Browser"), []);
+    const ids = items.map((i) => ("id" in i ? i.id : undefined));
+    expect(ids.indexOf("browser.findInTabs")).toBe(ids.indexOf("browser.find") + 1);
+    expect(items).toContainEqual({ id: "browser.findInTabs", label: "Find in All Tabs…", shortcut: "Alt+f" });
+  });
+  it("lists Read Page Later on ⇧⌘B, and not a second time as an app action", () => {
+    const id = "dev.mini.browser";
+    const { items } = buildNativeAppMenu(view(id), app(id, "Browser"), [action(id, "browser.page.readLater.v1", "Read page later")]);
+    expect(items).toContainEqual({ id: "browser.readLater", label: "Read Page Later", shortcut: "Shift+b" });
+    expect("browser.readLater").toMatch(DESKTOP_MENU_ID);
+    expect(items.some((i) => "id" in i && i.id === "action:browser.page.readLater.v1")).toBe(false);
+  });
   it("does not list the Markdown copy a second time as an app action, and gives Back to the pinned page no menu key", () => {
     const id = "dev.mini.browser";
     const acts = [action(id, "browser.page.copyMarkdownLink.v1", "Copy page link as Markdown"), action(id, "browser.tabs.tidy.v1", "Tidy tabs")];
