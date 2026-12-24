@@ -373,11 +373,12 @@
     }
   },
   "dev.mini.people": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "schedule.events.list.v1",
+          "schedule.with.person.v1",
           "notes.search.v1",
           "notes.get.v1",
           "teamboard.tasks.list.v1",

@@ -50374,14 +50374,14 @@
   },
   {
     "packageId": "dev.mini.people",
-    "version": "0.8.0",
-    "sha256": "fbb27dc3d43dea40a21699ba40046c98169f5fa0a0fd50819c46de5e25a8dc7e",
-    "size": 314300,
+    "version": "0.9.0",
+    "sha256": "8fb3dddb60b0b1bec1c899fc734ae9f62b81ca2660c35d165f071745b1da3d9a",
+    "size": 318439,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
       "name": "People",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51593,6 +51593,7 @@
           "reason": "Show your meetings, notes, tasks and last talk with a person on their page, and when you press for it: add them to Keep in touch, note a talk there or take that back, or bring people in from it",
           "actions": [
             "schedule.events.list.v1",
+            "schedule.with.person.v1",
             "notes.search.v1",
             "notes.get.v1",
             "teamboard.tasks.list.v1",
