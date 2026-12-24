@@ -701,6 +701,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const body = useRef<HTMLDivElement>(null);
   const people = live && active && !commentsDenied() ? live.people : [];
   const fresh = live?.fresh ?? NOTHING_NEW;
+  const showsNew = fresh.size > 0 && !commentsDenied();
   useSteady(body, `${live?.connection}/${people.map(x => x.id).join()}/${active ? stamp(active.view) : 0}/${fresh.size > 0}`);
   useSeen(body, fresh, live?.seen);
   // A mark was chosen on the page: its comment comes into view and takes the focus. Once, also when the panel opened for it.
@@ -749,8 +750,10 @@ function ReviewPane(p: ReviewPanelProps) {
       <div class="side-body" ref={body}>
         {p.live && live && active && !commentsDenied() && <PeopleHere people={people} connection={live.connection} revision={active.revision} pages={p.live.pages}
           follow={p.live.follow} go={p.live.go} />}
-        {fresh.size > 0 && !commentsDenied() && <p class="news-bar"><LinkButton size="inline" onClick={showNew}>Show {fresh.size} new</LinkButton></p>}
-        {p.commentRefresh && <LinkButton size="inline" disabled={busy} onClick={rereadComments}>Refresh comments</LinkButton>}
+        {(p.commentRefresh || showsNew) && <p class="news-bar" data-new={showsNew || undefined}>
+          {p.commentRefresh && <LinkButton size="inline" disabled={busy} onClick={rereadComments}>Refresh comments</LinkButton>}
+          {showsNew && <LinkButton size="inline" onClick={showNew}>Show {fresh.size} new</LinkButton>}
+        </p>}
         {refreshNote && refreshNote.key === p.commentRefresh?.key && <p class="note-status" role="status">{refreshNote.message}</p>}
         {commentsDenied() ? <p class="note-status">Shared comments are hidden. Any private draft stays in this review pane.</p> : <>
         {earlier && <details aria-label="Earlier revisions">
