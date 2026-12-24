@@ -83,7 +83,7 @@ describe("a site that does not answer", () => {
     expect(root.textContent).toBe("");
     await wait(SLOW_MS - 10);
     await pause();
-    expect(root.textContent).toContain("slow.example is taking a long time to answer.");
+    expect(root.textContent).toContain("slow.example is taking a long time to open.");
     await act(async () => { btn("Try again")?.click(); btn("Stop")?.click(); });
     expect(retry).toHaveBeenCalledOnce();
     expect(stop).toHaveBeenCalledOnce();

@@ -103,7 +103,7 @@ export function SlowNote({ tabId, url, onRetry, onStop }: { tabId: string; url: 
   return (
     <Banner class="br-note" layout="bleed" role="status" icon="clock"
       action={<><Button size="sm" onClick={onRetry}>Try again</Button><Button size="sm" kind="ghost" onClick={onStop}>Stop</Button></>}>
-      {hostOf(url) ?? "This page"} is taking a long time to answer.
+      {hostOf(url) ?? "This page"} is taking a long time to open.
     </Banner>
   );
 }
