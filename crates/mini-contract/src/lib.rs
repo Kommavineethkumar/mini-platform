@@ -45,6 +45,7 @@ pub mod webview_data; // `host.webview` `data.clear` (CONTRACT § 3.1.1, PAR10):
 pub mod webview_download; // `host.webview` `answerDownload` and `create {holdDownloads}` (CONTRACT § 3.1.1, CR F3-4)
 pub mod workspace; // docs/design/workspaces.md: personal or team, the one rule and the one name limit
 pub use workspace::{is_personal_workspace_id, workspace_name, WorkspaceKind, PERSONAL_ACCOUNT_ID, WORKSPACE_NAME_MAX};
+pub mod relay_access; // shared phone/relay pairing scope policy and snapshot filtering
 pub use action_preview::ActionPreview;
 pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
 

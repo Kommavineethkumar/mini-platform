@@ -352,7 +352,7 @@ fn channel(chat_id: &str) -> Result<&str, ChannelError> {
 }
 
 fn too_large(max_bytes: u64) -> ChannelError {
-    ChannelError::Transient(format!("the Discord file is larger than {max_bytes} bytes"))
+    super::adapter::too_large("Discord", max_bytes)
 }
 
 /// The address to download a file from, if `url` is one Discord serves files at: `https`, a host in
@@ -367,10 +367,7 @@ fn file_url(url: &str, also: Option<&str>) -> Option<reqwest::Url> {
 }
 
 fn redact(text: &str, token: &str) -> String {
-    if token.is_empty() {
-        return text.to_owned();
-    }
-    text.replace(token, "[token]")
+    super::adapter::redact_secret(text, token)
 }
 
 fn decode<T: serde::de::DeserializeOwned>(result: Value, what: &str) -> Result<T, ChannelError> {
@@ -484,22 +481,12 @@ impl Rest {
     async fn download(&self, url: reqwest::Url, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
         let http = self.http.as_ref().ok_or_else(|| ChannelError::Transient("HTTP client unavailable".into()))?;
         let failed = |error: reqwest::Error| ChannelError::Transient(format!("Discord file download failed: {}", error.without_url()));
-        let mut response = http.get(url).send().await.map_err(failed)?;
+        let response = http.get(url).send().await.map_err(failed)?;
         let status = response.status();
         if !status.is_success() {
             return Err(ChannelError::Transient(format!("Discord file download failed (HTTP {})", status.as_u16())));
         }
-        if response.content_length().is_some_and(|length| length > max_bytes) {
-            return Err(too_large(max_bytes));
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(failed)? {
-            if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
-                return Err(too_large(max_bytes));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        Ok(bytes)
+        super::adapter::read_bounded_body(response, max_bytes, "Discord", failed).await
     }
 }
 

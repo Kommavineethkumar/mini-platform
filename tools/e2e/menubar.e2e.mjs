@@ -177,6 +177,19 @@ try {
     assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "it was sent to the chat it was picked up from");
   });
 
+  await check("closing: unsent words are still there in a new window", async () => {
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
+    await menu.getByRole("radio", { name: "Note" }).click();
+    await box().fill("Half a thought");
+    shown = false; await push();
+    await until(() => latest.keep?.text === "Half a thought", "Mini keeps the words");
+    await menu.reload(); // what the desktop does a minute after the window was hidden, on a Mac
+    shown = true; await push();
+    await until(async () => (await box().count()) && (await box().inputValue()) === "Half a thought", "the words are back");
+    assert.equal(await menu.getByRole("radio", { name: "Note" }).getAttribute("aria-checked"), "true");
+    await box().fill("");
+  });
+
   await check("size: the window asks to be as tall as each view", async () => {
     assert.ok(new Set(sizes.map(Math.round)).size > 3, `sizes: ${sizes}`);
     assert.ok(sizes.every((s) => s > 100 && Number.isFinite(s)));
