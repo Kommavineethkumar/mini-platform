@@ -153,6 +153,22 @@ it("sends nothing again while the board cannot be read to check, and finds the t
   expect(tasks.filter((t) => t.title === "One")).toHaveLength(1);
 });
 
+it("looks again when trying again was lost too, instead of saying it was not added", async () => {
+  answers = ["refused", "lost"];
+  await mount(); await open(); await check("One\nTwo"); await press(primary());
+  await press(primary());
+  expect(names()).toEqual(["One", "One", "Two"]);
+  expect([dialog(), tasks.filter((t) => t.title === "One").length]).toEqual([null, 1]);
+});
+
+it("still looks for a task that may be there after going back to the text", async () => {
+  answers = ["lost"];
+  await mount(); await open(); await check("One\nTwo"); offline = true; await press(primary());
+  await press(byText("Back to the text")); await press(byText("Check the list"));
+  offline = false; await press(primary());
+  expect(names()).toEqual(["One", "Two"]);
+});
+
 it("adds the same line twice when the list has it twice, and says when the board already has one", async () => {
   await mount(); await open(); await check("Same\nSame\ntask ONE");
   expect(rows()[2]?.textContent).toContain("already on the board");
@@ -207,6 +223,16 @@ it("goes at once when it is turned off mid-way, and adds nothing more", async ()
   expect(onBoard("new1")).toBeTruthy();
   await setSettings({ labsTasksFromList: true });
   expect(dialog()).toBeNull();
+  await open();
+  expect(box()?.value).toBe("Two"); // what was added does not come back
+});
+
+it("closes when the board turns view only, and gives the board its keys back", async () => {
+  await mount(); await open(); write = false;
+  await act(async () => { vi.setSystemTime(Date.now() + 60_000); for (const fn of h.on.get("visibility") ?? []) fn(true); }); await settle();
+  expect(dialog()).toBeNull();
+  await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true, cancelable: true })); }); await settle();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Search tasks");
 });
 
 it("says so when no line has words in it", async () => {

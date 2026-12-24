@@ -749,6 +749,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [roomAt, setRoomAt] = useState<{ column: string; opener: HTMLElement } | null>(null);
   const roomColumn = roomAt && room.offered(roomAt.column) ? columns.find((c) => c.id === roomAt.column) : undefined;
   useEffect(() => { if (roomAt && (!roomColumn || view !== "board")) setRoomAt(null); }, [roomAt, roomColumn, view]);
+  // The list goes when the board turns view only, and the board's keys come back with it.
+  useEffect(() => { if (labs.view === "list" && data && !can.write) labs.show(null); }, [labs.view, data, can.write]);
   // The quick filters add up, the two from Labs with them.
   const pick = (from: Task[]) => applyQuiet(from, applyQuiet(from, applyQuick(from, quick, today, doneColumn), quick.length > 0, quietOnly), quick.length > 0 || !!quietOnly, sinceOnly);
   const shown = useMemo(() => pick(searched), [searched, quick, today, doneColumn, quietOnly, sinceOnly]);
