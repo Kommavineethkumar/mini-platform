@@ -456,3 +456,21 @@ async fn a_rows_time_survives_a_patch_and_reaches_the_shell() {
     assert!(t.shell_entries().await[0].get("time").is_none());
     t.host.shutdown.shutdown();
 }
+
+/// `about` (what a row came to) goes the same way as `time`: kept for the shell, through a patch that does not name it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_a_row_came_to_survives_a_patch_and_reaches_the_shell() {
+    let t = start().await;
+    t.install(A, true).await;
+    let tok = t.app_token(A).await;
+    let about = json!({"line": "1 decided", "points": ["Go with the blue theme"]});
+    assert_eq!(t.sb(&tok, "set", json!({"entries":[{"id":"s", "kind":"item", "title":"Launch", "about": about}]})).await.0, 200);
+    assert_eq!(t.sb(&tok, "upsert", json!({"entries":[{"id":"s", "title":"Launch day"}]})).await.0, 200);
+    assert_eq!(t.shell_entries().await[0]["about"], about);
+    let (st, r) = t.sb(&tok, "upsert", json!({"entries":[{"id":"s", "about": "1 decided"}]})).await;
+    assert_eq!((st, &r["error"]["code"]), (400, &json!("invalid_input")), "{r}");
+    assert_eq!(t.shell_entries().await[0]["about"], about, "a refused patch changes nothing");
+    assert_eq!(t.sb(&tok, "upsert", json!({"entries":[{"id":"s", "about": null}]})).await.0, 200);
+    assert!(t.shell_entries().await[0].get("about").is_none());
+    t.host.shutdown.shutdown();
+}

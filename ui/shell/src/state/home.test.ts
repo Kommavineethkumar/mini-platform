@@ -107,6 +107,11 @@ describe("pick up where you left off", () => {
     expect(rows.map((r) => [r.title, r.kind === "entry" && r.where])).toEqual([["note", "Notes"], ["old", "example.com"]]);
   });
 
+  it("says what a row came to, when its app does", () => {
+    const rows = recent([row({ id: "a", kind: "item", lastActiveAt: NOW - MIN, about: { line: "3 decided, 5 actions", points: ["Blue"] } }), row({ id: "b", kind: "item", lastActiveAt: NOW - 2 * MIN, about: { points: ["Blue"] } })]);
+    expect(rows.map((r) => r.kind === "entry" && r.came)).toEqual(["3 decided, 5 actions", undefined]);
+  });
+
   it("leaves out runs, private, hidden, snoozed, untitled and undated rows, and what Right now stands for", () => {
     const skip = row({ id: "skip" });
     expect(recent([

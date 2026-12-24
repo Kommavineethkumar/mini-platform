@@ -38,11 +38,11 @@ beforeEach(() => {
 });
 afterEach(() => { contexts.value = null; inboxItems.value = []; resetAnswersForTests(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
-it("is what is unread and can be answered, what is given to the person first, with no id in it", () => {
-  show(said("n1", "@{user:u} is 3 PM fine?", 20), given("n2", 10), { ...said("n3", "old", 5, 6), conversationId: "cv_2" } as OrgNotification);
+it("is what is unread and can be answered, what waits on the person first, with no id in it", () => {
+  show({ ...said("n5", "@{user:u} it is on the third floor", 30), conversationId: "cv_5", title: "rooms" } as OrgNotification, said("n1", "@{user:u} is 3 PM fine?", 20), given("n2", 10), { ...said("n3", "old", 5, 6), conversationId: "cv_2" } as OrgNotification);
   const entries = inboxWaiting.value.map(saidEntry);
-  expect(entries).toMatchObject([{ kind: "said", who: "Ana", title: "Ship it", take: true }, { kind: "said", who: "Ana", title: "general", words: "is 3 PM fine?", reply: true, read: true }]);
-  expect(entries[0]).not.toHaveProperty("read");
+  expect(entries).toMatchObject([{ kind: "said", who: "Ana", did: "asked you in", title: "general", words: "is 3 PM fine?", reply: true, read: true }, { kind: "said", who: "Ana", title: "Ship it", take: true }, { kind: "said", title: "rooms", reply: true, read: true }]);
+  expect(entries[1]).not.toHaveProperty("read");
   for (const no of ["cv_1", "ms_1", "t_1", "n1", "acct_1", "org_1"]) expect(JSON.stringify(entries)).not.toContain(no);
 });
 it("says who would read a reply once asked, and sends one that names who wrote, leaving what is typed on the computer out of it", async () => {
