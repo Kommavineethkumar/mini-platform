@@ -222,6 +222,16 @@ Added 2026-12-24. The few items a workspace or project is working from, on one s
 - **Offline** the last shelf seen is shown, with a line that says so. It is kept in local storage for the last 12 workspaces and projects, and goes when the account leaves this computer.
 - **Where.** The home page shows the first three things under "With your team" ([home.md](home.md)). "Team shelf" in the workspace menu, in a team's workspace or project, opens the sheet. The menu has it where a personal workspace has Rename and Remove, so it is no longer than there, and the sidebar gets no new row. View options ("Keep for the team", "Take off the team shelf") and the command bar (the same two, "Team shelf", and each item by name) have it as before. Another page shows it from `shelfRows`: rows in order, each with `open()`, empty in a personal workspace. Until the Portal was asked they are what this computer saw last, so a page drawn at the start has them from its first paint.
 
+### Ticking off a shared list
+
+Added 2026-12-24 with Terminal's team runbooks (`apps/terminal/src/runbook.ts`, `runbookRoom.ts`): steps that one person writes and the whole team ticks off. The rules hold for any list like it.
+
+- **A tick is an entry of its own**, `t~<list>~<step>~<person>`, and counts only when the Portal's `by` is the person its id ends with. Two people never write over each other, and each takes off only their own.
+- **Starting over deletes nothing.** It writes `o~<list>~<person>` with a new run id, and the one the Portal numbered last is the run now. A tick carries the run it was made in and counts only there, so one that waited without a connection cannot appear in a later run, and Undo brings the earlier run back whole.
+- **A step that says something else is another step.** It gets a new id when its author changes it, so an old tick never vouches for new words or a new command.
+- **Each person's app clears that person's own marks** that no longer count, with their next tick. Nobody else's are touched.
+- **A command in a list is text.** It goes to the reader's own prompt when they press for it, as one line, and never runs by that. What a terminal prints is not part of a runbook and is not read for it.
+
 ### What comes of a discussion
 
 Added 2026-12-24. Each comment has one quiet menu (on a pointer over it, with the keyboard, always on a touch screen). It can mark the comment as decided, or make a task of it (`ui/shell/src/frame/ItemOutcomes.tsx`, `state/itemThread.ts`, `state/itemTask.ts`). Someone who may not write has no menu.
