@@ -27,7 +27,7 @@ vi.mock("../api/client", async (importOriginal) => {
   const portal = async (_a: string, method: string, path: string, body?: Record<string, any>) => {
     host.calls.push(`${method} ${path}`);
     const [route, query] = path.split("?");
-    const parts = route!.split("/");
+    const parts = route.split("/");
     if (route === "orgs/acme/conversations" && method === "POST") {
       const members = [...new Set([`user:${host.me}`, ...(body!.members ?? [])])].sort();
       const key = body!.kind === "dm" ? `dm ${members.join(" ")}` : `ch ${body!.scope.kind}:${body!.scope.id}:${body!.title}`;
@@ -97,7 +97,7 @@ function as(me: "usr_v" | "usr_r", wsRole = me === "usr_v" ? "admin" : "member")
   host.me = me;
   contexts.value = {
     local: [],
-    accounts: [{ id: "acct_1", portalUrl: "https://p", user: { id: me, email: `${me}@acme.test`, name: NAMES[`user:${me}`]! }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Eng", role: wsRole, projects: [{ id: "prj_1", name: "Launch", role: "member" }] }] }] }],
+    accounts: [{ id: "acct_1", portalUrl: "https://p", user: { id: me, email: `${me}@acme.test`, name: NAMES[`user:${me}`] }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Eng", role: wsRole, projects: [{ id: "prj_1", name: "Launch", role: "member" }] }] }] }],
     active: { account: "acct_1", org: "acme", workspace: "acct_1/ws_1", project: "prj_1" },
   } as never;
 }
@@ -154,12 +154,12 @@ describe("share to one person", () => {
     const r = await shareTo({ userId: "usr_r", name: "Rahul" }, bundle(), ["shell", "arrangement", "dashboard"]);
     expect(r).toEqual({ ok: true, message: "Sent “Release week” to Rahul." });
     expect(host.convs).toHaveLength(1);
-    expect(host.convs[0]!.messages[0]!.subject).toBe("mini.layout: Release week");
+    expect(host.convs[0].messages[0].subject).toBe("mini.layout: Release week");
 
     as("usr_r");
     await loadReceived();
     expect(sharedWithMe.value).toHaveLength(1);
-    const got = sharedWithMe.value[0]!;
+    const got = sharedWithMe.value[0];
     expect(got.sender).toBe("Vinny"); // the Portal's sender, not what the bundle says
     expect(got.decoded.ok).toBe(true);
 
@@ -195,7 +195,7 @@ describe("share to one person", () => {
     host.convs.push(dm);
     as("usr_r");
     await loadReceived();
-    const r = sharedWithMe.value[0]!;
+    const r = sharedWithMe.value[0];
     expect(r.decoded).toMatchObject({ ok: false, reason: "newer" });
     expect(await applyBundle(r.decoded)).toBe(false);
     expect(layout.value.items).toEqual([]);
@@ -211,7 +211,7 @@ describe("share to one person", () => {
 
 describe("team layout for a workspace or project", () => {
   it("a manager publishes; a member with no layout of their own follows a suggested one, and switches back with one click", async () => {
-    const r = await publishTeam(targets.value[0]!, bundle(), "suggested");
+    const r = await publishTeam(targets.value[0], bundle(), "suggested");
     expect(r.ok).toBe(true);
     expect(host.config.get("workspace")).toMatchObject({ shellLayoutMode: "suggested", layout: { items: [{ widget: "builtin:clock" }] }, layoutMode: "suggested" });
     expect(host.config.get("workspace")!.shellLayout).not.toHaveProperty("parts.dashboard"); // the Dashboard part goes in its own setting
@@ -245,7 +245,7 @@ describe("team layout for a workspace or project", () => {
   });
 
   it("someone with their own layout keeps it until they switch", async () => {
-    await publishTeam(targets.value[0]!, bundle(), "suggested");
+    await publishTeam(targets.value[0], bundle(), "suggested");
     as("usr_r");
     myLayout.value = { ...emptyStore(), shell: { "shell.topband.left": { bold: true } } };
     await loadTeam();
@@ -254,7 +254,7 @@ describe("team layout for a workspace or project", () => {
   });
 
   it("fixed: applied for everyone and read-only in the editor for the regions it covers", async () => {
-    await publishTeam(targets.value[0]!, bundle(), "fixed");
+    await publishTeam(targets.value[0], bundle(), "fixed");
     as("usr_r");
     myLayout.value = { ...emptyStore(), shell: { "shell.topband.left": { bold: true } } };
     await loadTeam();
@@ -266,7 +266,7 @@ describe("team layout for a workspace or project", () => {
   });
 
   it("fixed: its panes are applied once per team value, per workspace, so people can still move them", async () => {
-    await publishTeam(targets.value[0]!, bundle(), "fixed");
+    await publishTeam(targets.value[0], bundle(), "fixed");
     as("usr_r");
     await loadTeam();
     expect(layout.value.items.map((i) => i.appId)).toEqual([NOTES, TERM]);
@@ -276,7 +276,7 @@ describe("team layout for a workspace or project", () => {
   });
 
   it("switching workspace drops the old team layout at once", async () => {
-    await publishTeam(targets.value[0]!, bundle(), "fixed");
+    await publishTeam(targets.value[0], bundle(), "fixed");
     await loadTeam();
     expect(team.value).not.toBeNull();
     contexts.value = { ...contexts.value!, active: { account: "acct_1", org: "acme", workspace: "acct_1/ws_2" } } as never;
@@ -285,7 +285,7 @@ describe("team layout for a workspace or project", () => {
   });
 
   it("Revert to original also stops following a suggested team layout", async () => {
-    await publishTeam(targets.value[0]!, bundle(), "suggested");
+    await publishTeam(targets.value[0], bundle(), "suggested");
     as("usr_r");
     await loadTeam();
     expect(following.value).toBe(true);
@@ -296,8 +296,8 @@ describe("team layout for a workspace or project", () => {
   });
 
   it("project beats workspace", async () => {
-    await publishTeam(targets.value[0]!, bundle("Workspace"), "suggested");
-    await publishTeam(targets.value[1]!, bundle("Project"), "fixed");
+    await publishTeam(targets.value[0], bundle("Workspace"), "suggested");
+    await publishTeam(targets.value[1], bundle("Project"), "fixed");
     await loadTeam();
     expect(team.value).toMatchObject({ level: "project", mode: "fixed" });
     expect(team.value!.bundle.name).toBe("Project");
@@ -305,13 +305,13 @@ describe("team layout for a workspace or project", () => {
 
   it("a member cannot publish; the Portal would refuse it anyway", async () => {
     as("usr_r");
-    expect((await publishTeam(targets.value[0]!, bundle(), "fixed")).ok).toBe(false);
+    expect((await publishTeam(targets.value[0], bundle(), "fixed")).ok).toBe(false);
     expect(host.config.size).toBe(0);
   });
 
   it("an old Portal refuses shellLayout: the person is told, the Dashboard part still lands", async () => {
     host.oldPortal = true;
-    const r = await publishTeam(targets.value[0]!, bundle(), "suggested");
+    const r = await publishTeam(targets.value[0], bundle(), "suggested");
     expect(r.ok).toBe(false);
     expect(r.message).toContain(PORTAL_TOO_OLD);
     expect(r.message).toContain("Dashboard");
@@ -328,7 +328,7 @@ describe("team layout for a workspace or project", () => {
 
 describe("clone and propose", () => {
   it("a member copies the team layout, changes it and proposes it; a manager sees it and accepts", async () => {
-    await publishTeam(targets.value[0]!, bundle("Team"), "suggested");
+    await publishTeam(targets.value[0], bundle("Team"), "suggested");
     as("usr_r");
     await loadTeam();
     const copy = cloneTeam()!;
@@ -342,22 +342,22 @@ describe("clone and propose", () => {
     await loadReceived();
     expect(proposals.value).toHaveLength(1);
     expect(proposals.value[0]).toMatchObject({ sender: "Rahul", target: { level: "workspace", id: "ws_1" } });
-    const done = await acceptProposal(proposals.value[0]!);
+    const done = await acceptProposal(proposals.value[0]);
     expect(done?.ok).toBe(true);
     expect((host.config.get("workspace")!.shellLayout as LayoutBundle).name).toBe("Team (my copy)");
     expect(host.config.get("workspace")!.shellLayout).not.toHaveProperty("base"); // accept replaces; it is the team's now
   });
 
   it("the manager is told when the team layout changed since the copy", async () => {
-    await publishTeam(targets.value[0]!, bundle("Team"), "suggested");
+    await publishTeam(targets.value[0], bundle("Team"), "suggested");
     as("usr_r");
     await loadTeam();
     await propose(cloneTeam()!);
     as("usr_v");
-    await publishTeam(targets.value[0]!, bundle("Team v2"), "suggested");
+    await publishTeam(targets.value[0], bundle("Team v2"), "suggested");
     await loadTeam();
     await loadReceived();
-    const pending = acceptProposal(proposals.value[0]!);
+    const pending = acceptProposal(proposals.value[0]);
     await vi.waitFor(() => expect(confirmDlg.value?.title).toBe("The team layout changed since this copy"));
     confirmDlg.value!.cancel!();
     expect(await pending).toBeNull();

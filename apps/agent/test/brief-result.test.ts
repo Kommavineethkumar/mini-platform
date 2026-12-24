@@ -37,7 +37,7 @@ describe("the short form of a list", () => {
     const b = briefResult(LIST, {}, { notes: rows(300) })!;
     expect(b.text.length).toBeLessThan(BRIEF_CUT_FROM + 500);
     const [, full, , named, missing] = /notes: (\d+) of (300) in full, the next (\d+) by name, (\d+) not shown/.exec(b.cut!)!.map(Number);
-    expect(full! + named! + missing!).toBe(300);
+    expect(full + named + missing).toBe(300);
     expect(b.text).toContain(`"notes not shown":${missing}`);
     expect(b.text).toMatch(/\[\+[\d,]+ chars\]/);
   });
@@ -68,7 +68,7 @@ describe("in a run", () => {
   it("gives the rest back on request, one row whole", async () => {
     const p = lists(() => ({ notes: rows(120) }), 1);
     let ref = "";
-    p.script.splice(1, 0, (req) => { ref = refIn(results(req)[0]!); return [tool("r", "read_output", { ref, grep: "End 119" }), done("tool_use")]; });
+    p.script.splice(1, 0, (req) => { ref = refIn(results(req)[0]); return [tool("r", "read_output", { ref, grep: "End 119" }), done("tool_use")]; });
     await runTurn(p, { text: "Read", options: opts() });
     const [list, row] = results(p.requests.at(-1)!);
     expect(list).toMatch(/^\[Shortened: this output is [\d,]+ chars .*read_output\(\{ ref: "out:/);
@@ -112,7 +112,7 @@ describe("in a run", () => {
     const [whole, again] = results(p.requests.at(-1)!);
     expect(whole).toContain("Visitors: 1");
     expect(again).toMatch(/^Nearly the same as your earlier call notes__list__v1/);
-    expect(again!.split("\n").slice(1)).toEqual(["+ Visitors: 2", "- Visitors: 1"]);
+    expect(again.split("\n").slice(1)).toEqual(["+ Visitors: 2", "- Visitors: 1"]);
     const a = page("x").content, ls = a.split("\n");
     expect(linesChanged(a, [...ls.slice(40), ...ls.slice(0, 40)].join("\n"))).toBeUndefined();
     expect(linesChanged(a, ls.map((l, i) => (i % 2 ? `${l} New.` : l)).join("\n"))).toBeUndefined();

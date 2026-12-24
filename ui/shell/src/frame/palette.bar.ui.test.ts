@@ -115,7 +115,7 @@ describe("Palette · bar", () => {
   function openPanes(focus: string | null = "n1") {
     apps.value = Object.keys(ACTIONS).map((id) => ({
       id, enabled: true, version: "1", scope: { kind: "personal" },
-      manifest: { name: NAMES[id], views: [{ id: "main", title: NAMES[id] }], actions: ACTIONS[id]!.map(([aid, title]) => ({ id: aid, title, sideEffect: "none", handler: "worker" })) },
+      manifest: { name: NAMES[id], views: [{ id: "main", title: NAMES[id] }], actions: ACTIONS[id].map(([aid, title]) => ({ id: aid, title, sideEffect: "none", handler: "worker" })) },
     })) as never;
     const files: ViewItem = { id: "f1", appId: FILES, viewId: "main", slot: "pane" };
     const notes: ViewItem = { id: "n1", appId: NOTES, viewId: "main", slot: "pane" };
@@ -275,7 +275,7 @@ describe("Palette · bar", () => {
     it("keeps the calculation on top and puts the app's section after it", () => {
       const out = leadWithApp(groups(), { appId: "me", title: "In Me", score: () => 50 });
       expect(out.map((g) => g.title)).toEqual(["Calculator", "In Me", "Actions"]);
-      expect(out[2]!.items.map((i) => i.id)).toEqual(["action:a"]);
+      expect(out[2].items.map((i) => i.id)).toEqual(["action:a"]);
     });
     it("leads with the app's launcher command, before its action of the same score, and leaves other apps' commands where they are", () => {
       const cmd = (appId: string, title: string) => ({ id: `launch:${appId}/x`, kind: "launch" as const, title, data: { from: "app", appId, appName: appId, command: { id: "x", title, mode: "screen" } } });
@@ -838,7 +838,7 @@ describe("Palette · flows", () => {
     });
   }
   async function type(text: string) {
-    const el = field()!;
+    const el = field();
     act(() => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
     await flush();
   }
@@ -927,7 +927,7 @@ describe("Palette · flows", () => {
       expect(env.root.querySelector(".pal-foot")?.textContent).toMatch(/esc clear/i);
       await press("Escape");
       expect(paletteOpen.value).toBe(true);
-      expect(field()!.value).toBe("");
+      expect(field().value).toBe("");
       expect(document.activeElement).toBe(field());
       await press("Escape");
       expect(paletteOpen.value).toBe(false);
@@ -936,8 +936,8 @@ describe("Palette · flows", () => {
     it("each row says where it sits in the list", async () => {
       await mount();
       const opts = [...env.root.querySelectorAll('[role="option"]')];
-      expect(opts[0]!.getAttribute("aria-posinset")).toBe("1");
-      expect(opts[0]!.getAttribute("aria-setsize")).toBe(String(opts.length));
+      expect(opts[0].getAttribute("aria-posinset")).toBe("1");
+      expect(opts[0].getAttribute("aria-setsize")).toBe(String(opts.length));
     });
   });
 
@@ -1041,7 +1041,7 @@ describe("Palette · flows", () => {
       await type("send the digest");
       await arrowTo("Send the digest");
       await press("Enter");
-      field()!.focus();
+      field().focus();
       await type("archive");
       expect(env.root.querySelector(".pal-confirm")).toBeNull();
       await press("Enter");
@@ -1282,7 +1282,7 @@ describe("Palette · flows", () => {
     it("opens with the focused pane's selection as an attachment and offers Ask, Save as a note and Add as a task", async () => {
       select();
       await mount();
-      expect(field()!.value).toBe("");
+      expect(field().value).toBe("");
       expect(env.root.querySelector(".pal-seed")?.textContent).toContain('Selected in Notes: "Ship the release on Thursday"');
       expect(sections()[0]).toBe("With the selected text");
       expect(rows().slice(0, 3)).toEqual(["Ask the agent about the selected text", "Save the selected text as a note", "Add the selected text as a board task"]);

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import type { CopyRoom, OpenRoom } from "../src/core/team/copy";
 import { type DeviceKv, deviceFor } from "../src/core/team/device";
 import { clearParts, type Desk, finishPart, givePart, type ListRoom, shareChat, stopSharing, suggest, sweepParts, takePart } from "../src/core/team/jobs";
-import { checkPart, type Part, partId, PARTS_ROOM, partsOf, staleParts } from "../src/core/team/parts";
+import { checkPart, helpersOf, leaveIt, type Part, partId, PARTS_ROOM, partsOf, staleParts } from "../src/core/team/parts";
 import { chatRows, CHATS_ROOM, checkChat, newToken, type Row, type SharedChat } from "../src/core/team/shared";
 import { checkTip, TIPS_ROOM, WAITING_EACH } from "../src/core/team/tips";
 import { type Person, teamRooms } from "./teamRooms";
@@ -93,6 +93,17 @@ it("tells the owner when it is done, once, and stays theirs when that can't be t
   expect(JSON.stringify(team.held(PARTS_ROOM))).not.toMatch(/hall|small/);
   await givePart(b.desk, b.parts, b.seen(chat.id) as Part);
   expect(b.seen(chat.id)?.is).toBe("on");
+});
+
+it("tells which line of the owner's own checklist someone is on, by the words the team has", () => {
+  const part = (name: string, is: Part["is"]) => ({ by: { id: name, name }, is }) as Part, asked: string[] = [];
+  const at = (chat: string, text: string) => { asked.push(text); return text === HALL ? part("Ben", chat === "two" ? "on" : "done") : text === "Tell Mia" ? part("Vic", "done") : undefined; };
+  const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789", list = [{ text: HALL, status: "pending" }, { text: "Tell Mia", status: "done" }, { text: " ", status: "pending" }, { text: `Try ${key}`, status: "blocked" }];
+  expect([...helpersOf(list, ["one", "two"], at)]).toEqual([[HALL, { name: "Ben", is: "on" }]]);
+  expect(helpersOf(list, ["one"], at).get(HALL)?.is).toBe("done");
+  expect(helpersOf(list, [], at).size).toBe(0);
+  expect(asked.join()).not.toContain(key);
+  expect(leaveIt(HALL, "Ben")).toBe("Ben is doing “Book the hall” on the checklist. Leave that part to Ben and go on with the rest.");
 });
 
 it("goes with the chat, from the owner's device and from their own", async () => {

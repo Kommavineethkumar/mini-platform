@@ -129,7 +129,7 @@ describe("focusOverlays", () => {
     const session = { title: "Deep work", startedAt: iso(at(5, 15)), endsAt: iso(at(5, 15, 25)) };
     const running = focusOverlays({ digests: [] }, { status: "active", session })!;
     expect(running).toEqual([{ id: "focus:running", source: "focus", title: "Deep work", day: "2024-02-05", start: at(5, 15), end: at(5, 15, 25), detail: "Running now", open: { app: "dev.mini.focus", view: "main" } }]);
-    expect(focusOverlays({ digests: [] }, { status: "paused", session })![0]!.detail).toBe("Paused");
+    expect(focusOverlays({ digests: [] }, { status: "paused", session })![0].detail).toBe("Paused");
     expect(focusOverlays({ digests: [] }, { status: "idle", session })).toEqual([]);
     expect(focusOverlays({ digests: [] }, { status: "active", session: { ...session, endsAt: session.startedAt } })).toEqual([]);
     expect(focusOverlays({ digests: [] }, "junk")).toEqual([]);

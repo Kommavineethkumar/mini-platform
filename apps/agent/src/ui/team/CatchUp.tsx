@@ -3,7 +3,7 @@
 import { Button } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shareWords } from "../../core/team/jobs";
-import type { SharedChat, SharedCopy } from "../../core/team/shared";
+import type { SharedChat } from "../../core/team/shared";
 import type { Controller } from "../controller";
 import { messageBox } from "../keyFocus";
 import type { TeamHost } from "./useTeamChats";
@@ -29,7 +29,7 @@ export function CatchUp({ c, host, onOpenChat }: { c: Controller; host: TeamHost
     ends.current = stop;
     setBusy(true);
     setError("");
-    const read = await Promise.allSettled(some.map(async (chat): Promise<{ chat: SharedChat; copy: SharedCopy }> => ({ chat, copy: await host.read(chat, stop.signal) })));
+    const read = await Promise.allSettled(some.map(async (chat) => ({ chat, copy: await host.read(chat, stop.signal), checks: await host.checked(chat, stop.signal) })));
     if (stop.signal.aborted) return;
     setBusy(false);
     const got = read.flatMap((r) => r.status === "fulfilled" ? [r.value] : []), missed = some.length - got.length;

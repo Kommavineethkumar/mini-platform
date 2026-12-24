@@ -185,7 +185,7 @@ describe("what is new", () => {
     S.tabs.value = { tabs: [{ id: "hall", url: "https://hall.example/", title: "Harbour Hall", pinned: false, private: false, agent: false, sleeping: true, lastActive: at - 1, snoozeBack: changed }] as never, groups: [], activeId: null, rev: 1 };
     await draw();
     expect(root.querySelector(".start-new")?.textContent).toContain("This page now says “Buy tickets”");
-    await act(() => { S.tabs.value = { ...S.tabs.value, tabs: [{ ...S.tabs.value.tabs[0]!, lastActive: at + 1 }] as never, rev: 2 }; });
+    await act(() => { S.tabs.value = { ...S.tabs.value, tabs: [{ ...S.tabs.value.tabs[0], lastActive: at + 1 }] as never, rev: 2 }; });
     expect(root.querySelector(".start-new")).toBeNull();
   });
 

@@ -50,7 +50,7 @@ class Mailbox implements MailboxPort {
   constructor(public messages: Message[], private members: Address[]) {}
   async inbox(as: BotAddress): Promise<MailItem[]> {
     const head = Math.max(0, ...this.messages.map((m) => m.seq));
-    return [{ id: "c1", org: "o1", kind: "mail", title: "Hello", scope: { kind: "org", id: "o1" }, members: this.members, createdBy: this.members[0]!, createdAt: 1, head, lastAt: 5, mine: [{ address: as, readSeq: 0, unread: head }], unread: head }];
+    return [{ id: "c1", org: "o1", kind: "mail", title: "Hello", scope: { kind: "org", id: "o1" }, members: this.members, createdBy: this.members[0], createdAt: 1, head, lastAt: 5, mine: [{ address: as, readSeq: 0, unread: head }], unread: head }];
   }
   async after(_c: string, since: number) { return this.messages.filter((m) => m.seq > since); }
   async markRead() {}
@@ -78,7 +78,7 @@ describe("through mail", () => {
     await shared.w.sync();
     expect(shared.triggers.map((t) => t.results)).toEqual(["ask"]);
     const reply = { to: [], subject: "", body: "Done", replyTo: "m1" };
-    expect(mailSendPolicy({ mode: "ask", trigger: shared.triggers[0]!, input: reply })).toMatchObject({ kind: "reply", ask: true });
+    expect(mailSendPolicy({ mode: "ask", trigger: shared.triggers[0], input: reply })).toMatchObject({ kind: "reply", ask: true });
     const alone = watcher(new MemoryKv(), new Mailbox([mail("m2")], [me, BOT]));
     await alone.w.sync();
     expect(alone.triggers.map((t) => t.results)).toEqual(["free"]);

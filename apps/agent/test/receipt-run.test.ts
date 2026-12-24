@@ -9,7 +9,7 @@ import { FakePlatform, action, done, opts, text, tool } from "./fake";
 import { installedActions } from "./harness-eval/tasks/world";
 
 const ALL = installedActions();
-const names = (p: FakePlatform, n: number) => (p.requests[n]!.tools ?? []).map((t) => t.name);
+const names = (p: FakePlatform, n: number) => (p.requests[n].tools ?? []).map((t) => t.name);
 const TOOL = "agent__receipt__review__v1";
 
 describe("a receipt in a run", () => {

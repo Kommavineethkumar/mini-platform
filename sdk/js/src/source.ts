@@ -10,6 +10,8 @@
 // keeps only the fields below, cuts them to size, and drops from an address what can carry a session or a password.
 // A private tab has no source: the app that reads the tab refuses before it builds one (docs/design/cross-app-flow.md).
 
+import * as MINI from "@mini/types/appIds";
+
 export const SOURCE_LIMITS = { url: 2048, path: 1024, id: 200, title: 200, quote: 600, page: 100_000, line: 10_000_000 } as const;
 
 /**
@@ -157,16 +159,16 @@ export function parseSource(raw: unknown): SourceRef | null {
 function shownIn(s: SourceRef): { app: string; params: Record<string, unknown> } {
   const quote = s.quote ? { quote: s.quote } : {};
   switch (s.kind) {
-    case "page": return { app: "dev.mini.browser", params: { url: s.url, ...quote } };
-    case "document": return { app: "dev.mini.reader", params: { path: s.path, ...(s.page ? { page: s.page } : {}), ...quote } };
-    case "note": return { app: "dev.mini.notes", params: { noteId: s.id } };
-    case "chat": return { app: "dev.mini.agent", params: { conversationId: s.id } };
-    case "task": return { app: "dev.mini.teamboard", params: { task: s.id } };
-    case "event": return { app: "dev.mini.schedule", params: { eventId: s.id, day: s.day } };
-    case "file": return s.line ? { app: "dev.mini.editor", params: { path: s.path, line: s.line } } : { app: "dev.mini.files", params: { path: s.path } };
-    case "board": return { app: "dev.mini.canvas", params: { ...(s.id ? { board: s.id } : {}), ...(s.go ? { go: s.go } : {}) } };
-    case "session": return { app: "dev.mini.creative", params: { session: s.id, ...(s.title ? { title: s.title } : {}) } };
-    case "app": return { app: "dev.mini.builder", params: { project: s.id } };
+    case "page": return { app: MINI.browser, params: { url: s.url, ...quote } };
+    case "document": return { app: MINI.reader, params: { path: s.path, ...(s.page ? { page: s.page } : {}), ...quote } };
+    case "note": return { app: MINI.notes, params: { noteId: s.id } };
+    case "chat": return { app: MINI.agent, params: { conversationId: s.id } };
+    case "task": return { app: MINI.teamboard, params: { task: s.id } };
+    case "event": return { app: MINI.schedule, params: { eventId: s.id, day: s.day } };
+    case "file": return s.line ? { app: MINI.editor, params: { path: s.path, line: s.line } } : { app: MINI.files, params: { path: s.path } };
+    case "board": return { app: MINI.canvas, params: { ...(s.id ? { board: s.id } : {}), ...(s.go ? { go: s.go } : {}) } };
+    case "session": return { app: MINI.creative, params: { session: s.id, ...(s.title ? { title: s.title } : {}) } };
+    case "app": return { app: MINI.builder, params: { project: s.id } };
   }
 }
 
@@ -179,16 +181,16 @@ export function sourceOfView(app: unknown, params: unknown, words: { title?: unk
   if (!params || typeof params !== "object") return null;
   const p = params as Record<string, unknown>, of = (r: Record<string, unknown>) => parseSource({ ...r, title: words.title, place: words.place });
   switch (app) {
-    case "dev.mini.browser": return of({ kind: "page", url: p.url, quote: p.quote });
-    case "dev.mini.reader": return of({ kind: "document", path: p.path, page: p.page, quote: p.quote });
-    case "dev.mini.notes": return of({ kind: "note", id: p.noteId });
-    case "dev.mini.agent": return of({ kind: "chat", id: p.conversationId });
-    case "dev.mini.teamboard": return of({ kind: "task", id: p.task ?? p.taskId });
-    case "dev.mini.schedule": return of({ kind: "event", id: p.eventId, day: p.day });
-    case "dev.mini.editor": case "dev.mini.files": return of({ kind: "file", path: p.path, line: p.line });
-    case "dev.mini.canvas": return p.board === undefined && p.go === undefined ? null : of({ kind: "board", id: p.board, go: p.go });
-    case "dev.mini.creative": return of({ kind: "session", id: p.session });
-    case "dev.mini.builder": return of({ kind: "app", id: p.project });
+    case MINI.browser: return of({ kind: "page", url: p.url, quote: p.quote });
+    case MINI.reader: return of({ kind: "document", path: p.path, page: p.page, quote: p.quote });
+    case MINI.notes: return of({ kind: "note", id: p.noteId });
+    case MINI.agent: return of({ kind: "chat", id: p.conversationId });
+    case MINI.teamboard: return of({ kind: "task", id: p.task ?? p.taskId });
+    case MINI.schedule: return of({ kind: "event", id: p.eventId, day: p.day });
+    case MINI.editor: case MINI.files: return of({ kind: "file", path: p.path, line: p.line });
+    case MINI.canvas: return p.board === undefined && p.go === undefined ? null : of({ kind: "board", id: p.board, go: p.go });
+    case MINI.creative: return of({ kind: "session", id: p.session });
+    case MINI.builder: return of({ kind: "app", id: p.project });
     default: return null;
   }
 }

@@ -284,6 +284,10 @@ file-make.e2e.mjs
 # sends them, with the file open, changed and not saved, held by another program, moved and 18 MB long, and a log started in Mini's own window
 # in a workspace that has no folder yet. 7 of 7 checks, two runs in a row. Needs packed apps. About 30 seconds.
 watch-log.e2e.mjs
+# Added 2026-12-24 with a table that follows a web page (docs/design/page-tables.md): the tick in the Browser's panel, the file that Tables'
+# worker makes and updates in Mini's own runtime, columns moved, the person's own cells and order, changes not saved, a pause, two people
+# saving the same file twenty times, a spreadsheet program's way of writing numbers, and 2,000 rows. 9 of 9. Needs packed apps. About 40 seconds.
+page-table.e2e.mjs
 
 # Added 2026-12-24 with an event for everyone from the board ("Time on the board", Labs): two people at two hosts on one real Portal.
 # Alice makes it from a frame, Bob sees when it is, goes to it and back, it moves and goes; three marks on one note, narrow and dark, and

@@ -228,7 +228,7 @@ function AskBar({ ctl, context, onClose }: { ctl: RemoteCtl; context?: RemoteApp
 interface WidgetState { status: "loading" | "ok" | "error"; data?: Record<string, any>; error?: string }
 
 function LiveWidget({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor }) {
-  const w = app.widgets[0]!;
+  const w = app.widgets[0];
   const [st, setSt] = useState<WidgetState>({ status: "loading" });
   const [asked, setAsked] = useState(0), askedRef = useRef(0);
   const widgetKey = `${app.id}:${w.id}`;

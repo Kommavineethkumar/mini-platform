@@ -45,9 +45,9 @@ describe("event desks", () => {
   it("an event within the lead time gets Schedule beside Notes searched for its title", () => {
     const [p] = proposeMise(input({ events: [ev] }));
     expect(p).toMatchObject({ title: "Get panes ready for Design review", because: "Because your 9:52 Design review starts in 12 minutes.", rule: "event:design review", source: { kind: "event", eventId: "e1" } });
-    expect(p!.layout.panes).toEqual([{ col: 0, appId: SCHEDULE_APP, viewId: "main" }, { col: 1, appId: NOTES_APP, viewId: "main", params: { query: "Design review" } }]);
-    expect(p!.roomId).toBeUndefined();
-    expect(p!.until).toBe(ev.start + 15 * MIN);
+    expect(p.layout.panes).toEqual([{ col: 0, appId: SCHEDULE_APP, viewId: "main" }, { col: 1, appId: NOTES_APP, viewId: "main", params: { query: "Design review" } }]);
+    expect(p.roomId).toBeUndefined();
+    expect(p.until).toBe(ev.start + 15 * MIN);
   });
 
   it("outside the lead time, or long started, there is nothing", () => {
@@ -59,7 +59,7 @@ describe("event desks", () => {
   it("a room the title names is the desk, and setting it up enters that room", () => {
     const [p] = proposeMise(input({ events: [{ ...ev, title: "Weekly design review" }], rooms: [room("rm_a", "Design review", ["dev.mini.canvas", NOTES_APP])] }));
     expect(p).toMatchObject({ roomId: "rm_a", title: "Get panes ready for Weekly design review" });
-    expect(p!.layout.panes!.map((x) => x.appId)).toEqual(["dev.mini.canvas", NOTES_APP]);
+    expect(p.layout.panes!.map((x) => x.appId)).toEqual(["dev.mini.canvas", NOTES_APP]);
   });
 
   it("without Notes it is Schedule alone; with neither app there is nothing", () => {
@@ -111,10 +111,10 @@ describe("ranking and filtering", () => {
 
   it("drops what is snoozed, ruled out, already on screen, or cannot open", () => {
     const [p] = proposeMise(input({ events: [ev] }));
-    expect(proposeMise(input({ events: [ev], state: snoozeMise(emptyMise(), p!, NOW) }))).toEqual([]);
+    expect(proposeMise(input({ events: [ev], state: snoozeMise(emptyMise(), p, NOW) }))).toEqual([]);
     // The snooze runs out with the moment.
-    expect(proposeMise(input({ now: p!.until + 1, events: [{ ...ev, start: p!.until + 10 * MIN }], state: snoozeMise(emptyMise(), p!, NOW) }))).toHaveLength(1);
-    expect(proposeMise(input({ events: [ev], state: neverMise(emptyMise(), p!.rule) }))).toEqual([]);
+    expect(proposeMise(input({ now: p.until + 1, events: [{ ...ev, start: p.until + 10 * MIN }], state: snoozeMise(emptyMise(), p, NOW) }))).toHaveLength(1);
+    expect(proposeMise(input({ events: [ev], state: neverMise(emptyMise(), p.rule) }))).toEqual([]);
     // Never for a room covers that room through an event too.
     expect(proposeMise(input({ events: [ev], rooms: [habit], state: neverMise(emptyMise(), "room:rm_d") }))).toEqual([]);
     expect(proposeMise(input({ events: [ev], onScreen: () => true }))).toEqual([]);

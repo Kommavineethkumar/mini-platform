@@ -38,7 +38,7 @@ describe("reflow article", async () => {
     const heading = host.querySelector("h3.rh")!;
     expect(host.querySelector("h1.sr")).toBeTruthy();
     expect(heading.textContent).toBe("Structured Reflow Fixture");
-    expect(heading.getAttribute("data-block-id")).toBe(model!.pages[0]!.blocks[0]!.id);
+    expect(heading.getAttribute("data-block-id")).toBe(model!.pages[0].blocks[0].id);
     expect(heading.querySelector("mark")?.textContent).toBe("Reflow");
   });
 
@@ -133,8 +133,8 @@ describe("chrome", () => {
     const onChange = vi.fn();
     await act(async () => { render(<Appearance prefs={{ ...DEFAULT_PREFS, mode: "dark" }} view="reflow" spreadsAllowed onChange={onChange} onRotate={noop} onClose={noop} />, host); });
     const group = host.querySelector("[role=radiogroup][aria-label='Reading mode']")!;
-    expect([...group.querySelectorAll("[role=radio]")].map((r) => [r.textContent!.replace("Aa", ""), r.getAttribute("aria-checked")])).toEqual([["Auto", "false"], ["Light", "false"], ["Dark", "true"], ["Sepia", "false"]]);
-    await act(async () => { ([...group.querySelectorAll("button")].find((b) => b.textContent!.includes("Sepia")) as HTMLButtonElement).click(); });
+    expect([...group.querySelectorAll("[role=radio]")].map((r) => [r.textContent.replace("Aa", ""), r.getAttribute("aria-checked")])).toEqual([["Auto", "false"], ["Light", "false"], ["Dark", "true"], ["Sepia", "false"]]);
+    await act(async () => { ([...group.querySelectorAll("button")].find((b) => b.textContent.includes("Sepia")) as HTMLButtonElement).click(); });
     expect(onChange).toHaveBeenCalledWith({ mode: "sepia" });
     await act(async () => { (host.querySelector("[aria-label='Larger text']") as HTMLButtonElement).click(); });
     const patch = onChange.mock.calls.at(-1)![0] as (p: typeof DEFAULT_PREFS) => unknown;
@@ -147,7 +147,7 @@ describe("chrome", () => {
   it("the sidebar lists contents with the current chapter marked, and search results with their pages", async () => {
     const onPage = vi.fn(), onHit = vi.fn();
     const outline = [{ title: "One", page: 1, level: 1, source: "pdf" as const }, { title: "Two", page: 4, level: 2, source: "pdf" as const }];
-    await act(async () => { render(<Sidebar tab="outline" onTab={noop} outline={outline} chapter={outline[1]!} hits={[]} totalHits={0} query="" textReady progress="" onPage={onPage} onHit={onHit} onClose={noop} />, host); });
+    await act(async () => { render(<Sidebar tab="outline" onTab={noop} outline={outline} chapter={outline[1]} hits={[]} totalHits={0} query="" textReady progress="" onPage={onPage} onHit={onHit} onClose={noop} />, host); });
     expect(host.querySelector("[aria-current=location]")?.textContent).toContain("Two");
     await act(async () => { (host.querySelectorAll(".outline button")[1] as HTMLButtonElement).click(); });
     expect(onPage).toHaveBeenCalledWith(4);
