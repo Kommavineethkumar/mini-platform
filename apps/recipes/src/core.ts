@@ -12,6 +12,7 @@ import { WORK } from "./ready/work";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
 import { DOWNLOAD_EVENT, type RunWhy, type When, whenWords } from "./when";
+import type { Missed, RunAgain } from "./whenAgain";
 import type { TextListInput, TextListOutput } from "./textList";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
 
@@ -221,7 +222,13 @@ export interface RunRecord {
   stopped?: boolean;
   /** What "Undo this run" took back, and what it left and why (runUndo.ts). */
   undone?: RunUndone;
+  /** What it was for, kept when it did not finish, to run it again on the same thing (whenAgain.ts). */
+  again?: RunAgain;
+  /** Not a run: something that fits happened and did not start it, on purpose, so many times (whenAgain.ts). */
+  missed?: Missed;
 }
+/** The last run, past the lines that say one was not started. */
+export const lastRan = <T extends Pick<RunRecord, "missed">>(history: readonly T[] | undefined): T | undefined => history?.find((h) => !h.missed);
 
 export const APP_ID = "dev.mini.recipes";
 export const AGENT_APP = "dev.mini.agent";
@@ -244,7 +251,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -1155,7 +1162,7 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   return {
     kind: "list", title: "Next routines", updatedAt: now,
     items: on.slice(0, limit).map(({ r, next }) => {
-      const last = r.history?.[0];
+      const last = lastRan(r.history);
       const failed = last && (last.status === "error" || last.status === "partial");
       return {
         id: r.id, title: r.label || titleOf(r.recipeId) || r.recipeId,
@@ -1216,6 +1223,8 @@ export type RecipesActions = {
   "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.routine.run.v1": { input: { id: string; wait?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
+  /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
+  "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
   "recipes.routine.delete.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { deleted: boolean; undo?: RecipesUndo } };
   "recipes.routine.restore.v1": { input: { id: string; keptAt: number }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };

@@ -15,11 +15,13 @@
 // change something (Focus ends a block that ran out, Team Board makes the first board, Check-in moves its schedules).
 //
 // Pure: the host's list and the calls are handed in.
-import { type OnFail, type Recipe, type RecipeStep, type SideEffect, BOT_TRIGGER, allowed, composePrompt, fillInput, fillText, gateReason, mayRun, needsFailed, noResult, render, slimOutput, stepName, templateVars } from "./core";
+import { type EventContext, type OnFail, type Recipe, type RecipeStep, type SideEffect, ASK_SKIPPED, BOT_TRIGGER, allowed, composePrompt, eventContextBlock, fillInput, fillText, gateReason, mayRun, needsFailed, noResult, render, slimOutput, stepName, templateVars } from "./core";
 import { type EachOutput, nameOfItem, namesOfItems } from "./runEach";
 import { EACH_ASKS, MAX_EACH, eachAsks, eachThing, needOf, needsRun, whenWords } from "./stepEach";
 import { gateStep } from "./stepGate";
 import { type Part, Mixed, maskSecrets, secretKey } from "./readable";
+import type { EventFacts } from "./when";
+import { hideEvent } from "./whenFire";
 
 /**
  * What became of a step in a practice:
@@ -81,6 +83,11 @@ export interface PracticeDeps {
   signal: AbortSignal;
   /** The lab "When a step fails" is on: what a real run would do after this error, by the step's `onFail` (`afterError`, stepFail.ts). */
   failRules?: (onFail: RecipeStep["onFail"], error: unknown) => "stop" | OnFail;
+  /**
+   * As a routine that something started would run it (whenTry.ts): with its own list of allowed actions, no step that asks
+   * first, and the event: what a step may use, the same quoted for the agent, and the inputs as the agent's prompt shows them.
+   */
+  routine?: { allow: string[]; facts: EventFacts; context: EventContext; prompt: Record<string, string> };
   /** The steps so far, after each change. */
   onSteps?: (steps: PracticeStep[]) => void;
 }
@@ -249,6 +256,10 @@ function orStop<T>(p: Promise<T>, signal: AbortSignal): Promise<T | typeof abort
 /** Practise a recipe with inputs already checked (`resolveInputs`). Rejects only when the host's list could not be read. */
 export async function practise(recipe: Recipe, values: Record<string, string>, d: PracticeDeps): Promise<PracticeResult> {
   const secrets = secretValues(recipe, values);
+  const ev = d.routine;
+  // The agent reads a step's name with every value from the event pointed at the quoted block, as in a run (worker.ts).
+  const own = recipe.inputs.some((i) => i.name === "event");
+  const named = (step: RecipeStep): string => (ev && step.label ? hideEvent(step.label, own) : step.label ?? step.action);
   const steps: PracticeStep[] = recipe.steps.map((s) => ({ name: stepName(s), action: s.action, fate: "todo", why: "" }));
   const tell = () => d.onSteps?.(steps.map((s) => ({ ...s })));
   const put = (i: number, s: Partial<PracticeStep>) => { steps[i] = { ...(steps[i] as PracticeStep), ...s }; tell(); };
@@ -258,7 +269,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
   const actions = listedOf(listed === aborted ? [] : listed);
 
   const results: { output?: unknown; error?: string }[] = [];
-  const vars: Record<string, unknown> = { ...templateVars(values, d.now, d.tz), steps: results };
+  const vars: Record<string, unknown> = { ...(ev ? { event: ev.facts } : {}), ...templateVars(values, d.now, d.tz), steps: results };
   const unknown = new Set<number>();
   const quiet = new Set<number>(); // nothing to do (stepGate.ts)
   const passed = new Set<number>(); // passed over after they failed, or needing one that was
@@ -283,6 +294,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       put(i, { fate, why, input: without(input, secrets) });
     };
     if (!allowed(recipe.actions, step.action)) { skip("it is not on this recipe's list of allowed actions"); continue; }
+    if (ev?.allow.length && !allowed(ev.allow, step.action)) { skip("it is not on this routine's list of allowed actions"); continue; }
     const known = actions.get(step.action);
     if (!known) { ends = true; put(i, { fate: "missing", why: "No installed app provides it, so a real run would stop here." }); continue; }
     const { side } = known;
@@ -296,8 +308,9 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       continue;
     }
     if (eachAsks(step, side)) { skip(EACH_ASKS); continue; }
+    if (ev && step.ask) { skip(ASK_SKIPPED); continue; }
     const lost = needOf([step.each, step.when?.value, step.input], passed);
-    if (lost !== undefined) { passed.add(i); skip(needsFailed(lost)); lostNotes.push(noResult(step.label ?? step.action, false)); continue; }
+    if (lost !== undefined) { passed.add(i); skip(needsFailed(lost)); lostNotes.push(noResult(named(step), false)); continue; }
     // For a step that goes through a list: how many times it would run and for what, and its input for the first of them.
     const list = Array.isArray(gate.list) ? gate.list : undefined;
     if (step.each && !list && gate.waits === undefined) { ends = true; put(i, { fate: "failed", why: "There is no list to go through, so a real run would stop here." }); continue; }
@@ -336,7 +349,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       if (output === aborted) { put(i, { fate: "stopped", why: "You stopped the practice while it was reading." }); continue; }
       results.push({ output });
       const said = typeof output === "string" ? output : JSON.stringify(output);
-      notes.push(`- ${step.label ?? step.action}: ${said}`.slice(0, 4000));
+      notes.push(`- ${named(step)}: ${said}`.slice(0, 4000));
       put(i, { fate: "read", why: [changedFirst === undefined ? "It was read. Reading changes nothing." : `It was read as things are now, before step ${changedFirst} has run.`, ...(list ? [`It read ${list.length === 1 ? "1 thing" : `${Math.min(list.length, MAX_EACH)} things`}, one by one.`] : []), ...(gate.found ? [`It ran because ${gate.found}.`] : [])].join(" "), output: without(output, secrets), ...(changedFirst !== undefined ? { before: changedFirst } : {}) });
     } catch (e) {
       if (d.signal.aborted) { put(i, { fate: "stopped", why: "You stopped the practice while it was reading." }); continue; }
@@ -344,7 +357,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       const rule = d.failRules?.(step.onFail, e);
       if (rule === "carry") {
         passed.add(i);
-        lostNotes.push(noResult(step.label ?? step.action, true));
+        lostNotes.push(noResult(named(step), true));
         results.push({ error: "failed" });
         put(i, { fate: "failed", carried: true, why: `It could not be read. A real run would carry on without it: ${said}` });
         continue;
@@ -357,7 +370,8 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
   const stopped = d.signal.aborted;
   let agent: PracticeAgent | null = null;
   if (recipe.prompt.trim()) {
-    const parts = renderParts(recipe.prompt.trim(), vars, unknown);
+    const parts = ev ? renderParts(hideEvent(recipe.prompt.trim(), own), { ...templateVars(ev.prompt, d.now, d.tz), steps: results }, unknown) : renderParts(recipe.prompt.trim(), vars, unknown);
+    if (ev) parts.push({ text: `\n\n${eventContextBlock(ev.context)}` });
     const tail = composePrompt(recipe, "", [...notes, ...lostNotes]);
     const last = parts[parts.length - 1];
     if (last && "text" in last) last.text = `${last.text.trimEnd()}${tail}`; else parts.push({ text: tail });

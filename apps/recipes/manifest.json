@@ -941,6 +941,43 @@
       "timeoutMs": 600000
     },
     {
+      "id": "recipes.routine.again.v1",
+      "title": "Run a routine again on the same thing",
+      "description": "Runs a routine that starts when something happens once more on the file, event or download a kept run was for. Only for the person, from Mini or Recipes; never for an agent, a recipe's step or another app. Offered for a run that failed or was partly done, while its record still holds what it was for. It runs as one the event started: what the event said is quoted for the agent, which asks first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The routine's id"
+          },
+          "runId": {
+            "type": "string",
+            "description": "The run in its history to do again"
+          }
+        },
+        "required": [
+          "id",
+          "runId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "object",
+            "description": "The new run"
+          }
+        },
+        "required": [
+          "record"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
       "id": "recipes.routine.delete.v1",
       "title": "Delete a routine",
       "description": "Removes a routine, its schedule and its run history. The routine is kept for 30 days so it can be put back.",

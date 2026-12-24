@@ -35,6 +35,8 @@ export interface WhenDeps<Entry> {
   pause: (ctx: WorkerCtx, r: Routine, reason: string) => Promise<void>;
   /** Run it for this event. Throws, as a scheduled run does, when the run failed. */
   start: (ctx: WorkerCtx, id: string, context: EventContext, facts: EventFacts) => Promise<RunRecord>;
+  /** Say in its history that it was not started for this, because it is paused. */
+  missed: (ctx: WorkerCtx, id: string, facts: EventFacts) => Promise<void>;
 }
 
 const codeOf = (e: unknown): string => (e as { code?: string } | null)?.code ?? "";
@@ -178,8 +180,10 @@ export function whenHost<Entry extends { enabled: boolean }>(d: WhenDeps<Entry>)
     for (const m of refresh || !all ? [] : dueMeetings(r.when, all, stillTold(await d.get(ctx, KEY.told + r.id), began), began)) {
       // Asked again before each one: a run may take minutes, and the person may have paused it meanwhile.
       const cur = await routineOf(ctx, r.id);
-      if (!cur?.enabled || !(await claim(ctx, r.id, m, Date.now())) || !(await mayStart(ctx, cur))) continue;
       const { facts, context } = meetingContext(m, Date.now());
+      if (!cur?.enabled) { if (cur?.pausedReason) await d.missed(ctx, r.id, facts); continue; }
+      if (!(await claim(ctx, r.id, m, Date.now()))) continue;
+      if (!(await mayStart(ctx, cur))) { await d.missed(ctx, r.id, facts); continue; }
       try { rec = await d.start(ctx, r.id, context, facts); } catch (e) { failed ??= e; }
     }
     const cur = await routineOf(ctx, r.id);

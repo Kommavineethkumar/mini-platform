@@ -2,7 +2,7 @@
 import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useListMotion, useRovingGrid, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeRoutine, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
+import { type Mode, type Recipe, type RunRecord, CATEGORIES, KEY, appInfo, isHeartbeat, describeRoutine, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, lastRan, runFailure } from "../core";
 import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
 import { type DeletedItem, UNDO } from "../recentlyDeleted";
@@ -483,6 +483,14 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
     (left[Math.min(deletedAt.current, left.length - 1)] ?? document.querySelector<HTMLElement>(".rc-tab .btn"))?.focus({ preventScroll: true });
     deletedAt.current = undefined;
   }, [rows]);
+  // A run that finished takes its "Run again" with it: focus goes to the routine it was for.
+  const ranAgain = useRef<string>();
+  useLayoutEffect(() => {
+    const id = ranAgain.current;
+    if (id === undefined || running.current.has(id)) return;
+    ranAgain.current = undefined;
+    if (focusFell()) list.current?.querySelector<HTMLElement>(`.rc-row-open[aria-describedby="routine-${CSS.escape(id)}-when"]`)?.focus({ preventScroll: true });
+  }, [runningRows]);
   // A deleted routine leaves and the rest close up; opening one's history slides the ones under it down instead of dropping them.
   useListMotion(list, (rows ?? []).map((r) => r.id), { selector: ":scope > .card", layout: open ?? "" });
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
@@ -490,17 +498,19 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
   if (!rows.length && starts.length) return <Starts starts={starts} onPick={onStart} onBrowse={onNew} />;
   if (!rows.length) return <Empty icon="clock" title="No routines yet" sub={canWait ? "Open a recipe and choose “Make it a routine”. It can run at a time, or start when something happens: a file arrives, an event is about to start, a download finishes." : "Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open."} action={<Button kind="primary" icon="wand" onClick={onNew}>Browse recipes</Button>} />;
 
-  const runNow = async (r: RoutineRow) => {
+  /** `on`: an earlier run to do again on what that one was for. */
+  const runNow = async (r: RoutineRow, on?: RunRecord) => {
     if (running.current.has(r.id) || deleting.current === r.id) return;
     const version = ++historyVersion.current;
     running.current.add(r.id);
     setRunningRows(new Set(running.current)); setErr(null);
     try {
-      const res = await api.runNow(r.id);
+      const res: { skipped?: boolean; record?: RunRecord } = on ? { record: await api.runAgain(r.id, on.id) } : await api.runNow(r.id);
       mini.ui.toast(res.skipped ? `${r.label} is already running, so this one was skipped.` : `${r.label}: ${res.record?.summary ?? "ran"}`);
       if (version === historyVersion.current) { setOpen(r.id); if (res.record) onShowRun(res.record.id); }
       await refresh();
     } catch (e) { setErr(explain(e)); } finally {
+      if (on) ranAgain.current = r.id;
       running.current.delete(r.id);
       setRunningRows(new Set(running.current));
     }
@@ -550,15 +560,18 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
         const skipped = skipping(r, Date.now());
         const next = nextRunOf(r, Date.now());
         const expanded = open === r.id;
-        const last = r.history[0];
+        const last = lastRan(r.history);
         const lastStatus = last?.status ?? r.host?.lastStatus;
         // Files that arrive together are one start for the host and a run each here.
-        const runs = Math.max(r.host?.runs ?? 0, r.history.length);
+        const runs = Math.max(r.host?.runs ?? 0, r.history.filter((h) => !h.missed).length);
         const createdBy = r.createdBy === "agent" ? "Created by the agent" : r.createdBy?.startsWith("app:") ? `Created by ${appInfo(r.createdBy.slice(4)).name}` : "";
         const failed = runFailure(last);
-        const runLabel = failed ? "Run again" : "Run now";
+        /** The last run did not finish, and what it was for is still there to run on. */
+        const on = last?.again ? last : undefined;
+        const again = failed || on;
+        const runLabel = again ? "Run again" : "Run now";
         /** It works on what happened, so there is nothing for a press to run on. */
-        const waits = !!r.when && usesEvent(r.inputs);
+        const waits = !!r.when && usesEvent(r.inputs) && !on;
         return (
           <Card key={r.id} style={{ padding: 0 }}>
             <div class={`rc-row${dry === r.id ? " dry-mark" : ""}${runningRows.has(r.id) ? " busy" : ""}${menu?.id === r.id ? " menu-open" : ""}${expanded ? " open" : ""}`}>
@@ -579,7 +592,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
               {ATTENTION.has(lastStatus ?? "") && <StatusPill status={lastStatus} />}
               <div class="rc-row-acts">
                 <Toggle on={r.enabled} disabled={mutating} label={r.when ? `Run ${r.label} by itself` : `Run ${r.label} on its schedule`} onChange={(v) => void toggle(r, v)} />
-                {!waits && <Button size="sm" icon={failed ? "refresh" : "play"} label={`${runLabel}: ${r.label}`} onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : runLabel}</Button>}
+                {!waits && <Button size="sm" icon={again ? "refresh" : "play"} label={`${runLabel}: ${r.label}`} title={on ? againLabel(on) : undefined} onClick={() => void runNow(r, on)} disabled={busy === r.id}>{busy === r.id ? "Running…" : runLabel}</Button>}
               </div>
               <IconButton icon="more" label={`More for ${r.label}`} haspopup="menu" expanded={menu?.id === r.id}
                 onClick={(e) => {
@@ -589,7 +602,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
             </div>
             {menu?.id === r.id && (
               <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for ${r.label}`} onClose={() => setMenu(null)}>
-                {!waits && <MenuItem icon={failed ? "refresh" : "play"} disabled={busy === r.id} onClick={() => { setMenu(null); void runNow(r); }}>{runLabel}</MenuItem>}
+                {!waits && <MenuItem icon={again ? "refresh" : "play"} disabled={busy === r.id} onClick={() => { setMenu(null); void runNow(r, on); }}>{runLabel}</MenuItem>}
                 <MenuItem icon={r.enabled ? "pause" : "play"} disabled={mutating} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : "Resume"}</MenuItem>
                 {skipped !== undefined ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); void stopSkipping(r); }}>Stop skipping runs</MenuItem>
                   : r.enabled && next ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); setSkipFor(r); }}>Skip runs…</MenuItem> : null}
@@ -606,7 +619,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                   <details class="rc-more"><summary>Technical details</summary><code class="rc-mono">{failed.action}</code></details>
                 )}
                 <div class="rc-fail-acts">
-                  {!waits && <Button size="sm" icon="refresh" onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : "Run again"}</Button>}
+                  {!waits && <Button size="sm" icon="refresh" class="rc-again" onClick={() => void runNow(r, on)} disabled={busy === r.id}>{busy === r.id ? "Running…" : on ? againLabel(on) : "Run again"}</Button>}
                   <Button size="sm" icon={note ? "note" : "edit"} onClick={() => onEdit(r)} disabled={!editable}>{hb ? "Edit" : note ? "Open the note" : "Edit inputs"}</Button>
                 </div>
               </section>
@@ -619,10 +632,12 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                   const line = <>
                     <span class="when">{formatWhen(h.at, tz, Date.now())}</span>
                     <StatusPill status={h.status} />
-                    <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.summary}{h.why || h.via === "schedule" ? "" : h.via === "event" ? " · started by an event" : " · run by hand"}{h.why && <span class="rc-why">{h.why.text}</span>}</span>
+                    <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.summary}{h.why || h.missed || h.via === "schedule" ? "" : h.via === "event" ? " · started by an event" : " · run by hand"}{h.why && <span class="rc-why">{h.why.text}</span>}</span>
                   </>;
-                  return runDetail && hasDetail(h) ? <RunRow key={h.id} run={h} history={r.history} tz={tz} start={h.id === shownRun} did={changedOf(h, actions) ? <RunDid run={h} actions={actions} onUndone={refresh} /> : undefined}>{line}</RunRow>
+                  const row = runDetail && hasDetail(h) ? <RunRow key={h.id} run={h} history={r.history} tz={tz} start={h.id === shownRun} did={changedOf(h, actions) ? <RunDid run={h} actions={actions} onUndone={refresh} /> : undefined}>{line}</RunRow>
                     : <RunDidFold key={h.id} run={h} actions={actions} onUndone={refresh} start={h.id === shownRun}>{line}</RunDidFold>;
+                  // The last run's is with why it did not finish, above.
+                  return h.again && !(h === last && failed) ? <div key={h.id} class="wh-again">{row}<Button size="sm" class="rc-again" icon="refresh" disabled={busy === r.id} onClick={() => void runNow(r, h)}>{againLabel(h)}</Button></div> : row;
                 })}
               </div>
             )}
@@ -653,5 +668,7 @@ function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: Rout
   }
 }
 
+/** "Run again on invoice-88.pdf". */
+const againLabel = (h: RunRecord) => `Run again${h.again?.name ? ` on ${clip(h.again.name, 48)}` : ""}`;
 const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;

@@ -124,6 +124,9 @@ export const api = {
   /** Run now through the host's scheduler, so it cannot overlap a run already going; older hosts run it in the worker. */
   runNow: (id: string) => recipes.call("recipes.routine.run.v1", { id, wait: true }) as Promise<{ started: boolean; skipped?: boolean; reason?: string; record?: RunRecord }>,
 
+  /** "Run again" on what a run that did not finish was for (../whenAgain.ts), on the person's press. */
+  runAgain: (id: string, runId: string) => mini.call<{ record: RunRecord }>("recipes.routine.again.v1", { id, runId }).then((r) => r.record),
+
   /** The current visible action list and each action’s side effect (not an app installation check). */
   actions: async ({ verified = false, onCatalogueChecked }: { verified?: boolean; onCatalogueChecked?: (checked: boolean) => void } = {}): Promise<ActionInfo[]> => {
     const r = await mini.cap<{ actions?: ActionInfo[] }>("actions.invoke", "list", {});

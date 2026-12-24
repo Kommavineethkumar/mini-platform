@@ -104,8 +104,9 @@ import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
-import { type EventFacts, DOWNLOAD_EVENT, whyWords } from "./when";
-import { appFacts, askedBy, contextOf, eventNameOf, eventValues, fileContext, fileFacts, filesRan, hideEvent, onSchedule, startsOn, usesEvent, usesOneFile } from "./whenFire";
+import { type EventFacts, DOWNLOAD_EVENT, FLOOD_REASON, whyWords } from "./when";
+import { AGAIN_ACTION, ONLY_YOU_AGAIN, type MissedWhy, addMissed, againName, checkAgainCaller, eventAgain, keepAgain, ranAgain, thingOf } from "./whenAgain";
+import { appFacts, askedBy, contextOf, eventNameOf, eventValues, fileContext, fileFacts, filesRan, hideEvent, onSchedule, oneFile, startsOn, usesEvent, usesOneFile } from "./whenFire";
 import { whenHost } from "./whenHost";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
@@ -175,7 +176,7 @@ async function listRoutinesOnly(ctx: WorkerCtx): Promise<Routine[]> {
 async function listRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[] })[]> {
   const routines = await listRoutinesOnly(ctx);
   const history = await kv.many<RunRecord[]>(ctx, routines.map((r) => KEY.history + r.id));
-  return routines.map((r) => ({ ...r, history: (history.get(KEY.history + r.id) ?? []).slice(0, 10) }));
+  return routines.map((r) => ({ ...r, history: (history.get(KEY.history + r.id) ?? []).slice(0, 10).map(againName) }));
 }
 
 // ---------------------------------------------------------------- routines and the host's scheduler
@@ -252,7 +253,15 @@ const waiting = whenHost<HostEntry>({
   get: (ctx, key) => kv.get(ctx, key), set: (ctx, key, value) => kv.set(ctx, key, value), del: (ctx, key) => kv.del(ctx, key), swap,
   routines: (ctx) => listRoutinesOnly(ctx), entries: (ctx) => hostEntries(ctx), pause: (ctx, r, reason) => pauseWithReason(ctx, r, reason),
   start: (ctx, id, context, facts) => fireRoutine(ctx, id, { event: { context, facts }, told: true }),
+  missed: (ctx, id, facts) => noteMissed(ctx, id, "paused", facts),
 });
+
+/** Something that fits happened and did not start the routine, on purpose: one line in its history says so (whenAgain.ts `addMissed`). */
+async function noteMissed(ctx: WorkerCtx, id: string, why: MissedWhy, facts?: EventFacts) {
+  const [routine, past] = await Promise.all([kv.get<Routine>(ctx, KEY.routine + id), kv.get<RunRecord[]>(ctx, KEY.history + id)]);
+  if (!routine || (why === "paused" && routine.enabled)) return;
+  await kv.set(ctx, KEY.history + id, addMissed(past ?? [], why, facts && thingOf(facts), routine, newId("run"), Date.now(), MAX_HISTORY));
+}
 
 /** Switch a routine off by itself, with the reason (the chat or the recipe is gone). */
 async function pauseWithReason(ctx: WorkerCtx, r: Routine, reason: string) {
@@ -505,7 +514,12 @@ interface Firing {
   told?: boolean;
   /** One of several runs for files that arrived together: the person is told once, for all of them. */
   quiet?: boolean;
+  /** The person's press of "Run again" on what an earlier run was for: it runs even while the routine is paused, as Run now does. */
+  again?: boolean;
 }
+
+/** A mark of "Run again" older than any run can take is one left by a Mini that stopped. */
+const AGAIN_BUSY_MS = 11 * 60_000;
 
 /** Left over, when files are gone through one by one, for the last run's record and the message about all of them. */
 const LAST_FILE_MS = 30_000;
@@ -515,22 +529,22 @@ const LAST_FILE_MS = 30_000;
  * own in the history; any other runs once for all of them. The answer names every file its runs made, which is how the host
  * knows not to start it again for those (docs/design/recipes-when.md).
  */
-async function fireForFiles(ctx: WorkerCtx, routine: Routine, facts: EventFacts): Promise<RunRecord & { runs?: RunRecord[] }> {
+async function fireForFiles(ctx: WorkerCtx, routine: Routine, facts: EventFacts, again = false): Promise<RunRecord & { runs?: RunRecord[] }> {
   const files = facts.files ?? [];
-  if (files.length < 2 || !usesOneFile(routine.inputs)) return fireRoutine(ctx, routine.id, { event: { facts, context: fileContext(facts) }, told: true });
+  if (files.length < 2 || !usesOneFile(routine.inputs)) return fireRoutine(ctx, routine.id, { event: { facts, context: fileContext(facts) }, ...(again ? { again } : { told: true }) });
   const started = Date.now();
   const runs: RunRecord[] = [];
   for (const file of files) {
     if (runs.length && ctx.deadlineAt !== undefined && Date.now() + LAST_FILE_MS > ctx.deadlineAt) break;
-    if (runs.length && !(await kv.get<Routine>(ctx, KEY.routine + routine.id))?.enabled) break; // switched off meanwhile, by the person or for failing
-    const one: EventFacts = { ...facts, name: file.name, path: file.path, files: [file], count: 1 };
-    runs.push(await fireRoutine(ctx, routine.id, { event: { facts: one, context: fileContext(one) }, quiet: true }));
+    if (runs.length && !again && !(await kv.get<Routine>(ctx, KEY.routine + routine.id))?.enabled) break; // switched off meanwhile, by the person or for failing
+    const one = oneFile(facts, file);
+    runs.push(await fireRoutine(ctx, routine.id, { event: { facts: one, context: fileContext(one) }, quiet: true, again }));
   }
   const total = Math.max(facts.count ?? 0, files.length);
   const all = filesRan(runs, total);
   const rec: RunRecord = { ...(runs.at(-1) as RunRecord), ...all, at: started, durationMs: Date.now() - started };
   await notify(ctx, routine.notify, rec, routine.label);
-  if (all.status === "error") throw Object.assign(new Error(all.summary), { code: "upstream_error", detail: { routine: routine.id } });
+  if (all.status === "error" && !again) throw Object.assign(new Error(all.summary), { code: "upstream_error", detail: { routine: routine.id } });
   return { ...rec, runs };
 }
 
@@ -556,7 +570,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
   const via: RunRecord["via"] = event ? "event" : manual ? "manual" : "schedule";
   const firer = lessTrusted(firedBy, runNowBy ?? "you");
   const by = lessTrusted(routine.createdBy ?? "you", firer);
-  if (!routine.enabled && (event || !(manual && firer === "you"))) {
+  if (!routine.enabled && (event ? !f.again : !(manual && firer === "you"))) {
     if (deferredRetry) await clearDeferral(ctx, id);
     return skip("The routine is paused.");
   }
@@ -647,7 +661,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
   if (manual) out = { ...out, via };
   if (!held) {
     const { facts } = event ?? {};
-    const why = facts ? { kind: "event" as const, text: whyWords(routine.when ?? { on: "app", event: event?.context.event ?? "" }, facts, eventPast), ...(facts.path ? { path: facts.path } : {}) }
+    const why = facts && f.again ? ranAgain(facts) : facts ? { kind: "event" as const, text: whyWords(routine.when ?? { on: "app", event: event?.context.event ?? "" }, facts, eventPast), ...(facts.path ? { path: facts.path } : {}) }
       : manual ? askedBy(firer) : onSchedule(routine, deferredRetry);
     out = { ...out, why };
   }
@@ -655,13 +669,15 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
     ? out.steps.find((step) => step.action === "browser.page.compare.v1")?.output as { baseline?: boolean; changed?: boolean } | undefined
     : undefined;
   if (comparison) out = { ...out, summary: comparison.baseline ? "Page baseline saved." : comparison.changed ? "Page changed." : "Page unchanged." };
-  await remember(ctx, KEY.history + id, out);
+  // Only what is kept has it: what is answered goes to whoever told of the event.
+  const again = event && routine.when ? keepAgain(out, event.facts, event.context) : undefined;
+  await remember(ctx, KEY.history + id, again ? { ...out, again } : out);
   // A note routine's runs show in the note's Recent runs too, beside the ones the person ran from the note.
   if (routine.note) await remember(ctx, KEY.noteRuns + routine.note.noteId, out).catch((e: unknown) => ctx.log("note run not kept", errText(e)));
   if (!isHeartbeat(routine)) await publishSidebar(ctx);
   if (!held && !f.quiet && (!comparison || comparison.changed)) await notify(ctx, routine.notify, out, routine.label);
   if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held, slot })) || selfPaused;
-  if (event && routine.when) selfPaused = (await afterEvent(ctx, id, out)) || selfPaused;
+  if (event && routine.when && !f.again) selfPaused = (await afterEvent(ctx, id, out)) || selfPaused;
   if ((!manual || f.told) && !selfPaused && !held && out.status !== "skipped" && runFailed(out)) {
     throw Object.assign(new Error(out.summary), { code: "upstream_error", detail: { runId: out.id, routine: id } });
   }
@@ -731,6 +747,12 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history:
     let cur = r;
     if (h && !h.enabled && r.enabled && h.pausedReason) {
       cur = { ...r, enabled: false, pausedReason: h.pausedReason };
+      // The host stopped it for starting too often: the history says so too, once.
+      if (r.when && h.pausedReason === FLOOD_REASON && !r.history[0]?.missed) {
+        const history = addMissed((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? [], "paused", undefined, cur, newId("run"), h.lastAt ?? Date.now(), MAX_HISTORY);
+        await kv.set(ctx, KEY.history + r.id, history);
+        cur = { ...cur, history: history.slice(0, 10).map(againName) };
+      }
       const { history: _h, ...plain } = cur;
       await saveRoutine(ctx, plain);
     }
@@ -1010,6 +1032,11 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     }
     if (step.action === RUN_UNDO) {
       steps.push({ ...base, status: "skipped", error: ONLY_YOU, ms: 0 }); // the person's own press, never a step (runUndo.ts)
+      done.push({ error: "skipped" });
+      continue;
+    }
+    if (step.action === AGAIN_ACTION) {
+      steps.push({ ...base, status: "skipped", error: ONLY_YOU_AGAIN, ms: 0 });
       done.push({ error: "skipped" });
       continue;
     }
@@ -1461,16 +1488,23 @@ export default defineWorker<RecipesActions>({
     const context = event === DOWNLOAD_EVENT ? contextOf(event, facts, senderOf(ctx)) : { event, payload: input.payload ?? {}, from: senderOf(ctx) };
     for (const routine of await listRoutinesOnly(ctx)) {
       const waits = routine.when ? startsOn(routine.when, event, facts) : routine.triggerOnEvent === event;
-      if (!routine.enabled || !waits || (input.conversationId && routine.heartbeat?.conversationId !== input.conversationId)) continue;
+      if (!waits || (input.conversationId && routine.heartbeat?.conversationId !== input.conversationId)) continue;
+      if (!routine.enabled) {
+        // Mini paused it, not the person: what comes meanwhile is said, so that it is not a silence nobody can explain.
+        if (routine.when && routine.pausedReason) await noteMissed(ctx, routine.id, "paused", facts);
+        continue;
+      }
       // Each download is a file of its own, and three saved at once are three to look after: the limit below is their only one.
       if (routine.when?.on !== "download") {
         const key = `event-cooldown:${routine.id}`;
         const now = Date.now();
         const last = await kv.get<number>(ctx, key);
-        if (last !== null && now - last < Math.max(0, routine.cooldownSec ?? 30) * 1000) continue;
-        if (!(await swap(ctx, key, last, now))) continue;
+        if ((last !== null && now - last < Math.max(0, routine.cooldownSec ?? 30) * 1000) || !(await swap(ctx, key, last, now))) {
+          if (routine.when) await noteMissed(ctx, routine.id, "soon", facts);
+          continue;
+        }
       }
-      if (routine.when && !(await waiting.mayStart(ctx, routine))) continue;
+      if (routine.when && !(await waiting.mayStart(ctx, routine))) { await noteMissed(ctx, routine.id, "paused", facts); continue; }
       // an app's or an agent's event is their firing, not the person's
       records.push(await fireRoutine(ctx, routine.id, { event: { context, facts }, by: callerOf(ctx) }));
     }
@@ -1521,8 +1555,12 @@ export default defineWorker<RecipesActions>({
       else if (happened) {
         // Only the host's own word on which files arrived counts, and only for a routine that still waits for them.
         const facts = fileFacts(input.event, Date.now());
-        if (routine.when?.on !== "file") return none("It no longer waits for a file.");
         if (typeof facts === "string") return none(facts);
+        if (routine.when?.on !== "file") {
+          await noteMissed(ctx, id, "changed", facts);
+          return none("It no longer waits for a file.");
+        }
+        if (!routine.enabled && routine.pausedReason) await noteMissed(ctx, id, "paused", facts);
         return fireForFiles(ctx, routine, facts);
       } else if (routine.when?.on === "meeting") {
         return (await waiting.wake(ctx, routine, input.calendarRefresh === true)) ?? none("No event is about to start.");
@@ -1653,6 +1691,29 @@ export default defineWorker<RecipesActions>({
       if (errCode(e) !== "not_found" && errCode(e) !== "invalid_input") throw e;
       const record = await fireRoutine(ctx, r.id, { manual: true, by: callerOf(ctx) });
       return { started: true, record };
+    }
+  },
+
+  /**
+   * Run it once more on what an earlier run was for, which its record kept because it did not finish (whenAgain.ts). Only on the
+   * person's press, so it runs a paused routine too and does not count toward pausing one; the rest is as any run an event
+   * starts: what the event said is quoted, and the agent part asks first. The earlier run then no longer offers it.
+   */
+  async "recipes.routine.again.v1"(input, ctx) {
+    checkAgainCaller(ctx.actor, ctx.task);
+    const r = await findRoutine(ctx, input?.id);
+    const find = async () => ((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? []).find((h) => h.id === input?.runId);
+    const lock = KEY.again + r.id, now = Date.now();
+    const busy = await kv.get<number>(ctx, lock);
+    if ((busy !== null && now - busy < AGAIN_BUSY_MS) || !(await swap(ctx, lock, busy, now))) throw Object.assign(new Error("It is running again already. Wait for it to finish."), { code: "conflict" });
+    try {
+      const { facts, context } = eventAgain(r.when, await find());
+      const { runs: _runs, ...record }: RunRecord & { runs?: RunRecord[] } = facts.type === "file" ? await fireForFiles(ctx, r, facts, true) : await fireRoutine(ctx, r.id, { event: { facts, context }, again: true });
+      const past = (await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? [];
+      await kv.set(ctx, KEY.history + r.id, past.map((h) => { if (h.id !== input.runId) return h; const { again: _again, ...rest } = h; return rest; }));
+      return { record };
+    } finally {
+      await kv.del(ctx, lock).catch(() => undefined);
     }
   },
 
