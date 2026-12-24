@@ -250,6 +250,9 @@ function FootNotes({ foot, c }: { foot: Footnotes; c: Ctx }) {
   );
 }
 
+/** "rtl" for text that starts in Arabic, Hebrew or a script like them: `dir="auto"` passes over parts that say their own direction, as the cells of a table do. */
+const sideOf = (text: string): "rtl" | undefined => (/^[^\p{L}]*[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/u.test(text) ? "rtl" : undefined);
+
 function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [], tables = new Map<string, number>();
   let i = 0;
@@ -307,7 +310,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       while (i < lines.length && QUOTE.test(lines[i].text)) { inner.push({ text: lines[i].text.match(QUOTE)![1], n: lines[i].n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
       const own = c.onSource && at !== undefined ? c.sources?.quotes.get(at) : undefined;
-      out.push(<blockquote dir="auto" class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined, lineEnd: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
+      out.push(<blockquote dir={sideOf(inner[0]?.text ?? "")} class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined, lineEnd: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
       continue;
     }
 
@@ -320,7 +323,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const draw = (raw: string) => ({ raw, shown: inline(raw, c) });
       const head = names.map(draw), rows = body.map((r) => names.map((_, k) => draw(r[k] ?? "")));
       const plain = (
-        <div class="md-table" dir="auto" role="region" aria-label="Table" tabIndex={0} data-block-line={from}>
+        <div class="md-table" dir={sideOf(names.join(" "))} role="region" aria-label="Table" tabIndex={0} data-block-line={from}>
           <table>
             <thead><tr>{head.map((h2, k) => <th scope="col" dir="auto" style={align[k] ? { textAlign: align[k] } : undefined}>{h2.shown}</th>)}</tr></thead>
             <tbody>{rows.map((r) => <tr>{r.map((d, k) => <td dir="auto" style={align[k] ? { textAlign: align[k] } : undefined}>{d.shown}</td>)}</tr>)}</tbody>
