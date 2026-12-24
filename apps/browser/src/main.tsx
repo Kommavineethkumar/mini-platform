@@ -45,6 +45,7 @@ import { watchPagePlaceUndo } from "./pagePlaceRun";
 import { watchSitesWait } from "./sitesWait";
 import { createLinkNotice } from "./linkNotice";
 import { watchKinPage } from "./kinPage";
+import { registerPageChecks } from "./pagecheck/actions";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
 watchPremended(mini);
@@ -125,6 +126,7 @@ async function start() {
       Promise.race([Promise.all([loadEngines(), loadRules(), loadAlways(), loadOrgPolicy()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {}),
     ]);
     registerAgentActions();
+    registerPageChecks();
     render(<Main />, root);
     watchSeams();
     placeSeams();
