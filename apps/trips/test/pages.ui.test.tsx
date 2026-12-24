@@ -171,7 +171,8 @@ describe("on a shared trip", () => {
     const ben = createTestHost({ manifest });
     const his = new TeamTrips({ cap: ben.ctx.cap, collab: team.person("u2", "Ben").collab, changed: () => {}, tell: () => {}, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } });
     const end = his.start();
-    for (let i = 0; i < 100 && !ben.kv.has(`in:${trip}`); i++) await later(10);
+    // His Mini takes the trip in by itself, in more than one step.
+    for (let i = 0; i < 400 && !JSON.stringify([...ben.kv]).includes("Flight to Pisa"); i++) await later(10);
     end();
     expect(JSON.stringify([...ben.kv])).toContain("Flight to Pisa");
     expect(JSON.stringify([...ben.kv])).not.toMatch(/airline\.example|ROSSI|HX7K2P/);
