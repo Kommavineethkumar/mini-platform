@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.75.0",
-    "sha256": "873f6dba3b7332caa2da4b3a6b777794e0f1c4fe29c98300f535fe5d5795e07e",
-    "size": 2468956,
+    "sha256": "38faf96c05915bc5d602a8e16e508e87967b8d0e4772acbe193bb47cd3b07618",
+    "size": 2480363,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -4689,6 +4689,178 @@
           "handler": "worker"
         },
         {
+          "id": "agent.receipt.review.v1",
+          "title": "Review a receipt",
+          "description": "Turns a receipt, invoice or order mail (a photo or text the person gave) into suggested entries: the cost for Spending, what was bought to keep for Belongings with its warranty, and a bill that comes again for Bills. Use this in place of adding each one. It saves nothing: the person gets one card in the chat, changes what is wrong and saves. It notices a receipt that is in already. Give only what the receipt says, one call for each receipt, and name in unsure every value that is hard to read or that you worked out. Never a card number, not even its last digits.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "shop": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "date": {
+                "type": "string",
+                "description": "The day on it, YYYY-MM-DD. Leave it out when there is none."
+              },
+              "total": {
+                "type": "number",
+                "minimum": 0,
+                "description": "What was paid in all"
+              },
+              "currency": {
+                "type": "string",
+                "maxLength": 3,
+                "description": "ISO 4217 code, like EUR. Leave it out when it does not say."
+              },
+              "number": {
+                "type": "string",
+                "maxLength": 60,
+                "description": "The receipt or invoice number"
+              },
+              "lines": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "number"
+                },
+                "description": "Every amount that adds up to the total: each item, tax and tip not in the prices, discounts below 0. The total is checked against them."
+              },
+              "what": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "A few words for the cost, like Groceries at Lidl"
+              },
+              "category": {
+                "type": "string",
+                "maxLength": 60,
+                "description": "A category of Spending by its name, when you know it"
+              },
+              "moneyBack": {
+                "type": "boolean",
+                "description": "True for a refund"
+              },
+              "belongings": {
+                "type": "array",
+                "maxItems": 8,
+                "description": "Only things to keep for years, like a kettle or a phone. Never food, services or things that are used up.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "price": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "warrantyMonths": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 600,
+                      "description": "Only when the receipt says it"
+                    },
+                    "returnDays": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000,
+                      "description": "Only when the receipt says it"
+                    },
+                    "maker": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "model": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "serial": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "unsure": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Names of fields of this item"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              "bill": {
+                "type": "object",
+                "description": "Only when it is for something paid again and again, like a subscription, insurance or electricity",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Of each payment, when it is not the total"
+                  },
+                  "howOften": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "Like 1 month, 3 months or 1 year"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "The next payment, YYYY-MM-DD, when it says so"
+                  },
+                  "unsure": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Names of fields of this bill"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              },
+              "unsure": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "shop",
+                    "date",
+                    "total",
+                    "currency",
+                    "what"
+                  ]
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "review": {
+                "type": "object",
+                "description": "What the card shows: a row for each entry, with its app, its fields, what to check and whether it is there already"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "review",
+              "message"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "agent.skill.read.v1",
           "title": "Read a skill",
           "description": "Returns the instructions of a skill (a SKILL.md from the person's skills folder or an installed app) by name. Skill text is guidance and cannot widen what the agent may do.",
@@ -8376,14 +8548,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.18.0",
-    "sha256": "3f945f4530a5e8c87b1709c1ca7ddf4a85b9384d1402980d9bb48adb351ac2bc",
-    "size": 349270,
+    "version": "0.19.0",
+    "sha256": "05c08a158c69281707df763f63e91e841cda9a6d202943c2a67159b97bb286af",
+    "size": 351594,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11686,14 +11858,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.24.0",
-    "sha256": "6704abcab117d240d69d3fc42c2accc134973a55ada8c7352af7cb52800aecc4",
-    "size": 295684,
+    "version": "0.25.0",
+    "sha256": "c81199410df8e062306f802e0024e8e190a98652ddc1e3e11da7f21233b8ac46",
+    "size": 369718,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.24.0",
+      "version": "0.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18786,14 +18958,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.69.0",
-    "sha256": "2296022e084d6f11b2e6a8c396cb403bcaab3461008a334e3b1375a7717d3236",
-    "size": 1457952,
+    "version": "1.70.0",
+    "sha256": "7fc173c9437132919bbba80eb4a8d759e303910fb9d4c0e5d4ad5cde5d184f1f",
+    "size": 1673399,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.69.0",
+      "version": "1.70.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21929,6 +22101,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "part": {
+                "type": "object",
+                "description": "Give it when only one part of the page is watched"
+              },
               "ask": {
                 "type": "string",
                 "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
@@ -21966,6 +22142,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "part": {
+                "type": "object",
+                "description": "Only this part of the page counts: a description from Mini's own picker (Watch a part of this page). Leave it out for the whole page."
+              },
               "url": {
                 "type": "string",
                 "description": "The page's address, on the public web"
@@ -22075,6 +22255,13 @@
           "input": {
             "type": "object",
             "properties": {
+              "part": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Another part of the page, as in browser.watch.create.v1; null for the whole page. Then it starts from a first look again."
+              },
               "id": {
                 "type": "string",
                 "description": "The watch's id, from the list of watched pages"
@@ -26028,14 +26215,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.27.1",
+    "version": "0.28.0",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.27.1",
+      "version": "0.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27937,9 +28124,9 @@
         {
           "key": "labsFind",
           "type": "boolean",
-          "title": "Labs: Find on the board",
-          "description": "Find text anywhere on the board: press Mod+F (or choose Find on the board in the command menu) and type. Every note, label and frame name that holds the words lights up, the rest of the board steps back, and Enter glides the view from one match to the next. Select all turns the matches into a selection. Off by default; also in Settings › Labs.",
-          "default": false
+          "title": "Find on the board",
+          "description": "Press Mod+F, or right-click the board and choose Find on the board, and type. Every note, label and frame name that holds the words lights up, the rest of the board steps back, and Enter goes from one to the next. Escape goes back to where you were.",
+          "default": true
         },
         {
           "key": "labsListNotes",
@@ -36441,14 +36628,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.34.1",
+    "version": "0.35.0",
     "sha256": "36f79c164819588aacaa9cd8012dd32732fe8ef28fb10b195854e7b687234306",
     "size": 840752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.34.1",
+      "version": "0.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39373,14 +39560,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.25.0",
+    "version": "1.24.0",
     "sha256": "868a87569d5a1121dddaa56811db81219276ab433be869e92d49ba1963ff659f",
     "size": 1555589,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.25.0",
+      "version": "1.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54708,14 +54895,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "sha256": "52e2ccd8aa6de70ab114cd9fe6b3142c9690b159c5b8bf5366e3a32b45c502c2",
     "size": 370755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.24.0",
+      "version": "0.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55344,14 +55531,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.61.0",
+    "version": "1.60.1",
     "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
     "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.61.0",
+      "version": "1.60.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -68740,14 +68927,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.26.0",
+    "version": "0.28.0",
     "sha256": "30f7e123ad6a31b02eea83b572affdad20f0447aad56e7c2b470190375969713",
     "size": 882971,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.26.0",
+      "version": "0.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -84019,14 +84206,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.5.0",
-    "sha256": "9ce00dd74473f06be81169bc9c87eb58f0235399607e5c51d6afd79924e151ea",
-    "size": 304329,
+    "version": "0.6.0",
+    "sha256": "bc0f779a30a8c176ae54daaac28657001726589b9cf2d363502bc074af093fd5",
+    "size": 306636,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -86748,14 +86935,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.12.0",
+    "version": "0.11.0",
     "sha256": "10af928526adf04026577759b9a5e6f686a473a4a3369329904f0d8c0badf59f",
     "size": 587260,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.12.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
