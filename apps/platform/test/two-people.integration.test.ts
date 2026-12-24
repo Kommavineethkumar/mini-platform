@@ -1,12 +1,15 @@
 // The team actions for people in one project, each with their own Mini and one Portal between them: tools/e2e/two-people.ts.
 // What Ben does in Mini's own window is done here the way the shell does it: the same rooms, titles and entries.
 import { expect, it } from "vitest";
+import { parseCoreDoc } from "@mini/types/coreRoom";
 import { entryValue } from "@mini/types/discussionIndex";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { itemLink } from "@mini/types/itemLink";
 import { activityId } from "@mini/types/teamActivity";
 import { shelfValue } from "@mini/types/teamShelf";
 import { dayAfter } from "@mini/types/teamStatus";
+import { explained, findWords, parseWord, wordValue } from "@mini/types/teamWords";
+import { askValue } from "@mini/types/whoToAsk";
 import { team } from "../../../tools/e2e/two-people";
 
 const APP = "dev.mini.canvas", KEY = "board_1", ID = discussionEntryId(APP, KEY);
@@ -289,6 +292,35 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who is here now and what 
     expect((await ask(asha)).Vic).not.toHaveProperty("status");
     expect((await allowed(ben, "platform.team.status.clear.v1")).done.output).toMatchObject({ cleared: true });
     expect((await ask(asha)).Ben).not.toHaveProperty("status");
+  } finally { await t.end(); }
+}, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what the team's words mean and who to ask, and explains one after its person has seen it", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const EXPLAIN = "platform.team.words.explain.v1";
+    const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
+    const ws = String((await asha.call("GET", "/contexts")).active.workspace).replace(/^.*\//, "");
+    const room = (p: Person, name: string, op?: Record<string, unknown>) => p.call(op ? "POST" : "GET", `/collab/workspace/${ws}/${name}${op ? "/ops" : ""}?account=${p.account}&org=${t.org}&app_id=core`, op && { session: `s-${p.name}`, ops: [{ op: "set", ...op }] });
+    const read = async (p: Person, about?: string) => (await p.asAgent("Claude", "platform.team.words.read.v1", about ? { about } : {})).output;
+    expect(await read(asha)).toMatchObject({ words: [], ask: [], total: 0, note: expect.stringContaining("has not written down"), gaps: [] });
+
+    // As Mini's own window writes them: Ben asks for one, and the workspace's list says who looks after billing.
+    await room(ben, "words", { id: "word:npi", value: wordValue({ word: "NPI", asked: { id: ben.id, name: "Ben" } }, "Ben") });
+    await room(ben, "starters", { id: "who-to-ask", value: askValue([{ id: "a", topic: "Billing", who: { id: ben.id, name: "Ben" } }, { id: "b", topic: "Website", who: { id: "u_gone", name: "Leo" } }], "Ben") });
+    expect(await read(asha)).toMatchObject({ words: [{ word: "NPI", askedBy: "Ben" }], ask: [{ topic: "Billing", ask: "Ben" }, { topic: "Website", ask: "Leo", left: true }], gaps: [] });
+
+    const { card, done } = await allowed(asha, EXPLAIN, { title: "NPI", text: "New product introduction" });
+    // The card says which word and what it will say.
+    expect(JSON.stringify(card)).toContain("NPI");
+    expect(card).toMatchObject({ preview: { text: "New product introduction" }, undo: { state: "undoable" } });
+    expect(done.output).toEqual({ word: "NPI", means: "New product introduction", answers: "Ben" });
+    // Ben's Mini reads it as an explained word of Asha's, and so does an agent of Vic, who may only look.
+    const kept = findWords(explained(parseCoreDoc(await room(ben, "words")).entries.flatMap((e) => parseWord(e) ?? [])), "npi");
+    expect(kept).toMatchObject([{ word: "NPI", means: "New product introduction", by: { id: asha.id, name: "Asha" }, via: "Claude", asked: { id: ben.id } }]);
+    expect((await read(vic, "npi")).words).toMatchObject([{ word: "NPI", means: "New product introduction", writtenBy: "Asha", via: "Claude" }]);
+    expect(JSON.stringify((await allowed(vic, EXPLAIN, { title: "QBR", text: "Quarterly review" })).done)).toContain("may look at this workspace");
+    expect(JSON.stringify((await allowed(ben, EXPLAIN, { title: "npi", text: "Something else" })).done)).toContain("written down already");
   } finally { await t.end(); }
 }, 120_000);
 
