@@ -10,8 +10,9 @@ import type { Task } from "../src/core";
 import { keyIntent, SHORTCUTS } from "../src/keys";
 
 const request = vi.hoisted(() => vi.fn());
+const labs = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
-  view: { id: "main" }, kv: { get: async () => undefined }, ui: { toast() {} },
+  get settings() { return labs.settings; }, view: { id: "main" }, kv: { get: async () => undefined }, ui: { toast() {} },
   on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request },
 } }));
 vi.mock("../src/live", () => ({ useLiveSync: () => false }));
@@ -28,6 +29,7 @@ document.body.append(root);
 afterEach(async () => {
   await act(() => render(null, root));
   request.mockReset();
+  labs.settings = {};
 });
 
 async function mount(tasks: Task[]) {
@@ -71,6 +73,18 @@ it("puts every action that left the toolbar in More", async () => {
   await mount([task(0)]);
   await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
   expect(menuRows()).toEqual(["Milestones", "Import tasks", "Export tasks", "Share snapshot", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+});
+
+it("puts what brings tasks in and out under one name once the menu grows long", async () => {
+  labs.settings = { labsWalkBoard: true, labsWhoHasRoom: true, labsTasksFromList: true, labsSeveralTasks: true, labsPlanToday: true };
+  await mount([task(0)]);
+  await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
+  expect(menuRows()).toEqual(["Plan todayT", "Walk the board", "Who has room", "Milestones", "Select tasks", "Import and share", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+  const group = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Import and share");
+  expect(group?.getAttribute("aria-expanded")).toBe("false");
+  await act(() => group?.click());
+  const inside = document.querySelector('[role="group"][aria-label="Import and share"]');
+  expect([...(inside?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent?.trim())).toEqual(["Add from a list", "Import tasks", "Export tasks", "Share snapshot"]);
 });
 
 it("shows Mentions as an open panel when picked from More", async () => {
