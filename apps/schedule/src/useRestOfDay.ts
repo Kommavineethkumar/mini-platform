@@ -10,7 +10,7 @@ import { askedNow } from "./about";
 import { fitRange } from "./fitTasks";
 import { write, type BlockRoom, type Change, type Written } from "./fitWrites";
 import { takesTimeOf } from "./freeTime";
-import { MINUTE, clock, dayKey, eventProblem, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
+import { MINUTE, addDays, clock, dayKey, eventProblem, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import { askedOf, type Replies } from "./RepliesView";
 import { isOut } from "./replies";
 import {
@@ -167,8 +167,9 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
 
   const mine = useMemo(() => (place === null ? [] : mineToday(stored, { allMine, me, now })), [place, stored, allMine, me.id, now]);
   const planned = mine.filter((b) => b.kind !== "own");
-  const taken = useMemo(() => (place === null ? [] : expandEvents(stored, { start: day, end: fitRange(now, now).end }).filter((o) => allMine || (takesTimeOf(o, me, me) && !isOut(a.turnout(askedOf(o)))))),
-    [place, stored, allMine, me.id, day, a.turnout]);
+  /** What takes this person's time in some days. */
+  const takenIn = (range: Span): Occurrence[] => expandEvents(stored, range).filter((o) => allMine || (takesTimeOf(o, me, me) && !isOut(a.turnout(askedOf(o)))));
+  const taken = useMemo(() => (place === null ? [] : takenIn({ start: day, end: addDays(day, 1) })), [place, stored, allMine, me.id, day, a.turnout]);
   const running = useRunning(a.focusHere && planned.some((b) => b.end > now) ? place : null);
 
   // The Board is asked only while an answer changes something: the panel is open, or a line would be shown about a task's block.
@@ -213,7 +214,7 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
     const placed = mode.kind === "find" ? findAnother({ blocks: going, fixed, now }) : layOut({ blocks: going, fixed, now, later, on: named });
     const short = placed.filter((p) => p.to === null).map((p) => p.block);
     const gone = new Set([...ids, ...finished]);
-    const next = short.length === 0 ? new Map<string, Span>() : fromTomorrow({ blocks: short, busy: taken.filter((o) => !gone.has(o.eventId)).map((o) => o.value), held: blocks.filter((b) => !gone.has(b.id)).map((b) => b.value), now });
+    const next = short.length === 0 ? new Map<string, Span>() : fromTomorrow({ blocks: short, busy: takenIn(fitRange(now, now)).filter((o) => !gone.has(o.eventId)).map((o) => o.value), held: blocks.filter((b) => !gone.has(b.id)).map((b) => b.value), now });
     const ends = new Map(placed.map((p) => [p.block.id, p.to ?? (rest === "next" ? next.get(p.block.id) : undefined) ?? { start: p.block.start, end: p.block.end }]));
     const rows = listed.map(({ b, g }): Row => {
       const p = placed.find((x) => x.block.id === b.id) ?? null, end = ends.get(b.id) ?? { start: b.start, end: b.end };
