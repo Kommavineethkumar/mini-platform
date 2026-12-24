@@ -1,12 +1,17 @@
 //! `host.fs` — files inside granted roots only (CONTRACT § 3).
 //!
 //! `watch` polls (no extra dependency, same behaviour on every OS): see [`watch`].
+//!
+//! Besides the roots, three things are closed to every op ([`guard`]): Mini's own profile folder (in
+//! [`Roots`]), places that hold sign-in keys and passwords ([`credential_path`]), and, for ops that change
+//! something, git's own files ([`git_meta_path`]): what an app could write there, `host.git` would later run.
 use crate::roots::Roots;
 use crate::util::*;
 use base64::Engine;
 use mini_contract::*;
 use serde_json::{json, Value};
 use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 
 pub const MAX_READ: u64 = 10 * 1024 * 1024;
 pub const MAX_WRITE: usize = 10 * 1024 * 1024;
@@ -42,6 +47,7 @@ pub fn folder_to_watch(constraints: &Value, env: &dyn HostEnv, ctx: &Context, ra
         _ => named,
     };
     let (path, exists) = roots.resolve(&named)?;
+    guard(&path, false)?;
     if exists && !path.is_dir() {
         return Err(MiniError::invalid("that path is not a folder"));
     }
@@ -88,39 +94,133 @@ fn kind_of(ft: std::fs::FileType) -> &'static str {
     }
 }
 
-fn credential_path(path: &std::path::Path) -> bool {
-    let mut prev: Option<&str> = None;
-    for comp in path.components() {
-        let Some(p) = comp.as_os_str().to_str() else {
-            continue;
-        };
-        if p.eq_ignore_ascii_case(".ssh")
-            || p.eq_ignore_ascii_case(".aws")
-            || p.eq_ignore_ascii_case(".azure")
-            || p.eq_ignore_ascii_case(".gnupg")
-            || p.eq_ignore_ascii_case(".kube")
-            || p.eq_ignore_ascii_case(".netrc")
-            || p.eq_ignore_ascii_case(".npmrc")
-            || p.eq_ignore_ascii_case(".pypirc")
-            || p.eq_ignore_ascii_case(".git-credentials")
-        {
-            return true;
-        }
-        if let Some(parent) = prev {
-            if parent.eq_ignore_ascii_case(".config")
-                && (p.eq_ignore_ascii_case("gcloud")
-                    || p.eq_ignore_ascii_case("gh")
-                    || p.eq_ignore_ascii_case("azure"))
-            {
-                return true;
-            }
-            if parent.eq_ignore_ascii_case(".docker") && p.eq_ignore_ascii_case("config.json") {
-                return true;
-            }
-        }
-        prev = Some(p);
+/// Folders and files that hold sign-in keys, tokens or passwords, as lower-case path parts. A path is closed
+/// when these parts appear in it one after another, wherever that is (so a symlink to one is closed as well).
+const CREDENTIAL_PLACES: &[&[&str]] = &[
+    // Keys and cloud sign-ins.
+    &[".ssh"],
+    &[".aws"],
+    &[".azure"],
+    &[".gnupg"],
+    &[".kube"],
+    &[".password-store"],
+    &[".config", "gcloud"],
+    &[".config", "gh"],
+    &[".config", "azure"],
+    &[".config", "op"],
+    &[".config", "git", "credentials"],
+    &[".docker", "config.json"],
+    &[".cargo", "credentials"],
+    &[".cargo", "credentials.toml"],
+    &[".terraform.d", "credentials.tfrc.json"],
+    &[".netrc"],
+    &["_netrc"],
+    &[".npmrc"],
+    &[".pypirc"],
+    &[".pgpass"],
+    &[".vault-token"],
+    &[".git-credentials"],
+    // System keyrings.
+    &[".local", "share", "keyrings"],
+    &["library", "keychains"],
+    &["appdata", "roaming", "microsoft", "credentials"],
+    &["appdata", "local", "microsoft", "credentials"],
+    // Browser profiles: cookies and saved passwords.
+    &[".mozilla", "firefox"],
+    &[".config", "google-chrome"],
+    &[".config", "chromium"],
+    &[".config", "bravesoftware"],
+    &[".config", "microsoft-edge"],
+    &["library", "cookies"],
+    &["library", "application support", "google", "chrome"],
+    &["library", "application support", "firefox"],
+    &["library", "application support", "bravesoftware"],
+    &["library", "application support", "microsoft edge"],
+    &["appdata", "local", "google", "chrome", "user data"],
+    &["appdata", "local", "microsoft", "edge", "user data"],
+    &["appdata", "roaming", "mozilla", "firefox"],
+];
+
+fn lower_parts(path: &Path) -> Vec<String> {
+    path.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
+}
+
+fn credential_path(path: &Path) -> bool {
+    let parts = lower_parts(path);
+    CREDENTIAL_PLACES.iter().any(|place| parts.windows(place.len()).any(|w| w.iter().map(String::as_str).eq(place.iter().copied())))
+}
+
+/// `path` is a folder in the home folder on the way to a credential place of several parts (`~/.config` for
+/// `~/.config/gh`). Renamed, what it holds would no longer be recognised, so such a folder stays where it is.
+fn leads_to_credentials(path: &Path) -> bool {
+    let Some(home) = home_dir().and_then(|h| h.canonicalize().ok()) else { return false };
+    let (home, parts) = (lower_parts(&home), lower_parts(path));
+    let Some(rest) = parts.strip_prefix(home.as_slice()) else { return false };
+    !rest.is_empty() && CREDENTIAL_PLACES.iter().any(|place| place.len() > rest.len() && rest.iter().map(String::as_str).eq(place[..rest.len()].iter().copied()))
+}
+
+/// A name git treats as its own `.git`: any letter case, with the trailing dots and spaces or the short name
+/// (`git~1`) Windows resolves to it, an NTFS stream suffix, or the invisible characters macOS ignores in names.
+fn is_dot_git(name: &str) -> bool {
+    let ignorable = |c: char| matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}');
+    let name: String = name.chars().filter(|c| !ignorable(*c)).collect::<String>().to_lowercase();
+    let name = name.split(':').next().unwrap_or_default().trim_end_matches(['.', ' ']);
+    name == ".git" || name == "git~1"
+}
+
+/// `path` is git's metadata folder (or the `.git` file of a worktree or submodule) or something inside it.
+fn git_meta_path(path: &Path) -> bool {
+    path.components().any(|c| matches!(c, std::path::Component::Normal(n) if is_dot_git(&n.to_string_lossy())))
+}
+
+/// What every op checks about a path it resolved (or a file it opened), on top of the roots. `change` is true
+/// for ops that create, change, move or remove what is at the path.
+fn guard(path: &Path, change: bool) -> MiniResult<()> {
+    if credential_path(path) {
+        return Err(MiniError::forbidden("that place holds sign-in keys or passwords, so apps cannot use it through host.fs")
+            .with_detail(json!({ "reason": "credential_store" })));
     }
-    false
+    if change && git_meta_path(path) {
+        return Err(MiniError::forbidden("git's own files (the .git folder) cannot be changed through host.fs; use host.git to work with the repository")
+            .with_detail(json!({ "reason": "git_metadata" })));
+    }
+    Ok(())
+}
+
+/// Where an open file really is. Linux only: macOS answers with any of a hard-linked file's names, and package folders are
+/// full of those, so it could refuse a file that is inside the folder.
+fn opened_path(file: &std::fs::File) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok().filter(|p| p.is_absolute())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = file;
+        None
+    }
+}
+
+/// Open a file to read that was resolved and checked a moment ago, and check what was actually opened: a folder on the way
+/// could have been swapped for a link in between. The last part is never followed: `path` is resolved, so a link there is new.
+fn open_checked(path: &Path, roots: &Roots) -> MiniResult<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut opts, libc::O_NOFOLLOW);
+    let file = opts.open(path).map_err(|e| {
+        if cfg!(unix) && e.raw_os_error() == Some(libc::ELOOP) {
+            MiniError::forbidden("that path changed while it was being opened; try again")
+        } else {
+            io_err(e, "file")
+        }
+    })?;
+    if let Some(real) = opened_path(&file) {
+        roots.check(&real)?;
+        guard(&real, false)?;
+    }
+    Ok(file)
 }
 
 /// The bytes to write: UTF-8 content is borrowed straight from the request (no copy of up to 10 MB),
@@ -161,6 +261,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
     match call.op.as_str() {
         "watch" => {
             let (path, exists) = roots.resolve(&user)?;
+            guard(&path, false)?;
             if !exists {
                 return Err(MiniError::not_found("nothing to watch at that path"));
             }
@@ -173,6 +274,13 @@ fn run(call: CapCall) -> MiniResult<Value> {
             let to_user = roots.user_path(to_raw, env, ctx)?;
             let (from, from_exists) = roots.resolve_nofollow(&user)?;
             let (to, to_exists) = roots.resolve_nofollow(&to_user)?;
+            guard(&from, true)?;
+            guard(&to, true)?;
+            if roots.holds_profile(&from) || leads_to_credentials(&from) {
+                return Err(MiniError::forbidden(
+                    "that folder holds Mini's own files or sign-in keys, so it cannot be renamed through host.fs",
+                ));
+            }
             if roots.is_root(&from) || roots.is_root(&to) {
                 return Err(MiniError::forbidden(
                     "a granted folder itself cannot be renamed or replaced",
@@ -249,11 +357,9 @@ fn run(call: CapCall) -> MiniResult<Value> {
         }
         "read" => {
             let (path, exists) = roots.resolve(&user)?;
+            guard(&path, false)?;
             if !exists {
                 return Err(MiniError::not_found("file not found"));
-            }
-            if credential_path(&path) {
-                return Err(MiniError::forbidden("credential files cannot be read through host.fs"));
             }
             let md = std::fs::metadata(&path).map_err(|e| io_err(e, "file"))?;
             if !md.is_file() {
@@ -284,7 +390,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
                 return Err(MiniError::invalid("file is larger than 10 MB")
                     .with_detail(json!({ "size": md.len() })));
             }
-            let mut file = std::fs::File::open(&path).map_err(|e| io_err(e, "file"))?;
+            let mut file = open_checked(&path, &roots)?;
             if ranged {
                 file.seek(SeekFrom::Start(offset))
                     .map_err(|e| io_err(e, "file"))?;
@@ -329,6 +435,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
             } else {
                 roots.resolve(&user)?
             };
+            guard(&path, true)?;
             let append = opt_bool(args, "append").unwrap_or(false);
             let written = if exists && !create {
                 if !path.is_file() {
@@ -361,6 +468,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
         }
         "list" => {
             let (path, exists) = roots.resolve(&user)?;
+            guard(&path, false)?;
             if !exists {
                 return Err(MiniError::not_found("folder not found"));
             }
@@ -399,6 +507,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
         }
         "stat" => {
             let (path, exists) = roots.resolve_nofollow(&user)?;
+            guard(&path, false)?;
             if !exists {
                 return Ok(json!({ "exists": false }));
             }
@@ -415,6 +524,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
         "mkdir" => {
             roots.require_write()?;
             let (path, exists) = roots.resolve(&user)?;
+            guard(&path, true)?;
             if exists {
                 return if path.is_dir() {
                     Ok(json!({ "ok": true, "created": false }))
@@ -436,9 +546,15 @@ fn run(call: CapCall) -> MiniResult<Value> {
         "remove" => {
             roots.require_write()?;
             let (path, exists) = roots.resolve_nofollow(&user)?;
+            guard(&path, true)?;
             if roots.is_root(&path) {
                 return Err(MiniError::forbidden(
                     "a granted folder itself cannot be removed",
+                ));
+            }
+            if roots.holds_profile(&path) || leads_to_credentials(&path) {
+                return Err(MiniError::forbidden(
+                    "that folder holds Mini's own files or sign-in keys, so it cannot be removed through host.fs",
                 ));
             }
             if !exists {

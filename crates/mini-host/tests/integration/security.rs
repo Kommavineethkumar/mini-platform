@@ -1476,6 +1476,43 @@ fn code(r: &Value) -> &str {
     r["error"]["code"].as_str().unwrap_or_default()
 }
 
+/// A grant for a wide folder never opens Mini's own (tokens, the database, keys), a place with sign-in keys, or git's own
+/// files for changing: what an app writes there, `host.git` would run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_wide_folder_grant_leaves_minis_own_files_and_keys_closed() {
+    let (t, _, ws, _) = platform_host().await;
+    let top = ws.parent().unwrap().to_path_buf();
+    let caps = json!([{ "id": "host.fs", "roots": [top], "mode": "rw" }]);
+    t.install(&pkg(&t.pkgs, "wide", manifest("dev.test.wide", "test", json!([]), caps)), &["storage.kv", "host.fs"]).await;
+    let app = t.app_token("dev.test.wide").await;
+    std::fs::create_dir_all(ws.join(".ssh")).unwrap();
+    std::fs::write(ws.join(".ssh/key"), "private").unwrap();
+    let config = std::fs::read(ws.join(".git/config")).unwrap();
+    let db = top.join("profile/mini.db");
+    assert!(db.exists(), "the host keeps its database where the test looks");
+
+    for (op, args, reason) in [
+        ("list", json!({ "path": "profile" }), "mini_profile"),
+        ("read", json!({ "path": db, "encoding": "base64" }), "mini_profile"),
+        ("write", json!({ "path": "profile/planted", "content": "x" }), "mini_profile"),
+        ("remove", json!({ "path": "profile", "recursive": true }), "mini_profile"),
+        ("list", json!({ "path": "ws/.ssh" }), "credential_store"),
+        ("write", json!({ "path": "ws/.ssh/authorized_keys", "content": "x" }), "credential_store"),
+        ("rename", json!({ "from": "ws/.ssh/key", "to": "ws/key.txt" }), "credential_store"),
+        ("write", json!({ "path": "ws/.git/config", "content": "x" }), "git_metadata"),
+        ("write", json!({ "path": "ws/.git/hooks/pre-commit", "content": "x" }), "git_metadata"),
+    ] {
+        let (st, r) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &app, args.clone()).await;
+        assert_eq!((st, code(&r)), (403, "forbidden"), "{op} {args}: {r}");
+        assert_eq!(r["error"]["detail"]["reason"], reason, "{op} {args}: {r}");
+    }
+    assert!(db.exists() && !top.join("profile/planted").exists() && !ws.join(".ssh/authorized_keys").exists());
+    assert_eq!(std::fs::read(ws.join(".git/config")).unwrap(), config);
+    // The rest of the folder is open, as granted.
+    let (st, r) = t.post("/api/v1/cap/host.fs/read", &app, json!({ "path": "ws/notes.txt" })).await;
+    assert_eq!((st, r["content"].as_str()), (200, Some("mine")), "{r}");
+}
+
 /// "When a file arrives" tells an app the names in a folder, so only an app that may already read that folder can ask for it:
 /// `host.fs` must be granted, and the folder must be inside its roots however the path is written. A grant taken back, or a
 /// folder swapped for a link to somewhere else, ends it.

@@ -322,6 +322,168 @@ async fn read_refuses_credential_paths_and_symlink_aliases() {
     }
 }
 
+/// Every op that takes a path, with arguments that would work on an ordinary one.
+fn every_op(path: &str) -> Vec<(&'static str, Value)> {
+    vec![
+        ("read", json!({"path": path})),
+        ("write", json!({"path": path, "content": "x"})),
+        ("write", json!({"path": path, "content": "x", "createDirs": true})),
+        ("write", json!({"path": path, "content": "x", "append": true})),
+        ("create", json!({"path": path, "content": "x"})),
+        ("list", json!({"path": path})),
+        ("stat", json!({"path": path})),
+        ("mkdir", json!({"path": path})),
+        ("remove", json!({"path": path, "recursive": true})),
+        ("rename", json!({"from": path, "to": "taken.txt"})),
+        ("rename", json!({"from": "plain.txt", "to": path, "overwrite": true})),
+    ]
+}
+
+/// Everything under `dir`, with the content of its files, to show that a refused call changed nothing.
+fn tree(dir: &Path) -> Vec<(std::path::PathBuf, Option<Vec<u8>>)> {
+    let mut out = Vec::new();
+    let mut next = vec![dir.to_path_buf()];
+    while let Some(d) = next.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() && !p.is_symlink() {
+                next.push(p.clone());
+                out.push((p, None));
+            } else {
+                out.push((p.clone(), std::fs::read(&p).ok()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[tokio::test]
+async fn minis_own_folder_is_closed_to_a_root_that_holds_it() {
+    let f = fx();
+    let home = f.ws.parent().unwrap().to_path_buf();
+    let profile = home.join("profile");
+    std::fs::create_dir_all(profile.join("keys")).unwrap();
+    std::fs::write(profile.join("runtime.json"), "token").unwrap();
+    std::fs::write(home.join("plain.txt"), "mine").unwrap();
+    let before = tree(&home);
+    // The home folder, as `${home}` or in full, is above it; the last two name it or a part of it outright.
+    let wide = json!({"roots": [s(&home)], "mode": "rw"});
+    for at in ["profile", "profile/runtime.json", "profile/keys", "profile/new/file", "ws/../profile/runtime.json"] {
+        for (op, args) in every_op(at) {
+            let e = f.call_with(op, args, wide.clone()).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::Forbidden, "{op} {at}: {e:?}");
+        }
+    }
+    for root in [&profile, &profile.join("keys")] {
+        let e = f.call_with("list", json!({"path": s(root)}), json!({"roots": [s(root)], "mode": "rw"})).await.unwrap_err();
+        assert_eq!(e.detail.unwrap()["reason"], "mini_profile");
+    }
+    let roots = crate::fs::folder_to_watch(&wide, f.env.as_ref(), &ctx("local:ws_1"), &s(&profile));
+    assert_eq!(roots.unwrap_err().code, ErrorCode::Forbidden);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&profile, f.ws.join("way-in")).unwrap();
+        let e = f.call_with("read", json!({"path": "ws/way-in/runtime.json"}), wide.clone()).await.unwrap_err();
+        assert_eq!(e.detail.unwrap()["reason"], "mini_profile");
+        std::fs::remove_file(f.ws.join("way-in")).unwrap();
+    }
+    assert_eq!(tree(&home), before, "nothing was changed");
+    // What lies beside it stays open.
+    assert_eq!(f.call_with("read", json!({"path": "plain.txt"}), wide).await.unwrap()["content"], "mine");
+}
+
+#[tokio::test]
+async fn a_folder_that_holds_minis_own_is_not_moved_or_removed() {
+    let f = fx();
+    let home = f.ws.parent().unwrap().to_path_buf();
+    let nested = home.join("share/mini");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(nested.join("runtime.json"), "token").unwrap();
+    let env = FakeEnv::new(nested.clone(), Some(f.ws.clone()));
+    for (op, args) in [("rename", json!({"from": "share", "to": "ws/share"})), ("remove", json!({"path": "share", "recursive": true}))] {
+        let e = call_cap(&env, &FsCap, Some("dev.fs"), "local:ws_1", op, args, json!({"roots": [s(&home)], "mode": "rw"})).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden, "{op}: {e:?}");
+    }
+    assert!(nested.join("runtime.json").exists());
+}
+
+/// A person can put a workspace's folder inside Mini's own. Its `${workspace}` root reaches that folder and nothing beside it.
+#[tokio::test]
+async fn a_workspace_inside_minis_own_folder_reaches_only_itself() {
+    let f = fx();
+    let profile = f.ws.parent().unwrap().join("profile");
+    let ws = profile.join("workspaces/one");
+    std::fs::create_dir_all(&ws).unwrap();
+    std::fs::write(profile.join("runtime.json"), "token").unwrap();
+    let env = FakeEnv::new(profile.clone(), Some(ws.clone()));
+    let grant = json!({"roots": ["${workspace}", "${workspace}/../..", s(&profile)], "mode": "rw"});
+    let call = |op: &'static str, args: Value| call_cap(&env, &FsCap, Some("dev.fs"), "local:ws_1", op, args, grant.clone());
+    call("write", json!({"path": "note.txt", "content": "hello"})).await.unwrap();
+    assert_eq!(call("read", json!({"path": "note.txt"})).await.unwrap()["content"], "hello");
+    for path in ["../../runtime.json".to_string(), s(&profile.join("runtime.json")), s(&profile)] {
+        assert_eq!(call("stat", json!({"path": path})).await.unwrap_err().code, ErrorCode::Forbidden, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn sign_in_keys_are_closed_to_every_op() {
+    let f = fx();
+    std::fs::write(f.ws.join("plain.txt"), "mine").unwrap();
+    for (file, text) in [(".ssh/key", "private"), (".config/gh/hosts.yml", "token"), (".npmrc", "token"), (".Cargo/Credentials.toml", "token")] {
+        let at = f.ws.join(file);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+    let before = tree(&f.ws);
+    for at in [".ssh", ".ssh/key", ".ssh/authorized_keys", ".config/gh", ".config/gh/hosts.yml", ".npmrc", ".Cargo/Credentials.toml"] {
+        for (op, args) in every_op(at) {
+            let e = f.call(op, args).await.unwrap_err();
+            assert_eq!(e.detail.unwrap()["reason"], "credential_store", "{op} {at}");
+        }
+    }
+    let grant = json!({"roots": ["${workspace}"]});
+    assert_eq!(crate::fs::folder_to_watch(&grant, f.env.as_ref(), &ctx("local:ws_1"), ".ssh").unwrap_err().code, ErrorCode::Forbidden);
+    assert_eq!(tree(&f.ws), before, "nothing was changed");
+    // Their names may be seen, and what only looks like one is an ordinary file.
+    assert!(f.call("list", json!({"path": "."})).await.unwrap()["entries"].as_array().unwrap().iter().any(|e| e["name"] == ".ssh"));
+    for path in ["ssh.txt", ".sshrc", "credentials.toml", ".config/ghost.txt"] {
+        f.call("write", json!({"path": path, "content": "x"})).await.unwrap();
+    }
+}
+
+/// `host.git` runs what git's own files name (hooks, filters, a pager), so an app that could write them could run any program.
+#[tokio::test]
+async fn gits_own_files_can_be_read_but_not_changed() {
+    let f = fx();
+    let git = f.ws.join("repo/.git");
+    std::fs::create_dir_all(git.join("hooks")).unwrap();
+    std::fs::write(git.join("config"), "[core]\n").unwrap();
+    std::fs::write(f.ws.join("plain.txt"), "[alias]\n").unwrap();
+    std::fs::create_dir_all(f.ws.join("made")).unwrap();
+    let before = tree(&f.ws);
+    for at in ["repo/.git", "repo/.git/config", "repo/.git/hooks/pre-commit", "repo/.git/new/deep", "new/.git", "new/.GIT/config", "new/.git. ", "new/git~1/config", "new/.g\u{200c}it/config"] {
+        for (op, args) in every_op(at) {
+            if matches!(op, "read" | "list" | "stat") {
+                continue;
+            }
+            let e = f.call(op, args).await.unwrap_err();
+            assert_eq!(e.detail.unwrap()["reason"], "git_metadata", "{op} {at}");
+        }
+    }
+    let e = f.call("rename", json!({"from": "made", "to": "repo2.git/../.git"})).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(tree(&f.ws), before, "nothing was changed");
+    assert_eq!(f.call("read", json!({"path": "repo/.git/config"})).await.unwrap()["content"], "[core]\n");
+    assert!(f.call("list", json!({"path": "repo/.git"})).await.is_ok());
+    // Files that only belong to a repository are ordinary ones, and so is the repository's folder.
+    for path in ["repo/.gitignore", "repo/.github/ci.yml", "repo/git.txt"] {
+        f.call("write", json!({"path": path, "content": "x", "createDirs": true})).await.unwrap();
+    }
+    f.call("rename", json!({"from": "repo", "to": "renamed"})).await.unwrap();
+    f.call("remove", json!({"path": "renamed", "recursive": true})).await.unwrap();
+}
+
 #[tokio::test]
 async fn refuses_paths_outside_the_roots() {
     let f = fx();
