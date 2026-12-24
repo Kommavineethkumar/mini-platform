@@ -686,7 +686,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         <div style={{ fontSize: "var(--fs-sm)" }}>{sent.revision === undefined
           ? "This standalone packet can’t be edited. It stays as it was until it expires or you revoke it in Shared."
           : `This is revision ${sent.revision}. The copy saved in Shared can’t be edited.`}</div>
-        {error && <div role="alert">{error}</div>}
+        {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{error}</div>}
       </Dialog>
     );
   }
@@ -698,7 +698,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       width={480} footer={<><Button onClick={onClose} disabled={busy}>Close</Button><Button kind="primary" disabled={busy} onClick={() => void checkSend()}>{busy ? "Checking…" : "Check Portal"}</Button></>}>
       <div style={{ fontSize: "var(--fs-sm)" }}>Checking never sends the packet again. You can close this and check again in this workspace later.</div>
       {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{error}</div>}
-      {notFound && <div style={{ marginTop: "var(--sp-2)" }}>
+      {notFound && <div class="pkt-acts">
         {confirmForget && <div role="status">Forgetting removes only Mini’s local check. It does not cancel the earlier send or prove that nothing was saved.</div>}
         <Button disabled={busy} onClick={() => {
           if (confirmForget !== activeForget.current || !isCurrent() || submitting.current) return;
@@ -743,7 +743,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         <Button size="sm" onClick={() => retryPreparation.current()}>Retry previous preparation check</Button>
       </div>}
       {(otherPreparation || (preparation && !activePreparation)) && <p role="status">A previous packet preparation needs to be checked in its original account and project.</p>}
-      {activePreparation && <div>
+      {activePreparation && <div class="pkt-acts">
         <p role="status">{receiptForActive ? "Preparation confirmed. Review the saved draft before sending." : "A saved preparation needs a check. Checking Portal will not send the packet."}</p>
         <Button disabled={busy} onClick={() => void recoverPreparation("check")}>Check preparation</Button>
         {discardReview && discardReview.key === activePreparation.request.prepareKey ? <>
@@ -776,12 +776,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       {!revisionLink && choices && choices.length > 0 && (
         <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...choices.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))]} onChange={value => editPacket(() => setProject(value))} />
       )}
-      {draftAllowed && <section aria-label="Private packet draft" style={{ marginBlock: "var(--sp-2)" }}>
-        <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(saveDraft)}>Save draft on this device</Button>{" "}
-        <Button size="sm" disabled={composing || busy} onClick={() => void draftAction(findDraft)}>Find saved draft</Button>{" "}
+      {draftAllowed && <section aria-label="Private packet draft" class="pkt-acts">
+        <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(saveDraft)}>Save draft on this device</Button>
+        <Button size="sm" disabled={composing || busy} onClick={() => void draftAction(findDraft)}>Find saved draft</Button>
         {savedDraft && <>
-          <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(restoreDraft)}>Restore saved draft</Button>{" "}
-          <Button size="sm" disabled={composing || busy} onClick={() => void draftAction(removeSavedDraft)}>Remove saved copy</Button>{" "}
+          <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(restoreDraft)}>Restore saved draft</Button>
+          <Button size="sm" disabled={composing || busy} onClick={() => void draftAction(removeSavedDraft)}>Remove saved copy</Button>
           <Button size="sm" disabled={composing || busy || !savedDraft.pages.some(p => !!p.note)} onClick={() => void draftAction(copySavedNotes)}>Copy saved notes</Button>
         </>}
         {draftStatus?.key === draftKey && <div role="status">{draftStatus.message}</div>}
@@ -797,7 +797,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
           <Button size="sm" disabled={editingDisabled} onClick={() => editPacket(() => removePage(page))}>Remove {page.title || "changed page"} from packet</Button>
         </div>)}
       </section>}
-      <fieldset aria-label="Pages to include" style={{ flexShrink: 0, maxHeight: 220, overflow: "auto", margin: "var(--sp-2) 0", padding: 0, border: 0, minWidth: 0 }}>
+      <fieldset aria-label="Pages to include" style={{ flexShrink: 0, maxHeight: 220, overflow: "auto", margin: "var(--sp-2) 0", padding: "0 var(--sp-3) 0 0", border: 0, minWidth: 0 }}>
         {rows.filter((r) => r.url).map((r) => (
           <div key={pageKey(r)} style={{ padding: "3px 0" }}>
             <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={checked => editPacket(() => choosePage(r, checked))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />

@@ -1,7 +1,7 @@
 // Shared page chrome: states from X1 (loading, error, empty), icons, copy, confirm.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, ICON_STACK_MIN, Icon, IconStack, Skeleton, Tile } from "@mini/kit";
+import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, ICON_STACK_MIN, Icon, IconStack, Skeleton, Tile, Waiting } from "@mini/kit";
 import { api } from "../../api/client";
 import { iconPack, packIcon, packLayers } from "../../state/iconPacks";
 import { labKind, labPremended } from "../../state/labSignals";
@@ -34,12 +34,12 @@ export function Body({ children, max = 1120, pad = "22px 28px 32px", gap = 18 }:
 
 export function Loading({ rows = 4 }: { rows?: number }) {
   return (
-    <div role="status" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-15) 0" }}>
+    <Waiting role="status" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-15) 0" }}>
       <span class="sr-only">Loading…</span>
       <Skeleton width={120} height={12} />
       {Array.from({ length: rows }, (_, i) => <Skeleton width={i % 2 ? "82%" : "96%"} height={10} />)}
       <Skeleton height={64} radius={10} />
-    </div>
+    </Waiting>
   );
 }
 

@@ -88,7 +88,7 @@ afterEach(() => {
 describe("Half-remembered in Search this workspace", () => {
   it("lists only what was had open in the workspace in front, under its own heading, and opens nothing until pressed", async () => {
     await openScoped("notes");
-    expect(root.querySelector(".pal-scoped-label")?.textContent).toContain("Scoped to Design");
+    expect(root.querySelector(".pal-scoped-label")?.textContent).toContain("Only looking in Design");
     expect(groups()).toEqual(["What you had open in Design, 1 result"]);
     const head = must(root.querySelector('[data-group="scope:recall"] .pal-sec'), "heading");
     expect(head.textContent).toBe("What you had open in Design1");

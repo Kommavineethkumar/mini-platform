@@ -4,10 +4,15 @@ import type { VoiceError } from "./types";
 const code = (e: unknown) => (e as { code?: string })?.code;
 const msg = (e: unknown) => (e as { message?: string })?.message ?? String(e);
 
+const NO_ANSWER = "Mini did not answer. Try again in a moment.";
+/** What went wrong, in the words it came with; one that never reached Mini names an address nobody can use, so it is said plainly. */
+export const said = (e: unknown): string => (code(e) === "network_error" || /https?:\/\//i.test(msg(e)) ? NO_ANSWER : msg(e) || NO_ANSWER);
+
 export const SETUP: VoiceError = { kind: "setup", message: "Set up a voice model in Settings › Models. Add an OpenAI provider, or a local Whisper server that speaks the OpenAI API." };
 
 /** A failed `model/transcribe` call. */
 export function explainTranscribe(e: unknown): VoiceError {
+  if (/has no API key/i.test(msg(e))) return { kind: "transcribe", message: "The speech provider has no API key yet. Add one in Settings › Models." };
   switch (code(e)) {
     case "not_found": return SETUP;
     case "capability_not_granted":
@@ -18,7 +23,7 @@ export function explainTranscribe(e: unknown): VoiceError {
     case "network_error": return { kind: "transcribe", message: "Can't reach Mini right now. Is it still running?" };
     case "request_denied": return { kind: "transcribe", message: "Sending your voice to the speech provider was not allowed." };
     case "request_expired": return { kind: "transcribe", message: "Nobody answered the approval request in time." };
-    default: return { kind: "transcribe", message: msg(e) || "Something went wrong while transcribing." };
+    default: return { kind: "transcribe", message: said(e) };
   }
 }
 
@@ -127,6 +132,6 @@ export function errorCard(e: { kind: string; message: string; steps?: readonly s
 }
 
 /** A failed hand-off to the Agent. */
-export const explainSend = (e: unknown): VoiceError => ({ kind: "send", message: `Could not hand that to the Agent: ${msg(e)}` });
+export const explainSend = (e: unknown): VoiceError => ({ kind: "send", message: `Could not hand that to the Agent: ${said(e)}` });
 /** A voice message that could not be kept. */
-export const explainKeep = (e: unknown): VoiceError => ({ kind: "send", message: `Could not keep that message: ${msg(e)}` });
+export const explainKeep = (e: unknown): VoiceError => ({ kind: "send", message: `Could not keep that message: ${said(e)}` });

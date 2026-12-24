@@ -19,7 +19,7 @@ export function toSpeakable(input: string, maxChars = 1200): string {
   if (t.length > maxChars) {
     const cut = t.slice(0, maxChars);
     const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
-    t = (end > maxChars * 0.5 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, "")) + "…";
+    t = `${(end > maxChars * 0.5 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, "")).replace(/\.$/, "")}…`;
   }
   return t;
 }

@@ -1,7 +1,6 @@
 # Edit text in place (Builder, Labs)
 
-**Switch:** Builder setting `labsWords`, also in Settings › Labs as "Edit text in place". Off by default. The no-code
-view (`labsNoCode`) brings it too, in [Edit mode](builder-no-code.md#edit-mode).
+**Switch:** Builder setting `labsWords`, also in Settings › Labs as "Edit text in place". On while the no-code view (`labsNoCode`) is on, until the person moves this switch, in [Edit mode](builder-no-code.md#edit-mode).
 
 ## What it does
 
