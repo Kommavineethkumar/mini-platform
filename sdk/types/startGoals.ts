@@ -28,14 +28,14 @@ export interface StartGoal {
   folder?: true;
 }
 
-const main = (app: string, startWith?: string): StartGoalOpen => ({ app: `dev.mini.${app}`, view: "main", ...(startWith ? { params: { startWith } } : {}) });
+const main = (app: keyof typeof MINI, startWith?: string): StartGoalOpen => ({ app: MINI[app], view: "main", ...(startWith ? { params: { startWith } } : {}) });
 /** Notes beside something else, with a new note already named for what it is for. */
 const notesFor = (title: string): StartGoalOpen => ({ app: MINI.notes, view: "main", params: { startWith: "note", title } });
 /** Each of the small everyday apps opens at the first thing a person does in it. */
-const first = (app: string): [StartGoalOpen] => [main(app, "first")];
+const first = (app: keyof typeof MINI): [StartGoalOpen] => [main(app, "first")];
 
 /** The Reader's own sample document, by the path the Reader knows it under: a start is asked for once, and the path brings it back after a restart. */
-const SAMPLE: StartGoalOpen = { app: "dev.mini.reader", view: "main", params: { startWith: "sample", path: "mini:reading-in-mini.pdf" } };
+const SAMPLE: StartGoalOpen = { app: MINI.reader, view: "main", params: { startWith: "sample", path: "mini:reading-in-mini.pdf" } };
 
 /** The goals, most common first. A screen shows the first few (`GOALS_IN_SIGHT`) and keeps the rest behind "More". */
 export const START_GOALS: readonly StartGoal[] = [

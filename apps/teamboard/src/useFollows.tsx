@@ -27,6 +27,8 @@ export interface Follows {
   only: ReadonlyMap<string, string> | null;
   /** This person can follow here: a team board whose follower list they can write to. */
   can: boolean;
+  /** The follower list is open and can be written to. */
+  open: boolean;
   toggleOnly: () => void;
   clear: () => void;
   follow: (task: string, on: boolean) => void;
@@ -75,13 +77,13 @@ export function useFollows({ on, ctx, meId, tasks, people, board, isGone, canWri
     return () => { gone.current = true; void sending.current.then(() => { for (const h of handles.current.values()) h.close(); handles.current.clear(); }); };
   }, []);
   const hear = useCallback((h: Heard) => {
-    const room = here.current, now = live.current, messages = messagesApi(), from = userAddress(now.meId), follows = now.by.get(h.task.id);
-    if (!room || !messages || !from || !follows || !now.board || h.task.boardId !== now.board.id) return;
+    const room = here.current, now = live.current, messages = messagesApi(), from = userAddress(now.meId), follows = now.by.get(h.task.id) ?? [];
+    if (!room || !messages || !from || !(follows.length || "asker" in h) || !now.board || h.task.boardId !== now.board.id) return;
     const { scope } = room, notice = followNotice(h, { board: now.board, follows, people: now.people, meId: now.meId, scope });
     if (!notice || !scope.account) return;
     const api = messages.at({ account: scope.account, org: scope.orgId });
     const where = scope.projectId ? { kind: "project" as const, id: bare(scope.projectId) } : { kind: "workspace" as const, id: bare(scope.workspaceId) };
-    const missed = () => { if (!gone.current) mini.ui.toast(missedWords(notice)); };
+    const missed = () => { if (!gone.current) mini.ui.toast("asker" in h ? `${listNames(notice.people.map((p) => p.name))} could not be told about “${h.task.title}”.` : missedWords(notice)); };
     sending.current = sending.current.then(async () => {
       try {
         const { id } = await api.create({ kind: "channel", title: notice.channel, scope: where, members: [], open: true, from });
@@ -115,7 +117,7 @@ export function useFollows({ on, ctx, meId, tasks, people, board, isGone, canWri
   const ids = tasks.flatMap((t) => (by.get(t.id)?.some((f) => f.person === meId) ? [t.id] : [])).sort().join("\n");
   const mine = useMemo(() => (ids ? new Map(ids.split("\n").map((id) => [id, "You follow this"] as const)) : NOBODY), [ids]);
   return {
-    by, mine, only: picked && mine.size ? mine : null, can: writable && !!meId && !!messagesApi(),
+    by, mine, only: picked && mine.size ? mine : null, can: writable && !!meId && !!messagesApi(), open: writable,
     toggleOnly: () => setPicked((v) => !(v && mine.size)), clear: () => setPicked(false), follow, hear, forget,
   };
 }

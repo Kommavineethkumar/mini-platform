@@ -5,6 +5,7 @@
 import { type Recipe, eventChoice } from "./core";
 import { DOWNLOAD_EVENT, PAGE_EVENT, eventWhen, knownEvent } from "./events";
 import { type WatchedPage, type PageChange, pageFits } from "./pageChange";
+import { type PageWords, tickedIn, wordsFor } from "./pageWords";
 import { type EventFacts, type EventFile, FLOOD_MS, FLOOD_STARTS, type When, eventOf, fits, folderWords, shown } from "./when";
 import { type Answering, type Happened, MAX_FILES, appFacts, contextOf, fileContext, fileFacts, meetingContext, meetingSlots, meetingsIn, oneFile, usesOneFile } from "./whenFire";
 
@@ -35,6 +36,8 @@ export interface TryStart {
   /** One run for each of these files, one after the other; this is the first's. */
   runs: number;
   event: Happened;
+  /** Where what is new on the page comes from here, when the routine uses it. */
+  said?: string;
 }
 
 export interface TryDay { at: number; count: number }
@@ -185,11 +188,13 @@ const IDS: ReadonlySet<string> = new Set(["taskId", "eventId"]);
 const EVENT_FIELD = /\{\{\s*event\.([a-zA-Z][a-zA-Z0-9_]*)/g;
 /** What an app's event might carry, by the part's name. Any other part says that it is an example. */
 const EXAMPLE: Readonly<Record<string, string | number>> = { title: "An example", url: "https://example.com/", minutes: 25, taskId: "example", eventId: "example" };
+/** What a page that had no news yet might say. */
+export const exampleWords = (now: number): Required<PageWords> => ({ news: "₹3,900 from 12 March", was: "₹4,300 from 12 March", price: "₹3,900", date: `${new Date(now).getFullYear() + 1}-03-12` });
 /** What a run would be told of something nobody keeps a list of. Each part the recipe asks for is there, and says it is an example. */
 export function madeUp(r: Answering, recipe: Pick<Recipe, "steps" | "prompt">, now: number): TryLook {
   const event = eventOf(r) ?? "", download = event === DOWNLOAD_EVENT;
   const parts = ["title", ...(knownEvent(event)?.things ?? []).map((t) => t.key), ...[...JSON.stringify([recipe.steps, recipe.prompt]).matchAll(EVENT_FIELD)].map((m) => m[1] as string)];
-  const facts = appFacts(event, download ? { name: exampleName(r.when?.match), kind: "documents", site: "example.com" } : Object.fromEntries(parts.map((k) => [k, EXAMPLE[k] ?? `Example ${k}`])), now);
+  const facts = appFacts(event, download ? { name: exampleName(r.when?.match), kind: "documents", site: "example.com" } : Object.fromEntries(parts.map((k) => [k, (event === PAGE_EVENT ? exampleWords(now)[k as keyof PageWords] : undefined) ?? EXAMPLE[k] ?? `Example ${k}`])), now);
   const looked = Object.values(r.eventInputs ?? {}).some((k) => IDS.has(k)) ? " A step that looks it up finds nothing." : "";
   return {
     starts: [{ key: "made-up", at: now, name: shown(download ? facts.name : facts.title, "An example"), more: 0, runs: 1, event: { facts, context: contextOf(event, facts, `app:${eventChoice(event).appId}`) } }],
@@ -206,11 +211,13 @@ const changeOf = (p: WatchedPage): PageChange => ({ watchId: p.id, title: p.titl
 export function lookAtPages(r: Answering, pages: readonly WatchedPage[] | null, now: number): TryLook | null {
   const fit = (pages ?? []).filter((p) => pageFits(r, changeOf(p)));
   if (!fit.length) return null;
+  const words = Object.keys(tickedIn(r.triggerOnEvent, r.eventInputs ?? {})).length > 0;
   const last = (p: WatchedPage): number => (p.changedAt !== undefined && p.changedAt <= now ? p.changedAt : 0);
   const starts = [...fit].sort((a, b) => last(b) - last(a)).map((p): TryStart => {
-    const payload = changeOf(p), at = last(p) || now;
+    // What it last said, as far as this routine may use it; a page that had no news yet says something made up.
+    const payload = { ...changeOf(p), ...wordsFor(r, p.last ?? exampleWords(now)) }, at = last(p) || now;
     const facts = appFacts(PAGE_EVENT, payload, at);
-    return { key: p.id, at, name: shown(p.title, "A page"), more: 0, runs: 1, event: { facts, context: { event: PAGE_EVENT, payload, from: "app:dev.mini.browser" } } };
+    return { key: p.id, at, name: shown(p.title, "A page"), more: 0, runs: 1, ...(words ? { said: p.last ? "What is new is what the page said when it last changed." : "This page has not changed yet, so what is new on it is an example." } : {}), event: { facts, context: { event: PAGE_EVENT, payload, from: "app:dev.mini.browser" } } };
   });
   return { starts, title: "Try it with a page you watch", pages: true, how: "The recipe is shown the page as it is now. This only reads, and changes nothing." };
 }

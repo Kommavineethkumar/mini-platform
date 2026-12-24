@@ -70,7 +70,17 @@ export const cards = computed<SuggestionCard[]>(() => {
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function persist(): void {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { api.saveCoreSettings({ [STATE_KEY]: suggestionState.peek() }).catch((e) => console.warn("[mini] could not save suggestions", e)); }, 400);
+  saveTimer = setTimeout(flush, 400);
+}
+function flush(): void {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  api.saveCoreSettings({ [STATE_KEY]: suggestionState.peek() }).catch((e) => console.warn("[mini] could not save suggestions", e));
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
 }
 const commit = (next: SuggestionState) => { if (next !== suggestionState.peek()) { suggestionState.value = next; persist(); } };
 

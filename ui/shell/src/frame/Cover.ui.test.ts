@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { backId, backValue } from "../state/cover";
 import { awaySheet, openAway, resetCoverForTests, wireCover } from "../state/coverStore";
 import { __resetPeopleHereForTests } from "../state/peopleHere";
-import { apps, contexts, layout, status, toasts } from "../state/store";
+import { apps, contexts, eventTaps, layout, status, toasts } from "../state/store";
 import { myStatus, resetStatusForTests, sayStatus, wireStatus } from "../state/teamStatus";
 import { dayAfter, statusEntryId, statusValue } from "../state/teamStatusLogic";
 import { must } from "../testSupport";
@@ -64,6 +64,8 @@ const benAway = (over: object = {}) => put("status", statusEntryId("u_ben"), sta
 const task = (id: string, title: string, due: string, project: object | null = null) => ({ id, title, due, done: false, scope: { workspace: { id: "ws", name: "Design" }, project } });
 const show = async (quiet = false) => { await act(async () => { wireStatus(); stop = wireCover(); render(h("div", {}, h(CoverCard, { quiet }), h(AwayDialog, {})), root); }); await flush(); await flush(); };
 const cards = () => [...document.querySelectorAll(".cover h2")].map((x) => x.textContent);
+/** The Portal says that a room changed, without what changed. */
+const heard = async (name: string) => { await act(async () => { for (const tap of [...eventTaps]) tap({ type: "portal.collab.ops", account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" }, target: { id: `core/${name}` } } as never); }); await flush(); await flush(); };
 const mine = (ws = "ws") => room("status", ws)[statusEntryId("u_me")]?.value as Record<string, unknown> | undefined;
 
 beforeEach(() => {
@@ -183,6 +185,39 @@ describe("covering", () => {
     stop(); await act(async () => { render(null, root); }); resetStatusForTests(); resetCoverForTests(); toasts.value = [];
     await show();
     expect([cards().length, toasts.value]).toEqual([1, []]);
+  });
+
+  it("keeps what an agent added to the note while the person was writing in it", async () => {
+    const note = backId("u_ben", "u_me"), kept = () => room("starters")[note]?.value;
+    benAway(); put("starters", note, backValue("Ana called.", "Asha"), "u_me");
+    await show();
+    await click("Add to your note…");
+    await fill("What should Ben know", "Ana called.\nThe hall is booked.");
+    put("starters", note, backValue("Ana called.\nPaid the venue.", "Asha", "Claude"), "u_me");
+    await heard("starters");
+    expect(field("What should Ben know").value).toBe("Ana called.\nThe hall is booked.");
+    await click("Keep it for Ben");
+    // Nothing is written over unread: what was added stands under their own words, for them to look at.
+    expect(kept()).toMatchObject({ words: "Ana called.\nPaid the venue." });
+    expect(must(document.querySelector(".cover [role=alert]")).textContent).toContain("More was added to this note");
+    expect(field("What should Ben know").value).toBe("Ana called.\nThe hall is booked.\nPaid the venue.");
+    await click("Keep it for Ben");
+    expect(kept()).toMatchObject({ words: "Ana called.\nThe hall is booked.\nPaid the venue." });
+    expect(button("Add to your note…")).toBeDefined();
+  });
+
+  it("leaves a note that is being written when the other is back early, and it still reaches them", async () => {
+    benAway();
+    await show();
+    await click("Note something for Ben…");
+    await fill("What should Ben know", "The venue wants an answer today.");
+    delete room("status")[statusEntryId("u_ben")];
+    await heard("status");
+    expect(cards()).toEqual(["You no longer cover for Ben"]);
+    expect(field("What should Ben know").value).toBe("The venue wants an answer today.");
+    await click("Keep it for Ben");
+    expect(room("starters")[backId("u_ben", "u_me")]?.value).toMatchObject({ words: "The venue wants an answer today." });
+    expect(cards()).toEqual([]);
   });
 
   it("is nothing for whoever does not cover, and names nobody while Mini is locked or presenting", async () => {

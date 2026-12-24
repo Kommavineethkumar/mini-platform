@@ -92,3 +92,37 @@ describe("bringing the page back", () => {
     expect(scroll).toHaveBeenCalledWith(0, 0);
   });
 });
+
+describe("words that are on the page and out of view", () => {
+  const passage = (sel: string) => run(restoreSpotScript({ x: 0, y: 0, at: 1, sel }, false));
+
+  it("opens each folded part the words are in, and no other", () => {
+    page(`<details id="a"><summary>Costs</summary><details id="b"><summary>In March</summary><p>A cabin costs 210 euros.</p></details></details><details id="c"><summary>Other</summary><p>Nothing here.</p></details>`);
+    expect(passage("A cabin costs 210 euros.")).toMatchObject({ sel: "found" });
+    const open = [...document.querySelectorAll("details")].filter((d) => d.open).map((d) => d.id);
+    expect(open).toEqual(["a", "b"]);
+  });
+
+  it("leaves a part folded when the words are its own heading", () => {
+    page(`<details><summary><b>Costs in March</b></summary><p>A cabin costs 210 euros.</p></details>`);
+    expect(passage("Costs in March")).toMatchObject({ sel: "found" });
+    expect(document.querySelector("details")!.open).toBe(false);
+  });
+
+  it("shows what the page hides until it is found, and nothing it hides for good", () => {
+    page(`<section hidden="until-found"><p>A cabin costs 210 euros.</p></section><section hidden><p>Kept back.</p></section>`);
+    passage("A cabin costs 210 euros.");
+    passage("Kept back.");
+    expect([...document.querySelectorAll("section")].map((s) => s.getAttribute("hidden"))).toEqual([null, ""]);
+  });
+
+  it("scrolls a part of the page that scrolls by itself", () => {
+    page(`<div id="box" style="overflow-y:auto"><p>A cabin costs 210 euros.</p></div>`);
+    const box = document.getElementById("box")!;
+    Object.defineProperties(box, { scrollHeight: { value: 2000 }, clientHeight: { value: 300 } });
+    box.getBoundingClientRect = () => ({ top: 100, bottom: 400, left: 0, right: 0, width: 0, height: 300, x: 0, y: 100, toJSON() {} }) as DOMRect;
+    vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue({ top: 1300, bottom: 1320, left: 0, right: 0, width: 0, height: 20, x: 0, y: 1300, toJSON() {} } as DOMRect);
+    passage("A cabin costs 210 euros.");
+    expect(box.scrollTop).toBe(1100);
+  });
+});

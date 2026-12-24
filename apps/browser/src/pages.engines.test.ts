@@ -2,17 +2,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
-const busHandlers = new Map<string, (e: any) => void>();
-let evHandler: ((e: any) => void) | null = null;
+const busHandlers = new Map<string, (e: unknown) => void>();
+let evHandler: ((e: unknown) => void) | null = null;
 let n = 0;
 const wv = {
-  create: vi.fn(async (_a: any): Promise<any> => ({ id: `wv${++n}` })),
-  navigate: vi.fn(async () => ({})), setBounds: vi.fn(async (..._a: any[]) => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
+  create: vi.fn(async (_a: any): Promise<unknown> => ({ id: `wv${++n}` })),
+  navigate: vi.fn(async () => ({})), setBounds: vi.fn(async (..._a: unknown[]) => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
   back: vi.fn(async () => ({})), forward: vi.fn(async () => ({})), reload: vi.fn(async () => ({})), stop: vi.fn(async () => ({})),
-  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (): Promise<any> => ({ adopted: false })),
+  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (): Promise<unknown> => ({ adopted: false })),
   setMuted: vi.fn(async (_id: string, muted: boolean) => ({ ok: true, muted })),
   close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), find: vi.fn(async () => ({ found: true })),
-  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
+  eval: vi.fn(async (_id: string, _s: string): Promise<unknown> => ({})),
   capture: vi.fn(), list: vi.fn(),
   frameAck: vi.fn(async () => ({})), input: vi.fn(async () => ({})),
   onEvent: vi.fn((fn: any) => { evHandler = fn; return () => {}; }),
@@ -35,7 +35,7 @@ vi.mock("./mini", async () => ({
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     app: { id: "dev.mini.browser" },
-    on: (ev: string, fn: (e: any) => void) => { busHandlers.set(ev, fn); return () => { busHandlers.delete(ev); }; },
+    on: (ev: string, fn: (e: unknown) => void) => { busHandlers.set(ev, fn); return () => { busHandlers.delete(ev); }; },
     kv: {
       get: async (k: string) => store.get(k),
       set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
@@ -59,7 +59,7 @@ const sys: EngineInfo = { id: "system", family: "webkit", label: "System", built
 const chr: EngineInfo = { id: "dev.mini.engine.chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true };
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
-const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as never);
 const tab = (id: string) => S.tabs.value.tabs.find((t) => t.id === id)!;
 const created = () => wv.create.mock.calls.map((c) => c[0]);
 
@@ -584,7 +584,7 @@ describe("transactional engine switching", () => {
     useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
     const old = P.pages.value.a.wvId;
     wv.close.mockClear(); wv.create.mockClear(); wv.syncCookies.mockClear();
-    let finish!: (made: any) => void;
+    let finish!: (made: unknown) => void;
     wv.create.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     const switched = P.reopenTab("a", { engine: chr.id });
     await vi.waitFor(() => expect(wv.create).toHaveBeenCalled());
@@ -823,7 +823,7 @@ it.each([
   await S.dispatch({ type: "update", id: "a", patch: { engine: "system" } });
   const old = P.pages.value.a.wvId!;
   evHandler!({ id: old, event: "audible", audible: true });
-  wv.setMuted.mockImplementationOnce(async (_id: string, _m: boolean, requestId?: string) => ({ state: "pending", requestId }) as any);
+  wv.setMuted.mockImplementationOnce(async (_id: string, _m: boolean, requestId?: string) => ({ state: "pending", requestId }) as never);
   await P.setTabMuted("a", true);
   const requestId = (wv.setMuted.mock.calls as unknown as [string, boolean, string][]).find(([id]) => id === old)![2];
   expect(P.muteStatus.value.a).toEqual({ muted: true, state: "pending" });

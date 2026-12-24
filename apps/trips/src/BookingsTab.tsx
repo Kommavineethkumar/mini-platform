@@ -1,4 +1,5 @@
 // The bookings, with what is needed at a counter: the code large, and one press to copy it, the address or the phone number.
+import { written } from "./core";
 import { Avatar, Button, Chip, Disclosure, EmptyPanel, Icon, IconButton, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -84,9 +85,9 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
     await desk.reload();
     // Its row is gone from what is still to book: the keyboard goes along to its card.
     if (was?.open && !r.booking.open) setPicked(r.booking.id);
-    desk.tell(`${was ? "Saved" : "Added"}: ${r.booking.title}`, r.undo, r.booking.when);
+    desk.tell(`${was ? "Saved" : "Added"}: ${r.booking.title}`, r.undo ?? undefined, r.booking.when);
   };
-  const toBook = async (title: string) => { await trips.call("trips.booking.add.v1", { trip: trip.id, title, type: typeOf(title) ?? "other", bookedBy: "" }); await desk.reload(); };
+  const toBook = async (title: string) => { await trips.call("trips.booking.add.v1", { trip: trip.id, title: written(title.trim()), type: typeOf(title) ?? "other", bookedBy: "" }); await desk.reload(); };
   const take = (b: BookingOut, willBook: string, instead = false) => attempt(desk, async () => {
     try {
       const r = await trips.call("trips.booking.update.v1", { trip: trip.id, item: b.id, willBook, instead });

@@ -670,7 +670,7 @@ mod tests {
             let app = mini_contract::InstalledApp {
                 id: app_id,
                 version: "1.0.0".into(),
-                manifest,
+                manifest: manifest.into(),
                 scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
                 enabled: true,
                 required: false,

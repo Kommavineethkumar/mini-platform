@@ -23,6 +23,7 @@ import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, 
 import { startGoalFor, startIdeaFor } from "./goalCommands";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
+import { openRulesFor } from "../state/teamRulesOpen";
 import { openFolderSetup } from "../state/workspaceFolder";
 import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
@@ -90,6 +91,7 @@ import { sayRolledBack } from "../state/updates";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, recordWaiting, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 import { noteUnsent, sendingScope, unsentClosed } from "../state/unsent";
+import { pageBack } from "./pageBack";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
 const lifecycleOf = (hidden: boolean | undefined) => (hidden ? "hidden" : "active");
@@ -749,7 +751,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!hid && wantsWords.peek() && wordsFor()) openWord({ word: msg.word });
           break;
         case "shared.ask": // a hidden view opens nothing
-          if (!hid) askShared(it.id, msg.act);
+          if (!hid) askShared(it.id, msg.act, msg.to);
           break;
         case "shared.open": {
           if (hid) break;
@@ -762,6 +764,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "toolbar.state":
           // The Browser names its tab here. The band keeps the rest (state/toolbar.ts), but a window of its own has no band to keep it.
           if (msg.state?.tabId !== undefined) viewSaid(it.id, msg.state.tabId);
+          break;
+        case "toolbar.page":
+          if (!hid) pageBack(it.id, msg.op);
           break;
         case "island":
           islands.value = applyIsland(islands.value, { appId: a.id, state: msg.state, text: msg.text, progress: msg.progress });
@@ -808,6 +813,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             else if (msg.view === "settings" && !msg.context && openConnectModel(params)) break;
             // An app in a workspace with no folder (`settings {section: "workspaces", edit, focus: "folder"}`): asked over it too.
             else if (msg.view === "settings" && !msg.context && openFolderSetup(params)) break;
+            // The rules of the team in front (`settings {section: "team-rules"}`, docs/design/team-rules.md), over the app too.
+            else if (msg.view === "settings" && !msg.context && openRulesFor(params)) break;
             else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.

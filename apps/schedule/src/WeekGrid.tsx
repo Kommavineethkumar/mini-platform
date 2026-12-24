@@ -166,15 +166,15 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
     // Only when the days shown change, or today is asked for: scrolling back while someone reads would be rude.
   }, [firstDay, days.length, toNow]);
 
-  // A search leaves only what matches. When none of that is in the hours on screen, they go to the first of it, so that it does not
-  // look as if nothing was found.
+  // A search leaves only what matches, and another week may have nothing but an evening. When none of it is in the hours on screen,
+  // they go to the first of it, so that it does not look as if there was nothing. With today on screen and no search, now matters more.
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el || !search) return;
+    if (!el || (!search && days.includes(today))) return;
     const box = el.getBoundingClientRect(), found = [...el.querySelectorAll(".ev-body[data-event]")].map((b) => b.getBoundingClientRect()), [to] = found;
     if (!to || box.height <= 0 || found.some((r) => r.bottom > box.top && r.top < box.bottom)) return;
     el.scrollTop += to.top - box.top - px(30);
-    // Also when the days change while the search is on.
+    // When a search or the days change, never while someone reads.
   }, [search, firstDay, days.length]);
 
   // Blocks to choose from start in the morning, wherever the grid was: from the first one's half hour on.

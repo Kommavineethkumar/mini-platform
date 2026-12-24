@@ -95,7 +95,7 @@ export function watchPortal(subscribe: (type: string, fn: () => void) => () => v
   let timer: ReturnType<typeof setTimeout> | undefined;
   return (visible: boolean) => {
     if (!visible) {
-      off.forEach((f) => f()); off = [];
+      for (const f of off) f(); off = [];
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
     } else if (!off.length) {

@@ -1,11 +1,6 @@
 /* Watch this page (WatchDialog.tsx) and the list of watched pages (WatchedPages.tsx). Tokens only. */
 .wd-form { display: flex; flex-direction: column; gap: var(--sp-35); }
 .wd-form p { margin: 0; }
-.wd-page { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
-.wd-page > div { display: flex; flex-direction: column; min-width: 0; }
-.wd-page b { font-weight: var(--fw-semibold); }
-.wd-page :is(b, .muted) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wd-page .muted { font-size: var(--fs-sm); }
 .wd-chips { margin-top: var(--sp-2); }
 .wd-chips .mini-chip-t { white-space: normal; text-align: start; }
 /* What is so now: one quiet block that keeps its place while the words change. */
@@ -30,8 +25,8 @@
 .wp-head { display: flex; align-items: center; gap: var(--sp-1); }
 .wp-groups { display: flex; flex-direction: column; gap: var(--sp-4); }
 .wp-visited { padding-inline: var(--sp-2); }
-.wp-groups .wp-visited .sec-title { padding-inline: 0; }
 .wp-groups .sec-title { margin: 0; padding-inline: var(--sp-2); }
+.wp-groups .wp-visited .sec-title { padding-inline: 0; }
 .hist-row.wp-row { min-height: 64px; }
 .wp-row > [aria-hidden] { align-self: flex-start; margin-top: var(--sp-25); }
 .wp-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

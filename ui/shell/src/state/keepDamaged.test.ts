@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readSnippets, saveSnippets } from "../frame/palette/content";
 import { SAVE_DELAY, __resetRoomsForTests, flushRooms, roomsKey, saveAsRoom } from "./roomsStore";
 import { SAVED_LAYOUTS_KEY, saveCurrentLayout } from "./savedLayouts";
-import { apps, layout, toasts } from "./store";
+import { apps, layout, route, toasts } from "./store";
 
 const SNIPPETS = "mini.palette.snippets.v1";
 const all = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.getItem(localStorage.key(i) ?? ""));
@@ -20,6 +20,10 @@ describe("saved snippets that do not read", () => {
     localStorage.setItem(SNIPPETS, cut);
     const now = readSnippets();
     expect(await said()).toMatch(/could not read.*snippets/);
+    const [notice] = toasts.value;
+    expect(notice?.action).toBe("See copies");
+    notice?.onAction?.();
+    expect(route.value).toBe("settings/privacy");
     saveSnippets([...now, { id: "s2", title: "New", text: "hello" }]);
     expect(readSnippets().map((s) => s.id)).toEqual(["s2"]);
     expect(all()).toContain(cut);

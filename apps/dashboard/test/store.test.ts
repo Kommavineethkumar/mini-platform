@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { Store, type Kv } from "../src/store";
+import { READ_AGAIN_MS, Store, type Kv } from "../src/store";
 import { DOC_KEY } from "../src/core/doc";
 import { INBOX_KEY, INBOX_PREFIX, queueSpec } from "../src/core/inbox";
 import type { HostApi } from "../src/client";
@@ -19,7 +19,7 @@ function fakeHost(over: Partial<HostApi> = {}, decls: WidgetDecl[] = []): HostAp
     async widgets() { return { decls, source: "widgets" }; },
     async actions() { return []; },
     async invokeRead(action) { calls.push(action); return { kind: "metric", value: 7, title: action }; },
-    async invokePerson(action) { calls.push("person:" + action); return {}; },
+    async invokePerson(action) { calls.push(`person:${action}`); return {}; },
     async activity() { return []; },
     async requests() { return { ok: false, reason: "forbidden", message: "no" }; },
     async summary() { return { count: 0, apps: [], sessions: null, source: "actions" }; },
@@ -33,7 +33,7 @@ function fakeHost(over: Partial<HostApi> = {}, decls: WidgetDecl[] = []): HostAp
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const manual = () => { const timers: { fn: () => void; at: number }[] = []; let t = 1_000_000; return { now: () => t, setTimer: (fn: () => void, ms: number) => { const h = { fn, at: t + ms }; timers.push(h); return h; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); }, timers }; };
+const manual = () => { const timers: { fn: () => void; at: number }[] = []; const t = 1_000_000; return { now: () => t, setTimer: (fn: () => void, ms: number) => { const h = { fn, at: t + ms }; timers.push(h); return h; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); }, timers }; };
 
 describe("Store", () => {
   it("does not write an in-flight save into a newly active workspace", async () => {
@@ -318,6 +318,24 @@ describe("Store", () => {
     expect(await s.runAction(inst.id, { id: "notes.done.v1", input: { id: 1 }, label: "Done" })).toBe(true);
     expect(host.calls).toContain("person:notes.done.v1");
     s.dispose();
+  });
+
+  it("a press reads the tile once more a moment later, since Mini may first answer with the old list", async () => {
+    // Mini as it is: what was read just before is what a second look within the second gets.
+    let list = "Buy milk", mini = "Buy milk", quick = false;
+    const host = fakeHost({ async invokeRead() { if (!quick) mini = list; return { kind: "list", items: [{ id: "1", title: mini }] }; }, async invokePerson() { list = "Water the plants"; quick = true; return {}; } }, [decl("dev.mini.notes", "pinned", "Pinned notes")]);
+    const clock = manual(), s = new Store({ host, kv: memoryKv(), saveDelayMs: 0, clock });
+    await s.load(); await tick(); await tick();
+    const id = s.doc.value?.items.find((i) => i.ref.t === "app")?.id ?? "", shown = () => JSON.stringify(s.state(id).value.data);
+    await s.runAction(id, { id: "notes.create.v1", label: "Add" }); await tick(); await tick();
+    expect(shown()).toContain("Buy milk");
+    quick = false;
+    const later = clock.timers.filter((t) => t.at === clock.now() + READ_AGAIN_MS);
+    expect(later).toHaveLength(1);
+    clock.clearTimer(later[0]); later[0]?.fn(); await tick(); await tick();
+    expect(shown()).toContain("Water the plants");
+    s.dispose();
+    expect(clock.timers).toHaveLength(0);
   });
 
   it("offers Undo when the action answers with one of the same app, and only then", async () => {

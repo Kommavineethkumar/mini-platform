@@ -139,7 +139,8 @@ export async function putNow(room: ListRoom, id: string, value: unknown, current
   let stored = false;
   await room.batch([{ op: "set", id, value }], { onApplied: () => { stored = true; } });
   if (stored) return;
-  await room.batch([{ op: "del", id }]).catch(() => {});
+  // Only what was seen here is taken back: what a teammate put there meanwhile is theirs.
+  await room.batch([{ op: "del", id, ifSeq: row?.seq ?? 0 }]).catch(() => {});
   throw new ShelfProblem(OFFLINE);
 }
 

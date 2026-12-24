@@ -4,7 +4,7 @@ import { h, type ComponentChildren, type VNode } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatBytes } from "../core";
 import { parentPath, pathSafety } from "../policy";
-import { type Block, type Inline, type ListItem, type LinkTo, parsePage, resolveFrom } from "./markdown";
+import { type Block, type Inline, type ListItem, type LinkTo, parsePage, plain, resolveFrom } from "./markdown";
 import { pictureMime } from "./pictures";
 import { SHELL_BLOCK, type PutCommand, ShellBlockTools, isShellBlock } from "@mini/kit/src/shellBlock";
 import { copyText } from "../copyText";
@@ -19,7 +19,7 @@ let look: Look = "page";
 const LONG = 200_000;
 
 /** What a page's links and pictures do. `file` answers null for a path Files would not open. */
-type Links = { file: (path: string) => string | null; follow: (to: LinkTo) => void; put?: PutCommand };
+type Links = { file: (path: string) => string | null; follow: (to: LinkTo) => void; put?: PutCommand; /** Ticks the task on this line of the file, or takes the tick away. */ tick?: (line: number, done: boolean) => void };
 
 function PagePicture({ path, alt }: { path: string; alt: string }) {
   const [state, undrawable] = usePicture(path, undefined, { small: true });
@@ -55,7 +55,12 @@ function inline(nodes: Inline[], links: Links): ComponentChildren[] {
 function item(it: ListItem, links: Links): VNode {
   const body = it.children.map((b, i) => (i === 0 && b.t === "para" ? inline(b.children, links) : block(b, links)));
   if (it.checked === undefined) return <li>{body}</li>;
-  return <li class={`task${it.checked ? " done" : ""}`}><input type="checkbox" checked={it.checked} disabled aria-label={it.checked ? "Done" : "Not done"} /><div>{body}</div></li>;
+  const { checked, line } = it, { tick } = links, first = it.children[0];
+  const box = tick && line !== undefined
+    // The box shows what the file says: it changes once the file has.
+    ? <input type="checkbox" checked={checked} aria-label={(first?.t === "para" && plain(first.children).trim()) || "Task"} onClick={(e) => { e.preventDefault(); tick(line, !checked); }} />
+    : <input type="checkbox" checked={checked} disabled aria-label={checked ? "Done" : "Not done"} />;
+  return <li class={`task${checked ? " done" : ""}`}>{box}<div>{body}</div></li>;
 }
 
 function block(b: Block, links: Links): VNode {
@@ -93,9 +98,9 @@ function rawParts(text: string, at: { id: string; line: number }[]): ComponentCh
 /**
  * A Markdown file laid out as a page, with the raw text one press away. The page is made of ordinary elements, never of HTML from
  * the file. `openFile` opens another file of the workspace the page was read in. With a `bar` of its own (foldernote/) it is only the page.
- * Without `openFile` the page is a copy from elsewhere (shelf/): its links to files are plain words and its pictures their descriptions.
+ * With `onTick` the boxes of its tasks can be pressed. Without `openFile` the page is a copy from elsewhere (shelf/): its links to files are plain words and its pictures their descriptions.
  */
-export function PageView({ path, text, size, openFile, bar }: { path: string; text: string; size: number; openFile?: (path: string) => void; bar?: ComponentChildren }) {
+export function PageView({ path, text, size, openFile, onTick, bar }: { path: string; text: string; size: number; openFile?: (path: string) => void; onTick?: (line: number, done: boolean) => void; bar?: ComponentChildren }) {
   const only = !!bar || !openFile;
   const [shown, setShown] = useState<Look>(only ? "page" : text.length > LONG ? "text" : look);
   const root = useRef<HTMLDivElement>(null);
@@ -117,14 +122,16 @@ export function PageView({ path, text, size, openFile, bar }: { path: string; te
     look = next;
     setShown(next);
   };
-  const latest = useRef(openFile);
+  const latest = useRef(openFile), ticking = useRef(onTick), canTick = !!onTick;
   latest.current = openFile;
+  ticking.current = onTick;
   const body = useMemo(() => {
     if (shown === "text") return <pre class="markdown">{rawParts(text, page.outline)}</pre>;
     const folder = parentPath(path);
     const links: Links = {
       // A page of the workspace has a folder to run its commands in; a copy from elsewhere (no `openFile`) does not.
       ...(latest.current ? { put: (command: string, steps: string) => putCommandIn(folder, command, steps) } : {}),
+      ...(canTick ? { tick: (line: number, done: boolean) => ticking.current?.(line, done) } : {}),
       file: (p) => { const to = latest.current ? resolveFrom(folder, p) : null; return to && !pathSafety(to).blocked ? to : null; },
       follow: (to) => {
         if ("web" in to) {
@@ -145,7 +152,7 @@ export function PageView({ path, text, size, openFile, bar }: { path: string; te
     };
     if (!text.trim()) return <p class="pv-empty">This file is empty.</p>;
     return <div class="pv-page">{page.blocks.map((b) => block(b, links))}</div>;
-  }, [shown, page, path]);
+  }, [shown, page, path, canTick]);
   const top = Math.min(...page.outline.map((e) => e.level));
   return <div class="pv" ref={root}>
     {only ? bar : <div class="preview-meta pv-seg"><span class="pv-line">Markdown · {formatBytes(size)}</span>

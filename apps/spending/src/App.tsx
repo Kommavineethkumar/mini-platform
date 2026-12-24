@@ -8,9 +8,10 @@ import { asksFirstStep, askTheAgent, Button, Chip, EmptyPanel, ErrorNote, IconBu
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
-import { ASIDE_TEXT, newlyAside } from "./aside";
+import { ASIDE_TEXT, asideKeys, newlyAside } from "./aside";
 import { MONTH_MAX } from "./book";
 import { CategoriesDialog, CurrencyDialog, LimitsDialog } from "./BookDialogs";
+import { CopiesDialog } from "./CopiesDialog";
 import { currencyOf } from "@mini/types/currencies";
 import { homeCurrency } from "@mini/types/region";
 import { addMonths, dayOf, isMonth, monthName, monthOf, monthTitle } from "./days";
@@ -35,7 +36,7 @@ const MARK_MS = 4000;
 const SETTLE_MS = 120;
 
 interface Told { id: number; text: string; bad?: boolean; undo?: Undo | Undo[]; show?: { label: string; run: () => void } }
-type Panel = "so-far" | "limits" | "categories" | "currency" | "import";
+type Panel = "so-far" | "limits" | "categories" | "currency" | "import" | "copies";
 
 /** Today, also past midnight while the app stays open and after the computer slept. */
 function useToday(): string {
@@ -85,7 +86,7 @@ export function App() {
     setBrought(files);
     setPanel("import");
   });
-  const [asked, setAsked] = useState<string | null>(null);
+  const [asked, setAsked] = useState<string | null>(null), [copies, setCopies] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [told, setTold] = useState<Told | null>(null);
   const [said, setSaid] = useState("");
@@ -122,7 +123,13 @@ export function App() {
   }, []);
 
   useEffect(() => { void refresh(); }, [month, today, refresh]);
-  useEffect(() => { if (version) newlyAside((...a) => mini.cap(...a)).then((yes) => { if (yes) tell(ASIDE_TEXT); }, () => { /* asked again with the next change */ }); }, [version]);
+  /** What could not be read was put aside: that is said once, and as long as there are copies the menu leads to them. */
+  async function lookAside(): Promise<void> {
+    const cap: Parameters<typeof asideKeys>[0] = (...a) => mini.cap(...a), keys = await asideKeys(cap);
+    setCopies(keys.length > 0);
+    if (await newlyAside(cap, keys)) tell(ASIDE_TEXT, undefined, seeCopies);
+  }
+  useEffect(() => { if (version) lookAside().catch(() => { /* asked again with the next change */ }); }, [version]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const soon = (): void => { clearTimeout(timer); timer = setTimeout(() => void refresh(), SETTLE_MS); };
@@ -171,6 +178,7 @@ export function App() {
   }
 
   const tell: Desk["tell"] = (message, undo, show) => setTold({ id: ++messages.current, text: message, undo, show });
+  const seeCopies = { label: "See copies", run: () => { setTold(null); setPanel("copies"); } };
   const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
   const showMonth = (m: string): void => { setChosen(m === thisMonth ? null : m); setFilter(null); setNewest(null); };
   const amountOf = (e: EntryOut): string => money.say(minorOf(e.amount, money));
@@ -228,6 +236,7 @@ export function App() {
             <div><Button haspopup="dialog" onClick={() => setPanel("so-far")}>Add the month so far</Button><Button icon="upload" haspopup="dialog" onClick={() => setPanel("import")}>Import a file</Button></div>
             <p class="first-note muted">Have a receipt? <LinkButton size="inline" onClick={fromReceipt}>Add it from a photo or PDF</LinkButton></p>
             <p class="first-note muted">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" onClick={() => setPanel("currency")}>Change currency</LinkButton></p>
+            {copies && <p class="first-note muted">Mini kept a copy of what it could not read. <LinkButton size="inline" onClick={() => setPanel("copies")}>See copies</LinkButton></p>}
           </div>
         </EmptyPanel>
       ) : (
@@ -265,12 +274,14 @@ export function App() {
           <MenuItem icon="upload" onClick={pick(() => setPanel("import"))}>Import a file</MenuItem>
           {data.count > 0 && <MenuItem icon="download" onClick={pick(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}
           <MenuItem icon="download" onClick={pick(() => void download())}>Export everything</MenuItem>
+          {copies && <MenuItem icon="history" onClick={pick(() => setPanel("copies"))}>Kept copies</MenuItem>}
         </Popover>
       )}
       {panel === "so-far" && <SoFarDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "limits" && <LimitsDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "categories" && <CategoriesDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "currency" && <CurrencyDialog desk={desk} onClose={() => setPanel(null)} />}
+      {panel === "copies" && <CopiesDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "import" && <ImportDialog desk={desk} brought={brought} onClose={() => { setPanel(null); setBrought(undefined); }} />}
       {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onClose={() => setEditing(null)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{

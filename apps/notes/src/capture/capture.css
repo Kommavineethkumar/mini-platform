@@ -21,6 +21,7 @@
 .capture-text.notes .md :is(h1, h2, h3) { margin-top: var(--sp-3); font-size: var(--fs-lead); }
 .capture-text.notes .md > :first-child { margin-top: 0; }
 .capture-bookmark { display: flex; flex-direction: column; gap: var(--sp-05); white-space: normal; }
+.capture-code { margin-bottom: 0; white-space: pre; overflow-wrap: normal; font-family: var(--mono); line-height: 1.55; }
 .capture-count { display: block; margin-top: var(--sp-1); }
 .capture-picker { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 /* At least five rows tall, so Cancel and Save stay where they are while the notes load or a search finds none. */

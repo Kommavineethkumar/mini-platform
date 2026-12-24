@@ -14,8 +14,7 @@ import { lookForSchedule } from "../pageDates";
 import { boot, dispatch, uid } from "../state";
 import { openMenuGroup } from "../test-support/moreMenu";
 
-// biome-ignore lint/suspicious/noExplicitAny: a band command's input and answer are whatever that command takes
-const handlers = new Map<string, (input: any) => any>();
+const handlers = new Map<string, (input: unknown) => unknown>();
 let root: HTMLElement;
 let spies: { mockRestore(): void }[];
 const LABEL = "Add dates from this page…";

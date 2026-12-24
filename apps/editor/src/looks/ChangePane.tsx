@@ -5,7 +5,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ago, Button, Dialog, ErrorNote, Field, formatShortcut, Icon, IconButton, LinkButton, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { count, nameOf } from "../comments/model";
 import { changedParts, type DiffRow, diffStats, type LineRow } from "../diff";
 import { fileIcon } from "../fileIcon";
