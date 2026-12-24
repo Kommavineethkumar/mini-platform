@@ -30,3 +30,13 @@
 .pt-doc-note .pt-doc-acts { margin-top: var(--sp-1); }
 .pt-doc-page { padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); }
 .pt-doc-body details > summary { cursor: pointer; }
+.pt-doc-left, .pt-doc-outcome ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.pt-doc-left { padding-left: var(--sp-25); border-left: 2px solid var(--hair2); }
+.pt-doc-late, .pt-doc-newer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.pt-doc-late > .muted { font-size: var(--fs-sm); }
+.pt-doc-outcome > div { max-width: 100%; }
+.pt-doc-outcome > div > ul { margin-top: var(--sp-1); }
+.pt-doc-tasks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.pt-doc-tasks > li { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.pt-doc-tasks > li > span:last-child { min-width: 0; }
+.pt-doc-task { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--sp-25); }
