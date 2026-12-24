@@ -1,5 +1,5 @@
 // What the team shares where Cookbook is not open: its dishes in "Find a dish", its dinner tonight and its shopping in the widgets, and
-// all three for an agent. All of it from the copy on this device (teamCopy.ts), so what is older than today says which day it was read.
+// all three for an agent. All of it from the copy on this device (@mini/sdk/teamCopy), so what is older than today says which day it was read.
 // A worker can not write in the team's rooms, so each opens in Cookbook to be changed. Pure.
 import type { DateItem } from "@mini/sdk/dates";
 import type { LauncherSection, WidgetItem } from "@mini/types";
@@ -10,7 +10,7 @@ import { findDishes, minutesText } from "./dish";
 import { counted, listed } from "./sentences";
 import { type Person, readShared, type SharedValue, sharedOut, youGet } from "./shared";
 import { capital } from "./shopping";
-import { type Copy, TEAM_WORDS } from "./teamCopy";
+import { type Copy, TEAM_WORDS } from "@mini/sdk/teamCopy";
 import { readTeamDishes, teamRow, type TeamRow, type TeamValue } from "./teamDishes";
 import { isOver, readTrips, tripText, type TripValue, tripWhen } from "./trips";
 

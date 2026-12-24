@@ -6,8 +6,9 @@ import { CODES_MAX, type Code, type CodeRow, contentOf, countText, type Fields, 
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 interface Which { id?: string; name?: string }
 export type Actions = {
-  "qrcodes.make.v1": { input: Fields & Which & { kind?: Kind }; output: { text: string; svg: string; name?: string } };
+  "qrcodes.make.v1": { input: Fields & Which & { kind?: Kind }; output: { text: string; svg: string; name?: string; kind?: Kind; fields?: Fields } };
   "qrcodes.save.v1": { input: Fields & { name?: string; kind?: Kind }; output: { code: CodeRow; undo: Undo } };
+  "qrcodes.change.v1": { input: Fields & { id: string; name?: string; kind?: Kind }; output: { code: CodeRow; undo: Undo } };
   "qrcodes.list.v1": { input: { query?: string }; output: { summary: string; codes: CodeRow[] } };
   "qrcodes.delete.v1": { input: Which; output: { name: string; undo: Undo } };
   "qrcodes.restore.v1": { input: { id: string }; output: { code: CodeRow } };
@@ -16,7 +17,7 @@ export type Actions = {
 };
 
 const CODE = "code:", BIN = "bin:", APP = "dev.mini.qrcodes";
-/** A deleted code may hold a Wi-Fi password, so it does not wait long. */
+/** A deleted code, or a code as it was before a change, may hold a Wi-Fi password, so it does not wait long. */
 const BIN_MS = 24 * 60 * 60 * 1000;
 const WIDGET_ROWS = 12, SCREEN_ROWS = 100;
 
@@ -47,9 +48,9 @@ async function sweep(ctx: WorkerCtx): Promise<void> {
   if (keys.length) await ctx.cap("storage.kv", "deleteMany", { keys: keys.slice(0, 400) });
 }
 
-/** Moves a record from one key to another in one step, so it is never in neither place. */
-async function move(ctx: WorkerCtx, from: string, was: unknown, to: string, now: unknown): Promise<void> {
-  const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [from]: { present: true, value: was } }, entries: { [to]: now }, deleteKeys: [from] });
+/** Writes everything in one step, and only while the record at `from` still is what was read, so no code is ever lost halfway. */
+async function swap(ctx: WorkerCtx, from: string, was: unknown, entries: Record<string, unknown>, deleteKeys: string[] = []): Promise<void> {
+  const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [from]: { present: true, value: was } }, entries, deleteKeys });
   if (!swapped) throw problem("This was changed somewhere else just now. Try again.", "conflict");
 }
 
@@ -58,7 +59,7 @@ export default defineWorker<Actions>({
     const old = input?.id || (input?.name && input.kind === undefined) ? await saved(ctx, input) : null;
     const { kind, fields } = old ?? given(input);
     const text = contentOf(kind, fields);
-    return { text, svg: qrSvg(encodeQr(text), { title: old ? `QR code: ${old.name}` : "QR code" }), ...(old ? { name: old.name } : {}) };
+    return { text, svg: qrSvg(encodeQr(text), { title: old ? `QR code: ${old.name}` : "QR code" }), ...(old ? { name: old.name, kind, fields } : {}) };
   },
 
   async "qrcodes.save.v1"(input, ctx) {
@@ -66,6 +67,17 @@ export default defineWorker<Actions>({
     if ((await entriesOf(ctx, CODE)).length >= CODES_MAX) throw problem(`There is room for ${CODES_MAX} saved codes. Delete one you no longer need.`, "limit");
     await ctx.cap("storage.kv", "set", { key: CODE + code.id, value: code });
     return { code: rowOf(code), undo: { action: "qrcodes.delete.v1", input: { id: code.id }, title: `Delete “${code.name}”` } };
+  },
+
+  /** Only what is given changes; of another kind, only what is given is in it. The code as it was goes where deleted ones go, so an undo carries no password. */
+  async "qrcodes.change.v1"(input, ctx) {
+    const id = String(input?.id ?? ""), value = id ? await storedAt(ctx, CODE + id) : null, old = readCode(value);
+    if (!old) throw problem("That code is not saved any more.", "not_found");
+    const { kind, fields } = given({ ...input, kind: input.kind ?? old.kind });
+    const code = newCode(id, input.name ?? old.name, kind, kind === old.kind ? { ...old.fields, ...fields } : fields, old.made);
+    await sweep(ctx);
+    await swap(ctx, CODE + id, value, { [CODE + id]: code, [BIN + id]: { v: 1, at: Date.now(), code: old } satisfies Binned });
+    return { code: rowOf(code), undo: { action: "qrcodes.restore.v1", input: { id }, title: `Put “${old.name}” back as it was` } };
   },
 
   async "qrcodes.list.v1"(input, ctx) {
@@ -78,14 +90,14 @@ export default defineWorker<Actions>({
     const { id } = await saved(ctx, input), value = await storedAt(ctx, CODE + id), code = readCode(value);
     if (!code) throw problem("That code is not saved any more.", "not_found");
     await sweep(ctx);
-    await move(ctx, CODE + id, value, BIN + id, { v: 1, at: Date.now(), code } satisfies Binned);
+    await swap(ctx, CODE + id, value, { [BIN + id]: { v: 1, at: Date.now(), code } satisfies Binned }, [CODE + id]);
     return { name: code.name, undo: { action: "qrcodes.restore.v1", input: { id }, title: `Bring back “${code.name}”` } };
   },
 
   async "qrcodes.restore.v1"(input, ctx) {
     const id = String(input?.id ?? ""), value = await storedAt(ctx, BIN + id), code = readCode((value as Partial<Binned> | null)?.code);
     if (!code) throw problem("That was deleted for good, or is already back.", "not_found");
-    await move(ctx, BIN + id, value, CODE + id, code);
+    await swap(ctx, BIN + id, value, { [CODE + id]: code }, [BIN + id]);
     return { code: rowOf(code) };
   },
 

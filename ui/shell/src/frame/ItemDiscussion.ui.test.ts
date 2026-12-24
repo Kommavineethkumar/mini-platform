@@ -1389,6 +1389,26 @@ describe("an item whose app has its own place to talk", () => {
     expect(root.querySelector("button")).toBeNull();
     expect(discussionPaletteCommands().map((c) => c.name)).toEqual(["discuss.copyLink"]);
   });
+
+  it.each([[[], [HAND_OVER, LOOK, COPY_LINK]], [["Yours now"], [DISCUSS, HAND_OVER, LOOK, COPY_LINK]]])("can be handed over from Mini, and is talked about there only once something was said: %j", async (words, rows) => {
+    if (words.length) talk("launch", words);
+    await show(); focusedId.value = "p";
+    await act(async () => { sharedSaid("p", { appId: CANVAS, viewId: "main", key: "launch", title: "Launch plan", bound: team as never, discussion: "handOver" }); });
+    await flush();
+    expect(sharedInfoOf(view()).available).toBe(true);
+    expect(discussionPaletteCommands().map((c) => c.name)).toEqual(rows);
+    await act(async () => { expect(runDiscussionCommand(DISCUSS)).toBe(words.length > 0); });
+  });
+
+  it.each([["Cancel", "handOver", false], ["Escape", "handOver", false], ["Cancel", undefined, true]] as const)("with nothing said yet, %s in the hand-over leaves no second place to talk: %s", async (way, discussion, stays) => {
+    await show(); focusedId.value = "p";
+    await act(async () => { sharedSaid("p", { appId: CANVAS, viewId: "main", key: "launch", title: "Launch plan", bound: team as never, ...(discussion ? { discussion } : {}) }); });
+    await flush(); await open({ hand: true }); await flush(200);
+    expect(sheet().textContent).not.toContain("Say something about this");
+    if (way === "Cancel") await click(button("Cancel", sheet())); else await press(must(sheet().querySelector<HTMLInputElement>('input[type="search"]')), "Escape");
+    await flush(200);
+    expect(!!discussionSheet.value).toBe(stays);
+  });
 });
 
 describe("who may only look", () => {

@@ -46,7 +46,7 @@ describe("files of other apps", () => {
     const r = await run("vehicles.import.v1", { text: FUELIO, name: "fuelio.csv" });
     expect(r.message).toBe("Added 3 fill-ups and 2 entries of work to Old Swift.");
     const b = await book();
-    expect(b.fills.map((f) => f.replace(/[^\d ,.a-z-]/g, ""))).toEqual(["2026-12-10 30.5 l, 3,111, at 10,900 km", "2026-11-20 30 l, 3,000, at 10,300 km", "2026-11-01 20 l, 2,000, at 10,000 km, not a full tank, missed"]);
+    expect(b.fills.map((f) => f.replace(/[^\d ,.a-zA-Z-]/g, ""))).toEqual(["2026-12-10 30.5 L, 3,111, at 10,900 km", "2026-11-20 30 L, 3,000, at 10,300 km", "2026-11-01 20 L, 2,000, at 10,000 km, not a full tank, missed"]);
     expect(b.works).toEqual(["2026-11-16 Service - -", "2026-11-15 New tyres 10200 8000 two of them"]);
     expect(await run("vehicles.import.preview.v1", { text: FUELIO, vehicle: r.vehicle })).toMatchObject({ adds: 0, message: "Nothing to add." });
     expect((await run("vehicles.import.undo.v1", { id: r.id })).message).toBe("Took back 5 entries from fuelio.csv.");
