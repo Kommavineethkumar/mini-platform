@@ -35,7 +35,7 @@ export interface QuickRow {
 export const quickOf = (it: PaletteItem | undefined): QuickRow | null => (it?.id.startsWith(PREFIX) ? (it.data as QuickRow) : null);
 
 /** What Return does, for the foot and the button. */
-export const quickVerb = (r: QuickRow): string => (r.ask ? "choose a time" : r.quick.kind === "reminder" ? "set it" : r.quick.kind === "focus" ? "start it" : "add it");
+export const quickVerb = (r: QuickRow): string => (r.ask ? (r.quick.title ? "choose a time" : "fill it in") : r.quick.kind === "reminder" ? "set it" : r.quick.kind === "focus" ? "start it" : "add it");
 
 // ---------------------------------------------------------------- days and times in words
 

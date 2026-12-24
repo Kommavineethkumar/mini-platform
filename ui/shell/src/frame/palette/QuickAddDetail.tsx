@@ -10,7 +10,7 @@ export function QuickAddDetail({ row, verb, asking, onRun, onChange }: { row: Qu
       {!asking && (
         <div class="pal-quick-acts">
           {!row.ask && <Button kind="primary" size="sm" onClick={onRun}>{verb}</Button>}
-          <Button kind={row.ask ? "primary" : undefined} size="sm" icon="edit" onClick={onChange}>{row.ask ? "Choose a time" : "Change it first"}</Button>
+          <Button kind={row.ask ? "primary" : undefined} size="sm" icon="edit" onClick={onChange}>{row.ask ? verb : "Change it first"}</Button>
           <span class="muted"><Kbd>{formatShortcut("Tab")}</Kbd></span>
         </div>
       )}
