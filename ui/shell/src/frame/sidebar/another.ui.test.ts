@@ -51,6 +51,29 @@ it("opens another view when the app is at work, and keeps the one at work", asyn
   expect(openRows.value.map((r) => [r.appId, r.working])).toEqual([["builder", true]]);
 });
 
+it("going back to a place in an item opens another view when the asked one shows something else", async () => {
+  const first = openView({ appId: "builder" }) as string;
+  sidebarEntries.value = [row("app:a", first), row("app:b", undefined, { pinned: true })];
+  answer = (_to, name) => (name === "sidebar.action" ? { another: { project: "b", place: 1 } } : { ok: true });
+  await sidebarCommand(kept(1), "action", { action: "place" });
+  expect(front()).toMatchObject({ appId: "builder", params: { project: "b", place: 1 } });
+  expect(parked.value.map((p) => p.item.id)).toEqual([first]);
+  // Only for a place: any other action's answer opens nothing.
+  await sidebarCommand(kept(1), "action", { action: "unpin" });
+  expect(layout.value.items).toHaveLength(1);
+  expect(parked.value.map((p) => p.item.id)).toEqual([first]);
+});
+
+it("going back to a place in an item brings back the hidden view that shows it", async () => {
+  const first = openView({ appId: "builder" }) as string;
+  const second = openView({ appId: "builder", newInstance: true, placement: "replace" }) as string;
+  sidebarEntries.value = [row("app:a", first, { pinned: true }), row("app:b", second)];
+  await sidebarCommand(kept(0), "action", { action: "place" });
+  expect(front()?.id).toBe(first);
+  expect(asked.at(-1)).toMatchObject({ to: first, name: "sidebar.action", args: { id: "app:a", action: "place" } });
+  expect(parked.value.map((p) => p.item.id)).toEqual([second]);
+});
+
 it("a row brings back its own view, not the one used last", async () => {
   const first = openView({ appId: "builder" }) as string;
   const second = openView({ appId: "builder", newInstance: true, placement: "replace" }) as string;
