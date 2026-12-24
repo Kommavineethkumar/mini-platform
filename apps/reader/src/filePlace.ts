@@ -84,3 +84,6 @@ export class FilePlaces {
     return this.writes;
   }
 }
+
+/** What a file inside the workspace folder is known by in that storage, without its name. */
+export const pathId = (path: string): Promise<string> => fingerprint(new TextEncoder().encode(`path:${path}`));

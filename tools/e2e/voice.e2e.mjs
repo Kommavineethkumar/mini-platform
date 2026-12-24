@@ -1,9 +1,9 @@
-// Voice (dev.mini.voice) against the real binary: its own view (Talk to Mini / Team debrief / Settings), settings that persist.
+// Voice (dev.mini.voice) against the real binary: its own view (Talk / Read aloud / Debrief / Settings), settings that persist.
 //
 //   node tools/e2e/voice.e2e.mjs --binary target/release/mini   (or MINI_E2E_BINARY=...)
 //
 // No speech model and no microphone are set up here, so what is checked is what a person sees then: the "set up a voice model"
-// card, the controls, the settings that are saved and read back after a reload, and the Team debrief tab.
+// card, the controls, the settings that are saved and read back after a reload, and the Debrief tab.
 import assert from "node:assert/strict";
 import { check, done, setup } from "./lib.mjs";
 
@@ -13,9 +13,9 @@ const mic = (frame) => frame.getByRole("button", { name: "Start talking" });
 try {
   const { frame } = await open();
 
-  await check("the view opens on Talk to Mini, calm, with the main agent as target when there is a choice", async () => {
-    await frame.getByRole("tab", { name: "Talk to Mini" }).waitFor();
-    assert.equal(await frame.getByRole("tab", { name: "Talk to Mini" }).getAttribute("aria-selected"), "true");
+  await check("the view opens on Talk, calm, with the main agent as target when there is a choice", async () => {
+    await frame.getByRole("tab", { name: "Talk", exact: true }).waitFor();
+    assert.equal(await frame.getByRole("tab", { name: "Talk", exact: true }).getAttribute("aria-selected"), "true");
     await mic(frame).waitFor();
     // The "Talk to" picker shows only when there are bots to choose from.
     if (await frame.getByRole("button", { name: /^Talk to\b/ }).count()) await frame.waitForSelector("text=Your main agent");
@@ -40,12 +40,12 @@ try {
     await mic(frame).waitFor();
   });
 
-  await check("Team debrief tab opens and Talk to Mini comes back", async () => {
-    await frame.getByRole("tab", { name: "Team debrief" }).click();
-    assert.equal(await frame.getByRole("tab", { name: "Team debrief" }).getAttribute("aria-selected"), "true");
-    await frame.getByRole("tab", { name: "Talk to Mini" }).click();
+  await check("Debrief tab opens and Talk comes back", async () => {
+    await frame.getByRole("tab", { name: "Debrief", exact: true }).click();
+    assert.equal(await frame.getByRole("tab", { name: "Debrief", exact: true }).getAttribute("aria-selected"), "true");
+    await frame.getByRole("tab", { name: "Talk", exact: true }).click();
     await mic(frame).waitFor();
-    assert.equal(await frame.getByRole("tab", { name: "Talk to Mini" }).getAttribute("aria-selected"), "true");
+    assert.equal(await frame.getByRole("tab", { name: "Talk", exact: true }).getAttribute("aria-selected"), "true");
   });
 
   // Settings opens on four rows; the rest are under "More voice options" (opened here, so every control can be checked).

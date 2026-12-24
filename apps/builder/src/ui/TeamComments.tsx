@@ -73,7 +73,7 @@ export function TeamComments({ comments, number, onPart, onChange, onDone, onUns
 }
 
 const SayHead = ({ c, number }: { c: TeamComment; number: number }) => (
-  <p class="bd-say-head"><b>{c.by}</b> <span class="muted small num">{[c.waiting ? "Waiting to send" : ago(c.at), c.number !== number && `on version ${c.number}`, c.done && "done"].filter(Boolean).join(", ")}</span></p>
+  <p class="bd-say-head"><b>{c.by}</b> <span class="muted small num">{[c.waiting ? "Waiting to send" : ago(c.at), c.number !== number && `on version ${c.number}`, c.done && (c.doneIn ? `done in version ${c.doneIn}` : "done")].filter(Boolean).join(", ")}</span></p>
 );
 
 /** Enter sends, as in the box for a comment. What was typed stays when it could not be sent. */
