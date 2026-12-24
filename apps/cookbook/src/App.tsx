@@ -3,7 +3,7 @@
 import { type BroughtFile, useBrought } from "@mini/bring";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
-import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus, Waiting } from "@mini/kit";
+import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, openedFrom, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus, Waiting } from "@mini/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type DishOut, toBuyText } from "./answers";
 import { call, type Desk, type Done, type ToastExtra, type Undo, words } from "./api";
@@ -183,9 +183,10 @@ export function App() {
   useEffect(() => { mini.ui.setTitle("Cookbook", state); }, [state]);
 
   /** The last message, and its Undo, stay behind with the screen it was about. */
-  const go = (to: Screen): void => { setScreen(to); setToasts([]); root.current?.parentElement?.scrollTo?.({ top: 0 }); };
-  /** Back to the lists, with the focus on the dish or the dinner the person was in. */
-  const leave = (id?: string): void => { go({ at: "tab" }); focusSoon(() => (id ? root.current?.querySelector<HTMLElement>(`[data-dish="${CSS.escape(id)}"]`) : null) ?? root.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")); };
+  const go = (to: Screen): void => { if (screen.at === "tab" && to.at !== "tab") opener.current = openedFrom(); setScreen(to); setToasts([]); root.current?.parentElement?.scrollTo?.({ top: 0 }); };
+  /** Back to the lists, with the focus on the dish or the dinner the person was in, else on the button that brought them here. */
+  const opener = useRef<ReturnType<typeof openedFrom> | null>(null);
+  const leave = (id?: string): void => { const from = opener.current; go({ at: "tab" }); focusSoon(() => (id ? root.current?.querySelector<HTMLElement>(`[data-dish="${CSS.escape(id)}"]`) : null) ?? from?.(root.current) ?? root.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")); };
 
   const show = (text: string, actions: StackToast["actions"], icon: string): void => { const id = ++ids; setToasts([{ id, text, icon, duration: UNDO_WINDOW_MS, actions }]); };
   const fail = (e: unknown): void => show(words(e), undefined, "info");

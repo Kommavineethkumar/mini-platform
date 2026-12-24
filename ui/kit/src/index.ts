@@ -44,6 +44,7 @@ export { RadioGroup } from "./radioGroup";
 export * from "./grid";
 export { useKeepFocus } from "./focusPlace";
 export { asksFirstStep, useFirstField } from "./firstStep";
+export { openedFrom } from "./openedFrom";
 export * from "./textScale";
 export * from "./textFont";
 export * from "./flip";
