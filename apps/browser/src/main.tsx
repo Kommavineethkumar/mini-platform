@@ -49,6 +49,7 @@ import { piecesLabOn, watchPieces } from "./pieces/piecesLab";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
 import { watchProjectTabs } from "./projectTabs";
+import { watchWorkspaceNames } from "./historyWhere";
 import { postShell } from "./shell";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
 import { watchSitesWait } from "./sitesWait";
@@ -82,6 +83,8 @@ watchProjectHere(mini);
 watchMakeApp(mini);
 // And which tabs are in any project, so what is kept of one that closes outlasts recently closed tabs (projectTabs.ts).
 watchProjectTabs(mini);
+// History by workspace (historyWhere.ts): what the person's other workspaces are called, for the rows of History.
+watchWorkspaceNames(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));
