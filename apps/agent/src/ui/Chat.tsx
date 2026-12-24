@@ -24,6 +24,7 @@ import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { inShell, openView } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
+import { useAskAbout } from "./AskAbout";
 import { MessageMenu } from "./MessageMenu";
 import { makeRoutine } from "./routineFromChat";
 import { justSent, useSentMotion, useThreadSettle } from "./motion";
@@ -1084,6 +1085,7 @@ export function Chat({ c }: { c: Controller }) {
   // Pinch to shorten (labs, `labsZoom`): a pinch on the conversation shortens the finished replies and folds the steps.
   const zoom = useChatZoom(c, convId);
   const scroller = useCallback(() => scroll.current, []);
+  useAskAbout(c, scroller);
   const noModels = s.modelsLoaded && !s.models.length;
   // On a narrow screen the chat list is a drawer over the thread: picking a chat closes it.
   const drawer = !wide && listOpen;

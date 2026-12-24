@@ -70,6 +70,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "escape", label: "Close find", group: "Find in this chat" },
   { keys: "enter", label: "Open the first match", group: "Search chats" },
   { keys: "down", label: "Go to the list (Up from its first row goes back)", group: "Search chats" },
+  { keys: "mod+shift+a", label: "Quote the words you selected in the message box", group: "This chat" },
   { keys: "@", label: "Mention a bot, skill, memory or file", group: "Message box" },
 ];
 
