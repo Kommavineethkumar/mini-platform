@@ -28,7 +28,7 @@ import { BotFace } from "./BotFace";
 import { BotWorking } from "./bots/Working";
 import { LookOffer, LookSheet, LookThread, useBotLooks } from "./bots/Looks";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
-import { inShell, openView, toast } from "./common";
+import { type ChecklistHelp, inShell, openView, toast } from "./common";
 import { KeptAnswers } from "./KeptAnswers";
 import { UndoNote } from "./UndoNote";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
@@ -381,6 +381,9 @@ export function HeaderMore({ items, color, attention }: { items: readonly BarIte
 export function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
   const el = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
+  // Where the thread stood when it was last seen or put at its end: only a person goes up from there.
+  const top = useRef(0);
+  const toEnd = (node: HTMLElement) => { node.scrollTop = node.scrollHeight; top.current = node.scrollTop; };
   const detach = useRef<(() => void) | undefined>(undefined);
   // A callback ref, not a mount effect: the thread element unmounts whenever the person visits Tasks, Mail or a branch compare and
   // returns as a new node, so the listener and observer must follow whichever element is live.
@@ -394,7 +397,7 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
     let raf = 0, last = node.scrollHeight, low = last;
     const pinNow = () => {
       raf = 0;
-      if (pinned.current) node.scrollTop = node.scrollHeight;
+      if (pinned.current) toEnd(node);
     };
     const schedulePin = () => {
       low = Math.min(low, node.scrollHeight);
@@ -403,12 +406,14 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
       else pinNow();
     };
     // A thread that got shorter (an approval card goes once it is answered) scrolls by itself, and may have grown again by the time that
-    // is told. It was at its end then, so it is not a person who went up.
+    // is told. It was at its end then, so it is not a person who went up. Nor is it when the thread grew before its own last move down
+    // was told (a question that comes right after a message was sent): it stands no higher than it did.
     const on = () => {
       const foot = node.scrollTop + node.clientHeight, end = node.scrollHeight - foot < 80;
-      if (!end && pinned.current && low < last && low - foot < 80) schedulePin();
+      if (!end && pinned.current && ((low < last && low - foot < 80) || (top.current > 0 && node.scrollTop >= top.current))) schedulePin();
       else pinned.current = end;
       last = low = node.scrollHeight;
+      top.current = node.scrollTop;
     };
     node.addEventListener("scroll", on, { passive: true });
     // Follow thread growth once per frame via ResizeObserver on direct children (avoids synchronous reflow on every DOM charData mutation).
@@ -425,6 +430,8 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
     // Without resize notifications, text inside an existing reply can still grow the thread.
     const mo = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { syncObserved(); schedulePin(); });
     syncObserved();
+    // Its own box too: a line that comes over the message box, or a longer message in it, takes the thread's last lines away.
+    ro?.observe(node);
     mo?.observe(node, { childList: true, subtree: !ro, characterData: !ro });
     detach.current = () => {
       if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
@@ -439,14 +446,14 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
     const node = el.current;
     if (!node || chatId === undefined) return;
     pinned.current = true;
-    node.scrollTop = node.scrollHeight;
+    toEnd(node);
   }, [chatId]);
   const said = useRef({ chatId, sent });
   useEffect(() => {
     if (said.current.chatId === chatId && sent === said.current.sent + 1) pinned.current = true;
     said.current = { chatId, sent };
     const node = el.current;
-    if (node && pinned.current) node.scrollTop = node.scrollHeight;
+    if (node && pinned.current) toEnd(node);
   }, [dep]);
   return { attach, el };
 }
@@ -1162,6 +1169,8 @@ export function Chat({ c }: { c: Controller }) {
   const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   const shares = useShares(c, team, convId);
+  // Lines of this chat's checklist that teammates took on (team/TipLine.tsx).
+  const [helped, setHelped] = useState<ChecklistHelp | undefined>();
   const said = s.conv?.items, reaches = useMemo(() => said ? reachesOf(said, shares.sent) : [], [said, shares.sent]);
   /** A message with the line under it up to which the team can read this chat. Beside it, not round it, so the message stays as it is. */
   const withReach = (id: string, message: ComponentChild): ComponentChild[] => {
@@ -1511,10 +1520,10 @@ export function Chat({ c }: { c: Controller }) {
         {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
         {team.door && Object.keys(team.door.asks).length > 0 && <LazyAnswerLine key={`ask-${team.door.scope.key}`} c={c} s={s} door={team.door} chatId={convId} />}
         {page === "chat" && team.door?.kept && !team.guiding && guideCovers(conv, { project: team.door.scope.projectId }) && <LazyGuideLine key={`guide-${team.door.scope.key}`} c={c} scope={team.door.scope} kept={team.door.kept} onSee={team.door.guide} />}
-        {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} onSee={team.see} />}
+        {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} todo={c.todoItems()} onHelp={setHelped} onSee={team.see} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
         {(replay !== undefined || checkpoints) && page === "chat" && <div class="ag-above-box"><GoBackNote c={c} s={s} lab={replay !== undefined} /></div>}
-        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <><HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} />{team.door && <LazyTeamNews key={team.door.scope.key} c={c} door={team.door} onAll={() => setPage("shared")} />}</> } : undefined} />
+        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} {...(helped ? { help: helped } : {})} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <><HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} />{team.door && <LazyTeamNews key={team.door.scope.key} c={c} door={team.door} onAll={() => setPage("shared")} />}</> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
