@@ -320,6 +320,12 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .int-in > p, .int-in > div > p[role] { margin: 0; }
 .int-in > div:has(> p[role="alert"]) { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
 /* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
+.hist-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-25); align-items: center; }
+.hist-search { flex: 1 1 10rem; max-width: 320px; min-width: 0; }
+.hist-day { width: 11rem; }
+.hist-site { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.hist-site > .btn { max-width: 100%; }
+.hist-site-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-rows { list-style-type: ""; margin: 0; padding: 0; }
 .hist-row { display: flex; align-items: center; gap: var(--sp-25); height: 34px; padding: 0 var(--sp-2); border-radius: var(--c-row-r, 7px); }
 .hist-row:hover { background: var(--c-row-hov-c, var(--hover)); }

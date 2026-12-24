@@ -3707,3 +3707,73 @@ describe("Import bookmarks or tabs…: open tabs", () => {
     expect(q(".imp-status")?.textContent).toBe("The bookmarks workspace changed. Choose the bookmark file again.");
   });
 });
+
+describe("History: one site, one day", () => {
+  const noon = (daysAgo: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - daysAgo); return d.getTime(); };
+  const visits = [
+    { url: "https://maps.fixture.invalid/", title: "Maps", visitedAt: noon(9), by: "you" as const },
+    { url: "https://www.shop.fixture.invalid/lamps", title: "Lamps", visitedAt: noon(3), by: "you" as const },
+    { url: "https://news.fixture.invalid/", title: "News", visitedAt: noon(3) + 1, by: "you" as const },
+    { url: "https://shop.fixture.invalid/chairs", title: "Chairs", visitedAt: noon(1), by: "agent" as const },
+  ];
+  const show = async () => {
+    S.history.value = visits; S.hostHistory.value = [];
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await act(() => { S.hostHistoryStatus.value = undefined; });
+  };
+  const titles = () => [...root.querySelectorAll(".hist-row .ti")].map((x) => x.textContent);
+  const day = () => q<HTMLSelectElement>('select[aria-label="Day"]');
+  const pickDay = (value: string) => act(() => { const el = must(day(), "Day"); el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  const moreFromSite = async (row: string) => {
+    await act(() => must(byLabel(`More for ${row}`), "More").click());
+    await act(() => must([...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes("More from this site")), "row").click());
+  };
+  afterEach(() => { S.history.value = []; });
+
+  it("shows only one site from a row's menu, with the keyboard on the chip that leads back", async () => {
+    await show();
+    await moreFromSite("Lamps");
+    expect(titles()).toEqual(["Chairs", "Lamps"]); // www. is the same site
+    expect(q(".hist-found")?.textContent).toBe("2 found");
+    const chip = must(byLabel("Only shop.fixture.invalid. Show every site"), "chip");
+    expect(document.activeElement).toBe(chip);
+    await act(() => must(byLabel("More for Lamps"), "More").click());
+    expect(document.body.querySelector('[role="menu"]')?.textContent).not.toContain("More from this site");
+    await act(() => must(byLabel("More for Lamps"), "More").click()); // closes its menu again
+    await act(() => chip.click());
+    expect(titles()).toHaveLength(4);
+    expect(document.activeElement).toBe(q('input[placeholder="Search history"]'));
+  });
+
+  it("lists only the days that hold pages, and shows the one chosen", async () => {
+    await show();
+    const options = [...must(day(), "Day").options];
+    expect(options.map((o) => o.textContent).slice(0, 2)).toEqual(["Any day", "Yesterday"]);
+    expect(options).toHaveLength(4);
+    await pickDay(must(options[2]).value);
+    expect(titles()).toEqual(["News", "Lamps"]);
+    await moreFromSite("News"); // a site is shown over every day
+    expect(titles()).toEqual(["News"]);
+    expect(day()?.value).toBe("");
+  });
+
+  it("offers all of history again when nothing fits the site and the day", async () => {
+    await show();
+    await moreFromSite("News");
+    await pickDay(must(must(day()).options[1]).value);
+    expect(root.textContent).toContain("No matching pages");
+    expect(root.textContent).toContain("Nothing here fits everything you chose.");
+    await act(() => must(btn("Show all history")).click());
+    expect(titles()).toHaveLength(4);
+  });
+
+  it("goes back to every day when the chosen day's last page is removed, and offers no Day for a single day", async () => {
+    await show();
+    await pickDay(must(must(day()).options[3]).value);
+    expect(titles()).toEqual(["Maps"]);
+    await act(() => { S.history.value = visits.slice(1); });
+    expect(titles()).toHaveLength(3);
+    await act(() => { S.history.value = visits.slice(3); });
+    expect(day()).toBeNull();
+  });
+});

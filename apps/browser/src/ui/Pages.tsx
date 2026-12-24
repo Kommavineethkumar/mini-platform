@@ -12,7 +12,7 @@ import { TAB_IMPORT_MAX, parseTabFile, selectTabs, type TabImport } from "../cor
 import { quietToast } from "../live";
 import { RenameField, type RenameResult } from "./RenameField";
 import { createPortal } from "preact/compat";
-import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
+import { HISTORY_RANGES, countSince, groupByDay, historyDays, historySite, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
 import type { Bookmark, BookmarkFolder, HistoryEntry, SearchChoice } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
 import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls, readBookmarkOrder, sortBookmarks, type BookmarkOrder, type FolderReceipt } from "../core/bookmarks";
@@ -798,6 +798,9 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   onShown?(): void }) {
   const [q, setQ] = useState("");
   const [by, setBy] = useState<"all" | "you" | "agent">("all");
+  // One site's visits ("More from this site" in a row's menu), and one day's (the Day list). "" is all of them.
+  const [site, setSite] = useState("");
+  const [pickedDay, setDay] = useState("");
   useEffect(() => { onShown?.(); }, []);
   // BRW-18: Clear history asks which range (the last hour, today, everything), then a confirm that names the count.
   type HistoryClearReview = { workspace: string | undefined; range: HistoryRange; since: number; count: number; more: boolean; final: boolean };
@@ -968,13 +971,17 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   };
   // Drawn a part at a time. One more than the part is looked for, so the list knows whether older pages are left.
   const [limit, setLimit] = useState(HISTORY_PAGE_STEP);
-  useEffect(() => { setLimit(HISTORY_PAGE_STEP); }, [q, by]);
-  const matching = useMemo(() => searchHistory(allHistory.value, q, limit + 1, by === "all" ? undefined : by), [allHistory.value, q, by, limit]);
+  const days = useMemo(() => historyDays(allHistory.value), [allHistory.value]);
+  // A day whose last page was removed is no longer in the list: every day shows again.
+  const day = days.find((d) => String(d.day) === pickedDay);
+  useEffect(() => { setLimit(HISTORY_PAGE_STEP); }, [q, by, site, day?.day]);
+  const matching = useMemo(() => searchHistory(site ? allHistory.value.filter((h) => historySite(h.url) === site) : allHistory.value, q, limit + 1, by === "all" ? undefined : by,
+    day && { since: day.day, until: day.end }), [allHistory.value, q, by, limit, site, day]);
   const older = matching.length > limit;
   const rows = useMemo(() => older ? matching.slice(0, limit) : matching, [matching, older, limit]);
   const groups = useMemo(() => groupByDay(rows), [rows]);
   const words = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
-  const narrowed = !!words.length || by !== "all";
+  const narrowed = !!words.length || by !== "all" || !!site || !!day;
   // Nothing on the page: there is nothing to filter by who opened it.
   const nothing = !allHistory.value.length && !closedGroups?.length && !narrowed;
   // Look again: one local read per page shown, afresh each time the page is shown.
@@ -990,7 +997,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   usePageSearchKeys(searchBox, q, () => setQ(""));
   const slowDelete = useDelayed(busy && !restoring);
   // A removed page fades and the others close up; You, Agent or All is another list, and so is one with older pages added. The lines that come and go above push it.
-  useListMotion(list, rows.map(historyRenderKey), { ready: status !== "loading", view: `${by}\u0001${q}\u0001${limit}`, layout: [slowDelete, restoring, done?.text ?? "", deleteProblem].join() });
+  useListMotion(list, rows.map(historyRenderKey), { ready: status !== "loading", view: `${by}\u0001${q}\u0001${limit}\u0001${site}\u0001${day?.day ?? ""}`, layout: [slowDelete, restoring, done?.text ?? "", deleteProblem].join() });
   const pageBox = useRef<HTMLDivElement>(null);
   const pageHead = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => { pageHead.current = pageBox.current?.firstElementChild as HTMLElement | null; });
@@ -1006,6 +1013,18 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   // A page's own menu (right-click or its More button), as on Bookmarks. It opens a page in the profile it was visited in, as a click does.
   const rowMenu = useRowMenu();
   const menuRow = rowMenu.at ? rows.find((h) => historyRenderKey(h) === rowMenu.at?.id) : undefined;
+  // "More from this site" starts from that site alone, over every day: the search and the day it was found with are done.
+  // The keyboard goes to the chip that names the site, which is also the way back.
+  const siteChip = useRef<HTMLSpanElement>(null);
+  const toChip = useRef(false);
+  const showSite = (host: string) => { toChip.current = true; setQ(""); setBy("all"); setDay(""); setSite(host); };
+  useLayoutEffect(() => {
+    if (!toChip.current) return;
+    toChip.current = false;
+    siteChip.current?.querySelector("button")?.focus({ preventScroll: true });
+    siteChip.current?.scrollIntoView?.({ block: "nearest" });
+  }, [site]);
+  const toSearch = () => searchBox.current?.querySelector("input")?.focus();
   useLayoutEffect(() => {
     const at = removedAt.current;
     if (busy || at === undefined) return;
@@ -1098,18 +1117,21 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
         <p role="alert">Browser couldn’t load Mini’s saved history.</p>
         <Button size="sm" onClick={retryHistory}>Retry history</Button>
       </div>}
-      <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
-        <div ref={searchBox} data-page-search="" style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" trailing={slashHint(q)} /></div>
+      <div class="hist-tools">
+        <div ref={searchBox} data-page-search="" class="hist-search"><Field icon="search" value={q} onInput={setQ} placeholder="Search history" trailing={slashHint(q)} /></div>
+        {(days.length > 1 || day) && <div class="hist-day"><Select ariaLabel="Day" value={day ? String(day.day) : ""} onChange={setDay} options={[{ value: "", label: "Any day" }, ...days.map((d) => ({ value: String(d.day), label: d.label }))]} /></div>}
         {!nothing && <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />}
         {narrowed && rows.length > 0 && <span class="hist-found num" role="status">{older ? `First ${rows.length.toLocaleString()} shown` : `${rows.length.toLocaleString()} found`}</span>}
+        {site && <span ref={siteChip} class="hist-site"><Button size="sm" label={`Only ${site}. Show every site`} onClick={() => { setSite(""); toSearch(); }}><span class="hist-site-n">{site}</span><Icon name="x" size={12} /></Button></span>}
       </div>
-      {!rows.length && !status && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."}
-        action={narrowed ? <Button size="sm" onClick={() => { setQ(""); setBy("all"); searchBox.current?.querySelector("input")?.focus(); }}>Show all history</Button> : undefined} />}
-      {onReopenGroup && !viewer?.private && !viewer?.agent && !q && by === "all" && !choosing && !confirm &&
+      {!rows.length && !status && <Empty icon="history" title={narrowed ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : site || day ? "Nothing here fits everything you chose." : "Pages you visit are listed here. Private tabs never appear."}
+        action={narrowed ? <Button size="sm" onClick={() => { setQ(""); setBy("all"); setSite(""); setDay(""); toSearch(); }}>Show all history</Button> : undefined} />}
+      {onReopenGroup && !viewer?.private && !viewer?.agent && !narrowed && !choosing && !confirm &&
         <ClosedGroupsList groups={closedGroups ?? []} onReopen={onReopenGroup} />}
       {menuRow && <PageRowMenu menu={rowMenu} label="Page actions" url={menuRow.url}
         ways={{ background: onOpenBackground && ((u) => onOpenBackground(u, menuRow.by === "you" ? menuRow.profile : undefined)) }}>
         {!findBookmark(bookmarks.value, menuRow.url) && <MenuItem icon="bookmark" onClick={rowMenu.pick(() => bookmarkPage({ url: menuRow.url, title: menuRow.title, private: viewer?.private }))}>Add to bookmarks</MenuItem>}
+        {historySite(menuRow.url) && historySite(menuRow.url) !== site && <MenuItem icon="history" onClick={rowMenu.pick(() => showSite(historySite(menuRow.url)))}>More from this site</MenuItem>}
         <MenuSep />
         <MenuItem icon="x" disabled={busy} onClick={rowMenu.pick(() => removeRow(rowMenu.at?.opener, menuRow))}>Remove from history</MenuItem>
       </PageRowMenu>}
