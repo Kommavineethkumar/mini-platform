@@ -15,6 +15,7 @@ import {
   hyperKeys, isModifierKey, resetTo, spokenChord, type CatalogEntry, type Check, type Os, type Slot,
 } from "../../state/shortcutsModel";
 import { loadCommands } from "../../frame/commandsLoader";
+import { isTab } from "../common/rowKeys";
 import type { PageProps } from "../common/shell";
 import { RowMenu, Setting, SettingGroup } from "./SettingsUi";
 import { Gestures } from "./Gestures";
@@ -133,7 +134,7 @@ export function Shortcuts(props: PageProps) {
   const cancelRecord = () => { setRec(null); say("Recording cancelled. The key did not change."); };
   const onRecordKey = (e: KeyboardEvent) => {
     if (!rec) return;
-    if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) return; // Tab moves on, as everywhere
+    if (isTab(e) && !e.ctrlKey && !e.metaKey && !e.altKey) return; // Tab moves on, as everywhere
     e.preventDefault(); e.stopPropagation();
     if (e.repeat || isModifierKey(e)) return;
     if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { cancelRecord(); return; }

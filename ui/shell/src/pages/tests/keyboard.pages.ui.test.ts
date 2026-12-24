@@ -36,6 +36,7 @@ import { Shortcuts } from "../settings/Shortcuts";
 import { TrustLedger } from "../settings/TrustLedger";
 import { Vault } from "../settings/Vault";
 import { Workspaces } from "../settings/Workspaces";
+import { ThemesPage } from "../themes";
 
 let root: HTMLElement;
 const page = { navigate: vi.fn(), toast: vi.fn(), openApp: vi.fn() };
@@ -150,6 +151,11 @@ describe("the shortcut recorder", () => {
     expect(at()).toBe(record());
   });
 
+  it("Shift+Tab leaves the box backwards on Linux too, where it comes as an unidentified key", async () => {
+    expect(key("Unidentified", { code: "Tab", shiftKey: true }).defaultPrevented).toBe(false);
+    key("Escape", { code: "Escape" }); await settle();
+  });
+
   it("leaving a taken key with Tab ends recording too, and focus stays where it went", async () => {
     key("k", { code: "KeyK", ...mod }); await settle();
     const other = must(root.querySelector<HTMLElement>('input'));
@@ -238,6 +244,16 @@ describe("the vault's items", () => {
     await press(must(all('[role="dialog"] .df button, [role="alertdialog"] .df button').find((b) => b.textContent === "Delete")));
     expect(rows().length).toBe(2);
     expect(at()).toBe(must(rows().find((r) => r.getAttribute("aria-current") === "true")));
+  });
+});
+
+describe("Themes", () => {
+  it("Shift+Tab from the first control goes round to the last, on Linux too", async () => {
+    await mount(h(ThemesPage, page as never));
+    const inside = all('button:not([disabled]):not([tabindex="-1"])', root);
+    must(inside[0]).focus();
+    expect(key("Unidentified", { code: "Tab", shiftKey: true }).defaultPrevented).toBe(true);
+    expect(at()).toBe(inside.at(-1));
   });
 });
 

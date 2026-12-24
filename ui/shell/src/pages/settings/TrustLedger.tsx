@@ -83,6 +83,7 @@ import { AGENT_APP } from "./harnessLogic";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { keepHeld } from "../common/keepHeld";
 import { focusIsLost } from "../common/keepPlace";
+import { isTab } from "../common/rowKeys";
 import { humanError } from "../common/errors";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
@@ -475,7 +476,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     let unmark: ReturnType<typeof setTimeout> | undefined;
     const onKey = (e: KeyboardEvent) => {
       if (isFindKey(e)) drawAllNow();
-      if (e.key !== "Tab" || !e.shiftKey) return;
+      if (!isTab(e) || !e.shiftKey) return;
       shiftTabbing.current = true;
       clearTimeout(unmark);
       unmark = setTimeout(() => { shiftTabbing.current = false; }, 0);
@@ -502,7 +503,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     }
     drawAll();
   };
-  const tabInList = (e: KeyboardEvent) => { if (e.key === "Tab") drawAllNow(); };
+  const tabInList = (e: KeyboardEvent) => { if (isTab(e)) drawAllNow(); };
   useLayoutEffect(() => {
     const below = enteredFromBelow.current;
     if (!allDrawn || !below) return;

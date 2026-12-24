@@ -3,6 +3,9 @@
 // opens nothing. The list gives its open row (else its first) `tabIndex` 0 and every other -1.
 import { listStep } from "@mini/kit";
 
+/** Tab, with or without Shift. On Linux, WebKitGTK gives Shift+Tab the key "Unidentified" (its keysym is ISO_Left_Tab); the code still says Tab. */
+export const isTab = (e: Pick<KeyboardEvent, "key" | "code">): boolean => e.key === "Tab" || (e.key === "Unidentified" && e.code === "Tab");
+
 /** Move focus from the row the key was pressed on. Give it to the element that holds the rows. */
 export function stepRows(e: KeyboardEvent, rows = "button.row"): void {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
