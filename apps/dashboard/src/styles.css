@@ -218,9 +218,9 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pin-count { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: inherit; white-space: nowrap; }
 .w[data-size="s"] .pin-count, .w[data-size="s"] .pin-ticks { display: none; }
 .pin-open { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; overflow: hidden; color: var(--ink); }
-.pin-open:hover .pin-site { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .wg-body .pin-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pin-site { flex: none; display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); min-width: 0; }
+.pin-open:hover .pin-site { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .pin-site > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pin-ex { font-size: var(--fs-body); line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .w[data-size="l"] .pin-ex { -webkit-line-clamp: 10; }
