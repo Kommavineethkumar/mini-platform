@@ -2277,6 +2277,13 @@
       "default": false
     },
     {
+      "key": "labsKeptLists",
+      "type": "boolean",
+      "title": "Labs: Lists you keep",
+      "description": "While a search, a tag, a kind or a quick filter is on, Keep this list keeps it under a name in the list of sources, with how many notes it finds. Also tagged… asks for a second tag. In a list for a tag, New note starts with that tag. When Tidy your tags gives a tag another name, your lists follow. Lists are kept on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPictures",
       "type": "boolean",
       "title": "Labs: Pictures in notes",

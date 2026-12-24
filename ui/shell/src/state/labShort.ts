@@ -335,6 +335,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
   asknotes: "Answers a question from your own notes, with the line each part came from.",
   notetemplates: "Turn a note into a template, and fill in only what changes.",
+  keptlists: "Keep a search or some tags as a list, and open it again in one press.",
   notepictures: "Paste or drop a picture into a note, see it there, and press it to see it large.",
   picknotes: "Tag, join, export or delete many notes in one go, with one Undo.",
   tidytags: "Rename or join tags across all your notes, and find ones that are nearly the same.",
