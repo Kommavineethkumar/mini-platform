@@ -153,6 +153,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-h1-brief { flex: none; }
 .msg-root[data-brief] .msg-row { padding: var(--sp-25) var(--sp-2); }
 .msg-root[data-brief] .msg-row-main { gap: var(--sp-1); }
+.msg-root[data-brief] .msg-list-head > .btn { margin-inline-start: auto; }
 .msg-root[data-brief] .msg-input textarea { display: block; min-height: var(--field-h); field-sizing: content; resize: none; }
 .msg-root[data-brief][data-narrow] .msg-compose-row { flex-direction: row; align-items: flex-end; }
 .msg-root[data-brief] .msg-thread-head:has(+ .brief-facts) { border-bottom: 0; padding-bottom: 0; }
