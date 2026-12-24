@@ -43,6 +43,7 @@ import { versionsOf, versionsOn } from "../core/versions";
 import { type Asked, askAbout, askOn } from "../core/askabout";
 import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
+import { type AwayNote, type AwayWhat, awayNote, awayWhat } from "../core/awayNote";
 import { afterTurn } from "../core/afterTurn";
 import { type AppMark, faceOf, markOf } from "../core/appIcon";
 import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
@@ -298,6 +299,8 @@ export interface Host extends TeamHost {
    * asked of Canvas and Creative over `work.feedback` while the working screen is on screen. Absent outside Mini.
    */
   feedback?: FeedbackHost;
+  /** Tell Mini how a build is going when Builder is not on screen (core/awayNote.ts). Absent outside Mini. */
+  away?: { now(): boolean; tell(note: AwayNote): void };
   /** Ask Mini (`mini.request`): which apps are installed, before a hand-off opens one. Absent outside Mini. */
   request?: (method: string, path: string) => Promise<unknown>;
   /**
@@ -920,6 +923,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       }
       pushTogether();
     }
+    // The person may be elsewhere by now: Mini says that the app is ready, or that Builder waits for them (core/awayNote.ts).
+    const began = Date.now();
+    let asked = false;
+    const tellAway = (what: AwayWhat | null) => { const note = awayNote(what, host.away?.now() === true, Date.now() - began); if (note) host.away?.tell(note); };
     const beat = tgRun ? setInterval(() => keepTogether((k) => withBeat(k, tgRun.turn, Date.now())), BEAT_MS) : undefined;
     try {
       if (!live()) return;
@@ -994,6 +1001,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           answer.current = settle;
           if (tgRun) { tgRun.waiting = true; pushTogether(); }
           setRunning((r) => r && { ...r, approval: added, asks });
+          tellAway("asks");
         }),
         // Cross-app data: the other apps' read-only actions on this Mini, and the same Allow / Not now before an app that
         // reads from them is kept.
@@ -1011,6 +1019,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           answer.current = settle;
           if (tgRun) { tgRun.waiting = true; pushTogether(); }
           setRunning((r) => r && { ...r, uses: usesSentence(added) });
+          tellAway("asks");
         }),
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
       });
@@ -1018,6 +1027,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (result.question) {
         setPlanAsk({ ask, question: result.question, ...(base.projectId ? { project: base.projectId } : {}) });
         outcome.current = "unsent";
+        asked = true;
       } else if (result.committed) {
         // What was pointed at is done with: the pins come off and the places glow once the new version shows.
         const lit = pointedPaths(ask);
@@ -1074,6 +1084,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         endTogether(tgRun, tgEnd);
         runCtl.current = null;
         setRunning(undefined);
+        tellAway(awayWhat({ outcome: outcome.current, asked, first: !base.app }));
         // Anything but a kept change (a stop, Not now, a failure, a question) leaves the app as it was: the places fade.
         if (watchLab && !watchKept && watchRef.current.length) {
           showWatch(watchRef.current, "stopped");
