@@ -346,6 +346,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   picturesready: "Makes small copies of your photos that don't say where they were taken.",
   zipfiles: "See and use what is in a zip without unpacking it, or make one.",
   cleanpapers: "Makes one clean PDF from photos of papers, on this device.",
+  pdfpages: "Join PDFs, or take out, turn and move their pages, on this device.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",

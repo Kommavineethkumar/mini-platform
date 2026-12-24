@@ -9993,7 +9993,7 @@
       "usedBy": [
         "apps/reader"
       ],
-      "via": "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader app package",
+      "via": "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader and Files app packages",
       "source": "vendored",
       "repository": "https://github.com/mozilla/pdf.js",
       "homepage": "https://mozilla.github.io/pdf.js/",
