@@ -48,6 +48,7 @@ export * from "./flip";
 export * from "./acted";
 export * from "./listMotion";
 export * from "./unfold";
+export * from "./menuGroup";
 export * from "./keepClear";
 export * from "./zoom";
 export * from "./collab";

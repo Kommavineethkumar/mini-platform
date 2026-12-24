@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { menuGroupNames, openMenuGroup } from "./test-support/moreMenu";
 
 const posted: Record<string, unknown>[] = [];
 vi.mock("./shell", async (orig) => ({ ...(await orig<typeof import("./shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
@@ -48,6 +49,12 @@ const settle = () => act(async () => { await wait(120); });
 const moreMenuRow = () => {
   const more = root.querySelector<HTMLButtonElement>('button[aria-label="More"]');
   return { more, row: () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "Close duplicate tabs") };
+};
+/** More, its "More…", and the group about all the tabs, which is there once it holds more than one row. */
+const openTabRows = async (more: HTMLElement | null) => {
+  await act(async () => { need(more, "the More button").click(); await wait(); });
+  await act(async () => { need([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === "More…"), "More…").click(); await wait(); });
+  if (menuGroupNames().includes("All your tabs")) await openMenuGroup("All your tabs");
 };
 const hooks = () => ({ toast: vi.fn(), toastError: vi.fn() });
 /** The arguments of the n-th toast a run raised. */
@@ -121,7 +128,7 @@ it("a private tab in front offers nothing: no row in either menu, and a press sa
   expect(duplicatesToCloseNow()).toEqual({ ids: [], left: 0 });
   expect(shellMenu().some((e) => e.id === "menu:closeDuplicates")).toBe(false);
   const { more, row } = moreMenuRow();
-  await act(async () => { need(more).click(); await wait(); });
+  await openTabRows(more);
   expect(row()).toBeUndefined();
   const before = ids();
   await call("toolbar.item", { id: "menu:closeDuplicates" });
@@ -155,7 +162,7 @@ it("the Browser's own More menu has no row when no tab repeats another", async (
   await open("a1"); await open("a2");
   await settle();
   const { more, row } = moreMenuRow();
-  await act(async () => { need(more).click(); await wait(); });
+  await openTabRows(more);
   expect(document.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(0);
   expect(row()).toBeUndefined();
 });
@@ -164,7 +171,7 @@ it("the Browser's own More menu shows the row in the danger style when there are
   await open("a1"); await open("a2"); await open("a3", { url: "https://a2.example/" });
   await settle();
   const { more, row } = moreMenuRow();
-  await act(async () => { need(more).click(); await wait(); });
+  await openTabRows(more);
   expect(row()).toBeTruthy();
   expect(need(row()).classList.contains("danger")).toBe(true);
   await act(async () => { need(row()).click(); await wait(150); });

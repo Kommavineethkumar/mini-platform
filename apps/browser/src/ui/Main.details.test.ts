@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { openMenuGroup } from "../test-support/moreMenu";
 
 const openList = vi.fn(async (_at: { tabId: string }) => {});
 vi.mock("../details", () => ({ startDetails: vi.fn(), stopDetails: vi.fn(async () => {}), openList }));
@@ -31,6 +32,7 @@ const row = (label: string) => [...document.querySelectorAll<HTMLElement>('[role
 const more = async () => {
   await act(async () => { (document.querySelector('.br-bar button[aria-label="More"]') as HTMLElement).click(); await settle(); });
   await act(async () => { row("More…")?.click(); await settle(); });
+  await openMenuGroup("More for this page");
 };
 
 beforeEach(async () => {
