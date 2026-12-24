@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, Kbd, formatShortcut } from "@mini/kit";
 import { findActions } from "./findIn";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
+import { listJump } from "./listKeys";
 
 export interface RowAction { id: string; title: string; icon?: string; key?: string; danger?: boolean; section?: string; /** Other words that find it. */ keywords?: string[]; /** One of a list of values: whether it is the one in use now. */ on?: boolean; run: () => void }
 
@@ -22,7 +23,10 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
   const onKey = (e: KeyboardEvent) => {
     if (composing(e)) return;
     if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); onClose(); return; }
-    const to = moveBy(e.key, Math.min(sel, found.length - 1), found.length);
+    const at = Math.min(sel, found.length - 1);
+    // While something is typed the sections are not drawn apart, so the list is one group.
+    const starts = q ? undefined : found.flatMap((a, i) => (i === 0 || a.section !== found[i - 1]!.section ? [i] : []));
+    const to = listJump(e, { at, count: found.length, starts, list: list.current }) ?? moveBy(e.key, at, found.length);
     if (to !== null) { e.preventDefault(); go(to); return; }
     if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) pick(cur); return; }
     const own = actions.find((a) => a.key && keyIs(a.key, e));

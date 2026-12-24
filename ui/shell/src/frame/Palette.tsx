@@ -139,7 +139,8 @@ import { ExampleDetail, TryHint } from "./palette/SheetBits";
 import { openViews } from "./palette/openNowLive";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { useHeldHeight } from "./palette/heldHeight";
-import { LayersContext, composing, heldOn, keyIs, moveBy, type Layers } from "./picker/keys";
+import { LayersContext, composing, heldOn, keyIs, type Layers } from "./picker/keys";
+import { groupStarts, listJump } from "./picker/listKeys";
 import { kindWord, needsNoHeading } from "./picker/kind";
 import { LOOK_ID, isElsewhere, isElsewhereGroup, useElsewhere } from "./palette/elsewhere";
 import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
@@ -661,7 +662,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const pop = () => setPlaces((l) => l.slice(0, -1));
   const inFront = stepped.length > 0 || !!rowActions;
   const wasInFront = useRef(false);
-  useEffect(() => { if (wasInFront.current && !inFront) input.current?.focus(); wasInFront.current = inFront; }, [inFront]);
+  const cameFrom = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (wasInFront.current && !inFront) { (cameFrom.current?.isConnected ? cameFrom.current : input.current)?.focus(); cameFrom.current = null; } wasInFront.current = inFront; }, [inFront]);
   const custom = launcherSettings.value;
   const mine = foundWords.value;
   useEffect(() => { reloadFoundWords(); }, [session.seq]);
@@ -1575,11 +1577,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
   const pillShown = source === "themes" || phase === "searching" || (reelFocus && (phase === "found" || phase === "none"));
   const pillText = source === "themes" ? themePillText(triedRow, skipped) : reelStop ? reelPillText(phase, reelStop, ranked.found) : "";
-  // The list's scroll padding (palette.css) keeps the row clear of the faded edges; the first row brings its heading along.
+  // The list's scroll padding (palette.css) keeps the row clear of the faded edges; the first row of a group brings its heading along.
   useEffect(() => {
     if (!cur) return;
     if (cur === flat[0] && listRef.current) { listRef.current.scrollTop = 0; return; }
-    document.getElementById(optionId(cur.id))?.scrollIntoView?.({ block: "nearest" });
+    const row = document.getElementById(optionId(cur.id)), above = row?.previousElementSibling;
+    if (above?.classList.contains("pal-sec")) above.scrollIntoView?.({ block: "nearest" });
+    row?.scrollIntoView?.({ block: "nearest" });
   }, [cur?.id]);
 
   const installed = (id: string) => appById.value.get(id)?.enabled === true;
@@ -1899,7 +1903,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** A command by its name, in this window or, from the floating launcher, in the main one. */
   const pressCommand = (command: string) => { if (standalone) dispatchPalettePayload({ kind: "command", command }); else runCommand(command); };
   /** The menu keeps the row it was opened on: results that come in later never put another row under it. */
-  const openRowActions = () => { if (picks.on) group.open(); else if (cur) setRowActions({ title: cur.title, actions: actionsFor(cur) }); };
+  const openRowActions = () => { cameFrom.current = document.activeElement?.closest<HTMLElement>(".pal-detail :is(input, textarea, select, button)") ?? null; if (picks.on) group.open(); else if (cur) setRowActions({ title: cur.title, actions: actionsFor(cur) }); };
   const answerHere = (it: PaletteItem | undefined) => here.open(it, { host, actions, push, caret: !!whereTextGoes() });
   const askTyped = () => {
     if (mention.ask({ close, tooLong })) return;
@@ -2360,9 +2364,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); openRowActions(); return; }
     if (here.items[0] && keyIs(ANSWER_KEY, e)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) answerHere(here.items[0]); return; }
     if (keyIs(SEND_TO_KEY, e)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) sendTo(cur)?.run(); return; }
-    if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.max(0, Math.min(flat.length - 1, s + 1))); }
+    const jump = listJump(e, { at: Math.max(0, Math.min(sel, flat.length - 1)), count: flat.length, starts: groupStarts(groups.map((g) => g.items.length)), list: listRef.current });
+    if (jump !== null) { e.preventDefault(); e.stopPropagation(); setSel(jump); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.max(0, Math.min(flat.length - 1, s + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
-    else if ((e.key === "PageDown" || e.key === "PageUp") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); setSel((s) => moveBy(e.key, Math.min(s, flat.length - 1), flat.length) ?? s); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       askTyped();

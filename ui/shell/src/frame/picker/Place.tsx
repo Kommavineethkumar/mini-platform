@@ -23,6 +23,7 @@ import type { SortSession } from "../palette/sortRun";
 import { ActionsMenu, type RowAction } from "./Actions";
 import { idsOf, paged, sameQuestion, useStaysCurrent, type Question } from "./current";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
+import { groupStarts, listJump } from "./listKeys";
 import { Detail, FilterButton, Mark, Nothing, Waiting, scrollDetail } from "./ScreenParts";
 import { screenActions } from "./screenActions";
 
@@ -349,7 +350,8 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
     if (e.key === "Enter") { stop(); if (!stale) actions[0]?.run(); return; }
     const digit = /^[1-9]$/.test(e.key) && keyIs(`Mod+${e.key}`, e) ? Number(e.key) - 1 : -1;
     if (digit >= 0) { stop(); const it = behind || slipped("ids") ? undefined : items[digit]; if (it) { select(digit); if (it.actions?.[0]) void press(it.actions[0], it.title); } return; }
-    const to = moveBy(e.key, at, items.length, grid ? columns(list.current) : 1);
+    const cols = grid ? columns(list.current) : 1;
+    const to = listJump(e, { at, count: items.length, starts: groupStarts(sections.map((s) => s.items.length)), list: list.current, cols }) ?? moveBy(e.key, at, items.length, cols);
     if (to !== null && !(q && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) { stop(); go(to); return; }
     const own = actions.find((a) => a.key && keyIs(a.key, e));
     if (own) { stop(); own.run(); }
