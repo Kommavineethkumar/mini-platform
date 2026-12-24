@@ -77,7 +77,7 @@ import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, use
 import { arranged, byPlace, gapAt, NO_PLACES, placeAt, placesAt, placeKey, placesOf, type Places } from "./places";
 import { cardsText, NO_PICKS, pickedCards, pickedSaid, pickedStay, pickedText, pickLane, pickNext, pickRange, togglePick, tooFewVotes, type Picks } from "./picked";
 import { PickedBar, type SendPicked } from "./PickedBar";
-import { unsentKey, type CardDraft } from "./unfinished";
+import { keptEdit, unsentKey, type CardDraft } from "./unfinished";
 import { onDevice } from "./kept";
 import { keepOrder, keptOrder, type Order } from "./cardOrder";
 export { orderKey } from "./cardOrder";
@@ -361,6 +361,8 @@ export const SAVED_MS = 1200;
 /** What the line under a lane's field says once Escape has left words in it, and for how long. */
 export const DRAFT_KEPT = "Kept as a draft";
 export const DRAFT_KEPT_MS = 2500;
+/** The line on a card whose edit Escape closed with its words kept: only this person sees it, and a press opens the edit again. */
+export const CHANGE_KEPT = "Kept your change";
 const NONE: ReadonlySet<string> = new Set();
 const NO_ORDER: readonly string[] = [];
 /** Writing round (Labs): no card face down. */
@@ -438,6 +440,8 @@ interface CardActions {
   /** A card's open edit, kept by the session so it outlives the card's place on screen: a card moved to another lane
    *  while it is being edited opens there with the same draft, and one deleted meanwhile leaves its draft to copy. */
   kept(id: string): CardDraft | null;
+  /** An edit that Escape closed with its words kept, waiting for Edit. */
+  aside(id: string): CardDraft | null;
   keep(id: string, draft: CardDraft | null): void;
 }
 
@@ -645,6 +649,7 @@ const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = 
 const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOptions, lane, readonly, onScreen, canShow, act, onDrag, picked = false, dragged = false, top = false, rank, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, coins = false, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stuck, stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn, sealed, fixed = false, ownAnon = false }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
+  const [aside, setAside] = useState<CardDraft | null>(() => act.aside(view.id));
   const el = useRef<HTMLLIElement>(null);
   // Cards you can pick up (Labs, tactile.ts): the card leans at rest and is carried by a picture that swings in the hand.
   const tactile = useTactileOn();
@@ -727,9 +732,16 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
     const h = el.current?.getBoundingClientRect().height;
     setHold(h ? Math.round(h) : null);
     keyEdit.current = true;
-    setDraft({ base: card, text: card.text });
+    setDraft(aside ? { base: aside.base, text: aside.text } : { base: card, text: card.text });
+    setAside(null);
   };
   const stopEdit = () => { keyEdit.current = true; setHold(null); setDraft(null); };
+  // Escape closes the edit but not the words: a change made in it waits on this device, and Edit opens it again.
+  const leaveEdit = () => {
+    const left = draft !== null && draft.text.trim() !== "" && draft.text.trim() !== draft.base.text ? { base: draft.base, text: draft.text, aside: true } : null;
+    stopEdit();
+    if (left) { act.keep(view.id, left); setAside(left); }
+  };
   const save = () => {
     if (!draft || changed || readonly) return;
     const text = draft.text.trim();
@@ -990,7 +1002,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
   const onEditKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     e.preventDefault();
-    stopEdit();
+    leaveEdit();
   };
 
   return (
@@ -1043,6 +1055,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
               {open ? "Show less" : "Show more"}
             </button>
           )}
+          {aside && !readonly && <button type="button" class="card-text-toggle change-kept" title="Only you can see it. Press to go on with it" onClick={startEdit}>{CHANGE_KEPT}</button>}
           <ActionStamp card={view.id} view={card} />
         </>
       ) : (
@@ -3144,15 +3157,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Cards being edited here, by id (see CardActions.kept).
   const edits = useRef(new Map<string, CardDraft>());
   // Those whose words differ from the card's are kept by the app too (SessionProps.unsaved), so they outlive this screen.
+  const ownUnsaved = useRef(new Map<string, CardDraft>()), keptEdits = unsaved ?? ownUnsaved.current;
   const keepUnsaved = useCallback((id: string, d: CardDraft | null) => {
     const at = unsentKey(opening.session, id);
-    if (d && d.text !== d.base.text) unsaved?.set(at, { base: d.base, text: d.text }); else unsaved?.delete(at);
-  }, [unsaved, opening.session]);
+    if (d && d.text !== d.base.text) keptEdits.set(at, keptEdit(d)); else keptEdits.delete(at);
+  }, [keptEdits, opening.session]);
   // The edits left unfinished here on an earlier visit, by card.
   const leftHere = useCallback((): [string, CardDraft][] => {
     const here = unsentKey(opening.session, "");
-    return [...(unsaved ?? [])].flatMap(([at, d]): [string, CardDraft][] => (at.startsWith(here) ? [[at.slice(here.length), d]] : []));
-  }, [unsaved, opening.session]);
+    return [...keptEdits].flatMap(([at, d]): [string, CardDraft][] => (at.startsWith(here) ? [[at.slice(here.length), d]] : []));
+  }, [keptEdits, opening.session]);
   // Cards kept in the lane shown while they are edited, though someone moved them to a lane not shown: id to the lane
   // they are kept in. Closing such an edit draws the board again, so the card goes to its lane.
   const held = useRef(new Map<string, string>());
@@ -3812,11 +3826,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     kept(id) {
       const open = edits.current.get(id);
       if (open) return open;
-      const left = ctxRef.current.room?.readOnly ? undefined : unsaved?.get(unsentKey(opening.session, id));
-      if (!left) return null;
+      const left = ctxRef.current.room?.readOnly ? undefined : keptEdits.get(unsentKey(opening.session, id));
+      if (!left || left.aside) return null;
       const again = { ...left, back: true };
       edits.current.set(id, again);
       return again;
+    },
+    aside(id) {
+      const left = keptEdits.get(unsentKey(opening.session, id));
+      return left?.aside ? left : null;
     },
     sign(c) {
       const { room: r, me: self } = ctxRef.current;
@@ -3827,11 +3845,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     },
     keep(id, d) {
       keepUnsaved(id, d);
-      if (d) { edits.current.set(id, d); return; }
+      if (d?.aside) setSaid(CHANGE_KEPT);
+      else if (d) { edits.current.set(id, d); return; }
       edits.current.delete(id);
       if (held.current.has(id)) { letGone.current.add(id); letGo((n) => n + 1); }
     },
-  }), [failed, retried, onceMore, host, patchCard, changeMany, putAfter, sortedIn, track, offerUndo, dropUndo, keepUnsaved, unsaved, opening.session, linksOn]);
+  }), [failed, retried, onceMore, host, patchCard, changeMany, putAfter, sortedIn, track, offerUndo, dropUndo, keepUnsaved, keptEdits, opening.session, linksOn]);
   // The host's "Hide from everyone" joins a card's menu only while the host has the tools (Keep the room calm).
   actNow.current = act;
   const cardAct = useMemo<CardActions>(() => (calm.hide ? { ...act, hide: calm.hide } : act), [act, calm.hide]);
