@@ -1265,6 +1265,15 @@
             "type": "string",
             "title": "If there is nothing",
             "description": "What to write when every part is empty. Nothing when left out"
+          },
+          "level": {
+            "type": "integer",
+            "enum": [
+              2,
+              3
+            ],
+            "title": "Size of the headings",
+            "description": "3 for a text that goes under a heading of a note, 2 when left out"
           }
         },
         "required": [
