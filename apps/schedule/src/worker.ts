@@ -384,7 +384,9 @@ export default defineWorker<ScheduleActions>({
 
   // One event in full, for a recipe run on it (oneEvent.ts). Whose word opens an Only me event is the same as in the list.
   async "schedule.event.get.v1"(input, ctx) {
-    const [{ events, onlyMe }, me] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readMe(ctx).catch(() => [])]);
+    // Reminders remember who the person is only while they are on, so the one who opened Schedule here counts too.
+    const [{ events, onlyMe }, told, self] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readMe(ctx).catch((): string[] => []), personHere(ctx).catch(() => null)]);
+    const me = self ? [...told, self.id] : told;
     return oneEvent(events, input, Date.now(), { includePrivate: mayReadPrivate(ctx, input), me, onlyMe });
   },
 
