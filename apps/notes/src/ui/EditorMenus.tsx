@@ -29,14 +29,15 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, onShareBrief, onPublish, onDelete, changeKind }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
   /** The note as a file, and files as notes. `files.pick` is absent where importing does not apply. */
   files: Pick<NoteFiles, "exportAs" | "pick">;
-  surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void; changeKind: (kind: NoteKind) => Promise<void>;
-  setAgentAccess?: (access: AgentAccess) => Promise<void>;
+  surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void;
+  /** Offer "Publish to your organisation…": in a team workspace, whose organisation the page is for. */
+  onPublish?: () => void; changeKind: (kind: NoteKind) => Promise<void>;
   setAgentAccess?: (access: AgentAccess) => Promise<void>;
 }) {
   const [at, setAt] = useState<At | null>(null);
