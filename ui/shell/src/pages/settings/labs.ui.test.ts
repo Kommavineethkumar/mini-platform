@@ -329,6 +329,19 @@ describe("Settings › Labs", () => {
     expect(core["labs.pointlive"]).toBe(true);
   });
 
+  it("offers to turn on the lab another one waits on, right there, once the waiting one is on", async () => {
+    await mount();
+    const offer = () => [...row("fork").querySelectorAll("button")].find((b) => b.textContent === `Turn on ${labOf("tape").name} too`);
+    expect(offer()).toBeUndefined();
+    await press("fork");
+    act(() => must(offer(), "the offer").click());
+    await settle();
+    expect(core).toMatchObject({ "labs.fork": true, "labs.tape": true });
+    expect(toggle("tape").getAttribute("aria-checked")).toBe("true");
+    expect(offer()).toBeUndefined();
+    expect(row("fork").querySelector(".su")?.textContent).toBe(`Where: ${labOf("fork").where}.`);
+  });
+
   it("turns a core lab on and off in core settings and says where to look", async () => {
     await mount();
     const paper = labOf("paper");

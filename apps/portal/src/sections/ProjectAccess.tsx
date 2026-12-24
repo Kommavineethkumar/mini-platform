@@ -246,7 +246,7 @@ function Verification({ applied, person, labelOf }: { applied: AccessApplied; pe
   const rows = verificationRows(v, person, labelOf);
   return (
     <Section title={v.ok ? "Verified" : "Check failed"} gap={8}>
-      <p style={{ margin: 0, fontSize: "var(--fs-sm)", color: v.ok ? "var(--ok)" : "var(--danger-ink)" }}>{verificationSummary(v, rows)}</p>
+      <p style={{ margin: 0, fontSize: "var(--fs-sm)", color: v.ok ? "var(--ok-ink)" : "var(--danger-ink)" }}>{verificationSummary(v, rows)}</p>
       <Table compact label="Checks after the change" rows={rows} columns={[
         { key: "who", title: "Who", render: (r) => r.who },
         { key: "surface", title: "Can use", render: (r) => r.surface },

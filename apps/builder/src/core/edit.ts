@@ -46,6 +46,9 @@ export function parseHosts(text: string): string[] {
 }
 
 /** A draft from storage that may be old or damaged: anything missing comes from the blueprint, so the studio always opens. */
+const isSent = (v: unknown): v is NonNullable<Draft["sent"]> =>
+  Boolean(v) && typeof (v as { version?: unknown }).version === "string" && typeof (v as { turn?: unknown }).turn === "string";
+
 export function revive(raw: unknown, fallback: string): Draft {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<Draft>;
   const base = draftOf(typeof r.blueprint === "string" ? r.blueprint : fallback);
@@ -78,6 +81,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(widgetDesign ? { widgetDesign } : {}),
     ...(notes ? { notes } : {}),
     ...(isTeamKey(r.teamKey) ? { teamKey: r.teamKey } : {}),
+    ...(isSent(r.sent) ? { sent: { version: r.sent.version, turn: r.sent.turn } } : {}),
   };
 }
 
