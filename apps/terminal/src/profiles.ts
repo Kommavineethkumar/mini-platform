@@ -102,6 +102,10 @@ export function spawnArgs(p: Profile, extra: { cwd?: string; cols: number; rows:
 
 // ------------------------------------------------------------------ snippets
 
+/** What a snippet's text and the list of them are cut to when they are read back. */
+export const SNIPPET_MAX_CHARS = 8192;
+export const SNIPPETS_MAX = 200;
+
 export interface Snippet {
   id: string;
   name: string;
@@ -114,10 +118,10 @@ export interface Snippet {
 export function readSnippets(raw: unknown): Snippet[] {
   if (!Array.isArray(raw)) return [];
   const out: Snippet[] = [];
-  for (const r of raw.slice(0, 200)) {
+  for (const r of raw.slice(0, SNIPPETS_MAX)) {
     if (!r || typeof r !== "object") continue;
     const o = r as Record<string, unknown>;
-    const id = str(o.id, 64), name = str(o.name, 80).trim(), text = str(o.text, 8192);
+    const id = str(o.id, 64), name = str(o.name, 80).trim(), text = str(o.text, SNIPPET_MAX_CHARS);
     if (!id || !name || !text.trim() || out.some((s) => s.id === id)) continue;
     out.push({ id, name, text, run: o.run === true });
   }

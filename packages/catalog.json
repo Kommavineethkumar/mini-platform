@@ -21831,14 +21831,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.4.1",
+    "version": "1.5.0",
     "sha256": "7fc2fc62398b59fa01fc81cdd9e2afd02bf4df8416a19381d037c74f55ddac84",
     "size": 515018,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.4.1",
+      "version": "1.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22736,6 +22736,27 @@
           "type": "boolean",
           "title": "Labs: Drop files to paste paths",
           "description": "Drop files on a terminal to paste their paths at the prompt, quoted for the shell and separated by spaces. Nothing runs until you press Enter, and the files themselves are never read or sent anywhere. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCommandList",
+          "type": "boolean",
+          "title": "Labs: Commands in this session",
+          "description": "A list of the commands you ran in a terminal session, newest first, with how each one ended and how long it took. Press one to go to it in the output. You can copy it, copy what it printed, put it back at the prompt, or select several to save as a snippet or copy as steps. The list is kept in memory only, and lines that look like secrets are left out. Needs shell integration. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsStickyCommand",
+          "type": "boolean",
+          "title": "Labs: Keep the command in sight",
+          "description": "When you scroll back through long output, one line at the top of the pane shows the command that printed it and how it ended. Press it to go to the start of that command. Needs shell integration. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsOpenErrors",
+          "type": "boolean",
+          "title": "Labs: Errors you can open",
+          "description": "When a command fails, Terminal reads what it printed for errors that name a file and a line, and lists them so you can open each one in place. It reads them on this computer and sends nothing anywhere. Works with common compilers, linters and test runners. Needs shell integration. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
