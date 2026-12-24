@@ -8,7 +8,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { FIRE_ACTION, KEY, PAUSE_AFTER_FAILURES, type Routine, type RunRecord } from "./core";
 import { type EventFacts, FLOOD_REASON, type When } from "./when";
-import { type Happened, type Meeting, askSchedule, countStart, dueMeetings, meetingContext, meetingSlots, meetingsIn, slotArgs, stillTold } from "./whenFire";
+import { type Happened, type Meeting, askSchedule, countStart, dueMeetings, meetingContext, meetingSlots, meetingsIn, slotArgs, stillTold, turnOf } from "./whenFire";
 
 export const ARM_ACTION = "recipes.routine.arm.v1";
 /** The one host entry that reads Schedule again. No routine's id looks like it. */
@@ -37,6 +37,8 @@ export interface WhenDeps<Entry> {
   start: (ctx: WorkerCtx, id: string, event: Happened) => Promise<RunRecord>;
   /** Say in its history that it was not started for this, because it is paused. */
   missed: (ctx: WorkerCtx, id: string, facts: EventFacts) => Promise<void>;
+  /** Does a pause of all routines (pauseAll.ts) keep back what was to start at `due`? If so, its history says it. */
+  held: (ctx: WorkerCtx, r: Routine, due: number, say: () => Promise<boolean>) => Promise<boolean>;
 }
 
 const codeOf = (e: unknown): string => (e as { code?: string } | null)?.code ?? "";
@@ -100,6 +102,16 @@ export function whenHost<Entry extends { enabled: boolean }>(d: WhenDeps<Entry>)
       if (codeOf(e) === "invalid_input" && /exactly one of every/i.test((e as Error).message ?? "")) throw coded(OLD_HOST, "unsupported_role");
       throw e;
     }
+  }
+
+  /**
+   * Watch its folder from now on, as if it was just turned on. The host counts the times it wakes a routine, and switches off one
+   * it wakes more than 12 times in ten minutes: during a pause of all routines those were no starts, so the count begins again.
+   * What is in the folder now is not new. The files that come between the two calls would have been kept back as well.
+   */
+  async function watchAgain(ctx: WorkerCtx, r: Routine): Promise<void> {
+    if (!waitsFor(r, "file")) return;
+    try { await register(ctx, { ...r, enabled: false }); } finally { await register(ctx, r); }
   }
 
   /** It waited for an event on Schedule and does not any more: its minutes go, and the shared look when it was the last. */
@@ -169,7 +181,8 @@ export function whenHost<Entry extends { enabled: boolean }>(d: WhenDeps<Entry>)
 
   /**
    * The host woke a routine that waits for an event on Schedule. What is due is read from Schedule now, not from the minute it
-   * was woken at, so an event moved or cancelled since starts nothing. `refresh`: only look at the coming ones again.
+   * was woken at, so an event moved or cancelled since starts nothing. One whose turn came during a pause of all routines counts
+   * as told: it starts nothing when the pause is over either, though it may not have begun. `refresh`: only look at the coming ones again.
    * Undefined: nothing started.
    */
   async function wake(ctx: WorkerCtx, r: Routine, refresh: boolean): Promise<RunRecord | undefined> {
@@ -183,6 +196,7 @@ export function whenHost<Entry extends { enabled: boolean }>(d: WhenDeps<Entry>)
       const cur = await routineOf(ctx, r.id);
       const event = meetingContext(m, Date.now()), { facts } = event;
       if (!cur?.enabled) { if (cur?.pausedReason) await d.missed(ctx, r.id, facts); continue; }
+      if (await d.held(ctx, cur, turnOf(r.when, m), () => claim(ctx, r.id, m, Date.now()))) continue;
       if (!(await claim(ctx, r.id, m, Date.now()))) continue;
       if (!(await mayStart(ctx, cur))) { await d.missed(ctx, r.id, facts); continue; }
       try { rec = await d.start(ctx, r.id, event); } catch (e) { failed ??= e; }
@@ -196,5 +210,5 @@ export function whenHost<Entry extends { enabled: boolean }>(d: WhenDeps<Entry>)
     return rec;
   }
 
-  return { register, forget, look, mayStart, wake, removeEntry };
+  return { register, watchAgain, forget, look, mayStart, wake, removeEntry };
 }
