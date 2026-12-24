@@ -273,7 +273,7 @@ pub fn restore(mut p: lexopt::Parser) -> Result<()> {
             Ok(())
         }
         200 => {
-            eprint!("{}", restored_text(&r["restored"]));
+            eprint!("{}", restored_text(&r["restored"], flags.newer));
             Ok(())
         }
         202 => {
@@ -332,7 +332,7 @@ fn look_text(seen: &serde_json::Value) -> String {
     out
 }
 
-fn restored_text(rep: &serde_json::Value) -> String {
+fn restored_text(rep: &serde_json::Value, newer: bool) -> String {
     use std::fmt::Write;
     let n = |k: &str| rep[k]["restored"].as_i64().unwrap_or(0);
     let skipped = |k: &str| rep[k]["skipped"].as_i64().unwrap_or(0);
@@ -355,6 +355,9 @@ fn restored_text(rep: &serde_json::Value) -> String {
     }
     match rep["kv"]["kept"].as_i64().unwrap_or(0) {
         0 => {}
+        kept if newer => {
+            let _ = writeln!(out, "{kept} items differ from the backup and stay, because they are not older here.");
+        }
         kept => {
             let _ = writeln!(out, "{kept} items differ from the backup and stay as they are here. To take the newer of the two, restore again with --newer.");
         }
@@ -390,11 +393,13 @@ mod tests {
 
     #[test]
     fn what_was_not_restored_is_said() {
-        let t = restored_text(&json!({ "kv": { "restored": 2, "skipped": 3, "replaced": 1, "kept": 2, "appsLeftOut": [{ "why": "Notes is updating." }] }, "undo": "1" }));
+        let t = restored_text(&json!({ "kv": { "restored": 2, "skipped": 3, "replaced": 1, "kept": 2, "appsLeftOut": [{ "why": "Notes is updating." }] }, "undo": "1" }), false);
         assert!(t.contains("Restored 2 items") && t.contains("already: 3."), "{t}");
         assert!(t.contains("1 of the items replaced") && t.contains("--newer") && t.contains("Left out: Notes is updating.") && t.contains("--undo"), "{t}");
-        let t = restored_text(&json!({ "kv": { "restored": 0, "skipped": 1 }, "undo": null }));
+        let t = restored_text(&json!({ "kv": { "restored": 0, "skipped": 1 }, "undo": null }), false);
         assert_eq!(t.lines().count(), 1, "{t}");
+        let t = restored_text(&json!({ "kv": { "restored": 1, "skipped": 1, "replaced": 1, "kept": 1 }, "undo": null }), true);
+        assert!(t.contains("not older here") && !t.contains("--newer"), "{t}");
         let t = look_text(&json!({ "apps": [{ "id": "dev.mini.notes", "name": "Notes", "add": 4, "same": 1, "differ": 2, "backupNewer": 1 }], "vault": { "count": 3, "locked": true }, "history": { "add": 5, "here": 6 } }));
         assert!(t.contains("Notes (dev.mini.notes): 4 to add, 1 the same, 2 different (1 newer in the backup)"), "{t}");
         assert!(t.contains("Vault: 3 in the backup") && t.contains("Browsing history: 5 to add, 6 here already"), "{t}");

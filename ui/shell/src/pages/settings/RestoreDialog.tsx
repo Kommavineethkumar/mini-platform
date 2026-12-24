@@ -121,7 +121,7 @@ function Choices({ seen, choice: c }: { seen: RestorePreview; choice: ReturnType
       {seen.leftOut.length > 0 && (
         <div style={small}>
           <b>Cannot come back now</b>
-          <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18 }}>{seen.leftOut.map((l) => <li key={l.id}>{l.why}</li>)}</ul>
+          <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: "var(--sp-4)" }}>{seen.leftOut.map((l) => <li key={l.id}>{l.why}</li>)}</ul>
         </div>
       )}
       {c.differs > 0 && (

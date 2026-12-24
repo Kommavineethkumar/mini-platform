@@ -341,7 +341,7 @@ async fn preview_route(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> A
     // Header first: a file that is not a backup (or too new) should not raise an approval.
     backup::inspect(&bytes).map_err(|e| ApiError(map(e)))?;
     let bind = json!({ "look": file_mark(&bytes) });
-    let via = match release_gate(&s, &c, &b, "data.restore.preview", "Look inside a Mini backup (app names and counts; nothing is restored)", "Look inside a backup", bind, false).await? {
+    let via = match release_gate(&s, &c, &b, "data.restore.preview", "Look inside a Mini backup (names of apps and workspaces, and counts; nothing is restored)", "Look inside a backup", bind, false).await? {
         Gate::Pending(r) => return Ok(r),
         Gate::Pass(v) => v,
     };
