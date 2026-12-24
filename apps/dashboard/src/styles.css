@@ -433,7 +433,7 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .ck-time { font-size: calc(32px * var(--text-scale)); line-height: var(--lh-flat); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); font-variant-numeric: tabular-nums; }
 .ck-date { font-size: var(--fs-sm); color: var(--muted); margin-top: 3px; }
 .sum { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); align-content: center; gap: var(--sp-3) var(--sp-25); }
-.w[data-size="s"] .sum { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); row-gap: var(--sp-05); }
+.w[data-size="s"] .sum { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--sp-05); }
 
 /* ---- dialogs */
 .modal { position: fixed; left: 50%; top: 5vh; transform: translateX(-50%); max-width: calc(100vw - 24px); max-height: 90vh; z-index: 41; display: flex; flex-direction: column; background: var(--sheet); border: 1px solid transparent; border-radius: var(--c-dlg-r, var(--r-xl)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; animation: mini-pop var(--t-quick, 140ms) var(--e-quick, ease); }
@@ -793,6 +793,9 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .wu-line:hover, .wu-row-t:hover, .wu-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
 .wu-line-t, .wu-title-t { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .wu-when { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+/* What else is open starts where the tasks above it do. */
+.wu-line > .li-ic { width: 18px; justify-content: center; }
+.wu-part:has(.wu-rows) .wu-line > .li-ic { margin-inline-end: var(--sp-1); }
 .wu-fin { align-items: flex-start; padding-block: var(--sp-1); }
 .wu-two { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); line-height: calc(18px * var(--text-scale)); }
 .wu-check { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-round); background: var(--ok-wash); color: var(--ok-ink); }
