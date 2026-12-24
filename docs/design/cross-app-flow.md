@@ -39,6 +39,23 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Any app to Recipes** ("Run a recipe on this"): `params.forThing = { kind, title, id | url | path }`, `kind` one of `note` and `event` and `task` (with `id`), `page` (with `url`, http or https), `file` and `folder` (with `path`, inside the workspace). Recipes reads only these fields (`apps/recipes/src/forThing.ts` `readForThing`), cuts the title to 200 characters, drops what is malformed or of another kind, and offers the recipes with an input of that type. Nothing runs until the person presses Run.
 
+**Apps to Recipes** ("When something happens"): `recipes.trigger.event.v1` with `{ event, payload }`, sent with `@mini/sdk/routineEvents` (`sdk/js/src/routineEvents.ts`) after the action is saved. Names, ids and addresses only, never the text of a note, a task or a page:
+
+| Event | Sent when | Payload |
+|---|---|---|
+| `browser.bookmarked` | a page is newly bookmarked, from its sheet or `browser.bookmark.add.v1` (not an edit, an import or "Bookmark all") | `{ url, title }`. Nothing for a private tab (`apps/browser/src/tellRoutines.ts`, `tellRoutines.test.ts`) |
+| `focus.session.ended` | a focus block is ended or runs out (not a cancelled one) | `{ title, minutes }`, `minutes` the ones really spent |
+| `schedule.event.starting` | the meeting reminder's own minute check shows its card, so only while reminders are on | `{ eventId, title, startsAt }`; for a private event `{ title: "A private event", startsAt }`, as its card says |
+| `teamboard.task.assigned` | a task is given to a bot | `{ taskId, title, assignee }` |
+| `teamboard.task.moved` | a task changes column, on the board or through `teamboard.task.update.v1` | `{ taskId, title, column }`, `column` the column's name |
+| `teamboard.task.done` | it lands in the board's done column | `{ taskId, title }` |
+
+- *Who counts.* Only what the person did: themselves, or through the app's own view or timer (`startsRoutines`). A recipe's step, an agent and another app send nothing, so a routine never starts itself again; Recipes also refuses an event from its own steps and a known event from any app but its own (`apps/recipes/src/eventStart.ts`). What ends later by itself remembers who began it: a focus block a recipe or an agent started is not told. An event a recipe put in Schedule cannot be told apart, so a recipe that may use `schedule.event.create.v1` is refused for `schedule.event.starting` (`causes` in `apps/recipes/src/events.ts`).
+- *Best effort.* The action is saved first; the message is waited for at most 1.5 s and its failure is dropped. Recipes only keeps what happened beside the routine and asks the host to run it, so nothing waits for the run. In a worker it must be awaited: the host drops a call the worker left behind.
+- *Bursts.* One run at a time per routine, and none again within `cooldownSec` (60 for the noisy ones unless the person says otherwise). What happens in between is left out, and the sheet says so.
+- *What the run gets.* An answer of the recipe can be taken from the payload (`eventInputs: { input: key }`): `url` for a page, `title` cut to one line of 200 characters, and so on; a missing one ends the run in words, before any step. A recipe with a part for the agent also gets the payload quoted as data from its sender (`eventContextBlock`), and that part runs no looser than Ask.
+- *Adding one.* Send it from the app, add it to `EVENTS` in `apps/recipes/src/events.ts` with its words, and add its row here. An event nobody sends is not offered.
+
 **Notes to Browser and Reader** (a quote's source, on the person's press; `apps/notes/src/sources/open.ts`): the view `sourceView` builds ([sources.md](sources.md)), nothing else. To the Browser `params = { url, quote? }`, and `kinFrom` (the note's own row id) while Kin is on and the note has a row; to the Reader `params = { path, page?, quote? }`. `quote` is at most 600 characters of the quote above the source line, never other text of the note. The installed apps are asked first: without the Browser the page opens as a plain link, without the Reader the note says so. "Copy sources" puts titles, page addresses and PDF file names on the clipboard, never a PDF's folders. Tests: `apps/notes/test/sources.test.ts`, `sources.ui.test.tsx`.
 
 **Browser research packet** (to a Portal project): `type`, `version`, `title`, `revision`, `entries[]` of `{ url, title, note?, excerpt? ... }`; private pages are left out and only named in a left-out list by site.
@@ -146,6 +163,20 @@ private tabs out before it builds anything.
 | Browser `apps/browser/src/recipeThis.ts` `forPage`, through `sharePageAction` ("Run a recipe on this page…" in the page menus) | `params.forThing`, exactly `{ kind: "page", url, title }`, the title cut to 200 characters | `dev.mini.recipes`, view `main` | the page's text and selection are never read; the tab's own state never travels; a private tab is refused before its address is read, with the same toast as every other hand-off. A Recipes from before `forThing` opens on its list | `integrations.test.ts`, `integrations.private.test.ts` |
 | Files `apps/files/src/runOn.ts` `runOnRows` ("Run a recipe on this…" in a file's More menu, "Run a recipe on this folder…" in the folder's) | the `recipe.run` intent (CONTRACT § 3.8), exactly `{ kind: "file" \| "folder", path, title }`, `path` in the `${workspace}/…` form. Files has no `shell.views`, so it cannot open Recipes itself: Mini shows its chooser, with what goes and who gets it, before anything is handed over | the app the person picks; Recipes declares it (view `main`) and turns it into the same `forThing` (`apps/recipes/src/ui/intentThing.ts`, which takes only a path inside the workspace) | what is in the file or folder never travels. Not offered on a file Files keeps closed (keys and other credentials) | `apps/files/test/runOn.ui.test.tsx`, `apps/recipes/test/intentThing.test.ts` |
 | Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
+
+## Everyday apps
+
+Bills, Shared costs, Cookbook, Trips and Keep in touch hand something on only when the person presses for it, or has turned on the switch named here. Each
+offer is there only while the other app is installed and on, and each app's `actions.invoke` names exactly the actions in this table.
+
+| Exit (file) | Entry points | What is sent | To | Left out | Tests |
+|---|---|---|---|---|---|
+| Bills (`apps/bills/src`, `spending.add.v1`, `spending.linked.v1`, `spending.linked.update.v1`) | "Add to Spending" beside Undo after Paid; "In Spending" in a payment's dialog; the bill's switch "Write each payment into Spending" (off; never days before it was turned on) | the bill's name, amount, currency, day, category "bills", `key` `<bill id>:<date>` so it is written once | Spending | how it is paid, notes, other payments | `apps/bills/test` |
+| Shared costs (`apps/sharedcosts/src`, the same three actions) | "Add my share to Spending" in a cost's menu; the group's switch "My shares in Spending" (off) | what it was for, the person's own share, currency, day, "My share, <group>", the cost's id as `key` | Spending | who else is in the group and what they owe | `apps/sharedcosts/test` |
+| Cookbook (`apps/cookbook/src/neighbours.ts`, `notes.create.v1`) | More › "Put this week in a note", "Put the list in a note" | that week or that list as note text | Notes | dishes not in it | `apps/cookbook/test` |
+| Trips (`schedule.event.create.v1`) | "Add to Schedule…" on a plan item or booking with a time | its words, date, time and length | Schedule, as an Only me event | the booking code | `apps/trips/test` |
+| Keep in touch (`schedule.event.create.v1`) | "Plan a time to talk…" in a person's menu | "Talk to <name>", date, time, 30 minutes | Schedule, as an Only me event | phone, email, address, notes | `apps/keepintouch/test` |
+| Flashcards (`apps/flashcards/src/AskAgent.tsx`, `ask.agent`) | "Ask the Agent to make cards" where there are no cards | a question filled in, with the deck's name; not sent | the Agent | cards | `apps/flashcards/test/ui.test.tsx` |
 
 ## Canvas, Creative and Builder
 

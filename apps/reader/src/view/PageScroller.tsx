@@ -54,6 +54,8 @@ export interface StudyMark {
   strength?: "new" | "due" | "fading" | "held";
   /** Recall (Labs): the passage is being recalled, so it is covered where it was read. */
   covered?: boolean;
+  /** Team highlights (Labs): a teammate's, in their colour and shape. `slot`: how many others start on the same line. */
+  peer?: { hue: number; glyph: string; slot: number };
 }
 export interface ScrollerStudy { marks: StudyMark[]; onPick(id: string): void }
 
@@ -783,14 +785,14 @@ function StudyLayer({ layout, near, study }: { layout: Layout; near: ReadonlySet
         const first = m.rects[0];
         if (!b || !near.has(m.page) || !first) return null;
         return (
-          <div key={m.id} class="studyMarks" data-hue={m.hue} data-focused={m.focused ? "" : undefined} data-covered={m.covered ? "" : undefined}>
+          <div key={m.id} class="studyMarks" data-hue={m.peer ? undefined : m.hue} data-peer-hue={m.peer?.hue} data-focused={m.focused ? "" : undefined} data-covered={m.covered ? "" : undefined}>
             {m.rects.map((r, i) => (
               <div key={i} class="studyMark" aria-hidden="true"
                 style={{ left: `${b.x + r.x * b.w}px`, top: `${b.y + r.y * b.h}px`, width: `${r.w * b.w}px`, height: `${r.h * b.h}px` }} />
             ))}
             <button type="button" class="studyDot" aria-label={m.label} title={m.label} data-strength={m.strength}
-              style={{ left: `${b.x + Math.max(0, first.x * b.w - 14)}px`, top: `${b.y + (first.y + first.h / 2) * b.h}px` }}
-              onClick={(e) => { e.stopPropagation(); study.onPick(m.id); }} />
+              style={{ left: `${m.peer ? b.x + Math.min(b.w - 8, (first.x + first.w) * b.w + 14) - m.peer.slot * 18 : b.x + Math.max(0, first.x * b.w - 14)}px`, top: `${b.y + (first.y + first.h / 2) * b.h}px` }}
+              onClick={(e) => { e.stopPropagation(); study.onPick(m.id); }}>{m.peer && <span class="peer-glyph" aria-hidden="true">{m.peer.glyph}</span>}</button>
           </div>
         );
       })}

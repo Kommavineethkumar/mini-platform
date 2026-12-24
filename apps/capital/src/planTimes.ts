@@ -34,17 +34,28 @@ export function lastPlan(hours: readonly Row[], now: Date): { date: string; hour
   return date && again.length ? { date, hours: again } : null;
 }
 
-/** The day after `date`, by the calendar (a day the clocks change is a day like any other). */
-export function dayAfter(date: string): string {
+/** The day `n` days from `date`, by the calendar (a day the clocks change is a day like any other). */
+export function addDays(date: string, n: number): string {
   const d = new Date(`${date}T12:00:00`);
-  d.setDate(d.getDate() + 1);
+  d.setDate(d.getDate() + n);
   return dayOf(d);
 }
+export const dayAfter = (date: string): string => addDays(date, 1);
 
 /** Planned hours of later days, soonest first. */
 export const comingUp = (hours: readonly Row[], today: string): Row[] => outside(hours, d => d > today);
 /** Planned hours of earlier days that were never closed out, the latest first. */
 export const leftOpen = (hours: readonly Row[], today: string): Row[] => outside(hours, d => d < today).reverse();
+
+/**
+ * What closing an hour with one press saves: it went as intended, with the value the person picked. What was not asked is what
+ * the close-out form starts with (focus 3, medium energy, no interruptions); the output stays empty, so an hour closed this way
+ * never counts as one with an output.
+ */
+export function closedAsPlanned(hour: Row, value: number) {
+  const did = typeof hour.intention === "string" && hour.intention.trim() ? hour.intention.trim() : "Untitled";
+  return { id: hour.id, actualActivity: did, output: "", score: value, focus: 3, energy: "Medium", interruptions: 0, notes: "", followUp: "" };
+}
 
 const when = (h: Row) => `${String(h.date)}T${String(h.startTime ?? "")}`;
 function outside(hours: readonly Row[], keep: (date: string) => boolean): Row[] {
