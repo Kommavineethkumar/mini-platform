@@ -15,6 +15,7 @@ import {
   HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText, isClosed,
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
 } from "../projects";
+import { placesToStart } from "../projectLike";
 import { byMe } from "../sinceLooked";
 import { bare, fmtDate, fmtTime, plural } from "../util";
 import { useAddToSchedule } from "./addToSchedule";
@@ -26,6 +27,7 @@ import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
 import { SendTo, maySend } from "./SendTo";
+import { StartLike } from "./StartLike";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 import { Panel, Rows } from "../moves";
 import { SEEN_AT_ONCE, SeenByLine } from "./SeenByLine";
@@ -68,6 +70,8 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [sending, setSending] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const places = isProject ? placesToStart(s.role, s.org.workspaces, row.workspaceId) : [];
   const item = isProject && row.projectId ? { kind: "project" as const, id: row.projectId, title: row.name, workspaceId: row.workspaceId, projectId: row.projectId } : undefined;
   useEffect(() => { const t = tabFrom(initialTab); if (t) setTab(t); }, [initialTab, row.key]);
   const visibleTab = tab === "access" && !row.manages ? "overview" : tab;
@@ -79,6 +83,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         <MoreMenu label={`More for ${row.name}`} up items={[
           ...(item && maySend(s, item) ? [{ label: "Send to a teammate…", icon: "send", onClick: () => setSending(true) }] : []),
           ...(canEditProject(row) ? [{ label: "Edit project", icon: "edit", onClick: () => setEditing(true) }, { label: "Export…", icon: "download", onClick: () => setExporting(true) }] : []),
+          ...(places.length ? [{ label: "Start another like this…", icon: "copy", onClick: () => setStarting(true) }] : []),
           ...(isProject && row.manages ? [{ label: "Who has access", icon: "user", onClick: () => setTab("access") }] : []),
         ]} />
         <span style={{ flex: 1 }} />
@@ -105,6 +110,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
       </Panel>
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
+      {starting && row.projectId && <StartLike row={row} projectId={row.projectId} places={places} onClose={() => setStarting(false)} onChanged={onChanged} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
     </Sheet>
   );
