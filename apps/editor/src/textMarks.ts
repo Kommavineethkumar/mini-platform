@@ -1,5 +1,6 @@
 // Bold, italic and links in a Markdown file: the marks go round the words that are selected (or the word the cursor is in),
 // and the same press takes them off again. Works out an edit from the text alone; cm.ts runs it as one undo step.
+import { isolateHistory } from "@codemirror/commands";
 import { type ChangeSpec, EditorSelection, type EditorState, type SelectionRange, type StateCommand } from "@codemirror/state";
 
 export type TextMark = "bold" | "italic";
@@ -16,18 +17,22 @@ function run(text: string, at: number, dir: 1 | -1, c: string): number {
   return n;
 }
 
-/** The marks to take off `part` when it has `mark` already, standing round it or selected with it; null when it has not. */
-function marked(text: string, part: Part, mark: TextMark): Part[] | null {
-  const size = mark === "bold" ? 2 : 1;
-  const has = (n: number) => (mark === "bold" ? n >= 2 : n % 2 === 1);
+/** The marks to take off when the words of `part` have `mark` already, selected with it or standing round it; null when they have not. */
+function marked(text: string, part: Part, mark: TextMark): [Part, Part] | null {
+  const isMark = (at: number) => text[at] === "*" || text[at] === "_";
+  let { from, to } = part;
+  while (from < to && isMark(from)) from++;
+  while (to > from && isMark(to - 1)) to--;
+  let start = from, end = to;
+  while (isMark(start - 1)) start--;
+  while (isMark(end)) end++;
+  const before = text.slice(start, from), after = text.slice(to, end);
   for (const c of "*_") {
-    if (has(Math.min(run(text, part.from - 1, -1, c), run(text, part.to, 1, c)))) {
-      return [{ from: part.from - size, to: part.from }, { from: part.to, to: part.to + size }];
-    }
-    const open = run(text, part.from, 1, c), close = run(text, part.to - 1, -1, c);
-    if (open + close < part.to - part.from && has(Math.min(open, close))) {
-      return [{ from: part.from, to: part.from + size }, { from: part.to - size, to: part.to }];
-    }
+    const sign = mark === "bold" ? c + c : c, open = before.lastIndexOf(sign), close = after.indexOf(sign);
+    if (from === to || open < 0 || close < 0) continue;
+    // One mark is italic, two are bold and three are both, so italic goes by the odd one.
+    if (mark === "italic" && Math.min(before.split(c).length, after.split(c).length) % 2) continue;
+    return [{ from: start + open, to: start + open + sign.length }, { from: to + close, to: to + close + sign.length }];
   }
   return null;
 }
@@ -72,7 +77,7 @@ export const toggleMark = (mark: TextMark): StateCommand => ({ state, dispatch }
     return { changes, range: range.anchor > range.head ? EditorSelection.range(to, from) : EditorSelection.range(from, to) };
   });
   if (done.changes.empty) return false;
-  dispatch(state.update(done, { scrollIntoView: true, userEvent: "input.mark" }));
+  dispatch(state.update(done, { scrollIntoView: true, userEvent: "input.mark", annotations: isolateHistory.of("full") }));
   return true;
 };
 
@@ -98,6 +103,6 @@ export const toggleLink: StateCommand = ({ state, dispatch }) => {
     changes = { from, to, insert: address ? `[](${words})` : `[${words}]()` };
     selection = EditorSelection.cursor(address || !words ? from + 1 : from + words.length + 3);
   }
-  dispatch(state.update({ changes, selection, scrollIntoView: true, userEvent: "input.mark" }));
+  dispatch(state.update({ changes, selection, scrollIntoView: true, userEvent: "input.mark", annotations: isolateHistory.of("full") }));
   return true;
 };
