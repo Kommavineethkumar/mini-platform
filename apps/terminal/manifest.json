@@ -158,7 +158,7 @@
     },
     {
       "id": "terminal.input.v1",
-      "title": "Answer a prompt or press keys in a terminal",
+      "title": "Type into a terminal session",
       "description": "Types text or keys into a terminal session, as the person would: “y” to a question, or Ctrl+C to stop. Use this only when a program in it waits for an answer. To run a command, use terminal.run.v1, which tells you how it ended. With appendNewline it also presses Enter. Get the session id from terminal.sessions.v1.",
       "input": {
         "type": "object",
@@ -175,7 +175,7 @@
         "properties": { "ok": { "type": "boolean" }, "sessionId": { "type": "string" }, "bytes": { "type": "integer" } },
         "required": ["ok", "sessionId", "bytes"]
       },
-      "sideEffect": "external",
+      "sideEffect": "local",
       "handler": "worker",
       "preview": { "kind": "text", "template": "Types “{data}” into a terminal session" }
     },
