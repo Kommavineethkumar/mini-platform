@@ -77,6 +77,26 @@ describe.each(["America/Los_Angeles", "Asia/Kolkata", "Pacific/Auckland"])("in %
     ["budget last week", "any [budget] 2026-12-14 > 2026-12-21 +quiet"],
   ])("%s", (typed, want) => expect(read(typed)).toBe(want));
 
+  it.each([
+    ["sessions from yesterday", "session 2026-12-23 > 2026-12-24"],
+    ["yesterday's sessions", "session 2026-12-23 > 2026-12-24"],
+    ["show me my live sessions from last week", "session 2026-12-14 > 2026-12-21"],
+    ["creative sessions last month", "session 2026-11-01 > 2026-12-01"],
+    ["brainstorms last week", "session [brainstorm] 2026-12-14 > 2026-12-21"],
+    ["budget brainstorms last week", "session [budget brainstorm] 2026-12-14 > 2026-12-21"],
+    ["brainstorms about pricing from november", "session [pricing brainstorm] 2026-11-01 > 2026-12-01"],
+    ["build sessions from monday", "session [build] 2026-12-21 > 2026-12-22"],
+    ["retro sessions from last month", "session [retro] 2026-11-01 > 2026-12-01"],
+    ["sessions from last week about pricing", "session [pricing] 2026-12-14 > 2026-12-21"],
+    ["the retro session from yesterday", "session [retro] 2026-12-23 > 2026-12-24"],
+    ["retro session last week", "session [retro] 2026-12-14 > 2026-12-21"],
+    ["sessions tomorrow", "session 2026-12-25 > 2026-12-26"],
+    ["sessions this week", "session 2026-12-21 > 2026-12-28"],
+    ["sessions friday", "session 2026-12-25 > 2026-12-26"],
+    ["sessions from friday", "session 2026-12-18 > 2026-12-19"],
+    ["sessions since monday", "session 2026-12-21 > 2026-12-25"],
+  ])("%s, while an app has live sessions", (typed, want) => expect(read(typed, { sessions: true })).toBe(want));
+
   it("starts the week on the person's own first day", () => {
     expect(read("notes last week", { weekStart: 0 })).toBe("note 2026-12-13 > 2026-12-20");
     expect(read("notes this week", { weekStart: 6 })).toBe("note 2026-12-19 > 2026-12-26");
@@ -99,12 +119,27 @@ it("leaves every other text alone", () => {
   ]) expect([typed, read(typed)]).toEqual([typed, null]);
 });
 
+it("reads everything else the same with live sessions as without", () => {
+  for (const typed of [
+    // Another kind is named, or none that is a live session.
+    "notes from the design session last week", "notes brainstorm last week", "session notes from yesterday", "files for the launch session from yesterday", "tasks from the review session last week", "meetings last week", "meetings on friday",
+    "terminal sessions from yesterday", "agent sessions last week", "claude sessions from monday", "reviews from monday", "reviews last week", "what did I do yesterday", "budget last week",
+    // One to make, or a name.
+    "yoga session tomorrow", "session with sam tomorrow", "brainstorm on friday", "session today", "book a session tomorrow", "sessions", "brainstorm", "retro session", "review sessions", "sessions by friday",
+  ]) expect([typed, read(typed, { sessions: true })]).toEqual([typed, read(typed)]);
+  expect(read("reviews from monday")).toBe("any [reviews] 2026-12-21 > 2026-12-22 +quiet");
+  // Without an app that has them, "sessions" is a word like any other.
+  expect(read("yoga sessions last week")).toBe("any [yoga sessions] 2026-12-14 > 2026-12-21 +quiet");
+  expect(read("sessions tomorrow")).toBeNull();
+});
+
 it("leaves the questions about the days ahead to the answer that has them", () => {
   for (const typed of ["today", "tomorrow", "this week", "next week", "friday", "due", "tasks due", "overdue", "overdue tasks", "what's due", "due this week", "free friday"]) expect([typed, read(typed)]).toEqual([typed, null]);
 });
 
 it("offers a wider time that reads as the same thing over more days, until there is none", () => {
-  const chain = (typed: string) => { const out: string[] = []; for (let b = readByTime(typed, reading()); b && out.length < 6;) { const w = widerPhrase(b, reading()); if (!w) break; out.push(w.typed); const next = readByTime(w.typed, reading()); expect(next, w.typed).toMatchObject({ kind: b.kind, words: b.words, what: b.what === "due" ? "" : b.what }); b = next; } return out; };
+  const withSessions = reading({ sessions: true });
+  const chain = (typed: string) => { const out: string[] = []; for (let b = readByTime(typed, withSessions); b && out.length < 6;) { const w = widerPhrase(b, withSessions); if (!w) break; out.push(w.typed); const next = readByTime(w.typed, withSessions); expect(next, w.typed).toMatchObject({ kind: b.kind, words: b.words, what: b.what === "due" ? "" : b.what }); b = next; } return out; };
   expect(chain("budget notes from yesterday")).toEqual(["budget notes last 7 days", "budget notes last 30 days", "budget notes last 12 months"]);
   expect(chain("files changed this morning")[0]).toBe("files changed last 7 days");
   expect(chain("bookmarks from last month")).toEqual(["bookmarks last 12 months"]);
@@ -112,6 +147,8 @@ it("offers a wider time that reads as the same thing over more days, until there
   expect(chain("what did i do yesterday")[0]).toBe("what did I do in the last 7 days");
   expect(chain("things i changed yesterday")[0]).toBe("things I changed last 7 days");
   expect(chain("meetings tomorrow")[0]).toBe("events next 7 days");
+  expect(chain("sessions tomorrow")[0]).toBe("sessions next 7 days");
+  expect(chain("budget brainstorms from yesterday")[0]).toBe("budget brainstorm sessions last 7 days");
   expect(chain("tasks due this week")).toEqual(["open tasks"]);
   expect(chain("notes from 2019")).toEqual([]);
 });

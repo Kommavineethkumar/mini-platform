@@ -203,6 +203,26 @@ answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command ba
 The rules are in `state/handWork.ts` (pure), what moves things in `state/handWorkDo.ts` (loaded with the dialog), and what Home shows in
 `state/handWorkStore.ts`.
 
+## While you are away
+
+Handing work over gives it away. Somebody who is out for a week wants it looked after and to have it when they are back. "Going away…"
+(`frame/AwayDialog.tsx`, in the command bar and behind "More" in "Here now") asks for the day they are back, who covers, and what that person should know.
+
+* **What teammates see.** It is said as their status, so it stands wherever a person is looked for or chosen: "Asha says: Away, until Monday.
+  Ben covers". When a discussion is handed to somebody who is away, "Choose Ben instead" is one press. It goes by itself as the day begins.
+* **What the person sees first.** Which of their open tasks, in the workspace and all its projects, are due before they are back. Nothing
+  changes hands; "Hand over your work instead…" is there for whoever wants that.
+* **What the one who covers finds.** A notice, once for each absence, and a card on Home (`frame/CoverCard.tsx`) for as long as it lasts: until
+  when, the note, and the tasks that cannot wait, each one press away in its own project. Nothing waits behind this card, because it is up
+  for days. There they keep a note for when the other is back, and add to it as things come up.
+* **Back again.** "I am back" on Home ends it early, for everybody. What was noted for them stays on Home until "Got it".
+* **What is kept.** Who covers is part of the entry in the workspace's `status` room (`cover: { id, name, note? }`), so it counts only when the
+  person who is away wrote it, and it is not told to their other workspaces, whose work it is not about. Changing the words of a status
+  keeps the cover while its end stays the same. The note for later is `back-<them>~<who covered>` in the `starters` room, until "Got it".
+  Everybody in the workspace can read both, and the forms say so. An older Mini shows the status without who covers.
+
+The rules are in `state/cover.ts` (pure), the reads and writes in `state/coverStore.ts`.
+
 ## The story so far
 
 For somebody who joins halfway, or comes back: one page about what happened in a workspace or project and what is next

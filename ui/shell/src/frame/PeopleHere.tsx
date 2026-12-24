@@ -15,6 +15,7 @@ import { openShelf } from "../state/teamShelf";
 import { awayWithStatus, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
 import { statusWords } from "../state/teamStatusLogic";
 import { openAsk } from "../state/whoToAskStore";
+import { canGoAway, openAway } from "../state/coverStore";
 import { canHand, openHand } from "../state/handWorkStore";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { MyStatus } from "./MyStatus";
@@ -88,7 +89,7 @@ function PeopleList({ onClose }: { onClose: () => void }) {
         <h2 class="people-h">Here now</h2>
         <span class="muted inbox-org" title={where.project ?? where.workspace}>{where.project ?? where.workspace}</span>
       </header>
-      {!picking && <MyStatus />}
+      {!picking && <MyStatus onClose={onClose} />}
       <div class="inbox-body mini-scroll-fade" ref={body}>
         {!people.length ? <Empty icon="users" title="Nobody else is here now" sub="When a teammate opens Mini in this workspace, you see here what they have open." /> : (
           <ul class="inbox-list">
@@ -154,7 +155,7 @@ function PeopleList({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * The rest of what a team has, behind one word: its lists, and the two dialogs about who does what. The rows open in the panel,
+ * The rest of what a team has, behind one word: its lists, and the dialogs about who does what. The rows open in the panel,
  * because a menu would close it (kit popup.ts: one at a time). Each is in the command bar too.
  */
 function TeamMore({ onClose }: { onClose: () => void }) {
@@ -177,6 +178,7 @@ function TeamMore({ onClose }: { onClose: () => void }) {
           <Button size="sm" kind="ghost" icon="bookmark" onClick={go(() => openShelf())}>Team shelf</Button>
           {scope.self && <Button size="sm" kind="ghost" icon="users" title="Who in your team looks after what" onClick={go(() => openAsk())}>Who to ask…</Button>}
           {canHand.value && <Button size="sm" kind="ghost" icon="right" title="Give what you do here to a teammate" onClick={go(() => openHand())}>Hand over your work…</Button>}
+          {canGoAway.value && <Button size="sm" kind="ghost" icon="calendar" title="Say until when, and who covers for you" onClick={go(openAway)}>Going away…</Button>}
         </fieldset>
       )}
     </div>

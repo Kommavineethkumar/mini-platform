@@ -8,6 +8,7 @@ import { batch, computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { HostError, api, explain } from "../api/client";
 import { scopeFor } from "./collabScope";
+import type { Cover } from "./cover";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { bareId, eventIn } from "./itemDiscussions";
 import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
@@ -35,7 +36,7 @@ const workspaceScope = (workspace: string | undefined): CollabScope | null => {
   return s && s.kind !== "personal" ? s : null;
 };
 /** The team workspace in front, or the one the project in front is in. Null in a personal workspace. */
-export const statusScope = computed<CollabScope | null>(() => workspaceScope(contexts.value?.active.workspace));
+export const statusScope = computed<CollabScope | null>(() => workspaceScope(contexts.value?.active?.workspace));
 export const canSay = computed(() => !!statusScope.value?.self && statusScope.value.capabilities.canWrite);
 
 /** Workspaces a status goes to at most, the one in front among them. */
@@ -62,11 +63,14 @@ const current = computed<ReadonlyMap<string, TeamStatus>>(() => new Map([...(roo
 /** What a teammate in the workspace in front says of themselves now. */
 export const statusOf = (userId: string): TeamStatus | undefined => current.value.get(userId);
 export const myStatus = computed<TeamStatus | undefined>(() => { const me = statusScope.value?.self?.id; return me ? current.value.get(me) : undefined; });
+const statusIn = (scope: CollabScope | undefined, id: string): TeamStatus | undefined => { const at = room.value?.scope; return !scope || (scope.account === at?.account && bareId(scope.workspaceId) === bareId(at?.workspaceId)) ? statusOf(id) : undefined; };
 /** "Leo says: Back on Monday", for a choice about a person in `scope`; "" when they say nothing, or it is another workspace's. */
 export function statusHint(scope: CollabScope | undefined, person: { id: string; name: string }): string {
-  const at = room.value?.scope, s = !scope || (scope.account === at?.account && bareId(scope.workspaceId) === bareId(at?.workspaceId)) ? statusOf(person.id) : undefined;
+  const s = statusIn(scope, person.id);
   return s ? statusSays(person.name, s, clock.value) : "";
 }
+/** Who looks after their work now, for a choice about them; nobody when that is the person who chooses. */
+export const coverFor = (scope: CollabScope, id: string): Cover | undefined => { const c = statusIn(scope, id)?.cover; return c && c.id !== scope.self?.id ? c : undefined; };
 
 const parse = (e: Parameters<typeof parseStatus>[0]) => parseStatus(e, Date.now());
 function put(scope: CollabScope, change: Partial<Room>): void {
@@ -115,6 +119,13 @@ export const awayWithStatus = computed<Away[]>(() => {
     .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
 });
 
+/** Teammates this person covers for now, whether they are online or not, whoever is back first at the top. */
+export const coveringFor = computed<Away[]>(() => {
+  const me = statusScope.value?.self?.id, of = names.value.key === room.value?.scope.key ? names.value.of : null;
+  return [...current.value.values()].flatMap((status) => { const name = of?.get(status.who); return name && me && status.cover?.id === me ? [{ id: status.who, name, status }] : []; })
+    .sort((a, b) => (a.status.until ?? Infinity) - (b.status.until ?? Infinity) || a.name.localeCompare(b.name));
+});
+
 const members = (raw: unknown): [string, string][] => (isObj(raw) && Array.isArray(raw.members) ? raw.members : []).flatMap((m): [string, string][] =>
   (isObj(m) && typeof m.userId === "string" && typeof m.name === "string" && m.name.trim() ? [[m.userId, m.name.trim()]] : []));
 
@@ -132,7 +143,7 @@ async function learnNames(scope: CollabScope, ids: string[]): Promise<void> {
 // ---------------------------------------------------------------- saying it
 
 const session = `status-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100);
-type Said = { text: string; at: number } & End;
+type Said = { text: string; at: number; cover?: Cover } & End;
 const opFor = (me: string, s: Said | null): CoreOp => (s && !isOver(s, Date.now()) ? { op: "set", id: statusEntryId(me), value: statusValue(s) } : { op: "del", id: statusEntryId(me) });
 
 function whyNot(e: unknown): string {
@@ -159,14 +170,17 @@ async function tell(said: Said | null, at: number): Promise<string | null> {
       put(scope, { entries });
     }
   } catch (e) { return whyNot(e); }
-  keepTodo(todoKey(scope), rest.length ? { at, said, places: rest, account: scope.account as string } : null);
+  // Who covers is about the work in this workspace.
+  const { cover: _here, ...everywhere } = said ?? { text: "", at };
+  keepTodo(todoKey(scope), rest.length ? { at, said: said && everywhere, places: rest, account: scope.account as string } : null);
   freshAt = at;
   void tellOthers();
   return null;
 }
-export function sayStatus(text: string, end: End): Promise<string | null> {
-  const at = Date.now(), clean = cleanStatus(text);
-  return clean ? tell({ text: clean, at, ...end }, at) : Promise.resolve("Write a few words first.");
+/** `cover`: who looks after their work until then. Left out, whoever covers now does so for as long as the end stays the same; null is nobody. */
+export function sayStatus(text: string, end: End, cover?: Cover | null): Promise<string | null> {
+  const at = Date.now(), clean = cleanStatus(text), was = myStatus.peek(), who = cover === undefined && was && was.until === end.until ? was.cover : cover;
+  return clean ? tell({ text: clean, at, ...end, ...(who ? { cover: who } : {}) }, at) : Promise.resolve("Write a few words first.");
 }
 export const clearStatus = (): Promise<string | null> => tell(null, Date.now());
 

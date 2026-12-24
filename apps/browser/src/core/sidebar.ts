@@ -1218,6 +1218,9 @@ export const KIN_UNSTACK_ACTION = "kin:unstack:";
  * person's press, with the same id (tabActions.ts `reopenKinTab`; handled before `planCommand`, since the tab is not open).
  */
 export const KIN_REOPEN_ACTION = "kin:reopen";
+/** Projects (Labs): open closed pages as they were, `{ workspace, pages: [{ id, url, title }], front? }` (core/projectTabs.ts `PagesAsk`). */
+export const OPEN_PAGES_ACTION = "pages:open";
+
 /**
  * `sidebar.action {id, action: "kin:kept", ids: [closed tab ids]}`: which of these closed tabs "Reopen" could still bring back,
  * answered `{ok: true, kept: [ids]}` (core/closed.ts `keptClosedIds`, tabActions.ts `keptKinTabs`). The shell asks when a thread

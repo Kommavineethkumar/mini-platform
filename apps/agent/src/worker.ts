@@ -68,7 +68,7 @@ import { OWN_TOOLS } from "./core/tools";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
 import { localDay } from "./core/prompt";
 import { resolveRole, roleFromBot } from "./core/roles";
-import { MODES, readSettings } from "./core/settings";
+import { easyOptions, MODES, readSettings } from "./core/settings";
 import {
   INTERACTION_MODES,
   THINKING_LEVELS,
@@ -104,6 +104,7 @@ import {
   type Thinking,
 } from "./core/types";
 import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
+import { chatsUsing } from "./core/usedIn";
 import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, modelFor, parseModelKey } from "./platform/common";
@@ -119,8 +120,8 @@ import { createWorkerPlatform } from "./platform/worker";
 import { MAX_PLACES_ASKED, forgetAllCarriedIn, forgetCarriedIn, forgetInputOf, newUndoId, placesInputOf, readCarriedFor, readPlacesIn, restoreCarriedIn, restoreInputOf, stainAppOf, type NoteStain, type ValuePlaces } from "./core/stain-notes";
 import { stainOn } from "./core/stain-wash";
 import { copiesAskOf, copiesSaid, requestCopies } from "./core/stain-copies";
-import { avatarOfLook, botsWidget, LIVE_READS, needsYouWidget, runsWidget, type AvatarLookup, type LiveRun } from "./core/widgets";
-import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
+import widgetActions, { runsNow } from "./widget-worker";
+import { botAddress, botPictureSrc, type Address, type BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { PRECHECK_RESERVE_MS, readPrechecks, recordPrecheck, runPrecheck } from "./core/bot-precheck";
 import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiring, queueScheduledRun, recordDeclinedRun, requestQueuedStart, scheduledAdmission, scheduledRunId, scheduledRuns, scheduleMarkKey, type ScheduledRun } from "./core/schedule-queue";
@@ -754,7 +755,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       thinking: bot?.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: look ? look.tokens : typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       memory: cfg.memory,
       rememberTasks: cfg.rememberTasks && !look,
       autoCompact: cfg.autoCompact,
@@ -1027,7 +1028,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
       contextWindow,
       tokenBudget,
-      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       memory: false,
       rememberTasks: false,
       autoCompact: cfg.autoCompact,
@@ -1847,7 +1848,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       thinking: bot.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: typeof bot.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       memory: false,
       rememberTasks: false,
       autoCompact: cfg.autoCompact,
@@ -2116,7 +2117,11 @@ export default {
   },
 
   async "agent.kept.about.v1"(input: KeptAboutInput, ctx: WorkerCtx) {
-    return keptAbout(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
+    const mine = readsMemory(ctx.actor, ctx.task), about = await keptAbout(input, keptDeps(ctx), mine);
+    if (!mine || typeof input?.source !== "string") return about;
+    // Asked by the place itself: the chats whose answer rests on it come first (core/usedIn.ts).
+    const { section, partial } = await chatsUsing(createWorkerPlatform(ctx).store, input.source, clampInt(input.limit, 1, 50, 10));
+    return { sections: [...(section ? [section] : []), ...about.sections], ...(partial ? { partial: true } : {}) };
   },
 
   /** kept.items 1.1: one row in full, under the same rule as the list (memory only for Notes' own call with no run). */
@@ -2593,7 +2598,7 @@ export default {
       thinking: conv.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: typeof conv.botTokenBudget === "number" ? conv.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       autoCompact: cfg.autoCompact,
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
@@ -3067,21 +3072,7 @@ export default {
     return buildPrintout(new AgentStore(p.store), p.store, { limit: clampInt(input?.limit, 1, 200, 200), off: !readSettings(ctx.settings).runHealth });
   },
 
-  async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
-    return runsNow(input, ctx);
-  },
-
-  async "agent.widget.needs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
-    const store = new AgentStore(createWorkerPlatform(ctx).store);
-    const waiting = (await store.listRuns()).filter((r) => r.status === "waiting").slice(0, 20);
-    const runs = (await Promise.all(waiting.map((r) => store.getRun(r.id)))).filter((r): r is NonNullable<typeof r> => !!r);
-    return needsYouWidget(runs, input, Date.now(), await botAvatars(createWorkerPlatform(ctx).store));
-  },
-
-  /** The Bots widget: every bot, archived ones last, those that need a look first. */
-  async "agent.widget.bots.v1"(input: { limit?: number }, ctx: WorkerCtx) {
-    return botsWidget(await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: true }), input);
-  },
+  ...widgetActions,
 
   /**
    * Stain (labs, round seventy-eight; the Editor, round seventy-nine): the values the Agent wrote into Notes (or, with
@@ -3268,27 +3259,6 @@ async function runTree(store: AgentStore, run: Run): Promise<Run[]> {
   }
   if (!seen.has(run.id)) seen.set(run.id, run);
   return [...seen.values()];
-}
-
-/** The "Agent runs" widget from the store: the list, and for the few runs that are going what each is on and whether it was asked to pause. */
-async function runsNow(input: { limit?: number } | undefined, ctx: WorkerCtx) {
-  const kv = createWorkerPlatform(ctx).store, store = new AgentStore(kv);
-  const [runs, faces] = await Promise.all([store.listRuns(), botAvatars(kv)]);
-  const live = await Promise.all(runs.filter((r) => r.status === "running").slice(0, LIVE_READS).map(async (r): Promise<[string, LiveRun]> => {
-    const [run, ctl] = await Promise.all([store.getRun(r.id, { readOnly: true }), kv.get<RemoteCommand>(K.ctl(r.id))]);
-    return [r.id, { run, asked: ctl?.cmd }];
-  }));
-  return runsWidget(runs, input, Date.now(), faces, new Map(live));
-}
-
-/** Chat id to the bot's avatar, from one read of the bots (archived ones too: their runs keep their face). */
-async function botAvatars(kv: KvStore): Promise<AvatarLookup> {
-  const faces = new Map<string, WidgetAvatar>();
-  for (const b of await readBotRuntime(kv, { includeDisabled: true })) {
-    const face = avatarOfLook(b.look, b.id);
-    if (face) faces.set(b.id, face);
-  }
-  return (id) => faces.get(id);
 }
 
 /** Minutes east of UTC where the person is: the zone their views last reported, else this runtime's. */

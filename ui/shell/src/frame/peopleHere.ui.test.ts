@@ -31,6 +31,7 @@ vi.mock("../state/agentAttention", async (orig) => ({ ...(await orig<typeof impo
 import * as here from "../state/peopleHere";
 import * as join from "../state/joinMe";
 import type { Ask, Asked, JoinItem } from "../state/joinMeLogic";
+import { awaySheet, closeAway } from "../state/coverStore";
 import { closeHand, handSheet } from "../state/handWorkStore";
 import { closeDiscussions, discussionSheet } from "../state/itemDiscussions";
 import { contexts, paletteOpen, toasts } from "../state/store";
@@ -255,17 +256,17 @@ describe("More", () => {
     expect([more().getAttribute("aria-expanded"), inside()]).toEqual(["false", []]);
     act(() => more().click());
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Who to ask…", "Hand over your work…"]);
+    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Who to ask…", "Hand over your work…", "Going away…"]);
     expect(document.activeElement?.textContent).toBe("Discussions");
     press("Escape");
     expect([dialog() !== null, inside(), document.activeElement === more()]).toEqual([true, [], true]);
   });
-  it.each([["Discussions", () => discussionSheet.value?.mode === "list"], ["What changed", () => activitySheet.value !== null], ["Team shelf", () => shelfSheet.value !== null], ["Who to ask…", () => askSheet.value !== null], ["Hand over your work…", () => handSheet.value !== null]])("%s opens in the list's place", (name, up) => {
+  it.each([["Discussions", () => discussionSheet.value?.mode === "list"], ["What changed", () => activitySheet.value !== null], ["Team shelf", () => shelfSheet.value !== null], ["Who to ask…", () => askSheet.value !== null], ["Hand over your work…", () => handSheet.value !== null], ["Going away…", () => awaySheet.value !== null]])("%s opens in the list's place", (name, up) => {
     openList();
     act(() => more().click());
     act(() => must([...must(dialog()).querySelectorAll<HTMLButtonElement>(".people-more button")].find((b) => b.textContent === name)).click());
     expect([dialog(), up()]).toEqual([null, true]);
-    act(() => { closeDiscussions(); closeActivity(); closeShelf(); closeAsk(); closeHand(); });
+    act(() => { closeDiscussions(); closeActivity(); closeShelf(); closeAsk(); closeHand(); closeAway(); });
   });
   it("a person who may only look has no work to hand over, and choosing whom to ask puts More aside", () => {
     openList();

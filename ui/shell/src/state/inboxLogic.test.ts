@@ -51,6 +51,17 @@ describe("inbox rows", () => {
     // Once it is read it is history like the rest.
     expect(group(tree, items({ ...given, readAt: 9 } as OrgNotification), 60_000).map((x) => x.id)).toEqual(["earlier"]);
   });
+  it("puts a question to the reader with what waits, after work that has answers of its own", () => {
+    const asked = (id: string, at: number, body: string, more: object = {}) => ({ ...task(id, at), sender: "Ben", taskId: "t_q", title: "Fix it", body, ...more }) as OrgNotification;
+    const mine = { app: () => undefined, item: () => undefined, me: () => "u" };
+    const one = (...n: OrgNotification[]) => { const g = group(tree, items(...n), 60_000, mine); return { in: g[0].id, id: g[0].items[0].item.note.id, what: g[0].items[0].what }; };
+    // A newer line under it does not hide the question.
+    expect(one(asked("q", 5, "@{u} is Friday fine? I am out on Monday."), asked("l", 9, "@{u} thanks"))).toEqual({ in: "yours", id: "q", what: "asked you in" });
+    expect(one(asked("q", 5, "@{u} see https://x.test/?a=1"))).toEqual({ in: "new", id: "q", what: "mentioned you in" });
+    expect(one(asked("q", 9, "@{u} is Friday fine?"), asked("h", 5, "Handed over to @{u}."))).toEqual({ in: "yours", id: "h", what: "handed you" });
+    // Finished since, so nothing is asked any more.
+    expect(one(asked("q", 5, "@{u} is Friday fine?"), asked("f", 9, "Finished. @{u}")).in).toBe("new");
+  });
   it("words what came of a hand-over: they have it, gave it back or finished it", () => {
     const said = (id: string, at: number, body: string, more: object = {}) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Ben", body, ...more }) as OrgNotification;
     const mine = { app: () => undefined, item: () => "Launch plan", me: () => "u" };

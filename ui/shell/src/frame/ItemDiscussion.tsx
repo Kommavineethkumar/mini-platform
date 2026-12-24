@@ -27,6 +27,7 @@ import { ItemLinkChip } from "./ItemLinkChip";
 import { CommentMenu, DecidedRows, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
 import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
 import { StatusHint } from "./StatusHint";
+import { coverFor } from "../state/teamStatus";
 import "./itemDiscussion.css";
 
 /** What takes the keyboard first: the message box, the search for a person, the list's first row. */
@@ -129,7 +130,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
           {canWrite && !hand && <Button size="sm" icon="users" onClick={() => { setTask(null); setAsking(false); setHand(true); }}>Hand to a teammate…</Button>}
           {canWrite && entry?.with && (entry.with.to.id === me || entry.with.by.id === me) && <Button size="sm" disabled={busy} onClick={() => void act("done")} label={entry.with.to.id === me ? "Done, it is no longer with you" : `Take back from ${entry.with.to.name}`}>{entry.with.to.id === me ? "Done" : "Take back"}</Button>}
           {canWrite && t.conversation && entry && <Button size="sm" disabled={busy} onClick={() => void act(entry.resolved ? "reopen" : "resolve")}>{entry.resolved ? "Reopen" : "Resolve"}</Button>}
-          {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" kind="ghost" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
+          {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
         </div>
       </Head>
       {failed && <div class="idisc-note"><ErrorNote error={failed} /></div>}
@@ -403,6 +404,8 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
   const found = usePeople(item, q);
   // The person picked stays in the list while another name is looked for, so the choice is always in view.
   const people = who && !found.people.some((p) => p.address === who.address) ? [who, ...found.people] : found.people;
+  // Somebody who is away may have said who looks after things until then.
+  const covers = who ? coverFor(item.scope, who.address.slice(5)) : undefined;
   useEffect(() => { search.current?.focus(); }, []);
   const go = async () => {
     if (!who || busy) return;
@@ -426,6 +429,7 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
         {people.length > PEOPLE_SHOWN && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
       <StatusHint scope={item.scope} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
+      {covers && <div><Button size="sm" label={`Hand it to ${covers.name}, who covers for ${who?.name}`} disabled={busy} onClick={() => setWho({ address: `user:${covers.id}`, name: covers.name })}>Choose {covers.name} instead</Button></div>}
       <textarea class="inp" rows={2} aria-label="Note" placeholder="Add a note (optional)" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
       {failed && <ErrorNote error={`Not handed over. ${failed}`} />}
       <p class="idisc-quiet">{who ? `${who.name} gets a notification, and everyone here sees it is with them.` : "They get a notification, and everyone here sees who it is with."}</p>

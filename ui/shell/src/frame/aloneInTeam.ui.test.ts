@@ -54,7 +54,7 @@ const start = async (active: object = TEAM) => {
 const beat = (id: string, name: string) => act(() => { for (const t of [...eventTaps]) t({ type: "portal.collab.presence", at: 1, account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" }, target: { kind: "room", id: "core/people" }, data: { session: `s_${id}`, peer: { id, name, live: { v: 1, since: 1 } } } } as never); });
 
 /** Every command of the features that need a teammate. */
-const TEAM_ROWS = ["openPeopleHere", "setStatus", "openDiscussions", "openTeamShelf", "openWhatChanged", "whoToAsk", "handWork", "getStarted", "discuss.item", "discuss.handOver", "discuss.copyLink", "shelf.keep"];
+const TEAM_ROWS = ["openPeopleHere", "setStatus", "openDiscussions", "openTeamShelf", "openWhatChanged", "whoToAsk", "handWork", "goAway", "getStarted", "discuss.item", "discuss.handOver", "discuss.copyLink", "shelf.keep"];
 const palette = () => { const on = paletteCommands().filter((c) => c.available?.() ?? true).map((c) => c.name); return TEAM_ROWS.filter((n) => on.includes(n)); };
 const menuRows = (label: string) => [...must(document.querySelector(`[role="menu"][aria-label="${label}"]`)).querySelectorAll('[role="menuitem"] .t')].map((x) => x.childNodes[0]?.textContent);
 const TALK = ["Discuss", "Hand to a teammate…", "Keep for the team", "Copy link"];

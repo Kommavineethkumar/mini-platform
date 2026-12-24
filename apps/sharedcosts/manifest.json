@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.9.0",
+ "version": "0.10.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -1567,8 +1567,13 @@
       "maxLength": 500
      },
      "monthly": {
-      "type": "boolean",
-      "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does."
+      "type": [
+       "boolean",
+       "integer"
+      ],
+      "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does. A number is the day of the month it comes on.",
+      "minimum": 1,
+      "maximum": 31
      }
     },
     "required": [
@@ -2900,6 +2905,10 @@
      "note": {
       "type": "string",
       "maxLength": 500
+     },
+     "owed": {
+      "type": "boolean",
+      "description": "True writes it down only when exactly this is owed now, as sharedcosts.balances.v1 gives it. So nothing is written down twice."
      }
     },
     "required": [
@@ -4224,6 +4233,10 @@
      "id": {
       "type": "string",
       "description": "The id it had."
+     },
+     "share": {
+      "type": "boolean",
+      "description": "False when the person's share was not in Spending when it was deleted, so it does not go there now. Undo gives it."
      }
     },
     "required": [
@@ -5765,6 +5778,13 @@
    },
    "sideEffect": "none",
    "handler": "worker"
+  }
+ ],
+ "intents": [
+  {
+   "intent": "share.text",
+   "title": "Add a shared cost",
+   "view": "main"
   }
  ],
  "roles": [
