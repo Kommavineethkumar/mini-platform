@@ -4,7 +4,7 @@ const onMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPa
 
 /** A shared sentence in this computer's words: "this Mac" off a Mac is "this computer", and "${workspace}" is never shown raw. */
 export function hereWords(text: string, mac: boolean = onMac()): string {
-  const said = text.replaceAll("${workspace}", "this workspace’s folder").replaceAll("${home}", "your home folder");
+  const said = text.replace(/\$\{workspace\}/g, "this workspace’s folder").replace(/\$\{home\}/g, "your home folder");
   return mac ? said : said.replace(/\bthis Mac\b/g, "this computer").replace(/\bThis Mac\b/g, "This computer");
 }
 

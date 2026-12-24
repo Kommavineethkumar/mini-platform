@@ -474,3 +474,6 @@
 /* The details sheet: the version on a line of its own, then every tag with the same gap, however many there are. */
 .lib-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); }
 .lib-tags > [data-tag] { display: inline-flex; }
+/* In the sheet's column a two-line clamp may shrink to nothing: the engine's size and why it can't be used were not to be seen. */
+[role="dialog"] .lib-sum { display: block; flex: none; }
+[data-testid="theme-detail"] .tp-pair { margin-top: var(--sp-15); }
