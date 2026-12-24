@@ -309,6 +309,8 @@ export interface StatusLine {
   /** The button beside it, if any. */
   action?: "resume" | "retry" | "install" | "enable" | "allow" | "choose";
   actionLabel?: string;
+  /** The open card's own words say it already: there only the button is drawn. */
+  said?: boolean;
 }
 
 /**

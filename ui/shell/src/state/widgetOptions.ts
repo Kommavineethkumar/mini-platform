@@ -53,7 +53,7 @@ export function choiceLine(w: Ref): StatusLine | null {
     const shows = ask ? undefined : gone.choices?.find((c) => c.value === (gone.default ?? gone.choices?.[0]?.value))?.label;
     return { tone: "info", text: `That ${lower(gone.label)} is not here.${shows ? ` Showing: ${shows}.` : ""}`, ...button(ask ? "Choose another" : "Choose") };
   }
-  return ask ? { tone: "info", text: "Nothing chosen yet", ...button(chooseOne(ask)) } : null;
+  return ask ? { tone: "info", text: "Nothing chosen yet", said: true, ...button(chooseOne(ask)) } : null;
 }
 
 /** Where a widget on screen is placed, to open its sheet from its own card. */

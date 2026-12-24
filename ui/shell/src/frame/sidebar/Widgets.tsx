@@ -137,7 +137,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
       </div>}
       {line && !inline && (
         <div class={`sw-status ${line.tone}${taken ? " sw-status-wrap" : ""}`} role="status" data-widget-taken={taken ? "" : undefined}>
-          <span class="t">{line.text}</span>
+          <span class="t">{line.said ? "" : line.text}</span>
           {line.action && <button type="button" onClick={fix}>{line.actionLabel}</button>}
         </div>
       )}
