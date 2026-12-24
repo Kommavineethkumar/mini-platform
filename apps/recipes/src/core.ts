@@ -323,7 +323,7 @@ export const BUILTIN: Recipe[] = [
   {
     id: "watch-page",
     title: "Watch a web page",
-    description: "Mini looks at a page on a schedule and tells you when it changes, or when a word or phrase appears or goes away.",
+    description: "Tells you when a page's text changes. The first check only remembers the page. Keep Browser open for it.",
     icon: "globe",
     category: "browser",
     inputs: [

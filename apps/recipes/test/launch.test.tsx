@@ -377,7 +377,7 @@ it.each(["name", "input"] as const)("waits for composed routine %s before Save o
   const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(new Error("Synthetic save reply"));
   const fire = vi.spyOn(api, "fire").mockRejectedValue(new Error("No real routine"));
   const root = document.body.appendChild(document.createElement("div"));
-  const [recipe] = BUILTIN.filter((r) => r.id === "summarise-page").map((r) => ({ ...r, inputs: [{ name: "title", label: "Title", type: "text" as const, required: true }] }));
+  const recipe = { ...BUILTIN[0], inputs: [{ name: "title", label: "Title", type: "text" as const, required: true }] };
   const button = (label: string) => {
     const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
     if (!found) throw new Error(`Missing button: ${label}`);

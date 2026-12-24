@@ -16,7 +16,7 @@ vi.mock("../src/ui/parts", async (load) => {
 });
 
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("Missing"); return x; };
-const base = must(BUILTIN.find((r) => r.id === "daily-standup"));
+const base = must(BUILTIN[0]);
 const recipeId = base.id;
 const rec = (o: Partial<RunRecord> = {}): RunRecord => ({ id: "run1", recipeId, routineId: "rt_a", at: 1_700_000_000_000, durationMs: 900, via: "schedule", status: "ok", summary: "2/2 steps done", steps: [], ...o });
 const row = (id: string, label: string, history: RunRecord[] = [], o: Partial<RoutineRow> = {}): RoutineRow => ({
