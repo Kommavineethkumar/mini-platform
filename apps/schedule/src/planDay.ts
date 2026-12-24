@@ -285,7 +285,8 @@ export function suggest(things: readonly Thing[], rooms: readonly Room[]): Layou
       for (let n = unit.length; n > 0 && !put(unit.slice(0, n), unit.slice(0, n).reduce((sum, t) => sum + t.minutes, 0)); n--);
       continue;
     }
-    if (put(unit, only.minutes) || (used > 0 && holding(unit, false).length > 0)) continue;
+    // A long thing is only cut short when the day has nowhere for all of it, not when other things have the place.
+    if (put(unit, only.minutes) || (used > 0 && rooms.some((r) => r.end - r.first >= only.minutes * MINUTE))) continue;
     for (const m of [...LENGTHS].reverse()) {
       if (m < 30 || m >= only.minutes) continue;
       cut[only.key] = m;

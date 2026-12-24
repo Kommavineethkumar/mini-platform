@@ -171,8 +171,31 @@ it("says a full day is full, names what waits, and plans the next working day in
   expect(line()?.textContent).toContain("5 things for tomorrow, 10 hr free");
   await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "P", bubbles: true })); });
   await settle();
-  expect(dialog()?.textContent).toContain("Plan tomorrow");
-  await press("Cancel");
+  expect(dialog()?.textContent).toContain("Your day is full. These can go into tomorrow.");
+  expect(rows("ul.rest")).toHaveLength(5);
+  await click(buttons(need(dialog(), "the plan")).find((b) => b.textContent === "Plan tomorrow"), "Plan tomorrow");
+  await settle();
+  await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0));
+  await add();
+  expect(mine().every((e) => e.start >= on(8, 0, 8) && e.end <= on(18, 0, 8))).toBe(true);
+  expect(line()?.textContent).toContain("to tomorrow");
+  expect(book()?.plans[0]?.day).toBe("2024-02-08");
+});
+
+it("becomes the plan of the new day when midnight passes while it is open", async () => {
+  const { PlanDay } = await import("../src/PlanDayLine");
+  const plan = { book: { plans: [] }, fresh: async () => ({ plans: [] }), change: async () => true };
+  const client = { invoke: (action: string, input: unknown) => lab.call(action, input) as Promise<never>, installed: async () => new Set(lab.apps.map((a) => a.id)) };
+  const draw = (now: number, asked: number) => act(async () => render(<PlanDay stored={[]} me={me} allMine now={now} hour12 ready roomNow={() => lab.mine as never} roomKind="own" lineHere
+    personal project={undefined} client={client} plan={plan} asked={asked} onLine={() => {}} />, root));
+  await draw(on(17), 0);
+  await draw(on(17), 1);
+  await settle();
+  expect(dialog()?.textContent).toContain("February 7");
+  await draw(on(0, 1, 8), 1);
+  await settle();
+  expect(dialog()?.textContent).toContain("February 8");
+  expect(dialog()?.textContent).toContain("It is a new day, so this is the plan for today.");
 });
 
 it("offers tomorrow once the working day is over, and Monday on a Friday", async () => {

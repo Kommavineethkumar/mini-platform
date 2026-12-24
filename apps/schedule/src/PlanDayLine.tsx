@@ -4,7 +4,7 @@
 import { mini, type CollabRoom } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
-import { shortLength } from "./lengths";
+import { shortLength, workDay } from "./lengths";
 import { MINUTE, addDays, dayKey, eventProblem, expandEvents, isWeekend, startOfDay, type Person, type ScheduleEvent, type Stored } from "./model";
 import type { OverlayClient } from "./overlays";
 import { PlanDayDialog } from "./PlanDayDialog";
@@ -124,7 +124,8 @@ export function PlanDay({ stored, me, allMine, now, hour12, ready, roomNow, room
   const showNow = useRef(show);
   showNow.current = show;
   const last = useRef(asked);
-  useEffect(() => { if (asked !== last.current) { last.current = asked; showNow.current(target); } }, [asked]);
+  // Asked for while the day is on, today is what is meant, even when it turns out to be full.
+  useEffect(() => { if (asked !== last.current) { last.current = asked; showNow.current(now < workDay(today).to ? today : target); } }, [asked]);
   // The day turned while the plan was open: what it was for has passed.
   useEffect(() => {
     if (!open || open.day >= today) return;

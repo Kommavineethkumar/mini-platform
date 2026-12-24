@@ -153,6 +153,11 @@ describe("the plan it starts from", () => {
     const less = without(l, "next");
     expect(lands(three, must(withThing(three, less, rooms, "last")), rooms)).toEqual(["big 13:00-13:45", "last 17:15-18:00"]);
   });
+  it("leaves a long thing for another day rather than cut it when other things have the place", () => {
+    const rooms = roomsOf([span(on(9, 30), on(10)), span(on(11), on(18))], DAY, on(8));
+    const l = suggest([thing("first", { minutes: 90 }), thing("long", { minutes: 90, why: "going" })], rooms);
+    expect(l).toEqual({ order: ["first"], minutes: {}, from: {} });
+  });
   it("puts quick to-dos into one block, in the short part of the day", () => {
     const rooms = roomsOf([span(on(9), on(10))], DAY, on(8));
     const q = (k: string) => thing(k, { source: "notes", minutes: 15 });

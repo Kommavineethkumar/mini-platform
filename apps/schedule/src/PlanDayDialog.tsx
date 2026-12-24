@@ -108,7 +108,7 @@ export function PlanDayDialog(p: PlanDayDialogProps) {
     }
     return <>
       <div class="plan-things" ref={list}>
-        {full && <p class="plan-full">{late ? "The working day is over." : `Your day is full ${name}.`} {p.other ? `These can go into ${p.other.name}.` : ""}</p>}
+        {full && <p class="plan-full">{late ? "The working day is over." : name === "today" ? "Your day is full." : `Your day is full ${name === "tomorrow" ? name : `on ${name}`}.`} {p.other ? `These can go into ${p.other.name}.` : ""}</p>}
         {laid.placed.length > 0 && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
           <ol class="plan-list" role="list" aria-label={`Planned for ${name}`}>
