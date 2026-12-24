@@ -24,7 +24,7 @@
 .finder-what > .fresh-what { display: flex; align-items: center; gap: var(--sp-1); }
 .fresh-what > bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fresh-sign { display: inline-grid; flex: none; place-items: center; color: var(--muted); }
-.fresh-sign[data-kind="added"] { color: var(--accent); }
+.fresh-sign[data-kind="added"] { color: var(--accent-text); }
 .fresh-row > .finder-facts { max-width: 42%; }
 .fresh-folder { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fresh-row.lost .finder-name { color: var(--muted); }
