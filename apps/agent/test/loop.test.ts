@@ -52,7 +52,7 @@ describe("runTurn", () => {
   });
 
   it("stops a model that goes on asking for the same tools", async () => {
-    const actions = Array.from({ length: 90 }, (_, i) => action(`app${i}.thing.do.v1`, { appId: `dev.x.app${i}` }));
+    const actions = Array.from({ length: 90 }, (_, i) => action(`app${i}.thing.do.v1`));
     const p = new FakePlatform({ actions, script: Array.from({ length: 30 }, (_, i) => [tool(`same-${i}`, "find_tools", { query: "a tool that is not there" }), done("tool_use")]) });
     const r = await runTurn(p, { text: "Do it", options: opts({ maxSteps: 60 }) });
     expect(JSON.stringify(p.requests[1]?.messages)).not.toContain('"isError":true');
