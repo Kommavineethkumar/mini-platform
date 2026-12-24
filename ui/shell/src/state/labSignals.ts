@@ -187,6 +187,8 @@ export const labMolt = signal(false);
 export const labUnfold = signal(false);
 /** Tilt (labs.tilt): pinned tiles in the launcher lean toward the pointer with a soft glare and spring back (frame/launcher/tilt.ts). */
 export const labTilt = signal(false);
+/** Screen pictures on Windows (labs.winpicture): the + of the menu bar window's box offers a picture of a window, a part of the screen or the whole screen on Windows too (state/screenPictureLab.ts). Off: files and what you copied, as without it. macOS and Linux do not ask it. */
+export const labWinPicture = signal(false);
 /** Fledge (labs.fledge): a pane's menu has Open as an app, which gives the app its own window and its own icon in the Dock, taskbar or launcher (state/fledge.ts; docs/design/fledge.md). Desktop app only. */
 export const labFledge = signal(false);
 /** Widgets at a glance (labs.widgetglance): one key opens every sidebar and top bar widget as a sheet of cards (state/widgetGlance.ts). Off: the key is left alone. */
