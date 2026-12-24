@@ -9,6 +9,7 @@ const page = (html: string) => { document.body.innerHTML = html; };
 interface Pic { src: string; w: number; h: number; left?: number; top?: number }
 /** happy-dom lays nothing out and loads nothing: give the pictures their sizes. */
 function pictures(...all: Pic[]) {
+  Object.defineProperty(document, "images", { configurable: true, get: () => document.querySelectorAll("img") });
   for (const p of all) {
     const img = document.body.appendChild(document.createElement("img"));
     img.src = p.src;
@@ -58,6 +59,17 @@ describe("the picture", () => {
     pictures({ src: "https://cdn.example/photo.jpg", w: 400, h: 300, left: 20, top: 10 });
     expect(look()?.picture).toEqual({ rect: { x: 20, y: 10, w: 400, h: 300 } });
   });
+});
+
+it("gives the words selected on the page, and the place of its heading when it has no picture", () => {
+  page("<h1>Measuring</h1><p>Leave ninety centimetres.</p>");
+  const h1 = document.querySelector("h1") as HTMLElement;
+  h1.getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 40, right: 600, bottom: 100, x: 100, y: 60, toJSON: () => ({}) });
+  expect(look()?.top).toEqual({ x: 76, y: 36, w: 560, h: 420 });
+  expect(look()).not.toHaveProperty("words");
+  vi.stubGlobal("getSelection", () => ({ toString: () => " ninety centimetres " }));
+  expect(look()?.words).toBe("ninety centimetres");
+  vi.unstubAllGlobals();
 });
 
 it("believes nothing but the exact answer", () => {

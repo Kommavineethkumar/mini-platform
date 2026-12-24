@@ -1,7 +1,7 @@
 // The sheet behind "Add to collection…": what is being added (its picture, title and site), which collection, and an optional note.
 // Focus opens on the collection field with the one used last chosen, so the usual add is the menu row and Enter.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Segmented } from "@mini/kit";
 import { cardName, cardSite, cleanNote, NOTE_MAX, pageCardOf, priceWords, type Collection, type CollectionCard } from "../core/collections";
 import { addCollecting, collecting, type Collecting } from "../collect";
 import { collections, collectionsStatus, loadCollections, whyNot } from "../collections";
@@ -22,13 +22,16 @@ const TITLES = { page: "Add this page to a collection", picture: "Add this pictu
 
 function Sheet({ what }: { what: Collecting }) {
   useOcclusion(true, "collect");
-  const { card } = what, all = collections.value, none = all.length === 0;
+  // Words selected on the page: the person says which of the two they meant.
+  const [selected, setSelected] = useState(""), [part, setPart] = useState<"page" | "words">("page");
+  const card = part === "words" ? { ...what.card, kind: "words" as const, words: selected } : what.card, all = collections.value, none = all.length === 0;
   const [picture, setPicture] = useState<SmallPicture | null | undefined>(undefined);
   const [price, setPrice] = useState<CollectionCard["price"]>(undefined);
   useEffect(() => {
     let here = true;
     void what.picture.then((p) => { if (here) setPicture(p); });
     void what.price.then((p) => { if (here) setPrice(p); });
+    void what.selected?.then((w) => { if (here) setSelected(w); });
     return () => { here = false; };
   }, [what]);
   // What was looked at belongs to the workspace it was looked at in.
@@ -43,16 +46,17 @@ function Sheet({ what }: { what: Collecting }) {
     const to = choice.target;
     if (busy || !to || choice.blocked) return;
     setBusy(true); setProblem("");
-    try { await addCollecting(what, to, cleanNote(note)); }
+    try { await addCollecting(what, to, cleanNote(note), part === "words" ? selected : undefined); }
     catch (e) { if (open.current) setProblem(whyNot(e, "Couldn’t add that. Check your collections before trying again.")); }
     finally { if (open.current) setBusy(false); }
   };
-  const site = cardSite(card), cost = priceWords(price);
+  const site = cardSite(card), cost = part === "page" ? priceWords(price) : "";
   const ready = collectionsStatus.value === "ready";
   return (
     <Dialog title={TITLES[card.kind]} width={440} onClose={close} class="collect-dialog"
       footer={<><span class="collect-why" role="status">{choice.blocked && choice.at ? `This page is already in “${choice.at.name}”.` : ""}</span><Button onClick={close}>Cancel</Button>
         <Button kind="primary" onClick={() => void add()} disabled={busy || !ready || !choice.target || !!choice.blocked}>{busy ? "Adding…" : none ? "Create and add" : "Add"}</Button></>}>
+      {selected && <Segmented label="What to add" value={part} onChange={setPart} items={[{ value: "page", label: "The page" }, { value: "words", label: "Selected words" }]} />}
       <div class={`collect-what ${card.kind}`}>
         {card.words
           ? <blockquote class="collect-words" dir="auto">{card.words}</blockquote>

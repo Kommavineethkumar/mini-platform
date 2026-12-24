@@ -38,7 +38,9 @@ const sheet = () => document.querySelector<HTMLElement>('[role="dialog"].collect
 const field = () => need(sheet()?.querySelector<HTMLInputElement>(".cp input"), "the collection field");
 const type = (v: string, el: HTMLInputElement | HTMLTextAreaElement = field()) => act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); await wait(10); });
 const key = (k: string, el: Element = field(), more: KeyboardEventInit = {}) => act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); await wait(90); });
-const onto = (fn: () => Promise<void>) => act(async () => { await fn(); await wait(90); });
+// `act` draws when it ends, so what a drawing starts (an effect, a clean-up) needs a second one to be waited for.
+const settle = () => act(async () => { await wait(60); });
+const onto = async (fn: () => Promise<void>) => { await act(async () => { await fn(); await wait(60); }); await settle(); };
 const seed = async (name: string, titles: string[] = [], id = `c_${name.toLowerCase()}1`) => {
   const c = { ...newCollection(id, name, Date.now() - 1000), cards: titles.map((t, i) => ({ id: `k_${name.toLowerCase()}${i}`, kind: "page" as const, url: `https://${name.toLowerCase()}.example/${i}`, title: t, addedAt: Date.now() - 1000 - i })) };
   await mini.kv.set(`${KV.collection}${id}`, c);
@@ -69,6 +71,8 @@ beforeEach(async () => {
   await act(async () => { render(h(Main, {}), root); await wait(); });
   await dispatch({ type: "open", id: "a", url: "https://oak.example/table", title: "Oak table", now: Date.now() } as never);
   await act(async () => { await loadCollections(); await wait(); });
+  // Main opens the tab in its own way first; what it said about the page is then replaced for good.
+  await act(async () => { await wait(120); });
   pages.value = { a: { wvId: "wv1", loading: false } } as never;
 });
 afterEach(() => { render(null, root); root.remove(); spy.mockRestore(); Object.defineProperty(mini, "ui", { value: originalUi }); document.body.innerHTML = ""; pages.value = {}; });
@@ -148,6 +152,16 @@ describe("adding the page in front", () => {
 });
 
 describe("a picture and selected words", () => {
+  it("offers the words selected on the page in place of the page, without its picture and price", async () => {
+    evalIn.mockResolvedValue(JSON.stringify({ ok: true, url: "https://oak.example/table", words: "Oiled by hand", picture: { data: JPEG }, price: { amount: 249, currency: "EUR" } }));
+    await onto(() => collectPage("a"));
+    await tap("Selected words"); await type("Kitchen"); await tap("Create and add");
+    const card = need((await stored())[0]?.cards[0]);
+    expect(card).toMatchObject({ kind: "words", words: "Oiled by hand", url: "https://oak.example/table" });
+    expect(card).not.toHaveProperty("price"); expect(card).not.toHaveProperty("pic");
+    expect(await rows(KV.collectionPicture)).toEqual([]);
+  });
+
   it("keeps the words as plain text with the page they are from", async () => {
     await onto(() => collectWords("a", "Solid <b>oak</b>\n\n\n\nby hand"));
     await type("Kitchen"); await key("Enter");
@@ -308,7 +322,8 @@ describe("the Collections page", () => {
     expect(collections.value.map((c) => c.name).sort()).toEqual(["Kitchen", "Trip"]);
     await tap("More for Trip"); await tap("Delete collection");
     expect(await rows(KV.collection)).toHaveLength(2);
-    await act(async () => { await dispatch({ type: "activate", id: "a", now: Date.now() } as never); await wait(250); });
+    await act(async () => { await dispatch({ type: "activate", id: "a", now: Date.now() } as never); await wait(60); });
+    await settle();
     expect(await rows(KV.collection)).toEqual([`${KV.collection}c_kitchen1`]);
   });
 

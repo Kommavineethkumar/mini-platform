@@ -31,7 +31,13 @@ const LOOK_MS = 4000;
 const SHEET_WAIT_MS = 450;
 
 /** What is on its way to a collection. The picture may still be on its way too: the sheet shows it when it comes. */
-export interface Collecting { card: NewCard; picture: Promise<SmallPicture | null>; price: Promise<CollectionCard["price"]> }
+export interface Collecting {
+  card: NewCard;
+  picture: Promise<SmallPicture | null>;
+  price: Promise<CollectionCard["price"]>;
+  /** Words selected on the page when the whole page was asked for: the sheet then offers either. */
+  selected?: Promise<string>;
+}
 /** The sheet's subject, or null while it is closed. */
 export const collecting = signal<Collecting | null>(null);
 
@@ -52,8 +58,8 @@ const within = <T,>(p: Promise<T>, ms: number, late: T): Promise<T> => {
 };
 const sameAddress = (a: string, b: string) => { try { return new URL(a).href.replace(/#.*$/, "") === new URL(b).href.replace(/#.*$/, ""); } catch { return false; } };
 
-interface Look { picture: SmallPicture | null; price: CollectionCard["price"] }
-const NOTHING: Look = { picture: null, price: undefined };
+interface Look { picture: SmallPicture | null; price: CollectionCard["price"]; words: string }
+const NOTHING: Look = { picture: null, price: undefined, words: "" };
 
 /** The page's own picture and price. A page that cannot be read, or that moved on meanwhile, gives neither. */
 async function lookAt(t: Tab): Promise<Look> {
@@ -62,16 +68,17 @@ async function lookAt(t: Tab): Promise<Look> {
   const still = () => isCurrentPageActionSource(source);
   const seen = readPageLook(await evalIn(t.id, pageLookScript(READ_SIDE)).catch(() => null));
   if (!still() || (seen && !sameAddress(seen.url, t.url))) return NOTHING;
-  const price = seen?.price, own = seen?.picture;
+  const price = seen?.price, own = seen?.picture, words = cleanWords(seen?.words ?? "");
   const done = async (data: string | null): Promise<Look> => {
     const picture = data ? await smallPicture(data) : null;
-    return still() ? { picture, price } : NOTHING;
+    return still() ? { picture, price, words } : NOTHING;
   };
   if (own && "data" in own) return done(own.data);
-  // A picture of another site's host, or a page of words: cut from what the page shows. Zoomed, the page's pixels are not the screen's.
+  // A picture of another site's host, or the top of a page of words: cut from what the page shows. Zoomed, the page's pixels are not the screen's.
   const c = pageContainerRect(), zoom = t.zoom ?? 1;
   if (!c?.width || !c.height) return done(null);
-  const rect = own && zoom === 1 ? { x: c.left + own.rect.x, y: c.top + own.rect.y, w: own.rect.w, h: own.rect.h } : { x: c.left, y: c.top, w: c.width, h: Math.min(c.height, c.width * 0.75) };
+  const part = zoom === 1 ? own?.rect ?? seen?.top : undefined;
+  const rect = part ? { x: c.left + part.x, y: c.top + part.y, w: part.w, h: part.h } : { x: c.left, y: c.top, w: c.width, h: Math.min(c.height, c.width * 0.75) };
   const shot = await capturePageRect(t.id, rect, READ_SIDE).catch(() => null);
   return done(shot ? `data:${shot.mediaType};base64,${shot.data}` : null);
 }
@@ -95,7 +102,7 @@ export const collectPage = (id: string | null | undefined): Promise<void> => onc
   const t = mine(id);
   if (!t) return;
   const look = within(lookAt(t).catch(() => NOTHING), LOOK_MS, NOTHING);
-  await ask({ card: { kind: "page", ...baseOf(t) }, picture: look.then((l) => l.picture), price: look.then((l) => l.price) });
+  await ask({ card: { kind: "page", ...baseOf(t) }, picture: look.then((l) => l.picture), price: look.then((l) => l.price), selected: look.then((l) => l.words) });
 });
 
 /** The words selected on tab `id`'s page. */
@@ -121,9 +128,11 @@ export const collectPicture = (id: string, src: string, at: { x: number; y: numb
 
 const UNDO = (page?: string) => (page ? `Take back “${page}”` : "Undo adding");
 /** The sheet's Add: puts the card on the collection, closes the sheet and says so, with the way back. Throws what the sheet shows. */
-export async function addCollecting(what: Collecting, to: Target, note: string): Promise<void> {
-  const picture = await what.picture, price = await what.price;
-  const done = await addToCollection({ ...what.card, ...(price ? { price } : {}), ...(note ? { note } : {}) }, to, picture);
+export async function addCollecting(what: Collecting, to: Target, note: string, words?: string): Promise<void> {
+  // Words chosen in place of the page make a card of words: the page's picture and price are not theirs.
+  const picture = words ? null : await what.picture, price = words ? undefined : await what.price;
+  const card: NewCard = words ? { ...what.card, kind: "words", words } : what.card;
+  const done = await addToCollection({ ...card, ...(price ? { price } : {}), ...(note ? { note } : {}) }, to, picture);
   if (collecting.peek() === what) collecting.value = null;
   const name = shortName(done.collection.name, 40);
   say(done.noPicture ? `Added to “${name}” without its picture: your collections hold as many pictures as Mini keeps.` : `Added to “${name}”.`, {

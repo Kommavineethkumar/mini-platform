@@ -13,6 +13,10 @@ export interface PageLook {
   /** The page's address as the page has it, to tell that it did not move on. */
   url: string;
   picture?: { data: string } | { rect: Rect };
+  /** The top of the page's text, for a page with no picture of its own: its heading and the first lines under it. */
+  top?: Rect;
+  /** The words selected on the page, when some are. */
+  words?: string;
   price?: CardPrice;
 }
 
@@ -21,12 +25,15 @@ export const PICTURE_FROM = { w: 140, h: 100 };
 /** A picture that is not the page's own choice (`og:image`) stands for it only when it takes this much of the screen (page pixels). */
 const LARGE_AREA = 60_000;
 const DATA_MAX = 3 * 1024 * 1024;
+/** More selected words than a card keeps, so that the person can be told some were left out, and no more than that. */
+const SELECTED_MAX = 4000;
 
 export function pageLookScript(maxSide: number): string {
   const side = Math.max(1, Math.floor(Number.isFinite(maxSide) ? maxSide : 960));
   return `(() => {
   const SIDE = ${side}, MINW = ${PICTURE_FROM.w}, MINH = ${PICTURE_FROM.h}, LARGE = ${LARGE_AREA};
   const out = { ok: true, url: location.href };
+  try { const picked = String(getSelection() || "").trim(); if (picked) out.words = picked.slice(0, ${SELECTED_MAX}); } catch (e) { /* nothing selected */ }
   const meta = (names) => { for (const n of names) { const el = document.querySelector('meta[property="' + n + '"], meta[name="' + n + '"], meta[itemprop="' + n + '"]'); const v = el && el.getAttribute("content"); if (v && v.trim()) return v.trim(); } return ""; };
   try {
     const amount = (v) => { const t = String(v == null ? "" : v).replace(/[\\s\\u00a0]/g, ""); if (/^\\d{1,9}(\\.\\d{1,4})?$/.test(t)) return Number(t); if (/^\\d{1,3}(,\\d{3})+(\\.\\d{1,2})?$/.test(t)) return Number(t.replace(/,/g, "")); return NaN; };
@@ -102,6 +109,15 @@ export function pageLookScript(maxSide: number): string {
         if (w > 0 && h > 0 && w * h >= 0.6 * r.width * r.height) out.picture = { rect: { x: x, y: y, w: w, h: h } };
       }
     }
+    if (!out.picture) {
+      for (const el of Array.prototype.slice.call(document.querySelectorAll("h1, h2"), 0, 20)) {
+        const r = el.getBoundingClientRect();
+        if (r.width < 40 || r.height < 10 || r.top < 0 || r.left < 0 || r.top > H / 2) continue;
+        const x = Math.max(0, r.left - 24), y = Math.max(0, r.top - 24), w = Math.min(560, W - x);
+        out.top = { x: x, y: y, w: w, h: Math.min(w * 0.75, H - y) };
+        break;
+      }
+    }
   } catch (e) { /* the page's own look stands in */ }
   return JSON.stringify(out);
 })()`;
@@ -109,19 +125,27 @@ export function pageLookScript(maxSide: number): string {
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+function readRect(raw: unknown): Rect | null {
+  if (!record(raw)) return null;
+  const { x, y, w, h } = raw;
+  return [x, y, w, h].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0) && (w as number) >= 40 && (h as number) >= 40 ? { x, y, w, h } as Rect : null;
+}
+
 /** The page's answer, checked: the exact shape, or null when the page could not be read. */
 export function readPageLook(raw: unknown): PageLook | null {
   let v = raw;
   if (typeof v === "string") { try { v = JSON.parse(v); } catch { return null; } }
   if (!record(v) || v.ok !== true || typeof v.url !== "string") return null;
-  const out: PageLook = { url: v.url }, price = cleanPrice(v.price), p = v.picture;
+  const out: PageLook = { url: v.url }, price = cleanPrice(v.price), p = v.picture, top = readRect(v.top);
   if (price) out.price = price;
+  if (typeof v.words === "string" && v.words.trim()) out.words = v.words.slice(0, SELECTED_MAX);
+  if (top) out.top = top;
   if (!record(p)) return out;
   if (typeof p.data === "string") {
     if (p.data.length <= DATA_MAX && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(p.data)) out.picture = { data: p.data };
-  } else if (record(p.rect)) {
-    const { x, y, w, h } = p.rect;
-    if ([x, y, w, h].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0) && (w as number) >= 40 && (h as number) >= 40) out.picture = { rect: { x, y, w, h } as Rect };
+  } else {
+    const rect = readRect(p.rect);
+    if (rect) out.picture = { rect };
   }
   return out;
 }

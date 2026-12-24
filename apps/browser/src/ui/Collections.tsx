@@ -275,15 +275,11 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
     <div class="co-back"><Button size="sm" kind="ghost" icon="left" onClick={() => showCollection(viewerId, null)}>All collections</Button></div>
     <PageHead title={<span ref={heading} tabIndex={-1} dir="auto">{c.name}</span>} count={c.cards.length || undefined}
       right={<span class="co-acts">
+        {c.cards.length > 1 && <Select ariaLabel="Order of the cards" width={140} value={order} options={ORDERS} onChange={(v) => void editCollection(c.id, (x) => orderCollection(x, cardOrderOf(v))).catch((e) => fail(e))} />}
         {onOpenGroup && pages.length > 1 && <Button icon="layers" onClick={() => { if (pages.length > OPEN_ALL_CAP) setAskOpen(true); else void openGroup(); }}>Open all in a group</Button>}
         <IconButton icon="more" label={`More for ${c.name}`} haspopup="menu" expanded={own} onClick={(e) => menu.below("board", e)} />
       </span>} />
-    {c.cards.length > 1 && (
-      <div class="co-tools">
-        {(c.cards.length > COLLECTIONS_SEARCH_FROM || search) && <ListFilterField value={search} onInput={setSearch} label="Search this collection" placeholder="Search titles, sites and notes" count={words.length ? `${cards.length} found` : undefined} />}
-        <div class="co-order"><Select ariaLabel="Order of the cards" value={order} options={ORDERS} onChange={(v) => void editCollection(c.id, (x) => orderCollection(x, cardOrderOf(v))).catch((e) => fail(e))} /></div>
-      </div>
-    )}
+    {(c.cards.length > COLLECTIONS_SEARCH_FROM || search) && <div class="co-tools"><ListFilterField value={search} onInput={setSearch} label="Search this collection" placeholder="Search titles, sites and notes" count={words.length ? `${cards.length} found` : undefined} /></div>}
     {line}
     {!cards.length && (words.length
       ? <Empty icon="search" title="No matching cards" sub="Try fewer words." action={<Button size="sm" onClick={() => setSearch("")}>Show all cards</Button>} />
@@ -339,7 +335,7 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
         {onOpenBeside && <MenuItem icon="split" onClick={() => { menu.close(); onOpenBeside(menuCard.url); }}>Open beside this tab</MenuItem>}
         <MenuItem icon="copy" onClick={() => { menu.close(); void copyAddress(menuCard.url); }}>Copy address</MenuItem>
         <MenuSep />
-        <MenuItem icon="note" onClick={() => { menu.close(); setNoting(menuCard.id); }}>{menuCard.note ? "Change note" : "Add a note"}</MenuItem>
+        <MenuItem icon="edit" onClick={() => { menu.close(); setNoting(menuCard.id); }}>{menuCard.note ? "Change note" : "Add a note"}</MenuItem>
         <MenuItem icon="layers" onClick={() => { menu.close(); setMoving(menuCard); }}>Move to another collection…</MenuItem>
         {canPlace && c.cards[0]?.id !== menuCard.id && <MenuItem icon="left" shortcut={formatShortcut("Alt+ArrowLeft")} onClick={() => { menu.close(); step(menuCard, -1); }}>Move earlier</MenuItem>}
         {canPlace && c.cards.at(-1)?.id !== menuCard.id && <MenuItem icon="right" shortcut={formatShortcut("Alt+ArrowRight")} onClick={() => { menu.close(); step(menuCard, 1); }}>Move later</MenuItem>}
@@ -406,7 +402,7 @@ function Card({ card, words, tabIndex, menuOpen, noting, describedBy, title, mid
     <span class="co-foot">
       <SiteTile url={card.url} title={card.title} size={14} />
       <span class="co-site" title={`Added ${added}`}><Found text={site} words={words} /></span>
-      {!card.note && !noting && <span class="co-hover"><IconButton icon="note" label={`Add a note to ${name}`} title="Add a note" size={14} onClick={onNote} /></span>}
+      {!card.note && !noting && <span class="co-hover"><IconButton icon="edit" label={`Add a note to ${name}`} title="Add a note" size={14} onClick={onNote} /></span>}
       <IconButton icon="more" label={`More for ${name}`} title="More" size={14} haspopup="menu" expanded={menuOpen} onClick={onMenu} />
     </span>
   </>;
