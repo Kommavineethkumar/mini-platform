@@ -6,6 +6,7 @@ import type { SharedBusy } from "./busy";
 import { hoursWords } from "./workHours";
 import { useHours } from "./WorkHoursView";
 import { clashSaid, clashesAt, fitsWorkDay, goesBy, LOOK_DAYS, peopleOn, slotLabel, timesThatSuit, unknownHere, type Clash } from "./findTime";
+import { LEFT_OUT } from "./otherPlaces";
 import { samePerson } from "./freeTime";
 import { addDays, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 
@@ -26,6 +27,8 @@ export interface FindTimeProps {
   /** When other people here are busy, as they share it, and whether that could not be loaded. */
   shared: readonly SharedBusy[];
   sharedMissing: boolean;
+  /** This person's times in other workspaces (Labs, otherPlaces.ts): left out of what is offered, and not said why. */
+  also?: readonly Span[] | undefined;
   offline: boolean;
   now: number;
   hour12: boolean;
@@ -49,7 +52,7 @@ export function BusyThen({ value, shared, me, now }: { value: ScheduleEvent; sha
   return <div class="suit suit-then"><Clashes clashes={end <= now ? [] : clashesAt([], others, me, { start, end }, shared)} me={me} /></div>;
 }
 
-export function FindTime({ value, except, series, stored, me, onlyMe, shared, sharedMissing, offline, now, hour12, onPick }: FindTimeProps) {
+export function FindTime({ value, except, series, stored, me, onlyMe, shared, sharedMissing, also, offline, now, hour12, onPick }: FindTimeProps) {
   const heading = useId();
   const hours = useHours();
   const { start, end } = value;
@@ -61,7 +64,7 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
   const ahead = useMemo(() => expandEvents(others, { start: from, end: addDays(from, LOOK_DAYS) }), [others, from]);
   const people = peopleOn(value);
   const fits = fitsWorkDay(end - start, hours);
-  const slots = series || !fits ? [] : timesThatSuit({ occurrences: ahead, shared, people, me, length: end - start, fromDay: from, now, hours });
+  const slots = series || !fits ? [] : timesThatSuit({ occurrences: ahead, shared, ...(also ? { also } : {}), people, me, length: end - start, fromDay: from, now, hours });
   const clashes = series || end <= now ? [] : clashesAt(expandEvents(others, { start, end }), people, me, { start, end }, shared);
   const repeats = (value.repeat ?? "none") !== "none";
 
@@ -86,7 +89,7 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
               );
             })}
           </ul>}
-      <p class="suit-by">{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me, shared), busy: { shared, people, me, now, until, missing: sharedMissing }, hours, hour12 })}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
+      <p class="suit-by">{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me, shared), busy: { shared, people, me, now, until, missing: sharedMissing }, hours, hour12 })}{also?.length ? ` ${LEFT_OUT}` : ""}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
     </section>
   );
 }

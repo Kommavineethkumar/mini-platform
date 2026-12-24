@@ -319,7 +319,9 @@ export default defineWorker<ScheduleActions>({
     const includePrivate = mayReadPrivate(ctx, input);
     const onlyMe = byRecipes(ctx) ? { onlyMe: includePrivate ? "shown" as const : "hidden" as const } : {};
     try {
-      const [{ events, capped, keys }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
+      const [{ events, capped, keys }, told, self] = await Promise.all([readEvents(ctx), readMe(ctx).catch((): string[] => []), ctx.actor?.kind === "user" && !ctx.task && !byRecipes(ctx, input) ? personHere(ctx).catch(() => null) : null]);
+      // Reminders remember who the person is only while they are on. The person themselves is told which events are theirs without them; the Agent hears what it did.
+      const me = self && !told.includes(self.id) ? [...told, self.id] : told;
       const [now, opts] = [Date.now(), { includePrivate, incomplete: capped, me }];
       const list = listEvents(events, input, now, opts);
       // Only the answers to what is listed are read. An unreadable room beside the schedule never takes the events with it.

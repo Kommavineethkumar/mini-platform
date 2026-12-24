@@ -56,6 +56,8 @@ export interface FitArgs {
   othersSeeBusy: boolean;
   stored: Stored[];
   allMine: boolean;
+  /** What takes their time in other workspaces, as it is now (Labs, otherPlaces.ts): no task is put there. */
+  alsoTaken?: () => readonly Span[];
   me: Person;
   /** Who said what about an event (replies.ts): one this person is not coming to does not take their time. */
   turnout: Replies["turnout"];
@@ -210,7 +212,7 @@ export function useFitTasks(a: FitArgs): Fit {
     const asks = list.map((t): FitTask => ({ id: t.id, minutes: minutes(t.id), due: t.due, dueMinute: t.dueMinute }));
     const there = [...blocks.map((b): Span => b.value), ...kept];
     const quick = new Set(list.filter((t) => t.note && minutes(t.id) === QUICK).map((t) => t.id));
-    const f = fitTogether({ tasks: asks, quick, busy: taken().map((o) => o.value), blocks: there, now: at, hours: a.hours, from: a.week.start, ...(only !== null && only >= startOfDay(at) ? { only } : {}) });
+    const f = fitTogether({ tasks: asks, quick, busy: [...taken().map((o) => o.value), ...(a.alsoTaken?.() ?? [])], blocks: there, now: at, hours: a.hours, from: a.week.start, ...(only !== null && only >= startOfDay(at) ? { only } : {}) });
     return { proposals: [...kept, ...propose(f.placed, listed, f.together)].sort((x, y) => x.start - y.start), shorts: new Map(f.short.map((s) => [s.taskId, s])) };
   };
   const found = proposals.length > 0 || shorts.size > 0;
@@ -340,7 +342,7 @@ export function useFitTasks(a: FitArgs): Fit {
     const kept = proposals.map((p): Span => p);
     // Of a shared block only what is still to do goes on.
     const values = list.map((b) => keeping(b, leftOf(b, blocks, tasks, at)));
-    const to = nextOpen({ lengths: values.map((v) => v.end - v.start), busy: taken().map((o) => o.value), blocks: [...blocks.filter((b) => !list.includes(b)).map((b) => b.value), ...kept], now: at, hours: a.hours });
+    const to = nextOpen({ lengths: values.map((v) => v.end - v.start), busy: [...taken().map((o) => o.value), ...(a.alsoTaken?.() ?? [])], blocks: [...blocks.filter((b) => !list.includes(b)).map((b) => b.value), ...kept], now: at, hours: a.hours });
     const changes = list.flatMap((b, i): Change[] => { const s = to[i]; return s ? changeOf(b, { ...(values[i] ?? b.value), start: s.start, end: s.end }) : []; });
     if (changes.length === 0) { setNote("No open time was found in the coming weeks."); return; }
     void run(changes, (n) => {
