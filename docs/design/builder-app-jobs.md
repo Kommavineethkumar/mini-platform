@@ -46,7 +46,8 @@ The same text goes to two places, over the same calls (`jobKit`, `jobTables`), s
 ## What the person sees
 
 Mini draws a **Runs by itself** panel at the foot of the app: each job's times, how the last run went in the job's own
-words (or why it did not work), **Run now** and an On switch. Settings, Background tasks shows the same work with everything
+words (or why it did not work), **Run now** and an On switch. An app that may show notifications also shows one when a job
+stops working while nobody has it open: once, not at every try until it works again. Settings, Background tasks shows the same work with everything
 the host knows. Builder says what will run before "Add to my Mini", and Mini's install review and its offer to turn
 background work on come after it, as for any package from outside Mini.
 
@@ -65,6 +66,14 @@ the calling app's list and cannot read its own storage. Such a job has no trigge
 `data-daily` is this computer's own time. The host read a `background` schedule without `tzOffsetMinutes` as UTC; a manifest
 is the same file on every computer and cannot know the offset, so it now means local time, daylight saving included
 (`bgwork.rs` `next_local`).
+
+**The person can move a daily job's time** in the panel, with no new version of the app. The page asks Mini to move the
+trigger (`POST /api/v1/running/{app}/time`, CONTRACT § 3.15; an app may only move its own daily triggers, and the days stay)
+and keeps `{ at, was }` under `mb:jobat:<id>`, so what it works out itself (`mini.due`, a missed run) uses the same time. `was`
+is the app's own time then: when a new version names another one, because the person asked Builder for it, that one counts. A
+time that has already passed today is not made up.
+
+Mini may start a trigger up to a second early (`DUE_SLACK_MS`); the job counts such a run as the one for its time.
 
 ## Checked in a running Mini
 

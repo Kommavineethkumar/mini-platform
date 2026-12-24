@@ -35,6 +35,11 @@
       "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, and open the board or app a new session came from"
     },
     {
+      "id": "shell.sidebar",
+      "create": "New session",
+      "reason": "List your sessions in Mini's sidebar, so you can go from one to another"
+    },
+    {
       "id": "actions.invoke",
       "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Read only.",
       "actions": [

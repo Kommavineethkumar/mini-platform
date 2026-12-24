@@ -41,6 +41,13 @@ export function offerCloseUndo(e: SbEntry, answer: unknown): boolean {
   return true;
 }
 
+/**
+ * Has the row a × and Close in its menu? A tab and a session do, and an `item` whose app says it is something open, by an action
+ * with the id `close` (CONTRACT § 3.4): a file or a document on screen, not a pin or a task, which only its app can take away.
+ */
+export const canCloseRow = (e: Pick<SbEntry, "kind" | "actions">): boolean =>
+  e.kind === "tab" || e.kind === "session" || (e.kind === "item" && !!e.actions?.some((a) => a.id === "close"));
+
 /** Close a row for the person: send `sidebar.close` and, when the app kept it, offer Undo. */
 export async function closeRow(e: SbEntry): Promise<void> {
   const answer = await sidebarCommand(e, "close");

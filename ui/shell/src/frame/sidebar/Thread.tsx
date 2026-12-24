@@ -41,6 +41,7 @@ import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
 } from "../../state/threadModel";
+import { viewRows } from "../../state/viewRows";
 import { pressTopbarAction, running, strip } from "../../state/topbarActions";
 import { sidebarCommand } from "./commands";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
@@ -75,7 +76,7 @@ function viewOf(): View {
   const f = sidebarFocused.value;
   const appId = f && f.appId !== CORE ? f.appId : null;
   const list = entries.value;
-  return { appId, ctx: appContext(appId, onScreenApps(layout.value), list), map: paneMap(layout.value, f?.id, list, paneName) };
+  return { appId, ctx: appContext(appId, onScreenApps(layout.value), list), map: paneMap(layout.value, f?.id, list, paneName, viewRows.value) };
 }
 
 /** The app's accent for the Now marker and its bead (its own look, else the global accent); null for the system accent. */
@@ -781,12 +782,14 @@ export function ThreadList({ onMenu, tabScope, search }: {
     return (
       <div class="th-group" key={g.id} style={{ "--c": g.color }}
         data-open={open ? "" : undefined} data-live={g.live ? "" : undefined} data-back={g.forward ? undefined : ""}>
-        <button type="button" class="th-ghead" aria-expanded={open} aria-label={`${g.pile.title}, ${pileSubtitle(g.pile)}${g.live ? ", agent working" : ""}`} onClick={() => flip(id, g.active)} {...pileDrop(g.pile)}>
-          <Icon name="right" size={10} stroke={2} />
-          <i class="th-dot" aria-hidden="true" />
-          <span class="nm" data-cut-tip="">{g.pile.title}</span>
-          <span class="sb-meta num">{g.pile.entries.length}</span>
-        </button>
+        <GroupMenuHost rows={g.pile.entries} fold={{ key: g.active ? id : `open:${id}`, open }}>{(menu) => (
+          <button type="button" class="th-ghead" aria-expanded={open} aria-label={`${g.pile.title}, ${pileSubtitle(g.pile)}${g.live ? ", agent working" : ""}`} onClick={() => flip(id, g.active)} {...menu} {...pileDrop(g.pile)}>
+            <Icon name="right" size={10} stroke={2} />
+            <i class="th-dot" aria-hidden="true" />
+            <span class="nm" data-cut-tip="">{g.pile.title}</span>
+            <span class="sb-meta num">{g.pile.entries.length}</span>
+          </button>
+        )}</GroupMenuHost>
         {open && pileRows(g.pile, `thread:${g.id}`)}
       </div>
     );

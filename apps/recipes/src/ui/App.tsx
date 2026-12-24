@@ -5,7 +5,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
 import { type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
-import { Editor } from "./Editor";
+import { newDraftKey, openAnother, useDrafts } from "./drafts";
+import { Editor, type RecipeForm } from "./Editor";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { AppTiles, type CatalogueStatus, StatusPill, useData } from "./parts";
@@ -20,12 +21,13 @@ export const UNDO = "Undo";
 type Panel =
   | { kind: "none" }
   | { kind: "detail"; id: string; inputs?: Record<string, string> }
-  | { kind: "edit"; id?: string }
+  /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
+  | { kind: "edit"; id?: string; key: string; draft?: RecipeForm }
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string> }
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 
 /** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
-type Params = { inputs?: Record<string, string>; recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown };
+type Params = { inputs?: Record<string, string>; recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new" };
 type BotPreset = { chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 const botPreset = (p: Params & { conversationId: string }): BotPreset => ({
   chat: p.conversationId, bot: p.bot, label: p.label, prompt: p.prompt, schedule: p.schedule,
@@ -44,8 +46,30 @@ export function App() {
   const [cat, setCat] = useState<string>("all");
   const [q, setQ] = useState("");
   const [headMenu, setHeadMenu] = useState<{ x: number; y: number } | null>(null);
-  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId, inputs: params.inputs } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : { kind: "none" });
+  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId, inputs: params.inputs } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : { kind: "none" });
+  const panelNow = useRef(panel);
+  panelNow.current = panel;
   const [pendingBot, setPendingBot] = useState<BotPreset | null>(null);
+  // Does the panel hold work that is not saved (a changed form, a run going on)? Then nothing else takes its place.
+  const held = useRef(false);
+  const onHeld = (now: boolean) => { held.current = now; };
+  const [asking, setAsking] = useState(false);
+  const newRecipe = () => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey() }); };
+  const drafts = useDrafts({
+    held: () => held.current,
+    open: (key, draft) => { setAsking(false); setTab("recipes"); setPanel({ kind: "edit", key, id: draft.recipeId, draft: draft.form }); },
+    create: () => { setTab("recipes"); newRecipe(); },
+    ask: () => setAsking(true),
+  });
+  /** Change a recipe: from the draft kept of it, if there is one, unless the person is typing by the time it is read. */
+  const editRecipe = (id: string) => {
+    const next: Panel = { kind: "edit", id, key: id };
+    setAsking(false);
+    setPanel(next);
+    void drafts.read(id).then((kept) => { if (kept && panelNow.current === next && !held.current) return drafts.open(id); }).catch(() => undefined);
+  };
+  const draftGone = () => mini.ui.toastError("That recipe is not waiting to be saved any more.");
+  useEffect(() => { if (params.draft) void drafts.open(params.draft).catch(() => undefined); }, []);
   const [open, paintOpen] = useState<string | null>(params.routineId ?? null);
   const historyVersion = useRef(0);
   const setOpen = (id: string | null) => { historyVersion.current++; paintOpen(id); };
@@ -78,6 +102,9 @@ export function App() {
     const off = mini.on("command", (c) => {
       const args = (c?.args ?? {}) as Params & { params?: Params };
       const a = args.params ?? args;
+      if (c?.name === "view.params" && a.draft) { void drafts.open(a.draft).then((there) => { if (!there) draftGone(); }).catch(draftGone); return; }
+      if (c?.name === "view.params" && held.current && (a.edit === "new" || (a.recipeId && (a.inputs || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
+      if (c?.name === "view.params" && a.edit === "new") newRecipe();
       if (c?.name === "view.params" && a.conversationId) {
         const next = botPreset({ ...a, conversationId: a.conversationId });
         setPanel((current) => {
@@ -117,11 +144,14 @@ export function App() {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  // A recipe's row in Mini's sidebar (flow TAB-30) opens it here, as "Open in Recipes" does.
+  // A recipe's row in Mini's sidebar (flow TAB-30) opens it here, as "Open in Recipes" does, or in a view of its own while
+  // this one holds unsaved work. (The drafts' rows are answered first, by useDrafts.)
   useSidebarRows((recipeId) => {
+    if (held.current) return showsRecipe(panelNow.current, recipeId) ? undefined : { another: { recipeId } };
     void refresh.current();
     setTab("recipes");
     setPanel({ kind: "detail", id: recipeId });
+    return undefined;
   });
 
   // The device's time zone is kept so routines made without one (by the agent, the CLI) still fire at local times.
@@ -198,7 +228,7 @@ export function App() {
   const dryRoutine = dryRun?.target?.routine ?? null;
 
   const embedded = inShell();
-  const newButton = <Button kind="primary" icon="plus" onClick={() => setPanel({ kind: "edit" })}>New</Button>;
+  const newButton = <Button kind="primary" icon="plus" onClick={newRecipe}>New</Button>;
   // The one overflow menu of the header: anything that is not the primary action lives here.
   const moreButton = <IconButton icon="more" label="More" haspopup="menu" expanded={headMenu !== null}
     onClick={(e) => {
@@ -248,7 +278,7 @@ export function App() {
                   action={q && cat !== "all" && (d.recipes ?? []).some((r) => `${r.title} ${r.description}`.toLowerCase().includes(q.trim().toLowerCase()))
                     ? <Button icon="search" onClick={() => setCat("all")}>Search all recipes</Button>
                     : q ? <Button icon="x" onClick={() => setQ("")}>Clear search</Button>
-                    : <Button icon="plus" onClick={() => setPanel({ kind: "edit" })}>New recipe</Button>} />
+                    : <Button icon="plus" onClick={newRecipe}>New recipe</Button>} />
               ) : (
                 <div ref={grid} class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Recipes">
                   {shown.map((r) => <RecipeCard key={r.id} r={r} routines={routinesByRecipe.get(r.id) ?? []} installed={d.installed} catalogue={d.catalogue} tz={tz} dry={dryRecipe === r.id}
@@ -273,26 +303,32 @@ export function App() {
       {dryRun && <BarDryRunView run={dryRun.run} />}
       {pendingBot && <div class="rc-wait" role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (
-        <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} installed={d.installed} catalogue={d.catalogue} onClose={close}
-          onEdit={() => setPanel({ kind: "edit", id: panel.id })}
+        <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
+          onEdit={() => editRecipe(panel.id)}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}
-      {panel.kind === "edit" && (
-        <Editor key={panel.id ?? "new"} recipe={panel.id ? find(panel.id) : undefined} actions={d.actions} routines={d.routines ?? []} onClose={close}
-          onDeleted={() => { void d.refresh(); setPanel(current => current === panel ? { kind: "none" } : current); }}
-          onSaved={(r) => { void d.refresh(); setPanel(current => current === panel ? { kind: "detail", id: r.id } : current); }} />
+      {panel.kind === "edit" && (!panel.id || d.recipes) && (
+        <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} draft={panel.draft} actions={d.actions} routines={d.routines ?? []}
+          onHeld={onHeld} asking={asking} onKeep={() => setAsking(false)}
+          onDraft={(form) => drafts.changed(panel.key, form && { recipeId: panel.id, form, title: form.title.trim() || (panel.id && find(panel.id)?.title) || "New recipe" })}
+          onClose={() => { drafts.drop(panel.key); setAsking(false); close(); }}
+          onDeleted={() => { drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? { kind: "none" } : current); }}
+          onSaved={(r) => { drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? { kind: "detail", id: r.id } : current); }} />
       )}
       {panel.kind === "heartbeat" && (
         <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true} initialLabel={panel.label} initialPrompt={panel.prompt} initialSchedule={panel.schedule} initialMode={panel.mode}
-          onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+          onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "routine" && find(panel.recipeId) && (
         <RoutineSheet key={panel.routineId ?? "new"} recipe={find(panel.recipeId)!} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs}
-          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
     </div>
   );
 }
+
+/** Is this recipe already open to run? */
+const showsRecipe = (panel: Panel, recipeId: string) => panel.kind === "detail" && panel.id === recipeId;
 
 function RecipeCard({ r, routines, installed, catalogue, tz, dry, onOpen }: { r: Recipe; routines: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; tz: number; dry?: boolean; onOpen: () => void }) {
   const active = routines.find((x) => x.enabled);

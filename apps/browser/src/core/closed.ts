@@ -34,6 +34,8 @@ export interface ClosedTab {
   /** Kin: the tab it was opened from, and the row in another app it was opened from (`Tab.openedBy`). */
   parentId?: string;
   openedBy?: OpenedBy;
+  /** Its place: the ids of the tabs that stood before it, nearest first (`tabsBefore`). An empty list is the first tab. Older records have none and come back last. */
+  before?: string[];
 }
 
 interface Closing {
@@ -48,8 +50,35 @@ const validOpened = (t: unknown, closedAt: number): t is number => typeof t === 
 /** A tab id as the Browser makes them, read back from storage or from the shell. */
 export const isTabId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(v);
 
-/** The record for a tab being closed, or null when it must not be remembered. */
-export function closedEntry(t: Closing, groups: readonly { id: string; name: string; color: string; autoNamed?: true }[], scroll: { x: number; y: number } | undefined, now: number): ClosedTab | null {
+/**
+ * The place a closing tab leaves: the ids of the tabs before it, nearest first, so reopening puts it after the nearest one that is
+ * still there. `closed` is the ring: the closed tabs that stood before it are woven in, so tabs closed side by side come back in
+ * their order whichever of them returns first. As many as the ring can hold at once. Private and Peek tabs are left out, since the
+ * ring is stored. Undefined when the tab is not in the list.
+ */
+export function tabsBefore(tabs: readonly Pick<Tab, "id" | "private" | "peek">[], id: string, closed: readonly ClosedTab[] = []): string[] | undefined {
+  const at = tabs.findIndex((t) => t.id === id);
+  if (at < 0) return undefined;
+  const out: string[] = [];
+  for (let i = at - 1; i >= 0; i--) {
+    const t = tabs[i];
+    if (t && !t.private && !t.peek && isTabId(t.id)) out.push(t.id);
+  }
+  const open = new Set(tabs.map((t) => t.id));
+  for (const g of closed) {
+    // A closed tab whose own place names this one stood after it; one that kept no place says nothing.
+    if (!g.tabId || !g.before || open.has(g.tabId) || out.includes(g.tabId) || g.before.includes(id)) continue;
+    const near = g.before.find((b) => out.includes(b));
+    if (near !== undefined) out.splice(out.indexOf(near), 0, g.tabId);
+    else if (g.before.length < CLOSED_CAP) out.push(g.tabId);
+  }
+  return out.slice(0, CLOSED_CAP);
+}
+
+const isBefore = (v: unknown): v is string[] => Array.isArray(v) && v.length <= CLOSED_CAP && v.every(isTabId);
+
+/** The record for a tab being closed, or null when it must not be remembered. `before` is its place (`tabsBefore`). */
+export function closedEntry(t: Closing, groups: readonly { id: string; name: string; color: string; autoNamed?: true }[], scroll: { x: number; y: number } | undefined, now: number, before?: string[]): ClosedTab | null {
   if (t.private || t.agent) return null;
   if (!t.url || t.url === "about:blank" || t.url === "mini://newtab") return null;
   const g = t.group ? groups.find((x) => x.id === t.group) : undefined;
@@ -67,6 +96,7 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
     ...(isTabId(t.id) ? { tabId: t.id } : {}),
     ...(isTabId(t.parentId) && t.parentId !== t.id ? { parentId: t.parentId } : {}),
     ...(t.openedBy && isOpenedBy(t.openedBy) ? { openedBy: { appId: t.openedBy.appId, id: t.openedBy.id } } : {}),
+    ...(before ? { before } : {}),
   };
 }
 
@@ -139,7 +169,8 @@ export function readClosed(raw: unknown): ClosedTab[] {
       ...(r.muted === true ? { muted: true } : {}),
       ...(isEngineChoice(r.engine) ? { engine: r.engine } : {}),
       ...(isTabId(r.tabId) ? { tabId: r.tabId } : {}), ...(isTabId(r.parentId) && r.parentId !== r.tabId ? { parentId: r.parentId } : {}),
-      ...(isOpenedBy(r.openedBy) ? { openedBy: { appId: r.openedBy.appId, id: r.openedBy.id } } : {}) });
+      ...(isOpenedBy(r.openedBy) ? { openedBy: { appId: r.openedBy.appId, id: r.openedBy.id } } : {}),
+      ...(isBefore(r.before) ? { before: [...r.before] } : {}) });
   }
   return out.slice(0, CLOSED_CAP);
 }

@@ -2,6 +2,7 @@ import "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
+import "./parts/parts.css";
 import { watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { watchPremended } from "./premended";
@@ -9,6 +10,7 @@ import { watchGravity } from "./placeLight";
 import { watchStain } from "./stainMarks";
 import { watchKinMoves } from "./kinMoves";
 import "./styles.css";
+import "./grid/grid.css";
 
 const root = document.getElementById("app")!;
 // Pre-mended's word from the shell (premended.ts): listen before the handshake, so the first word after ready is heard.

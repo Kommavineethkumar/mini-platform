@@ -1,0 +1,27 @@
+/* The setup and front pages, on top of the review page's own styles (review_ui/app.css). */
+[hidden] { display: none !important; }
+.setup { max-width: 32rem; padding-top: 32px; }
+.setup h1 { font-size: 1.6rem; letter-spacing: -.01em; }
+.setup .card { padding: 4px 18px 18px; margin: 16px 0; border-radius: 16px; }
+.where, .step, .help { color: var(--muted); font-size: .92rem; }
+.step { margin: 24px 0 0; }
+.help { margin: 4px 0 0; }
+.problem { color: var(--danger); font-weight: 600; margin: 12px 0 0; }
+.problem:empty { display: none; }
+form > button, .btn.primary { margin-top: 20px; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+fieldset { border: 0; padding: 0; margin: 20px 0 0; min-width: 0; }
+legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.choice { display: flex; gap: 12px; align-items: flex-start; font-weight: 400; margin: 8px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); }
+.choice input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
+textarea.short { min-height: 5.5rem; }
+select { width: 100%; min-height: var(--target); padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 16px; }
+input:read-only, input:disabled, select:disabled { color: var(--muted); }
+.copy { display: flex; gap: 8px; align-items: stretch; }
+.copy input { flex: 1; min-width: 0; font-size: .95rem; }
+#invites li { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+#invites:empty { display: none; }
+summary { font-weight: 600; min-height: var(--target); display: flex; align-items: center; cursor: pointer; margin-top: 8px; }
+.more { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 28px; }
+.more a, .setup .card a { color: var(--accent); }

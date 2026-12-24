@@ -37,6 +37,8 @@ export interface MermaidHost {
   /** Only the explicitly reviewed import waits for the board receipt. */
   commitConfirmed: (ops: DocOp[]) => Promise<EditConfirmation>;
   setSelection: (ids: ShapeId[]) => void;
+  /** Bring these shapes into view when some of them are out of it. */
+  show?: (ids: ShapeId[]) => void;
   /** The font the canvas draws text in, or null before it has been read. */
   font: () => string | null;
   /** Tell the person: `ok` for something done, otherwise something that could not be. */
@@ -109,6 +111,7 @@ export function useMermaid(host: MermaidHost): Mermaid {
     if (!placed) return false;
     if (!h.commit(placed.ops)) { h.say("The diagram could not be added to this board.", false); return false; }
     h.setSelection(placed.top);
+    h.show?.(placed.top);
     tellAdded(h, read, placed, from);
     return true;
   }, []);
@@ -181,7 +184,9 @@ export function useMermaid(host: MermaidHost): Mermaid {
           if (activeReview.current !== review || !boardCurrent()) return "unconfirmed";
           if (receipt === "confirmed") {
             const now = live.current;
-            now.setSelection(placed.top.filter(id => now.layout().doc.has(id)));
+            const here = placed.top.filter(id => now.layout().doc.has(id));
+            now.setSelection(here);
+            now.show?.(here);
             tellAdded(now, read, placed);
             close(review);
           }
