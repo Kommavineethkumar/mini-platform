@@ -45,7 +45,8 @@ const json = async (method, url, token, body) => {
 let failed = 0;
 const check = async (name, fn) => { const t = Date.now(); try { await fn(); console.log(`ok   ${name} (${Date.now() - t} ms)`); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.message}`); for (const p of people) await p.picture(`failed-${failed}-${p.name}`).catch(() => {}); } };
 
-// The stand-in model: the first ask of an app is planned, then written; anything else is "nothing to change".
+// The stand-in model: the first ask of an app is planned, then written; anything else is "nothing to change". Asked to
+// draw an icon or a picture (docs/design/builder-drawing.md), it has none, so the app keeps the plain icon it is given.
 const page = (name, heading) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${name}</title></head><body><main class="page"><h1>${heading}</h1>
 <form id="add" class="toolbar"><input id="who" class="field grow" aria-label="Name" placeholder="Name"><button class="button primary">Add</button></form><ul id="list" class="list"></ul></main>
 <script type="application/json" data-mini-tables>{"orders":{"one":"order","title":"who","fields":{"who":"text!","paid":"yesno"}}}</script>
@@ -63,7 +64,7 @@ const llm = createServer((q, s) => {
   let b = "";
   q.on("data", (d) => { b += d; });
   q.on("end", () => {
-    const body = JSON.parse(b), text = next.shift() ?? "@@OK";
+    const body = JSON.parse(b), text = /You draw (app icons|the pictures)/.test(b) ? "@@OK" : next.shift() ?? "@@OK";
     if (!body.stream) { s.writeHead(200, { "content-type": "application/json" }); return s.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } })); }
     s.writeHead(200, { "content-type": "text/event-stream" });
     const send = (o) => s.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "stand-in", choices: [o] })}\n\n`);
