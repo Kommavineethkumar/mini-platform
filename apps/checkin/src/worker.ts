@@ -15,7 +15,6 @@ import { blockersOf } from "./replies";
 import { isGoing, KEY as ROUND_KEY, ROOM as ROUND_ROOM, type RoundEntry, roundProblem, type RoundValue, written } from "./round";
 import { dueNow, OWN_WORDS, readOwn, setOwn } from "./remindMe";
 import { deleteCheckin, listCheckins, type ListIn, type ListOut, restoreCheckin, type Undo, updateOwn, type UpdateIn } from "./ownActions";
-import { written } from "./round";
 import { board, guardedInvoke, key as keyOf, makeDraft, milestones, post, projectPeople, signs, updates, type Client } from "./service";
 import { approveRun, listCheckIds, listChecks, loadCheck, loadRuns, previewCheck, removeCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
 import type { CheckFilters } from "./projectcheck";
