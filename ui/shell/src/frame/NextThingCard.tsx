@@ -8,7 +8,7 @@ import { appName } from "../state/sidebar";
 import "./nextThing.css";
 
 /** When the card goes after an answer, keep the keyboard in the empty pane (its first app button), not on the page body. */
-const keepFocus = () => setTimeout(() => {
+export const keepHomeFocus = () => setTimeout(() => {
   if (document.activeElement && document.activeElement !== document.body) return;
   document.querySelector<HTMLElement>(".slot-empty .home-app")?.focus();
 }, 0);
@@ -23,8 +23,8 @@ export function NextThingCard() {
       <p class="next-thing-because" id="next-thing-because">{t.because}</p>
       <p class="next-thing-opens">{opensWords(t, appName)}</p>
       <div class="next-thing-acts">
-        <Button size="sm" kind="primary" onClick={() => { void doNextThing(t).then((ok) => { if (!ok) keepFocus(); }); }}>{doWords(t)}</Button>
-        <Button size="sm" kind="ghost" onClick={() => { notNowNextThing(t); keepFocus(); }}>Not now</Button>
+        <Button size="sm" kind="primary" onClick={() => { void doNextThing(t).then((ok) => { if (!ok) keepHomeFocus(); }); }}>{doWords(t)}</Button>
+        <Button size="sm" kind="ghost" onClick={() => { notNowNextThing(t); keepHomeFocus(); }}>Not now</Button>
       </div>
     </section>
   );

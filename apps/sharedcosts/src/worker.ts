@@ -9,7 +9,7 @@ import { dayInWords, dayOf } from "./days";
 import { type Cost, type Entry, type Group, GROUP_NAME_MAX, isPayment, ME, nameProblem, NO_SUMS, oneLine, PEOPLE_MAX, type Person, tally } from "./group";
 import { toDecimal } from "./money";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
-import { change, create, type Draft, keepMyName, listGroups, myName, open, refuse, sweep, whichGroup } from "./store";
+import { change, create, type Draft, keepMyName, listGroups, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
 import { countWord } from "./words";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
@@ -105,6 +105,13 @@ const deleting = (e: Entry, what: string): Undo => ({ action: "sharedcosts.entry
 /** Reads the group whole, for the actions that only look. */
 const look = async (ctx: WorkerCtx, given: unknown): Promise<Draft> => open(ctx, (await whichGroup(ctx, given)).id);
 
+/** The same, for what would say something wrong about a shared group whose costs are not read yet. */
+async function lookRead(ctx: WorkerCtx, given: unknown): Promise<Draft> {
+  const d = await look(ctx, given);
+  if (d.group.team?.unread) throw notRead(d.group);
+  return d;
+}
+
 export default defineWorker<Actions>({
   async "sharedcosts.groups.list.v1"(input, ctx) {
     const all = await listGroups(ctx), used = inOrder(all.filter((g) => !g.archived)), archived = all.filter((g) => g.archived);
@@ -124,18 +131,20 @@ export default defineWorker<Actions>({
   },
 
   async "sharedcosts.explain.v1"(input, ctx) {
-    const d = await look(ctx, input?.group);
+    const d = await lookRead(ctx, input?.group);
     return explain(d.group, d.entries, person(d, input?.person ?? ME));
   },
 
   async "sharedcosts.summary.v1"(input, ctx) {
-    const d = await look(ctx, input?.group);
+    const d = await lookRead(ctx, input?.group);
     const name = typeof input?.myName === "string" ? oneLine(input.myName) : "";
-    return { text: summary(d.group, d.entries, input?.costs === true, name || (await myName(ctx)) || ME, today()) };
+    // In a shared group the person has a name of their own already.
+    const known = d.group.team ? d.group.people.find((p) => p.me)?.name : await myName(ctx);
+    return { text: summary(d.group, d.entries, input?.costs === true, name || known || ME, today()) };
   },
 
   async "sharedcosts.export.v1"(input, ctx) {
-    const d = await look(ctx, input?.group), entries = d.entries;
+    const d = await lookRead(ctx, input?.group), entries = d.entries;
     const name = d.group.name.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase();
     return { name: `${name || "shared-costs"}.csv`, csv: toCsv(d.group, entries), rows: entries.length };
   },
@@ -158,7 +167,7 @@ export default defineWorker<Actions>({
       const was = d.entry(id);
       if (isPayment(was)) throw refuse("That is a payment. Change it with sharedcosts.payment.update.v1.");
       const before = fieldsOf(was, d.group.currency);
-      const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.spent ? { spent: was.spent } : {}) }));
+      const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}), ...(was.spent ? { spent: was.spent } : {}) }));
       d.take(was);
       d.put(cost);
       return saved(d, cost, "Saved", { action: "sharedcosts.cost.update.v1", input: { id, ...before }, title: `Put ${was.what} back as it was` });
@@ -182,7 +191,7 @@ export default defineWorker<Actions>({
       if (!isPayment(was)) throw refuse("That is a cost. Change it with sharedcosts.cost.update.v1.");
       const before: PaymentFields = { from: was.from, to: was.to, amount: toDecimal(was.amount, d.group.currency), date: was.date, note: was.note ?? "" };
       const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-      const payment = must(paymentFrom({ ...before, ...given }, d.group, today(), { id, at: was.at }));
+      const payment = must(paymentFrom({ ...before, ...given }, d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}) }));
       d.take(was);
       d.put(payment);
       return saved(d, payment, "Saved:", { action: "sharedcosts.payment.update.v1", input: { id, ...before }, title: "Put the payment back as it was" });
@@ -241,6 +250,8 @@ export default defineWorker<Actions>({
       if (input.name !== undefined) { before.name = was.name; d.group = { ...d.group, name: groupName(input.name) }; }
       if (input.currency !== undefined) {
         const code = currencyFrom(input.currency);
+        // A teammate may be adding the first cost at this moment, and its amount would change its meaning.
+        if (code !== was.currency && was.team) throw refuse("The currency stays as it is while a group is shared. Give a cost its own currency and rate.", "conflict");
         if (code !== was.currency && d.entries.length) throw refuse("The currency stays as it is once a group has costs. Start a new group for another one, or give a cost its own currency and rate.", "conflict");
         before.currency = was.currency;
         d.group = { ...d.group, currency: code };
@@ -264,6 +275,7 @@ export default defineWorker<Actions>({
   async "sharedcosts.group.delete.v1"(input, ctx) {
     const { id } = await whichGroup(ctx, input?.group ?? "");
     return change(ctx, id, (d) => {
+      if (d.group.team) throw refuse(`“${d.group.name}” is shared with ${d.group.team.place}. Stop sharing it first.`, "conflict");
       d.group = { ...d.group, deleted: Date.now() };
       const answer = groupSaved(d, `Deleted ${d.group.name}.`, { action: "sharedcosts.group.restore.v1", input: { id }, title: `Bring back ${d.group.name}` });
       // They are what I spent, with or without the group.
@@ -285,8 +297,8 @@ export default defineWorker<Actions>({
     const name = typeof input.name === "string" ? oneLine(input.name) : "";
     return change(ctx, id, (d) => {
       const was = input.person === undefined ? undefined : person(d, input.person);
-      if (was?.me) throw refuse("You stay “Me” here. The name for texts you share is asked when you copy a summary.");
-      const problem = nameProblem(name, d.group.people.filter((p) => p.id !== was?.id && !p.me));
+      if (was?.me && !d.group.team) throw refuse("You stay “Me” here. The name for texts you share is asked when you copy a summary.");
+      const problem = nameProblem(name, d.group.people.filter((p) => p.id !== was?.id && (!p.me || d.group.team)));
       if (problem) throw refuse(problem, "conflict");
       if (!was && d.group.people.length >= PEOPLE_MAX) throw refuse(`A group can have up to ${PEOPLE_MAX} people.`, "conflict");
       d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? { ...p, name } : p)) : [...d.group.people, { id: fresh, name }] };
@@ -299,7 +311,7 @@ export default defineWorker<Actions>({
     const { id } = await whichGroup(ctx, input?.group ?? "");
     return change(ctx, id, (d) => {
       const p = person(d, input.person), used = tally(d.group, d.entries).named[d.group.people.indexOf(p)] ?? 0;
-      if (p.me) throw refuse("You keep this group, so you stay in it. Leave yourself out of a cost instead.", "conflict");
+      if (p.me && !d.group.team) throw refuse("You keep this group, so you stay in it. Leave yourself out of a cost instead.", "conflict");
       if (used) throw refuse(`${p.name} is in ${countWord(used, "entry", "entries")}, so ${p.name} stays in the group. Without ${p.name} those would no longer add up.`, "conflict");
       if (d.group.people.length <= 2) throw refuse("A group needs at least one other person.", "conflict");
       d.group = { ...d.group, people: d.group.people.filter((x) => x.id !== p.id) };
