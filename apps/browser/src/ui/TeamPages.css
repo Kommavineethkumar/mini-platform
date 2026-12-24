@@ -19,8 +19,9 @@
 .tp-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
 /* The tab groups the team shares (TeamGroups.tsx): the reading list's row, with its pages under it when it is opened up. */
 .int-in .tp-sec { margin: var(--sp-2) 0 0; padding-inline: 0; font-size: var(--fs-title); color: var(--ink); }
-.tg-fold { width: 16px; flex: none; display: inline-flex; justify-content: center; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
-.tg-fold.open { transform: rotate(90deg); }
+.tg-fold { width: 16px; flex: none; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); cursor: pointer; }
+.tg-fold svg { transition: transform var(--dur-fast) var(--ease); }
+.tg-fold.open svg { transform: rotate(90deg); }
 .tg-pages { padding: 0 var(--sp-2) var(--sp-2) calc(16px + var(--sp-25) + var(--sp-2)); display: flex; flex-direction: column; gap: var(--sp-1); } /* style-ok: lines up under the group's name, past its 16px arrow */
 .tg-pages ul { list-style-type: ""; margin: 0; padding: 0; }
 .tg-pages li { display: flex; align-items: center; gap: var(--sp-1); }
@@ -43,7 +44,7 @@
 .tg-note { margin: 0; font-size: var(--fs-sm); }
 /* In a narrow pane the line's buttons are a row of their own (styles.css), and wrap rather than run out of it. */
 @media (max-width: 520px) { .tp-note .tp-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; } }
-@media (prefers-reduced-motion: reduce) { .tg-fold { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .tg-fold svg { transition: none; } }
 /* What teammates point out on a page: under its row on the list, and in the line over the page. The rule at its side marks a quote. */
 .tl-page b { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .tp-ask > [role="status"]:empty { position: absolute; }

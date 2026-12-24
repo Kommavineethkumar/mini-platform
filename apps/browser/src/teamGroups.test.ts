@@ -231,6 +231,15 @@ describe("a teammate's group", () => {
     await act(async () => { await open("n2", { url: "mini://newtab" }); await wait(); });
     expect(root.textContent).not.toContain("added");
   });
+  it("folds a group open and shut from its arrow as well", async () => {
+    await bens([["pg01", "one"]], "garrow1");
+    await list();
+    const arrow = () => act(async () => { need(document.querySelector<HTMLElement>(".tg-fold")).click(); await wait(); });
+    await arrow();
+    expect(document.querySelectorAll(".tg-lnk")).toHaveLength(1);
+    await arrow();
+    expect(document.querySelectorAll(".tg-lnk")).toHaveLength(0);
+  });
   it("counts a page as seen when it comes to the group among the tabs here", async () => {
     await bens([["pg01", "one"]], "gmark2");
     await list();

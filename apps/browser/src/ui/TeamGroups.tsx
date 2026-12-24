@@ -75,7 +75,7 @@ export function TeamGroups({ viewerId, heading, rows, only, words }: { viewerId?
           return (
             <li key={x.id} data-flip-key={x.id} class="tg-item">
               <div class="hist-row rl-row tp-row">
-                <span class={`tg-fold${shown ? " open" : ""}`} aria-hidden="true"><Icon name="right" size={12} /></span>
+                <span class={`tg-fold${shown ? " open" : ""}`} aria-hidden="true" onClick={() => fold(x.id)}><Icon name="right" size={12} /></span>
                 <button type="button" class="lnk" aria-expanded={shown} onKeyDown={rowKey} onClick={() => fold(x.id)} title={sitesWords(x.pages)}>
                   <span class="ti" dir="auto"><Found text={x.name} words={words} /></span>
                   <span class="ho">{left > 0 && <><span class="tg-new">{`${left} new`}</span>{" · "}</>}{about}</span>
