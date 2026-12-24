@@ -576,6 +576,7 @@ impl Native {
         let mut frame_hooks = automation::subframe_press_script(&nonce);
         if let Some(event) = &keys_event {
             let peek = include_str!("../../../../assets/automation/page-peek.js");
+            let peek = peek.replace("__MINI_BROWSER_KEYS__", if cfg!(target_os = "macos") { "false" } else { "true" });
             let peek = peek.replace("__MINI_NONCE__", &nonce).replace("__MINI_PAGE_KEYS__", &crate::scripts::page_keys_json(&keys));
             frame_hooks.push_str(&peek.replace("'__MINI_PAGE_KEYS_EVENT__'", &crate::scripts::js_string(event)));
         }
