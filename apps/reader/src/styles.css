@@ -553,6 +553,8 @@ button.reader-at:hover { background: var(--hover); }
 .look-legend { padding: 0; margin-bottom: var(--sp-1); font-weight: var(--fw-semibold); }
 .open-bar { position: sticky; z-index: 1; top: calc(-1 * var(--sp-2)); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) 0; background: var(--side); /* style-ok: stays over the notes that scroll under it */ }
 .open-bar .note-status { margin: 0; }
+/* One line at the top at a time: what is new stays there while there is any. */
+.side-body:has(.news-bar[data-new]) .open-bar { position: static; }
 .look-short[data-waits] { color: var(--ink); font-weight: var(--fw-medium); }
 .look-away { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .too-large { gap: var(--sp-2); }

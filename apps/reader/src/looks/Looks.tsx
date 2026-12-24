@@ -36,17 +36,19 @@ export function Looks(p: LooksProps) {
   const busy = useRef(false);
 
   const round = looks?.round, says = round ? summaryWords(round, room?.me.id) : "";
-  const body = useRef<HTMLElement | null>(null);
+  const root = useRef<HTMLElement>(null), body = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => { body.current = root.current?.closest<HTMLElement>(".side-body") ?? null; });
   useSteady(body, `${room?.state}/${says}/${round?.closed}/${looks?.others.length}/${looks?.earlier.length}/${round?.people.map((x) => x.look?.line).join()}`);
 
-  // What was pressed may be gone once its press has gone through: the keyboard stays with the answer.
-  const answers = useRef<HTMLDivElement>(null), refocus = useRef(false);
+  // What was pressed may be gone once its press has gone through: the keyboard stays in this section.
+  const answers = useRef<HTMLDivElement>(null);
+  const [done, setDone] = useState(0);
+  const finished = () => setDone((n) => n + 1);
   useLayoutEffect(() => {
-    if (!refocus.current) return;
-    refocus.current = false;
-    const doc = answers.current?.ownerDocument;
-    if (doc && (doc.activeElement === doc.body || !doc.activeElement)) answers.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
-  });
+    const doc = root.current?.ownerDocument;
+    if (!done || !doc || (doc.activeElement && doc.activeElement !== doc.body)) return;
+    (answers.current?.querySelector<HTMLElement>("button") ?? root.current?.querySelector<HTMLElement>(".look-acts button"))?.focus({ preventScroll: true });
+  }, [done]);
   useEffect(() => { setAsking(false); setWriting(false); setError(""); }, [review.id, scope?.key]);
 
   if (!room || !looks) return null;
@@ -58,12 +60,12 @@ export function Looks(p: LooksProps) {
     setError("");
     try { await room.send(op); }
     catch (e) { setError(why(e)); throw e; }
-    finally { busy.current = false; refocus.current = true; }
+    finally { busy.current = false; finished(); }
   };
   const answer = (s: Says | null, line = "") => {
     const hash = facts.hashes?.get(latest);
     if (s && !hash) return Promise.resolve();
-    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line } : null)).then(() => setWriting(false), () => {});
+    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line } : null)).then(() => { setWriting(false); finished(); }, () => {});
   };
 
   const t = round && tally(round), day = round ? roundDay(round, today) : "";
@@ -89,7 +91,7 @@ export function Looks(p: LooksProps) {
   );
 
   return (
-    <section class="looks" aria-labelledby="looks-h" ref={(el) => { body.current = el?.closest<HTMLElement>(".side-body") ?? null; }}>
+    <section class="looks" aria-labelledby="looks-h" ref={root}>
       <h3 class="notes-h" id="looks-h">Who has looked</h3>
       {round && t ? (
         <>
@@ -109,7 +111,7 @@ export function Looks(p: LooksProps) {
         : (
           <div class="look-mine" ref={answers}>
             <p class="note-status">{mine ? `Your answer for revision ${latest}: ${SAYS[mine.says].toLowerCase()}.` : `Have you read revision ${latest}? Everyone in ${room.where} sees your answer.`}</p>
-            {writing ? <ChangesForm key={latest} line={mine?.line ?? ""} onSend={(line) => answer("changes", line)} onCancel={() => { refocus.current = true; setWriting(false); }} /> : (
+            {writing ? <ChangesForm key={latest} line={mine?.line ?? ""} onSend={(line) => answer("changes", line)} onCancel={() => { setWriting(false); finished(); }} /> : (
               <div class="look-acts">
                 {mine?.says !== "good" && <Button size="sm" icon="check" onClick={() => void answer("good")}>Looks good</Button>}
                 <Button size="sm" icon="edit" onClick={() => setWriting(true)}>{mine?.says === "changes" ? "Edit your line…" : "Needs changes…"}</Button>
@@ -139,7 +141,7 @@ export function Looks(p: LooksProps) {
           ))}</ul>
         </details>
       )}
-      {asking && <AskDialog room={room} client={p.client} view={p.view} round={round} today={today} onClose={() => setAsking(false)} />}
+      {asking && <AskDialog room={room} client={p.client} view={p.view} round={round} today={today} onClose={() => { setAsking(false); finished(); }} />}
     </section>
   );
 }

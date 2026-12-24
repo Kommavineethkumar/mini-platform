@@ -795,7 +795,9 @@ function ReviewPane(p: ReviewPanelProps) {
             })} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
             savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
             busy={busy} />
-          : p.local ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} client={p.client} busy={busy} run={run} />
+          // Before the wait for its text and before the form: nobody fills anything in for a PDF that cannot be sent.
+          : p.local && (!p.local.bytes || p.local.bytes.length > MAX_SHARE_BYTES) ? <TooLarge bytes={p.local.bytes?.length} />
+          : p.local?.bytes ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} bytes={p.local.bytes} client={p.client} busy={busy} run={run} />
           : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
         {commentReadFailed && <div>
           <p class="note-status" role="status">Mini couldn't read the drafts saved on this device.</p>
@@ -1063,7 +1065,7 @@ function TooLarge({ bytes }: { bytes?: number }) {
   );
 }
 
-function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["local"]>; client: ReviewClient; busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
+function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["local"]>; bytes: Uint8Array; client: ReviewClient; busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
   const [projects, setProjects] = useState<ProjectChoice[] | null>(null);
   const [projectsFailed, setProjectsFailed] = useState(false);
   const [projectsAttempt, setProjectsAttempt] = useState(0);
@@ -1115,10 +1117,8 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
     setProject(next);
     setListAttempt(value => value + 1);
   };
-  // Before the wait for its text and before the form: nobody fills anything in for a PDF that cannot be sent.
-  if (!p.local.bytes || p.local.bytes.length > MAX_SHARE_BYTES) return <TooLarge bytes={p.local.bytes?.length} />;
   if (!p.local.textReady) return <EmptyPanel size="compact" icon={null} announce title="Reading the PDF's text first, so teammates can quote it…" />;
-  const bytes = p.local.bytes;
+  const { bytes } = p;
   const plan = sharePlan(p.local.name, bytes.length, p.local.texts);
   const existing = reviews.find((r) => r.id === target);
   const canShare = !p.busy && !plan.tooBig && !!project && !!currentList?.reviews && (target === "new" ? !!title.trim() : !!existing);

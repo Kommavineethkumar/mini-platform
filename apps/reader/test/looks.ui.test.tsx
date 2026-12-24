@@ -39,10 +39,16 @@ describe("in the review panel", () => {
     await tick(asha, "Chen");
     await asha.press("Ask 2 teammates");
     await asha.says("0 of 2 looked");
+    expect(document.activeElement?.textContent).toBe("Close this round"); // the button that was pressed is gone
     expect(JSON.stringify(space.entries())).not.toContain("Plan"); // no title goes into the room
 
     await ben.says("0 of 2 looked");
     expect(part(ben)).toContain("Has not looked yet");
+    await ben.press("Needs changes…");
+    expect(document.activeElement?.id).toBe("look-line");
+    await ben.key(document.activeElement, "Escape"); // leaves the line, not the panel
+    expect(ben.root.querySelector("#look-line")).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Looks good");
     await ben.press("Needs changes…");
     await ben.type(ben.root.querySelector("#look-line"), "See page 2");
     await ben.press("Say it needs changes");
@@ -56,6 +62,7 @@ describe("in the review panel", () => {
     await asha.says("Both looked, looks good to all");
     expect(part(asha)).not.toContain("Closed");
     expect(asha.button("Close this round")?.classList.contains("primary")).toBe(true);
+    expect(ben.root.contains(document.activeElement)).toBe(true);
     await ben.press("Take back");
     await asha.says("1 of 2 looked");
     await ben.press("Looks good");
@@ -207,7 +214,7 @@ describe("on the start screen", () => {
   it("is not there without reviews, with the switch off, or in a personal copy", async () => {
     const off = await start(reviewMini(space, portal, "Ben", {}, {}));
     const alone = reviewMini(space, portal, "Ben", { kind: "personal", self: undefined });
-    delete alone.context.org; delete alone.context.project;
+    Object.assign(alone.context, { org: undefined, project: undefined });
     alone.context.workspace = "personal";
     const personal = await start(alone);
     await settle();

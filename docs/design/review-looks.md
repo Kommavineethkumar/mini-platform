@@ -60,8 +60,17 @@ Set by the Portal: `MAX_PDF_BYTES` in `service/document_review.rs`, because a re
 the file in base64 and its text). Reader cannot raise it. Reader now says so first, with the size of this PDF, instead of after the text is
 read and the form filled in. Raising it needs both limits, the request size and the storage quota in the Portal, and Reader's `MAX_SHARE_BYTES`.
 
+## Verified
+
+`apps/reader/test/looks.test.ts` covers the rules: counting, a new revision, a closed round, forged and misshapen entries, days, order, who can
+be asked, open comments. `test/looks.ui.test.tsx` runs two people's Readers over a fake room: asking, answering, changing, taking back, closing,
+a viewer, offline, full, hostile entries, another project, members that do not load, the start screen, the switch off.
+`test/looks.two-people.integration.test.tsx` does it with real Minis and a Portal (`MINI_E2E_BINARY`). `test/review-panel.test.tsx` covers the size
+message. Not looked at in a real window: the colours, the sticky *Next open comment* line and the layout at 360 px.
+
 ## Not done
 
+* Old asks and answers are not tidied away. A project holds about 1800 of them; after that Reader says it is full.
 * Nobody is notified outside Reader. The list and the panel are where it shows.
 * The list knows a review's sharer but not who added its later revisions; a round begun by such a person shows there only if they
   still manage the project.

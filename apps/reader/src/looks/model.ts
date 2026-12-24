@@ -6,7 +6,7 @@
 // Anyone in the project can write any entry. One counts only when the writer the Portal recorded is the person its id names;
 // a round only when that person may ask; an answer only for a revision that exists, with that revision's own fingerprint.
 import { shownName } from "../live/people";
-import { type Note, type ReviewView } from "../review";
+import type { Note, ReviewView } from "../review";
 import { cut, oneLine } from "../study/model";
 
 /** The room of a project. Its name says nothing about any review. */

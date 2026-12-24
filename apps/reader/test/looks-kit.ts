@@ -7,15 +7,17 @@ const hash = createHash("sha256").update(PDF).digest("hex");
 type Who = { id: string; name: string };
 export const who = (name: string): Who => ({ id: name.toLowerCase(), name });
 
+interface FakeNote { id: string; revision: number; contentHash: string; body: string; author: Who; createdAt: number; outdated: boolean; anchor: object; onLatest: object; cites: object; reference: object; replies: { id: string; body: string; author: Who; createdAt: number; cites: object }[] }
+
 export function makePortal() {
-  const revisions = [rev(1)], comments: ReturnType<typeof note>[] = [], asked: string[] = [];
+  const revisions = [rev(1)], comments: FakeNote[] = [], asked: string[] = [];
   const state = { sharer: who("Asha"), managers: ["asha"], members: ["Asha", "Ben", "Chen"], viewers: ["Vera"], failing: false, reviews: [] as { id: string; title: string }[] };
   function rev(n: number) {
     return { revision: n, fileName: "plan.pdf", sha256: hash, bytes: PDF.byteLength, pages: 2, textPages: 2, readable: true, createdAt: n, createdBy: who("Asha") };
   }
-  function note(id: string, by: string, page = 1, revision = 1) {
+  function note(id: string, by: string, page = 1, revision = 1): FakeNote {
     return { id, revision, contentHash: hash, body: `${id} says`, author: who(by), createdAt: comments.length + 1, outdated: false, anchor: { kind: "page", page, quote: null, prefix: null, suffix: null },
-      onLatest: { revision, state: "current", pages: [page] }, cites: { revision, contentHash: hash, page, quote: null, text: `Revision ${revision}, page ${page}` }, reference: { reviewId: "review", revision, page }, replies: [] as { id: string; body: string; author: Who; createdAt: number; cites: object }[] };
+      onLatest: { revision, state: "current", pages: [page] }, cites: { revision, contentHash: hash, page, quote: null, text: `Revision ${revision}, page ${page}` }, reference: { reviewId: "review", revision, page }, replies: [] };
   }
   const view = (me: string) => structuredClone({
     review: { id: "review", title: "Plan", orgId: "org_fixture", workspaceId: "ws_fixture", projectId: "prj_fixture", latestRevision: revisions.length, canRevise: state.managers.includes(me), createdBy: state.sharer }, revisions, comments,
@@ -39,7 +41,7 @@ export function makePortal() {
 export function reviewMini(space: ReturnType<typeof makeSpace>, portal: ReturnType<typeof makePortal>, name: string, over: Partial<FakeScope> = {}, settings: Record<string, unknown> = { labsReviewMarks: true }) {
   const me = name.toLowerCase(), scope = personScope(name, over), m = fakeMini(space, scope, settings);
   return Object.assign(m, {
-    context: { ...m.context, project: "prj_fixture" } as Record<string, string>,
+    context: { ...m.context, project: "prj_fixture" } as Record<string, string | undefined>,
     portal: { request: (_account: string, _method: string, path: string) => portal.answer(me, path) },
     request: (_method: string, path: string) => portal.answer(me, path),
   });
