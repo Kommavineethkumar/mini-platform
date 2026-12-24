@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useLayoutEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
+import { WORKSPACE } from "../src/policy";
 import type { ReaderSession } from "../src/session";
 import type { PageScrollerProps, ScrollerFind } from "../src/view/PageScroller";
 import type { PageViewProps } from "../src/view/PageView";
@@ -359,7 +360,7 @@ describe("what changed between two PDFs", () => {
       expect(h.listed).toEqual([]);
       await openMore(COMPARE);
       await vi.waitFor(() => expect([...must(panel()).querySelectorAll("h3")].map((e) => e.textContent)).toEqual(["In the same folder", "Or a recent PDF"]));
-      expect(h.listed).toEqual(["/workspace"]);
+      expect(h.listed).toEqual([WORKSPACE]);
       expect(rows().map((r) => r.querySelector(".cmp-doc")?.textContent)).toEqual(["Deal 2026 (final)", "First"]);
       await press(rows()[0]);
       expect(read).toHaveBeenCalledWith({ path: "Deal 2026 (final).pdf" }, expect.anything());
