@@ -108,6 +108,7 @@ import { BranchLine } from "./branchfiles/BranchLine";
 import { BranchMenu } from "./branchfiles/BranchMenu";
 import { useBranchFiles } from "./branchfiles/useBranchFiles";
 import type { Indent } from "./indent/detect";
+import { useSetAside } from "./setaside/useSetAside";
 import { ConflictStatus } from "./conflicts/ConflictStatus";
 import { useClash, useConflicts } from "./conflicts/useConflicts";
 import { useGuides } from "./guides/useGuides";
@@ -148,6 +149,7 @@ const LazyLogPane = lazyModule(() => import("./logs/LogPane").then((m) => m.LogP
 /** The Editor's keys (./keys), listed from More. */
 const LazyShortcuts = lazyModule(() => import("./keys/ShortcutsDialog").then((m) => m.ShortcutsDialog));
 /** Review and commit (Labs, ./commit): loads the first time Changes opens. */
+const LazySetAsideDialogs = lazyModule(() => import("./setaside/SetAsideDialogs").then((m) => m.SetAsideDialogs));
 const LazyChangesView = lazyModule(() => import("./commit/ChangesView").then((m) => m.ChangesView));
 /** Run and fix (Labs, ./run): the list to pick from and the results load with the first press. */
 const LazyRunPicker = lazyModule(() => import("./run/RunPicker").then((m) => m.RunPicker));
@@ -2559,6 +2561,11 @@ export function App() {
       return files.filter((f) => !tabsRef.current.some((t) => t.path === f.path)).length;
     },
   });
+  /** Set changes aside, and bring them back (./setaside), where one of the labs that read git is on. */
+  const aside = useSetAside({
+    commits, branches: branchFiles, save: (p) => { void save(false, p, true); }, after: () => { reloadTree(true); void checkExternal(); },
+    unsaved: () => tabsRef.current.filter((t) => t.kind === "text" && !t.draft && !t.unavailable && isEdited(t.path)).map((t) => t.path),
+  });
   /** The last commit is a choice only where there is one. */
   const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
   const picked = view.current?.state.selection.main;
@@ -2771,7 +2778,7 @@ export function App() {
     </Banner>,
   );
   if (tab?.sourceUrl) notices.push(<Banner key="source" class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>);
-  if (branchFiles.offer) notices.push(<BranchLine key="branch" work={branchFiles} />);
+  if (branchFiles.offer || aside.here) notices.push(<BranchLine key="branch" work={branchFiles} aside={aside} />);
   const noTable = grid.reason(gridTab);
   if (noTable && showEditor) notices.push(<Banner key="table" class="ed-ext" layout="bleed" role="note" icon="info">{noTable}</Banner>);
   // Stain (labs): one calm line, last of all, and not while a review is open over the file.
@@ -2959,7 +2966,7 @@ export function App() {
           {find !== null && <LazyFindInFiles key={findTurn} initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
-        {commits.open && <LazyChangesView git={git.one ? git : undefined} host={commits.host} memory={commits.memory} unsaved={tabs.filter((t) => t.dirty && t.kind === "text" && !t.draft && !t.unavailable).map((t) => t.path)} taken={folderGone} places={{ index, loadIndex, take: places.take }}
+        {commits.open && <LazyChangesView git={git.one ? git : undefined} aside={aside} host={commits.host} memory={commits.memory} unsaved={tabs.filter((t) => t.dirty && t.kind === "text" && !t.draft && !t.unavailable).map((t) => t.path)} taken={folderGone} places={{ index, loadIndex, take: places.take }}
           onOpen={(p, line) => { void openFile(p, { line }).catch(() => {}); }} onSave={(p) => { void save(false, p, true); }} onLibrary={openLibrary} onClose={() => { commits.leave(); view.current?.focus(); gridLink.focus(); }} />}
         {run.on && run.desk && <LazyRunResults run={run} desk={run.desk} />}
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
@@ -3070,6 +3077,7 @@ export function App() {
         </Dialog>
       )}
       {together.desk?.snap.dialog && <LazyTogetherDialog desk={together.desk} />}
+      {aside.ask && <LazySetAsideDialogs aside={aside} />}
       {saveAs && (
         <Dialog title={saveAs.copy ? "Save a copy" : "Save draft to workspace"} sub="Choose a new file name. Existing files will not be replaced." width={420} onClose={() => closeSaveAs(saveAs.token)}
           footer={<><Button disabled={creating} onClick={() => closeSaveAs(saveAs.token)}>Cancel</Button><Button kind="primary" disabled={creating || !saveAs.name.trim()} onClick={() => void saveDraft(saveAs.token)}>{creating ? "Saving…" : saveAs.copy ? "Create copy" : "Save draft"}</Button></>}>
