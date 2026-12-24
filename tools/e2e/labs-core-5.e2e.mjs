@@ -146,7 +146,7 @@ try {
     await page.keyboard.press("ControlOrMeta+3");
     await wait(600);
     assert.ok(await count(".slot-empty"), "there is an empty pane to look at");
-    assert.equal(await count(".dh"), 0, "no desk in the empty pane");
+    assert.equal(await count(".dh-hour, .dh-light"), 0, "no light of the hour on the home page");
     await library();
     assert.equal(await count(".grow-garden"), 0, "no garden in Library › Installed");
     assert.equal(await count("[data-grow]"), 0, "no size marks on the sidebar's app buttons");
@@ -201,20 +201,19 @@ try {
   });
 
   // ------------------------------------------------------------------ deskhour
-  await check("deskhour: the first empty pane becomes the desk at this hour, and goes back when off", async () => {
+  await check("deskhour: the home page takes the light of this hour, and loses it when off", async () => {
     await setLab("deskhour", true);
     await page.keyboard.press("ControlOrMeta+3");
-    await until("the desk", async () => (await count(".dh")) === 1);
-    assert.ok((await count(".slot-empty")) >= 1, "still an empty pane underneath");
+    await until("the hour", async () => (await count(".dh-hour")) === 1);
     const hour = new Date().getHours();
     const want = hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : hour >= 17 && hour < 21 ? "evening" : "night";
-    assert.equal(await page.locator(".dh").getAttribute("data-phase"), want, "the light follows this device's clock");
-    assert.match(await page.locator(".dh-caption").textContent(), /\d{1,2}:\d{2}/, "the caption says the time");
-    assert.ok(await page.locator(".dh").locator("..").getByRole("button").count(), "the start page's own buttons stay on the wall");
+    assert.equal(await page.locator(".dh-hour").getAttribute("data-phase"), want, "the light follows this device's clock");
+    assert.match(await page.locator(".dh-time").textContent(), /\d{1,2}:\d{2}/, "it says the time");
+    assert.ok(await page.locator(".slot-empty .home-app").count(), "the page keeps its apps");
     await snap(page, "core5-deskhour-on");
     await setLab("deskhour", false);
-    await until("the desk to go", async () => (await count(".dh")) === 0);
-    assert.ok(await count(".slot-empty"), "the plain empty pane is back");
+    await until("the light to go", async () => (await count(".dh-hour, .dh-light")) === 0);
+    assert.ok(await count(".slot-empty .home"), "the home page stays");
   });
 
   // ------------------------------------------------------------------ grow

@@ -29,7 +29,7 @@ fn not_found() -> MiniError {
 }
 
 /// The project the caller was removed from and still cannot open, with the name they were told; `404` otherwise.
-fn lost_project(tx: &mut dyn Tx, user: &User, project: &str) -> MiniResult<(Project, String)> {
+fn lost_project(tx: &mut Tx<'_>, user: &User, project: &str) -> MiniResult<(Project, String)> {
     let p = tx.project_by_id(project)?.ok_or_else(not_found)?;
     let notice = tx
         .access_notices_for_user(&user.id)?
@@ -48,7 +48,7 @@ fn lost_project(tx: &mut dyn Tx, user: &User, project: &str) -> MiniResult<(Proj
 
 /// `POST /projects/{p}/access-requests`: someone removed from the project asks to be let back in. Asking again while
 /// one is pending answers with it.
-pub fn request(tx: &mut dyn Tx, user: &User, project: &str) -> MiniResult<Value> {
+pub fn request(tx: &mut Tx<'_>, user: &User, project: &str) -> MiniResult<Value> {
     let (p, _) = lost_project(tx, user, project)?;
     if let Some(existing) = tx.project_access_request_pending(&p.id, &user.id)? {
         return Ok(json!({"request": request_json(&existing)}));
@@ -72,7 +72,7 @@ pub fn request(tx: &mut dyn Tx, user: &User, project: &str) -> MiniResult<Value>
 
 /// `POST /projects/{p}/access-requests/{id}/withdraw`: the requester takes back their own pending request. Anyone
 /// else's request answers `404`; a decided one is `409`.
-pub fn withdraw(tx: &mut dyn Tx, user: &User, project: &str, id: &str) -> MiniResult<Value> {
+pub fn withdraw(tx: &mut Tx<'_>, user: &User, project: &str, id: &str) -> MiniResult<Value> {
     let r = tx
         .project_access_request_by_id(id)?
         .filter(|r| r.project_id == project && r.user_id == user.id)
@@ -88,7 +88,7 @@ pub fn withdraw(tx: &mut dyn Tx, user: &User, project: &str, id: &str) -> MiniRe
     Ok(json!({"withdrawn": true, "id": r.id}))
 }
 
-fn with_requester(tx: &mut dyn Tx, r: &ProjectAccessRequest) -> MiniResult<Option<Value>> {
+fn with_requester(tx: &mut Tx<'_>, r: &ProjectAccessRequest) -> MiniResult<Option<Value>> {
     let Some(who) = tx.user_by_id(&r.user_id)? else { return Ok(None) };
     let mut v = request_json(r);
     v["requester"] = json!({"userId": who.id, "name": who.name, "email": who.email});
@@ -96,7 +96,7 @@ fn with_requester(tx: &mut dyn Tx, r: &ProjectAccessRequest) -> MiniResult<Optio
 }
 
 /// `GET /projects/{p}/access-requests`: pending requests, for those who manage the project.
-pub fn list_pending(tx: &mut dyn Tx, user: &User, project: &str) -> MiniResult<Value> {
+pub fn list_pending(tx: &mut Tx<'_>, user: &User, project: &str) -> MiniResult<Value> {
     let p = find_project(tx, project)?;
     perm::require(tx, user, Perm::ManageProject, &Target::Project(p.id.clone()))?;
     let mut out = Vec::new();
@@ -108,7 +108,7 @@ pub fn list_pending(tx: &mut dyn Tx, user: &User, project: &str) -> MiniResult<V
 
 /// `GET /orgs/{org}/project-access-requests`: the caller's own requests (named as their removal notice named the
 /// project), and the pending ones in projects they manage.
-pub fn overview(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
+pub fn overview(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let notices = tx.access_notices_for_user(&user.id)?;
@@ -141,7 +141,7 @@ pub fn overview(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
 
 /// `POST /projects/{p}/access-requests/{id}/decision`: approving adds the requester back through the project member
 /// list (same checks, audit and notice clean-up as `POST /projects/{p}/members`), as a `member` unless a role is given.
-pub fn decide(tx: &mut dyn Tx, user: &User, project: &str, id: &str, input: DecisionIn) -> MiniResult<Value> {
+pub fn decide(tx: &mut Tx<'_>, user: &User, project: &str, id: &str, input: DecisionIn) -> MiniResult<Value> {
     let p = find_project(tx, project)?;
     perm::require(tx, user, Perm::ManageProject, &Target::Project(p.id.clone()))?;
     let approve = match input.decision.as_str() {

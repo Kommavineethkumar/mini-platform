@@ -5,7 +5,7 @@
 //! published, so a later wake or retry does not post it again.
 
 use super::SqliteTx;
-use crate::store::check_digest::{CheckDigestTx, CheckPublication, UpdateView};
+use crate::store::check_digest::{CheckPublication, UpdateView};
 use mini_contract::MiniResult;
 use rusqlite::params;
 
@@ -23,8 +23,8 @@ CREATE TABLE IF NOT EXISTS p34_update_views(
   PRIMARY KEY(update_id, user_id));
 "#;
 
-impl CheckDigestTx for SqliteTx<'_> {
-    fn check_publication(&mut self, project: &str, check_key: &str, period: &str) -> MiniResult<Option<CheckPublication>> {
+impl SqliteTx<'_> {
+    pub fn check_publication(&mut self, project: &str, check_key: &str, period: &str) -> MiniResult<Option<CheckPublication>> {
         self.one(
             "SELECT project_id, check_key, period, update_id, author_id, created_at FROM p34_check_publications \
              WHERE project_id = ?1 AND check_key = ?2 AND period = ?3",
@@ -41,20 +41,20 @@ impl CheckDigestTx for SqliteTx<'_> {
             },
         )
     }
-    fn check_publication_insert(&mut self, p: &CheckPublication) -> MiniResult<()> {
+    pub fn check_publication_insert(&mut self, p: &CheckPublication) -> MiniResult<()> {
         self.exec(
             "INSERT INTO p34_check_publications(project_id, check_key, period, update_id, author_id, created_at) VALUES (?1,?2,?3,?4,?5,?6)",
             params![p.project_id, p.check_key, p.period, p.update_id, p.author_id, p.created_at],
         )?;
         Ok(())
     }
-    fn is_check_digest(&mut self, update_id: &str) -> MiniResult<bool> {
+    pub fn is_check_digest(&mut self, update_id: &str) -> MiniResult<bool> {
         Ok(self.one("SELECT 1 FROM p34_check_publications WHERE update_id = ?1 LIMIT 1", [update_id], |r| r.get::<_, i64>(0))?.is_some())
     }
-    fn update_view_put(&mut self, update_id: &str, user_id: &str, at: i64) -> MiniResult<bool> {
+    pub fn update_view_put(&mut self, update_id: &str, user_id: &str, at: i64) -> MiniResult<bool> {
         Ok(self.exec("INSERT OR IGNORE INTO p34_update_views(update_id, user_id, seen_at) VALUES (?1,?2,?3)", params![update_id, user_id, at])? > 0)
     }
-    fn update_views(&mut self, update_id: &str) -> MiniResult<Vec<UpdateView>> {
+    pub fn update_views(&mut self, update_id: &str) -> MiniResult<Vec<UpdateView>> {
         self.many(
             "SELECT update_id, user_id, seen_at FROM p34_update_views WHERE update_id = ?1 ORDER BY seen_at, user_id",
             [update_id],

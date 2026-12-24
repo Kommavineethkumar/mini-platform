@@ -6,6 +6,7 @@ import type { ApprovalRequest, RequestKind, Risk } from "@mini/types";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { cardFor, hostCard, inPlace as cellsAllowInPlace, requestStainHint, safeText, type ApprovalCard, type CardCell, type OfferId, type UndoState } from "./trustModel";
 import { summaryShown } from "./summaryShown";
+import { chatForGlance, parseAskText, type GlanceAskTo, type GlanceChat, type GlanceMade } from "./glanceChat";
 
 export const GLANCE_VERSION = 1 as const;
 export const GLANCE_REQUESTS_MAX = 3;
@@ -15,6 +16,9 @@ export const GLANCE_STATUS_MAX = 4;
 export const GLANCE_ACTIONS_MAX = 6;
 export const GLANCE_WIDGETS_MAX = 4;
 export const GLANCE_TEXT_MAX = 120;
+/** Runs and sessions at work, and the chats to go back to, that the menu bar lists. */
+export const GLANCE_WORK_MAX = 4;
+export const GLANCE_RECENT_MAX = 3;
 const ID_MAX = 200;
 /** Round one hundred and forty-five: at most this many area ids ride on a stopped row and on its Open in Library press. */
 export const GLANCE_AREAS_MAX = 16;
@@ -82,6 +86,17 @@ export interface GlanceWidget {
   areas?: string[];
 }
 export interface GlanceAction { appId: string; id: string; label: string; icon?: string }
+/** A run at work (an Agent run, from the row its app publishes to the sidebar). `line` is the step it is on. */
+export interface GlanceWork { key: string; appId: string; appName: string; title: string; line: string; waiting?: true; canStop?: true }
+/** A chat or session to go back to. */
+export interface GlanceRecent { key: string; appId: string; appName: string; title: string; at?: number; /** One of the Agent's chats: it can go on in the menu bar window. */ here?: true }
+/** The switches of the control panel: what they say now. `dndEnds` is when Do Not Disturb goes off by itself, in words. */
+export type GlanceSwitch = "dnd" | "presenting";
+export interface GlanceSwitches { dnd: boolean; presenting: boolean; dndEnds?: string }
+/** What the menu bar window was left with: the words not sent, where they were going, and which of its two resting views was up. */
+export interface GlanceKeep { text?: string; to?: GlanceAskTo; view?: "panel" }
+/** The longest a timed Do Not Disturb may be asked for from here: longer than any choice (`dndChoices`). */
+const DND_MAX_MS = 3 * 86_400_000;
 export interface GlanceCounts { requests: number; urgent: number; activities: number }
 export interface GlanceModel {
   v: typeof GLANCE_VERSION;
@@ -94,6 +109,24 @@ export interface GlanceModel {
   widgets: GlanceWidget[];
   actions: GlanceAction[];
   counts: GlanceCounts;
+  // The menu bar's "ask, see, start" parts. Each is optional and absent when it has nothing, so a presenter that does not know them
+  // (the notch island, an older page) draws what it always did.
+  work?: GlanceWork[];
+  recent?: GlanceRecent[];
+  /** Where the box can send words now: the apps that are installed and on. Absent while locked or presenting. */
+  ask?: GlanceAskTo[];
+  /** Voice can be started. */
+  voice?: true;
+  /** The conversation held in the menu bar, and what the box last made (a note, an app draft). Never while presenting or locked. */
+  chat?: GlanceChat;
+  made?: GlanceMade;
+  /** Shown while presenting too, so Presenting can be turned off from here. Absent while locked. */
+  switches?: GlanceSwitches;
+  /**
+   * The desktop lets a hidden menu bar window go after a minute (native.rs `AUX_KEEP_HIDDEN`); the next one starts from this. Held in
+   * the main shell's memory only. The words are left out while presenting, and forgotten on a lock.
+   */
+  keep?: GlanceKeep;
 }
 
 export interface GlanceInput {
@@ -111,6 +144,14 @@ export interface GlanceInput {
    * refused offers Review only from then on.
    */
   refused?: Readonly<Record<string, readonly OfferId[]>>;
+  work?: readonly GlanceWork[];
+  recent?: readonly GlanceRecent[];
+  ask?: readonly GlanceAskTo[];
+  voice?: boolean;
+  chat?: GlanceChat | null;
+  made?: GlanceMade | null;
+  switches?: GlanceSwitches;
+  keep?: GlanceKeep;
   /** Labs Stain is on: a request that carries values a page showed says so on its row (`GlanceRequest.stain`). */
   stainLab?: boolean;
 }
@@ -119,12 +160,26 @@ export interface GlanceInput {
  * `{ request }` opens that request's full card in Mini (the review dialog). `{ library }` opens that app's own page in the Library,
  * and only from a widget row that offers it (`GlanceWidget.library`).
  */
-export type GlanceTarget = "mini" | "requests" | "customize" | { appId: string } | { request: string } | { library: string; areas?: string[] };
+export type GlanceTarget = "mini" | "requests" | "customize" | { appId: string } | { request: string } | { library: string; areas?: string[] }
+  | "chat" | "made" | { work: string } | { recent: string };
 export type GlanceAct =
   | { kind: "decide"; id: string; decision: "allow" | "deny" }
   | { kind: "activity"; key: string; action: string }
   | { kind: "action"; appId: string; id: string }
-  | { kind: "open"; target: GlanceTarget };
+  | { kind: "open"; target: GlanceTarget }
+  /** Words typed in the menu bar's box: ask the Agent, start an app draft, or save a note. */
+  | { kind: "ask"; to: GlanceAskTo; text: string }
+  /** The conversation in the menu bar: stop its run, or put it away (it stays in the Agent's own list). */
+  | { kind: "chat"; op: "stop" | "clear" }
+  /** Bring a recent chat into the menu bar window and go on in it. */
+  | { kind: "resume"; key: string }
+  | { kind: "made"; op: "clear" }
+  /** Stop a run listed under Working now. */
+  | { kind: "stop"; key: string }
+  /** A switch of the control panel, set to what the person wants (not flipped, so pressing twice does no harm). */
+  | { kind: "switch"; name: GlanceSwitch; on: boolean; /** Do Not Disturb on until then (ms); absent: until it is turned off. */ until?: number }
+  /** The window closed with this in it. */
+  | { kind: "keep"; keep: GlanceKeep };
 
 const cut = (s: unknown, max = GLANCE_TEXT_MAX): string => (typeof s === "string" ? s.trim().slice(0, max) : "");
 const opt = (s: unknown, max = GLANCE_TEXT_MAX): string | undefined => cut(s, max) || undefined;
@@ -217,6 +272,23 @@ function activity(a: PresentedActivity): GlanceActivity {
   return out;
 }
 
+/**
+ * An activity while presenting. A proactive one has been through the shared redaction already (islandActivities.ts `forAudience`);
+ * any other keeps only whose it is and how far it is, so a job's own words are never on a shared screen.
+ */
+function unnamed(a: GlanceActivity): GlanceActivity {
+  const { subtitle: _s, compact: _c, ...rest } = a;
+  return { ...rest, title: a.appName, actions: [] };
+}
+
+/** The Agent's old-style island entry: the menu bar lists its runs themselves (`work`), so this would say the same run twice. */
+const AGENT_ENTRY = "dev.mini.agent/@island";
+/** What the menu bar lists as at work beside the runs, and how many are really going (a finished one is shown for a moment, not counted). */
+export function menubarActivities(m: GlanceModel): { shown: GlanceActivity[]; going: number } {
+  const shown = m.activities.filter((a) => a.key !== AGENT_ENTRY);
+  return { shown, going: Math.max(0, m.counts.activities - m.activities.filter((a) => a.ended || a.key === AGENT_ENTRY).length) };
+}
+
 export function buildGlance(input: GlanceInput): GlanceModel {
   const pending = input.requests.filter((r) => r.status === "pending").sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
   const cards = new Map(pending.map((r) => [r.id, hostCardOf(r)] as const));
@@ -226,17 +298,34 @@ export function buildGlance(input: GlanceInput): GlanceModel {
     return { v: GLANCE_VERSION, audience: "locked", requests: [], requestsMore: 0, activities: [], status: [], widgets: [], actions: [], counts };
   }
   const shown = pending.slice(0, GLANCE_REQUESTS_MAX);
+  const open = input.audience !== "presenting";
+  const work = (input.work ?? []).slice(0, GLANCE_WORK_MAX).map((w) => (open ? { ...w, title: cut(w.title), line: cut(w.line) } : { ...w, title: w.appName, line: w.waiting ? GLANCE_HIDDEN : "Working" }));
+  const recent = open ? (input.recent ?? []).slice(0, GLANCE_RECENT_MAX).map((r) => ({ ...r, title: cut(r.title) })) : [];
+  const chat = open && input.chat ? chatForGlance(input.chat) : undefined;
   return {
     v: GLANCE_VERSION,
     audience: input.audience,
     requests: shown.map((r) => request(r, input, cards.get(r.id))),
     requestsMore: pending.length - shown.length,
-    activities: input.activities.slice(0, GLANCE_ACTIVITIES_MAX).map(activity),
+    activities: input.activities.slice(0, GLANCE_ACTIVITIES_MAX).map((a) => (open || (a as { proactive?: unknown }).proactive ? activity(a) : unnamed(activity(a)))),
     status: input.status.slice(0, GLANCE_STATUS_MAX).map((s) => ({ ...s, text: opt(s.text, 40) })).map(dropUndefined),
     widgets: input.widgets.slice(0, GLANCE_WIDGETS_MAX).map(widgetRow),
     actions: input.actions.slice(0, GLANCE_ACTIONS_MAX).map((a) => dropUndefined({ appId: a.appId, id: a.id, label: cut(a.label, 40), icon: kitIcon(a.icon) })),
     counts,
+    ...(work.length ? { work } : {}),
+    ...(recent.length ? { recent } : {}),
+    ...(open && input.ask?.length ? { ask: [...input.ask] } : {}),
+    ...(input.voice ? { voice: true as const } : {}),
+    ...(chat ? { chat } : {}),
+    ...(input.switches ? { switches: dropUndefined({ dnd: input.switches.dnd, presenting: input.switches.presenting, dndEnds: opt(input.switches.dndEnds, 40) }) } : {}),
+    ...keepFor(input.keep, open),
+    ...(open && input.made ? { made: { ...input.made, title: cut(input.made.title), ...(input.made.line ? { line: cut(input.made.line) } : {}) } } : {}),
   };
+}
+
+function keepFor(k: GlanceKeep | undefined, open: boolean): { keep?: GlanceKeep } {
+  const keep: GlanceKeep = { ...(open && k?.text ? { text: k.text, ...(k.to ? { to: k.to } : {}) } : {}), ...(k?.view ? { view: k.view } : {}) };
+  return Object.keys(keep).length ? { keep } : {};
 }
 
 /** A widget row as published: words cut to fit; `library` and its `areas` (round one hundred and forty-five) only together. */
@@ -257,7 +346,11 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
   if (act.kind === "open") {
     if (model.audience === "locked") return act.target === "mini";
     const t = act.target;
+    if (t === "chat") return !!model.chat?.canOpen;
+    if (t === "made") return !!model.made?.canOpen;
     if (typeof t !== "object") return true;
+    if ("work" in t) return !!model.work?.some((w) => w.key === t.work);
+    if ("recent" in t) return !!model.recent?.some((r) => r.key === t.recent);
     if ("request" in t) return model.requests.some((r) => r.id === t.request);
     // Open in Library only from a row on screen that offers it (a widget stopped because its area was taken back).
     // Round one hundred and forty-five: the areas it names must be ones that row stopped for.
@@ -273,6 +366,14 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
     }
     case "activity": return !!model.activities.find((a) => a.key === act.key)?.actions.some((x) => x.id === act.action);
     case "action": return model.actions.some((a) => a.appId === act.appId && a.id === act.id);
+    // One question at a time: a new one waits for the answer on screen (or its Stop).
+    case "ask": return !!model.ask?.includes(act.to) && !(act.to === "agent" ? model.chat?.busy : model.made?.busy);
+    case "chat": return !!model.chat && (act.op === "stop" ? model.chat.busy === true : !model.chat.busy);
+    case "made": return !!model.made && !model.made.busy;
+    case "switch": return !!model.switches && (act.until === undefined || (act.until > Date.now() && act.until <= Date.now() + DND_MAX_MS));
+    case "keep": return true;
+    case "resume": return !model.chat?.busy && !!model.recent?.some((r) => r.key === act.key && r.here);
+    case "stop": return !!model.work?.some((w) => w.key === act.key && w.canStop);
   }
 }
 
@@ -290,8 +391,10 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     case "action": return id(raw.appId) && id(raw.id) ? { kind: "action", appId: raw.appId, id: raw.id } : null;
     case "open": {
       const t = raw.target;
-      if (t === "mini" || t === "requests" || t === "customize") return { kind: "open", target: t };
+      if (t === "mini" || t === "requests" || t === "customize" || t === "chat" || t === "made") return { kind: "open", target: t };
       if (isRec(t) && id(t.request)) return { kind: "open", target: { request: t.request } };
+      if (isRec(t) && id(t.work)) return { kind: "open", target: { work: t.work } };
+      if (isRec(t) && id(t.recent)) return { kind: "open", target: { recent: t.recent } };
       if (isRec(t) && id(t.library)) {
         if (t.areas === undefined) return { kind: "open", target: { library: t.library } };
         // Round one hundred and forty-five: a malformed list of areas makes the whole press unreadable, never a wider one.
@@ -301,6 +404,21 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
       }
       return isRec(t) && id(t.appId) ? { kind: "open", target: { appId: t.appId } } : null;
     }
+    case "ask": {
+      const text = parseAskText(raw.text);
+      return text && (raw.to === "agent" || raw.to === "builder" || raw.to === "notes") ? { kind: "ask", to: raw.to, text } : null;
+    }
+    case "chat": return raw.op === "stop" || raw.op === "clear" ? { kind: "chat", op: raw.op } : null;
+    case "made": return raw.op === "clear" ? { kind: "made", op: "clear" } : null;
+    case "switch": return (raw.name === "dnd" || raw.name === "presenting") && typeof raw.on === "boolean" && (raw.until === undefined || (raw.name === "dnd" && raw.on && typeof raw.until === "number" && Number.isFinite(raw.until)))
+      ? { kind: "switch", name: raw.name, on: raw.on, ...(raw.until === undefined ? {} : { until: raw.until as number }) } : null;
+    case "keep": {
+      if (!isRec(raw.keep)) return null;
+      const { text, to, view } = raw.keep, words = parseAskText(text);
+      return { kind: "keep", keep: { ...(words ? { text: words, ...(to === "agent" || to === "builder" || to === "notes" ? { to } : {}) } : {}), ...(view === "panel" ? { view } : {}) } };
+    }
+    case "resume": return id(raw.key) ? { kind: "resume", key: raw.key } : null;
+    case "stop": return id(raw.key) ? { kind: "stop", key: raw.key } : null;
     default: return null;
   }
 }
@@ -312,5 +430,8 @@ export function parseGlance(raw: unknown): GlanceModel | null {
   const c = raw.counts;
   if (!isRec(c) || typeof c.requests !== "number" || typeof c.urgent !== "number" || typeof c.activities !== "number") return null;
   if (typeof raw.requestsMore !== "number") return null;
+  for (const k of ["work", "recent", "ask"]) if (raw[k] !== undefined && !Array.isArray(raw[k])) return null;
+  if (raw.chat !== undefined && (!isRec(raw.chat) || !Array.isArray(raw.chat.turns))) return null;
+  for (const k of ["switches", "keep"]) if (raw[k] !== undefined && !isRec(raw[k])) return null;
   return raw as unknown as GlanceModel;
 }

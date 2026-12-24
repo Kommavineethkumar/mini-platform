@@ -53,85 +53,117 @@
 .bd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--sp-3); box-sizing: border-box; }
 .bd-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: 0 var(--sp-1); }
 /* Start (plan §2): one centred column, one question, one box with its send row at the bottom, the starters, then the person's
-   own apps. The column is wider than the box so the apps grid has room for two or three cards. */
-.bd-start { flex: 1; min-width: 0; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: var(--sp-12) var(--sp-4) var(--sp-8); box-sizing: border-box; }
-.bd-start-col { width: 100%; max-width: 640px; margin: auto 0; display: flex; flex-direction: column; gap: var(--sp-4); }
-.bd-start-intro { display: flex; flex-direction: column; gap: var(--sp-1); text-align: center; }
-.bd-start-h { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
-.bd-start-sub { font-size: var(--fs-body); }
+   own apps. Everything keeps to the box's width but the apps, which take more so their names can be read. */
+.bd-start { flex: 1; min-width: 0; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: calc(var(--sp-12) * 2) var(--sp-4) var(--sp-8); box-sizing: border-box; }
+@media (max-width: 720px) { .bd-start { padding-top: var(--sp-8); } }
+/* It keeps to the top, not the middle: a starter's words make the box taller, and the page must not jump under the pointer. */
+.bd-start-col { width: 100%; max-width: 880px; display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); }
+.bd-start-col > * { width: 100%; max-width: 640px; box-sizing: border-box; }
+.bd-start-col > .bd-apps { max-width: none; }
+.bd-start-intro { display: flex; flex-direction: column; gap: var(--sp-15); margin-bottom: var(--sp-1); text-align: center; }
+.bd-start-h { margin: 0; font-size: calc(var(--fs-head) * 1.3); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
+.bd-start-sub { font-size: var(--fs-body); text-wrap: balance; }
 /* The box and its send row read as one field: the row sits inside the field's frame, under the text. */
-.bd-start-box { display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
+.bd-start-box { display: flex; flex-direction: column; border: 1px solid var(--hair2); border-radius: var(--r-panel); background: var(--field); }
 .bd-start-box:focus-within { border-color: var(--focus-ring); }
 .bd-start-box textarea { border: 0; background: none; resize: none; field-sizing: content; min-height: calc(var(--sp-12) + var(--sp-6)); max-height: 40vh; font-size: var(--fs-lead); }
 /* The frame around the box shows focus (above); the field inside draws no ring or edge of its own. */
 .bd-start-box textarea.inp, .bd-start-box textarea.inp:hover, .bd-start-box textarea.inp:focus { outline: none; box-shadow: none; }
 .bd-start-foot { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-2) var(--sp-3); }
 .bd-start-hint { flex: 1; min-width: 0; }
-.bd-start-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Where the words in the box came from (Make an app from this in Canvas or Creative): one quiet line by the box, the source
    app's icon and name with the word "From", never colour alone; the way back and Dismiss beside it. It does not move (this sheet keeps to no keyframes). */
 .bd-start-origin { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
 .bd-start-origin-text { flex: 1; min-width: 0; color: var(--ink); }
-.bd-start-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
-.bd-start-alt { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
-.bd-start-alt:empty { display: none; }
-.bd-start-continue { align-self: center; }
+/* Starters: small cards that say what you get. They fill the box; nothing is sent. */
+.bd-start-ideas { display: flex; flex-direction: column; gap: var(--sp-2); }
+.bd-start-ideas-head { display: flex; align-items: center; gap: var(--sp-1); }
+.bd-start-cap { flex: 1; min-width: 0; margin: 0; padding-left: var(--sp-1); font-weight: var(--fw-regular); }
+.bd-start-ideas-head > .btn:not(:hover) { color: var(--muted); }
+.bd-start-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.bd-start-cards > li { display: flex; min-width: 0; }
+.bd-start-card { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); color: var(--ink); font: inherit; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
+.bd-start-card:hover { background-color: var(--hover); }
+.bd-start-card:active { background-color: var(--press); }
+.bd-start-card-name { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); }
+.bd-start-card-name > svg { flex: none; color: var(--muted); }
+.bd-start-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.bd-start-col > .bd-start-continue { width: auto; max-width: 100%; }
+/* The quiet foot of the page: the template picker (the developer studio's) and the keys. */
+.bd-start-end { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
+.bd-start-end-btn { display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
+.bd-start-end-btn:hover { color: var(--ink); background: var(--wash); }
 /* Your apps: a grid of cards, each one button that opens the app and a More button for Rename and Delete. */
-.bd-start-keys { margin: 0; text-align: center; }
-.bd-start-keys-btn { display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
-.bd-start-keys-btn:hover { color: var(--ink); background: var(--wash); }
 .bd-apps { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--hair); }
+.bd-apps-none { display: flex; flex-direction: column; gap: var(--sp-2); text-align: center; }
+.bd-apps-none:empty { display: none; }
+.bd-apps-none > p { margin: 0; }
 .bd-apps-h { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .bd-apps-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); }
-.bd-apps-head .bd-apps-h { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); }
+.bd-apps-head .bd-apps-h { flex: 1 0 auto; display: flex; align-items: center; gap: var(--sp-2); }
 .bd-apps-count { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--wash); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); line-height: 1.2; }
 .bd-apps-search { display: flex; align-items: center; gap: var(--sp-15); width: 220px; max-width: 50%; padding: 0 var(--sp-1) 0 var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--field); color: var(--muted); }
+@media (max-width: 720px) { .bd-apps-search { width: 100%; max-width: none; } }
 .bd-apps-search:hover { border-color: var(--muted); }
 .bd-apps-search:focus-within { border-color: var(--focus-ring); color: var(--ink); }
 .bd-apps-search-in { flex: 1; min-width: 0; height: var(--sp-8); border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .bd-apps-search-in::-webkit-search-cancel-button { display: none; }
 .bd-apps-search-key { margin-right: var(--sp-1); }
 .bd-apps-empty { font-size: var(--fs-body); }
-.bd-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-2); }
-.bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
+.bd-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: var(--sp-2); }
+.bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
 .bd-app:hover { background-color: var(--hover); }
 .bd-app-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: pointer; }
 .bd-app-mark { width: var(--sp-8); height: var(--sp-8); flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-in); background: var(--fill2); color: var(--ink); font-weight: var(--fw-semibold); }
-.bd-app-text { min-width: 0; display: flex; flex-direction: column; }
-.bd-app-name { font-weight: var(--fw-semibold); }
+.bd-app-mark.own { background: color-mix(in srgb, var(--app-accent) 14%, transparent); color: color-mix(in srgb, var(--app-accent) 72%, var(--ink)); }
+.bd-app-text { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+/* A long name wraps to a second line before it is cut: the name is how the person finds the app. */
+.bd-app-name { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
 .bd-app-hit { background: var(--agent-wash); color: inherit; border-radius: var(--r-xs); }
 .bd-app-pin { flex: none; display: inline-flex; color: var(--muted); }
 .bd-app-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
-.bd-app-new { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.2; letter-spacing: 0.02em; }
+/* The second line: what is worth knowing first (it is open, or it is new), then when it was changed. */
+.bd-app-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); }
+.bd-app-new { color: var(--ink); }
+.bd-app-now { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); }
 .bd-app-rename { flex: 1; min-width: 0; margin: var(--sp-1); }
 /* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
 .bd-thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 /* The chat's side padding matches the stage beside it (.bd-work-stage), so the two columns line up. */
-.bd-thread-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); }
-.bd-turn { display: flex; flex-direction: column; gap: var(--sp-1); }
+.bd-thread-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-4) var(--sp-3) var(--sp-3); }
+.bd-turn { display: flex; flex-direction: column; gap: var(--sp-2); }
 .bd-turn p { margin: 0; }
-.bd-turn-ask { align-self: flex-end; max-width: 85%; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-in); background: var(--fill); white-space: pre-wrap; overflow-wrap: anywhere; }
-.bd-turn-say { overflow-wrap: anywhere; }
+.bd-turn-ask { align-self: flex-end; max-width: 88%; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-xl); background: var(--fill2); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bd-turn-say { line-height: var(--lh); overflow-wrap: anywhere; }
 /* No colour here: .mini-shimmer paints the text (muted, with a lighter sweep) and must not be overridden. */
 .bd-turn-progress { font-size: var(--fs-sm); }
 .bd-turn-problem, .bd-turn-cap { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
-.bd-turn-line { display: flex; align-items: flex-start; gap: var(--sp-15); }
+.bd-turn-line { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .bd-turn-mark { flex: none; display: inline-flex; padding-top: var(--sp-05); }
 .bd-turn-mark.warn { color: var(--warn-ink); }
 .bd-turn-mark.agent { color: var(--agent); }
-.bd-turn > .muted.small { font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
-.bd-turn[aria-current="step"] > .muted.small { color: var(--ink); }
+/* One quiet line under each change: its version, whether it is on screen, when, and what the chat can do with it. It lines up
+   with the reply's words, past the mark. */
+.bd-turn-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); padding-left: calc(var(--sp-35) + var(--sp-2)); color: var(--muted); font-size: var(--fs-sm); }
+.bd-turn-state { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); }
+.bd-turn-acts { display: inline-flex; flex-wrap: wrap; gap: var(--sp-05); margin-left: auto; }
+.bd-turn-act { min-height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.bd-turn-act:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.bd-turn-act:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: calc(-1 * var(--sp-05)); }
+.bd-turn-act:disabled { opacity: var(--op-disabled); cursor: default; }
+/* A change that was undone is still there to bring back, but it is not what the app is now. */
+.bd-turn-undone > :not(.bd-turn-meta) { opacity: var(--op-dim); }
 .bd-turn-askrow { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-1); }
 .bd-turn-askrow .bd-turn-ask { align-self: auto; }
 .bd-turn-reuse { opacity: 0; transition: opacity var(--dur-fast) ease; }
 .bd-turn:hover .bd-turn-reuse, .bd-turn-reuse:focus-within { opacity: 1; }
 @media (hover: none) { .bd-turn-reuse { opacity: 1; } }
-.bd-turn-when { padding-left: calc(var(--sp-35) + var(--sp-15)); font-size: var(--fs-meta); }
+.bd-turn-when { white-space: nowrap; }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 /* Plan first: the plan a turn was made from, closed until asked for. One quiet line; it opens in place. */
-.bd-turn-plan { font-size: var(--fs-sm); color: var(--muted); }
-.bd-turn-plan > summary { width: fit-content; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); font-size: var(--fs-meta); cursor: pointer; }
+.bd-turn-plan { padding-left: calc(var(--sp-35) + var(--sp-05)); font-size: var(--fs-sm); color: var(--muted); }
+.bd-turn-plan > summary { width: fit-content; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); cursor: pointer; }
 .bd-turn-plan > summary:hover { background: var(--hover); color: var(--ink); }
 .bd-turn-plan > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
 .bd-turn-plan-body { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); color: var(--ink); }
@@ -150,29 +182,42 @@
 .bd-notes-offer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin: var(--sp-15) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .bd-notes-offer > p { margin: 0; }
 /* The box grows with what is typed (field-sizing), up to a third of the window; then it scrolls. */
-.bd-thread-composer { display: flex; align-items: flex-end; gap: var(--sp-15); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
-.bd-thread-composer > :first-child { flex: 1; min-width: 0; }
-.bd-thread-composer textarea { field-sizing: content; max-height: 33vh; resize: none; }
-.bd-thread-send { flex: none; }
-/* Point at your app (Labs): what is pinned rides above the composer, numbered like the rings on the stage. */
+.bd-thread-composer { flex: none; display: flex; flex-direction: column; margin: var(--sp-2) var(--sp-3) var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-panel); background: var(--field); }
+.bd-thread-composer:focus-within { border-color: var(--focus-ring); }
+.bd-thread-composer > :first-child { min-width: 0; }
+.bd-thread-composer textarea { field-sizing: content; min-height: var(--sp-10); max-height: 33vh; border: 0; background: none; resize: none; }
+/* The frame around the box shows focus; the field inside draws no ring or edge of its own. */
+.bd-thread-composer textarea.inp, .bd-thread-composer textarea.inp:hover, .bd-thread-composer textarea.inp:focus { outline: none; box-shadow: none; }
+.bd-thread-send { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15) var(--sp-15); }
+/* Send and Stop are the box's one strong mark: ink, so Publish stays the only accent button on the screen. */
+.bd-thread-send > .ib.mini-ib:not(:disabled) { border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); }
+.bd-thread-send > .ib.mini-ib:disabled { border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); }
+/* Point at your app (Labs): what was pointed at, numbered like the rings on the stage, and its quick changes. They sit inside the
+   box's frame, above the words, because the next words are about them. */
 .bd-turn-about { display: flex; align-items: center; gap: var(--sp-1); align-self: flex-end; font-size: var(--fs-meta); color: var(--muted); }
-.bd-pins { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) 0; border-top: 1px solid var(--hair); }
+.bd-pins { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) 0; }
 .bd-pin-list { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
-.bd-pin { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-05) var(--sp-05) var(--sp-1); border-radius: var(--r-pill); border: 1px solid var(--accent); font-size: var(--fs-sm); }
-.bd-pin > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-pin { display: inline-flex; align-items: center; gap: var(--sp-15); box-sizing: border-box; min-width: 0; max-width: 100%; padding: 0 0 0 var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.bd-pin > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-pin > .mini-ib { flex: none; color: var(--muted); }
 .bd-pin-n { display: inline-grid; place-items: center; flex: none; min-width: 18px; height: 18px; border-radius: var(--r-round); background: var(--accent); color: var(--on-accent); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .bd-tweaks { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
-.bd-tweak { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); border: 1px solid var(--hair); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
-.bd-tweak:hover:not(:disabled) { background: var(--fill); border-color: var(--accent); }
-.bd-tweak:disabled { opacity: 0.5; cursor: default; }
+.bd-tweak { min-height: var(--hit-sm); padding: 0 var(--sp-2); border-radius: var(--r-pill); border: 1px solid var(--hair2); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.bd-tweak:hover:not(:disabled) { background: var(--hover); }
+.bd-tweak:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
+.bd-tweak:disabled { opacity: var(--op-disabled); cursor: default; }
 /* Working screen (build plan §2): the chat on the left at --bd-thread-w (300–480 px, dragged by the split), the live app on the
-   right. Under 720 px (.bd-narrow, set from the window width) it is one column: the app on top, the chat under it, and the
-   composer held at the bottom of the window. */
-.bd.bd-working { --bd-thread-w: 360px; flex-direction: column; height: 100vh; min-height: 0; }
-.bd-work-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); box-sizing: border-box; }
+   right. Under 720 px (.bd-narrow, set from the window width) it shows the app or the chat, with the box under either. */
+.bd.bd-working { --bd-thread-w: 360px; --bd-stage-min: 360px; flex-direction: column; height: 100vh; min-height: 0; }
+.bd-work-head { flex: none; display: flex; align-items: center; gap: var(--sp-1); min-height: 48px; padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); box-sizing: border-box; }
+.bd-work-apps { flex: none; padding-inline: var(--sp-15) var(--sp-2); color: var(--muted); }
+.bd-work-apps:hover { color: var(--ink); }
+/* The app being made and the version on screen read as one thing. */
+.bd-work-id { display: flex; align-items: baseline; gap: var(--sp-05); min-width: 0; padding-left: var(--sp-15); border-left: 1px solid var(--hair); }
+.bd-work-version { flex: none; font-size: var(--fs-sm); white-space: nowrap; }
 .bd-work-name { min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 /* The app name reads as a title until pressed; then it is a field of the same size. */
-button.bd-work-name { max-width: 100%; padding: var(--sp-05) var(--sp-1); margin-left: calc(-1 * var(--sp-1)); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: text; }
+button.bd-work-name { flex: 0 1 auto; padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: text; }
 button.bd-work-name:hover { background: var(--hover); }
 .bd-work-name-in { flex: 0 1 320px; }
 /* "For developers" over the More menu's last rows (the menu is in a portal, so this is not under .bd). */
@@ -262,14 +307,14 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-start-origin .bd-trail { min-width: 0; overflow: hidden; }
 .bd-work { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--bd-thread-w) auto minmax(0, 1fr); }
 .bd-work > .bd-thread { min-height: 0; }
-.bd-work-split { width: var(--sp-15); cursor: col-resize; background: var(--hair); background-clip: content-box; padding: 0 var(--sp-05); box-sizing: border-box; touch-action: none; }
+.bd-work-split { width: var(--sp-15); margin-left: calc(-1 * var(--sp-05)); cursor: col-resize; background: var(--hair); background-clip: content-box; padding: 0 calc(var(--sp-05) + .5px); box-sizing: border-box; touch-action: none; }
 .bd-work-split:hover, .bd-work-split:focus-visible { background-color: var(--muted); }
-.bd-work-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-3) var(--sp-3); box-sizing: border-box; }
+.bd-work-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-3) var(--sp-3); background: var(--wash); box-sizing: border-box; }
 .bd-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .bd-stage-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.bd-stage-view { flex: 1; min-height: 360px; display: flex; justify-content: center; border-radius: var(--r-in); border: 1px solid var(--hair); background: var(--fill); overflow: hidden; }
+.bd-stage-view { flex: 1; min-height: var(--bd-stage-min); display: flex; justify-content: center; border-radius: var(--r-in); border: 1px solid var(--hair); background: var(--fill); overflow: hidden; }
 .bd-stage-view.phone, .bd-stage-view.tablet { padding: var(--sp-4); }
-.bd-stage-frame { display: block; width: 100%; height: 100%; min-height: 360px; border: 0; background: var(--ground); }
+.bd-stage-frame { display: block; width: 100%; height: 100%; min-height: var(--bd-stage-min); border: 0; background: var(--ground); }
 .bd-stage-view.phone .bd-stage-frame, .bd-stage-view.tablet .bd-stage-frame { border: 1px solid var(--hair); border-radius: var(--r-lg); }
 .bd-stage-view.phone .bd-stage-frame { max-width: 390px; }
 .bd-stage-view.tablet .bd-stage-frame { max-width: 768px; }
@@ -278,11 +323,16 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 /* About a phone's width: the switch says the size already, and the label would push it onto a row of its own. */
 @media (max-width: 480px) { .bd-stage-size { display: none; } }
 .bd-stage-busy { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-in); background: var(--wash); color: var(--ink); font-size: var(--fs-sm); }
-/* The stage before there is an app: the checklist card over a still outline of one. Nothing here moves; the kit's skeleton
-   shimmer is the only motion, and it stops under reduced motion. */
-.bd-build { flex: 1; min-height: 360px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-4); padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-in); background: var(--field); box-sizing: border-box; }
-.bd-build-card { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: var(--sp-25); }
-.bd-build-h { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+/* The stage before there is an app: the checklist, then what the plan says the app will do (or a still outline of one). Nothing
+   here moves; the kit's skeleton shimmer is the only motion, and it stops under reduced motion. */
+.bd-build { flex: 1; min-height: 320px; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--sp-6); padding: var(--sp-6) var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-in); background: var(--ground); box-sizing: border-box; }
+.bd-build-card, .bd-build-plan { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: var(--sp-3); }
+.bd-build-h { font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.bd-build-plan { gap: var(--sp-2); padding-top: var(--sp-5); border-top: 1px solid var(--hair); }
+.bd-build-plan-h { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.bd-build-plan ul { display: flex; flex-direction: column; gap: var(--sp-15); padding-left: var(--sp-4); list-style: disc; line-height: var(--lh); }
+.bd-failed { gap: var(--sp-2); }
+.bd-failed .bd-turn-foot { margin-top: var(--sp-2); }
 .bd-build-ghost { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: var(--sp-2); opacity: 0.6; }
 .bd-build-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-2); }
 .bd-steps { display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -295,6 +345,45 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-step-detail { grid-column: 2; font-weight: var(--fw-regular); overflow-wrap: anywhere; }
 .bd-loading { display: flex; align-items: center; gap: var(--sp-2); }
 /* Keyboard shortcuts and What changed (WorkingSheets.tsx). */
+/* The older changes of a long chat, one line each. */
+.bd-earlier-head, .bd-earlier-row { display: flex; align-items: center; gap: var(--sp-15); width: 100%; min-height: 28px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-in); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.bd-earlier-row { color: var(--ink); }
+:is(.bd-earlier-head, .bd-earlier-row):hover { background: var(--fill2); }
+.bd-earlier-head svg { flex: none; }
+.bd-earlier-list { display: flex; flex-direction: column; padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
+.bd-earlier-list .bd-turn { margin: var(--sp-2) 0 var(--sp-4); }
+.bd-earlier-n { flex: none; min-width: 20px; color: var(--muted); }
+/* About this app, and the Publish panel, which share the marked rows. */
+.bd-about { display: flex; flex-direction: column; gap: var(--sp-5); font-size: var(--fs-sm); line-height: 1.5; }
+.bd-about p, .bd-about dl { margin: 0; }
+.bd-about-say { font-size: var(--fs-ui); }
+.bd-about-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.bd-about-part > :is(ul, dl, .bd-about-act) { width: 100%; }
+.bd-about-part h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; }
+ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padding-left: var(--sp-4); list-style: disc; }
+.bd-about-kept { display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-panel); }
+.bd-about-kept > div { padding: var(--sp-2) var(--sp-3); }
+.bd-about-kept > div + div { border-top: 1px solid var(--hair); }
+.bd-about-kept dt { font-weight: 600; }
+.bd-about-kept dd { margin: 0; color: var(--muted); }
+.bd-about-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.bd-about-rows li { display: flex; gap: var(--sp-2); }
+.bd-about-rows svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.bd-about-offers { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.bd-about-act { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.bd-about-act + .bd-about-act { padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
+.bd-about-act b, .bd-about-act span { display: block; }
+.bd-about-act b { font-weight: 600; }
+.bd-about-act .btn { flex: none; }
+.bd-pub { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); font-size: var(--fs-sm); line-height: 1.5; }
+.bd-pub p { margin: 0; }
+.bd-pub-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
+.bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.bd-pub-icon { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: var(--r-in); background: var(--fill2); }
+.bd-pub-act { display: flex; gap: var(--sp-2); }
+.bd-pub-act .btn:first-child { flex: 1; }
+.bd-pub-act .btn, .bd-pub-share .btn { justify-content: center; }
+.bd-pub-share { display: flex; flex-direction: column; gap: var(--sp-15); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 .bd-keys { display: flex; flex-direction: column; margin: 0; }
 .bd-keys-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); }
 .bd-keys-row:last-child { border-bottom: 0; }
@@ -303,7 +392,12 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-changes-say { margin: 0 0 var(--sp-2); }
 .bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-2); padding-left: var(--sp-4); list-style: disc; }
 .bd-stage[data-pointing] .bd-stage-view, .bd-stage[data-editing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
-.bd-point-hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.bd-point-hint { flex: none; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+@media (hover: none) { .bd-hint-keys { display: none; } }
+/* Edit (docs/design/builder-no-code.md): the ways to change the app by hand, beside the Try it and Edit switch. */
+.bd-stage-tools { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; margin: 0; padding: 0; border: 0; }
+/* Style opens a panel in place of turning on, and reads as the one in hand while it is open. */
+.bd-stage-tools .btn[aria-expanded="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
 /* Before and now (Labs): the earlier version over the live app, cut at a line; the overlay matches the frame's place per size. */
 .bd-stage-view { position: relative; }
 .bd-compare { position: absolute; inset: 0; display: flex; justify-content: center; }
@@ -320,12 +414,21 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-compare-tags { position: absolute; left: var(--sp-2); right: var(--sp-2); bottom: var(--sp-2); display: flex; justify-content: space-between; gap: var(--sp-2); pointer-events: none; }
 .bd-compare-tag { pointer-events: auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .bd-compare-tag:hover { background: var(--fill); }
-.bd-narrow.bd-working { height: auto; min-height: 100vh; }
-.bd-narrow .bd-work { display: flex; flex-direction: column; }
-.bd-narrow .bd-work-stage { order: -1; padding: var(--sp-2); }
-.bd-narrow .bd-work > .bd-thread { flex: 1; }
-.bd-narrow .bd-thread-composer { position: sticky; bottom: 0; background: var(--ground); }
-.bd-narrow .bd-thread-log, .bd-narrow .bd-thread-composer { padding-inline: var(--sp-2); }
+/* Under 720 px one thing at a time, full height: the app or the chat (the switch under the header), with the box always there. The
+   side that is not shown stays loaded, so the app keeps what was typed into it. */
+.bd-work-side { flex: none; display: flex; justify-content: center; padding: var(--sp-15) var(--sp-2); border-bottom: 1px solid var(--hair); }
+.bd-narrow .bd-work { --bd-stage-min: 0px; display: flex; flex-direction: column; }
+.bd-narrow .bd-work-stage { order: -1; flex: 1; padding: var(--sp-2); }
+.bd-narrow .bd-work > .bd-thread { flex: none; }
+.bd-narrow[data-side="chat"] .bd-work > .bd-thread { flex: 1; }
+.bd-narrow[data-side="chat"] .bd-work-stage, .bd-narrow[data-side="app"] .bd-thread-log { display: none; }
+.bd-narrow .bd-thread-composer { margin: var(--sp-2); }
+.bd-narrow .bd-work-version, .bd-narrow .bd-work-apps-word { display: none; }
+/* The window is about a phone's width already, so there is no other size to try. */
+.bd-narrow .bd-stage-device { display: none; }
+/* The words say it; without the pictures the bar keeps to one row. */
+.bd-narrow .bd-stage-bar { gap: var(--sp-1); }
+.bd-narrow .bd-stage-bar .btn > [aria-hidden], .bd-narrow .bd-hint-keys { display: none; }
 .bd-eye { font-size: var(--fs-meta); letter-spacing: var(--track-body); text-transform: uppercase; color: var(--muted); margin-bottom: var(--sp-1); }
 .bd-title { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .bd-act { display: flex; gap: var(--sp-2); }
@@ -531,7 +634,7 @@ select.inp { padding-right: var(--sp-2); }
 .db-files li { display: flex; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-15); }
 
 /* Set up by talking (Labs, `labsSetupTalk`): the conversation on the left, the card it fills on the right. */
-.st { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-25); background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); }
+.st-talk { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-25); background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); }
 .st-chat, .st-card { display: grid; gap: var(--sp-2); align-content: start; min-width: 0; }
 .st-card { padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-in)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
 .st-log { display: grid; gap: var(--sp-15); max-height: 360px; overflow-y: auto; padding: var(--sp-05); align-content: start; }
@@ -742,14 +845,18 @@ select.inp { padding-right: var(--sp-2); }
 /* Quick style (Labs `labsLook`): the Style panel's accent swatches and typefaces. Colours shown are the app's choices, not Mini's. */
 .bd-look { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); }
 .bd-look-set { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; border: 0; min-width: 0; }
-.bd-look-head { margin: 0; padding: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
-.bd-look-swatches { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.bd-look-swatch { position: relative; width: var(--sp-6); height: var(--sp-6); padding: 0; border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--swatch); cursor: pointer; }
-.bd-look-swatch[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: var(--sp-05); }
+.bd-look-head { margin: 0; padding: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+/* A legend takes no part in its fieldset's gap, so it keeps its own. */
+.bd-look-set > legend { margin-bottom: var(--sp-2); }
+.bd-look-swatches { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1); margin-bottom: var(--sp-1); }
+.bd-look-swatch { position: relative; box-sizing: border-box; width: var(--sp-6); height: var(--sp-6); padding: 0; border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--swatch); cursor: pointer; }
+.bd-look-swatch[aria-pressed="true"], .bd-look-swatch[data-on] { outline: 2px solid var(--ink); outline-offset: var(--sp-05); }
 .bd-look-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
-.bd-look-any { background: conic-gradient(from 0deg, var(--swatch), var(--fill), var(--swatch)); overflow: hidden; }
+.bd-look-any { display: inline-grid; place-items: center; color: var(--muted); }
+.bd-look-any:hover { color: var(--ink); }
 .bd-look-any input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .bd-look-any:focus-within { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
+.bd-look-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 .bd-look-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
 /* Try another way (Labs): the question before a copy. */
 .bd-another-from { margin: 0 0 var(--sp-3); }

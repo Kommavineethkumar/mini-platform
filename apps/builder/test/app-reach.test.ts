@@ -710,6 +710,19 @@ describe("runTurn asks before the internet or the AI model is kept", () => {
     expect(made.draft.app?.turns.at(-1)?.added).toEqual(["net.fetch"]);
   });
 
+  it("asks once about a site the header declares as well as the code naming it, with the header's reason", async () => {
+    const asked: Array<{ ids: string[]; reasons: string[] }> = [];
+    const header = HEADER.replace("}\n@@END", ',"uses":[{"id":"net.fetch","hosts":["api.open-meteo.com"],"reason":"Gets the forecast."}]}\n@@END');
+    expect(header).not.toBe(HEADER);
+    await turn(draftOf("focus"), "A weather app", [`${header}\n${page(`${WEATHER}\nmini.net.fetch("https://api.open-meteo.com/v1/x").catch(() => {});`)}`], {
+      approve: async (added, asks) => {
+        asked.push({ ids: [...added], reasons: asks.map((a) => a.reason) });
+        return true;
+      },
+    });
+    expect(asked).toEqual([{ ids: ["net.fetch"], reasons: ["Gets the forecast."] }]);
+  });
+
   it("does not ask on a new app that only saves and notifies", async () => {
     const approve = vi.fn(async () => false);
     const quiet = page("localStorage.setItem('app:a', '1');\nif (mini.notify) mini.notify('Saved');\ndocument.getElementById('go').addEventListener('click', () => {});");

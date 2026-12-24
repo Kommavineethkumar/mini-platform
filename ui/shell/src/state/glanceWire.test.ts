@@ -143,3 +143,25 @@ describe("doing what a presenter asked", () => {
     expect(await performGlanceAct(m, { kind: "activity", key: "app/a", action: "stop" }, env())).toEqual({ ok: true });
   });
 });
+
+describe("the menu bar's box and switches", () => {
+  const m = model(0, { ask: ["agent"], switches: { dnd: false, presenting: false }, work: [{ key: "k", appId: "a", appName: "A", title: "T", line: "L", canStop: true }] });
+
+  it("asks, switches and stops for the menu bar", async () => {
+    const e = env({ ask: vi.fn(), setSwitch: vi.fn(), stopWork: vi.fn(async () => true) });
+    expect(await performGlanceAct(m, { kind: "ask", to: "agent", text: "hi" }, e, "menubar")).toEqual({ ok: true });
+    expect(e.ask).toHaveBeenCalledWith("agent", "hi");
+    expect(await performGlanceAct(m, { kind: "switch", name: "presenting", on: true }, e, "menubar")).toEqual({ ok: true });
+    expect(e.setSwitch).toHaveBeenCalledWith("presenting", true, undefined);
+    expect(await performGlanceAct(m, { kind: "stop", key: "k" }, e, "menubar")).toEqual({ ok: true });
+  });
+
+  it("the island may do neither, and a run that has gone says so", async () => {
+    const e = env({ ask: vi.fn(), setSwitch: vi.fn(), stopWork: vi.fn(async () => false) });
+    expect((await performGlanceAct(m, { kind: "ask", to: "agent", text: "hi" }, e, "island")).ok).toBe(false);
+    expect((await performGlanceAct(m, { kind: "switch", name: "dnd", on: true }, e, "island")).ok).toBe(false);
+    expect(e.ask).not.toHaveBeenCalled();
+    expect(e.setSwitch).not.toHaveBeenCalled();
+    expect(await performGlanceAct(m, { kind: "stop", key: "k" }, e, "menubar")).toEqual({ ok: false, message: "No longer available" });
+  });
+});

@@ -1,6 +1,7 @@
 # Before and now (Builder, Labs)
 
-**Switch:** Builder setting `labsCompare`, also in Settings › Labs as "Before and now". Off by default.
+**Switch:** Builder setting `labsCompare`, also in Settings › Labs as "Before and now". Off by default. The no-code
+view (`labsNoCode`) brings it too.
 
 ## What it does
 
@@ -9,8 +10,8 @@ now, cut at a line: left of the line is before, right of it is now. Drag anywher
 line and use the arrow keys (Shift for bigger steps, Home for all of now, End for all of before). The two labels at the foot,
 "Before “make it green”" and "Now", show all of one side when pressed. Esc, or Compare again, stops.
 
-Compare is off (and says why) until there is a change to compare. Point and Compare take turns: starting one stops the
-other.
+Compare shows once there is a version before to compare with. In [Edit mode](builder-no-code.md#edit-mode) it is on the Try it
+side. Point and Compare take turns: starting one stops the other.
 
 ## Why, and how it goes further
 

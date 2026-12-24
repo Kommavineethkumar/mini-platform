@@ -100,6 +100,7 @@ export async function loadFileCommands(p: AgentPlatform, context: { mode: Mode; 
         }
       }
     } catch (e) {
+      // A workspace with no folder has no command files, as one whose folder holds none.
       if (!/not found|does not exist|no such file|no longer exists|not an accessible folder|no folder is available for this app/i.test(String(e))) warnings.push(`Project commands: ${String(e)}`);
     }
   }

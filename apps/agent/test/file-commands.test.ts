@@ -24,16 +24,16 @@ describe("file commands", () => {
     expect(out.commands[0].body).toBe("project");
     expect(out.warnings).toEqual([]);
   });
-  it("says nothing about a workspace that has no folder, and still reports a refused read", async () => {
-    const from = (message: string) => Object.assign(new FakePlatform({ actions: [action("files.list.v1"), action("files.read.v1")], invoke: () => { throw new Error(message); } }), { fileCommandSettings: async () => [] });
-    const load = (message: string) => loadFileCommands(from(message), { mode: "read", task: "load", scope: { workspace: "local:personal" } });
-    expect((await load("no folder is available for this app (the workspace has no folder, or the granted folders do not exist)")).warnings).toEqual([]);
-    expect((await load("the path is outside the granted folders")).warnings).toHaveLength(1);
-  });
   it("bounds loading and skips invalid files with a warning", async () => {
     const p = Object.assign(new FakePlatform(), { fileCommandSettings: async () => [{ filename: "greet.md", content: md("x".repeat(32768)) }, { filename: "goal.md", content: md().replace("greet", "goal") }] });
     const out = await loadFileCommands(p, { mode: "read", task: "load" });
     expect(out.commands).toEqual([]);
     expect(out.warnings).toHaveLength(2);
+  });
+  it("says nothing when the workspace has no folder, and still says why a read was refused", async () => {
+    const load = (message: string) => loadFileCommands(new FakePlatform({ actions: [action("files.list.v1"), action("files.read.v1")],
+      invoke: () => ({ status: "denied", invocation: "inv_1", error: { code: "forbidden", message } }) }), { mode: "read", task: "load", scope: { workspace: "local:ws_1" } });
+    expect((await load("no folder is available for this app (the workspace has no folder, or the granted folders do not exist)")).warnings).toEqual([]);
+    expect((await load("That path is protected.")).warnings).toEqual(["Project commands: Error: That path is protected."]);
   });
 });

@@ -20026,14 +20026,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.3.0",
-    "sha256": "305155f119007fc2195f21eee0863668165cc95608a71823995d1486de43d2f8",
-    "size": 215786,
+    "version": "0.4.0",
+    "sha256": "dc747654df51c114ad986c1dfdb3347b158b2a0a199df4e24c95211e2143be35",
+    "size": 228691,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20152,15 +20152,11 @@
         },
         {
           "id": "schedule.reminder.sync.v1",
-          "title": "Turn event reminders on or off",
-          "description": "Starts or stops the once-a-minute check to match the reminders setting.",
+          "title": "Refresh event reminders",
+          "description": "Makes the once-a-minute check match the Event reminders setting in Schedule. Nothing to fill in.",
           "input": {
             "type": "object",
-            "properties": {
-              "me": {
-                "type": "string"
-              }
-            }
+            "properties": {}
           },
           "output": {
             "type": "object",
@@ -20419,6 +20415,27 @@
           "default": false
         },
         {
+          "key": "labsFindTime",
+          "type": "boolean",
+          "title": "Labs: Find a time",
+          "description": "While you make or edit an event with people on it, the form offers the next few times of that length on weekdays between 8 AM and 6 PM when nobody on it is busy, and says when someone is busy at the time you chose. A press fills in the start and the end. It goes by the events on this schedule and your own Only me events, whose titles are never shown there; other calendars are not visible to it. Nothing is saved until you save, and nobody is told. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsHoldFocus",
+          "type": "boolean",
+          "title": "Labs: Hold focus time",
+          "description": "In the Week and Day views, one line says how many open stretches of 90 minutes or more are left in the week's working hours (weekdays, 8 AM to 6 PM), around the events you are on. A press holds up to two hours of one as an Only me event called Focus time, with an undo. It stays on this device, nobody is told, and no other event is changed. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSecondClock",
+          "type": "boolean",
+          "title": "Labs: Second clock",
+          "description": "Choose one more city or time zone and give it a short name: the Week and Day views then show its time beside each hour, and an event says when it is there, with the day when it is another one. Each day is worked out on its own, so half-hour zones and changes of clocks are right. The choice stays on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "meetingReminders",
           "type": "boolean",
           "title": "Remind me before my events",
@@ -20434,8 +20451,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],

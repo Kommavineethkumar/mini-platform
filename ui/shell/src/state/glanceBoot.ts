@@ -2,19 +2,28 @@
 // existing shell functions carry out what the person presses there. Only the main window runs this; it is the single owner of live
 // state (islandActivities.ts), so the surfaces outside it are told what to show rather than keeping lists of their own.
 import { computed, effect, signal } from "@preact/signals";
-import { api } from "../api/client";
+import { api, explain } from "../api/client";
+import { sidebarCommand } from "../frame/sidebar/commands";
 import { routeEnv } from "../frame/voice/routeEnv";
-import { audienceContext, lockedNow } from "./audience";
+import { voiceAvailable } from "../frame/voice/start";
+import { audienceContext, lockedNow, presenting, setPresenting } from "./audience";
+import { AGENT_APP, BUILDER_APP } from "./builderHook";
 import { glancePopoverOpen, postGlance, postGlanceResult, setGlanceDispatchHandler, setGlanceResendHandler } from "./desktopBridge";
-import { buildGlance, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceTarget } from "./glanceModel";
+import { ASK_ACTION, createAsker } from "./glanceAsk";
+import { GLANCE_ASK_TO, type GlanceAskTo, type GlanceChat, type GlanceMade } from "./glanceChat";
+import { buildGlance, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceKeep, type GlanceTarget } from "./glanceModel";
+import { recentFrom, workFrom } from "./glanceRows";
 import { createGlancePublisher, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct } from "./islandActivities";
 import { wireIsland } from "./islandWire";
 import { menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
-import { dnd } from "./proactive";
+import { dnd, dndEnds, dndNow, setDnd, setDndUntil } from "./proactive";
+import { dndEndText } from "./proactiveModel";
+import { entries } from "./sidebar";
 import { stainLabOn, wireStainLab } from "./stainLab";
 import { statusView, wireStatus } from "./status";
-import { appById, islandEntries, navigate, openCore, pendingRequests, reviewRequestId } from "./store";
+import { keyOf } from "./sidebarModel";
+import { appById, islandEntries, navigate, openCore, openView, pendingRequests, reviewRequestId } from "./store";
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
@@ -29,6 +38,30 @@ export const menubarCustomizeOpen = signal(false);
 export const glanceRefused = signal<Readonly<Record<string, readonly OfferId[]>>>({});
 
 const WIDGET_HOLDER = "menubar";
+const NOTES_APP = "dev.mini.notes";
+const ASK_APP: Record<GlanceAskTo, string> = { agent: AGENT_APP, builder: BUILDER_APP, notes: NOTES_APP };
+
+/** The conversation held in the menu bar and what its box last made. In memory only: the Agent, the Builder and Notes keep their own. */
+export const glanceChat = signal<GlanceChat | null>(null);
+export const glanceMade = signal<GlanceMade | null>(null);
+/** What the menu bar window was last closed with. */
+export const glanceKeep = signal<GlanceKeep | null>(null);
+export const asker = createAsker({
+  invoke: (r) => api.invoke(r),
+  now: () => Date.now(),
+  newId: () => crypto.randomUUID().replace(/-/g, ""),
+  every: (ms, fn) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
+  appOfAction: (action) => [...appById.peek().values()].find((a) => a.manifest.actions?.some((x) => x.id === action))?.manifest.name,
+  explain, chat: glanceChat, made: glanceMade,
+});
+/** Where the box can send words now: an app that is installed, on, and has the action. */
+const askTo = computed(() => GLANCE_ASK_TO.filter((to) => {
+  const a = appById.value.get(ASK_APP[to]);
+  return a?.enabled === true && !!a.manifest.actions?.some((x) => x.id === ASK_ACTION[to]);
+}));
+/** The sidebar's rows of apps that are on (already redacted for whoever is looking). */
+const rows = computed(() => entries.value.filter((e) => appById.value.get(e.appId)?.enabled));
+
 const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
 const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
 
@@ -68,12 +101,36 @@ export const glanceNow = computed(() => {
   return buildGlance({
     audience: glanceAudience.value, requests: pendingRequests.value, activities, status,
     widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
+    work: workFrom(rows.value, nameOf), recent: recentFrom(rows.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(),
+    chat: glanceChat.value, made: glanceMade.value,
+    keep: glanceKeep.value ?? undefined,
+    switches: { dnd: dnd.value, presenting: presenting.value, ...(dnd.value && dndEnds.value !== undefined ? { dndEnds: dndEndText(dndEnds.value, dndNow.value) } : {}) },
   });
 });
+
+const rowOf = (key: string) => rows.peek().find((e) => keyOf(e) === key);
 
 function open(target: GlanceTarget) {
   // The desktop has already brought the main window forward; this only goes to the right place in it.
   if (target === "mini") return;
+  if (target === "chat") {
+    const at = asker.chatPlace();
+    if (at) openView({ appId: AGENT_APP, params: at });
+    return;
+  }
+  if (target === "made") {
+    const at = asker.madePlace();
+    if (at) openView({ appId: ASK_APP[at.to], params: at.to === "builder" ? { project: at.id } : { noteId: at.id } });
+    return;
+  }
+  if (typeof target === "object" && ("work" in target || "recent" in target)) {
+    const key = "work" in target ? target.work : target.recent;
+    const row = rowOf(key);
+    // A run is shown in its chat.
+    const chat = row?.kind === "run" && row.parentId ? rows.peek().find((e) => e.appId === row.appId && e.id === row.parentId) : row;
+    if (chat) void sidebarCommand(chat, "activate");
+    return;
+  }
   if (target === "requests") routeEnv.openRequests();
   else if (target === "customize") navigate("settings/menubar"); // Settings › Menu bar holds what the dialog held (VOI-13)
   else if ("request" in target) reviewRequestId.value = target.request;
@@ -96,6 +153,22 @@ export const glanceEnv: GlanceEnv = {
     await pressTopbarAction(appId, a);
   },
   open,
+  ask: (to, text) => asker.ask(to, text),
+  chat: (op) => (op === "stop" ? asker.stop() : asker.clearChat()),
+  clearMade: () => asker.clearMade(),
+  async resume(key) {
+    const row = rowOf(key);
+    if (!row) throw new Error("No longer available");
+    await asker.resume(row.id);
+  },
+  setSwitch: (name, on, until) => { if (name === "presenting") setPresenting(on); else if (on && until) void setDndUntil(until); else void setDnd(on); },
+  keep: (k) => { glanceKeep.value = k; },
+  async stopWork(key) {
+    const row = rowOf(key);
+    if (!row) return false;
+    await sidebarCommand(row, "action", { action: "stop" });
+    return true;
+  },
 };
 
 let wired = false;
@@ -114,6 +187,8 @@ export function wireGlance(): void {
     if (list.length) void watchWidgets(WIDGET_HOLDER, list.map((w) => ({ app: w.appId, widget: w.widget })));
     else void unwatchWidgets(WIDGET_HOLDER);
   });
+  // What was asked here is not kept while Mini is locked: the menu bar opens on nothing after an unlock.
+  effect(() => { if (lockedNow.value) { asker.forget(); glanceKeep.value = null; } });
   const publisher = createGlancePublisher(postGlance);
   effect(() => { publisher.offer(glanceNow.value); });
   setGlanceResendHandler(() => publisher.resend());
