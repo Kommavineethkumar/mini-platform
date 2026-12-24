@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.57.0",
+  "version": "1.59.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2462,7 +2462,7 @@
     },
     {
       "id": "notes.widget.pinned.v1",
-      "title": "Pinned notes widget",
+      "title": "Show pinned notes in a widget",
       "description": "Your pinned notes, as a Dashboard widget.",
       "input": {
         "type": "object",
@@ -2490,7 +2490,7 @@
     },
     {
       "id": "notes.widget.recent.v1",
-      "title": "Recent notes widget",
+      "title": "Show recent notes in a widget",
       "description": "Your most recently edited notes, as a widget.",
       "input": {
         "type": "object",
@@ -2518,7 +2518,7 @@
     },
     {
       "id": "notes.widget.todos.v1",
-      "title": "To-dos in notes widget",
+      "title": "Show to-dos from notes in a widget",
       "description": "The open checkboxes of the notes edited last, today's and overdue first, as a widget.",
       "input": {
         "type": "object",
@@ -2546,7 +2546,7 @@
     },
     {
       "id": "notes.widget.todoNotes.v1",
-      "title": "Notes a widget can show",
+      "title": "List the notes a widget can show",
       "description": "The notes edited last that have open to-dos, to choose one from for the To-dos widget. To find notes, use notes.search.v1.",
       "input": {
         "type": "object",
@@ -2687,7 +2687,7 @@
     },
     {
       "id": "notes.page.links.v1",
-      "title": "Pages your notes link to",
+      "title": "List the pages your notes link to",
       "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. In a team workspace or project also the team's notes, as this device last had them. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
       "input": {
         "type": "object",
@@ -3129,7 +3129,7 @@
     },
     {
       "id": "notes.widget.one.v1",
-      "title": "One note widget",
+      "title": "Show one note in a widget",
       "description": "The first lines and the open to-dos of the one note a person chose, as a widget. To read a note, use notes.get.v1.",
       "input": {
         "type": "object",
@@ -3151,7 +3151,7 @@
     },
     {
       "id": "notes.widget.notes.v1",
-      "title": "Notes to keep in view",
+      "title": "List the notes a widget can keep in view",
       "description": "The notes edited last, to choose one from for the One note widget. To find notes, use notes.search.v1.",
       "input": {
         "type": "object",
@@ -3627,7 +3627,8 @@
       "refreshSec": 120,
       "placements": [
         "sidebar",
-        "topbar"
+        "topbar",
+        "dashboard"
       ],
       "privacy": "private",
       "options": [
@@ -3641,7 +3642,8 @@
               "label": "None yet"
             }
           ],
-          "from": "notes.widget.notes.v1"
+          "from": "notes.widget.notes.v1",
+          "title": true
         }
       ],
       "preview": {
@@ -3908,7 +3910,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -3931,7 +3933,8 @@
         "files.picture.keep.v1",
         "files.picture.read.v1",
         "teamboard.work.tasks.v1",
-        "canvas.copies.where.v1"
+        "canvas.copies.where.v1",
+        "terminal.steps.ready.v1"
       ]
     }
   ],

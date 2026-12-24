@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.66.0",
+    "version": "1.68.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.22.0",
+    "version": "0.23.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.62.0",
+    "version": "1.63.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -151,7 +151,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.14.0",
+    "version": "0.15.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -160,7 +160,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.20.0",
+    "version": "0.21.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -184,7 +184,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -224,7 +224,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.28.0",
+    "version": "1.29.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -233,7 +233,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.18.1",
+    "version": "1.19.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -296,7 +296,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.20.0",
+    "version": "0.21.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -307,7 +307,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.25.0",
+    "version": "0.26.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -364,7 +364,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.57.0",
+    "version": "1.59.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -389,7 +389,8 @@
           "files.picture.keep.v1",
           "files.picture.read.v1",
           "teamboard.work.tasks.v1",
-          "canvas.copies.where.v1"
+          "canvas.copies.where.v1",
+          "terminal.steps.ready.v1"
         ]
       },
       "collab.messages": {},
@@ -426,7 +427,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.34.0",
+    "version": "1.35.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -475,7 +476,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.24.0",
+    "version": "0.25.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -486,7 +487,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.20.0",
+    "version": "1.21.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -557,7 +558,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.19.0",
+    "version": "1.20.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -567,7 +568,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.63.0",
+    "version": "0.65.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -612,7 +613,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -634,7 +635,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.38.0",
+    "version": "1.39.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -649,8 +650,21 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.30.0",
+    "version": "1.31.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "files.create.v1",
+          "notes.list.v1",
+          "notes.get.v1",
+          "notes.append.v1",
+          "notes.append.undo.v1",
+          "schedule.time.open.v1",
+          "schedule.event.create.v1",
+          "schedule.event.undo.v1",
+          "schedule.about.list.v1"
+        ]
+      },
       "host.fs": {
         "mode": "r",
         "roots": [

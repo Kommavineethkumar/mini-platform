@@ -21,7 +21,7 @@ export interface StartOptions {
 }
 
 /** The part of the Store the note is made from. */
-export type StartSource = Pick<Store, "doc" | "docWorkspace" | "state" | "decl" | "titleOf" | "takenText"> & Partial<Pick<Store, "dayParts">>;
+export type StartSource = Pick<Store, "doc" | "docWorkspace" | "state" | "decl" | "titleOf" | "takenText"> & Partial<Pick<Store, "dayParts" | "projectTiles">>;
 
 /** The widgets that can be handed to another app's page as `WidgetData`: an app's, a custom one, and the built-in Recent activity. */
 const handable = (inst: Instance): boolean => inst.ref.t === "app" || inst.ref.t === "custom" || (inst.ref.t === "builtin" && inst.ref.id === "activity");
@@ -64,9 +64,10 @@ export function watchStart(store: StartSource, kv: Pick<Kv, "set">, o: StartOpti
     const at = now();
     const drawn: DrawnWidget[] = [];
     let loading = false;
-    const aside = store.dayParts?.aside.value;
+    const aside = store.dayParts?.aside.value, kept = store.projectTiles?.record.value;
     for (const inst of doc.items) {
       if (!handable(inst) || aside?.has(inst.id)) continue; // kept for another part of the day (Labs): not drawn
+      if (kept && Object.hasOwn(kept, inst.id)) continue; // kept for a project: other apps and the Agent read this note, in the project or not
       const st = store.state(inst.id).value;
       if (st.status === "loading" && st.data === undefined && !st.late) loading = true;
       const one = drawnOf(store, inst, st, at);

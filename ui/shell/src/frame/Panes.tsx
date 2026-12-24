@@ -6,7 +6,7 @@
 // with catch/release hysteresis (Alt bypasses), a dragged pane can be inserted between columns, swapped, docked or
 // torn off into its own window, and every one of those has a keyboard/menu path through `state/arrange.ts`.
 import { fastUse } from "../state/firstHints";
-import { PaneRim, rimLabel } from "./Rim";
+import { PaneRim, PaneRimMark, rimLabel } from "./Rim";
 import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../state/focusDimSignals";
 import "./focusDim.css";
 import "./sayland.css";
@@ -184,8 +184,8 @@ const STATE_WORD: Record<string, string> = { working: "Working", needs: "Needs y
 
 /** What an app's subtitle adds to the names already beside it: "Editor · README.md" after "Editor / README.md" adds nothing. A
  *  title's "not saved" dot does not make it another name. */
-export function besideTitle(subtitle: string | undefined, t: { app: string; title: string }): string {
-  const title = t.title.replace(/ •$/, "");
+export function besideTitle(subtitle: string | undefined, t: { app: string; title?: string }): string {
+  const title = t.title?.replace(/ •$/, "");
   return subtitle?.split(" · ").filter((part) => part && part !== t.app && part !== title).join(" · ") ?? "";
 }
 
@@ -213,6 +213,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
       <PaneEnvTag compact={compact} />
       {word && <span class="ph-state" data-kind={state?.kind}>{word}</span>}
+      {!band && !compact && <PaneRimMark id={item.id} />}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={12} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
       {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><ItemPeople key={item.id} itemId={item.id} compact={compact} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><DiscussionButton itemId={item.id} /><ViewActions item={item} /></>}
     </div>
@@ -415,12 +416,12 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
       aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}${rimLabel(item.id)}`}
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
-      {/* Ambient rim (labs.rim): under the frame layer, so it shows only over the pane's own chrome. */}
-      <PaneRim id={item.id} here={focusedPane && multi} />
       {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && (merged
         // Merged, the shell still draws the strip, so the column's top bar is the colour of every other pane's; the app's row sits on it.
         ? <div class="phead phead-under" aria-hidden="true" />
         : <PaneHeader item={item} onPointerDown={onDown} />)}
+      {/* Ambient rim (labs.rim): the line under the pane's own head, over nothing of the page. A pane with no head here has none. */}
+      {(def ? !!def.PaneHead : !bare && !merged) && <PaneRim id={item.id} here={focusedPane && multi} mark={!!def} />}
       {/* Merged: View options without a header, for the ⌘A-style shortcut (Frame.tsx clicks it) and the app's More button. */}
       {merged && <button type="button" hidden aria-label="View options" onClick={() => { const r = ref.current?.getBoundingClientRect(); if (r) openPlaneMenu(r.right - 8, r.top + 36); }} />}
       {merged && planeMenu && <PaneMenu item={item} x={planeMenu.x} y={planeMenu.y} onClose={() => setPlaneMenu(null)} />}

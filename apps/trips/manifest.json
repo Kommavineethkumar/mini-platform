@@ -3253,7 +3253,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {

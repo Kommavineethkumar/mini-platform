@@ -62,7 +62,10 @@ export function queueLayout(input: unknown): { entry?: Record<string, unknown>; 
   return { entry: { id: uid("l"), layout: { name, items: part.items }, at: Date.now() } };
 }
 
-/** Turn queued specs into custom widgets and instances (view side). Returns the same doc when the inbox is empty or unusable. */
+/**
+ * Turn queued specs into custom widgets and instances (view side). Returns the same doc when the inbox is empty or unusable.
+ * `added`: the titles, for the message; "" for a widget no app here has said the title of yet.
+ */
 export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = []): { doc: Doc; added: string[]; consumed: number[] } {
   if (!Array.isArray(inbox) || !inbox.length) return { doc, added: [], consumed: [] };
   // A layout the person chose to apply replaces the widgets first; tiles queued with it are added on top.

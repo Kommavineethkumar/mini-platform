@@ -8104,6 +8104,9 @@ impl SqliteTx<'_> {
             conversation_row,
         )
     }
+    pub fn conversation_rename(&mut self, id: &str, title: &str) -> MiniResult<()> {
+        self.exec("UPDATE conversations SET title = ?2 WHERE id = ?1", params![id, title]).map(|_| ())
+    }
     pub fn conversation_by_id(&mut self, id: &str) -> MiniResult<Option<ConversationRow>> {
         self.one(&format!("SELECT {CONVERSATION_COLS} FROM conversations WHERE id = ?1"), params![id], conversation_row)
     }
