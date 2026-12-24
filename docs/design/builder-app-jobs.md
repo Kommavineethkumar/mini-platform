@@ -28,7 +28,8 @@ return "Summed up " + open.length + " tasks";
 
 A job has no page. It gets `localStorage`, `mini.table` (records.ts), `mini.fetch`, `mini.ask`, `mini.use` and `mini.notify`, works in
 strict mode, and returns one short sentence about what it did. What it saves is written together when it has finished, so a
-job that fails half-way changes nothing. The checks (`app.job`) refuse what cannot work without a page, and `Intl` options
+job that fails half-way changes nothing, and its notifications are shown only after that. `mini.due` is the time the run is
+for: its own time, also when it is made up later, and now when a person asked for it. The checks (`app.job`) refuse what cannot work without a page, and `Intl` options
 the worker's `Intl` lacks, each with words the model can act on. The smoke run runs every job once, with a stand-in for the AI
 model's answer, so a mistake in one starts a repair turn. At most 4 jobs an app.
 

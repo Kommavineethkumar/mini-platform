@@ -117,7 +117,7 @@
 .term .chatview .md .md-table tbody tr:last-child td { border-bottom: 0; }
 
 .term .chatview .md a {
-  color: var(--accent, inherit);
+  color: var(--link);
   text-decoration: none;
 }
 .term .chatview .md a:hover,

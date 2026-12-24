@@ -728,3 +728,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .find-all:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .canvas-app .find-bar:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 :root[data-motion="reduced"] .canvas-app .find-bar { animation: none; }
+/* The name of a board of the person's own (BoardName.tsx): plain text in the header until it is pressed. */
+.board-name { max-width: 200px; padding: 0 var(--sp-2); height: 24px; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; font-weight: var(--fw-medium); cursor: text; }
+.board-name:hover { background: var(--hover); }
+.board-name-in { width: 180px; height: 24px; }

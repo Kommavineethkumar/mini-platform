@@ -124,7 +124,7 @@ struct Scope {
 }
 
 impl Scope {
-    fn open(tx: &mut dyn Tx, caller: &User, project_id: &str) -> MiniResult<Self> {
+    fn open(tx: &mut Tx<'_>, caller: &User, project_id: &str) -> MiniResult<Self> {
         let project = find_project(tx, project_id)?;
         perm::require(tx, caller, Perm::ManageProject, &Target::Project(project.id.clone()))?;
         let workspace = find_ws(tx, &project.workspace_id)?;
@@ -135,12 +135,12 @@ impl Scope {
         &self.project.org_id
     }
 
-    fn roles(&self, tx: &mut dyn Tx, person: &User) -> MiniResult<Roles> {
+    fn roles(&self, tx: &mut Tx<'_>, person: &User) -> MiniResult<Roles> {
         perm::resolve(tx, person, &Target::Project(self.project.id.clone()))
     }
 
     /// The person's Agents: the bots they registered in the org, which work with their access.
-    fn agents(&self, tx: &mut dyn Tx, user_id: &str) -> MiniResult<Vec<BotMember>> {
+    fn agents(&self, tx: &mut Tx<'_>, user_id: &str) -> MiniResult<Vec<BotMember>> {
         Ok(tx.bot_members(self.org_id())?.into_iter().filter(|b| b.owner_user_id == user_id).collect())
     }
 }
@@ -150,7 +150,7 @@ fn digest(mut lines: Vec<String>) -> String {
     hex::encode(Sha256::digest(lines.join("\n").as_bytes()))[..16].to_string()
 }
 
-fn member_rows(tx: &mut dyn Tx, tag: &str, scope: MemberScope, id: &str, only: Option<&str>) -> MiniResult<Vec<String>> {
+fn member_rows(tx: &mut Tx<'_>, tag: &str, scope: MemberScope, id: &str, only: Option<&str>) -> MiniResult<Vec<String>> {
     Ok(tx
         .scope_members(scope, id)?
         .into_iter()
@@ -161,7 +161,7 @@ fn member_rows(tx: &mut dyn Tx, tag: &str, scope: MemberScope, id: &str, only: O
 
 /// A hash of who can use this project, as `GET …/access` lists it: the org's members, the workspace's and the
 /// project's. It tells a reader the list moved; it does not authorise a change (that takes a preview's fingerprint).
-fn view_fingerprint(tx: &mut dyn Tx, s: &Scope) -> MiniResult<String> {
+fn view_fingerprint(tx: &mut Tx<'_>, s: &Scope) -> MiniResult<String> {
     let mut lines: Vec<String> = tx
         .org_members(s.org_id())?
         .into_iter()
@@ -177,7 +177,7 @@ fn view_fingerprint(tx: &mut dyn Tx, s: &Scope) -> MiniResult<String> {
 /// workspace removal, the workspace lead and each project of the workspace with the person's role and lead there.
 /// Apply refuses a fingerprint that is not this, so it makes exactly the change that was previewed, on the state that
 /// was previewed. Edits elsewhere (another project the person is not in, another person's workspace role) leave it.
-fn change_fingerprint(tx: &mut dyn Tx, s: &Scope, change: &Change) -> MiniResult<String> {
+fn change_fingerprint(tx: &mut Tx<'_>, s: &Scope, change: &Change) -> MiniResult<String> {
     let uid = change.user_id();
     let mut lines = vec![format!("c:{}:{}", s.project.id, json!(change))];
     if let Some(m) = tx.org_member(s.org_id(), uid)? {
@@ -228,7 +228,7 @@ fn agent_json(b: &BotMember) -> Value {
 }
 
 /// Everyone with a path into the project: org owners and admins, workspace members, project members.
-fn candidates(tx: &mut dyn Tx, s: &Scope) -> MiniResult<BTreeSet<String>> {
+fn candidates(tx: &mut Tx<'_>, s: &Scope) -> MiniResult<BTreeSet<String>> {
     let mut ids: BTreeSet<String> = tx
         .org_members(s.org_id())?
         .into_iter()
@@ -240,7 +240,7 @@ fn candidates(tx: &mut dyn Tx, s: &Scope) -> MiniResult<BTreeSet<String>> {
     Ok(ids)
 }
 
-fn person_json(tx: &mut dyn Tx, s: &Scope, person: &User) -> MiniResult<Value> {
+fn person_json(tx: &mut Tx<'_>, s: &Scope, person: &User) -> MiniResult<Value> {
     let r = s.roles(tx, person)?;
     let agents: Vec<Value> = s.agents(tx, &person.id)?.iter().map(agent_json).collect();
     Ok(json!({
@@ -261,7 +261,7 @@ fn surfaces_meta() -> Vec<Value> {
 }
 
 /// `GET /projects/{p}/access`: who can use the project and why (project managers, workspace and org admins).
-pub fn access(tx: &mut dyn Tx, caller: &User, project_id: &str) -> MiniResult<Value> {
+pub fn access(tx: &mut Tx<'_>, caller: &User, project_id: &str) -> MiniResult<Value> {
     let s = Scope::open(tx, caller, project_id)?;
     let mut people = Vec::new();
     for id in candidates(tx, &s)? {
@@ -342,7 +342,7 @@ fn summary(name: &str, after: &Roles, ws: &Workspace, lost: &[&Surface], gained:
 }
 
 /// What stays attributed to the person whatever happens to their access.
-fn history(tx: &mut dyn Tx, s: &Scope, user_id: &str) -> MiniResult<Value> {
+fn history(tx: &mut Tx<'_>, s: &Scope, user_id: &str) -> MiniResult<Value> {
     let tasks = tx.tasks_for_project(&s.project.id)?;
     let mut comments = 0;
     for t in &tasks {
@@ -385,7 +385,7 @@ fn leads_cleared(s: &Scope, change: &Change, before: &Roles, others: &[Other], a
 }
 
 /// Snapshots of this project shared by secret link: membership does not close them.
-fn link_snapshots(tx: &mut dyn Tx, s: &Scope) -> MiniResult<Vec<Value>> {
+fn link_snapshots(tx: &mut Tx<'_>, s: &Scope) -> MiniResult<Vec<Value>> {
     let now = now_ms();
     let count = tx
         .snapshots_for_org(s.org_id())?
@@ -414,7 +414,7 @@ fn withdrawal() -> Value {
     })
 }
 
-fn other_projects(tx: &mut dyn Tx, s: &Scope, caller: &User, person: &User, change: &Change) -> MiniResult<Vec<Other>> {
+fn other_projects(tx: &mut Tx<'_>, s: &Scope, caller: &User, person: &User, change: &Change) -> MiniResult<Vec<Other>> {
     if !matches!(change, Change::RemoveWorkspaceMember { .. }) {
         return Ok(Vec::new());
     }
@@ -433,7 +433,7 @@ fn hidden_count(others: &[Other]) -> usize {
     others.iter().filter(|o| !o.visible).count()
 }
 
-fn workspace_json(tx: &mut dyn Tx, s: &Scope, person: &User, others: &[Other]) -> MiniResult<Value> {
+fn workspace_json(tx: &mut Tx<'_>, s: &Scope, person: &User, others: &[Other]) -> MiniResult<Value> {
     let before = perm::resolve(tx, person, &Target::Workspace(s.workspace.id.clone()))?;
     let after = Roles { workspace: None, ..before.clone() };
     let projects: Vec<Value> = others
@@ -460,7 +460,7 @@ fn workspace_json(tx: &mut dyn Tx, s: &Scope, person: &User, others: &[Other]) -
 const WORKSPACE_ADMIN_ONLY: &str =
     "Removing someone from the workspace takes a workspace admin or an organization admin. You can preview it but not apply it.";
 
-fn plan(tx: &mut dyn Tx, caller: &User, project_id: &str, change: &Change) -> MiniResult<Plan> {
+fn plan(tx: &mut Tx<'_>, caller: &User, project_id: &str, change: &Change) -> MiniResult<Plan> {
     let scope = Scope::open(tx, caller, project_id)?;
     // One answer for "no such user" and "a user of another organization", so user ids cannot be probed from here.
     let outside = || MiniError::not_found("That person is not in this organization.");
@@ -512,14 +512,14 @@ fn plan(tx: &mut dyn Tx, caller: &User, project_id: &str, change: &Change) -> Mi
 }
 
 /// `POST /projects/{p}/access/preview`: what one change would do, changing nothing.
-pub fn preview(tx: &mut dyn Tx, caller: &User, project_id: &str, change: Change) -> MiniResult<Value> {
+pub fn preview(tx: &mut Tx<'_>, caller: &User, project_id: &str, change: Change) -> MiniResult<Value> {
     Ok(plan(tx, caller, project_id, &change)?.preview)
 }
 
 // ---------------------------------------------------------------- apply and verify
 
 /// Every surface for the person as the store now says, against what the preview said.
-fn verify(tx: &mut dyn Tx, plan: &Plan) -> MiniResult<(bool, Value)> {
+fn verify(tx: &mut Tx<'_>, plan: &Plan) -> MiniResult<(bool, Value)> {
     let mut ok = true;
     let mut check = |expected: &Roles, now: &Roles| -> Vec<Value> {
         SURFACES
@@ -572,7 +572,7 @@ fn verify(tx: &mut dyn Tx, plan: &Plan) -> MiniResult<(bool, Value)> {
     Ok((ok, json!({"ok": ok, "surfaces": surfaces, "agents": agents, "otherProjects": projects, "hiddenProjectsChecked": hidden})))
 }
 
-fn make(tx: &mut dyn Tx, caller: &User, s: &Scope, change: &Change) -> MiniResult<()> {
+fn make(tx: &mut Tx<'_>, caller: &User, s: &Scope, change: &Change) -> MiniResult<()> {
     let (scope, id) = match change {
         Change::RemoveWorkspaceMember { .. } => (MemberScope::Workspace, s.workspace.id.as_str()),
         _ => (MemberScope::Project, s.project.id.as_str()),
@@ -589,7 +589,7 @@ fn make(tx: &mut dyn Tx, caller: &User, s: &Scope, change: &Change) -> MiniResul
 }
 
 /// `POST /projects/{p}/access/apply`: makes a previewed change, if nothing moved since, and proves it took.
-pub fn apply(tx: &mut dyn Tx, caller: &User, project_id: &str, input: ApplyIn) -> MiniResult<Value> {
+pub fn apply(tx: &mut Tx<'_>, caller: &User, project_id: &str, input: ApplyIn) -> MiniResult<Value> {
     let plan = plan(tx, caller, project_id, &input.change)?;
     if plan.fingerprint != input.fingerprint {
         return Err(conflict("Access to this project changed since the preview. Preview the change again.")
@@ -624,7 +624,7 @@ pub fn apply(tx: &mut dyn Tx, caller: &User, project_id: &str, input: ApplyIn) -
 
 /// Leaves `user_id` a notice when they were just taken off a project or workspace and can no longer see it. Someone that
 /// another path still lets in is told nothing, since nothing changed for them.
-pub fn note_removal(tx: &mut dyn Tx, by: Option<&User>, scope: MemberScope, scope_id: &str, user_id: &str, via: &str) -> MiniResult<()> {
+pub fn note_removal(tx: &mut Tx<'_>, by: Option<&User>, scope: MemberScope, scope_id: &str, user_id: &str, via: &str) -> MiniResult<()> {
     let Some(person) = tx.user_by_id(user_id)? else {
         return Ok(());
     };
@@ -657,7 +657,7 @@ pub fn note_removal(tx: &mut dyn Tx, by: Option<&User>, scope: MemberScope, scop
 /// Drops `user_id`'s notices in `org_id` for every project or workspace they can see again. Called wherever access is
 /// granted (scope membership, org role), so a notice never outlives the removal it explains: someone let back in and later
 /// losing access another way is not shown the old "X removed you" message.
-pub fn clear_returned(tx: &mut dyn Tx, org_id: &str, user_id: &str) -> MiniResult<()> {
+pub fn clear_returned(tx: &mut Tx<'_>, org_id: &str, user_id: &str) -> MiniResult<()> {
     let Some(person) = tx.user_by_id(user_id)? else {
         return Ok(());
     };
@@ -675,7 +675,7 @@ pub fn clear_returned(tx: &mut dyn Tx, org_id: &str, user_id: &str) -> MiniResul
     Ok(())
 }
 
-fn notice_json(tx: &mut dyn Tx, n: &AccessNotice) -> MiniResult<Value> {
+fn notice_json(tx: &mut Tx<'_>, n: &AccessNotice) -> MiniResult<Value> {
     let by = n.removed_by.as_deref().map(|id| user_brief(tx, id)).transpose()?;
     let who = by.as_ref().and_then(|b| b["name"].as_str()).unwrap_or("An administrator").to_string();
     let how = if n.via == "access_review" { " in an access review" } else { "" };
@@ -696,7 +696,7 @@ fn notice_json(tx: &mut dyn Tx, n: &AccessNotice) -> MiniResult<Value> {
 
 /// `POST /me/access-notices/{id}/dismiss`: the caller puts away their own notice (and any older one about the same
 /// project or workspace), so it leaves their list for good. Anyone else's notice, or an unknown id, is `404`.
-pub fn dismiss_notice(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn dismiss_notice(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let n = tx
         .access_notices_for_user(&user.id)?
         .into_iter()
@@ -708,7 +708,7 @@ pub fn dismiss_notice(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Valu
 
 /// Why `user` cannot see `target` when they once could: the notice left when they were removed from it, or from the
 /// workspace that held it (a project made after that removal was never theirs to know about).
-pub fn removal_notice(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniResult<Option<Value>> {
+pub fn removal_notice(tx: &mut Tx<'_>, user: &User, target: &Target) -> MiniResult<Option<Value>> {
     let (project, ws_id) = match target {
         Target::Project(p) | Target::Scope(ScopeKind::Project, Some(p)) => match tx.project_by_id(p)? {
             Some(pr) => {
@@ -732,7 +732,7 @@ pub fn removal_notice(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniResu
 
 /// `GET /me/access-notices`: the newest notice per project or workspace the caller still cannot see and has not put
 /// away. A put-away notice still explains the `404` of that project or workspace ([`removal_notice`]).
-pub fn my_notices(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+pub fn my_notices(tx: &mut Tx<'_>, user: &User) -> MiniResult<Value> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     let dismissed: HashSet<String> = tx.access_notices_dismissed(&user.id)?.into_iter().collect();

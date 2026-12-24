@@ -149,6 +149,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   color: #fff;
   background: radial-gradient(circle at 36% 30%, #fff 0, #fc9e3d 30%, #6b4cf5 82%, #2a1f6e 100%);
   box-shadow: 0 0 0 calc(2px + var(--lvl, 0) * 10px) color-mix(in srgb, #fc9e3d 22%, transparent), 0 0 calc(14px + var(--lvl, 0) * 22px) color-mix(in srgb, #6b4cf5 45%, transparent);
+  transition: transform var(--t-press) var(--ease), box-shadow 70ms linear;
 }
 .voice .orb.ink { color: #fff; background: radial-gradient(circle at 36% 30%, #ffd9b0 0, #fc9e3d 40%, #6b4cf5 100%); box-shadow: 0 0 18px color-mix(in srgb, #fc9e3d 35%, transparent); }
 .voice .orb.bad { background: var(--danger-wash); color: var(--danger-ink); box-shadow: inset 0 0 0 1px var(--hair); cursor: default; }
@@ -237,7 +238,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .closing-bar > i { display: block; height: 100%; background: var(--accent); transform-origin: left center; transition: transform var(--dur-slow) linear; }
 :root[data-motion="reduced"] .voice .closing-bar { display: none; }
 
-@media (prefers-reduced-motion: reduce) { .voice .orb, .voice .history li { transition: none; } .voice .closing-bar { display: none; } }
+@media (prefers-reduced-motion: reduce) { .voice .orb, .voice .orb.on, .voice .history li { transition: none; } .voice .closing-bar { display: none; } }
 @media (forced-colors: active) {
   .voice .vcard, .voice .orb, .voice .note, .voice .history li { border: 1px solid CanvasText; box-shadow: none; }
   .voice .vcard.live .state-line::before { background: Highlight; }

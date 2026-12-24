@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Icon, IconButton, Kbd, MenuItem, MenuSep, platformKind, Popover } from "@mini/kit";
 import { closeMenubarPopover, menubarSession, requestMenubarReady, sendMenubarAction, sizeMenubarPopover } from "../../state/desktopBridge";
-import type { GlanceAskTo } from "../../state/glanceChat";
+import type { GlanceAskTo, GlanceBot } from "../../state/glanceChat";
 import { type GlanceModel, menubarActivities } from "../../state/glanceModel";
 import { glance, sendGlanceAct } from "../../state/glancePresenter";
 import { formatChord, osOf } from "../../state/shortcutsModel";
@@ -15,7 +15,8 @@ import { AskBox } from "./AskBox";
 import { ControlPanel } from "./ControlPanel";
 import { Conversation, lastAsked } from "./Conversation";
 import { glanceIsQuiet, NeedsYou, PickUp, QuickActions, rowIcon, StatusRow, WorkingNow } from "./GlanceSections";
-import { MiniFace, type MiniMood } from "./MiniFace";
+import type { MiniMood } from "./MiniFace";
+import { Face, WhoName } from "./Who";
 import "./menubar.css";
 
 /** How long Pause pauses background work: crates/mini-desktop/src/background.rs `PAUSE_MINUTES`, which the op runs. */
@@ -149,19 +150,52 @@ export function MenuBarPopover() {
   const [mode, setMode] = useState<GlanceAskTo>("agent");
   // What is typed and not sent stays while the window is hidden: a click outside closes it, and must not lose the words.
   const [text, setText] = useState("");
+  // The desktop lets the hidden window go after a while, so what it is left with is handed to the main shell, and a new window starts
+  // from that. It is taken up once, before the person has done anything in this one.
+  const fresh0 = useRef(true);
   const { shown, snapshot: snap } = menubarSession.value;
   // The desktop learns of a lock before the main shell republishes: a model made for an unlocked session is not drawn then.
   const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
   const locked = snap.locked || model?.audience === "locked";
   const chat = !locked ? model?.chat : undefined;
   const modes = (!locked && model?.ask) || [];
-  const inChat = view === "chat" && !!chat;
+  // Who the conversation is with: Mini, or a bot. The one held may be with someone else than the one picked just now.
+  const [who, setWho] = useState<GlanceBot | null>(null);
+  const talk = chat && (chat.with?.id ?? "") === (who?.id ?? "") ? chat : undefined;
+  const inChat = view === "chat" && !locked && !!model && (!!talk || !!who);
+  const bots = (modes.includes("agent") && model?.bots) || [];
+  const pick = (b: GlanceBot | null) => {
+    setWho(b);
+    if (b || (chat && !chat.with)) setView("chat"); else show("home");
+    requestAnimationFrame(() => input.current?.focus());
+  };
   const inPanel = view === "panel" && !!model && !locked;
   const now = modes.includes(mode) ? mode : modes[0] ?? "agent";
   useFit(root, shown);
 
+  const kept = model?.keep;
+  useEffect(() => {
+    if (!model || locked || !fresh0.current) return;
+    fresh0.current = false;
+    if (!kept) return;
+    if (kept.text) setText((t) => t || (kept.text ?? ""));
+    if (kept.to) setMode(kept.to);
+    if (kept.view === "panel") { rest.current = "panel"; setView((v) => (v === "home" ? "panel" : v)); }
+  }, [model, locked]);
+  const left = useRef({ text, mode, sent: "{}" });
+  left.current.text = text; left.current.mode = mode;
+  useEffect(() => {
+    if (shown || fresh0.current || locked) return;
+    const { text: words, mode: to } = left.current;
+    const keep = { ...(words.trim() ? { text: words, to } : {}), ...(rest.current === "panel" ? { view: "panel" as const } : {}) };
+    const json = JSON.stringify(keep);
+    if (json === left.current.sent) return;
+    left.current.sent = json;
+    void sendGlanceAct({ kind: "keep", keep });
+  }, [shown]);
+
   const write = (to: GlanceAskTo) => { show("home"); setMode(to); requestAnimationFrame(() => input.current?.focus()); };
-  const back = () => write("agent");
+  const back = () => { setWho(null); write("agent"); };
   const live = useRef({ deep: false, back, type: (_: string) => {} });
   live.current = { deep: inChat || inPanel, back, type: (k) => { if (inPanel && modes.length) { setText((t) => t + k); write("agent"); } } };
   useEffect(() => {
@@ -213,7 +247,7 @@ export function MenuBarPopover() {
   useEffect(() => {
     if (!shown) return;
     const c = glance.peek()?.chat;
-    if (c && (c.busy || Date.now() - c.at < CHAT_FRESH_MS)) setView("chat"); else setView(rest.current);
+    if (c && (c.busy || Date.now() - c.at < CHAT_FRESH_MS)) { setWho(c.with ?? null); setView("chat"); } else { setWho(null); setView(rest.current); }
     const t = requestAnimationFrame(() => (root.current?.querySelector<HTMLElement>("[data-needs]") ?? input.current ?? root.current?.querySelector<HTMLElement>(".mb-tile"))?.focus());
     return () => cancelAnimationFrame(t);
   }, [shown]);
@@ -230,7 +264,7 @@ export function MenuBarPopover() {
     seen.current = pending;
   }, [pending]);
   const wasBusy = useRef(false);
-  useEffect(() => { if (wasBusy.current && chat && !chat.busy) setSaid("Mini answered"); wasBusy.current = !!chat?.busy; }, [chat?.busy]);
+  useEffect(() => { if (wasBusy.current && chat && !chat.busy) setSaid(`${chat.with?.title ?? "Mini"} answered`); wasBusy.current = !!chat?.busy; }, [chat?.busy]);
 
   const [offline, setOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
   useEffect(() => {
@@ -245,7 +279,7 @@ export function MenuBarPopover() {
   // In the conversation, what this run is doing and what it waits for is said once, under the words that started it. The head only
   // adds what is not on this screen: a pause, and other work.
   const others = running - (chat?.busy ? 1 : 0);
-  const line = !inChat || pauseLeft(snap.pausedUntil, Date.now()) ? state : others > 0 ? `${others} more running` : "Your conversation";
+  const line = !inChat || pauseLeft(snap.pausedUntil, Date.now()) ? state : others > 0 ? `${others} more running` : who?.line ?? "Your conversation";
   const face: MiniMood = locked || paused ? "paused" : waiting > 0 ? "needs-you" : chat?.busy ? "thinking" : running > 0 ? "working" : "idle";
   const box = { modes, text, onText: setText, inputRef: input, voice: !!model?.voice, onVoice: () => sendMenubarAction("voice") };
   const fresh = !!model && glanceIsQuiet(model) && !model.recent?.length && !model.made && !chat && !model.widgets.length && !model.status.length;
@@ -259,20 +293,20 @@ export function MenuBarPopover() {
         <div class="mb-head is-chat">
           <span class="mb-side"><IconButton icon="left" label="Back" onClick={back} /></span>
           <div class="mb-title">
-            <MiniFace mood={face} size={52} />
-            <span class="mb-name">Mini</span>
+            <Face who={who} mood={face} size={52} />
+            <WhoName who={who} bots={bots} onPick={pick} />
             <span class="mb-line" key={line}>{line}</span>
           </div>
           <span class="mb-side is-end">
-            {!chat.busy && <IconButton icon="plus" label="New chat" onClick={() => { void sendGlanceAct({ kind: "chat", op: "clear" }); back(); }} />}
-            <IconButton icon="popout" label="Open Mini" onClick={() => { if (chat.canOpen) void sendGlanceAct({ kind: "open", target: "chat" }); else sendMenubarAction("open"); }} />
+            {talk && !talk.busy && !who && <IconButton icon="plus" label="New chat" onClick={() => { void sendGlanceAct({ kind: "chat", op: "clear" }); back(); }} />}
+            <IconButton icon="popout" label="Open Mini" onClick={() => { if (talk?.canOpen) void sendGlanceAct({ kind: "open", target: "chat" }); else sendMenubarAction("open"); }} />
           </span>
         </div>
       ) : (
         <div class="mb-head">
-          {inPanel ? <IconButton icon="left" label="Back" onClick={back} /> : <MiniFace mood={face} />}
+          {inPanel ? <IconButton icon="left" label="Back" onClick={back} /> : <Face who={null} mood={face} />}
           <div class="mb-title">
-            <span class="mb-name">{inPanel ? "Control panel" : "Mini"}</span>
+            {inPanel ? <span class="mb-name">Control panel</span> : <WhoName who={null} bots={bots} onPick={pick} />}
             <span class="mb-line" key={line}>{line}</span>
           </div>
           {!locked && <Button size="sm" kind="ghost" icon="popout" onClick={() => sendMenubarAction("open")}>Open Mini</Button>}
@@ -298,10 +332,11 @@ export function MenuBarPopover() {
       ) : inChat && model ? (
         <>
           <Body chat>
-            <Conversation chat={chat} />
+            {talk ? <Conversation chat={talk} /> : <div class="mb-hello">Nothing here yet. What you write goes to this bot’s own chat in the Agent.</div>}
             <NeedsYou model={model} />
           </Body>
-          <AskBox {...box} modes={["agent"]} mode="agent" busy={!!chat.busy} hint={chat.busy ? "Write your next message" : "Send a message"} recall={lastAsked(chat)} hold={chat.busy ? "going" : chat.turns[chat.turns.length - 1]?.state === "done" ? "done" : "stopped"} />
+          <AskBox {...box} modes={["agent"]} mode="agent" bot={who?.id} busy={!!chat?.busy} hint={chat?.busy ? "Write your next message" : who ? `Message ${who.title}` : "Send a message"} recall={talk && lastAsked(talk)}
+            hold={chat?.busy ? "going" : chat?.turns[chat.turns.length - 1]?.state === "done" ? "done" : "stopped"} />
         </>
       ) : inPanel ? (
         <Body>
@@ -311,7 +346,7 @@ export function MenuBarPopover() {
         </Body>
       ) : (
         <>
-          {modes.length > 0 && <AskBox {...box} mode={now} onMode={setMode} busy={now === "agent" ? !!chat?.busy : !!model?.made?.busy} onSent={(to) => { if (to === "agent") setView("chat"); }} />}
+          {modes.length > 0 && <AskBox {...box} mode={now} onMode={setMode} busy={now === "agent" ? !!chat?.busy : !!model?.made?.busy} onSent={(to) => { if (to === "agent") { setWho(null); setView("chat"); } }} />}
           <Body>
             {paused && (
               <div class="mb-notice"><Icon name="pause" size={14} /><span class="t">Background work is paused.</span><Button size="sm" label={RESUME_LABEL} onClick={() => sendMenubarAction("resume")}>Resume</Button></div>
@@ -323,13 +358,13 @@ export function MenuBarPopover() {
                 <NeedsYou model={model} />
                 <WorkingNow model={model} />
                 {chat && (
-                  <button type="button" class="mb-row is-held" onClick={() => { setView("chat"); requestAnimationFrame(() => input.current?.focus()); }}>
+                  <button type="button" class="mb-row is-held" onClick={() => pick(chat.with ?? null)}>
                     <Icon name="agent" size={15} />
-                    <span class="t">{chat.busy ? "Mini is answering you" : "Back to your conversation"}</span>
+                    <span class="t">{chat.busy ? `${chat.with?.title ?? "Mini"} is answering you` : chat.with ? `Back to ${chat.with.title}` : "Back to your conversation"}</span>
                     <Icon name="right" size={14} />
                   </button>
                 )}
-                <PickUp model={model} onHere={() => { setView("chat"); requestAnimationFrame(() => input.current?.focus()); }} />
+                <PickUp model={model} onHere={() => { setWho(null); setView("chat"); requestAnimationFrame(() => input.current?.focus()); }} onBot={pick} />
                 {fresh && modes.length > 0 && (
                   <section class="mb-sec" aria-label="Try one of these">
                     <h2 class="mb-h">Try one of these</h2>

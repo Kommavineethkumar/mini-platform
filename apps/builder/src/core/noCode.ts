@@ -6,7 +6,6 @@ import { COMPARE_SETTING } from "./compare";
 import { IDEAS_SETTING } from "./ideas";
 import { LINE_UP_SETTING } from "./lineUp";
 import { LOOK_SETTING } from "./look";
-import { PICTURES_SETTING } from "./pictures";
 import { POINT_SETTING } from "./point";
 import { WORDS_SETTING } from "./words";
 
@@ -15,7 +14,7 @@ export const NO_CODE_SETTING = "labsNoCode";
 
 /** What the no-code view brings with it. */
 export const NO_CODE_BRINGS: readonly string[] = [
-  POINT_SETTING, WORDS_SETTING, LOOK_SETTING, COMPARE_SETTING, IDEAS_SETTING, LINE_UP_SETTING, ASK_SETTING, PICTURES_SETTING,
+  POINT_SETTING, WORDS_SETTING, LOOK_SETTING, COMPARE_SETTING, IDEAS_SETTING, LINE_UP_SETTING, ASK_SETTING,
 ];
 
 type Settings = Record<string, unknown> | undefined | null;

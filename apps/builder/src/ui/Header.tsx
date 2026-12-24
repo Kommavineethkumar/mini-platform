@@ -34,22 +34,22 @@ export const SEND_ROWS: readonly { label: string; to: "creative" | "canvas"; ico
 
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */
 export type MoreTarget = Pane | "start" | "keys" | "send" | "about";
-export interface MoreRow { label: string; to: MoreTarget; dev?: true }
+export interface MoreRow { label: string; to: MoreTarget; icon?: string; dev?: true }
 
 /**
  * The More menu (build plan §2): rows that do not apply are left out, never shown disabled. At most 10 rows. Your apps and a
  * new app are the header's own Apps button, so they have no row here.
  */
 export function moreRows(scope: MoreScope): MoreRow[] {
-  if (scope.empty) return [{ label: "Keyboard shortcuts", to: "keys" }];
+  if (scope.empty) return [{ label: "Keyboard shortcuts", to: "keys", icon: "keyboard" }];
   if (scope.app) {
     const rows: (MoreRow | false)[] = [
-      { label: "About this app", to: "about" },
-      scope.org && { label: "Share with my team", to: "workshop" },
-      scope.send === true && { label: "Send to…", to: "send" },
-      { label: "Keyboard shortcuts", to: "keys" },
-      { label: "Code", to: "code", dev: true },
-      { label: "Export the project", to: "ship", dev: true },
+      { label: "About this app", to: "about", icon: "info" },
+      scope.org && { label: "Share with my team", to: "workshop", icon: "users" },
+      scope.send === true && { label: "Send to…", to: "send", icon: "send" },
+      { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
+      { label: "Code", to: "code", icon: "code", dev: true },
+      { label: "Export the project", to: "ship", icon: "download", dev: true },
     ];
     return rows.filter((r): r is MoreRow => r !== false);
   }
@@ -134,14 +134,14 @@ export function Header(p: HeaderProps) {
               {SEND_ROWS.map((r) => <MenuItem key={r.to} icon={r.icon} onClick={() => { close(); p.onSend?.(r.to); }}>{r.label}</MenuItem>)}
             </>
           ) : <>
-          {everyday.map((r) => <MenuItem key={r.label} onClick={pick(r.to)}>{r.label}</MenuItem>)}
+          {everyday.map((r) => <MenuItem key={r.label} icon={r.icon} onClick={pick(r.to)}>{r.label}</MenuItem>)}
           {dev.length > 0 && (
             <>
               <MenuSep />
               {/* biome-ignore lint/a11y/useSemanticElements: a group of menu items is ARIA's menu pattern; a fieldset is for form fields */}
               <div role="group" aria-label="For developers">
                 <div class="bd-menu-cap" aria-hidden="true">For developers</div>
-                {dev.map((r) => <MenuItem key={r.label} onClick={pick(r.to)}>{r.label}</MenuItem>)}
+                {dev.map((r) => <MenuItem key={r.label} icon={r.icon} onClick={pick(r.to)}>{r.label}</MenuItem>)}
               </div>
             </>
           )}

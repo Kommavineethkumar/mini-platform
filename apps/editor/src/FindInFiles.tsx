@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
 import { Button, EmptyPanel, Icon, Kbd, Spinner } from "@mini/kit";
+import { fileIcon } from "./fileIcon";
 import { basename, dirname } from "./paths";
 import { MIN_QUERY, flatten, type ResultTarget, type SearchOptions, type SearchResult } from "./search";
 
@@ -147,13 +148,13 @@ export function FindInFiles({ initial = "", run, held, onLibrary, onQuery, onPic
               const n = row++;
               return (
                 <div key={g.path} id={`${listId}-${n}`} class="fif-file pick" role="option" aria-selected={n === selected} onMouseMove={() => setI(n)} onClick={() => pick({ path: g.path, line: 1, column: 1 })}>
-                  <Icon name="file" size={14} /><span class="n">{name}</span><span class="d">{dir}</span><span class="c">name matches</span>
+                  <Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span><span class="c">name matches</span>
                 </div>
               );
             }
             return (
               <div key={g.path} role="group" aria-label={g.path}>
-                <div class="fif-file" aria-hidden="true"><Icon name="file" size={14} /><span class="n">{name}</span><span class="d">{dir}</span><span class="c">{g.hits.length}{g.more ? "+" : ""}</span></div>
+                <div class="fif-file" aria-hidden="true"><Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span><span class="c">{g.hits.length}{g.more ? "+" : ""}</span></div>
                 {g.hits.map((h) => {
                   const n = row++;
                   return (

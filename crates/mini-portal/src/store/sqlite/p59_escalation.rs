@@ -1,7 +1,7 @@
 //! SQLite side of [`EscalationTx`] (tables `p59_work_orders`, `p59_decisions`; migration `p59_blocked_escalation`).
 
 use super::SqliteTx;
-use crate::store::escalation::{EscDecision, EscWorkOrder, EscalationTx};
+use crate::store::escalation::{EscDecision, EscWorkOrder};
 use mini_contract::MiniResult;
 use rusqlite::{params, Row};
 
@@ -72,11 +72,11 @@ fn dec_row(r: &Row) -> rusqlite::Result<EscDecision> {
     })
 }
 
-impl EscalationTx for SqliteTx<'_> {
-    fn esc_work_order(&mut self, org: &str, work_order: &str) -> MiniResult<Option<EscWorkOrder>> {
+impl SqliteTx<'_> {
+    pub fn esc_work_order(&mut self, org: &str, work_order: &str) -> MiniResult<Option<EscWorkOrder>> {
         self.one(&format!("SELECT {WO_COLS} FROM p59_work_orders WHERE org_id = ?1 AND work_order_id = ?2"), params![org, work_order], wo_row)
     }
-    fn esc_work_order_put(&mut self, w: &EscWorkOrder) -> MiniResult<()> {
+    pub fn esc_work_order_put(&mut self, w: &EscWorkOrder) -> MiniResult<()> {
         self.exec(
             "INSERT INTO p59_work_orders(org_id, work_order_id, requester_ws, decider_ws, primary_user, fallback_user, primary_away, updated_by, updated_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) \
@@ -86,37 +86,37 @@ impl EscalationTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn esc_decision(&mut self, id: &str) -> MiniResult<Option<EscDecision>> {
+    pub fn esc_decision(&mut self, id: &str) -> MiniResult<Option<EscDecision>> {
         self.one(&format!("SELECT {DEC_COLS} FROM p59_decisions WHERE id = ?1"), [id], dec_row)
     }
-    fn esc_decision_by_ref(&mut self, org: &str, work_order: &str, decision_ref: &str) -> MiniResult<Option<EscDecision>> {
+    pub fn esc_decision_by_ref(&mut self, org: &str, work_order: &str, decision_ref: &str) -> MiniResult<Option<EscDecision>> {
         self.one(
             &format!("SELECT {DEC_COLS} FROM p59_decisions WHERE org_id = ?1 AND work_order_id = ?2 AND decision_ref = ?3"),
             params![org, work_order, decision_ref],
             dec_row,
         )
     }
-    fn esc_decision_insert(&mut self, d: &EscDecision) -> MiniResult<()> {
+    pub fn esc_decision_insert(&mut self, d: &EscDecision) -> MiniResult<()> {
         self.exec(
             "INSERT INTO p59_decisions(id, org_id, work_order_id, decision_ref, kind, deadline_at, status, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             params![d.id, d.org_id, d.work_order_id, d.decision_ref, d.kind, d.deadline_at, d.status, d.created_at],
         )?;
         Ok(())
     }
-    fn esc_decisions(&mut self, org: &str) -> MiniResult<Vec<EscDecision>> {
+    pub fn esc_decisions(&mut self, org: &str) -> MiniResult<Vec<EscDecision>> {
         self.many(&format!("SELECT {DEC_COLS} FROM p59_decisions WHERE org_id = ?1 ORDER BY created_at DESC, id"), [org], dec_row)
     }
-    fn esc_due(&mut self, org: &str, now: i64) -> MiniResult<Vec<EscDecision>> {
+    pub fn esc_due(&mut self, org: &str, now: i64) -> MiniResult<Vec<EscDecision>> {
         self.many(
             &format!("SELECT {DEC_COLS} FROM p59_decisions WHERE org_id = ?1 AND status = 'pending' AND deadline_at <= ?2 ORDER BY deadline_at, id"),
             params![org, now],
             dec_row,
         )
     }
-    fn esc_orgs_due(&mut self, now: i64) -> MiniResult<Vec<String>> {
+    pub fn esc_orgs_due(&mut self, now: i64) -> MiniResult<Vec<String>> {
         self.many("SELECT DISTINCT org_id FROM p59_decisions WHERE status = 'pending' AND deadline_at <= ?1 ORDER BY org_id", [now], |r| r.get(0))
     }
-    fn esc_escalate(&mut self, id: &str, user: Option<&str>, role: Option<&str>, reason: &str, at: i64) -> MiniResult<bool> {
+    pub fn esc_escalate(&mut self, id: &str, user: Option<&str>, role: Option<&str>, reason: &str, at: i64) -> MiniResult<bool> {
         let n = self.exec(
             "UPDATE p59_decisions SET escalated_at = ?2, route_user = ?3, route_role = ?4, route_reason = ?5, route_count = 1 \
              WHERE id = ?1 AND status = 'pending' AND escalated_at IS NULL",
@@ -124,7 +124,7 @@ impl EscalationTx for SqliteTx<'_> {
         )?;
         Ok(n == 1)
     }
-    fn esc_reroute(&mut self, id: &str, user: Option<&str>, role: Option<&str>, reason: &str) -> MiniResult<bool> {
+    pub fn esc_reroute(&mut self, id: &str, user: Option<&str>, role: Option<&str>, reason: &str) -> MiniResult<bool> {
         let n = self.exec(
             "UPDATE p59_decisions SET route_user = ?2, route_role = ?3, route_reason = ?4, route_count = route_count + 1 \
              WHERE id = ?1 AND status = 'pending' AND escalated_at IS NOT NULL AND ack_at IS NULL",
@@ -132,14 +132,14 @@ impl EscalationTx for SqliteTx<'_> {
         )?;
         Ok(n == 1)
     }
-    fn esc_ack(&mut self, id: &str, by: &str, at: i64) -> MiniResult<bool> {
+    pub fn esc_ack(&mut self, id: &str, by: &str, at: i64) -> MiniResult<bool> {
         let n = self.exec(
             "UPDATE p59_decisions SET ack_by = ?2, ack_at = ?3 WHERE id = ?1 AND status = 'pending' AND escalated_at IS NOT NULL AND ack_at IS NULL",
             params![id, by, at],
         )?;
         Ok(n == 1)
     }
-    fn esc_resolve(&mut self, id: &str, by: &str, at: i64, outcome: &str) -> MiniResult<bool> {
+    pub fn esc_resolve(&mut self, id: &str, by: &str, at: i64, outcome: &str) -> MiniResult<bool> {
         let n = self.exec(
             "UPDATE p59_decisions SET status = 'resolved', resolved_by = ?2, resolved_at = ?3, outcome = ?4 WHERE id = ?1 AND status = 'pending'",
             params![id, by, at, outcome],

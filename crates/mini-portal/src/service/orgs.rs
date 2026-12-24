@@ -10,7 +10,7 @@ pub const INVITE_TTL_DAYS_MAX: i64 = 30;
 // ---------------------------------------------------------------- orgs
 
 pub fn create_org(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     name: &str,
     slug: Option<&str>,
@@ -86,7 +86,7 @@ pub fn create_org(
     Ok(org)
 }
 
-pub fn list_my_orgs(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+pub fn list_my_orgs(tx: &mut Tx<'_>, user: &User) -> MiniResult<Value> {
     let orgs: Vec<Value> = tx
         .orgs_for_user(&user.id)?
         .into_iter()
@@ -103,7 +103,7 @@ pub fn org_json(o: &Org, role: Option<OrgRole>) -> Value {
     })
 }
 
-pub fn get_org(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
+pub fn get_org(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let role = tx
@@ -130,7 +130,7 @@ pub struct OrgPatch {
     pub shared_bots: Option<Option<bool>>,
 }
 
-pub fn patch_org(tx: &mut dyn Tx, user: &User, key: &str, p: OrgPatch) -> MiniResult<Value> {
+pub fn patch_org(tx: &mut Tx<'_>, user: &User, key: &str, p: OrgPatch) -> MiniResult<Value> {
     let mut org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     if let Some(n) = p.name {
@@ -185,7 +185,7 @@ pub fn patch_org(tx: &mut dyn Tx, user: &User, key: &str, p: OrgPatch) -> MiniRe
 
 use super::people::member_json;
 
-pub fn get_member(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str) -> MiniResult<Value> {
+pub fn get_member(tx: &mut Tx<'_>, user: &User, key: &str, member_id: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let full = user.is_operator || tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.role != OrgRole::Guest);
@@ -204,7 +204,7 @@ pub struct MembersQuery {
     cursor: Option<String>,
 }
 
-pub fn list_members(tx: &mut dyn Tx, user: &User, key: &str, query: &MembersQuery) -> MiniResult<Value> {
+pub fn list_members(tx: &mut Tx<'_>, user: &User, key: &str, query: &MembersQuery) -> MiniResult<Value> {
     let MembersQuery { q, role, status, limit, cursor } = query;
     let (limit, cursor) = (*limit, cursor.as_deref());
     let org = find_org(tx, key)?;
@@ -281,7 +281,7 @@ pub fn list_members(tx: &mut dyn Tx, user: &User, key: &str, query: &MembersQuer
     }
 }
 
-fn active_owner_count(tx: &mut dyn Tx, org_id: &str) -> MiniResult<usize> {
+fn active_owner_count(tx: &mut Tx<'_>, org_id: &str) -> MiniResult<usize> {
     Ok(tx
         .org_members(org_id)?
         .iter()
@@ -289,7 +289,7 @@ fn active_owner_count(tx: &mut dyn Tx, org_id: &str) -> MiniResult<usize> {
         .count())
 }
 
-fn caller_is_owner(tx: &mut dyn Tx, user: &User, org_id: &str) -> MiniResult<bool> {
+fn caller_is_owner(tx: &mut Tx<'_>, user: &User, org_id: &str) -> MiniResult<bool> {
     Ok(user.is_operator
         || tx
             .org_member(org_id, &user.id)?
@@ -300,7 +300,7 @@ fn caller_is_owner(tx: &mut dyn Tx, user: &User, org_id: &str) -> MiniResult<boo
 /// Rules for taking an owner out of an org (offboarding, removal): only an owner (or the portal
 /// operator) may do it, and the last active owner can never go.
 fn guard_owner_removal(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_id: &str,
     m: &OrgMember,
@@ -323,7 +323,7 @@ fn guard_owner_removal(
 }
 
 pub fn set_member_role(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     key: &str,
     member_id: &str,
@@ -374,7 +374,7 @@ pub fn set_member_role(
 
 /// Starts offboarding. With `at` in the past (or absent) the member is removed at once.
 pub fn offboard(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     key: &str,
     member_id: &str,
@@ -427,7 +427,7 @@ pub fn offboard(
 }
 
 pub fn remove_member(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     key: &str,
     member_id: &str,
@@ -455,7 +455,7 @@ pub fn remove_member(
 ///   org can never reach into another org's data through a shared account;
 /// - the account must have a local password (identity-provider accounts reset there).
 pub fn issue_member_password_reset(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     key: &str,
     member_id: &str,
@@ -531,7 +531,7 @@ fn restore_window(m: &OrgMember, now: i64) -> Option<(i64, i64)> {
 /// had. Only the membership row returns: workspace and project seats, the reporting line, tokens and (revoked) devices
 /// do not, so the person signs in again and is added back to what they need. Restoring an active member changes nothing.
 pub fn restore_member(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     key: &str,
     member_id: &str,
@@ -582,7 +582,7 @@ pub fn restore_member(
 
 /// Final step of offboarding: memberships dropped, work transferred, tokens and devices revoked.
 pub fn finalize_removal(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: Option<&User>,
     mut m: OrgMember,
 ) -> MiniResult<OrgMember> {
@@ -641,7 +641,7 @@ pub fn finalize_removal(
 
 /// Completes offboardings whose time has come. Run periodically by the server. Each row is read again before it is
 /// finalized: finalizing one person moves their reports (who may be due in the same sweep) to a new manager.
-pub fn process_due_offboarding(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
+pub fn process_due_offboarding(tx: &mut Tx<'_>, now: i64) -> MiniResult<usize> {
     let mut n = 0;
     for due in tx.offboarding_due(now)? {
         let Some(m) = tx.org_member(&due.org_id, &due.user_id)?.filter(|m| m.status == MemberStatus::Offboarding) else {
@@ -678,7 +678,7 @@ fn default_member() -> String {
     "member".into()
 }
 
-fn invite_json(tx: &mut dyn Tx, i: &Invite) -> MiniResult<Value> {
+fn invite_json(tx: &mut Tx<'_>, i: &Invite) -> MiniResult<Value> {
     Ok(json!({
         "id": i.id, "orgId": i.org_id, "email": i.email, "role": i.role, "workspaceIds": i.workspace_ids, "projectIds": i.project_ids,
         "message": i.message, "createdBy": user_brief(tx, &i.created_by)?, "createdAt": i.created_at,
@@ -699,12 +699,12 @@ fn invite_operation_row(org: &str, issuer: &str, operation: &str) -> MiniResult<
     Ok(format!("inv_op_{}", hash_token(&scope.to_string())))
 }
 
-fn invite_receipt(tx: &mut dyn Tx, inv: &Invite) -> MiniResult<Value> {
+fn invite_receipt(tx: &mut Tx<'_>, inv: &Invite) -> MiniResult<Value> {
     Ok(json!({"invite": invite_json(tx, inv)?, "recovered": true}))
 }
 
 pub fn get_invite_operation(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     key: &str,
     operation: &str,
@@ -720,7 +720,7 @@ pub fn get_invite_operation(
 }
 
 pub fn create_invite(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     key: &str,
     input: InviteIn,
@@ -786,7 +786,7 @@ pub fn create_invite(
 }
 
 fn invite_targets(
-    tx: &mut dyn Tx, user: &User, org_id: &str, workspaces: Vec<String>, projects: Vec<String>,
+    tx: &mut Tx<'_>, user: &User, org_id: &str, workspaces: Vec<String>, projects: Vec<String>,
 ) -> MiniResult<(Vec<String>, Vec<String>)> {
     let mut ws_ids = Vec::new();
     for w in workspaces {
@@ -813,7 +813,7 @@ fn invite_targets(
     Ok((ws_ids, project_ids))
 }
 
-fn require_invitable_email(tx: &mut dyn Tx, org_id: &str, email: &str) -> MiniResult<()> {
+fn require_invitable_email(tx: &mut Tx<'_>, org_id: &str, email: &str) -> MiniResult<()> {
     if let Some((u, _)) = tx.user_by_email(email)? {
         if tx
             .org_member(org_id, &u.id)?
@@ -826,7 +826,7 @@ fn require_invitable_email(tx: &mut dyn Tx, org_id: &str, email: &str) -> MiniRe
     Ok(())
 }
 
-fn issue_invite(tx: &mut dyn Tx, user: &User, inv: &Invite, public_url: Option<&str>) -> MiniResult<Value> {
+fn issue_invite(tx: &mut Tx<'_>, user: &User, inv: &Invite, public_url: Option<&str>) -> MiniResult<Value> {
     let raw = random_token();
     tx.insert_invite(inv, &hash_token(&raw))?;
     audit(
@@ -845,7 +845,7 @@ fn issue_invite(tx: &mut dyn Tx, user: &User, inv: &Invite, public_url: Option<&
 /// Only the original issuer can replace a recoverable invite. Every prior invite has at most
 /// one deterministic child; the child can in turn be replaced if its own reply is lost.
 fn invite_replacement_ids(
-    tx: &mut dyn Tx, user: &User, key: &str, id: &str,
+    tx: &mut Tx<'_>, user: &User, key: &str, id: &str,
 ) -> MiniResult<(Invite, String)> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
@@ -861,7 +861,7 @@ fn invite_replacement_ids(
 }
 
 pub fn get_invite_replacement(
-    tx: &mut dyn Tx, user: &User, key: &str, prior_id: &str,
+    tx: &mut Tx<'_>, user: &User, key: &str, prior_id: &str,
 ) -> MiniResult<Value> {
     let (prior, id) = invite_replacement_ids(tx, user, key, prior_id)?;
     let replacement = tx.invite_by_id(&id)?
@@ -871,7 +871,7 @@ pub fn get_invite_replacement(
 }
 
 pub fn replace_invite(
-    tx: &mut dyn Tx, user: &User, key: &str, prior_id: &str, public_url: Option<&str>,
+    tx: &mut Tx<'_>, user: &User, key: &str, prior_id: &str, public_url: Option<&str>,
 ) -> MiniResult<Value> {
     let (prior, id) = invite_replacement_ids(tx, user, key, prior_id)?;
     if let Some(existing) = tx.invite_by_id(&id)? {
@@ -896,7 +896,7 @@ pub fn replace_invite(
     issue_invite(tx, user, &replacement, public_url)
 }
 
-pub fn list_invites(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
+pub fn list_invites(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
@@ -906,7 +906,7 @@ pub fn list_invites(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value
     Ok(json!({"invites": out}))
 }
 
-pub fn revoke_invite(tx: &mut dyn Tx, user: &User, key: &str, id: &str) -> MiniResult<Value> {
+pub fn revoke_invite(tx: &mut Tx<'_>, user: &User, key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
     let mut inv = tx
@@ -933,7 +933,7 @@ pub fn revoke_invite(tx: &mut dyn Tx, user: &User, key: &str, id: &str) -> MiniR
 }
 
 /// No auth: what the invite page shows before signing in (PM1 step 1).
-pub fn preview_invite(tx: &mut dyn Tx, token: &str) -> MiniResult<Value> {
+pub fn preview_invite(tx: &mut Tx<'_>, token: &str) -> MiniResult<Value> {
     let inv = tx
         .invite_by_token_hash(&hash_token(token))?
         .ok_or_else(|| MiniError::not_found("This invite link is not valid."))?;
@@ -970,7 +970,7 @@ pub fn unusable_invite(state: &str) -> MiniError {
     }
 }
 
-pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Value> {
+pub fn accept_invite(tx: &mut Tx<'_>, user: &User, token: &str) -> MiniResult<Value> {
     let mut inv = tx
         .invite_by_token_hash(&hash_token(token))?
         .ok_or_else(|| MiniError::not_found("This invite link is not valid."))?;
@@ -1100,16 +1100,16 @@ fn ws_json(w: &Workspace, role: Option<String>) -> Value {
            "leadUserId": w.lead_user_id, "createdAt": w.created_at, "createdBy": w.created_by, "role": role})
 }
 
-pub fn find_ws(tx: &mut dyn Tx, id: &str) -> MiniResult<Workspace> {
+pub fn find_ws(tx: &mut Tx<'_>, id: &str) -> MiniResult<Workspace> {
     tx.workspace_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Workspace not found."))
 }
-pub fn find_project(tx: &mut dyn Tx, id: &str) -> MiniResult<Project> {
+pub fn find_project(tx: &mut Tx<'_>, id: &str) -> MiniResult<Project> {
     tx.project_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Project not found."))
 }
 
-pub fn list_workspaces(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
+pub fn list_workspaces(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
@@ -1128,7 +1128,7 @@ pub fn list_workspaces(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Va
 }
 
 pub fn create_workspace(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     key: &str,
     name: &str,
@@ -1184,7 +1184,7 @@ pub fn create_workspace(
     Ok(w)
 }
 
-pub fn get_workspace(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get_workspace(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let w = find_ws(tx, id)?;
     perm::require(
         tx,
@@ -1217,7 +1217,7 @@ pub use super::projects::{
 };
 use super::projects::list_projects_inner;
 
-pub fn patch_workspace(tx: &mut dyn Tx, user: &User, id: &str, p: WorkspacePatch) -> MiniResult<Value> {
+pub fn patch_workspace(tx: &mut Tx<'_>, user: &User, id: &str, p: WorkspacePatch) -> MiniResult<Value> {
     let mut w = find_ws(tx, id)?;
     perm::require(
         tx,
@@ -1274,7 +1274,7 @@ pub fn patch_workspace(tx: &mut dyn Tx, user: &User, id: &str, p: WorkspacePatch
 }
 
 pub(super) fn withdraw_scope_listings(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     kind: ScopeKind,
     id: &str,
     why: &str,
@@ -1290,7 +1290,7 @@ pub(super) fn withdraw_scope_listings(
     Ok(())
 }
 
-pub fn delete_workspace(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn delete_workspace(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let w = find_ws(tx, id)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(w.org_id.clone()))?;
     for p in tx.projects_for_workspace(&w.id)? {
@@ -1331,7 +1331,7 @@ pub struct MembersIn {
 }
 
 pub fn scope_members(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     scope: MemberScope,
     id: &str,
@@ -1358,7 +1358,7 @@ struct Staffing {
 }
 
 impl Staffing {
-    fn open(tx: &mut dyn Tx, user: &User, scope: MemberScope, id: &str) -> MiniResult<Self> {
+    fn open(tx: &mut Tx<'_>, user: &User, scope: MemberScope, id: &str) -> MiniResult<Self> {
         let (org_id, workspace_id, target, manage) = match scope {
             MemberScope::Workspace => {
                 let w = find_ws(tx, id)?;
@@ -1373,7 +1373,7 @@ impl Staffing {
         Ok(Self { scope, id: id.to_string(), org_id, workspace_id })
     }
 
-    fn check(&self, tx: &mut dyn Tx, m: &MemberIn) -> MiniResult<()> {
+    fn check(&self, tx: &mut Tx<'_>, m: &MemberIn) -> MiniResult<()> {
         match self.scope {
             MemberScope::Workspace => WsRole::parse(&m.role).map(|_| ())?,
             MemberScope::Project => ProjectRole::parse(&m.role).map(|_| ())?,
@@ -1390,7 +1390,7 @@ impl Staffing {
         Ok(())
     }
 
-    fn audit(&self, tx: &mut dyn Tx, user: &User, mut detail: Value) -> MiniResult<()> {
+    fn audit(&self, tx: &mut Tx<'_>, user: &User, mut detail: Value) -> MiniResult<()> {
         // the workspace a project's member change belongs to travels with its event (events.rs)
         detail["workspaceId"] = json!(self.workspace_id);
         let kind = match self.scope {
@@ -1402,7 +1402,7 @@ impl Staffing {
 
     /// Clears the leads that the people who `left` no longer qualify for, tells those who lost sight of the scope why,
     /// and answers with the member list.
-    fn done(&self, tx: &mut dyn Tx, user: &User, left: &[String], granted: &[&str]) -> MiniResult<Value> {
+    fn done(&self, tx: &mut Tx<'_>, user: &User, left: &[String], granted: &[&str]) -> MiniResult<Value> {
         for member in granted {
             super::project_access::clear_returned(tx, &self.org_id, member)?;
         }
@@ -1419,7 +1419,7 @@ impl Staffing {
 
 /// `PUT …/members`: replaces the whole list.
 pub fn put_scope_members(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     scope: MemberScope,
     id: &str,
@@ -1458,7 +1458,7 @@ pub fn put_scope_members(
 
 /// `POST …/members {userId, role}`: adds one person, or changes their role. Asking for what is already there changes nothing.
 pub fn add_scope_member(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     scope: MemberScope,
     id: &str,
@@ -1476,7 +1476,7 @@ pub fn add_scope_member(
 
 /// `DELETE …/members/{user}`: removes one person. Removing someone who is not there changes nothing.
 pub fn remove_scope_member(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     scope: MemberScope,
     id: &str,
