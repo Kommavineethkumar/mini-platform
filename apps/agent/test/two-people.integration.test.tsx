@@ -65,7 +65,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
       // Going on with it is a chat of their own: a chip there, and nothing sent.
       await press("Continue in my own chat");
       expect(page.c.state.attachments).toMatchObject([{ kind: "chat", label: "Launch plan", untrusted: true }]);
-      expect(page.c.state.attachments[0]?.text).toMatch(/Blocked: Book the hall \(Waits for Finance\)[^]*Asha: Is Tuesday right\?/);
+      expect(page.c.state.attachments[0]?.text).toMatch(/Blocked: Book the hall \(Waits for Finance\)[\s\S]*Asha: Is Tuesday right\?/);
       expect(page.c.state.conv).toBeUndefined();
       await page.close();
       // Nothing of it stays on a reader's device.

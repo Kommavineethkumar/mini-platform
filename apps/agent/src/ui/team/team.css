@@ -35,10 +35,10 @@
 .tc-stands small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .tc-stands li.stuck small { color: var(--warn-ink); }
 .tc-stands li.done { color: var(--muted); }
-.tc-box { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; margin-top: var(--sp-05); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--hair2); }
-.tc-stands li.done .tc-box { background: var(--ok-fill); box-shadow: none; color: var(--on-accent); }
-.tc-stands li.now .tc-box { box-shadow: inset 0 0 0 1.5px var(--agent); }
-.tc-stands li.stuck .tc-box { box-shadow: none; color: var(--warn-ink); }
+.tc-box { box-sizing: border-box; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; margin-top: var(--sp-05); border: 1.5px solid var(--hair2); border-radius: var(--r-round); }
+.tc-stands li.done .tc-box { border-color: transparent; background: var(--ok-fill); background-clip: border-box; color: var(--on-accent); }
+.tc-stands li.now .tc-box { border-color: var(--agent); }
+.tc-stands li.stuck .tc-box { border-color: transparent; color: var(--warn-ink); }
 .tc-share > .tc-choice { border-top: 0; padding-bottom: 0; }
 
 /* The page: the list, and what is picked beside it. Each side scrolls by itself. */
