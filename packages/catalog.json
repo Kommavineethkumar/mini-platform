@@ -20469,14 +20469,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "sha256": "c32ee63abb1e4a43e6632757e2beac713e60a2e159d375dde220bf2b50f4e8dc",
     "size": 220689,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26893,14 +26893,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.17.0",
+    "version": "1.18.0",
     "sha256": "5989901aa460bc7203145c03c1a8cf5cda4a94c7bb123112a6f48dd10093a34d",
     "size": 778263,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
