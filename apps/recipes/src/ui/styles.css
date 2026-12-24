@@ -125,7 +125,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-row .s { color: var(--muted); font-size: var(--fs-sm); margin-top: var(--sp-05); display: flex; gap: var(--sp-25); flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .rc-row .s span { display: inline-flex; gap: var(--sp-1); align-items: center; }
 .rc-hist { margin: 0 var(--sp-35) var(--sp-3) 50px; display: flex; flex-direction: column; gap: var(--sp-05); }
-.rc-hist .h { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-sm); padding: var(--sp-1) 0; border-top: 1px solid var(--hair); }
+.rc-hist .h { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-sm); padding: var(--sp-1) 0; border-top: 1px solid var(--hair-0); }
 .rc-hist .h:first-child { border-top: 0; }
 .rc-hist .when { color: var(--muted); width: 92px; flex: none; font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
 .rc-hist .sum { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -529,7 +529,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .pv-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .pv-paper { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--field); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 .pr-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.pr-step { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair); min-width: 0; }
+.pr-step { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair-0); min-width: 0; }
 .pr-head { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
 .pr-head > :first-child { flex: none; align-self: center; }
 .pr-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-medium); }
@@ -581,7 +581,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 @media (forced-colors: active) { .wk-day, .wk-clash { border: 1px solid CanvasText; box-shadow: none; } .wk-now::after { background: Highlight; } }
 
 /* Labs: a run in the history that opens (ui/RunDetail.tsx). */
-.rd { border-top: var(--bw) solid var(--hair); }
+.rd { border-top: var(--bw) solid var(--hair-0); }
 .rc-hist > .rd:first-child { border-top: 0; }
 .rc-hist .rd-open { width: 100%; margin: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: default; }
 .rd-open:hover { background: var(--hover); }
@@ -667,7 +667,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .rdid-fold { min-width: 0; }
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
-.rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }
+.rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair-0); }
 
 /* More choices in a routine's schedule (ui/CalendarFields.tsx) */
 .rc-cal-more { margin-top: var(--sp-2); }
@@ -807,7 +807,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .aw-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .aw-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .aw-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-15) var(--sp-2) 0; font-size: var(--fs-sm); }
-.aw-row + .aw-row { border-top: 1px solid var(--hair); }
+.aw-row + .aw-row { border-top: 1px solid var(--hair-0); }
 .aw-icon { flex: none; display: inline-flex; margin-top: var(--sp-05); color: var(--ok-ink); }
 .aw-row.look .aw-icon { color: var(--danger-ink); }
 .aw-what { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
