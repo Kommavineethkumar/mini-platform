@@ -14,6 +14,7 @@ import type { CollabScope } from "@mini/types";
 import { cardOf } from "./cards";
 import { isBox, textOf, type Shape, type ShapeId } from "./model";
 import { thingOf } from "./things";
+import { isTeamBoard } from "./teamBoards";
 
 export const TASKS_ROOM = "canvas-tasks";
 export const BOARD_APP = "dev.mini.teamboard";
@@ -131,12 +132,12 @@ export function standingSentence(s: Standing): string {
 
 export interface NewTask { title: string; notes?: string; assignee?: string; due?: string }
 /** The way back from a task to its shape: what `teamboard.task.create.v1` takes as `work` and shows on the task, with Open. */
-export interface TaskWork { from: "canvas"; title: string; back: { go: ShapeId } }
+export interface TaskWork { from: "canvas"; title: string; back: { go: ShapeId; /** Another of the team's boards, by its room; without it the first one. */ board?: string } }
 const WORK_TITLE_MAX = 120;
-export const madeFrom = (board: string | undefined, shape: ShapeId): TaskWork => {
+export const madeFrom = (board: string | undefined, shape: ShapeId, room?: string): TaskWork => {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the Board refuses a title with one
   const title = oneLine(`From the canvas ${board ?? ""}`.replace(/[\u0000-\u001f\u007f-\u009f]/g, " "));
-  return { from: "canvas", title: title.length > WORK_TITLE_MAX ? `${cut(title, WORK_TITLE_MAX - 1).trimEnd()}…` : title, back: { go: shape } };
+  return { from: "canvas", title: title.length > WORK_TITLE_MAX ? `${cut(title, WORK_TITLE_MAX - 1).trimEnd()}…` : title, back: { go: shape, ...(isTeamBoard(room) ? { board: room } : {}) } };
 };
 export interface LinkRoom {
   readonly status: string;

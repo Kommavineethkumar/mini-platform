@@ -196,7 +196,7 @@ export function useBoardTasks(o: {
       room: room as LinkRoom, shape, name: scope?.self?.name ?? "", input,
       read: () => boardNow(place),
       // Named here, so a switch of project in between cannot send the task to another board.
-      create: (task) => mini.call(CREATE_TASK, { ...task, work: madeFrom(scope && boardsHere(scope).name, shape) }, { context: { ...place }, timeoutMs: CREATE_MS }),
+      create: (task) => mini.call(CREATE_TASK, { ...task, work: madeFrom(scope && boardsHere(scope).name, shape, canvas?.name) }, { context: { ...place }, timeoutMs: CREATE_MS }),
       current: () => here.current.canvas === canvas && here.current.room === room,
     });
     const still = shown.current === asking;
