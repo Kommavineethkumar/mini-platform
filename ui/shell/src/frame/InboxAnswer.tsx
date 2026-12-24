@@ -52,11 +52,13 @@ export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; w
   );
 }
 
-function Box({ k, who, follow, back }: { k: string; who: string; follow: () => () => void; back: () => void }) {
+/** `ask`: about something the reader gave them; its first words are marked, to be written over or sent as they are. */
+export function Box({ k, who, ask, follow, back }: { k: string; who: string; ask?: boolean; follow: () => () => void; back: () => void }) {
+  const verb = ask ? `Ask ${who}` : `Reply to ${who}`;
   const a = answerAt(k), field = useRef<HTMLTextAreaElement>(null), id = useId();
   const busy = a.phase !== "idle", closed = a.target?.closed;
   // Opened by a press, or drawn again because its row moved: either way the person is writing here.
-  useEffect(() => { const el = field.current; el?.focus({ preventScroll: true }); el?.setSelectionRange(el.value.length, el.value.length); el?.closest("li")?.scrollIntoView?.({ block: "nearest" }); }, []);
+  useEffect(() => { const el = field.current; el?.focus({ preventScroll: true }); el?.setSelectionRange(ask ? 0 : el.value.length, el.value.length); el?.closest("li")?.scrollIntoView?.({ block: "nearest" }); }, []);
   const send = async () => { const then = follow(); if (await sendAnswer(k)) then(); };
   const close = () => { closeAnswer(k); back(); };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -67,7 +69,7 @@ function Box({ k, who, follow, back }: { k: string; who: string; follow: () => (
   };
   return (
     <form class="inbox-say" data-own-escape="" onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); void send(); }}>
-      <textarea ref={field} class="inp" rows={2} aria-label={`Reply to ${who}`} aria-describedby={`${id}-r`} placeholder={`Reply to ${who}`} value={a.text} readOnly={busy} disabled={!!closed} onInput={(e) => typeAnswer(k, e.currentTarget.value)} />
+      <textarea ref={field} class="inp" rows={2} aria-label={verb} aria-describedby={`${id}-r`} placeholder={verb} value={a.text} readOnly={busy} disabled={!!closed} onInput={(e) => typeAnswer(k, e.currentTarget.value)} />
       <p class="inbox-reads" id={`${id}-r`} role={closed ? "alert" : undefined}>{closed ?? a.target?.reads ?? (a.notice ? "" : "Checking who can read it")}</p>
       {a.notice && a.notice !== closed && <ErrorNote error={a.notice} quiet />}
       <div class="inbox-send">

@@ -153,8 +153,8 @@ describe("the home screen's cards", () => {
 
   it("says the room, its panes, its stones and whether you are in it", () => {
     expect(homeCardLabel({ name: "Trip", panes: ["Browser", "Notes"], current: false, stones: 0, drafts: 0 })).toBe("Trip: 2 panes, Browser, Notes");
-    expect(homeCardLabel({ name: "Trip", panes: ["Browser"], current: true, stones: 1, drafts: 1 })).toBe("Trip: 1 pane, Browser, 1 stone (1 draft), you are here");
-    expect(homeCardLabel({ name: "Trip", panes: ["Browser"], current: false, stones: 3, drafts: 0 })).toBe("Trip: 1 pane, Browser, 3 stones");
+    expect(homeCardLabel({ name: "Trip", panes: ["Browser"], current: true, stones: 1, drafts: 1 })).toBe("Trip: 1 pane, Browser, 1 pane note (1 draft), you are here");
+    expect(homeCardLabel({ name: "Trip", panes: ["Browser"], current: false, stones: 3, drafts: 0 })).toBe("Trip: 1 pane, Browser, 3 pane notes");
     expect(homeCardLabel({ name: "Empty", panes: [], current: false, stones: 0, drafts: 0 })).toBe("Empty: empty");
   });
 

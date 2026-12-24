@@ -93,7 +93,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
   // A suggested version stands beside the app it is for: either can be tried, and that app's maker can use it.
   const of = app?.of, target = of && team.list().find((a) => a.key === of.app), targetKey = target?.key;
   // Every version of the app, a suggested one too, is tried with the same records.
-  const tried = useTogether(team, of?.app ?? appKey, at);
+  const tried = useTogether(team, of?.app ?? appKey, at, team.ready() && !team.list().some((a) => a.key === (of?.app ?? appKey)));
   // Where this version can go: into the maker's own app, or into the copy that the person came from. Both start from version `since`.
   const base = target?.mine ? of : !of && !app?.mine ? copy : undefined, since = base?.version, into = base?.app;
   type Side = "theirs" | "other" | "now" | "both";
