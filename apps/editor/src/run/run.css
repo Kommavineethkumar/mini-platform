@@ -65,7 +65,7 @@
 
 /* The run marks (marksField.ts), in the column of the line numbers. Its room is there as long as the lab is on, so nothing moves when
    the marks come and go. */
-.ed.runs .cm-editor .cm-lineNumbers .cm-gutterElement { position: relative; padding-left: calc(18px * var(--text-scale)); }
+.ed.runs .cm-editor .cm-lineNumbers .cm-gutterElement { position: relative; padding-left: calc(22px * var(--text-scale)); }
 .ed .cm-run-mark { position: absolute; inset: 0 auto 0 3px; display: grid; place-items: center; width: calc(16px * var(--text-scale)); max-height: 2em; border-radius: var(--r-xs); color: var(--muted); cursor: pointer; opacity: 0; }
 .ed .cm-gutters:hover .cm-run-mark, .ed .cm-run-mark:is([data-here], [data-how="running"], [data-how="passed"], [data-how="failed"]) { opacity: 1; }
 .ed .cm-run-mark:hover { background: var(--fill2); color: var(--ink); }

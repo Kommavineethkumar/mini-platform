@@ -69,9 +69,9 @@ function card(m: RunMark, here: boolean): HTMLElement {
   return el;
 }
 const elementOf = (view: EditorView, id: string): HTMLElement | undefined => [...view.dom.querySelectorAll<HTMLElement>(".cm-run-mark")].find((e) => e.dataset.run === id);
-/** Over the mark itself, not over the text its line starts with. */
+/** Over the mark itself, not over the text its line starts with. `clip`: the margin counts as outside of the text, where cards are hidden. */
 const tipOf = (m: RunMark, here: boolean): Tooltip => ({
-  pos: m.from, above: true, strictSide: false, arrow: false,
+  pos: m.from, above: true, strictSide: false, arrow: false, clip: false,
   create: (view) => ({ dom: card(m, here), getCoords: (pos) => elementOf(view, m.id)?.getBoundingClientRect() ?? view.coordsAtPos(pos) ?? view.dom.getBoundingClientRect() }),
 });
 
@@ -122,9 +122,11 @@ const pointer = ViewPlugin.define((view) => {
     clearTimeout(rest);
     if (id !== now()) rest = setTimeout(() => { view.dispatch({ effects: tipped.of(id) }); }, REST_MS);
   };
+  /** Whether the card of `id` can really be read: CodeMirror keeps one it has no place for far outside of the window. */
+  const readable = (id: string) => { const el = now() === id ? view.dom.ownerDocument.querySelector(".ed-run-card") : null; return !!el && el.getBoundingClientRect().bottom >= 0; };
   // The caret and the keyboard stay in the text.
   const down = (e: Event) => { if (idOf(e) !== undefined) e.preventDefault(); };
-  const press = (e: Event) => { const id = idOf(e); if (id === undefined) return; e.preventDefault(); const shown = now() === id; away(); calls.onPress(id, shown); };
+  const press = (e: Event) => { const id = idOf(e); if (id === undefined) return; e.preventDefault(); const shown = readable(id); away(); calls.onPress(id, shown); };
   const on: [keyof HTMLElementEventMap, (e: Event) => void][] = [["mouseover", over], ["mouseleave", away], ["mousedown", down], ["click", press]];
   for (const [name, fn] of on) view.dom.addEventListener(name, fn);
   view.scrollDOM.addEventListener("scroll", away, { passive: true });

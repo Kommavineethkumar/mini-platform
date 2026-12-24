@@ -1612,8 +1612,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "runandfix",
     name: "Run and fix",
-    sentence: "Run your project's tests or any of its commands without leaving the file. When something fails, the errors are listed under your text and marked on their lines, one key goes from one to the next, and you can hand any of them to the agent. It runs in a Terminal tab you can open, and nothing runs until you press it.",
-    get where() { return `Editor status bar: "Run…" (${formatShortcut("Shift+F9")})`; },
+    sentence: "Run your project's tests or any of its commands without leaving the file, or just one test from the mark beside its line number. When something fails, the errors are listed under your text and marked on their lines, one key goes from one to the next, and you can hand any of them to the agent. It runs in a Terminal tab you can open, and nothing runs until you press it.",
+    get where() { return `Editor status bar: "Run…" (${formatShortcut("Shift+F9")}); the margin beside a test (${formatShortcut("Mod+F9")})`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsRun" },
   },
   {

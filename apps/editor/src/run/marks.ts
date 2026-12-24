@@ -124,6 +124,12 @@ export function makeMarks(h: MarksHost) {
     return m ? text.slice(m.from, m.to) : null;
   };
 
+  /** A group runs the tests in it too, so how those went alone is no longer the last word. */
+  const within = (key: string) => {
+    const group = found?.list.find((m) => runKey(m.run) === key && m.what === "group");
+    if (group) for (const m of found?.list ?? []) if (m.from >= group.from && m.to <= group.to) went.delete(runKey(m.run));
+  };
+
   const forget = () => { went.clear(); seen.clear(); where.clear(); going = null; project = null; };
   return {
     refresh, here,
@@ -144,7 +150,7 @@ export function makeMarks(h: MarksHost) {
         if (s.phase === was.phase && s.what === was.what) return;
         if (!s.what) { forget(); draw(); return; }
         const key = runKey(s.what);
-        if (s.phase === "starting") { seen.add(key); went.delete(key); going = { key, body: bodyOf(key) }; }
+        if (s.phase === "starting") { seen.add(key); went.delete(key); within(key); going = { key, body: bodyOf(key) }; }
         else if (!isGoing(s.phase) && going?.key === key) {
           const { body } = going;
           going = null;
