@@ -37,7 +37,7 @@ it("names Board-only dates without calling them Schedule events", () => {
   if (!item) throw new Error("Missing Board task");
   expect(item.textContent).toContain("Board task 1");
   act(() => item.click());
-  expect(onOpenItem).toHaveBeenCalledWith(expect.objectContaining({ open: { app: "dev.mini.teamboard", view: "main", params: { task: "1" } } }));
+  expect(onOpenItem).toHaveBeenCalledWith(expect.objectContaining({ open: { app: "dev.mini.teamboard", view: "main", params: { task: "1" } } }), expect.anything());
   expect(onOpen).not.toHaveBeenCalled();
   expect(onOpenDay).not.toHaveBeenCalled();
 });
