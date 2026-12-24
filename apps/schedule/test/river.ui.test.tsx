@@ -659,7 +659,7 @@ describe("the River in Schedule", () => {
     expect(sameTitleRow("soon").textContent).toContain("Due");
     expect(mineUpdate).toHaveBeenCalledTimes(1);
     const [, value] = need(mineUpdate.mock.calls[0], "confirmed update");
-    expect(value).toEqual({ title: sameTitleTasks[0].title, kind: "build", host, attendees: [], notes: PLANNED_NOTE,
+    expect(value).toEqual({ title: sameTitleTasks[0].title, kind: "build", host, attendees: [], notes: PLANNED_NOTE, taskId: sameTitleTasks[0].id,
       start: expect.any(Number), end: expect.any(Number) });
     expect(sharedUpdate).not.toHaveBeenCalled();
     expect(mock.call).toHaveBeenCalledTimes(readsBefore);
@@ -709,7 +709,7 @@ describe("the River in Schedule", () => {
 
     expect(mineUpdate).toHaveBeenCalledTimes(1);
     const [, value] = mineUpdate.mock.calls[0]!;
-    expect(value).toEqual({ title: "Write the release notes", kind: "build", start: at(9, 30), end: at(10, 15), host, attendees: [], notes: PLANNED_NOTE });
+    expect(value).toEqual({ title: "Write the release notes", kind: "build", start: at(9, 30), end: at(10, 15), host, attendees: [], notes: PLANNED_NOTE, taskId: "t1" });
     // Nothing that is shared, and no event with guests, was touched.
     expect(sharedUpdate).not.toHaveBeenCalled();
     expect(sharedRemove).not.toHaveBeenCalled();

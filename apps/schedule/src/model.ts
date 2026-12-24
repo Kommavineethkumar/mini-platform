@@ -55,6 +55,12 @@ export interface ScheduleEvent {
   skipped?: string[];
   /** Held as a live session inside Mini (never set on an "Only me" event: nobody else could join). */
   live?: boolean;
+  /**
+   * The Board task this block of time was made for. Only on events that stay on this device: every write to a shared room goes
+   * through `withoutTask`, and a calendar file never says it. A copy of Mini from before it reads the event as usual and leaves
+   * it out when it saves; a value that is not a task id is read as none (`taskIdOf`), never as a broken event.
+   */
+  taskId?: string;
 }
 
 export interface Span { start: number; end: number }
@@ -110,6 +116,22 @@ export function eventProblem(value: unknown): string | null {
 
 /** The room's `validate` option: refuses a local or remote value that is not an event. */
 export const validEvent = (_id: string, value: unknown): string | null => eventProblem(value);
+
+// ------------------------------------------------------------------ the task a block is for
+
+const TASK_ID_MAX = 200;
+/** Whether a value can name a Board task: one short line with nothing hidden in it. */
+export const isTaskId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= TASK_ID_MAX && x.trim() === x && !/[\u0000-\u001f\u007f\s]/.test(x);
+
+/** The Board task a block was made for, or null. A series is not one task's block: it happens again after the task is done. */
+export const taskIdOf = (e: ScheduleEvent): string | null => ((e.repeat ?? "none") === "none" && isTaskId(e.taskId) ? e.taskId : null);
+
+/** The event as others may see it: which of the person's tasks it was for stays on this device. */
+export function withoutTask(e: ScheduleEvent): ScheduleEvent {
+  if (e.taskId === undefined) return e;
+  const { taskId: _, ...rest } = e;
+  return rest;
+}
 
 // ------------------------------------------------------------------ days and weeks
 

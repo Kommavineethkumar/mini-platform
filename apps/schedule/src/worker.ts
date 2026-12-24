@@ -5,6 +5,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { READ_CAP, islandsWidget, nextWidget, scheduleRooms, storedEvents, type ScheduleWidget } from "./widgets";
 import { riverLab } from "./river";
+import { BLOCKS_READ, listBlocks, mayReadBlocks, type BlockList } from "./blocksList";
 import { chatReadsPrivate, listEvents, type EventList } from "./agentEvents";
 import type { Stored } from "./model";
 import { ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
@@ -17,6 +18,7 @@ export type ScheduleActions = {
   "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number } | undefined; output: EventList };
+  "schedule.blocks.list.v1": { input: { from?: string; to?: string } | undefined; output: BlockList };
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
 };
@@ -81,16 +83,16 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
   return "activity";
 }
 
-/** The events in the rooms this person reads, and whether a room held more entries than were read (`capped`). */
-async function readEvents(ctx: WorkerCtx): Promise<{ events: Stored[]; capped: boolean }> {
+/** The events in the rooms this person reads (or only the rooms nobody else sees), and whether a room held more entries than were read (`capped`). */
+async function readEvents(ctx: WorkerCtx, most = READ_CAP, onlyPrivate = false): Promise<{ events: Stored[]; capped: boolean }> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
-  const rooms = scheduleRooms(keys, ctx.context).slice(0, 3);
+  const rooms = scheduleRooms(keys, ctx.context).filter((r) => r.private || !onlyPrivate).slice(0, 3);
   let capped = false;
   const perRoom = await Promise.all(rooms.map(async (room) => {
     const all = keys.filter((k) => k.startsWith(`${room.prefix}/e/`));
-    if (all.length > READ_CAP) capped = true;
-    const read = await Promise.all(all.slice(0, READ_CAP).map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
+    if (all.length > most) capped = true;
+    const read = await Promise.all(all.slice(0, most).map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
     return storedEvents(read, room.private);
   }));
   return { events: perRoom.flat(), capped };
@@ -119,6 +121,15 @@ export default defineWorker<ScheduleActions>({
       const locked = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked";
       return { ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: locked ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again." };
     }
+  },
+
+  // The person's own time blocks, for Focus, the Board and Check-ins (blocksList.ts). Who asks is settled before anything is read.
+  async "schedule.blocks.list.v1"(input, ctx) {
+    mayReadBlocks(ctx.actor, ctx.task);
+    const now = Date.now();
+    listBlocks([], input, now); // a day that is not one is refused before anything is read
+    const { events, capped } = await readEvents(ctx, BLOCKS_READ, true);
+    return listBlocks(events, input, now, capped);
   },
 
   // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.

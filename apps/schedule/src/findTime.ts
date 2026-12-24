@@ -26,9 +26,15 @@ export function fitsWorkDay(length: number, dayStart: number): boolean {
  */
 export function timesThatSuit(o: { occurrences: Occurrence[]; people: Person[]; me: Person; length: number; fromDay: number; now: number }): Span[] {
   const busy = o.occurrences.filter((x) => o.people.some((p) => takesTimeOf(x, p, o.me))).map((x) => x.value);
+  return openTimesOf({ busy, length: o.length, fromDay: o.fromDay, now: o.now, most: SLOTS });
+}
+
+/** The same search over spans that are taken, whoever takes them: up to `most` times, at most two a day. */
+export function openTimesOf(o: { busy: Span[]; length: number; fromDay: number; now: number; most: number }): Span[] {
+  const { busy } = o;
   const first = Math.max(startOfDay(o.fromDay), startOfDay(o.now));
   const out: Span[] = [];
-  for (let i = 0; i < LOOK_DAYS && out.length < SLOTS; i++) {
+  for (let i = 0; i < LOOK_DAYS && out.length < o.most; i++) {
     const day = addDays(first, i);
     const noon = new Date(day).setHours(12, 0, 0, 0);
     const open = openStretches(busy, day, Math.max(o.now, day));
@@ -39,7 +45,7 @@ export function timesThatSuit(o: { occurrences: Occurrence[]; people: Person[]; 
     const early = firstFrom(day);
     if (!early) continue;
     out.push(early);
-    if (early.start >= noon || out.length === SLOTS) continue;
+    if (early.start >= noon || out.length === o.most) continue;
     const later = firstFrom(Math.max(noon, early.end));
     if (later) out.push(later);
   }

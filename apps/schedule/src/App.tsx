@@ -1013,7 +1013,7 @@ export function App() {
     setNotice(null); setInfo(null);
     const target = planWhere ? roomFor(planWhere === "private") : null;
     if (!planWhere || !target) { setNotice("Your Only me events are not available right now, so nothing was planned."); return; }
-    const value = taskBlock(task, me, riverDay, span);
+    const value = taskBlock({ title: task.title, taskId: task.open.params?.task }, me, riverDay, span);
     const problem = eventProblem(value);
     if (problem) { setNotice(problem); return; }
     const pending = planning.current.get(target) ?? new Set<string>();

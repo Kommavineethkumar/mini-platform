@@ -251,6 +251,56 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.blocks.list.v1",
+      "title": "Read my time blocks",
+      "description": "Lists the time the person has set aside for their own work, for Focus, the Board and Check-ins: only blocks that Schedule made from a Board task (with the task's id) and time held with Hold focus time. No other event is ever in the answer, private or shared; use schedule.events.list.v1 for the schedule. Give from and to as local days (YYYY-MM-DD, both included, at most 31 days); leave them out for today. Other apps and agents are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+          },
+          "to": {
+            "type": "string",
+            "description": "Optional. Last day, YYYY-MM-DD, local, included. Default the same day as from. At most 31 days in all."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "start": {"type": "number", "description": "ms time"},
+                "end": {"type": "number", "description": "ms time"},
+                "day": {"type": "string", "description": "YYYY-MM-DD, the local day it starts on"},
+                "taskId": {"type": "string", "description": "the Board task it was made for; left out for held focus time"}
+              }
+            }
+          },
+          "now": {
+            "type": "number"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "true when there were too many events to read them all"
+          }
+        },
+        "required": [
+          "blocks",
+          "now"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.event.create.v1",
       "title": "Add an event to my schedule",
       "description": "Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched. Give a title, the local date (YYYY-MM-DD) and the start time (HH:mm, 24-hour). minutes is the length: default 30, at least 5 (use 5 for a reminder). Optional notes and an https link. Needs Schedule to be open; Mini opens it. Asking twice for the same event adds it once. If the answer says reminders are off, tell the person.",
