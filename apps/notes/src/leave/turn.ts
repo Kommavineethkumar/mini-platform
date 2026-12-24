@@ -114,7 +114,6 @@ function linesOf(text: string, s: Section): { head: number; to: number } {
 interface Cited { key: string; page?: number }
 
 export function turnSources(text: string, { as, style: asked, known = new Map(), wrote = () => false }: TurnHow): Turned {
-  // biome-ignore lint/suspicious/noMisleadingCharacterClass: the two are looked for one by one
   const said = text.replace(/[\uFDD0\uFDD1]/g, "");
   const out: Turned = { as, body: said, marks: [], notes: [], references: [], beside: "" };
   if (as === "asIs") { out.body = withoutPaths(said); return out; }
