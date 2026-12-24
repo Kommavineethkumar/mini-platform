@@ -91,8 +91,8 @@ it("off: git is never asked, the menu and Diff are as before, and the shortcut i
 it("lists what changed in words with counts and the branch, moves by keys, and opens a file at its first change", async () => {
   change();
   await mount(); await open("b.txt");
-  expect((await more()).some((r) => r.startsWith("Changed since last commit"))).toBe(true);
-  await press(named("Changed since last commit"));
+  expect((await more()).some((r) => r.startsWith("Changed files"))).toBe(true);
+  await press(named("Changed files"));
   await soon(() => expect(rows()).toEqual([
     ".env, Changed, 1 added, 1 removed", "a.txt, Changed, 1 added, 2 removed", "b.txt, Changed, the file you are in, 1 added, 0 removed",
     "gone.txt, Deleted, 0 added, 2 removed", "new one.txt, New, 2 added, 0 removed",

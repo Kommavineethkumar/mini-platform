@@ -2574,7 +2574,7 @@ export function App() {
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={248} label="More" onClose={() => setMoreMenu(null)}>
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
-          {git.offered && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed since last commit</MenuItem>}
+          {git.offered && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>}
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
           {partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
           {showEditor && view.current && <MenuItem check={!!loadedEditorCore()?.tabLeaves(view.current)} shortcut={formatShortcut(isApplePlatform() ? "Shift+Alt+M" : "Ctrl+M")}

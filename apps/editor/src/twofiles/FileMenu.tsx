@@ -35,7 +35,7 @@ export function useFileMenu(onOpen?: () => void) {
   return { at, onMenu, onMenuKey, close: () => setAt(null) };
 }
 
-export function FileMenu({ at, two, to, draft, onOpen, onRename, onCloseTab, onClose }: { at: MenuAt; two: TwoFiles; to: Neighbours; /** Not a file yet: nowhere to go with it. */ draft?: boolean; onOpen: (path: string) => void; onRename: (path: string) => void; onCloseTab: (path: string) => void; onClose: () => void }) {
+export function FileMenu({ at, two, to, draft, onOpen, onRename, onCloseTab, onClose }: { at: MenuAt; two: TwoFiles; to: Neighbours; /** Not a file yet: nowhere to go with it. */ draft?: boolean; onOpen: (path: string) => void; onRename: (path: string, folder: boolean) => void; onCloseTab: (path: string) => void; onClose: () => void }) {
   const run = (fn: () => void) => () => { onClose(); fn(); };
   const { path, tab, folder } = at;
   return (
@@ -43,7 +43,7 @@ export function FileMenu({ at, two, to, draft, onOpen, onRename, onCloseTab, onC
       {!tab && !folder && <MenuItem icon="file" onClick={run(() => onOpen(path))}>Open</MenuItem>}
       {two.on && !folder && (two.path === path ? <MenuItem icon="beside" check onClick={run(two.close)}>Keep beside</MenuItem>
         : <MenuItem icon="beside" shortcut={tab ? undefined : formatShortcut("Mod+Click")} onClick={run(() => two.keep(path))}>Keep beside</MenuItem>)}
-      {!draft && <MenuItem icon="edit" shortcut="F2" onClick={run(() => onRename(path))}>Rename</MenuItem>}
+      {!draft && <MenuItem icon="edit" shortcut="F2" onClick={run(() => onRename(path, folder))}>Rename</MenuItem>}
       {!draft && <><GoRows path={path} folder={folder} to={to} run={run} /><CopyPathRow path={path} folder={folder} run={run} /></>}
       {tab && <>{(!draft || two.on) && <MenuSep />}<MenuItem icon="x" onClick={run(() => onCloseTab(path))}>Close</MenuItem></>}
     </Popover>

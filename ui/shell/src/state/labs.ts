@@ -1550,7 +1550,7 @@ export const LABS: readonly Lab[] = [
     id: "gitchanges",
     name: "Changes since your last commit",
     sentence: "For a folder kept in git: a list of the files that changed since your last commit, each opened at its first change. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review. It only reads git.",
-    get where() { return `Editor: ${formatShortcut("Shift+Alt+G")}, or More: "Changed since last commit"`; },
+    get where() { return `Editor: ${formatShortcut("Shift+Alt+G")}, or More: "Changed files"`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsGitChanges" },
   },
   {

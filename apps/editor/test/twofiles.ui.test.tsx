@@ -75,7 +75,7 @@ it("off: no way to keep a file, and nothing read", async () => {
   const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
   await act(async () => { root.querySelector(".tabs .tab")?.dispatchEvent(menu); });
   const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')];
-  expect(items.map((b) => b.querySelector(".t")?.textContent)).toEqual(["Show in Files", "Open a terminal here", "Copy path", "Close"]);
+  expect(items.map((b) => b.querySelector(".t")?.textContent)).toEqual(["Rename", "Show in Files", "Open a terminal here", "Copy path", "Close"]);
   await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await press("notes.txt", { ctrlKey: true });
   await vi.waitFor(() => expect(front()).toBe("notes.txt"));
