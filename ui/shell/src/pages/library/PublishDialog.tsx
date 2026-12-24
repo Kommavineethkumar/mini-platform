@@ -197,7 +197,7 @@ export function PublishDialog(props: {
 
   return (
     <Dialog title={info ? `Submit ${info.name} ${info.version}?` : `Submit ${fileName(path)}?`} sub={sub} width={520} onClose={close}
-      footer={<>{backBtn}<Button kind="primary" icon="upload" onClick={submit} disabled={act.busy}>{act.busy ? "Publishing…" : self ? "Publish" : "Submit for approval"}</Button></>}>
+      footer={<>{backBtn}<Button kind="primary" icon="send" onClick={submit} disabled={act.busy}>{act.busy ? "Publishing…" : self ? "Publish" : "Submit for approval"}</Button></>}>
       <div class="pub-stack">
         <ListRow title="Package" sub={path.trim()} />
         <ListRow title="Account" sub={acctLabel} />

@@ -508,7 +508,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     const mine = graph.of(k);
     const mark = mine.length ? kinMarkLabel(mine, graph.ofCount(k)) : "";
     return {
-      meta: mark ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={11} /></span> : undefined,
+      meta: mark ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={12} /></span> : undefined,
       metaLabel: mark || undefined,
       dim: !!shownKey && shownKey !== k,
     };
@@ -648,7 +648,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
         onClick={() => setPick({ sel, id: b.open ? NO_PILE : b.id })} {...menu} {...pileDrop(b.pile)}>
         {!b.open && <PileThumbs p={b.pile} />}
         <span class="tx"><span class="nm" data-cut-tip="">{b.pile.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(b.pile)}</span></span>
-        <Icon name="right" size={10} stroke={2} />
+        <Icon name="right" size={10} />
       </button>
     )}</GroupMenuHost>
   );
@@ -776,7 +776,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
         data-open={open ? "" : undefined} data-live={g.live ? "" : undefined} data-back={g.forward ? undefined : ""}>
         <GroupMenuHost rows={g.pile.entries} fold={{ key: g.active ? id : `open:${id}`, open }}>{(menu) => (
           <button type="button" class="th-ghead" aria-expanded={open} aria-label={`${g.pile.title}, ${pileSubtitle(g.pile)}${g.live ? ", agent working" : ""}`} onClick={() => flip(id, g.active)} {...menu} {...pileDrop(g.pile)}>
-            <Icon name="right" size={10} stroke={2} />
+            <Icon name="right" size={10} />
             <i class="th-dot" aria-hidden="true" />
             <span class="nm" data-cut-tip="">{g.pile.title}</span>
             <span class="sb-meta num">{g.pile.entries.length}</span>
@@ -906,7 +906,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
       <>
         {(search ? search.open : tools) && <div class="sb-filter">
           <Field type="search" icon="search" ariaLabel={fieldLabel} placeholder={fieldLabel} value={tabQuery} onInput={setTabQuery} onEnter={search ? undefined : openFirst}
-            trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={11} stroke={1.7} /></button> : undefined} />
+            trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={12} /></button> : undefined} />
         </div>}
         {/* The count, and "No tabs match": one polite live region that is always there (empty and unseen with no query), so a
             screen reader hears each new count without the list being read again. */}

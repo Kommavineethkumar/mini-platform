@@ -92,7 +92,7 @@ export const taskInputs = (hits: readonly CrossHit[]): { hit: CrossHit; input: R
 /** What a group takes from each thing's own actions, and what is said of it. `was`: how one is that needs nothing. */
 const EACH = {
   done: { title: "Mark as done", ask: (n: string) => `Mark ${n} as done?`, said: (n: string) => `Marked ${n} as done.`, was: "done", icon: "check", key: "Mod+Shift+D" },
-  undone: { title: "Mark as not done", ask: (n: string) => `Mark ${n} as not done?`, said: (n: string) => `Marked ${n} as not done.`, was: "open", icon: "rotate-left", key: "Mod+Shift+D" },
+  undone: { title: "Mark as not done", ask: (n: string) => `Mark ${n} as not done?`, said: (n: string) => `Marked ${n} as not done.`, was: "open", icon: "undo", key: "Mod+Shift+D" },
   today: { title: "Due today", ask: (n: string) => `Make ${n} due today?`, said: (n: string) => `Made ${n} due today.`, was: "due today", icon: "cal", key: undefined },
   tomorrow: { title: "Due tomorrow", ask: (n: string) => `Make ${n} due tomorrow?`, said: (n: string) => `Made ${n} due tomorrow.`, was: "due tomorrow", icon: "cal", key: undefined },
   bookmark: { title: "Bookmark them", ask: (n: string) => `Bookmark ${n}?`, said: (n: string) => `Bookmarked ${n}.`, was: "bookmarked", icon: "bookmark", key: "Mod+Shift+B" },

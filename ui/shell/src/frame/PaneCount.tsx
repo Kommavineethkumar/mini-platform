@@ -6,7 +6,7 @@ import { layout, maxPanes, setMode } from "../state/store";
 
 /** The top band's one icon size: every band button (the strip, Controls, Edit layout, the sidebar and agent toggles, these, the
  *  layout menu, the inbox, status items) draws its glyph at this optical size inside the 26 px `.ib`, so neighbours match. */
-export const BAND_ICON = 15;
+export const BAND_ICON = 16;
 
 /** One pane-count button: the kit tooltip with the shortcut as keycaps (the OS `title` carries the same words in "native" mode).
  *  In the layout menu (`inMenu`) it is a menu radio item, so the menu's keyboard and screen-reader rules hold. */

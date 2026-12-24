@@ -42,7 +42,7 @@ function CableMenu({ c, x, y, onClose }: { c: Cable; x: number; y: number; onClo
       {mine.length === 0
         ? <MenuItem disabled>Nothing has crossed yet</MenuItem>
         : mine.slice(0, 8).map((k) => (
-          <MenuItem key={k.id} icon="history" disabled={k.state !== "landed"} sub={`${clock(k.at)}${k.note && k.state === "landed" ? ` · ${k.note}` : ""}`}
+          <MenuItem key={k.id} icon={k.state === "landed" ? "undo" : "history"} disabled={k.state !== "landed"} sub={`${clock(k.at)}${k.note && k.state === "landed" ? ` · ${k.note}` : ""}`}
             onClick={() => { void undoCrossing(k.id); }}>
             {k.state === "landed" ? `Undo “${previewOf(k.text, 44)}”` : crossingLine(k)}
           </MenuItem>

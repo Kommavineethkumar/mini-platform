@@ -164,10 +164,11 @@ describe("Settings at phone width (SET-37)", () => {
     expect(drill()).toBe("page");
   });
 
-  it("drills into a section from the list, and ‹ Settings goes back to it", () => {
+  it("drills into a section from the list, and the back button (arrow and Settings) goes back to it", () => {
     mount(undefined);
     const back = must(root.querySelector<HTMLButtonElement>(".set-back"), ".set-back");
-    expect(back.textContent).toBe("‹ Settings");
+    expect(back.textContent).toBe("Settings");
+    expect(back.querySelector("svg")).toBeTruthy();
     expect(back.getAttribute("aria-label")).toBe("Back to Settings");
     const row = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")].find((b) => b.textContent === "Notifications");
     act(() => must(row, "Notifications row").click());

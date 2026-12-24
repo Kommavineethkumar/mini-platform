@@ -43,7 +43,7 @@ export function SeasonsPage(props: PageProps) {
         <span class="ss-now-t"><b>{why.title}.</b> {why.because}</span>
         <span class="ss-now-acts">
           {offer && <Button size="sm" kind="primary" onClick={() => void turnOnSeason(offer.season.id, "schedule")}>Change to {offer.season.name}</Button>}
-          {back !== undefined && <Button size="sm" kind="ghost" icon="refresh" onClick={() => void goBackSeason()}>Go back to {back ? back.name : "no season"}</Button>}
+          {back !== undefined && <Button size="sm" kind="ghost" icon="undo" onClick={() => void goBackSeason()}>Go back to {back ? back.name : "no season"}</Button>}
         </span>
       </div>
       <div class="ss-ask">

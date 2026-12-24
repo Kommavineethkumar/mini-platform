@@ -4,7 +4,7 @@
 // Escape closes. Mounted by `Frame` and `RuntimeWindow`; opened with `openRuntimeSwitcher()`.
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Dialog, Icon } from "@mini/kit";
+import { Dot, AppIcon, Button, Dialog, Icon } from "@mini/kit";
 import { api } from "../api/client";
 import { CORE } from "../state/layout";
 import { pageIcon } from "../state/pages";
@@ -116,7 +116,7 @@ export function RuntimeSwitcher() {
           <div class="rsw-row" id="rsw-row-0" role="option" aria-selected={row === 0} data-window={runtimeBus().self} onClick={() => setSelected(null)}>
             <Thumb views={mine} />
             <span class="who"><b>{selfTitle}</b><small>{[shortId(runtime.value.id), panes(mine.length)].filter(Boolean).join(" · ")}</small></span>
-            <span class="here">● here</span>
+            <span class="here"><Dot size={6} color="currentColor" />here</span>
             <Button size="sm" kind="ghost" icon="x" onClick={closeSelf}>Close window</Button>
           </div>
           {peers.map((p, i) => (
@@ -132,7 +132,7 @@ export function RuntimeSwitcher() {
         {note && <div class="rsw-note" role="status">{note}</div>}
         <div class="rsw-foot">
           <Button size="sm" icon="popout" disabled={!canDetach} onClick={detach}>Detach focused pane</Button>
-          <Button size="sm" icon="columns" disabled={!canMerge} onClick={mergeAll}>Merge all into this window</Button>
+          <Button size="sm" icon="window" disabled={!canMerge} onClick={mergeAll}>Merge all into this window</Button>
           <span style={{ flex: 1 }} />
           <Button size="sm" kind="ghost" icon="columns" onClick={lab}>Open Layout &amp; Runtime Lab</Button>
         </div>

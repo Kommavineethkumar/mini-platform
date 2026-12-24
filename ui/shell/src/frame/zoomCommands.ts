@@ -19,5 +19,5 @@ export const ZOOM_COMMANDS: Record<string, () => void> = {
 
 export const ZOOM_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
   { name: ZOOM_TOGGLE, title: "Zoom out to the desk", sub: "See every room at once, drag a pane from one room to another, zoom into any room", keywords: ["zoom", "zoom out", "desk", "overview", "rooms", "all rooms", "mission control", "expose", "move pane", "labs"], icon: "columns", available: () => labZoomOut.value, shortcut: ZOOM_SHORTCUT },
-  { name: ZOOM_UNDO, title: "Undo the last desk move", sub: "Put the pane you moved between rooms back where it was", keywords: ["undo", "desk", "move", "pane", "room", "zoom out"], icon: "refresh", available: () => labZoomOut.value && canUndoDeskMove.value },
+  { name: ZOOM_UNDO, title: "Undo the last desk move", sub: "Put the pane you moved between rooms back where it was", keywords: ["undo", "desk", "move", "pane", "room", "zoom out"], icon: "undo", available: () => labZoomOut.value && canUndoDeskMove.value },
 ];

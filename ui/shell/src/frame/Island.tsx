@@ -341,7 +341,7 @@ export function IslandView() {
                 <Face a={e} now={now} />
                 {shown.length > 1 && (
                   <span class="isl-more" aria-hidden="true">
-                    {shown.slice(1).map((x) => <span key={x.key} class="isl-dot" title={x.title}><Icon name={x.icon ?? KIND_ICON[x.kind]} size={11} /></span>)}
+                    {shown.slice(1).map((x) => <span key={x.key} class="isl-dot" title={x.title}><Icon name={x.icon ?? KIND_ICON[x.kind]} size={12} /></span>)}
                     {more > 0 && <span class="isl-n">+{more}</span>}
                   </span>
                 )}
