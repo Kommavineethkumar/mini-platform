@@ -328,6 +328,15 @@ describe("one table, several people", () => {
     expect([team.all("tables").length, team.all("table-lunch").length]).toEqual([1, 3]);
   });
 
+  it("offline it is not taken off, neither now nor later, and that is what is said", async () => {
+    lunch(); team.put("tables", "me1", "t:lunch", { ...LUNCH, by: { id: "me1", name: "Ben" } });
+    await mount(); await open();
+    await act(async () => team.setStatus("offline")); await wait();
+    await press("More"); await press("Take it off…"); await press("Take it off"); await wait(40);
+    expect(host.toasts.at(-1)?.text).toBe("Mini cannot reach your team just now. The table was not taken off.");
+    expect([team.all("tables").length, team.all("table-lunch").length]).toEqual([1, 3]);
+  });
+
   it("opens from a teammate's link, and says so when the table is not there any more", async () => {
     lunch(); await mount();
     await act(async () => { for (const f of host.openers) f("lunch"); }); await wait(40);
