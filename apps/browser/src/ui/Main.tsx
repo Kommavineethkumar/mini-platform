@@ -109,6 +109,7 @@ const LazyDetailsChip = lazyModule(() => import("./DetailsPanel").then((m) => m.
 const LazyDetailsPanel = lazyModule(() => import("./DetailsPanel").then((m) => m.DetailsPanel));
 const LazyDetailsDialog = lazyModule(() => import("./DetailsDialog").then((m) => m.DetailsDialog));
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
+const LazyPageUpdatesPage = lazyModule(() => import("./PageUpdates").then((m) => m.PageUpdatesPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
@@ -1853,6 +1854,7 @@ export function Main() {
             onOpenBackground={(x) => void openTab(x.url, { after: tab?.id, activate: false, profile: x.profile ?? null }).catch(toastErr)} onOpenBeside={beside}
             onOpenTeam={(u, behind) => void openTab(u, { after: tab?.id, activate: !behind }).catch(toastErr)}
             reader={{ prefs, onPrefs: setPrefs, gather: settings.value.labsGathered && !tab?.private }} />}
+          {internal === "updates" && <LazyPageUpdatesPage onOpen={(u) => void import("../viewHandoff").then((m) => m.handleViewParams({ url: u.url, ...(u.quote ? { quote: u.quote.replace(/^…|…$/g, "") } : {}) })).catch(toastErr)} />}
           {internal === "extensions" && <LazyExtensionsPage />}
           {internal === "compare" && tab && <LazyComparePages key={tab.id} tab={tab} />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}

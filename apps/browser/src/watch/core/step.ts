@@ -4,7 +4,7 @@ import { nextAfterFail, nextCheck } from "./cadence";
 import { lasting, muchLess, readingProblem } from "./health";
 import { cut, hostName } from "./page";
 import { diffLines, judge, told, type Diff, type Verdict } from "./rule";
-import { AGAIN_MS, DAY, RESTLESS, TITLE_MAX, TROUBLE_AFTER, type Check, type Memory, type ProblemCode, type Reading, type Watch, type WatchEvent } from "./types";
+import { AGAIN_MS, DAY, TITLE_MAX, TROUBLE_AFTER, type Check, type Memory, type ProblemCode, type Reading, type Watch, type WatchEvent } from "./types";
 
 export type EventDraft = Omit<WatchEvent, "seq">;
 export interface Settled {
@@ -13,8 +13,6 @@ export interface Settled {
   /** What to remember of the page. Absent: keep what is there. */
   memory?: Memory;
   events: EventDraft[];
-  /** The person is to be told now. */
-  notice: boolean;
 }
 
 const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, ...(w.ref ? { ref: w.ref } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}) });
@@ -28,7 +26,7 @@ export function failed(w: Watch, code: ProblemCode, o: { now: number; ms: number
     ...w, fails, lastAt: o.now, nextAt: due(w, nextAfterFail(w, fails, code, o.now, o.retryAfter)),
     problem: { code, since, at: o.now, ...(tell || w.problem?.told ? { told: true as const } : {}) },
   };
-  return { watch, check: { at: o.now, result: "failed", problem: code, ms: o.ms }, events: tell ? [{ kind: "trouble", at: o.now, watch: about(w), problem: code }] : [], notice: false };
+  return { watch, check: { at: o.now, result: "failed", problem: code, ms: o.ms }, events: tell ? [{ kind: "trouble", at: o.now, watch: about(w), problem: code }] : [] };
 }
 
 export interface Look {
@@ -60,7 +58,7 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
     const { confirm: _c, ...rest } = w;
     return {
       watch: { ...rest, lastAt: o.now, nextAt: due(w, at), via: now.via, ...(why ? { confirm: { why, at: o.now } } : {}) },
-      check: { at: o.now, result: "again", via: now.via, ms: o.ms }, events: [], notice: false,
+      check: { at: o.now, result: "again", via: now.via, ms: o.ms }, events: [],
     };
   };
   if (seen.less) return again("less", o.now + AGAIN_MS);
@@ -73,18 +71,15 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
   const diff = seen.diff, added = told(diff?.added ?? []), gone = told(diff?.gone ?? []);
   const lines = { ...(added.length ? { added } : {}), ...(gone.length ? { gone } : {}) };
   const quote = matched && verdict.quote ? { quote: verdict.quote } : {};
-  const { confirm: _c, problem, streak: _s, ...rest } = w;
-  const streak = change && matched ? (w.streak ?? 0) + 1 : 0;
+  const { confirm: _c, problem, ...rest } = w;
   const title = w.title || cut(now.title, TITLE_MAX) || hostName(w.url);
   const done = matched && w.once && w.status === "on";
-  const notice = matched && w.tell === "notice" && (streak < RESTLESS || o.now >= (w.quietUntil ?? 0));
   const watch: Watch = {
     ...rest, title, fails: 0, lastAt: o.now, lastOkAt: o.now, via: now.via, matches: w.matches + (matched ? 1 : 0),
     // "Anything changes" is a thing that happens, not a state: the next change is news again.
     met: change ? false : verdict.met ?? w.met ?? false,
     status: done ? "done" : w.status, nextAt: done ? null : due(w, nextCheck(w, o.now)),
     ...(diff?.worth ? { lastChangeAt: o.now } : {}), ...(matched ? { lastMatch: { at: o.now, ...quote } } : {}),
-    ...(streak ? { streak } : {}), ...(notice && streak >= RESTLESS ? { quietUntil: o.now + DAY } : {}),
   };
   const events: EventDraft[] = [];
   if (problem?.told) events.push({ kind: "recovered", at: o.now, watch: about(watch), problem: problem.code });
@@ -92,7 +87,7 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
   const result: Check["result"] = matched ? "match" : verdict.met === null ? "unsure" : first && !verdict.met ? "first" : verdict.met ? "true" : "no";
   return {
     watch, check: { at: o.now, result, via: now.via, ms: o.ms, ...lines, ...(verdict.met && verdict.quote ? { quote: verdict.quote } : {}) },
-    memory: { lines: now.lines, at: o.now, via: now.via }, events, notice,
+    memory: { lines: now.lines, at: o.now, via: now.via }, events,
   };
 }
 

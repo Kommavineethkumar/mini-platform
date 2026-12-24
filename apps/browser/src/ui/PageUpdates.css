@@ -1,0 +1,12 @@
+/* Page updates (PageUpdates.tsx): what is new on watched pages. Tokens only. Rows are read, so what is new stands on a line of its own. */
+.pu-page { container: page-updates / inline-size; }
+.pu-said { display: flex; align-items: center; gap: var(--sp-15); }
+.pu-said:empty { display: none; }
+.hist-row.pu-row { height: auto; min-height: 60px; padding-block: var(--sp-15); }
+.hist-row.pu-row .lnk { flex-direction: column; align-items: stretch; justify-content: center; gap: var(--sp-05); }
+.hist-row.pu-row .lnk .ho { max-width: 100%; }
+.pu-now, .pu-was { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pu-was { color: var(--muted); font-size: var(--fs-sm); }
+.pu-times { margin-top: var(--sp-3); }
+.pu-ctl { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+@container page-updates (max-width: 420px) { .pu-now { white-space: normal; } }

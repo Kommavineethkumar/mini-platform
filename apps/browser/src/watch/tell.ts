@@ -1,4 +1,4 @@
-// What happens when a watch has something to say: a notice for the person, then every sink in SINKS, in order.
+// What happens when a watch has something to say: every sink in SINKS, in order. When the person hears of it is updates.ts.
 //
 // The event is already kept (store.ts) when these run, so a sink that fails or is cut short loses nothing: whoever reads
 // `browser.watch.events.v1` still finds it. To make something else happen on a match (a recipe, a row in a table, a tab that comes
@@ -13,7 +13,7 @@ export interface TellCtx {
 }
 export type Sink = (ctx: TellCtx, event: WatchEvent, watch: Watch) => Promise<void>;
 
-const BROWSER = "dev.mini.browser", SINK_MS = 5000;
+const SINK_MS = 5000;
 
 /** "Tickets now says “On sale”." The page's words stand in quotes, short, so they never read as Mini's own. */
 export function noticeText(e: WatchEvent, w: Pick<Watch, "rule">): string {
@@ -21,16 +21,6 @@ export function noticeText(e: WatchEvent, w: Pick<Watch, "rule">): string {
   if (w.rule.kind === "says") return w.rule.not ? `${name} no longer says “${w.rule.words}”.` : `${name} now says ${quote || `“${w.rule.words}”`}.`;
   if (w.rule.kind === "change") return quote ? `${name} changed: ${quote}` : `${name} changed.`;
   return quote ? `${name}: ${quote}` : `${name} has what you were waiting for.`;
-}
-
-/** One notice for all that matched in one go: a night of checks is one line in the morning, not ten. */
-export async function notify(ctx: TellCtx, matched: readonly { event: WatchEvent; watch: Watch }[]): Promise<void> {
-  const first = matched[0];
-  if (!first) return;
-  const { event, watch } = first, one = matched.length === 1;
-  const text = one ? noticeText(event, watch) : `${matched.length} pages you watch have news: ${matched.slice(0, 3).map((m) => cut(m.watch.title || hostName(m.watch.url), 30)).join(", ")}${matched.length > 3 ? " and more" : ""}.`;
-  const params = { url: event.watch.url, ...(one && event.quote ? { quote: event.quote.replace(/^…|…$/g, "") } : {}) };
-  await ctx.cap("notify", "toast", { text, action: "Open", view: { appId: BROWSER, viewId: "main", params }, deliver: true });
 }
 
 /**

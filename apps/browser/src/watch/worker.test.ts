@@ -35,21 +35,22 @@ function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean
       case "model/models": return { models: state.models ? [{ id: "m" }] : [] };
       case "model/complete": return { text: JSON.stringify(state.model?.(JSON.parse(args.messages[0].content))) };
       case "schedule/list": return { schedules: [...schedules.values()] };
-      case "schedule/set": schedules.set(args.id, { id: args.id, enabled: true, spec: { kind: "every", minutes: Number.parseInt(args.every, 10) }, action: args.action }); return {};
+      case "schedule/set": schedules.set(args.id, { id: args.id, enabled: true, spec: args.cron ? { kind: "cron", expr: args.cron } : { kind: "every", minutes: Number.parseInt(args.every, 10) }, action: args.action }); return {};
       case "schedule/remove": schedules.delete(args.id); return { removed: true };
       case "notify/toast": return { ok: true };
+      case "notify/dnd": return { on: false, until: null };
       case "actions.invoke/list": return { actions: state.actions };
       default: throw new Error(`unexpected ${capability}/${op}`);
     }
   };
   const invoked: { action: string; input: unknown }[] = [];
-  const ctx = (actor: Ctx["actor"] = { kind: "user" }, task?: string): Ctx => ({ cap, actor, ...(task ? { task } : {}), invoke: async (action, input) => { invoked.push({ action, input }); return {}; } });
+  const ctx = (actor: Ctx["actor"] = { kind: "user" }, task?: string): Ctx => ({ cap, actor, settings: { updatesSummary: false, updatesQuiet: false }, ...(task ? { task } : {}), invoke: async (action, input) => { invoked.push({ action, input }); return {}; } });
   const did = (capability: string, op: string) => calls.filter((c) => c.cap === capability && c.op === op);
   return { kv, state, calls, schedules, invoked, ctx, did, toasts: () => did("notify", "toast").map((c) => c.args), watch: () => (kv.get(WATCH_KV.list) as { watches: Watch[] }).watches[0] as Watch };
 }
 type Host = ReturnType<typeof host>;
 const tick = (h: Host) => watchActions[TICK_ACTION]({}, h.ctx({ kind: "app", appId: "dev.mini.browser" }));
-const create = (h: Host, input: Record<string, unknown>, ctx = h.ctx()) => watchActions["browser.watch.create.v1"]({ url: URL_, ...input }, ctx);
+const create = (h: Host, input: Record<string, unknown>, ctx = h.ctx()) => watchActions["browser.watch.create.v1"]({ url: URL_, tell: "notice", ...input }, ctx);
 const later = async (h: Host, minutes = 70) => { clock += minutes * 60_000; return tick(h); };
 
 beforeEach(() => { clock = START; vi.spyOn(Date, "now").mockImplementation(() => clock); });
@@ -91,13 +92,16 @@ describe("tell me when it says something", () => {
     expect(await later(h, 16)).toMatchObject({ matched: 1 });
     expect(h.toasts()[0].text).toBe("Tickets no longer says “Sold out”.");
   });
-  it("keeps going when asked to, and tells again only after it was false in between", async () => {
+  it("keeps going when asked to, and tells of the same words again only once the person has looked", async () => {
     const h = host();
     await create(h, { ask: "when it says “Book now”", once: false });
     const yes = { body: html("<p>Book now</p>") }, no = { body: html("<p>Closed</p>") };
     for (const site of [yes, yes, no, yes]) { h.state.site = site; await later(h); }
+    expect(h.toasts()).toHaveLength(1);
+    expect(h.watch()).toMatchObject({ status: "on", matches: 2 });
+    await watchActions["browser.watch.seen.v1"]({}, h.ctx());
+    for (const site of [no, yes]) { h.state.site = site; await later(h); }
     expect(h.toasts()).toHaveLength(2);
-    expect(h.watch().status).toBe("on");
   });
 });
 
@@ -115,7 +119,7 @@ describe("tell me of any change", () => {
     expect(checks[0]?.added).toEqual(["An extra show was added on Friday"]);
     expect(h.watch().status).toBe("on");
   });
-  it("tells of a page that rewrites itself once a day, and still keeps every event", async () => {
+  it("tells of a page that rewrites itself three times a day, and still keeps every event", async () => {
     const h = host();
     await create(h, {});
     for (let i = 0; i < 8; i++) { h.state.site = { body: html(`<p>Story ${"abcdefgh"[i]} is about a wholly different ${"abcdefgh"[i]}${"abcdefgh"[i]} matter</p>`) }; await later(h); }
@@ -286,7 +290,7 @@ describe("other apps", () => {
     await expect(watchActions["browser.watch.results.v1"]({ id: mine.watch.id }, h.ctx(trips))).rejects.toMatchObject({ code: "not_found" });
     expect((await watchActions["browser.watch.list.v1"]({}, h.ctx())).watches).toHaveLength(2);
     h.state.site = { body: html("<p>Book now</p>") };
-    expect(await later(h)).toMatchObject({ checked: 2, matched: 1 });
+    expect(await later(h)).toMatchObject({ checked: 2, matched: 2 });
     expect(h.toasts()).toHaveLength(1); // the quiet one is told to its app alone
     expect(h.invoked).toMatchObject([{ action: "trips.page.changed.v1", input: { event: { kind: "match", watch: { ref: "trip_1" } } } }]);
     expect((await watchActions["browser.watch.events.v1"]({}, h.ctx(trips))).events).toHaveLength(1);

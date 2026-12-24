@@ -164,6 +164,13 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     if (!opts.resume && !(await reopenClosedTab())) opts.say?.("There is no closed tab to bring back.");
     return;
   }
+  // The summary of watched pages (watch/updates.ts): all of them, on the page that lists them.
+  if (params.updates === true && params.tabId === undefined && params.url === undefined) {
+    if (opts.resume) return;
+    const open = tabs.value.tabs.find((t) => t.url === "mini://updates" && !t.private && !t.snoozedUntil);
+    await (open ? activate(open.id) : openTab("mini://updates"));
+    return;
+  }
   // Open beside requests an independent start page even when another pane owns the active tab.
   if (params.fresh === true && params.tabId === undefined && params.url === undefined) {
     if (!opts.resume) await openTab("mini://newtab");

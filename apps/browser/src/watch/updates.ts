@@ -1,0 +1,125 @@
+// What watched pages have to say that the person has not looked at, and telling them of it (docs/design/page-updates.md). When a
+// notice goes out is decided in core/updateSummary.ts; this file reads and keeps what that needs, sends, and sets the time of the next
+// look. It runs after every check and at the time it asked for, whichever comes first.
+//
+// "Looked at" is one time per watch, kept here for all of Mini: a change seen on any screen is seen on every one.
+import { noticeText as summaryText, plan, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
+import type { Watch, WatchEvent } from "./core/types";
+import { get, readEvents, readWatches } from "./store";
+import { noticeText, type TellCtx } from "./tell";
+
+export interface UpdatesCtx extends TellCtx { settings?: Record<string, unknown> }
+
+export const UPDATES_KV = { seen: "browser.watch.seen", told: "browser.watch.told" } as const;
+export const UPDATES_ID = "watch.updates", UPDATES_ACTION = "browser.watch.updates.tell.v1";
+const MINUTE = 60_000, TRIES = 8;
+
+export interface PageUpdate {
+  /** The watch's id. */
+  id: string;
+  url: string;
+  /** The page's name and its words (`quote`, `added`, `gone`) are the page's own: draw them as text. */
+  title: string;
+  ask: string;
+  quote?: string;
+  added?: string[];
+  gone?: string[];
+  at: number;
+  seenAt: number;
+  /** How often it changed since the person looked. */
+  times: number;
+  /** Told right away, not in the summary. */
+  rightAway: boolean;
+  /** Mini still looks at the page. False: it found what the person waited for, or its last day passed. */
+  goesOn: boolean;
+  /** The app that made the watch. */
+  appId?: string;
+}
+
+type Seen = Record<string, number>;
+const seenOf = (raw: unknown): Seen => {
+  const pages = raw && typeof raw === "object" ? (raw as { pages?: unknown }).pages : undefined;
+  return Object.fromEntries(Object.entries(pages && typeof pages === "object" ? pages : {}).filter((e): e is [string, number] => typeof e[1] === "number"));
+};
+
+interface News { watch: Watch; first: WatchEvent; last: WatchEvent; times: number; seenAt: number }
+/** The matches of each watch since the person looked. Those of a watch that is gone, or that another feature tells of, are left out. */
+function newsOf(watches: readonly Watch[], events: readonly WatchEvent[], seen: Seen): News[] {
+  const byId = new Map(watches.filter((w) => w.tell !== "quiet").map((w) => [w.id, w])), out = new Map<string, News>();
+  for (const e of events) {
+    const watch = byId.get(e.watch.id), seenAt = seen[e.watch.id] ?? watch?.createdAt ?? 0;
+    if (e.kind !== "match" || !watch || e.at <= seenAt) continue;
+    const had = out.get(watch.id);
+    out.set(watch.id, had ? { ...had, last: e, times: had.times + 1 } : { watch, first: e, last: e, times: 1, seenAt });
+  }
+  return [...out.values()].filter((n) => says(n) !== was(n)).sort((a, b) => b.last.at - a.last.at);
+}
+/** A mark that is the same whenever the page says the same, and the one for what it said when the person last looked. */
+const says = (n: News): string => n.last.added?.join("\n") || n.last.quote || `-${n.last.gone?.join("\n") ?? ""}`;
+const was = (n: News): string => n.first.gone?.join("\n") || "";
+
+const updateOf = ({ watch: w, last: e, times, seenAt }: News): PageUpdate => ({
+  id: w.id, url: w.url, title: w.title || e.watch.title, ask: w.ask, at: e.at, seenAt, times, rightAway: w.tell === "notice", goesOn: w.status === "on" || w.status === "paused",
+  ...(e.quote ? { quote: e.quote } : {}), ...(e.added ? { added: e.added } : {}), ...(e.gone ? { gone: e.gone } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}),
+});
+const changeOf = (n: News): PageChange => ({
+  watch: n.watch.id, title: n.watch.title || n.last.watch.title, url: n.watch.url, now: says(n), was: was(n), at: n.last.at, seenAt: n.seenAt,
+  rightAway: n.watch.tell === "notice", says: noticeText(n.last, n.watch),
+});
+
+async function readNews(ctx: UpdatesCtx): Promise<{ watches: Watch[]; news: News[] }> {
+  const [watches, events, seen] = await Promise.all([readWatches(ctx), readEvents(ctx), get<unknown>(ctx, UPDATES_KV.seen)]);
+  return { watches, news: newsOf(watches, events, seenOf(seen)) };
+}
+export const readUpdates = async (ctx: UpdatesCtx): Promise<PageUpdate[]> => (await readNews(ctx)).news.map(updateOf);
+
+const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: true, value: v });
+async function swap(ctx: UpdatesCtx, key: string, seen: unknown, value: unknown): Promise<boolean> {
+  return !!(await ctx.cap("storage.kv", "compareExchangeMany", { checks: { [key]: wrap(seen) }, entries: { [key]: value } }))?.swapped;
+}
+
+/** Marks watches as looked at now, or puts them back as they were before any look since their last news. Answers how many. */
+export async function setSeen(ctx: UpdatesCtx, ids: readonly string[], seen: boolean): Promise<number> {
+  for (let i = 0; i < TRIES; i++) {
+    const [raw, watches, events] = await Promise.all([get<unknown>(ctx, UPDATES_KV.seen), readWatches(ctx), readEvents(ctx)]);
+    const here = new Set(watches.map((w) => w.id)), pages = Object.fromEntries(Object.entries(seenOf(raw)).filter(([id]) => here.has(id)));
+    for (const id of ids) {
+      const last = events.filter((e) => e.kind === "match" && e.watch.id === id).at(-1);
+      pages[id] = seen ? Date.now() : last ? last.at - 1 : pages[id] ?? 0;
+    }
+    if (await swap(ctx, UPDATES_KV.seen, raw, { v: 1, pages })) return ids.length;
+  }
+  throw Object.assign(new Error("What you looked at kept changing. Try again."), { code: "conflict" });
+}
+
+/** Tells the person what is due and asks to be woken for the next. What was told is kept before it is sent: twice is worse than a notice lost to a crash. */
+export async function tellPerson(ctx: UpdatesCtx): Promise<{ sent: number; wakeAt: number | null }> {
+  // A host without `notify/dnd` still holds native notices back itself.
+  const dnd: Dnd = await ctx.cap("notify", "dnd", {}).then((d) => ({ on: d?.on === true, until: typeof d?.until === "number" ? d.until : null }), () => ({ on: false, until: null }));
+  for (let i = 0; i < TRIES; i++) {
+    const { watches, news } = await readNews(ctx), raw = await get<unknown>(ctx, UPDATES_KV.told), now = Date.now();
+    const watching = news.length > 0 || watches.some((w) => w.status === "on" && w.tell !== "quiet");
+    const p = plan(news.map(changeOf), readTold(raw, now), readPrefs(ctx.settings), now, dnd, watching);
+    if (JSON.stringify(p.told) !== JSON.stringify(raw) && !(await swap(ctx, UPDATES_KV.told, raw, p.told))) continue;
+    if (p.send) {
+      const one = p.send.pages.length === 1 ? news.find((n) => n.watch.id === p.send?.pages[0]?.watch) : undefined, quote = one?.last.quote?.replace(/^…|…$/g, "");
+      const params = one ? { url: one.watch.url, ...(quote ? { quote } : {}) } : { updates: true };
+      await ctx.cap("notify", "toast", { text: summaryText(p.send), action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params }, deliver: true });
+    }
+    await wakeAt(ctx, p.wakeAt);
+    return { sent: p.send?.pages.length ?? 0, wakeAt: p.wakeAt };
+  }
+  return { sent: 0, wakeAt: null }; // others kept telling meanwhile, and set the time
+}
+
+/**
+ * One entry of the host's schedule. It names a minute and no day: when that minute was missed for so long that the host skips it, it
+ * still comes the next day, not the next year.
+ */
+async function wakeAt(ctx: UpdatesCtx, at: number | null): Promise<void> {
+  const held = ((await ctx.cap("schedule", "list", {}))?.schedules as { id?: string; enabled?: boolean; spec?: { expr?: string } }[] | undefined)?.find((s) => s.id === UPDATES_ID);
+  if (at === null) { if (held) await ctx.cap("schedule", "remove", { id: UPDATES_ID }); return; }
+  const d = new Date(Math.ceil(at / MINUTE) * MINUTE), cron = `${d.getUTCMinutes()} ${d.getUTCHours()} * * *`;
+  if (held?.enabled !== false && held?.spec?.expr === cron) return;
+  await ctx.cap("schedule", "set", { id: UPDATES_ID, action: UPDATES_ACTION, cron, tzOffsetMinutes: 0, catchUp: true, enabled: true, label: "Tell you about the pages you watch" });
+}

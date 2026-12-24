@@ -64,8 +64,11 @@ export interface Watch {
   at?: string;
   /** Stop after the first match. */
   once: boolean;
-  /** `notice`: Mini tells the person. `quiet`: only the event is kept, for a feature that tells in its own way. */
-  tell: "notice" | "quiet";
+  /**
+   * `summary`: it waits for the person's one summary a day (docs/design/page-updates.md). `notice`: they asked to be told right away.
+   * `quiet`: only the event is kept, for a feature that tells in its own way.
+   */
+  tell: "summary" | "notice" | "quiet";
   /** The person agreed that the page's text goes to their model for this watch. */
   allowModel: boolean;
   owner: WatchOwner;
@@ -96,10 +99,6 @@ export interface Watch {
   via?: Via;
   /** A finding that waits for a second look before it counts (core/step.ts). */
   confirm?: { why: "less" | "gone"; at: number };
-  /** Matches of "any change" in a row: a page that rewrites itself all day. From RESTLESS on, at most one notice a day. */
-  streak?: number;
-  /** Notices are held until then (restless pages). Events are still kept. */
-  quietUntil?: number;
   /** Times the model was asked today. */
   asked?: { day: string; n: number };
 }
@@ -166,7 +165,6 @@ export const MEMORY_CHARS = 120_000;
 export const DEFAULT_DAYS = 90, DAYS_MAX = 366;
 /** Failed checks in a row before `trouble` is told; a page that is gone or behind a sign-in is told a check earlier. */
 export const TROUBLE_AFTER = 3;
-export const RESTLESS = 3;
 /** How soon a second look comes. */
 export const AGAIN_MS = BACKGROUND_LIMITS.everyMs;
 export const ASKS_A_DAY = 24;

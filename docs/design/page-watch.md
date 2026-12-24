@@ -40,8 +40,8 @@ what Mini will do (`means`).
 A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change`): then it goes on,
 and tells again when it was false in between, or when a new line makes it true again.
 
-A page that rewrites itself all day would tell of a change at every check. From the third in a row, there is one notice a day; every
-event is still kept.
+When the person hears of a match is decided apart from the watch, in [page-updates.md](page-updates.md): in one summary a day, or right
+away for the watches they marked. Every event is kept either way.
 
 ## Reading the page
 
@@ -91,11 +91,15 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks}`, newest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |
+| `browser.watch.updates.v1` | `{}` | `{updates}`: watched pages with news the person has not looked at, one row a page |
+| `browser.watch.seen.v1` | `{ids?, seen?}` | `{changed}`. The person looked, at these or at all; `seen: false` puts it back |
+| `browser.watch.updates.tell.v1` | `{}` | Sends what is due. The scheduler's own |
 | `browser.watch.tick.v1` | `{}` | The scheduler's own. Refused for agents and other apps |
 
 * `every`: `hour` (default), `day`, `week`, `month`, `30m`, `6h`, `2d` or minutes; 15 minutes to 31 days. `at: "08:00"` with a day or more.
 * `days`: how long it lasts, 1 to 366, 90 unless given.
-* `tell`: `notice` (default) shows a notice, also as a system notification when no Mini window is in front; `quiet` keeps only the event.
+* `tell`: `summary` (default) waits for the daily summary; `notice` tells right away, also as a system notification when no Mini window is
+  in front; `quiet` keeps only the event.
 * `ref`: the maker's own name for what the watch is about, given back with each event.
 * `call`: for an app, one of **its own** actions; the Browser runs it with `{event}` on a match.
 
@@ -128,7 +132,7 @@ waiting will not help (`gone`, `sign_in`).
 2. Far less text than last time, or words that disappeared, is `again`: a second look 15 minutes later decides.
 3. `settle` makes the new state, the check and the events. They are saved in **one** write, only if the watch is as it was when the check
    began. A watch the person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
-4. The notice (one for everything that matched in the same go), then every sink in `tell.ts`.
+4. Every sink in `tell.ts`, then, once for all that matched in the same go, what the person is told (`updates.ts`).
 
 Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>` (the lines of the last good check, 120,000 characters) and
 `.checks.<id>`.
@@ -141,7 +145,7 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>`
 | Watching one part of a page | A field on `Watch` and a step between `loadPage` and `look` that leaves only that part's lines in the `Reading` |
 | Prices, stock, dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge`. `Reading.data` holds the page's JSON-LD |
 | What is said about failures | `Problem.code`, the `trouble` and `recovered` events, and `problemWords` |
-| A daily summary | `tell: "quiet"`, or the events of the day from `events` |
+| A daily summary | Built: [page-updates.md](page-updates.md) |
 | A recipe, a table, a tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
 | Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
 | The agent | The actions as they are. Creating and checking ask first (`external`) |
