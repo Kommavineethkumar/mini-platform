@@ -17,12 +17,14 @@ const DRAG_GONE_MS = 700;
 /** Several lines that wait for a yes. `plain`: their days stay in the words. */
 interface Many { lines: string[]; plain?: boolean }
 interface Kept { text: string; off: string; ask: Many | null; note: string; lost: string | null }
+const NOTHING: Kept = { text: "", off: "", ask: null, note: "", lost: null };
 
 /**
  * A card that gets its first row is drawn another way, with a new box in it. The box that leaves hands over what is in it, and the
- * keyboard, to the one that takes its place in the same card, in the same moment.
+ * keyboard, to the one that takes its place in the same card, in the same moment. `flight`: words that were sent and are not answered
+ * yet, with what is left of them once they are. They are not handed over as words still to send: a second Enter would add them twice.
  */
-let handed: (Kept & { key: string; host: Element; focus: boolean }) | null = null;
+let handed: (Kept & { key: string; host: Element; focus: boolean; flight: Promise<Kept> | null }) | null = null;
 /** The widget the box is in. */
 const hostOf = (el: Element | null): HTMLElement | null => el?.closest<HTMLElement>(".wg, [data-widget]") ?? el?.closest<HTMLElement>(".wv") ?? null;
 
@@ -47,6 +49,7 @@ export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
   const yes = useRef<HTMLButtonElement>(null);
   const said = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const wants = useRef(false);
+  const flight = useRef<Promise<Kept> | null>(null);
   const sentAt = useRef(0);
   const now = useRef<Kept & { busy: boolean }>({ text, off, ask, note, lost, busy });
   now.current = { text, off, ask, note, lost, busy };
@@ -58,15 +61,28 @@ export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
   useEffect(() => () => clearTimeout(said.current), []);
   useLayoutEffect(() => {
     const h = handed, host = hostOf(root.current);
+    let here = true;
+    const put = (k: Kept) => { setText(k.text); setOff(k.off); setAsk(k.ask); setNote(k.note); setLost(k.lost); };
     if (h && h.key === key && h.host === host) {
       handed = null;
-      setText(h.text); setOff(h.off); setAsk(h.ask); setNote(h.note); setLost(h.lost);
+      put(h);
+      flight.current = h.flight;
+      void h.flight?.then((k) => {
+        if (flight.current === h.flight) flight.current = null;
+        if (!here || (!k.text && !k.ask)) return;
+        // It did not go: the words come back, or wait beside what has been typed since.
+        if (now.current.text.trim() || now.current.ask) { setLost(k.text || (k.ask?.lines.join(", ") ?? "")); setNote(k.note); }
+        else put(k);
+      });
       if (h.focus && focusFree()) { if (h.ask) wants.current = true; else box.current?.focus({ preventScroll: true }); }
     }
     return () => {
+      here = false;
+      const { busy: sent, ...kept } = now.current;
+      if (sent && flight.current) act?.typed?.write("");
       // Words that wait elsewhere are not kept twice.
-      if (act?.typed || !host) return;
-      const { busy: _, ...kept } = now.current, mine = { ...kept, key, host, focus: !!root.current?.contains(document.activeElement) };
+      if ((act?.typed && !flight.current) || !host) return;
+      const mine = { ...(sent ? NOTHING : kept), flight: flight.current, key, host, focus: !!root.current?.contains(document.activeElement) };
       handed = mine;
       setTimeout(() => { if (handed === mine) handed = null; }, 0);
     };
@@ -154,10 +170,15 @@ export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
       // The button that was pressed leaves with the words.
       if (focusFree() || root.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true });
     }, ADD_WAIT_MS);
+    const back: Kept = { ...NOTHING, text: words, off };
     let ok = false;
-    try { ok = (await run(call(words, !dated))) !== false; }
-    finally {
+    try {
+      const going = Promise.resolve(run(call(words, !dated))).then((r) => r !== false);
+      flight.current = going.then((went) => (went ? NOTHING : back), () => back);
+      ok = await going;
+    } finally {
       clearTimeout(wait);
+      flight.current = null;
       sentAt.current = Date.now();
       if (!late) { if (ok) { setText(""); setOff(""); } setBusy(false); box.current?.focus(); }
       else if (!ok) { setGone(false); if (now.current.text.trim()) setLost(words); else setText(words); }
@@ -168,16 +189,23 @@ export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
     if (!ask || !runMany || busy) return;
     const batch = ask.lines.slice(0, MANY_MAX), rest = ask.lines.slice(MANY_MAX);
     setBusy(true); setNote("");
-    let why: (string | null)[];
-    try { why = await runMany(batch.map((l) => call(l, ask.plain))); } catch { why = batch.map(() => ""); }
-    const failed = batch.flatMap((l, i) => (why[i] === null ? [] : [{ l, why: why[i] ?? "" }]));
-    const left = [...failed.map((f) => f.l), ...rest];
+    const going = (async (): Promise<Kept> => {
+      let why: (string | null)[];
+      try { why = await runMany(batch.map((l) => call(l, ask.plain))); } catch { why = batch.map(() => ""); }
+      const failed = batch.flatMap((l, i) => (why[i] === null ? [] : [{ l, why: why[i] ?? "" }]));
+      const left = [...failed.map((f) => f.l), ...rest];
+      const note = failed.length ? notAdded(batch.length - failed.length, failed.map((f) => f.why)) : "";
+      return left.length > 1 ? { ...NOTHING, note, ask: { ...ask, lines: left } } : { ...NOTHING, note, text: left[0] ?? "" };
+    })();
+    flight.current = going;
+    const left = await going;
+    flight.current = null;
     sentAt.current = Date.now();
     setBusy(false);
-    if (failed.length) setNote(notAdded(batch.length - failed.length, failed.map((f) => f.why)));
+    setNote(left.note);
     wants.current = true;
-    if (left.length > 1) setAsk({ ...ask, lines: left });
-    else { setAsk(null); setText(left[0] ?? ""); setOff(""); }
+    setAsk(left.ask);
+    if (!left.ask) { setText(left.text); setOff(""); }
   };
   /** Not a list after all: one line, as the box takes any text. */
   const asOne = () => {
