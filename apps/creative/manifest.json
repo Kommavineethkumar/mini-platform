@@ -220,6 +220,13 @@
       "default": false
     },
     {
+      "key": "labsCarry",
+      "type": "boolean",
+      "title": "Labs: Take a session to another project",
+      "description": "Select cards and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. You pick the place, and a sheet there shows everything before you add it. Names and votes never go along. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsFaces",
       "type": "boolean",
       "title": "Labs: Faces",

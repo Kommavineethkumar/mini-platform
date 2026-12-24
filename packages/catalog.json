@@ -28932,8 +28932,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.27.0",
-    "sha256": "c35ea52044e45d30e64c660a5322643d403e6a24e38b30c025f195692e732a91",
-    "size": 779954,
+    "sha256": "775b7fd09c58cf4d7f6c54545923cf8102cd0c918d05b8fd790aa060f6db06e9",
+    "size": 784521,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -29161,6 +29161,13 @@
           "type": "boolean",
           "title": "Labs: Sessions in your other projects",
           "description": "Under the list of sessions, Look in your other projects reads the lists of sessions in your other projects and workspaces, once, when you press. They show grouped by project, on now first, and opening one takes you to its project. Nothing is kept or changed, and nothing shows while you are presenting. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCarry",
+          "type": "boolean",
+          "title": "Labs: Take a session to another project",
+          "description": "Select cards and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. You pick the place, and a sheet there shows everything before you add it. Names and votes never go along. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -57106,14 +57113,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.37.0",
-    "sha256": "e58f7411ed5caaf5e2c4bb936c9b152e139d2a6a308fe8d6feed7b0c92ba23c5",
-    "size": 446640,
+    "version": "0.38.0",
+    "sha256": "4ae6d3a72494c9fca78d67c6cf0eb3127e468a72d7c0688158ad0b53168f0909",
+    "size": 447682,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.37.0",
+      "version": "0.38.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -58614,7 +58621,7 @@
           "key": "labsBring",
           "type": "boolean",
           "title": "Labs: Have things ready for a meeting",
-          "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. Other apps are only asked while you search. Off by default; also in Settings › Labs.",
+          "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. A note or file that was written in since last time says so. Other apps are only asked while you search, and Notes and Files about what is on the list while it is on screen. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
