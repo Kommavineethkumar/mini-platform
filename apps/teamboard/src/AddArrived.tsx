@@ -16,7 +16,7 @@ import type { ListItem } from "./TasksFromList";
 export function OriginLine({ from }: { from: Origin }) {
   const words = originWords(from), back = from.back;
   return <span class="arr-from"><Icon name="link" size={12} />
-    {back ? <LinkButton class="arr-words" onClick={() => { mini.ui.openView({ app: from.app, view: back.view, params: back.params }); }}>{words}</LinkButton> : <span class="arr-words">{words}</span>}</span>;
+    {back ? <LinkButton size="inline" tone="muted" underline="always" onClick={() => { mini.ui.openView({ app: from.app, view: back.view, params: back.params }); }}>{words}</LinkButton> : <span>{words}</span>}</span>;
 }
 
 /** The form could not be offered: why, in words, with the text still there to copy. */
@@ -113,7 +113,7 @@ export function AddArrived(p: AddArrivedProps) {
       <div class="arr" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); void add(); } }}>
         <ErrorNote error={error} />
         <Field label="Title" value={title} disabled={busy} onInput={(v) => edit(() => setTitle(v.slice(0, LIST_TITLE_MAX)))} onEnter={() => { void add(); }} />
-        <TextArea label="Notes" value={notes} rows={6} maxLength={LIST_NOTES_MAX} disabled={busy} resizable onInput={(v) => edit(() => setNotes(v))}
+        <TextArea label="Notes" value={notes} rows={arrival.notes ? 6 : 3} maxLength={LIST_NOTES_MAX} disabled={busy} resizable onInput={(v) => edit(() => setNotes(v))}
           hint={arrival.cut ? `The text is long, so only the first ${LIST_NOTES_MAX.toLocaleString("en-US")} characters are here.` : undefined} />
         <div class="arr-row">
           <Select label="Column" value={column} options={p.columns.map((c) => ({ value: c.id, label: c.name }))} disabled={busy} onChange={(v) => edit(() => setColumn(v))} />

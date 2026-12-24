@@ -899,9 +899,9 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .lst-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); min-width: 0; }
 
 /* Add as a task: what another app sent, as a task to check (AddArrived.tsx). Where it came from is also said on a personal task. */
-.arr-from { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
-.arr-from > .mini-icon, .arr-from > svg { flex: none; }
-.arr-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arr-from { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.arr-from > svg { flex: none; margin-top: var(--sp-05); }
+.arr-from > :last-child { min-width: 0; }
 .arr { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .arr-say { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .arr-row { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
