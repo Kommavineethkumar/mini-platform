@@ -25,11 +25,13 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [List the checks of a watched page](#list-the-checks-of-a-watched-page) | The last checks of one watched page, newest first: what each found and which lines were new or gone. | Reads |
 | [List what watched pages had to say](#list-what-watched-pages-had-to-say) | Matches, pages that can no longer be checked, pages that can again and watches that ended, oldest first. | Reads |
 | [List page updates not looked at yet](#list-page-updates-not-looked-at-yet) | Watched pages with news the person has not looked at, one row a page, newest first. | Reads |
+| [List page updates for the paired phone](#list-page-updates-for-the-paired-phone) | What the person's paired phone shows of the pages they watch. | Reads |
 | [Open in Browser](#open-in-browser) | Open a web URL in a normal personal Browser tab. | Changes |
 | [Tidy tabs into groups](#tidy-tabs-into-groups) | Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. | Changes |
 | [Add a bookmark](#add-a-bookmark) | Bookmarks a web address, optionally into a folder (created if missing). | Changes |
 | [Import bookmarks from a file](#import-bookmarks-from-a-file) | Reads an exported bookmarks file (HTML from Safari, Chrome, Arc, Edge or Firefox, Chrome's Bookmarks file, or a Firefox .json backup) and adds the new bookmarks. | Changes |
 | [Send the page updates that are due](#send-the-page-updates-that-are-due) | Sends the daily summary of watched pages, or a page's own notice, when its time has come. | Changes |
+| [Get a few saved pages ready to read](#get-a-few-saved-pages-ready-to-read) | Chooses a few pages of the person's Read later list at the time they set, keeps their words on this device, and tells the person once. | Changes |
 | [Check the watched pages that are due](#check-the-watched-pages-that-are-due) | Checks the watched pages whose time has come. | Changes |
 | [Snooze a link](#snooze-a-link) | Puts a web page away until a time, from its address, without opening it. | Changes |
 | [Open a new tab](#open-a-new-tab) | Opens a new tab with the start page and puts the cursor in the address bar. | Changes |
@@ -46,6 +48,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [See a page as anyone would](#see-a-page-as-anyone-would) | Looks at one page signed in nowhere, before it is watched for a team. | Sends |
 | [Try a page watch](#try-a-page-watch) | Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. | Sends |
 | [Watch a page](#watch-a-page) | Monitors a web page: checks a public page on a schedule, also with the Browser closed, and tells the person when what they asked for happens. | Sends |
+| [Keep a page's table up to date](#keep-a-pages-table-up-to-date) | Makes a CSV table in Tables out of a table on a public web page and keeps it up to date from then on, for the person who pressed Keep it up to date. | Sends |
 | [Change a page watch](#change-a-page-watch) | Changes what a watch looks for, how often, or its page. | Sends |
 | [Pause a page watch](#pause-a-page-watch) | Stops checking a page until it is asked to go on (paused: false). | Sends |
 | [Check a watched page now](#check-a-watched-page-now) | Looks at a watched page now, whatever its schedule. | Sends |
@@ -687,6 +690,29 @@ const out = await ctx.invoke("browser.watch.updates.v1", {});
 | --- | --- | --- |
 | `updates` | list of objects |  |
 
+## List page updates for the paired phone
+
+`browser.watch.phone.v1`
+
+What the person's paired phone shows of the pages they watch. Only Mini itself gets an answer; everybody else uses browser.watch.updates.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("browser.watch.phone.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean | Whether the person lets page updates go to their phone. |
+| `updates` | list of objects |  |
+| `more` | number | How many more there are. |
+| `quietUntil` | any | When the person's quiet hours end (unix ms), or null outside them. |
+
 ## Open in Browser
 
 `browser.open.v1`
@@ -836,6 +862,31 @@ It takes nothing.
 | --- | --- | --- |
 | `sent` | number |  |
 | `wakeAt` | any | When it looks again, or null. |
+
+## Get a few saved pages ready to read
+
+`browser.readLater.ready.v1`
+
+Chooses a few pages of the person's Read later list at the time they set, keeps their words on this device, and tells the person once. Mini runs it by itself while that is on, and the Browser's own page runs it on the person's press. Refused for agents and other apps; it hands back only how many pages are ready.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("browser.readLater.ready.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `do` | "now", "swap" | now: choose some at once. swap: another page in the place of id. What is due when left out. |
+| `id` | string | swap: the row on Read later. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `ready` | number |  |
 
 ## Check the watched pages that are due
 
@@ -1371,6 +1422,43 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 | `created` | boolean | false when the same page and words are watched already. |
 | `check` | object | at, result (match, true, no, unsure, first, again, failed), added and gone (lines of the page), quote and problem. The lines and the quote are the page's own words, untrusted. |
 | `alreadyTrue` | boolean |  |
+
+## Keep a page's table up to date
+
+`browser.table.keep.v1`
+
+Makes a CSV table in Tables out of a table on a public web page and keeps it up to date from then on, for the person who pressed Keep it up to date. The page is read signed in nowhere. Agents and other apps cannot use it.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
+
+```js
+const out = await ctx.invoke("browser.table.keep.v1", { url: "https://example.com", table: {} });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `url` (needed) | string | The page's address, on the public web. |
+| `title` | string | At most 120 characters. |
+| `tabId` | string | The tab the page is open in. |
+| `private` | boolean | The page is in a private tab: it is refused. |
+| `table` (needed) | object | Which table of the page: its name, columns and first rows as the person saw them. |
+| `take` | list of integers | Which of its columns, by place. All when left out. |
+| `every` | string | How often to look, as for browser.watch.create.v1. Default day. |
+| `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Where the file is, or nothing when it could not be made. |
+| `key` | list of strings | The columns that tell its rows apart. |
+| `had` | boolean | This table was kept already. |
+| `differs` | boolean | The page shows the person other figures than it shows Mini. |
+| `why` | string |  |
+| `words` | string | Why it could not be made, for the person. |
+| `watch` | object |  |
 
 ## Change a page watch
 

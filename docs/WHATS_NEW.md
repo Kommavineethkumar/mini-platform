@@ -54,9 +54,9 @@ This page says what you can do in Mini after the changes that reached `main` on 
 - **Ask for a look:** Ask named teammates to look at an item, get "Looks good" or "Needs changes" from each, and remind the ones who have not answered.
 - **Going away:** Say when you are back, who covers for you and what they should know, then hand your tasks, discussions and topics to a teammate in one go.
 - **Goals:** Give a workspace or project up to five goals linked to tasks and milestones, and see on Home how far each one is.
-- **Ask everyone a question:** Start a poll in a workspace or project, and everyone answers with one press on Home. Names show, and it closes by itself.
+- **Ask everyone a question:** Start a poll in a workspace or project, and everyone answers with one press on Home. Names show, it closes by itself, and what came out can go on the Board as a task.
 - **Look back at finished work:** Everyone says what went well, what did not and what to change, and the next steps go on the board. Names show.
-- **Team rules:** Set what Mini does by itself when a task is finished or given to somebody, or when a note or page is handed over, looks good or has a decision. It can add a task, tell a teammate, start a note or find a time. See what each rule did, take it back, or switch it off.
+- **Team rules:** Set what Mini does by itself when a task is finished, late or given to somebody, or when a note or page is handed over, looks good or has a decision. It can add a task or a label, tell a teammate, start a note or find a time. See what each rule did, take it back, or switch it off.
 - **Find a time:** Pick a teammate and get the next times when you are both free, with their local time, then invite them in one press.
 - **Share a room:** Send your room to a teammate, or make it the layout for the whole team if you manage the workspace or project.
 - **See your company's logo:** The workspace button and menu show your company's logo or colour.
@@ -290,7 +290,8 @@ In Labs, off until you turn them on:
 - **See all your tasks in one list:** My tasks can show your open tasks from every workspace, sorted by day. Switch: **My tasks everywhere**.
 - **Read your inbox faster:** Each conversation in Board's Inbox shows what is still asked, the dates in it and what was agreed, and you can put one aside until a day. Switch: **Conversations as briefs**.
 - **Handle many tasks at once:** Move or hand over several tasks in one go, paste a list to add up to 50 tasks, and set tasks to come round again every week or month. Switches: **Change several tasks**, **Tasks from a list**, **Tasks that come round**.
-- **Spot what needs attention:** See who has room, which cards have gone quiet, what changed since you last looked, and how many tasks are due on each of the next 14 days. Switches: **Who has room**, **Cards gone quiet**, **Since you last looked**, **Due dates ahead**.
+- **See who has room before you hand out work:** Each person's open tasks, on this board and the others you can open, stand beside their next two weeks: days away, hours busy and what is due. Hand a task over right there, with Undo. Also in the launcher, from the Dashboard's team week, and for the Agent. Nobody is ranked, and no event's title is shown. Switch: **Who has room**.
+- **Spot what needs attention:** See which cards have gone quiet, what changed since you last looked, and how many tasks are due on each of the next 14 days. Switches: **Cards gone quiet**, **Since you last looked**, **Due dates ahead**.
 
 ### Schedule
 

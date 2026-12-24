@@ -104,6 +104,13 @@ describe("What your team can do", () => {
     expect(groups().flat()).not.toContain("Say you are going away");
     expect(groups().flat()).toContain("Find out who to ask");
   });
+  it("tells somebody who may only look what they can read", () => {
+    act(() => be("viewer"));
+    expect(groups()[0]).toEqual(["Work together", "Find what your team talks about", "See who is here now", "Open what your team works from", "See what happens here by itself", "See what everyone was asked"]);
+    act(() => openCanDo());
+    act(() => row("See what happens here by itself").click());
+    expect(rulesSheet.value).not.toBeNull();
+  });
 
   it("opens Labs at the switches for a team", () => {
     act(() => openCanDo());
