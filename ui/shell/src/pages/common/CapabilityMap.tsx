@@ -132,6 +132,10 @@ export function CapabilityMap(props: CapabilityMapProps) {
             const el = e.target as Element | null;
             setFocused(el?.matches?.(":focus-visible") ? el.closest("[data-cap]")?.getAttribute("data-cap") ?? undefined : undefined);
           }}
+          onKeyUp={(e) => {
+            // WebKit does not call focus moved by a script (the arrows here) focus-visible: the key that brought it says so.
+            if (/^(Tab|Arrow|Home$|End$)/.test(e.key)) setFocused((e.target as Element | null)?.closest?.("[data-cap]")?.getAttribute("data-cap") ?? undefined);
+          }}
           onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setFocused(undefined); }}>
           <div class="cmap-areas" {...grid.props}>
             {areas.map((a) => (
