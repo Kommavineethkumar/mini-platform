@@ -43,7 +43,7 @@ export interface PlaceHost {
   /** The full action (with its input schema), or null when no app offers it now. */
   action(appId: string, id: string): Promise<ActionInfo | null>;
   /** Runs as the person; the launcher is still open. Answers whether it was done. */
-  run(a: ActionInfo, input: Record<string, unknown>, asked: boolean): Promise<boolean>;
+  run(a: ActionInfo, input: Record<string, unknown>, asked: boolean, what?: string): Promise<boolean>;
   open(appId: string, view: string, params?: Record<string, unknown>): void;
   copy(text: string): void;
   insert(text: string): void;
@@ -323,7 +323,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
   const empty = listed && !listed.sections.length ? listed.empty : undefined;
   const offered = (screen?.screen === "detail" ? screen.actions : empty?.action ? [empty.action] : cur?.actions) ?? [];
   now.current.main = offered.slice(0, 2);
-  const actions = rowActions(offered);
+  const actions = rowActions(offered, cur?.title);
 
   const openMenu = (it: LauncherItem | undefined, of: RowAction[]) => { if (of.length) setMenu({ title: it?.title ?? title, actions: of }); };
   const title = screen?.title ?? place.title;
@@ -344,7 +344,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
     if (keyIs("Mod+Enter", e)) { stop(); if (!stale) actions[1]?.run(); return; }
     if (e.key === "Enter") { stop(); if (!stale) actions[0]?.run(); return; }
     const digit = /^[1-9]$/.test(e.key) && keyIs(`Mod+${e.key}`, e) ? Number(e.key) - 1 : -1;
-    if (digit >= 0) { stop(); const it = behind || slipped("ids") ? undefined : items[digit]; if (it) { select(digit); if (it.actions?.[0]) void press(it.actions[0]); } return; }
+    if (digit >= 0) { stop(); const it = behind || slipped("ids") ? undefined : items[digit]; if (it) { select(digit); if (it.actions?.[0]) void press(it.actions[0], it.title); } return; }
     const to = moveBy(e.key, at, items.length, grid ? columns(list.current) : 1);
     if (to !== null && !(q && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) { stop(); go(to); return; }
     const own = actions.find((a) => a.key && keyIs(a.key, e));
@@ -370,7 +370,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
             {sections.map((s, i) => (
               <div key={i} role="group" aria-label={s.title ?? title} class="lp-sec">
                 {s.title && <div class="pal-sec" aria-hidden="true">{s.title}</div>}
-                {s.items.map((it) => <Row key={it.id} id={itemId(it)} it={it} grid={grid} selected={it === cur} onHover={() => { if (it !== cur) select(items.indexOf(it)); }} onPress={() => { select(items.indexOf(it)); if (it.actions?.[0] && !slipped("ids")) void press(it.actions[0]); }} onMenu={() => { select(items.indexOf(it)); openMenu(it, rowActions(it.actions ?? [])); }} />)}
+                {s.items.map((it) => <Row key={it.id} id={itemId(it)} it={it} grid={grid} selected={it === cur} onHover={() => { if (it !== cur) select(items.indexOf(it)); }} onPress={() => { select(items.indexOf(it)); if (it.actions?.[0] && !slipped("ids")) void press(it.actions[0], it.title); }} onMenu={() => { select(items.indexOf(it)); openMenu(it, rowActions(it.actions ?? [])); }} />)}
               </div>
             ))}
             {!shown && !error && <Waiting />}
