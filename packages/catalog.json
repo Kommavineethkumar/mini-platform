@@ -41323,14 +41323,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.33.0",
+    "version": "1.34.0",
     "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
     "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.33.0",
+      "version": "1.34.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44267,6 +44267,13 @@
           "type": "boolean",
           "title": "Labs: Format the words you choose",
           "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNoteComments",
+          "type": "boolean",
+          "title": "Labs: Comments on the text",
+          "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],

@@ -370,7 +370,8 @@ export type LabId =
   | "repeatrun"
   | "printnote"
   | "teamnote"
-  | "foldercheckpoint" | "comparesourcesprintnote";
+  | "notecomments"
+  | "foldercheckpoint";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -2037,6 +2038,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Adds Today to a team's notes: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type, and arrows walk between the days.",
     where: "Notes in a team workspace or project, top of the list: \"Today\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsTeamToday" },
+  },
+  {
+    id: "notecomments",
+    name: "Comments on the text",
+    sentence: "Choose words in a team's shared note and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they reply, name each other with @, and resolve. A teammate you name is told in their inbox. A comment stays with its words as the text changes, and is kept when they are removed.",
+    where: "Open note of a team: choose words and press \"Comment\", or More, \"Comments on the text\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsNoteComments" },
   },
   {
     id: "filepreviews",
