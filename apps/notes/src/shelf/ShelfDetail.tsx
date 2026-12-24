@@ -32,7 +32,7 @@ export function ShelfDetail({ shelf, entry, compact, onOpen }: { shelf: Shelf; e
   if (gone) {
     return (
       <section class="editor shelf-detail" aria-label={entry.label}>
-        {back && <div class="bar">{back}<span class="grow" /></div>}
+        {back && <div class="bar">{back}<span class="grow">{entry.label}</span></div>}
         <div class="center"><Empty icon="info" title={`Not in ${entry.label.toLowerCase()} any more`} sub={`${app} no longer lists it here.`} /></div>
       </section>
     );
@@ -41,7 +41,7 @@ export function ShelfDetail({ shelf, entry, compact, onOpen }: { shelf: Shelf; e
     const reason = d?.reason && d.reason !== "absent" ? reasonWords(d.reason, app) : null;
     return (
       <section class="editor shelf-detail" aria-label={entry.label}>
-        {back && <div class="bar">{back}<span class="grow" /></div>}
+        {back && <div class="bar">{back}<span class="grow">{entry.label}</span></div>}
         <div class="center"><Empty icon="info" title={reason?.title ?? "Item details unavailable"}
           sub={reason?.sub ?? `${app} did not confirm whether this item is still here.`}
           action={reason?.retry && d ? <Button size="sm" icon="refresh" onClick={() => shelf.retryDetail(d)}>Retry item details</Button> : undefined} /></div>
@@ -51,8 +51,8 @@ export function ShelfDetail({ shelf, entry, compact, onOpen }: { shelf: Shelf; e
   if (!item) {
     return (
       <section class="editor shelf-detail" aria-label={entry.label} aria-busy="true">
-        {back && <div class="bar">{back}<span class="grow" /></div>}
-        {slow && <div class="skel"><Skeleton width="60%" height={14} /><Skeleton /><Skeleton width="80%" /></div>}
+        {back && <div class="bar">{back}<span class="grow">{entry.label}</span></div>}
+        {slow && <div class="shelf-article"><Skeleton width="30%" height={14} /><Skeleton width="70%" height={20} /><Skeleton /><Skeleton width="80%" /></div>}
       </section>
     );
   }
@@ -86,13 +86,14 @@ export function ShelfDetail({ shelf, entry, compact, onOpen }: { shelf: Shelf; e
           : item.snippet && <p class="shelf-text">{item.snippet}</p>}
         {facts.length > 0 && (
           <div class="shelf-facts">
-            <h2 class="cap">Where this came from</h2>
+            {/* The row's own few facts are not a source: only what the app itself answered is "Where this came from". */}
+            <h2 class="cap">{d?.value?.facts ? "Where this came from" : "Details"}</h2>
             <dl>
               {facts.map((f) => <div key={f.label} class="fact"><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
             </dl>
           </div>
         )}
-        {d?.reason && d.reason !== "absent" && <div>
+        {d?.reason && d.reason !== "absent" && <div class="shelf-retry">
           <p class="shelf-note">{`${app} did not give more about this one right now.`}</p>
           {reasonWords(d.reason, app).retry && <Button size="sm" icon="refresh" onClick={() => shelf.retryDetail(d)}>Retry item details</Button>}
         </div>}

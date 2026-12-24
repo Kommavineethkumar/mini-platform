@@ -137,12 +137,22 @@ export function NeedsYou({ model }: { model: GlanceModel }) {
   );
 }
 
+/**
+ * A running focus session's own line. It says how long was left when the session started and does not move, so where the Focus
+ * widget's row says how long is left now, that row says it alone.
+ */
+const FOCUS_ENTRY = "dev.mini.focus/@island";
+const activitiesOf = (m: GlanceModel, withRows?: boolean) => {
+  const row = withRows && m.widgets.some((w) => w.appId === "dev.mini.focus" && w.widget === "active" && w.text);
+  return menubarActivities(m).shown.filter((a) => !row || a.ended || a.key !== FOCUS_ENTRY);
+};
+
 /** What is running besides the Agent's runs (a copy, a timer), as rows of Working now. */
-function Activities({ model }: { model: GlanceModel }) {
+function Activities({ list }: { list: ReturnType<typeof activitiesOf> }) {
   const { busy, failed, run } = useActs();
   return (
     <>
-      {menubarActivities(model).shown.map((a) => (
+      {list.map((a) => (
         <div class={`mb-act${a.ended ? " ended" : ""}`} key={a.key}>
           <button type="button" class="mb-act-main" aria-label={`${a.appName}: ${a.title}`} onClick={() => open({ appId: a.appId })}>
             <span class="mb-act-ico" style={a.tint ? { color: `var(--${a.tint})` } : undefined}><Icon name={a.icon ?? "zap"} size={15} /></span>
@@ -167,15 +177,17 @@ function Activities({ model }: { model: GlanceModel }) {
   );
 }
 
-/** What a row's app is drawn as here: the apps this list comes from have their own kit icon. */
-const ROW_ICON: Record<string, string> = { "dev.mini.agent": "agent", "dev.mini.terminal": "term", "dev.mini.builder": "puzzle", "dev.mini.notes": "note" };
+/** What a row's app is drawn as here: the apps these lists mostly come from have their own kit icon. */
+const ROW_ICON: Record<string, string> = { "dev.mini.agent": "agent", "dev.mini.terminal": "term", "dev.mini.builder": "puzzle", "dev.mini.notes": "note",
+  "dev.mini.schedule": "cal", "dev.mini.focus": "clock", "dev.mini.teamboard": "kanban" };
 export const rowIcon = (appId: string): string => ROW_ICON[appId] ?? "zap";
 
-/** Runs at work and running activities, together: one list of what Mini is doing now. */
-export function WorkingNow({ model }: { model: GlanceModel }) {
+/** Runs at work and running activities, together: one list of what Mini is doing now. `withRows`: the widget rows are on this view too. */
+export function WorkingNow({ model, withRows }: { model: GlanceModel; withRows?: boolean }) {
   const { busy, failed, run } = useActs();
   const work = model.work ?? [];
-  if (!work.length && !menubarActivities(model).shown.length) return null;
+  const activities = activitiesOf(model, withRows);
+  if (!work.length && !activities.length) return null;
   return (
     <section class="mb-sec" aria-label="Working now">
       <h2 class="mb-h">Working now</h2>
@@ -194,7 +206,7 @@ export function WorkingNow({ model }: { model: GlanceModel }) {
           {failed[w.key] && <div class="mb-err" role="alert">{failed[w.key]}</div>}
         </div>
       ))}
-      <Activities model={model} />
+      <Activities list={activities} />
     </section>
   );
 }
@@ -245,7 +257,7 @@ export function StatusRow({ model }: { model: GlanceModel }) {
         </div>
       )}
       {model.widgets.map((w) => (
-        <ListRow key={`${w.appId}/${w.widget}`} title={w.title} meta={w.text} onClick={() => open({ appId: w.appId })}
+        <ListRow key={`${w.appId}/${w.widget}`} icon={rowIcon(w.appId)} title={w.title} meta={w.text} onClick={() => open({ appId: w.appId })}
           actions={w.library ? <button type="button" class="btn sm" aria-label={`Open in Library: ${w.title}`} onClick={() => open(w.areas?.length ? { library: w.appId, areas: w.areas } : { library: w.appId })}>Open in Library</button> : undefined} />
       ))}
     </section>

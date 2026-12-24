@@ -18,7 +18,7 @@ export const EXAMPLES: readonly { label: string; text: string }[] = [
 export const WORK_STARTERS: readonly { label: string; icon: string; gives: string; text: string }[] = [
   { label: "Project tracker", icon: "kanban", gives: "Projects and what is due",
     text: "A project tracker for the work I look after. Keep each project with its owner, status, due date and notes, and a list of tasks inside it. Give me a board by status, a list I can search and filter by owner, and a page for each project where I can edit everything. Show how many tasks are due this week in a widget." },
-  { label: "Request desk", icon: "list", gives: "What people ask for, and who has it",
+  { label: "Request desk", icon: "list", gives: "Requests and who has them",
     text: "A request desk my team can use together. Keep each request with who asked, what they need, how urgent it is, who is on it, its status and a due date. Show open requests with the most urgent first, a view of mine, search and filters by person or status, and open one to edit it and add notes. Keep finished requests on their own page, and remind me when one is due." },
   { label: "Team leave", icon: "cal", gives: "Who is away and when",
     text: "A team leave calendar we keep up to date together. Keep each person with their days for the year, and each time off with its dates and whether it is agreed. Show who is away this week, a month calendar, and a page for each person with the days they have left. Let me filter by person and edit or remove a booking, and show who is away today in a widget." },

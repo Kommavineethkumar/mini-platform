@@ -23,9 +23,9 @@
 .set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); overflow-wrap: break-word; }
 .set-row .wh { font-size: var(--fs-sm); color: var(--ink2); margin-top: var(--sp-05); overflow-wrap: break-word; }
 .set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; }
-/* Drawn 18px; the press area reaches 24px. */
+/* Drawn 18px; the press area reaches 24px, and a finger's 40px (or with Bigger targets on). */
 .set-help-btn { position: relative; }
-.set-help-btn::before { content: ""; position: absolute; inset: -3px; border-radius: inherit; }
+.set-help-btn::before { content: ""; position: absolute; inset: calc((18px - max(24px, var(--hit-sm))) / 2); border-radius: inherit; }
 .set-help-btn:hover, .set-help-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
 /* The tip a "?" opens: floats under it, over the rows below, so nothing on the page moves. It looks like the kit's tooltip
    but holds a sentence or two (and the odd code word), so it is wider and wraps; it takes presses (it can be pinned open). */
@@ -65,16 +65,17 @@
 /* A setting your organisation sets (Setting's `lock`, flow SET-35): the lock line under the words, and the control kept in view
    but dimmed and out of reach (a disabled fieldset), so the value it holds still reads. */
 .set-lock { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
-.set-lock-ctl { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); opacity: .55; }
+.set-lock-ctl { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); opacity: var(--op-strong); --op-disabled: 1; }
 /* A choice card (SettingsUi Choice: agent mode, tunnel, provider): a radio drawn as a raised card with a dot at its end.
    Chosen, the card takes an accent ring and the dot fills with the accent. The ring is a shadow so the card keeps its size. */
 .set-choice { display: flex; gap: var(--sp-25); align-items: flex-start; width: 100%; padding: var(--sp-3) var(--sp-35); border: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); text-align: start; transition: box-shadow var(--dur-fast) var(--ease); }
 .set-choice[data-selected] { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow); }
-/* Disabled by its own prop only; inside a locked setting's fieldset the fieldset already dims it once. */
-.set-choice[disabled] { opacity: var(--op-disabled); }
 .set-choice-tx { flex: 1; min-width: 0; }
 .set-choice-t { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .set-choice-s { display: block; font-size: var(--fs-sm); margin-top: var(--sp-05); }
+/* Disabled by its own prop only; inside a locked setting's fieldset the fieldset already dims it once. The mark, the title and the
+   dot dim; the line under the title does not, since it says what the choice is and why it cannot be picked. */
+.set-choice[disabled] > :not(.set-choice-tx), .set-choice[disabled] .set-choice-t { opacity: var(--op-disabled); }
 /* The dot: a hairline ring; chosen, a thick accent ring that leaves a small centre (--sp-15) open. */
 .set-choice-dot { --dot: var(--sp-4); width: var(--dot); height: var(--dot); flex: none; margin-top: var(--sp-05); border-radius: var(--r-round); box-shadow: inset 0 0 0 var(--bw-md) var(--hair3); transition: box-shadow var(--dur-base) var(--ease); }
 .set-choice[data-selected] .set-choice-dot { box-shadow: inset 0 0 0 calc((var(--dot) - var(--sp-15)) / 2) var(--accent); }
