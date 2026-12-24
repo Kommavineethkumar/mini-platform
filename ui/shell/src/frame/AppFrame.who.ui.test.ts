@@ -50,11 +50,11 @@ it("leaves a view that is up where it is", async () => {
   await says({ type: "collab.who", item: "Second" });
   expect(seeSheet.value).toBe(up);
 });
-it("opens for the team's place from an app in its personal copy", async () => {
+it("opens nothing for a personal copy, which only the person can see", async () => {
   act(() => { setAppCollabMode(appId, "personal"); });
   await open();
   await says({ type: "collab.who" });
-  expect(seeSheet.value).toMatchObject({ scope: { kind: "workspace" } });
+  expect(seeSheet.value).toBeNull();
 });
 it("opens nothing for a view that is not on show", async () => {
   await open(true);

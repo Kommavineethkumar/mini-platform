@@ -886,7 +886,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "collab.mode":
       return d.mode === "personal" || d.mode === "team" ? { type: "collab.mode", mode: d.mode } : null;
     case "collab.who": { // a name that cannot be shown reads as none: the view still says who can see the place
-      const item = typeof d.item === "string" ? [...d.item.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, 120).join("") : "";
+      const item = parseSharedItem({ key: "n", title: d.item })?.title;
       return { type: "collab.who", ...(item ? { item } : {}), ...(d.ask === true ? { ask: true } : {}) };
     }
     case "announce": {

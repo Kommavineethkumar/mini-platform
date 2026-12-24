@@ -140,12 +140,12 @@ it("another window of mine that was first is no failure, and a refusal says why 
   expect(card()?.textContent).toContain("You are still down as helping.");
 });
 
-it("a viewer reads it and has nothing to press", async () => {
+it("a viewer reads it and can only ask for access", async () => {
   join(true);
   await mount(App);
   await inRoom(() => { helps("u1", "api keys", "u3", "Cara"); });
   expect(said("API keys")).toBe("Asha · 3 hours ago · Cara is helping");
-  expect(card()?.querySelector("button")).toBeNull();
+  expect([...card()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Ask for access…"]);
   expect(card()?.textContent).toContain("view only, so you cannot offer to help here");
 });
 
