@@ -177,6 +177,8 @@ pub struct PageAuto {
     mutations: std::sync::atomic::AtomicUsize,
     /// Addresses the host asked this page to open; the newest one is in charge of it ([`PageAuto::ask_nav`]).
     asked: std::sync::atomic::AtomicU64,
+    /// Pictures being taken of the page while nobody looks at it (chromium/agentops.rs `FramesForCapture`).
+    pub captures: std::sync::atomic::AtomicUsize,
     /// Names of the permission hook's binding and answer function in the page.
     pub bind: String,
     pub done: String,
@@ -200,6 +202,7 @@ impl PageAuto {
             signal: tokio::sync::Notify::new(),
             mutations: std::sync::atomic::AtomicUsize::new(0),
             asked: std::sync::atomic::AtomicU64::new(0),
+            captures: std::sync::atomic::AtomicUsize::new(0),
             bind: format!("__mp_{nonce}"),
             done: format!("__md_{nonce}"),
             watch_bind: format!("__mw_{nonce}"),

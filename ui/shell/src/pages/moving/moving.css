@@ -14,14 +14,14 @@
 .mv-box[data-state="unpacked"] .mv-tape, .mv-box[data-state="left"] .mv-tape { opacity: 0; }
 .mv-box[data-state="moving"] .mv-tape { background: var(--sel); }
 .mv-box[data-state="unavailable"], .mv-box[data-state="left"] { background: var(--wash); }
+.mv-title h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 /* A box that will not come along: a quieter icon and title. Its count, its status and its rule stay readable, since they say why. */
-.mv-box:is([data-state="unavailable"], [data-state="packed"][data-bring="no"]) .mv-ic { opacity: var(--op-disabled); }
 .mv-box:is([data-state="unavailable"], [data-state="packed"][data-bring="no"]) .mv-title h3 { color: var(--muted); }
 
 .mv-head { display: flex; align-items: center; gap: var(--sp-2); }
 .mv-ic { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-md); background: var(--wash); color: var(--ink); }
+.mv-box:is([data-state="unavailable"], [data-state="packed"][data-bring="no"]) .mv-ic { opacity: var(--op-disabled); }
 .mv-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.mv-title h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .mv-count { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .mv-status { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); text-align: right; }
 .mv-box[data-state="unpacked"] .mv-status, .mv-box[data-state="sealed"] .mv-status { color: var(--ok-ink); }

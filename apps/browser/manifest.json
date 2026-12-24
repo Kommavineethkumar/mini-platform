@@ -5402,8 +5402,8 @@
     {
       "key": "labsPageOffers",
       "type": "boolean",
-      "title": "Labs: Add from a page: events, people, recipes",
-      "description": "Lists what a page has on it, like an event, a recipe, a person, an address or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
+      "title": "Labs: Add from a page: events, people, recipes, bills",
+      "description": "Lists what a page has on it, like an event, a recipe, a person, an address, a subscription, a bill or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -42,7 +42,7 @@ export const MAX_REASONS = 3;
 export const MAX_SCAN_CHARS = 400_000;
 
 // Zero-width and other invisible format characters are a common way to split a phrase so a plain match misses it.
-export const INVISIBLE = /[­͏؜ᅟᅠ឴឵᠎​-‏‪-‮⁠-⁯ㅤ︀-️﻿ﾠ]/g;
+export const INVISIBLE = /[\ufe00-\ufe0f\u034f\u17b4\u17b5\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0]/g;
 
 /** The text as the scanner sees it: invisible characters removed, compatibility forms folded (full-width letters, ligatures). */
 export function normalizeForScan(text: string): string {
