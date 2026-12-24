@@ -22,7 +22,8 @@ describe("admit", () => {
 
   it("lets go of a page left open by a Mini that quit", () => {
     const open = started(emptyLedger(NOW), "a", NOW);
-    expect(why(open, calm, ask, NOW + L.loadMs * 2)).toBe("go");
+    expect(why(open, calm, ask, NOW + 2 * MIN)).toBe("open");
+    expect(why(open, calm, ask, NOW + 3 * MIN)).toBe("go");
   });
 
   it("waits while memory is short, also for a check the person asked for", () => {

@@ -117,16 +117,16 @@ export const shown = (w: Watch): ShownWatch => ({ ...w, title: w.title || hostNa
 // ------------------------------------------------------------------ the schedule
 
 /** One entry of the host's scheduler for all watches, there only while something is watched. Written only when it has to change. */
-async function syncSchedule(ctx: Ctx, watches: readonly Watch[]): Promise<void> {
-  const every = tickMinutes(watches);
+async function syncSchedule(ctx: Ctx, watches: readonly Watch[], behind = false): Promise<void> {
+  const every = tickMinutes(watches, behind);
   const held = ((await ctx.cap("schedule", "list", {}))?.schedules as { id?: string; enabled?: boolean; spec?: { kind?: string; minutes?: number } }[] | undefined)?.find((s) => s.id === TICK_ID);
   if (every === null) { if (held) await ctx.cap("schedule", "remove", { id: TICK_ID }); return; }
   if (held?.enabled && held.spec?.kind === "every" && held.spec.minutes === every) return;
   await ctx.cap("schedule", "set", { id: TICK_ID, action: TICK_ACTION, every: `${every}m`, enabled: true, label: "Check the pages you watch" });
 }
 
-/** What is known about the computer now. A place for battery, memory and "Pause background work" (core/backgroundLimits.ts `Conditions`). */
-const conditions = async (_ctx: Ctx): Promise<Conditions> => ({});
+/** Free memory, a busy processor, the battery and "Pause background work" (core/backgroundLimits.ts). An older Mini cannot say: nothing waits then. */
+const conditions = async (ctx: Ctx): Promise<Conditions> => ((await ctx.cap("host.webview", "conditions", {}).catch(() => null)) as Conditions | null) ?? {};
 
 // ------------------------------------------------------------------ one check
 
@@ -144,10 +144,10 @@ async function askModel(ctx: Ctx, text: string): Promise<unknown> {
 type Ran = { watch: Watch; check: Check; events: WatchEvent[]; notice: boolean };
 
 /** Read the page, judge it, save it. Null when the watch changed meanwhile. Telling is the caller's. */
-async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }): Promise<{ ran: Ran | null; bytes: number }> {
+async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }, power: Conditions["power"], waiting: boolean): Promise<{ ran: Ran | null; bytes: number }> {
   const from = Date.now();
-  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), allowed })]);
-  const took = () => ({ now: Date.now(), ms: Date.now() - from });
+  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), allowed, waiting })]);
+  const took = () => ({ now: Date.now(), ms: Date.now() - from, ...(power ? { power } : {}) });
   let watch = w, s: Settled;
   if (!page.ok) s = failed(w, page.problem, { ...took(), ...(page.retryAfter ? { retryAfter: page.retryAfter } : {}) });
   else {
@@ -174,13 +174,14 @@ async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes
 
 /** A check within what background pages may cost. `held` says until when it has to wait. */
 async function checkOne(ctx: Ctx, w: Watch, byPerson: boolean): Promise<{ ran: Ran | null } | { held: number }> {
+  const computer = await conditions(ctx);
   const now = Date.now(), ledger = (await get<Ledger>(ctx, WATCH_KV.ledger)) ?? emptyLedger(now);
-  const may = admit(ledger, { dueAt: w.nextAt ?? now, byPerson }, now, await conditions(ctx));
+  const may = admit(ledger, { dueAt: w.nextAt ?? now, byPerson }, now, computer);
   if (!may.go) return { held: may.retryAt };
   await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: started(ledger, w.id, now) });
   let bytes: number | undefined;
   try {
-    const r = await runCheck(ctx, w, may);
+    const r = await runCheck(ctx, w, may, computer.power, byPerson);
     bytes = r.bytes;
     return { ran: r.ran };
   } finally {
@@ -341,7 +342,7 @@ export const watchActions = {
       }
     } finally {
       await notify(ctx, matched).catch(() => {});
-      await syncSchedule(ctx, await readWatches(ctx)).catch(() => {});
+      await syncSchedule(ctx, await readWatches(ctx), checked < due.length).catch(() => {});
     }
     return { checked, matched: matched.length, waiting: Math.max(0, due.length - checked) };
   },

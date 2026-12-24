@@ -1,5 +1,5 @@
 // When a watch is checked next, and how to say it. Pure.
-import { nextCheckAt } from "../../core/backgroundLimits";
+import { nextCheckAt, type Power } from "../../core/backgroundLimits";
 import { lasting } from "./health";
 import { DAY, EVERY_MAX, EVERY_MIN, EVERY_WORDS, HOUR, MINUTE, type ProblemCode, type Watch } from "./types";
 
@@ -28,10 +28,10 @@ function snapped(t: number, at: string, after: number): number {
   return near[0] ?? t;
 }
 
-/** The next check after a good one at `now`. */
-export function nextCheck(w: Pick<Watch, "every" | "at">, now: number): number {
+/** The next check after a good one at `now`. On the battery a page is looked at once an hour at most. */
+export function nextCheck(w: Pick<Watch, "every" | "at">, now: number, power?: Power): number {
   // Without a time of day, on a mark shared with the other watches, so the computer wakes once for several pages.
-  return w.at && w.every >= 1440 ? snapped(now + w.every * MINUTE, w.at, now + MINUTE) : nextCheckAt(now, w.every * MINUTE);
+  return w.at && w.every >= 1440 ? snapped(now + w.every * MINUTE, w.at, now + MINUTE) : nextCheckAt(now, w.every * MINUTE, power ? { power } : {});
 }
 
 /**
@@ -52,8 +52,9 @@ export function retryAfterMs(v: string | undefined, now: number): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** How often the host must wake the watcher: every 5 minutes while something is checked more than once an hour, else every 15. */
-export const tickMinutes = (watches: readonly Pick<Watch, "status" | "every" | "nextAt">[]): number | null => {
+/** How often the host must wake the watcher: every 5 minutes while something is checked more than once an hour or the last go did not
+ *  get to everything (`behind`), else every 15. */
+export const tickMinutes = (watches: readonly Pick<Watch, "status" | "every" | "nextAt">[], behind = false): number | null => {
   const on = watches.filter((w) => w.status === "on");
-  return on.length ? (on.some((w) => w.every < 60) ? 5 : 15) : null;
+  return on.length ? (behind || on.some((w) => w.every < 60) ? 5 : 15) : null;
 };

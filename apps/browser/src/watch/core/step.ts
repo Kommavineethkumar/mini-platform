@@ -1,5 +1,6 @@
 // One check, from what was read to what is told: the only place that decides that a watch matched, failed or ends. Pure, so every case
 // is a test. watch/worker.ts reads the page, asks the model when `look` says so, and saves what `settle` answers.
+import type { Power } from "../../core/backgroundLimits";
 import { nextAfterFail, nextCheck } from "./cadence";
 import { lasting, muchLess, readingProblem } from "./health";
 import { cut, hostName } from "./page";
@@ -55,7 +56,7 @@ export function look(w: Watch, memory: Memory | undefined, now: Reading): Look {
 }
 
 /** The page was read. `verdict` is the look's own, or the model's; `null` when the model may not be asked again today. */
-export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | null, o: { now: number; ms: number; tomorrow?: number }): Settled {
+export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | null, o: { now: number; ms: number; tomorrow?: number; power?: Power }): Settled {
   const again = (why: "less" | "gone" | null, at: number): Settled => {
     const { confirm: _c, ...rest } = w;
     return {
@@ -82,7 +83,7 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
     ...rest, title, fails: 0, lastAt: o.now, lastOkAt: o.now, via: now.via, matches: w.matches + (matched ? 1 : 0),
     // "Anything changes" is a thing that happens, not a state: the next change is news again.
     met: change ? false : verdict.met ?? w.met ?? false,
-    status: done ? "done" : w.status, nextAt: done ? null : due(w, nextCheck(w, o.now)),
+    status: done ? "done" : w.status, nextAt: done ? null : due(w, nextCheck(w, o.now, o.power)),
     ...(diff?.worth ? { lastChangeAt: o.now } : {}), ...(matched ? { lastMatch: { at: o.now, ...quote } } : {}),
     ...(streak ? { streak } : {}), ...(notice && streak >= RESTLESS ? { quietUntil: o.now + DAY } : {}),
   };

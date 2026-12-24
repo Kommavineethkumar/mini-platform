@@ -3,7 +3,7 @@
 // browser in, the page is opened out of sight in a page of its own: the private store, so it is signed in nowhere and keeps nothing,
 // muted, its downloads held, and closed as soon as it is read. What either may cost is core/backgroundLimits.ts.
 import { decodeText, fromBase64 } from "../../../articles/src/core/bytes";
-import { overLimit, BACKGROUND_LIMITS } from "../core/backgroundLimits";
+import { overLimit, restBefore, BACKGROUND_LIMITS } from "../core/backgroundLimits";
 import { retryAfterMs } from "./core/cadence";
 import { readingProblem, statusProblem, worthOpening } from "./core/health";
 import { READ_SCRIPT, readAnswer, readHtml } from "./core/page";
@@ -16,6 +16,8 @@ const HTML_MAX = 1_500_000, FETCH_MS = 20_000, POLL_MS = 500;
 /** The view instance of pages opened out of sight: no Browser view has this name, so none ever shows or closes them. */
 export const HIDDEN_VIEW = "mini-page-watch";
 const ACCEPT = "text/html, application/xhtml+xml;q=0.9, text/plain;q=0.6, application/json;q=0.4";
+/** When the last page opened out of sight was closed: the engine needs a moment to give its memory back. */
+let closedAt: number | undefined;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 interface Answer { status: number; headers?: Record<string, string>; url?: string; body?: string; bodyBase64?: string; size?: number }
@@ -44,8 +46,10 @@ async function fetched(ctx: LoadCtx, url: string): Promise<Loaded> {
 }
 
 /** Null when no page can be opened here: Mini runs without a window, or too many pages are open. */
-async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }): Promise<Loaded | null> {
+async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, waiting: boolean): Promise<Loaded | null> {
   const wv = (op: string, args: Record<string, unknown>) => ctx.cap("host.webview", op, { ...args, viewInstance: HIDDEN_VIEW });
+  const rest = waiting ? 0 : restBefore(closedAt, Date.now());
+  if (rest) await wait(rest);
   const startedAt = Date.now();
   // One left over from a check that Mini's own end cut short.
   await wv("closeAll", {}).catch(() => {});
@@ -74,6 +78,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
     }
   } finally {
     await wv("close", { id }).catch(() => {});
+    closedAt = Date.now();
   }
   if (!last) return { ok: false, problem: "offline", bytes };
   const { ready: _r, size: _s, bytes: _b, ...reading } = last;
@@ -82,14 +87,14 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
 
 /**
  * The page at `url`, or why it cannot be read. `via` is what worked last time. A page that has to be opened is still asked for plainly
- * first: only that answer says that the page is gone or the site is down.
+ * first: only that answer says that the page is gone or the site is down. `waiting`: the person is looking on, so nothing is put off.
  */
-export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number } } = {}): Promise<Loaded> {
+export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; waiting?: boolean } = {}): Promise<Loaded> {
   const plain = await fetched(ctx, url);
   const problem = plain.ok ? readingProblem(plain.reading, url) : plain.problem;
   if (plain.ok && !problem && o.via !== "page") return plain;
   if (problem && !worthOpening(problem)) return { ok: false, problem, bytes: plain.bytes, ...(!plain.ok && plain.retryAfter ? { retryAfter: plain.retryAfter } : {}) };
-  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS);
+  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, o.waiting === true);
   const bytes = plain.bytes + (page?.bytes ?? 0);
   if (page?.ok) {
     const still = readingProblem(page.reading, url);

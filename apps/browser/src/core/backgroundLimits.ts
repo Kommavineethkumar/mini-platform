@@ -94,9 +94,12 @@ const nextDay = (now: number): number => {
 
 export const emptyLedger = (now: number): Ledger => ({ day: dayOf(now), bytes: 0, loads: 0, open: [] });
 
+/** A load on the books for longer than this was cut short: more than the plain request, the rest, the page and a model's answer take. */
+const LOST_MS = BACKGROUND_LIMITS.loadMs * 5;
+
 /** The ledger as it stands now: a new day starts at zero, and a load that outlived its time (Mini quit meanwhile) is let go. */
 export function current(l: Ledger, now: number): Ledger {
-  const open = l.open.filter((o) => o.startedAt <= now && now - o.startedAt < BACKGROUND_LIMITS.loadMs * 2);
+  const open = l.open.filter((o) => o.startedAt <= now && now - o.startedAt < LOST_MS);
   const day = dayOf(now);
   if (l.day !== day) return { day, bytes: 0, loads: 0, open };
   return open.length === l.open.length ? l : { ...l, open };

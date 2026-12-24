@@ -12,9 +12,9 @@ let clock = START;
 type Site = { status?: number; body?: string; headers?: Record<string, string>; url?: string } | Error;
 
 /** The host as the watcher sees it: storage with compare-and-swap, a site, a model, a window that may be there, the schedule. */
-function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean; page?: unknown; kv?: Record<string, unknown> } = {}) {
+function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean; page?: unknown; kv?: Record<string, unknown>; computer?: Record<string, unknown> } = {}) {
   const kv = new Map<string, unknown>(Object.entries(o.kv ?? {})), calls: { cap: string; op: string; args: any }[] = [], schedules = new Map<string, any>();
-  const state = { site: o.site ?? { body: html("<p>Sold out</p>") }, page: o.page, model: o.model, models: o.models ?? !!o.model, beforeSave: undefined as undefined | (() => void), actions: [] as { id: string; appId: string }[] };
+  const state = { site: o.site ?? { body: html("<p>Sold out</p>") }, page: o.page, model: o.model, models: o.models ?? !!o.model, computer: o.computer, beforeSave: undefined as undefined | (() => void), actions: [] as { id: string; appId: string }[] };
   const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
   const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
     calls.push({ cap: capability, op, args });
@@ -31,6 +31,7 @@ function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean
       case "net.fetch/request": if (state.site instanceof Error) throw state.site; return { status: 200, url: args.url, headers: { "content-type": "text/html; charset=utf-8" }, size: 1000, ...state.site };
       case "host.webview/create": if (state.page === undefined) throw Object.assign(new Error("no window"), { code: "unsupported_role" }); return { id: "wv_1" };
       case "host.webview/eval": expect(args.script).toBe(READ_SCRIPT); return { result: state.page };
+      case "host.webview/conditions": if (!state.computer) throw Object.assign(new Error("host.webview has no operation conditions."), { code: "not_found" }); return state.computer;
       case "host.webview/closeAll": case "host.webview/setMuted": case "host.webview/close": return {};
       case "model/models": return { models: state.models ? [{ id: "m" }] : [] };
       case "model/complete": return { text: JSON.stringify(state.model?.(JSON.parse(args.messages[0].content))) };
@@ -204,6 +205,30 @@ describe("a page that cannot be read", () => {
   it("says that it came back empty where there is no window to open it in", async () => {
     const h = host({ site: { body: "<html><body><div id=root></div></body></html>" } });
     expect(await create(h, {})).toMatchObject({ created: true, check: { result: "failed", problem: "empty" }, watch: { problemSays: "The page came back without any words on it." } });
+  });
+});
+
+describe("a computer that has other things to do", () => {
+  it.each([
+    ["memory is short", { paused: false, availableMemoryBytes: 200 * 1024 ** 2 }], ["the battery is being saved", { paused: false, power: "saving" }],
+    ["background work is paused", { paused: true }],
+  ])("waits while %s, comes back soon, and then looks", async (_why, computer) => {
+    const h = host();
+    await create(h, { ask: "when it says “Book now”" });
+    h.state.computer = computer;
+    expect(await later(h)).toMatchObject({ checked: 0, waiting: 1 });
+    expect([...h.schedules.values()][0].spec.minutes).toBe(5);
+    h.state.computer = { paused: false, power: "plugged", availableMemoryBytes: 4 * 1024 ** 3, cpuUsedPct: 3 };
+    expect(await later(h, 5)).toMatchObject({ checked: 1, waiting: 0 });
+    expect([...h.schedules.values()][0].spec.minutes).toBe(15);
+  });
+  it("looks once an hour at most on the battery", async () => {
+    const h = host({ computer: { paused: false, power: "battery" } });
+    await create(h, { every: 15 });
+    expect(h.watch().nextAt! - clock).toBeGreaterThanOrEqual(60 * 60_000);
+    h.state.computer = { paused: false, power: "plugged" };
+    await later(h);
+    expect(h.watch().nextAt! - clock).toBeLessThanOrEqual(20 * 60_000);
   });
 });
 

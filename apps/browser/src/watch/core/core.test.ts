@@ -131,6 +131,7 @@ describe("the schedule", () => {
     expect(tickMinutes([])).toBeNull();
     expect(tickMinutes([{ status: "paused", every: 15, nextAt: null }])).toBeNull();
     expect(tickMinutes([{ status: "on", every: 60, nextAt: 1 }])).toBe(15);
+    expect(tickMinutes([{ status: "on", every: 60, nextAt: 1 }], true)).toBe(5);
     expect(tickMinutes([{ status: "on", every: 30, nextAt: 1 }])).toBe(5);
   });
 });
