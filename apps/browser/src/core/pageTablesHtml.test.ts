@@ -44,5 +44,5 @@ it("stays quick and bounded on a page made to be slow", () => {
   const from = Date.now(), deep = "<table><tr><td>".repeat(3000), long = `<table>${row("th", "A", "B")}${row("td", "x".repeat(50), "y").repeat(20_000)}</table>`;
   expect(ofText(deep)).toEqual([]);
   expect(ofText(long)[0]).toMatchObject({ rows: { length: 1999 }, cut: { rows: true } });
-  expect(Date.now() - from).toBeLessThan(4000);
+  expect(Date.now() - from).toBeLessThan(2500);
 });

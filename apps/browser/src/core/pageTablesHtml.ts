@@ -56,15 +56,17 @@ function own(t: XmlNode, visit: (n: XmlNode, up: XmlNode) => boolean): void {
   const go = (n: XmlNode, depth: number): void => { if (depth < DEPTH) for (const k of n.kids) if (isEl(k) && !hidden(k) && visit(k, n) && !isTable(k)) go(k, depth + 1); };
   go(t, 0);
 }
-const headed = (t: XmlNode): boolean => { let yes = false; own(t, (n) => { if (n.name === "th" || n.name === "thead" || n.name === "caption") yes = true; return !yes; }); return yes; };
+/** Asked once of each table: a page of thousands inside each other would have the outer ones looked through again for every one. */
+const once = (ask: (t: XmlNode) => boolean): ((t: XmlNode) => boolean) => { const known = new WeakMap<XmlNode, boolean>(); return (t) => { let is = known.get(t); if (is === undefined) { is = ask(t); known.set(t, is); } return is; }; };
+const headed = once((t): boolean => { let yes = false; own(t, (n) => { if (n.name === "th" || n.name === "thead" || n.name === "caption") yes = true; return !yes; }); return yes; });
 /** A table that only places things on the page. */
-function layout(t: XmlNode): boolean {
+const layout = once((t) => {
   const r = role(t);
   if (r === "presentation" || r === "none" || t.attrs.datatable === "0") return true;
   if (PLACES.has(r) || headed(t)) return false;
   const holds = (n: XmlNode, depth: number): boolean => depth < DEPTH && n.kids.some((k) => isEl(k) && (/^(?:table|h1|h2|nav|article|main|footer)$/.test(k.name) || holds(k, depth + 1)));
   return holds(t, 0);
-}
+});
 
 function take(t: XmlNode, left: number): { rows: RowOut[]; gone: number[]; cut: boolean; clipped: boolean; total: number; used: number } {
   const native = t.name === "table", rows: RowOut[] = [], sections: XmlNode[] = [], gone: number[] = [], by = new Map<number, RowOut>();
