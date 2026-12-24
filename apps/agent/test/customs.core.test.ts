@@ -428,7 +428,7 @@ describe("Customs · latest-tab", () => {
 
     it("leaves out only actions whose page is an address in their own input", () => {
       for (const id of NO_LATEST_TAB_ACTIONS) {
-        expect(id).toMatch(/^browser\.(?:watch\.|page\.answer\.)/);
+        expect(id).toMatch(/^browser\.(?:watch\.|page\.answer\.|table\.keep\.)/);
         expect(BROWSER_MANIFEST.actions.find((a) => a.id === id)?.input?.properties).toHaveProperty("url");
       }
     });

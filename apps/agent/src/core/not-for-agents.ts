@@ -25,7 +25,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   // Dates for the person and Schedule (`mayReadDates` in sdk/js/src/dates.ts).
   "belongings.dates.list.v1", "bills.dates.list.v1", "canvas.dates.list.v1", "chores.dates.list.v1",
   "cookbook.dates.list.v1", "keepintouch.dates.list.v1", "portal.dates.list.v1", "reader.dates.list.v1",
-  "sharedcosts.dates.list.v1", "trips.dates.list.v1", "reader.dates.done.v1", "schedule.dates.day.v1",
+  "sharedcosts.dates.list.v1", "trips.dates.list.v1", "reader.dates.done.v1", "schedule.dates.day.v1", "schedule.dates.from.v1",
   // Pages an app names, for the Browser (`isPageLinksActor`): anyone else gets an empty list.
   "canvas.page.links.v1", "cookbook.page.links.v1", "notes.page.links.v1", "reader.page.links.v1", "recipes.page.links.v1",
   "schedule.page.links.v1", "teamboard.page.links.v1",
@@ -33,7 +33,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "belongings.kept.list.v1", "canvas.kept.about.v1", "canvas.kept.list.v1", "portal.kept.about.v1", "portal.kept.list.v1",
   "reader.cite.details.v1", "reader.kept.about.v1", "reader.kept.item.v1", "reader.kept.list.v1",
   // One app asking another.
-  "bills.price.changed.v1", "browser.icons.v1", "browser.team.watch.look.v1", "browser.watch.choices.v1",
+  "bills.price.changed.v1", "browser.icons.v1", "browser.team.watch.look.v1", "browser.watch.choices.v1", "browser.watch.phone.v1",
   "canvas.board.forget.v1", "canvas.copies.where.v1", "files.arrive.v1", "files.handle.v1", "files.handle.find.v1",
   "files.page.keep.v1", "focus.sites.keep.v1", "focus.sites.now.v1", "focus.task.time.v1", "focus.together.times.v1",
   "notes.todos.about.v1", "portal.page.publish.v1", "portal.page.takeDown.v1", "recipes.events.wanted.v1",
@@ -47,7 +47,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "browser.page.watch.v1", "browser.site.mute.v1", "browser.tabs.backToPin.v1", "browser.tabs.bookmarkAll.v1",
   "browser.tabs.bookmarkGroup.v1", "browser.tabs.closeUnpinned.v1", "browser.tabs.compare.v1", "browser.tabs.newInGroup.v1", "browser.tabs.pageSet.v1",
   "browser.tabs.readGroupLater.v1", "browser.tabs.receive.v1", "browser.tabs.receive.undo.v1", "browser.tabs.recent.v1",
-  "browser.tabs.reopenAll.v1", "browser.tabs.tidy.v1", "browser.video.notes.v1", "browser.watch.restore.v1",
+  "browser.tabs.reopenAll.v1", "browser.table.keep.v1", "browser.tabs.tidy.v1", "browser.video.notes.v1", "browser.watch.restore.v1",
   "browser.watch.seen.v1", "browser.watched.open.v1", "builder.app.copies.v1", "builder.app.parcel.v1",
   "builder.app.take.v1", "checkin.check.approve.v1", "checkin.check.remove.v1", "checkin.check.save.v1",
   "creative.idea.add.v1", "creative.idea.undo.v1", "editor.write.undo.v1", "files.text.read.v1",
