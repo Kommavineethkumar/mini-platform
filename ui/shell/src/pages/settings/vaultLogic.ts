@@ -43,6 +43,15 @@ export function revealedFields(r: Record<string, unknown>): [string, string][] {
   return Object.entries(r).filter(([k, v]) => !META_KEYS.has(k) && typeof v === "string" && v && !(k === "name" && v === r.title) && !(k === "secret" && twice)).map(([k, v]) => [k === "secret" ? "Secret" : k.replace(/^./, (c) => c.toUpperCase()), v as string]);
 }
 
+/** How long a value stays on screen after Show, and for how many of its last seconds the page counts down. */
+export const SHOWN_MS = 30_000;
+const COUNTED_S = 10;
+/** The whole seconds left before a shown value hides itself, once there are few of them; undefined before that. */
+export function hidesIn(at: number, now: number): number | undefined {
+  const left = Math.max(1, Math.ceil((at - now) / 1000));
+  return left <= COUNTED_S ? left : undefined;
+}
+
 export const mask = (n = 12) => "•".repeat(n);
 
 /** The words that name how many of a kind there are, inside a sentence. */

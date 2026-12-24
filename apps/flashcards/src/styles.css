@@ -1,0 +1,115 @@
+/* Flashcards. Tokens only; the parts are the kit's. */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); }
+.flashcards { min-height: calc(100 * var(--dvh)); font-size: var(--fs-body); line-height: var(--lh); }
+.flashcards :is(h1, h2, p, ul) { margin: 0; padding: 0; }
+.flashcards ul { list-style: none; }
+.boot-error { padding: var(--sp-6); color: var(--muted); }
+
+.words { overflow-wrap: anywhere; unicode-bidi: isolate; }
+.lines { display: block; white-space: pre-line; }
+
+/* A centred column: rows never stretch over a wide pane. */
+.column {
+  width: 100%; max-width: 720px; margin: 0 auto;
+  padding: var(--sp-4) var(--sp-4) calc(var(--sp-10) + var(--safe-bottom));
+  display: flex; flex-direction: column; gap: var(--sp-4);
+}
+.first { min-height: calc(80 * var(--dvh)); justify-content: center; }
+.starters { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+
+.top { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); }
+.top h1 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); overflow-wrap: break-word; }
+/* These take the focus from the app, so that they are read out, and are no controls: no ring. */
+.flashcards :is(h1, .answer):is(:focus, :focus-visible) { outline: none; }
+.flashcards h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+
+/* What is ready, with the one main button. */
+.due-now {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4);
+  padding: var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow);
+}
+.due-now > div { flex: 1 1 200px; min-width: 0; }
+.due-title { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+
+.rows { display: flex; flex-direction: column; }
+.rows > * + * { border-top: var(--bw) solid var(--hair); }
+.rows .mini-lr { min-height: calc(var(--sp-10) + var(--sp-4)); padding-block: var(--sp-2); }
+.rows .mini-lr-title { font-size: var(--fs-title); }
+/* Review is what a deck is for: its button does not wait for the pointer. */
+.decks .mini-lr-actions { opacity: 1; }
+.cards .mini-lr-title { font-weight: var(--fw-medium); }
+.list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+.list-head > div { flex: 0 1 260px; }
+.sentinel { height: 1px; }
+
+/* Adding */
+.form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.deck-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-3); }
+.do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.sticky { position: sticky; bottom: 0; padding: var(--sp-3) 0 calc(var(--sp-3) + var(--safe-bottom)); background: var(--ground); border-top: var(--bw) solid var(--hair); }
+.said:empty { display: none; }
+.added:empty { display: none; }
+.block { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* Two columns, front and back, with a line between cards. */
+.pairs li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; border-top: var(--bw) solid var(--hair); }
+
+.unread { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--warn-wash); }
+.unread li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); padding-top: var(--sp-1); }
+.preview { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.preview th { text-align: start; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.preview :is(th, td) { padding: var(--sp-15) var(--sp-3) var(--sp-15) 0; vertical-align: top; border-bottom: var(--bw) solid var(--hair); }
+.preview [data-out] .lines { color: var(--muted); text-decoration: line-through; }
+.tag { font-size: var(--fs-sm); color: var(--muted); }
+
+/* A toast stands above the buttons at the bottom, not on them. */
+.flashcards:has(.answers-bar, .sticky) { --toast-bottom: 84px; }
+
+/* One card at a time. The answers stay in reach at the bottom, however long the card is. */
+.review { min-height: calc(100 * var(--dvh)); max-width: 720px; margin: 0 auto; padding: 0 var(--sp-4); display: flex; flex-direction: column; position: relative; }
+.review-top { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) 0; }
+.progress { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.meter { flex: 1 1 60px; height: 4px; border-radius: var(--r-pill); background: var(--hair2); overflow: hidden; }
+.meter span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--dur-layout) var(--ease); }
+.stage {
+  min-height: clamp(200px, calc(100 * var(--dvh) - 90px - 80px * var(--text-scale)), 440px);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-5);
+  margin-bottom: var(--sp-05); padding: var(--sp-8) var(--sp-5); border-radius: var(--r-3xl); background: var(--raised); box-shadow: var(--card-shadow); text-align: center;
+}
+.from { font-size: var(--fs-sm); }
+.side { width: 100%; font-size: calc(var(--fs-head) * 1.75); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); text-wrap: balance; }
+.side[data-size="m"] { font-size: calc(var(--fs-head) * 1.15); font-weight: var(--fw-medium); }
+.side[data-size="s"] { font-size: var(--fs-lg); line-height: var(--lh); font-weight: var(--fw-regular); letter-spacing: normal; text-wrap: wrap; }
+.side[data-size="s"] > .lines { text-align: start; max-width: 60ch; margin: 0 auto; }
+.answer { padding-top: var(--sp-5); border-top: var(--bw) solid var(--hair2); }
+.answers-bar { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0 calc(var(--sp-4) + var(--bottom-inset)); background: var(--ground); }
+.reveal { display: flex; }
+.reveal .btn { flex: 1; min-height: 52px; font-size: var(--fs-title); }
+/* A press anywhere on the card shows the answer. */
+.review:has(.reveal) .stage { cursor: pointer; }
+.answers { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.answers button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); min-height: 52px; min-width: 0;
+  padding: var(--sp-2) var(--sp-1); border: 0; border-radius: var(--r-lg); background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow);
+  font: inherit; cursor: pointer; transition: background-color var(--dur-fast) var(--ease);
+}
+.answers button:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); }
+.answers button:active { background: linear-gradient(var(--press), var(--press)), var(--raised); }
+.answers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.answer-word { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.answers .muted { font-size: var(--fs-sm); }
+.finish > p { font-size: var(--fs-lead); }
+.done-count { display: inline-block; }
+.finish .pairs li { align-items: start; }
+
+@media (max-width: 460px) {
+  .flashcards:has(.answers) { --toast-bottom: 144px; }
+  .answers { grid-template-columns: repeat(2, 1fr); }
+  .hint-keys { display: none; }
+  .due-now .btn { flex: 1 1 100%; }
+  .list-head > div { flex: 1 1 100%; max-width: none; }
+  .top h1 { font-size: var(--fs-lg); }
+  .stage { padding: var(--sp-6) var(--sp-4); min-height: clamp(200px, calc(100 * var(--dvh) - 90px - 140px * var(--text-scale)), 440px); }
+  .side { font-size: calc(var(--fs-head) * 1.4); }
+}
+@media (hover: none) { .answers .kbd, .hint-keys { display: none; } }

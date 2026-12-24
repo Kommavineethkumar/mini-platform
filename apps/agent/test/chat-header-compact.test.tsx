@@ -91,6 +91,27 @@ describe("the chat's header", () => {
     expect(labels()).not.toContain("More…");
   });
 
+  it("shows Side question or Appearance, never both, and another chat starts with neither", async () => {
+    setWidth(1280);
+    const c = await setup();
+    await act(() => render(<Chat c={c} />, root));
+    const pick = async (...rows: string[]) => {
+      await act(() => { [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More")?.click(); });
+      for (const row of rows) await act(() => { menuItems().find((b) => b.textContent?.trim() === row)?.click(); });
+    };
+    const open = () => ["Side question", "Appearance"].filter((x) => root.querySelector(`[role="dialog"][aria-label="${x}"]`));
+    await pick("Side question");
+    expect(open()).toEqual(["Side question"]);
+    await pick("More…", "Appearance");
+    expect(open()).toEqual(["Appearance"]);
+    await pick("Side question");
+    expect(open()).toEqual(["Side question"]);
+    const conv = c.state.conv;
+    if (!conv) throw new Error("no chat");
+    await act(() => { c.set({ conv: { ...conv, id: "another" } }); });
+    expect(open()).toEqual([]);
+  });
+
   it("names the search and details buttons in plain words, and they still open the palette and the inspector", async () => {
     setWidth(1280);
     const c = await setup();
@@ -103,6 +124,10 @@ describe("the chat's header", () => {
     expect(c.state.paletteOpen).toBe(true);
     await act(() => { button("Details")?.click(); });
     expect(c.state.inspectorOpen).toBe(true);
+    // The details stand beside a chat: another page has no button that would show nothing.
+    await act(() => { c.toggleInspector(false); button("More")?.click(); });
+    await act(() => { menuItems().find((b) => b.textContent?.trim() === "Bots")?.click(); });
+    expect(button("Details")).toBeUndefined();
   });
 
   it("lets the palette find Details by its old name, Inspector, and by its shortcut", async () => {

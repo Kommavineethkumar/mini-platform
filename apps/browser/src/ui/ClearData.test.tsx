@@ -13,7 +13,7 @@ const savedDetails: { sets: unknown[] } = { sets: [] };
 
 import { ClearDataPanel, ForgetSite } from "./ClearData";
 import { detailsDialog } from "../detailsDialog";
-import { currentEngine } from "../engines/registry";
+import { currentEngine, engines } from "../engines/registry";
 import { clearSummary } from "./clearSummary";
 
 let root: HTMLElement;
@@ -105,6 +105,18 @@ describe("Clear browsing data", () => {
     await press("Clear");
     expect(root.querySelector('[role="alert"]')?.textContent).toBe("The engine Mini browses with can’t clear browsing data yet. Nothing was cleared.");
     expect(button("Cancel")).toBeTruthy();
+  });
+
+  it("names the engine only where another one keeps data of its own", async () => {
+    const engine = (id: string, builtIn: boolean, downloaded: boolean) => ({ id, label: id, family: builtIn ? "system" : "chromium", builtIn, downloaded, available: true }) as unknown as (typeof engines.value)[number];
+    const said = "Removes what sites stored on this device for your personal tabs";
+    try {
+      engines.value = [engine("system", true, false), engine("chromium", false, false)];
+      await show(<ClearDataPanel onClose={() => {}} />);
+      expect(root.textContent).toContain(`${said}. Your history stays`);
+      await act(async () => { engines.value = [engine("system", true, false), engine("chromium", false, true)]; });
+      expect(root.textContent).toContain(`${said} in the built-in engine. Your history stays`);
+    } finally { engines.value = []; }
   });
 
   it("closes on Cancel without clearing", async () => {

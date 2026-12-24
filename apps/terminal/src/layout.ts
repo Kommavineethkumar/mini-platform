@@ -241,6 +241,21 @@ export function readPlaces(raw: unknown): Record<string, Place> {
   return out;
 }
 
+/** A tab the person closed, kept while Terminal is open so it can come back: where it stood, its splits and each pane's folder. */
+export interface ClosedTab { tab: Tab; places: Record<string, Place>; at: number }
+export const MAX_CLOSED = 10;
+
+/** The closed tab under new ids: its shells have stopped, so each pane waits for a new one in the folder it was in. */
+export function reopenTab(c: ClosedTab): { tab: Tab; places: Record<string, Place> } {
+  const key = newTabKey();
+  const ids = new Map(panes(c.tab.layout).map((id, i) => [id, `${key}-pane-${i}`]));
+  const walk = (l: Layout): Layout => (l.kind === "pane" ? pane(ids.get(l.id)!) : { ...l, a: walk(l.a), b: walk(l.b) });
+  return {
+    tab: { key, name: c.tab.name, layout: walk(c.tab.layout), focus: ids.get(c.tab.focus) ?? [...ids.values()][0]! },
+    places: Object.fromEntries([...ids].flatMap(([old, id]) => (Object.hasOwn(c.places, old) ? [[id, c.places[old]!]] : []))),
+  };
+}
+
 /** Places for the panes still in the arrangement: fresh values for listed sessions, the remembered ones otherwise. */
 export function keepPlaces(prev: Record<string, Place>, sessions: { id: string; cwd?: string; customName?: string | null }[], paneIds: string[]): Record<string, Place> {
   const listed = new Map(sessions.map((s) => [s.id, s]));

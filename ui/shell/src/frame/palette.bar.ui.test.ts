@@ -222,6 +222,12 @@ describe("leadWithApp", () => {
     expect(out.map((g) => g.title)).toEqual(["Calculator", "In Me", "Actions"]);
     expect(out[2]!.items.map((i) => i.id)).toEqual(["action:a"]);
   });
+  it("leads with the app's launcher command, before its action of the same score, and leaves other apps' commands where they are", () => {
+    const cmd = (appId: string, title: string) => ({ id: `launch:${appId}/x`, kind: "launch" as const, title, data: { from: "app", appId, appName: appId, command: { id: "x", title, mode: "screen" } } });
+    const g = [{ kind: "action" as const, title: "Actions", items: [act1("b", "me", "Tick a habit")] }, { kind: "launch" as const, title: "Commands", items: [cmd("me", "Tick a habit"), cmd("other", "Tick a box")] }];
+    const out = leadWithApp(g, { appId: "me", title: "In Me", score: () => 50 });
+    expect(out.map((x) => [x.title, x.items.map((i) => i.id)])).toEqual([["In Me", ["launch:me/x", "action:b"]], ["Commands", ["launch:other/x"]]]);
+  });
   it("leaves the groups alone when another row beats the app's best by more than the boost", () => {
     const g = groups();
     expect(leadWithApp(g, { appId: "me", title: "In Me", score: (i) => (i.id === "action:a" ? 50 + BAR_BOOST + 1 : 50) })).toBe(g);

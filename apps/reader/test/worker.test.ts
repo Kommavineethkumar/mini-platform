@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
+import { checkWidgetData } from "@mini/sdk";
 import worker, { docKey, SWAP_ATTEMPTS } from "../src/worker";
 import { createTestHost } from "@mini/sdk/testing";
 import { MAX_RECENT, RECENT_KEY } from "../src/core";
@@ -145,6 +146,23 @@ describe.each(["atomic", "old"] as const)("library and progress (%s host)", (kin
     expect((await worker["reader.library.list.v1"]({ limit: 100 }, ctx)).documents).toHaveLength(MAX_RECENT);
     expect([...store.keys()].filter((k) => k.startsWith("reader:doc:"))).toHaveLength(MAX_RECENT);
   });
+  it("puts a forgotten PDF back where it was in the list, unless it was opened again since", async () => {
+    const { ctx } = host("atomic");
+    for (const path of ["c.pdf", "b.pdf", "a.pdf"]) await worker["reader.progress.save.v1"]({ path, title: path.toUpperCase(), page: 4, pages: 9, rotation: 90 }, ctx);
+    const list = async () => (await worker["reader.library.list.v1"](undefined, ctx)).documents;
+    const before = await list(), b = before[1];
+    if (!b) throw new Error("expected three PDFs");
+    const back = { path: b.path, title: b.title, page: b.page, pages: b.pages, rotation: b.rotation, back: { index: 1, updatedAt: b.updatedAt } };
+    await worker["reader.forget.v1"]({ path: "b.pdf" }, ctx);
+    expect((await list()).map((d) => d.path)).toEqual(["a.pdf", "c.pdf"]);
+    await worker["reader.progress.save.v1"](back, ctx);
+    expect(await list()).toEqual(before);
+    await worker["reader.forget.v1"]({ path: "b.pdf" }, ctx);
+    await worker["reader.progress.save.v1"]({ path: "b.pdf", page: 7, pages: 9 }, ctx);
+    await worker["reader.progress.save.v1"](back, ctx);
+    expect((await list()).map((d) => [d.path, d.page])).toEqual([["b.pdf", 7], ["a.pdf", 4], ["c.pdf", 4]]);
+  });
+
   it("forgetting removes the record and only the record", async () => {
     const { ctx, store } = fakeCtx();
     await worker["reader.progress.save.v1"]({ path: "a.pdf", page: 1, pages: 1 }, ctx);
@@ -168,11 +186,29 @@ describe.each(["atomic", "old"] as const)("library and progress (%s host)", (kin
     await worker["reader.progress.save.v1"]({ path: "books/novel.pdf", title: "Novel", page: 43, pages: 100 }, ctx); // 42/99 = 42%
     const w = await worker["reader.widget.continue.v1"](undefined, ctx);
     expect(w.glance).toEqual({ text: "Reading · 42%", icon: "reader" });
-    expect(w.subtitle).toBe("Reading · 42%");
+    expect([w.value, w.subtitle]).toEqual([57, "pages left"]);
     expect(w.glance!.text.length).toBeLessThanOrEqual(24);
     expect(w.items!.every((i) => (i as { private?: boolean }).private === true)).toBe(true);
     // Nothing a redacted audience can see (widget-level fields) names a file.
     expect(JSON.stringify({ title: w.title, subtitle: w.subtitle, glance: w.glance })).not.toMatch(/Divorce|Novel|\.pdf/);
+  });
+  it("puts what is still to be read first, and a finished PDF can be taken off the list and put back", async () => {
+    const { ctx } = fakeCtx();
+    await worker["reader.progress.save.v1"]({ path: "book.pdf", title: "Book", page: 12, pages: 80 }, ctx);
+    await worker["reader.progress.save.v1"]({ path: "letter.pdf", title: "Letter", page: 3, pages: 3, rotation: 90 }, ctx);
+    const w = await worker["reader.widget.continue.v1"](undefined, ctx);
+    expect(checkWidgetData(w)).toBeNull();
+    expect([w.value, w.subtitle, w.glance.text]).toEqual([68, "pages left", "Reading · 14%"]);
+    expect(w.items?.map((i) => [i.title, i.subtitle, i.action?.id])).toEqual([["Book", "Page 12 of 80 · 14%", undefined], ["Letter", "Finished · 3 pages", "reader.forget.v1"]]);
+    const off = w.items?.[1]?.action;
+    if (!off) throw new Error("no button");
+    expect(off.done).not.toMatch(/Letter/);
+    await worker["reader.forget.v1"](off.input, ctx);
+    expect((await worker["reader.library.list.v1"](undefined, ctx)).documents.map((d) => d.path)).toEqual(["book.pdf"]);
+    await worker["reader.progress.save.v1"](off.undo.input as never, ctx);
+    expect((await worker["reader.library.list.v1"](undefined, ctx)).documents[0]).toMatchObject({ path: "letter.pdf", title: "Letter", page: 3, pages: 3, rotation: 90 });
+    await worker["reader.forget.v1"]({ path: "book.pdf" }, ctx);
+    expect(await worker["reader.widget.continue.v1"](undefined, ctx)).toMatchObject({ value: 1, subtitle: "finished", glance: { text: "All read" } });
   });
   it("a damaged or doubled list is put right by the next save instead of stopping it", async () => {
     const { ctx, store } = fakeCtx();

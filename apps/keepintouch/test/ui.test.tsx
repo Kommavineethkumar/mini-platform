@@ -1,0 +1,338 @@
+// @vitest-environment happy-dom
+// The real view over the real worker, on the test host: what a person sees and presses.
+import { createTestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+
+type Listener = (v: unknown) => void;
+const shell = vi.hoisted(() => ({
+  call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
+  listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+}));
+vi.mock("@mini/sdk", () => {
+  const call = (action: string, input: unknown) => shell.call(action, input);
+  return { mini: {
+    app: { id: "dev.mini.keepintouch" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
+    typed: () => ({ call }), call,
+    on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
+    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
+  } };
+});
+import { App } from "../src/App";
+
+let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement, wide = false;
+const settle = async (ms = 0) => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
+const send = (name: string, v: unknown) => { for (const fn of shell.listeners.get(name) ?? []) fn(v); };
+const run = (action: string, input: unknown) => host.run<{ person: { id: string } }>(worker, action, input);
+const nameOf = (e: Element) => { const c = e.cloneNode(true) as HTMLElement; for (const x of c.querySelectorAll("[aria-hidden]")) x.remove(); return e.getAttribute("aria-label") ?? c.textContent?.trim() ?? ""; };
+const buttons = () => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")];
+function button(name: string): HTMLElement {
+  const hit = buttons().find((b) => nameOf(b) === name) ?? buttons().find((b) => nameOf(b).startsWith(name));
+  if (!hit) throw new Error(`No “${name}” among ${buttons().map(nameOf).join(" | ")}`);
+  return hit;
+}
+const has = (name: string) => buttons().some((b) => nameOf(b) === name);
+const press = async (name: string) => { const b = button(name); await act(async () => { b.focus(); b.click(); }); await settle(); };
+async function type(label: string, value: string) {
+  const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent === label) || i.getAttribute("aria-label") === label);
+  if (!el) throw new Error(`No field “${label}”`);
+  await act(async () => { el.focus(); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  return el;
+}
+const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+const text = () => root.textContent ?? "";
+const group = (title: string) => [...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent?.startsWith(title))?.textContent ?? "";
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
+
+beforeEach(() => {
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
+  restore = host.clock.install();
+  shell.call = (action, input) => host.run(worker, action, input);
+  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {};
+  wide = false;
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("860") && wide, addEventListener() {}, removeEventListener() {} }));
+  root = document.createElement("div"); document.body.append(root);
+});
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); });
+
+const add = async (name: string, x: Record<string, unknown> = {}) => (await run("keepintouch.person.add.v1", { name, ...x })).person.id;
+const pick = async (label: string, value: string) => {
+  const s = [...document.querySelectorAll("select")].find((x) => x.getAttribute("aria-label") === label || [...x.labels].some((l) => l.textContent === label));
+  if (!s) throw new Error(`No choice “${label}”`);
+  await act(async () => { s.value = value; s.dispatchEvent(new Event("change", { bubbles: true })); });
+};
+const file = async (name: string, content: string | Uint8Array) => {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) throw new Error("No file field");
+  Object.defineProperty(input, "files", { configurable: true, value: [new File([content as BlobPart], name)] });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(20);
+};
+const primary = async () => { await act(async () => { dialog()?.querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle(); };
+
+describe("first run", () => {
+  it("offers one thing to do, and adds someone with Enter", async () => {
+    await mount();
+    expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
+    await press("Add person");
+    await type("Birthday: day", "2"); await pick("Birthday: month", "1"); await type("Name", "Ravi Menon");
+    await key(await type("Birthday: year, if you know it", "1987"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(group("Coming up")).toContain("Ravi Menon's birthday");
+    expect(group("Coming up")).toContain("Saturday, in 9 days · turns 40");
+    expect(button("Ravi Menon's birthday, Saturday 2 Jan, turns 40")).toBeTruthy();
+    expect(shell.setTitle).toHaveBeenLastCalledWith("Keep in touch", "1 coming up");
+    await press("Undo");
+    expect(text()).toContain("Who do you want to keep in touch with?");
+  });
+  it("keeps what was typed when something is wrong, and says it beside it", async () => {
+    await mount();
+    await press("A friend");
+    expect(button("Friends").getAttribute("aria-pressed")).toBe("true");
+    await primary();
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Give the person's name.");
+    await type("Name", "Bo"); await type("Birthday: day", "29"); await pick("Birthday: month", "2");
+    expect(dialog()?.textContent).toContain("In a year without a 29 February it shows on 28 February.");
+    await type("Birthday: year, if you know it", "1987");
+    await primary();
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("There was no 29 February in 1987");
+  });
+  it("takes a circle of one's own, a rhythm and other dates", async () => {
+    await mount();
+    await press("Add person"); await type("Name", "Bo");
+    await press("New circle"); await key(await type("Name of the new circle", "Choir"), "Enter");
+    expect(button("Choir").getAttribute("aria-pressed")).toBe("true");
+    await pick("How often you want to talk", "month"); await type("Last talked (optional)", "2026-11-01");
+    await press("More details"); await press("Add a date");
+    await type("What the date is", "Exam"); await type("Exam: day", "5"); await pick("Exam: month", "1");
+    await primary();
+    expect(group("Say hello")).toContain("Last talked 7 weeks ago · every month");
+    expect(group("Coming up")).toContain("Exam · Bo");
+  });
+});
+
+describe("home", () => {
+  beforeEach(async () => {
+    await add("Leena", { every: "month", lastTalked: "2026-10-24", circles: ["Friends"], note: "Moving in March" });
+    await add("Priya", { every: "week", lastTalked: "2026-12-10", circles: ["Work"], phone: "123" });
+    await add("Hannah", { birthday: "12-25", circles: ["Family"], how: "My niece" });
+  });
+
+  it("notes a talk where it stands, once, keeps the keyboard there, and undoes it", async () => {
+    await mount();
+    expect(group("Say hello")).toMatch(/Leena.*Priya/);
+    await press("Talked to Leena today");
+    expect(nameOf(document.activeElement ?? root)).toBe("Talked to Leena, noted");
+    expect(group("Say hello")).toContain("Leena");
+    await press("Talked to Leena, noted");
+    await press("Undo");
+    expect(has("Talked to Leena today")).toBe(true);
+    expect((await host.run<{ person: { talks: unknown[] } }>(worker, "keepintouch.person.get.v1", { name: "Leena" })).person.talks).toHaveLength(1);
+  });
+  it("says not now, and brings them back", async () => {
+    await mount();
+    await press("More for Leena"); await press("Not now, for a week");
+    expect(group("Say hello")).not.toContain("Leena");
+    expect(text()).toContain("Leena will show again on 31 Dec");
+    await press("More for Leena"); await press("Show under Say hello again");
+    expect(group("Say hello")).toContain("Leena");
+  });
+  it("filters by circle, and finds by name or by a word in a note", async () => {
+    for (let i = 0; i < 6; i++) await add(`Someone ${i}`);
+    await mount();
+    await press("Family");
+    expect(group("Family")).toContain("Hannah");
+    expect(group("Say hello")).toBe("");
+    await press("Family");
+    await type("Search people and notes", "march"); await settle(250);
+    expect(group("Found")).toContain("“Moving in March”");
+    expect(group("Coming up")).toBe("");
+    await type("Search people and notes", "zzz"); await settle(250);
+    expect(text()).toContain("Nobody fits “zzz”");
+    await press("Show everyone");
+    expect(group("Everyone")).toContain("Someone 5");
+  });
+  it("deletes with a way back, and never loses the keyboard", async () => {
+    await mount();
+    await press("More for Hannah"); await press("Delete");
+    expect(group("Everyone")).not.toContain("Hannah");
+    expect(document.activeElement).not.toBe(document.body);
+    await press("Undo");
+    expect(group("Everyone")).toContain("Hannah");
+    await press("More for Hannah"); await press("Delete");
+    await press("More"); await press("Deleted people"); await press("Bring back Hannah");
+    expect(group("Everyone")).toContain("Hannah");
+  });
+  it("moves between rows with the arrow keys, on the same control", async () => {
+    await mount();
+    for (const li of root.querySelectorAll("li")) li.getClientRects = () => [{}] as unknown as DOMRectList;
+    const from = button("Talked to Leena today"); from.focus();
+    await key(from, "ArrowDown");
+    expect(nameOf(document.activeElement ?? root)).toBe("Talked to Priya today");
+    await key(document.activeElement ?? root, "ArrowUp");
+    expect(document.activeElement).toBe(from);
+  });
+  it("follows a change made elsewhere, a person asked for, and the turn of the day", async () => {
+    await mount();
+    const { person } = await run("keepintouch.talked.v1", { name: "Leena" });
+    send("storage.changed", { appId: "dev.mini.keepintouch", workspace: "local:ws_1", key: "cards:0" }); await settle(80);
+    expect(group("Say hello")).not.toContain("Leena");
+    await act(async () => send("params", { person: person.id })); await settle();
+    expect(dialog()?.getAttribute("aria-label")).toBe("Leena");
+    host.clock.set(new Date(2026, 11, 25, 0, 0, 5));
+    await act(async () => { for (const tick of shell.ticks) tick(); }); await settle();
+    expect(text()).toContain("Hannah's birthday is today");
+    expect(shell.setTitle).toHaveBeenLastCalledWith("Keep in touch", "Birthday today");
+  });
+  it("shows the host's words when the list cannot be read, and when a change fails", async () => {
+    const real = shell.call;
+    shell.call = () => Promise.reject(new Error("Keep in touch has not been allowed to use storage.kv."));
+    await mount();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("has not been allowed");
+    shell.call = (a, i) => (a === "keepintouch.talked.v1" ? Promise.reject(new Error("Try again in a moment.")) : real(a, i));
+    send("visibility", true); await settle(80);
+    await press("Talked to Leena today");
+    expect(text()).toContain("Try again in a moment.");
+    expect(has("Talked to Leena today")).toBe(true);
+  });
+});
+
+describe("one person", () => {
+  beforeEach(async () => {
+    await add("Ravi", { every: "month", lastTalked: "2026-11-17", birthday: "02-29", phone: "+91 1", email: "r@example.org", how: "Climbing" });
+    wide = true;
+    await mount(); await press("Ravi");
+  });
+  const side = () => root.querySelector("aside")?.textContent ?? "";
+
+  it("keeps notes, one after the other, and changes them", async () => {
+    expect(side()).toContain("In a year without a 29 February it shows on 28 February.");
+    const field = await type("Something worth remembering", "Peanuts");
+    await key(field, "Enter");
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe("");
+    await key(await type("Something worth remembering", "Maps"), "Enter");
+    expect(side()).toMatch(/Peanuts.*Maps/);
+    await press("Change: Peanuts"); await type("Worth remembering", "No peanuts"); await press("Save changes");
+    expect(side()).toMatch(/No peanuts.*Maps/);
+    await press("Change: Maps"); await press("Remove");
+    expect(side()).not.toContain("Maps");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>(".mini-toast")].find((t) => t.textContent?.includes("Note removed"))?.querySelector<HTMLElement>("button")?.click(); }); await settle();
+    expect(side()).toMatch(/No peanuts.*Maps/);
+  });
+  it("keeps gift ideas until they are given", async () => {
+    await press("Add a gift idea");
+    await key(await type("A gift idea", "Headlamp"), "Enter");
+    await press("Headlamp, given today");
+    expect(side()).toContain("Given 24 December 2026");
+    await press("Change: Headlamp"); await type("Given on (optional)", ""); await press("Save changes");
+    expect(has("Headlamp, given today")).toBe(true);
+  });
+  it("notes a talk of another day with what was said, and shows it", async () => {
+    await press("Another day");
+    await type("Day you talked", "2026-12-20");
+    await key(await type("What was said (optional)", "New job"), "Enter");
+    expect(side()).toContain("Last talked 4 days ago");
+    expect(side()).toMatch(/20 December 2026New job.*17 November 2026/);
+    await press("Change 20 December 2026"); await press("Remove");
+    expect(side()).not.toContain("New job");
+  });
+  it("copies what helps to reach them", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.spyOn(navigator, "clipboard", "get").mockReturnValue({ writeText } as unknown as Clipboard);
+    await press("Copy phone");
+    expect(writeText).toHaveBeenCalledWith("+91 1");
+    expect(text()).toContain("Phone copied");
+  });
+  it("edits with everything in sight, and closes with Escape", async () => {
+    await press("More for Ravi"); await press("Edit…");
+    expect(button("More details").getAttribute("aria-expanded")).toBe("true");
+    await type("Name", "Ravi Menon"); await type("Phone", ""); await press("Save changes");
+    expect(side()).toContain("Ravi Menon");
+    expect(has("Copy phone")).toBe(false);
+    await key(button("Close"), "Escape");
+    expect(root.querySelector("aside")).toBeNull();
+  });
+});
+
+describe("files", () => {
+  const vcf = (...people: [string, string?][]) => people.map(([n, b]) => `BEGIN:VCARD\nVERSION:3.0\nFN:${n}\n${b ? `BDAY:${b}\n` : ""}END:VCARD`).join("\n");
+  const ticks = () => [...document.querySelectorAll<HTMLInputElement>("label.mini-check input")].map((i) => [i.closest("label")?.textContent, i.checked]);
+
+  it("ticks those with a birthday who are not here yet, and adds only who is ticked", async () => {
+    await add("Ann"); await mount();
+    await press("More"); await press("Import contacts…");
+    await file("c.vcf", vcf(["Zoë", "1990-01-02"], ["ann", "1980-05-05"], ["Bo"]));
+    expect(ticks()).toEqual([["annAlready here · 5 May 1980", false], ["Bo", false], ["Zoë2 January 1990", true]]);
+    await pick("Put them in a circle", "Friends");
+    await press("Add 1 person");
+    expect(group("Everyone")).toMatch(/Ann.*Zoë/);
+    expect(group("Everyone")).not.toContain("Bo");
+    await press("Undo");
+    expect(group("Everyone")).not.toContain("Zoë");
+  });
+  it("adds 2,000 and takes them back", async () => {
+    await mount();
+    await press("Import contacts");
+    await file("c.vcf", vcf(...Array.from({ length: 2000 }, (_, i) => [`Person ${i}`, "1990-07-07"] as [string, string])));
+    expect(dialog()?.textContent).toContain("2000 of 2000 ticked");
+    expect(ticks().length).toBeLessThan(200);
+    await type("Search this file", "person 1999");
+    await press("Untick all");
+    await press("Add 1999 people"); await settle(100);
+    expect(text()).toContain("Everyone1999");
+    expect(root.querySelectorAll(".kt-card > li").length).toBeLessThan(200);
+    await press("Undo"); await settle(100);
+    expect(text()).toContain("Who do you want to keep in touch with?");
+  });
+  it("asks about dates that can be read in two ways, and says what is wrong with a file", async () => {
+    await mount();
+    await press("Import contacts");
+    await file("notes.txt", "hello");
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("no column of names");
+    await file("empty.vcf", "BEGIN:VCARD\nTEL:1\nEND:VCARD");
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("There is nobody in this file with a name.");
+    await file("b.csv", new Uint8Array([...new TextEncoder().encode("Name,Birthday\nZo"), 0xeb, ...new TextEncoder().encode(",03/04/1980\n")]));
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Day first")?.click(); }); await settle();
+    expect(dialog()?.textContent).toContain("03/04/1980 is read as 3 April 1980.");
+    await press("Add 1 person");
+    expect(group("Everyone")).toContain("Birthday 3 April 1980");
+  });
+  it("saves everyone as contacts and as a table, which come back whole", async () => {
+    await add("Ravi", { birthday: "01-02", phone: "+91 1", note: "Peanuts", every: "week", lastTalked: "yesterday" });
+    const saved: Blob[] = [];
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (b: Blob) => { saved.push(b); return "blob:x"; }, revokeObjectURL: () => {} }));
+    await mount();
+    await press("More"); await press("Export as contacts (.vcf)");
+    expect(text()).toContain("keep-in-touch-2026-12-24.vcf");
+    await press("More"); await press("Export as a table (.csv)");
+    expect(await saved[1]?.text()).toContain("Ravi,2 January,,,every week,2026-12-23,+91 1,,,Peanuts");
+    await press("More for Ravi"); await press("Delete");
+    await press("Import contacts"); await file("x.vcf", await saved[0]?.text() ?? ""); await press("Add 1 person");
+    expect(await host.run(worker, "keepintouch.person.get.v1", { name: "Ravi", contact: true })).toMatchObject({ person: { birthday: "01-02", every: "week", last: "2026-12-23", notes: [{ text: "Peanuts" }], contact: { phone: "+91 1" } } });
+  });
+});
+
+describe("what moves", () => {
+  it("names a person apart in each list they stand in", async () => {
+    await add("Leena", { every: "week", lastTalked: "2026-11-01", birthday: "12-30", dates: [{ title: "Anniversary", date: "12-30", yearly: true }] });
+    await mount();
+    const names = [...root.querySelectorAll<HTMLElement>("li[data-flip-key]")].map((e) => e.dataset.flipKey);
+    expect(names).toHaveLength(4);
+    expect(new Set(names).size).toBe(4);
+  });
+  it("fades in what is read about a person, under what was known", async () => {
+    await add("Leena");
+    await mount();
+    const played: Element[] = [];
+    vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (this: HTMLElement) { played.push(this); return { cancel() {} } as unknown as Animation; });
+    await act(async () => { root.querySelector<HTMLElement>("li button")?.click(); }); await settle();
+    const page = document.querySelector(".kt-page");
+    expect(played).toContain([...page?.children ?? []].find((e) => e.textContent?.includes("Worth remembering")));
+    expect(played).not.toContain(page?.querySelector(":scope > .kt-acts"));
+    vi.restoreAllMocks();
+  });
+});

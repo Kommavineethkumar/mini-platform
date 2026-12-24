@@ -29,11 +29,15 @@
 // tray, in its own group that is never swiped, marked Done or Kept, cleared or timed, and the line rises to its full height
 // while one waits. It is answered only on a press (Review, or Deny and Approve by the island card's rule).
 //
+// Where the count sits: in the footer of the sidebar beside the page, between Settings and the account button, always. The footer
+// makes the room (`tideRoom`), so it is in one place the person knows and never lies over the bottom of an app. The tray opens above it.
+// Without that sidebar (hidden, folded to icons, a theme's own) it is on the window's bottom edge.
+//
 // Native pages (drawn above the shell) and the line: the 2 px line itself never holds occlusion (a hold for as long as
-// anything is missed would keep the pages as pictures off macOS). The count slides along the bottom edge to the nearest
-// spot no native page covers. The sidebar is never such a spot, because its bottom edge is its footer: when nothing else is
-// free, the footer makes room for the count between Settings and the account button (`tideRoom`), and it sits there. The icon
-// rail's footer is too narrow for that, so there the count stays centred, as with nowhere clear to go. The open tray holds occlusion whenever it, or a count with nowhere clear to go, overlaps
+// anything is missed would keep the pages as pictures off macOS). On the bottom edge the count slides to the nearest spot no
+// native page covers. A floating sidebar is no such spot, because its bottom edge is its footer: when nothing else is free, the
+// count sits in that footer. The icon rail's footer is too narrow for it, so there the count stays centred, as with nowhere
+// clear to go. The open tray holds occlusion whenever it, or a count with nowhere clear to go, overlaps
 // a native page, and stays invisible until the pages have made way. At rest, a covered count holds only where the
 // desktop lifts the shell over live pages and the reason is liftable (the seam's rules, state/seamsOcclusion.ts).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -218,12 +222,13 @@ const nativePages = (): Box[] => [...document.querySelectorAll("iframe[data-nati
 
 /** The sidebars on screen (docked, the rail, an open sheet). A closed sheet that stays mounted is inert, and is not one. */
 const sidebars = (): Element[] => [...document.querySelectorAll(".sidebar")].filter((el) => !el.closest("[inert]"));
-/** The free space between the footer's buttons (frame/Sidebar.tsx). The last sidebar is the one on top. */
-const footerRoom = (): Element | null => sidebars().at(-1)?.querySelector(".sb-foot-room") ?? null;
+/** The free space between the footer's buttons (frame/Sidebar.tsx): of the sidebar beside the page, and of the one on top (the last). */
+const dockedRoom = (): Element | null => sidebars().find((el) => !el.matches(".sheet"))?.querySelector(".sb-foot-room") ?? null;
+const topRoom = (): Element | null => sidebars().at(-1)?.querySelector(".sb-foot-room") ?? null;
 /** What the count keeps clear on each side of it in the footer, in CSS px. */
 const FOOT_GAP = 4;
 
-/** Places the count clear of native pages and of the sidebar's own buttons, and says what still overlaps a native page.
+/** Places the count in the sidebar's footer, else clear of native pages and of a floating sidebar's buttons, and says what still overlaps a native page.
  *  Re-measured on open and close, when the count changes, on resize, when the sidebar changes, and every 1.5 s (a pane's app
  *  can change under the line). `foot`: the count sits in the sidebar's footer, its middle this far from the window's bottom. */
 function usePlacement(root: { current: HTMLDivElement | null }, open: boolean, n: number) {
@@ -254,7 +259,7 @@ function usePlacement(root: { current: HTMLDivElement | null }, open: boolean, n
         // In the footer the count is off the edge: the band it would take there is still the edge's.
         const bottom = el.hasAttribute("data-foot") ? window.innerHeight : count.y + count.h;
         const spot = clearSpot(window.innerWidth, count.w, bottom - count.h, bottom, [...pages, ...bars]);
-        const space = spot == null ? footerRoom() : null;
+        const space = dockedRoom() ?? (spot == null ? topRoom() : null);
         follow(space);
         const room = boxOf(space);
         // The footer makes the room on its next render, and the count is placed in it a frame later.

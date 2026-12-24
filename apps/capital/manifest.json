@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.capital",
   "name": "Capital",
-  "version": "0.2.1",
+  "version": "0.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -38,7 +38,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Promote a follow-up when you choose"
+      "reason": "Share a follow-up to the Board when you choose, and, with its Labs switch on, read your Board tasks to plan the day"
     },
     {
       "id": "shell.views",
@@ -51,6 +51,13 @@
       "type": "boolean",
       "title": "Labs: Capital in plain sentences",
       "description": "Above the numbers on 7-day patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on and each sentence one tap from the rows it was built from. Show both, the sentences alone or the numbers alone; in a narrow pane the numbers fold under the sentences. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPlanDayHours",
+      "type": "boolean",
+      "title": "Labs: Plan the day in one go",
+      "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours between 8 AM and 6 PM, one hour each. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
@@ -174,6 +181,60 @@
       "preview": {
         "kind": "text",
         "template": "Closes the hour {id}: what you did, a value and focus from 1 to 5, energy and interruptions"
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.hour.done.v1",
+      "title": "Tick an hour off",
+      "description": "Mark a planned hour as done as planned, without ratings or notes. Use capital.hour.close.v1 to record those.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The ID of the record."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.hour.reopen.v1",
+      "title": "Take back a ticked-off hour",
+      "description": "Put an hour that was ticked off back on the plan. Refused for an hour closed out with ratings or notes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The ID of the record."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -756,7 +817,7 @@
     {
       "id": "next-hour",
       "title": "Next hour",
-      "description": "Next hour",
+      "description": "The hour you are in, the ones still to close, what comes next, and a box to plan one",
       "action": "capital.widget.next.v1",
       "sizes": [
         "s",
@@ -776,18 +837,109 @@
       "preview": {
         "kind": "list",
         "title": "Next hour",
+        "private": true,
+        "value": 25,
+        "subtitle": "min left",
         "items": [
           {
-            "title": "Your patterns appear here"
+            "id": "h1",
+            "title": "Draft the launch note",
+            "subtitle": "Now · 25 min left",
+            "tint": "accent",
+            "action": {
+              "id": "capital.hour.done.v1",
+              "label": "Done",
+              "icon": "check",
+              "input": {
+                "id": "h1"
+              },
+              "done": "Hour closed",
+              "undo": {
+                "id": "capital.hour.reopen.v1",
+                "input": {
+                  "id": "h1"
+                }
+              }
+            },
+            "open": {
+              "app": "dev.mini.capital",
+              "view": "main",
+              "params": {
+                "closeHourId": "h1"
+              }
+            }
+          },
+          {
+            "id": "h2",
+            "title": "Read the pricing research",
+            "subtitle": "15:00 · in 40 min",
+            "icon": "clock",
+            "open": {
+              "app": "dev.mini.capital",
+              "view": "main"
+            }
+          },
+          {
+            "id": "h3",
+            "title": "Review the test plan",
+            "subtitle": "09:00 · Over, not closed yet",
+            "tint": "warn",
+            "action": {
+              "id": "capital.hour.done.v1",
+              "label": "Done",
+              "icon": "check",
+              "input": {
+                "id": "h3"
+              },
+              "done": "Hour closed",
+              "undo": {
+                "id": "capital.hour.reopen.v1",
+                "input": {
+                  "id": "h3"
+                }
+              }
+            },
+            "open": {
+              "app": "dev.mini.capital",
+              "view": "main",
+              "params": {
+                "closeHourId": "h3"
+              }
+            }
           }
-        ]
+        ],
+        "add": {
+          "id": "capital.hour.plan.v1",
+          "label": "Plan the hour after this",
+          "field": "intention",
+          "placeholder": "Then what?",
+          "input": {
+            "date": "2026-12-24",
+            "startTime": "16:00",
+            "category": "Learning",
+            "workMode": "human"
+          },
+          "done": "Planned for 16:00"
+        },
+        "footer": {
+          "text": "Open Capital",
+          "open": {
+            "app": "dev.mini.capital",
+            "view": "main"
+          }
+        },
+        "glance": {
+          "text": "25 min left",
+          "icon": "clock",
+          "tint": "accent"
+        }
       },
       "privacy": "private"
     },
     {
       "id": "weekly-leverage",
-      "title": "Weekly leverage",
-      "description": "Weekly leverage",
+      "title": "This week",
+      "description": "Hours you closed on each of the last seven days, and how many you scored high",
       "action": "capital.widget.weekly.v1",
       "sizes": [
         "s",
@@ -805,13 +957,58 @@
         "dashboard"
       ],
       "preview": {
-        "kind": "list",
-        "title": "Weekly leverage",
-        "items": [
+        "kind": "chart",
+        "chart": "bar",
+        "title": "This week",
+        "private": true,
+        "value": 14,
+        "unit": "hours",
+        "series": [
           {
-            "title": "Your patterns appear here"
+            "name": "9 scored 4 or 5",
+            "points": [
+              [
+                "Fri",
+                2
+              ],
+              [
+                "Sat",
+                0
+              ],
+              [
+                "Sun",
+                1
+              ],
+              [
+                "Mon",
+                3
+              ],
+              [
+                "Tue",
+                4
+              ],
+              [
+                "Wed",
+                3
+              ],
+              [
+                "Thu",
+                1
+              ]
+            ]
           }
-        ]
+        ],
+        "footer": {
+          "text": "Open Capital",
+          "open": {
+            "app": "dev.mini.capital",
+            "view": "main"
+          }
+        },
+        "glance": {
+          "text": "14 hours this week",
+          "icon": "clock"
+        }
       },
       "privacy": "private"
     }

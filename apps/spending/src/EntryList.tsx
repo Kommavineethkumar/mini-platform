@@ -1,0 +1,97 @@
+// Entries in their days, each day with its total. The whole list is one stop for Tab: the arrow keys move from entry to entry,
+// Enter opens one, Delete deletes it (with an undo).
+import { Button, Icon, ListRow, listStep, MenuItem, Popover, RollingTally, useKeepFocus, useListMotion } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { EntryOut } from "./answers";
+import { nameOf } from "./answers";
+import { dayTitle } from "./days";
+import { byDay } from "./month";
+import { useChanged } from "./motion";
+import { type Desk, minorOf, signedOf } from "./shared";
+import { columnDecimals } from "./viewMoney";
+
+/** Entries drawn at first; a button draws the rest. */
+const FIRST = 300;
+/** The entry menu's width: it opens under its button, lined up on the right. */
+const MENU = 200;
+
+export function EntryList({ desk, entries, newest, plainCategory }: {
+  desk: Desk; entries: readonly EntryOut[];
+  /** The entry just added, marked for a moment. */
+  newest?: string | null;
+  /** All entries are of one category, so it is not repeated on each. */
+  plainCategory?: boolean;
+}) {
+  const { money, today } = desk;
+  const box = useRef<HTMLDivElement>(null);
+  useKeepFocus(box);
+  const [at, setAt] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const [menu, setMenu] = useState<{ entry: EntryOut; x: number; y: number } | null>(null);
+  const shown = useMemo(() => (all ? entries : entries.slice(0, FIRST)), [entries, all]);
+  const days = useMemo(() => byDay(entries, (e) => signedOf(e, money)), [entries, money]);
+  const decimals = useMemo(() => columnDecimals(entries.map((e) => minorOf(e.amount, money)), money.cash), [entries, money]);
+  // When the entry the keyboard was on is gone, the one that took its place is next.
+  const place = useRef(0);
+  const found = shown.findIndex((e) => e.id === at);
+  if (found >= 0) place.current = found;
+  const stop = shown[Math.min(place.current, shown.length - 1)]?.id;
+  const drawn = new Set(shown);
+  // An entry that is added, moved to another day or taken away, with its day when it is the only one. The rest of a long list, asked for, is simply there.
+  useListMotion(box, shown.flatMap((e, i) => (e.date === shown[i - 1]?.date ? [e.id] : [e.date, e.id])), { still: useChanged(all) });
+
+  // The one just added is brought into view, without taking the keyboard from the entry line.
+  useEffect(() => { if (newest) box.current?.querySelector(`[data-entry="${newest}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [newest, entries]);
+
+  function onKeyDown(e: KeyboardEvent): void {
+    const row = (e.target as HTMLElement).closest<HTMLElement>("[data-entry]");
+    const i = shown.findIndex((x) => x.id === row?.dataset.entry);
+    const here = shown[i];
+    if (!here || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Delete") { e.preventDefault(); desk.remove(here); return; }
+    const next = shown[listStep(e.key, i, shown.length) ?? -1];
+    if (!next) return;
+    e.preventDefault();
+    setAt(next.id);
+    box.current?.querySelector<HTMLElement>(`[data-entry="${next.id}"] .mini-lr-main`)?.focus();
+  }
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed
+    <div ref={box} class="days" onKeyDown={onKeyDown}>
+      {days.map((d) => {
+        const rows = d.entries.filter((e) => drawn.has(e));
+        return rows.length > 0 && (
+          <section key={d.date} class="day" aria-label={dayTitle(d.date, today)}>
+            <h3 class="day-head" data-flip-key={d.date}><span>{dayTitle(d.date, today)}</span><span class="num" title="This day in all"><RollingTally key={decimals} value={money.column(d.total, decimals)} /></span></h3>
+            <ul>
+              {rows.map((e) => {
+                const about = [e.what && !plainCategory ? e.category : "", e.moneyBack ? "money back" : "", e.note ?? ""].filter(Boolean).join(" · ");
+                return (
+                  <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
+                    <ListRow tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => desk.edit(e)}
+                      tip={about ? `${nameOf(e)}, ${about}` : nameOf(e)}
+                      title={<>{nameOf(e)}{about && <span class="row-about"> {about}</span>}</>}
+                      trail={<span class="num row-amount"><RollingTally key={decimals} value={money.column(signedOf(e, money), decimals)} /></span>}
+                      actions={
+                        <button type="button" class="ib mini-ib" aria-label={`More for ${nameOf(e)}`} title="More" aria-haspopup="menu" aria-expanded={menu?.entry.id === e.id} tabIndex={e.id === stop ? 0 : -1} onFocus={() => setAt(e.id)}
+                          onClick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); setMenu({ entry: e, x: r.right - MENU, y: r.bottom + 4 }); }}><Icon name="more" size={16} /></button>
+                      } />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+      {shown.length < entries.length && <Button kind="ghost" onClick={() => setAll(true)}>{`Show ${entries.length - shown.length} more`}</Button>}
+      {menu && (
+        <Popover label={`More for ${nameOf(menu.entry)}`} x={menu.x} y={menu.y} width={MENU} onClose={() => setMenu(null)}>
+          <MenuItem icon="edit" onClick={() => { setMenu(null); desk.edit(menu.entry); }}>Edit</MenuItem>
+          <MenuItem icon="copy" onClick={() => { setMenu(null); desk.again(menu.entry); }}>Add the same today</MenuItem>
+          <MenuItem icon="trash" danger onClick={() => { setMenu(null); desk.remove(menu.entry); }}>Delete</MenuItem>
+        </Popover>
+      )}
+    </div>
+  );
+}

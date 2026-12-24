@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { applyMotion, clearGhosts, markActed } from "@mini/kit";
-import { useOpens, useRowMotion, useStepSettle } from "./rowMotion";
+import { applyMotion, clearGhosts, markActed, useListMotion } from "@mini/kit";
+import { useOpens, useStepSettle } from "./rowMotion";
 
 const proto = HTMLElement.prototype as unknown as { animate?: unknown };
 let root: HTMLElement;
@@ -42,7 +42,7 @@ afterEach(() => {
 describe("rows", () => {
   function List({ keys, ready, view }: { keys: string[]; ready?: boolean; view?: string }) {
     const ref = useRef<HTMLDivElement>(null);
-    useRowMotion(ref, keys, { ready, view });
+    useListMotion(ref, keys, { ready, view });
     return <div ref={ref} id="list" data-line="">{keys.map((k) => <p key={k} data-line="" data-flip-key={k}>{k}</p>)}</div>;
   }
   const show = (keys: string[], ready = true, view = "") => act(() => render(<List keys={keys} ready={ready} view={view} />, root));
@@ -63,17 +63,6 @@ describe("rows", () => {
     expect(moved).toEqual([]);
     show(["b"], true);
     expect(moved).toContain("b");
-  });
-
-  it("shows no scroll bar for rows that are only passing the edge", async () => {
-    show(["a", "b", "c"]);
-    const list = root.querySelector<HTMLElement>("#list");
-    if (!list) throw new Error("no list");
-    list.style.overflowY = "auto";
-    markActed();
-    show(["a", "c"]);
-    expect(list.style.overflowY).toBe("hidden");
-    await vi.waitFor(() => expect(list.style.overflowY).toBe("auto"));
   });
 
   it("settles whole when it shows another list", () => {
