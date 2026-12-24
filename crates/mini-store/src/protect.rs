@@ -262,6 +262,20 @@ impl Protection {
         self.docs.epoch()
     }
 
+    /// True iff all four sealed key domains (`kv`, `activity`, `requests`, `history`) are actively sealing writes.
+    #[inline]
+    pub(crate) fn all_stores_ready(&self) -> bool {
+        let state = self.state.read().unwrap_or_else(|p| p.into_inner());
+        matches!(
+            &*state,
+            State::Ready(m)
+                if m.kv.is_some()
+                    && m.activity.is_some()
+                    && m.requests.is_some()
+                    && m.history.is_some()
+        )
+    }
+
     /// Hold the generation stable through commit. Acquire after the SQLite writer and after any sealing or reads.
     pub(crate) fn write_guard(&self, epoch: u64) -> MiniResult<WriteGuard<'_>> {
         let state = self.state.read().unwrap_or_else(|p| p.into_inner());

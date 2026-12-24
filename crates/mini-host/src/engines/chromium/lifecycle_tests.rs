@@ -2490,6 +2490,65 @@ async fn an_engine_that_cannot_hold_says_so() {
     assert_eq!(f.route(Actor::App{app_id:"app".into()},"app","create",bad).await.unwrap_err().code,ErrorCode::InvalidInput);
 }
 
+fn document_asked_for(session: &str, frame: &str, rid: &str, kind: &str, url: &str) -> CdpEvent {
+    CdpEvent{received_at:Instant::now(),method:"Fetch.requestPaused".into(),session_id:Some(session.into()),
+        params:json!({"requestId":rid,"request":{"url":url},"frameId":frame,"resourceType":kind}),raw_frame:None}
+}
+
+#[tokio::test]
+async fn a_page_that_stays_out_never_asks_for_such_a_document_and_says_why() {
+    let f=Fixture::new().await;
+    let answer_of=|rid: &'static str| {
+        let commands=f.commands.clone();
+        async move {
+            for _ in 0..200 {
+                if let Some(v)=commands.lock().unwrap().iter().find(|v| v["params"]["requestId"]==rid) { return (v["method"].as_str().unwrap().to_string(),v["params"]["errorReason"].clone()); }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            panic!("{rid} was never answered");
+        }
+    };
+    let go=("Fetch.continueRequest".to_string(),Value::Null);
+    let no=("Fetch.failRequest".to_string(),json!("Aborted"));
+    let row=|id: &str| f.cr.list("app").into_iter().find(|r| r["id"]==id).unwrap();
+
+    // Any other page: nothing is looked at, wherever it goes.
+    let (free,_)=f.create("about:blank").await;
+    assert!(!f.cr.has_blocked.load(Ordering::Relaxed));
+    f.cr.auto_event("test-engine",Store::Personal,&document_asked_for("session","target","r-0","Document","http://192.168.1.1/"));
+    assert_eq!(answer_of("r-0").await,go);
+    assert_eq!(row(&free).get("stayedOut"),None);
+    f.lifecycle("close",&free,None).await.unwrap();
+
+    let rule=StayOut::parse(&json!({"stayOut":{"ownNetwork":true,"sites":["blocked.example"]}})).unwrap();
+    let (id,_)=f.cr.create_staying_out(&f.browser.launch,"app",&Context::default(),Store::Personal,"pane-1","about:blank",(400,300),1.0,false,82,false,rule).await.unwrap();
+    assert!(f.cr.has_blocked.load(Ordering::Relaxed));
+    for (rid,frame,kind,url,want) in [
+        ("r-1","target","Document","https://shop.example/a",&go),
+        ("r-2","inner","Document","https://ads.blocked.example/",&no),
+        ("r-3","target","Image","http://192.168.1.1/logo.png",&go),
+    ] {
+        f.cr.auto_event("test-engine",Store::Personal,&document_asked_for("session",frame,rid,kind,url));
+        assert_eq!(&answer_of(rid).await,want,"{url}");
+        assert_eq!(row(&id).get("stayedOut"),None,"only the page itself counts, not a frame in it");
+    }
+    f.cr.auto_event("test-engine",Store::Personal,&document_asked_for("session","target","r-4","Document","http://192.168.1.1/"));
+    assert_eq!(answer_of("r-4").await,no);
+    assert_eq!(row(&id)["stayedOut"],"ownNetwork");
+    f.cr.auto_event("test-engine",Store::Personal,&document_asked_for("session","target","r-5","Document","https://blocked.example/x"));
+    assert_eq!(answer_of("r-5").await,no);
+    assert_eq!(row(&id)["stayedOut"],"site");
+    f.lifecycle("close",&id,None).await.unwrap();
+    assert!(!f.cr.has_blocked.load(Ordering::Relaxed),"nothing is left to hold back for");
+}
+
+#[tokio::test]
+async fn a_stay_out_that_is_not_understood_opens_no_page() {
+    let f=Fixture::new().await;
+    let bad=json!({"url":"about:blank","bounds":{"x":0,"y":0,"w":10,"h":10},"viewInstance":"pane-1","stayOut":{"network":true}});
+    assert_eq!(f.route(Actor::App{app_id:"app".into()},"app","create",bad).await.unwrap_err().code,ErrorCode::InvalidInput);
+}
+
 fn media_report(session: &str, ctx: i64, bind: &str, payload: Value) -> CdpEvent {
     CdpEvent{received_at:Instant::now(),method:"Runtime.bindingCalled".into(),session_id:Some(session.into()),
         params:json!({"name":format!("{bind}_media"),"payload":payload.to_string(),"executionContextId":ctx}),raw_frame:None}

@@ -2,7 +2,8 @@
 // and the Coach's progress survive a visit to another surface.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
-import { DATA_ACCEPT, DATA_MAX_BYTES, pastedTable, readData } from "../core/dataFile";
+import type { SheetText } from "@mini/bring/sheet";
+import { DATA_ACCEPT, DATA_MAX_BYTES, isWorkbook, openedLine, parseCsv, pastedTable, readData } from "../core/dataFile";
 import { earlier, pageFromScript, readHistory, remember, scriptTitle } from "../core/playHistory";
 import { EXAMPLE_VIEW, FIRST_SCRIPT } from "../core/samples";
 import type { Outcome } from "../core/session";
@@ -98,9 +99,15 @@ export function Playground({ services, inspect, active = true, incoming, announc
     if (!file) return;
     if (file.size > DATA_MAX_BYTES) return setData({ error: `${file.name} is too big. Play opens files up to ${DATA_MAX_BYTES / 1024 / 1024} MB.` });
     try {
-      const value = readData(file.name, await file.text());
+      let value: unknown, book: SheetText | null = null;
+      if (isWorkbook(file.name)) {
+        // The reader comes with the first workbook. What only calls itself one (a web page a bank named .xls) is a table all the same.
+        const { readWorkbook, tableText } = await import("@mini/bring/sheet"), bytes = new Uint8Array(await file.arrayBuffer());
+        book = await readWorkbook(bytes);
+        value = parseCsv(book?.text ?? await tableText(bytes));
+      } else value = readData(file.name, await file.text());
       const name = session.addData(file.name, value);
-      setData({ said: `${file.name} is open. Scripts can use it as`, name });
+      setData({ said: openedLine(file.name, book ?? undefined), name });
       inspect(value, name);
     } catch (e) { setData({ error: `Couldn't open ${file.name}. ${e instanceof Error ? e.message : ""}`.trim() }); }
   };
@@ -196,7 +203,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
       </Room>
       <details class="mo-vars">
         <summary>{varCount ? `Variables (${varCount})` : "Variables"}</summary>
-        {varCount ? <ViewHost spec={namedValues(vars)} onInspect={inspect} /> : <p class="mo-note">Variables you declare appear here. Drop a CSV or JSON file on Play to look at it.</p>}
+        {varCount ? <ViewHost spec={namedValues(vars)} onInspect={inspect} /> : <p class="mo-note">Variables you declare appear here. Drop a CSV, Excel or JSON file on Play to look at it.</p>}
       </details>
     </section>
   );

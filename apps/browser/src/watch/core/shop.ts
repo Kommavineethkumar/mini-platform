@@ -61,8 +61,8 @@ function signOf(sign: string): string {
   return u.includes(" ") ? sign.replace(/\.$/, "") : u;
 }
 
-/** A price or a stock to wait for, in the words after "when". Null: something else is asked for. */
-export function shopRuleOf(said: string): ShopRule | null {
+/** A price or a stock to wait for, in the words after "when". Null: something else is asked for. `sells`: an amount is money, also without a word for it. */
+export function shopRuleOf(said: string, sells = false): ShopRule | null {
   const core = said.replace(/\s+/g, " ").replace(/\b(it|this|that)['’]s\b/gi, "$1 is").trim();
   if (MOVES.test(core)) return { kind: "price", any: true };
   for (const s of STOCK) {
@@ -74,7 +74,7 @@ export function shopRuleOf(said: string): ShopRule | null {
     if (/\bsize\b/i.test(core) || isSize(size)) return { kind: "stock", size: cut(size, 40) };
     return null;
   }
-  if (!ABOUT_MONEY.test(core)) return null;
+  if (!sells && !ABOUT_MONEY.test(core)) return null;
   for (const p of [UNDER, OR_LESS, AT]) {
     const g = p.exec(core)?.groups, m = g ? moneyOf(g) : null;
     if (m) return { kind: "price", below: m.n, ...(m.u ? { u: m.u } : {}) };
