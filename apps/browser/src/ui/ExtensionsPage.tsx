@@ -2,13 +2,12 @@
 // listing gets its answer (the extension-shaped hole, a Labs idea), and lists what in Mini does the job of the common kinds. It is
 // read from the Browser's own table (core/extHole.ts `KINDS`): nothing is fetched, installed or run, and nothing is kept.
 import { useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, PageHead } from "@mini/kit";
+import { Button, Chip, ChipGroup, PageHead, useListMotion } from "@mini/kit";
 import { insteadRows } from "../core/extHole";
 import { ListFilterField } from "./ListFilterField";
 import { extHoleOn } from "../extHole";
 import { quietToast } from "../live";
 import { mini } from "../mini";
-import { useRowMotion } from "./rowMotion";
 
 const VIA = { builtin: "Built in", lab: "Labs", recipe: "Recipe" } as const;
 
@@ -61,7 +60,7 @@ export function ExtensionsPage() {
     setFilter("all");
   };
   const list = useRef<HTMLUListElement>(null);
-  useRowMotion(list, rows.map((r) => r.label), { view: filter });
+  useListMotion(list, rows.map((r) => r.label), { view: filter });
   return (
     <div class="int"><div ref={page} class="int-in" data-testid="extensions-page">
       <PageHead icon="puzzle" title="Extensions" />

@@ -5,8 +5,7 @@
 // retries with anyone else's credentials. Cookies, page contents, form values, private tabs and keystrokes never leave.
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { useRowMotion } from "./rowMotion";
-import { Banner, Button, Dialog, Field, Icon } from "@mini/kit";
+import { Banner, Button, Dialog, Field, Icon, useListMotion } from "@mini/kit";
 import { inspectTeamRoomRecovery, type TeamRoomRecoveryState } from "@mini/sdk";
 import { followPhase, followTarget, landingProblem, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
 import { hostOf } from "../core/url";
@@ -1170,7 +1169,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
 
   // Someone who was invited goes from the people waiting to the people in the room.
   const people = useRef<HTMLUListElement>(null);
-  useRowMotion(people, [...waiting, ...followers].map((p) => p.id));
+  useListMotion(people, [...waiting, ...followers].map((p) => p.id));
 
   return (
     <section aria-label="Live walkthrough">

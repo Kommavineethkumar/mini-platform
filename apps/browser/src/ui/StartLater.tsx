@@ -24,12 +24,14 @@ export function StartLater({ profile, onOpen, onAll, middle }: { profile?: strin
       <ul class="start-later">
         {rows.map((x) => {
           const name = shownName(x);
+          const place = placeOf(x.url, name);
+          const left = minutesLeftOf(x), minutes = left ? `${left} min left` : minutesWords(x.minutes);
           return (
             <li key={x.id}>
               <button type="button" class="start-later-row" {...middle(x.url)} title={`${name}\n${x.url}`} onClick={(e) => onOpen(x.url, e, x.copyAt ? x.id : undefined)}>
                 <SiteBadge url={x.url} title={name} />
                 <span class="n" dir="auto">{name}</span>
-                <span class="d">{[placeOf(x.url, name), minutesLeftOf(x) ? `${minutesLeftOf(x)} min left` : minutesWords(x.minutes)].filter(Boolean).join(" · ")}</span>
+                <span class="d"><span>{place}</span>{minutes && <span class="m">{`${place ? " · " : ""}${minutes}`}</span>}</span>
               </button>
             </li>
           );

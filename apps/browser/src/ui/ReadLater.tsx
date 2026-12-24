@@ -4,7 +4,7 @@
 // that copy (LaterReading.tsx); any other opens its page. Opening does not mark it as read: a glance is not reading, and the copy
 // and the page itself both offer "Mark as read".
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Select, formatShortcut, useDelayed } from "@mini/kit";
+import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Select, formatShortcut, useDelayed, useListMotion } from "@mini/kit";
 import { minutesLeftOf } from "../core/laterCopy";
 import { LATER_COPIES_MAX, isWaiting, laterOrderOf, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
 import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
@@ -15,7 +15,6 @@ import { focusFell } from "./focusFell";
 import { LaterReading, lowerFirst as lower, type LaterReader } from "./LaterReading";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
-import { useRowMotion } from "./rowMotion";
 import "./ReadLater.css";
 
 /** With more rows than this the list has a search. */
@@ -60,7 +59,7 @@ export function ReadLaterPage({ viewerId, viewerPrivate, reader, onOpen, onOpenB
 
   const heading = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  useRowMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [view, search, order].join("\u0001") });
+  useListMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [view, search, order].join("\u0001") });
 
   // A row that goes takes its own button with it: focus goes to the row now in its place, and to the heading after the last one.
   const gone = useRef<{ at: number; button: "done" | "trash" }>();

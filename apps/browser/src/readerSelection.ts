@@ -6,7 +6,6 @@
 import type { SelectionOrigin } from "@mini/sdk";
 import type { Tab } from "./core/types";
 import { isWebUrl } from "./core/url";
-import { laterPageOf } from "./readLater";
 import { activeTab } from "./state";
 
 /** Where Reader draws the article's own words, exactly as the page has them: not a rewrite, a shortened version or the highlights rail. */
@@ -29,7 +28,7 @@ export function selectionOrigin(tab: Pick<Tab, "url" | "title" | "private"> | nu
   return { url: tab.url, ...(tab.title ? { title: tab.title } : {}) };
 }
 
-/** Say it for this view. A saved copy on the Read later page is text of the page it was saved from. Returns a function that stops it. A shell double without the hook has nothing to tell. */
-export function watchReaderSelection(m: { ui?: { selectionFrom?(fn: (sel: { editable: boolean }) => SelectionOrigin | null): () => void } }): () => void {
-  return m.ui?.selectionFrom?.((sel) => selectionOrigin(laterPageOf(activeTab.peek()), sel.editable)) ?? (() => {});
+/** Say it for this view. `pageOf` answers the page a tab shows: a saved copy on the Read later page is text of the page it was saved from (readLater.ts). Returns a function that stops it. A shell double without the hook has nothing to tell. */
+export function watchReaderSelection(m: { ui?: { selectionFrom?(fn: (sel: { editable: boolean }) => SelectionOrigin | null): () => void } }, pageOf: (t: Tab | null | undefined) => Tab | null | undefined = (t) => t): () => void {
+  return m.ui?.selectionFrom?.((sel) => selectionOrigin(pageOf(activeTab.peek()), sel.editable)) ?? (() => {});
 }

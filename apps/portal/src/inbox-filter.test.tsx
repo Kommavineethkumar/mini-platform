@@ -53,6 +53,8 @@ describe("inbox kinds", () => {
     expect(newMentions(seen, [mention("a"), mention("b"), mention("c", "x", { readAt: 1 }), handoff("d")]).map((r) => r.id)).toEqual(["b"]);
     expect(mentionToast(mention("a"))).toBe("Marcus Lee mentioned you in #atlas-release");
     expect(mentionToast({ sender: "Marcus Lee", title: null })).toBe("Marcus Lee mentioned you");
+    expect(mentionToast(mention("e", "comments:dev.mini.notes:Plans/q3.md"))).toBe("Marcus Lee mentioned you in a discussion in Notes");
+    expect(mentionToast(mention("f", "canvas:room-1"))).toBe("Marcus Lee mentioned you in the canvas chat");
   });
 });
 

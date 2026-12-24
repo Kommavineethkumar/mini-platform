@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.24.1",
+  "version": "1.25.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3743,7 +3743,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
+      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
     },
     {
       "id": "host.webview",
@@ -3990,6 +3990,13 @@
       "type": "boolean",
       "title": "Labs: Practice copy",
       "description": "Build an action for a website, like creating a ticket, on a copy of the page's fields and buttons. Nothing you do on the copy reaches the site, and you say how the site might answer to see how it would go. Save it as a recipe when it does what you want. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsMarkup",
+      "type": "boolean",
+      "title": "Labs: Mark up a page",
+      "description": "Take a picture of a page, what shows or all of it, and point at things with numbered arrows and boxes. What you say about each one stays text beside the picture. Cover what others should not see, then hand it to the Agent, a note, a task or Files. What is under a cover is never sent, and private tabs are never pictured. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
