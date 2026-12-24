@@ -2,6 +2,7 @@
 import { cut } from "./page";
 import { DAY, type Check, type Watch } from "./types";
 import type { ShownWatch } from "../worker";
+import { isShopRule, priceWords, shopRuleName } from "./shop";
 
 export type WatchGroup = "trouble" | "on" | "paused" | "over";
 /** Trouble first: it is what needs the person. What is over comes last. */
@@ -20,7 +21,15 @@ export function inOrder<T extends Watch>(watches: readonly T[]): T[] {
 export function wants(w: Pick<Watch, "rule" | "ask">): string {
   if (w.rule.kind === "change") return "Any change";
   if (w.rule.kind === "says") return w.rule.not ? `“${w.rule.words}” is gone` : `It says “${w.rule.words}”`;
+  if (isShopRule(w.rule)) return shopRuleName(w.rule);
   return cut(w.ask, 120);
+}
+/** Of a price or stock: the news in Mini's words, and how it stands now. */
+function shopLine(w: Watch, now: number): { news?: string; now: string } {
+  if (!isShopRule(w.rule)) return { now: "" };
+  const { seen, stock } = w.shop ?? {}, m = w.lastMatch, p = m?.price;
+  const news = m && (w.rule.kind === "stock" ? "Back in stock" : p ? `${p.was !== undefined && p.was < p.n ? "Up" : "Down"} to ${priceWords(p)}` : "");
+  return { ...(m && news ? { news: `${news} ${since(m.at, now)}` } : {}), now: [seen && `${priceWords(seen)} now`, stock === "out" && "sold out"].filter(Boolean).join(", ") };
 }
 export const sentence = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
 
@@ -52,8 +61,8 @@ export interface Line { tone: "calm" | "news" | "warn"; text: string; /** The pa
 
 /** How it goes, in one line. */
 export function lineOf(w: ShownWatch, now: number): Line {
-  const news = w.lastMatch, quote = news?.quote ? { quote: news.quote } : {};
-  if (w.status === "done") return { tone: "news", text: `Happened ${news ? since(news.at, now) : "already"}`, ...quote };
+  const news = w.lastMatch, shop = shopLine(w, now), quote = news?.quote && !shop.news ? { quote: news.quote } : {};
+  if (w.status === "done") return { tone: "news", text: shop.news ?? `Happened ${news ? since(news.at, now) : "already"}`, ...quote };
   if (w.status === "ended") return { tone: "calm", text: `Its last day was ${dayWords(w.until, now)}${news ? `. Last news ${since(news.at, now)}` : ", with no news"}`, ...quote };
   if (w.status === "paused") return { tone: "calm", text: w.lastOkAt ? `Last checked ${since(w.lastOkAt, now)}` : "Not checked yet" };
   if (w.problem) {
@@ -62,13 +71,16 @@ export function lineOf(w: ShownWatch, now: number): Line {
     return w.problem.told ? { tone: "warn", text: `${w.problemSays ?? "Mini can’t check this page."}${again}` } : { tone: "calm", text: `The last check didn’t work.${again}` };
   }
   if (endsSoon(w, now)) return { tone: "calm", text: `Stops ${dayWords(w.until, now)}` };
+  if (shop.news) return { tone: "news", text: [shop.news, shop.now].filter(Boolean).join(" · ") };
   if (news) return { tone: "news", text: `${w.rule.kind === "change" ? "Changed" : "Happened"} ${since(news.at, now)}`, ...quote };
   if (!w.lastAt) return { tone: "calm", text: "First check soon" };
+  if (shop.now) return { tone: "calm", text: `${sentence(shop.now)} · checked ${since(w.lastAt, now)}` };
   return { tone: "calm", text: `${w.met ? "It’s so now, waiting for the next time" : "Nothing yet"} · checked ${since(w.lastAt, now)}` };
 }
 
 /** What one check came to, for the list of them. */
 export function checkWords(c: Check, problemSays: (code: NonNullable<Check["problem"]>) => string): string {
+  if (c.price || c.out) return [c.price && priceWords(c.price), c.out && "sold out"].filter(Boolean).join(", ").replace(/^s/, "S");
   switch (c.result) {
     case "match": return c.quote || c.added?.length ? "Found something" : "It happened";
     case "true": return "Still so";

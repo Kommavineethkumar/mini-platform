@@ -9,7 +9,7 @@ import { lasting, readingProblem } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
 import { judge, ruleOf, ruleWords, type Verdict } from "./core/rule";
-import { isShopRule, readChoice, shopNow } from "./core/shop";
+import { isShopRule, judgeShop, readChoice, readPoints, readShopText, sells, shopNow } from "./core/shop";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { APART, noticed, problemWords, seenWords, troubleOf, worthNotice, type Seen, type Trouble, type Waits } from "./core/trouble";
 import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
@@ -165,6 +165,9 @@ const plansOf = ({ url, title, lines, data, shop }: Reading) => plansOn({ url, t
 /** A price that a script draws is not in the page's own text: then the page is worth opening, unless it sent on to where Mini may not look. */
 const enoughFor = (rule: Rule, held: ShopState | undefined, blocked: (url: string) => boolean): { enough?: (r: Reading) => boolean } => (isShopRule(rule) ? { enough: (r) => blocked(r.url) || !shopNow(r, rule, held).problem } : {});
 
+/** A page that sells something and shows no price: its own script may still draw it. */
+const priceless = (p: Reading): boolean => { const r = readShopText(p); return sells(r) && !r.price && !r.choices.length && r.stock.state !== "out"; };
+
 /** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
 function blockedFor(ctx: Ctx, who: WatchOwner): (url: string) => boolean {
   const policy = parsePolicy({ policy: ctx.policy });
@@ -272,9 +275,9 @@ export const watchActions = {
    * person's own form gets the page's lines too, so that it can answer as they type without asking the site again.
    */
   async "browser.watch.try.v1"(input: WatchInput | undefined, ctx: Ctx) {
-    const who = ownerOf(ctx), { ask = "", allowModel = false } = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), rule = ruleOf(ask);
+    const who = ownerOf(ctx), { ask = "", allowModel = false } = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), rule = ruleOf(ask), choice = choiceOf(input), blocked = blockedFor(ctx, who);
     needYes({ rule, ask, allowModel });
-    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed }); return { out: page, bytes: page.bytes }; });
+    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, enough: (p) => blocked(p.url) || (isShopRule(rule) ? !shopNow(p, rule, choice).problem : !priceless(p)) }); return { out: page, bytes: page.bytes }; });
     if ("held" in r) throw heldNow(r.held);
     const answer = { means: ruleWords(rule, ask), title: "", met: null as boolean | null };
     const trouble = (code: ProblemCode) => ({ ...answer, problem: { code, says: problemWords(code), lasting: lasting(code) } });
@@ -282,6 +285,11 @@ export const watchActions = {
     const page = r.out.reading, seen = readingProblem(page, url);
     if (seen) return trouble(seen);
     let verdict: Verdict;
+    if (isShopRule(rule)) {
+      const now = shopNow(page, rule, choice), { name, price, why, choices, sizes, stock } = readShopText(page, choice?.pick);
+      const shop = { name, ...(now.price ?? price ? { price: now.price ?? price } : {}), ...(why ? { why } : {}), choices, stock: now.stock, sizes, ...(stock.left ? { left: stock.left } : {}) };
+      return { ...(now.problem ? trouble(now.problem) : { ...answer, met: judgeShop(rule, now, choice).met }), title: page.title || hostName(url), shop };
+    }
     if (rule.kind !== "meaning") verdict = judge(rule, page, undefined);
     else {
       if (!(await modelReady(ctx))) return trouble("no_model");
@@ -290,7 +298,7 @@ export const watchActions = {
     }
     return {
       ...answer, title: page.title || hostName(url), met: verdict.met, ...(verdict.met && verdict.quote ? { quote: verdict.quote } : {}),
-      ...(who.kind === "person" ? { page: { title: page.title, lines: page.lines, extra: page.extra } } : {}),
+      ...(who.kind === "person" ? { page: { url: page.url, title: page.title, lines: page.lines, extra: page.extra, data: page.data, ...(page.shop ? { shop: page.shop } : {}) } } : {}),
     };
   },
 
@@ -377,7 +385,7 @@ export const watchActions = {
   },
 
   /** Undo of a removal: the watch as the list showed it, with its last checks. Only the person's, so that no caller writes one by hand. */
-  async "browser.watch.restore.v1"(input: { watch?: unknown; checks?: unknown } | undefined, ctx: Ctx) {
+  async "browser.watch.restore.v1"(input: { watch?: unknown; checks?: unknown; prices?: unknown } | undefined, ctx: Ctx) {
     if (ownerOf(ctx).kind !== "person") throw fail("forbidden", "Only the person can put a watch back.");
     const was = sound(input?.watch as Watch), url = watchUrl(was?.url);
     if (!was || !url || !/^w_[a-z0-9]{6,40}$/.test(was.id) || !["on", "paused", "done", "ended"].includes(was.status)) throw invalid("watch must be a watch that was removed.");
@@ -389,6 +397,7 @@ export const watchActions = {
       return { watches: [...watches, back], result: true };
     });
     if (out && Array.isArray(input?.checks)) await ctx.cap("storage.kv", "set", { key: WATCH_KV.checks(back.id), value: input.checks.slice(0, CHECKS_KEPT).reverse() });
+    if (out && Array.isArray(input?.prices)) await ctx.cap("storage.kv", "set", { key: WATCH_KV.prices(back.id), value: readPoints(input.prices) });
     if (out) await syncSchedule(ctx, await readWatches(ctx));
     return { restored: out === true };
   },

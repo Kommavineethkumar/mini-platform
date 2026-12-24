@@ -12,7 +12,7 @@ import { mini } from "./mini";
 import type { PageNow } from "./watch/core/ask";
 import { everyWords } from "./watch/core/cadence";
 import { hostName, cut, watchUrl } from "./watch/core/page";
-import type { Check, ProblemCode } from "./watch/core/types";
+import type { Check, PricePoint, ProblemCode, ShopState } from "./watch/core/types";
 import type { ShownWatch } from "./watch/worker";
 import { WATCH_KV } from "./watch/store";
 
@@ -108,8 +108,8 @@ export interface Tried {
 export const tryWatch = (input: { url: string; ask?: string; allowModel?: boolean; tabId?: string }): Promise<Tried> => call("try", input, 125_000);
 export const planWatch = (ask: string): Promise<{ needsModel: boolean; modelReady: boolean | null }> => call("plan", { ask });
 
-export interface WatchChoice { ask: string; every: number; at: string | null; once: boolean; days?: number; allowModel: boolean }
-const wire = (c: WatchChoice) => ({ ask: c.ask, every: `${c.every}m`, at: c.every >= 1440 ? c.at : null, once: c.once, allowModel: c.allowModel, ...(c.days ? { days: c.days } : {}) });
+export interface WatchChoice { ask: string; every: number; at: string | null; once: boolean; days?: number; allowModel: boolean; /** Which size or price is meant, where the page has several. Null: none any more. */ shop?: ShopState | null }
+const wire = (c: WatchChoice) => ({ ask: c.ask, every: `${c.every}m`, at: c.every >= 1440 ? c.at : null, once: c.once, allowModel: c.allowModel, ...(c.days ? { days: c.days } : {}), ...(c.shop !== undefined ? { shop: c.shop } : {}) });
 const nameOf = (w: Pick<ShownWatch, "title" | "url">): string => cut(w.title || hostName(w.url), 50);
 
 /** Start it. The form closes at once; the first check, from which changes are counted, runs behind it. */
@@ -131,6 +131,8 @@ export async function changeWatch(was: ShownWatch, c: WatchChoice): Promise<void
   quietToast("Saved.");
 }
 export const lastChecks = async (id: string): Promise<Check[]> => (await call<{ checks: Check[] }>("results", { id, limit: 40 })).checks ?? [];
+/** How the price of a watch has moved, oldest first. */
+export const watchedPrices = async (id: string): Promise<PricePoint[]> => (await call<{ prices?: PricePoint[] }>("results", { id, limit: 1 })).prices ?? [];
 export const openNoticeSettings = (): void => { mini.ui.openView({ app: "core", view: "settings", params: { section: "notifications", row: "show-notifications" } }); };
 
 // ---------------------------------------------------------------- the list's presses
@@ -163,7 +165,7 @@ export async function checkNow(w: ShownWatch): Promise<void> {
 
 /** Take watches off the list, with an Undo that puts them back as they were, last checks and all. */
 export async function removeWatches(list: readonly ShownWatch[], quiet = false): Promise<boolean> {
-  const kept = await Promise.all(list.map(async (w) => ({ watch: w, checks: await lastChecks(w.id).catch(() => [] as Check[]) })));
+  const kept = await Promise.all(list.map(async (w) => { const kept = await call<{ checks?: Check[]; prices?: PricePoint[] }>("results", { id: w.id, limit: 40 }).catch(() => null); return { watch: w, checks: kept?.checks ?? [], prices: kept?.prices ?? [] }; }));
   const gone: typeof kept = [];
   for (const k of kept) { try { if ((await call<{ removed: boolean }>("remove", { id: k.watch.id })).removed) gone.push(k); } catch { /* said below */ } }
   await loadWatched();
@@ -174,7 +176,7 @@ export async function removeWatches(list: readonly ShownWatch[], quiet = false):
   return gone.length === list.length;
 }
 export const removeWatch = (w: ShownWatch, quiet = false): Promise<boolean> => removeWatches([w], quiet);
-async function putBack(gone: readonly { watch: ShownWatch; checks: Check[] }[]): Promise<void> {
+async function putBack(gone: readonly { watch: ShownWatch; checks: Check[]; prices: PricePoint[] }[]): Promise<void> {
   let failed = 0;
   for (const g of gone) { try { await call("restore", g); } catch { failed++; } }
   await loadWatched();

@@ -4,22 +4,28 @@
 // The hints read English only, like `ruleOf`. In any other language words in quotes work, and nothing here is said about them.
 import { clean } from "./page";
 import { judge, lineWith, ruleOf } from "./rule";
-import type { Reading, Rule } from "./types";
+import { shopAsks, shopHint } from "./priceAsk";
+import { isShopRule } from "./shop";
+import type { Reading, Rule, ShopState } from "./types";
+import type { Choice } from "../../shop/core/read";
 
 /** What the form needs of a page: its own lines, in memory only. */
-export type PageNow = Pick<Reading, "title" | "lines" | "extra">;
+export type PageNow = Pick<Reading, "title" | "lines" | "extra"> & Partial<Pick<Reading, "url" | "data" | "shop">>;
 
 export interface Hint {
   /**
    * new: from here on. there and away: the words are on the page now, or not, and Mini waits for the other. already: what is asked for
    * is so now. reader: only a model can tell. cannot: Mini cannot do this. unfinished: the quotes are still empty.
+   * choose: the page has several prices, and only the person knows which one they mean.
    */
-  kind: "new" | "there" | "away" | "already" | "reader" | "cannot" | "unfinished";
+  kind: "new" | "there" | "away" | "already" | "reader" | "cannot" | "unfinished" | "choose";
   text: string;
   /** The page's own line it goes by. Text from the page: draw it as text. */
   quote?: string;
   /** Sentences that would work, or work better. Pressed, one takes the place of what was typed. */
   better: string[];
+  /** With `choose`. */
+  choices?: Choice[];
 }
 
 export const ANY_CHANGE = "When anything changes";
@@ -58,13 +64,13 @@ export function waitingWords(page: PageNow | null | undefined): string[] {
 }
 
 /** What to start from in an empty form: what this page itself suggests, then the plain ways to ask. */
-export const starters = (page: PageNow | null | undefined): string[] => [ANY_CHANGE, ...waitingWords(page).map(goneAsk)];
+export const starters = (page: PageNow | null | undefined): string[] => { const shop = shopAsks(page); return [ANY_CHANGE, ...(shop.length ? shop : waitingWords(page).map(goneAsk))]; };
 
 /** Better ways to ask for the same thing: words that are on the page now and would go, then the words such pages use, then any change. */
 export function betterAsks(ask: string, page: PageNow | null | undefined): string[] {
-  const said = clean(ask), out = waitingWords(page).map(goneAsk);
+  const said = clean(ask), shop = shopAsks(page), out = shop.length ? shop : waitingWords(page).map(goneAsk);
   const usual = USUAL.find(([re]) => re.test(said))?.[1];
-  if (usual && !(page && lineWith([...page.lines, ...page.extra], usual))) out.push(saysAsk(usual));
+  if (usual && !shop.length && !(page && lineWith([...page.lines, ...page.extra], usual))) out.push(saysAsk(usual));
   // One or two plain words by themselves: "tickets" was most likely meant as words to look for.
   const bare = said.replace(/[.!?“”"]+/g, "").trim();
   if (bare && bare.split(/\s+/).length <= 2 && !DO.test(bare)) out.unshift(saysAsk(bare));
@@ -80,12 +86,13 @@ export function actIn(ask: string): { rest: string | null } | null {
 }
 
 /** What the words come to on this page, now. `page` is absent while it is read, or when it could not be. */
-export function hintFor(ask: string, page: PageNow | null | undefined, rule: Rule = ruleOf(ask)): Hint {
+export function hintFor(ask: string, page: PageNow | null | undefined, rule: Rule = ruleOf(ask), held: ShopState = {}): Hint {
   if (/["“”„«]\s*["”»]/.test(ask)) return { kind: "unfinished", text: "Type the words between the quotes, as they stand on the page.", better: [] };
   const act = actIn(ask);
   if (act) return { kind: "cannot", text: "Mini can look and tell you. It can’t buy, book or send anything for you.", better: [...(act.rest ? [act.rest] : []), ...betterAsks(act.rest ?? ask, page)].filter((s, i, a) => a.indexOf(s) === i).slice(0, 3) };
   if (rule.kind === "change") return { kind: "new", text: page ? "Mini can read this page. It tells you what is new from now on." : "Mini tells you what is new from now on.", better: [] };
   if (rule.kind === "meaning") return { kind: "reader", text: "Mini has to understand the page to tell this.", better: betterAsks(ask, page) };
+  if (isShopRule(rule)) return shopHint(rule, page, held, [saysAsk("Add to cart"), ANY_CHANGE]);
   if (!page) return { kind: rule.not ? "there" : "away", text: rule.not ? `Mini tells you when “${rule.words}” is gone.` : `Mini tells you when “${rule.words}” appears.`, better: [] };
   const now = judge(rule, { ...page, url: "", data: [], password: false, via: "fetch" }, undefined);
   if (rule.not) {
