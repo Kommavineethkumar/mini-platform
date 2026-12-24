@@ -36,6 +36,7 @@ import { useSidebarRows } from "./sidebarRows";
 import { hasDetail } from "../runDiff";
 import { RunRow } from "./RunDetail";
 import { RunDid, RunDidFold, changedOf } from "./RunDid";
+import { showHere } from "./showHere";
 import { useLab } from "./useLab";
 import type { IdeaNote } from "../ideas";
 import { Ideas } from "./Ideas";
@@ -573,9 +574,11 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
     running.current.add(r.id);
     setRunningRows(new Set(running.current)); setErr(null);
     try {
-      const res: { skipped?: boolean; record?: RunRecord } = on ? { record: await api.runAgain(r.id, on.id) } : await api.runNow(r.id);
-      mini.ui.toast(res.skipped ? `${r.label} is already running, so this one was skipped.` : `${r.label}: ${res.record?.summary ?? "ran"}`);
-      if (version === historyVersion.current) { setOpen(r.id); if (res.record) onShowRun(res.record.id); }
+      const res = await showHere<{ skipped?: boolean; record?: RunRecord }>(r.id, () => (on ? api.runAgain(r.id, on.id).then((record) => ({ record })) : api.runNow(r.id)));
+      // Its history opens at the run, which says how it went. A pop-up is for when it does not.
+      const shows = version === historyVersion.current;
+      if (shows) { setOpen(r.id); if (res.record) onShowRun(res.record.id); }
+      if (res.skipped || !res.record || !shows) mini.ui.toast(res.skipped ? `${r.label} is already running, so this one was skipped.` : `${r.label}: ${res.record?.summary ?? "ran"}`);
       await refresh();
     } catch (e) { setErr(explain(e)); } finally {
       if (on) ranAgain.current = r.id;

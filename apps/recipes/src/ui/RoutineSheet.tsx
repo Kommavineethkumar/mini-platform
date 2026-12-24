@@ -27,6 +27,7 @@ import { scheduleWords, startWords } from "../routineWords";
 import { useLab } from "./useLab";
 import { type On, WhenDo, WhenFields, WhenMatch, useWhenFields, whenNote } from "./When";
 import { useWhenTry } from "./WhenTry";
+import { showHere } from "./showHere";
 
 export { tzName };
 
@@ -212,7 +213,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
         setRan(null);
         setRunNote(undefined);
         try {
-          const outcome = await api.runNow(r.id);
+          const outcome = await showHere(r.id, () => api.runNow(r.id));
           if (outcome.skipped) setRunNote("Routine saved. It is already running, so no second run was started.");
           else if (outcome.record) setRan(outcome.record);
           else setRunNote(outcome.started ? "Routine saved. Check its history for the run result."

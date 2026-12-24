@@ -23,7 +23,7 @@ describe("what another app hands over", () => {
   it("takes at most 50 and says how many more there were", () => {
     const p = read(Array.from({ length: 63 }, (_, i) => note(i)), [{ why: "over", n: 2 }]);
     expect(p.things).toHaveLength(50);
-    expect(leftLine(p.left)).toBe("15 more were picked. A recipe takes up to 50 at a time, so run it again for those.");
+    expect(leftLine(p.left)).toBe("15 more were picked. A recipe takes up to 50 at a time, so pick those again after this.");
   });
   it("comes from Files as an intent, each path checked as one alone is", () => {
     const sent = withIntentThing({ intent: "recipe.run", data: { kind: "several", title: "2 files", things: [{ kind: "file", path: `${ROOT}/a.md`, title: "a.md" }, { kind: "folder", path: "/etc", title: "etc" }], left: [{ why: "closed", n: 1 }] }, recipeId: "sneaky" }) as unknown as { forThings: unknown };

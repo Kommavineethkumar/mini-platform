@@ -30,6 +30,7 @@ import { FINISHED } from "../events";
 import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
 import { KEPT_RECIPE, type KeptRoutine } from "../undo";
 import { type EarlierVersion, earlierVersions } from "../versions";
+import { UNDOING } from "../undoLock";
 
 const recipes = mini.typed<RecipesActions>();
 export const NOTES_APP = "dev.mini.notes";
@@ -112,12 +113,14 @@ export const api = {
     return { recipe: saved, ...(undo ? { back: () => mini.call(undo.action, undo.input) } : {}) };
   },
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
-  /** `confirmed`: the steps that ask first which the person said yes to for this run. `list`: the list it is one of (../listRuns.ts). */
-  run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = [], list?: ListPart): Promise<RunOutput> =>
-    recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}), ...(list ? { list } : {}) }),
+  /** `confirmed`: the steps that ask first which the person said yes to for this run. `list`: the list it is one of (../listRuns.ts). `next`: the run it goes on from (../eachRest.ts). */
+  run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = [], list?: ListPart, next?: string): Promise<RunOutput> =>
+    recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}), ...(list ? { list } : {}), ...(next ? { next } : {}) }),
   /** The kept runs of a recipe's last list (../listRuns.ts), as storage has them now: `kv.get` may answer from a moment ago, before an undo. */
   listRuns: async (id: string): Promise<unknown> => mini.kv.getPrefix
     ? (await mini.kv.getPrefix<unknown>(KEY.listRuns + id, 20)).find((e) => e.key === KEY.listRuns + id)?.value : mini.kv.get<unknown>(KEY.listRuns + id),
+  /** What is kept of an undo of this run that is going, or was cut off (../undoLock.ts), read afresh as above. */
+  undoLock: async (runId: string): Promise<unknown> => { const key = UNDOING + runId; return mini.kv.getPrefix ? (await mini.kv.getPrefix<unknown>(key, 2)).find((e) => e.key === key)?.value : mini.kv.get<unknown>(key); },
   /** Stop a run that is going, from its entry in the island: the step under way still ends. */
   stopRun: (runId: string) => recipes.call("recipes.run.stop.v1", { runId }),
   /** "Undo this run" (../runUndo.ts), on the person's press. `confirmed`: the steps whose undo deletes something, said yes to. */

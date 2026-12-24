@@ -1,7 +1,7 @@
 // A file or folder another app hands over to run a recipe on: the `recipe.run` intent (CONTRACT § 3.8; Files' "Run a recipe on
 // this…"). An app that may open Recipes itself passes `params.forThing`; Files may not, so what it sent becomes the same param
 // here. Only a place inside the workspace is taken, and nothing runs: the person picks a recipe and presses Run.
-// Several picked together come as `{ kind: "several", things, left }` and become `params.forThings` (../forThings.ts).
+// Several picked together come as `{ kind: "several", things, more, left }` and become `params.forThings` (../forThings.ts).
 // With `recipeId`, a recipe that comes with Mini and takes such a thing, it opens as a routine to save, that thing filled in
 // ("Do this every week?" after a folder was tidied in Files). Anything else in `recipeId` counts for nothing.
 import { BUILTIN } from "../core";
@@ -29,10 +29,10 @@ export function thingOf(data: unknown): IntentThing | undefined {
 
 const SEVERAL_SENT = 1000;
 /** Several files and folders at once (Files' picked rows): each is checked as one alone is; the ones that are not one are counted. */
-function severalOf(data: unknown): { things: (IntentThing | null)[]; left?: unknown } | undefined {
+function severalOf(data: unknown): { things: (IntentThing | null)[]; more?: IntentThing[]; left?: unknown } | undefined {
   const d = data && typeof data === "object" ? data as Record<string, unknown> : {};
   if (d.kind !== "several" || !Array.isArray(d.things)) return undefined;
-  return { things: d.things.slice(0, SEVERAL_SENT).map((t) => thingOf(t) ?? null), ...(d.left === undefined ? {} : { left: d.left }) };
+  return { things: d.things.slice(0, SEVERAL_SENT).map((t) => thingOf(t) ?? null), ...(Array.isArray(d.more) ? { more: d.more.slice(0, SEVERAL_SENT).flatMap((t) => thingOf(t) ?? []) } : {}), ...(d.left === undefined ? {} : { left: d.left }) };
 }
 
 /** The routine an intent asks to set up for its thing, as view params; undefined when it names no recipe of Mini's that takes it. */
