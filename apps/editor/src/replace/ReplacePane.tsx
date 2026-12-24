@@ -2,7 +2,7 @@
 // list of changes (./Sheet).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
-import { Button, Icon } from "@mini/kit";
+import { Button, type DeskProject, Icon } from "@mini/kit";
 import type { ResultTarget, SearchResult } from "../search";
 import { changing, doLabel, filesWord, planFiles } from "./model";
 import { type SheetGroup, SheetFoot, SheetList, SheetSummary, useSheet } from "./Sheet";
@@ -12,11 +12,13 @@ import type { ReplaceHost } from "./useReplaceFiles";
  * `res`: what the search found with the files' texts, or null while it looks. `onAgain`: search once more, after a job.
  * `focusList`: a count that goes up when the arrow keys in the search field ask for the list.
  */
-export function ReplacePane({ host, res, query, caseSensitive, focusList, onPick, onAgain, onClose, children }: {
+export function ReplacePane({ host, res, query, caseSensitive, otherOf, focusList, onPick, onAgain, onClose, children }: {
   host: ReplaceHost;
   res: SearchResult | null;
   query: string;
   caseSensitive: boolean;
+  /** The other project a file is in (./desk/finding.ts). */
+  otherOf?(path: string): DeskProject | null;
   focusList: number;
   onPick(target: ResultTarget): void;
   onAgain(): void;
@@ -56,7 +58,7 @@ export function ReplacePane({ host, res, query, caseSensitive, focusList, onPick
       </div>
       {!busy && !ending && children}
       <SheetSummary sheet={sheet} all doing="Replacing">{summary}</SheetSummary>
-      <SheetList sheet={sheet} next={text} doing="Replacing" label="What will be replaced" onPick={onPick} />
+      <SheetList sheet={sheet} next={text} doing="Replacing" label="What will be replaced" otherOf={otherOf} onPick={onPick} />
       {!busy && !ending && end?.canUndo && <div class="rep-last"><span>{end.line}</span><Button size="sm" kind="ghost" onClick={sheet.undo}>Undo</Button></div>}
       <SheetFoot sheet={sheet} label={doLabel(n, sheet.ticked.length, text)} primary={!!text} onRun={() => sheet.run(text)} onClose={onClose} />
     </>

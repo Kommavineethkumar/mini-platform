@@ -112,6 +112,8 @@ export * from "./labSwitch";
 export * from "./openLinksLab";
 export * from "./makeApp";
 export * from "./projectHere";
+export * from "./projectDesk";
+export * from "./projectChip";
 export * from "./projectPick";
 export * from "./contactPick";
 export * from "./choicePick";
