@@ -44,7 +44,7 @@ async function boot() {
   const quick = page.getByRole("button", { name: "Quick start" }).first();
   if (await quick.count()) {
     await quick.click();
-    await page.getByRole("button", { name: "Open Dashboard" }).click({ timeout: 60000 });
+    await page.getByRole("button", { name: "Just look around" }).click({ timeout: 60000 });
   }
   await page.getByRole("toolbar", { name: "Favourites and apps" }).waitFor({ timeout: 30000 });
 }

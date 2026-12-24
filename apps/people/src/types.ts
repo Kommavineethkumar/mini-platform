@@ -1,10 +1,12 @@
-// What People keeps and what its parts say to each other. No imports: the worker, the view and the tests all read it.
+// What People keeps and what its parts say to each other. No code: the worker, the view and the tests all read it.
 // docs/design/people.md says why it is shaped this way.
+
+import type { FilePicture } from "./core/photo";
 
 export const PEOPLE_APP = "dev.mini.people";
 
 /** Limits, so one odd file cannot fill the store. A longer value is cut on import (and counted), refused on save. */
-export const LIMITS = { people: 5000, name: 200, short: 200, details: 20, detail: 500, about: 10_000, tags: 20, tag: 40, dates: 10, changes: 10, changeDays: 30 } as const;
+export const LIMITS = { people: 5000, name: 200, short: 200, details: 20, detail: 500, about: 10_000, tags: 20, tag: 40, dates: 10, changes: 10, changeDays: 30, linked: 20, links: 10_000 } as const;
 
 /** One phone, email, link or address, with the person's word for it ("work", "home"), if there is one. */
 export interface Detail { value: string; label?: string }
@@ -30,7 +32,11 @@ export interface Contact {
   tags: string[];
   birthday?: YearDay;
   dates: NamedDay[];
+  /** Where they are, as a time zone the person chose: "Europe/Stockholm" (core/zones.ts). */
+  zone?: string;
   starred?: boolean;
+  /** The id of their photo, which is kept beside the cards and never on one (photoStore.ts). Only an action of its own, an import and a merge set it. */
+  photo?: string;
   /** Where the card came from: typed here, or a file by name. */
   from?: { kind: "typed" } | { kind: "file"; name: string };
   createdAt: number;
@@ -38,14 +44,27 @@ export interface Contact {
 }
 
 /** A contact before it is kept: no id and no times. What a file or a typed line is read as. */
-export type Draft = Omit<Contact, "id" | "createdAt" | "updatedAt">;
+export type Draft = Omit<Contact, "id" | "createdAt" | "updatedAt"> & {
+  /** Who a file says they are connected to. Never kept on a card: an import makes links of it. */
+  related?: Related[];
+  /** The picture a contacts file has of them. Never kept: the view makes a small photo of it and sends that ahead (ui/filePhotos.ts). */
+  picture?: FilePicture;
+};
+
+/** Someone a card names, and what they are to the person on it ("partner"), if it says. */
+export interface Related { name: string; word?: string }
+/**
+ * Two people who belong together, once for both pages (core/links.ts): `to`, or someone who is only a `name`, is `word` to `of`.
+ * The id is made of who it is between, so two people have one link at most.
+ */
+export interface Link { id: string; of: string; to?: string; name?: string; word?: string; updatedAt: number }
 
 // ---------------------------------------------------------------- reading files (core/vcard.ts, core/csv.ts)
 export interface FileRead {
   drafts: Draft[];
   /** Cards that hold no name, email, phone or company: nothing to keep. */
   empty: number;
-  /** Cards with a part People does not keep (a photo, a sound), by plain word: { photo: 12 }. */
+  /** Cards with a part People does not keep (a sound), or that cannot be read (a photo), by plain word: { sound: 12 }. */
   left: Record<string, number>;
   /** Values cut to the limits above. */
   shortened: number;
@@ -58,12 +77,15 @@ export interface FileRead {
 export type SameReason = "email" | "phone" | "name";
 export interface SamePair { a: string; b: string; reason: SameReason; /** The value they share, as shown. */ value: string }
 
+/** A card that is here already, with what a file adds to it. */
+export type Filled = Contact & Pick<Draft, "related" | "picture">;
+
 /** What importing `drafts` would do, worked out before anything is written. */
 export interface ImportPlan {
   /** Not here yet. */
   add: Draft[];
   /** Here already, and the file knows something new: what the kept card would become, and the new parts in words. */
-  fill: { id: string; name: string; next: Contact; gains: string[] }[];
+  fill: { id: string; name: string; next: Filled; gains: string[] }[];
   /** Here already with nothing new. */
   same: number;
   /** Cards for one person repeated inside the file, joined into one. */
@@ -103,10 +125,23 @@ export interface PeopleActions {
    * `same`: cards that were so already; `full`: cards where the new tag did not fit (LIMITS.tags). `change` is null when nothing had to be written.
    */
   "people.tag.v1": { input: { ids: string[]; add?: string; remove?: string }; output: { changed: number; same: number; full: number; change: Change | null } };
-  /** Writes a plan the person has seen. Cards are checked again here. */
-  "people.import.v1": { input: { fileName: string; add: Draft[]; fill: Contact[] }; output: { added: number; filled: number; change: Change } };
+  /** The photos of these ids, as an <img> takes them, 40 at most in one call. One that is not there is left out. */
+  "people.photos.v1": { input: { ids: string[] }; output: { photos: Record<string, string> } };
+  /** Keeps photos ahead of the import that puts them on cards, so that no call grows too large. Each is a square of at most 256 pixels and 40 KB, checked by its bytes. */
+  "people.photos.keep.v1": { input: { photos: string[] }; output: { ids: string[] } };
+  /** Puts a photo on a card in place of any other; null takes it off. `change` is null when there was none to take off. */
+  "people.photo.set.v1": { input: { id: string; photo: string | null }; output: { contact: Contact; change: Change | null } };
+  /** Writes a plan the person has seen. Cards are checked again here. A card's `photo` is an id from `people.photos.keep.v1`. */
+  "people.import.v1": { input: { fileName: string; add: Draft[]; fill: Filled[] }; output: { added: number; filled: number; change: Change } };
   /** `keep` takes `result`; `drop` goes. */
   "people.merge.v1": { input: { keep: string; drop: string; result: Draft }; output: { contact: Contact; change: Change } };
+  /** Everyone who belongs together. Read beside the contacts, so a long list never waits for it. */
+  "people.links.v1": { input: Record<string, never> | undefined; output: { links: Link[] } };
+  /** Connects `of` with another card (`to`) or with a `name` that has none, or changes the word they have. `change` is null when it was so already. */
+  "people.connect.v1": { input: { of: string; to?: string; name?: string; word?: string }; output: { change: Change | null } };
+  "people.disconnect.v1": { input: { link: string }; output: { change: Change } };
+  /** Makes a card of someone who is only a name, and connects it in the name's place. */
+  "people.connect.card.v1": { input: { link: string }; output: { contact: Contact; change: Change } };
   /** Two cards that are two people: stop offering to merge them. */
   "people.notsame.v1": { input: { a: string; b: string }; output: { ok: true } };
   "people.notsame.list.v1": { input: Record<string, never> | undefined; output: { pairs: string[] } };

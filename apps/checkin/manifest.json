@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.checkin",
   "name": "Check-ins",
-  "version": "0.13.0",
+  "version": "0.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Agree on check-in days, share project check-ins, reply to them, see what is in the way and who is helping, turn a blocker into a task, go round them together, and sign off a release.",
+  "description": "Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, turn a blocker into a task, go round them together, and sign off a release.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -439,7 +439,7 @@
       "key": "labsAtAGlance",
       "type": "boolean",
       "title": "Labs: Read it at a glance",
-      "description": "In Recent check-ins, each check-in shows as three short lists, Completed, Up next and Blockers, with how many things each holds, instead of its text with heading marks. A long list shows its first lines, and Show all opens the rest; a search opens the check-in whose folded lines it finds. A part with nothing in it is left out. Updates in another form show as they do today, and Copy still copies the original text. Off by default; also in Settings › Labs.",
+      "description": "In Recent check-ins, each check-in shows as three short lists, Completed, Up next and Blockers, with how many things each holds, and any answers to your team's own questions under them, instead of its text with heading marks. A long list shows its first lines, and Show all opens the rest; a search opens the check-in whose folded lines it finds. A part with nothing in it is left out. Updates in another form show as they do today, and Copy still copies the original text. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -475,7 +475,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board, or take it back, only when you press, and show your own check-in reminder when you turned it on"
+      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board or a blocker to the list of a meeting you pick, or take it back, only when you press, and show your own check-in reminder when you turned it on"
     },
     {
       "id": "shell.views",

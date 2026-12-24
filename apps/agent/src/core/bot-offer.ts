@@ -15,7 +15,7 @@ import type { ActionInfo, ConversationSummary, Mode, Run } from "./types";
 export const RHYTHM_SPREAD_MIN = 120;
 export const RHYTHM_DAYS = 3;
 /** Shared words over the smaller set before an existing bot is said to do this already. */
-const SAME_WORK = 0.6;
+export const SAME_WORK = 0.6;
 const NAME_MAX = 40;
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;

@@ -6,7 +6,7 @@
 //  - a phone number a spreadsheet has rounded to 9.19E+11, which can no longer be told.
 import { LIMITS, type FileRead } from "../types";
 import {
-  Card, TOO_MANY, addressFrom, dayOrderOf, nameFrom, nothingRead, oneLine, plainLabel, readDay,
+  Card, LINKED_PHOTO, TOO_MANY, addressFrom, dayOrderOf, nameFrom, nothingRead, oneLine, plainLabel, readDay,
   type AddressParts, type DayOrder, type DetailList,
 } from "./vcard";
 
@@ -48,7 +48,7 @@ export function rowsOf(text: string, sep: string, max = Number.POSITIVE_INFINITY
 
 // ------------------------------------------------------------------ headings
 
-type SlotKind = DetailList | "date";
+type SlotKind = DetailList | "date" | "related";
 type SlotPart = "value" | "label" | "line" | keyof AddressParts;
 type Field = "first" | "middle" | "last" | "prefix" | "suffix" | "name" | "nickname" | "company" | "role" | "about" | "tags" | "groups" | "birthday";
 /** What a column holds. Columns of one slot belong together: "Phone 1 - Label" and "Phone 1 - Value", or a street and its town. */
@@ -79,7 +79,11 @@ const FIELDS = new Map<string, Field>([
 const LEFT = new Map<string, string>([
   ...words("photo", "photo, picture, image, avatar"),
   ...words("department", "department, organization department, organisation department"),
-  ...words("related person", "spouse, partner, children, child, manager, managers name, assistant, assistants name, assistants phone, referred by"),
+  ...words("assistant's phone number", "assistants phone"),
+]);
+/** One person in a column of their own, or several children in one. */
+const RELATED = new Map<string, string>([
+  ...words("partner", "spouse, partner"), ...words("child", "children, child"), ...words("manager", "manager, managers name"), ...words("assistant", "assistant, assistants name"), ...words("referred by", "referred by"),
 ]);
 /** Columns that say something about the export and not the person, or that Outlook fills in on every row. */
 const SKIP = new Set(words("", "id, initials, file as, short name, priority, sensitivity, private, created, updated, modified, last modified, email type, email display name, organization type, organization symbol, organization yomi name, organization 1 symbol, organization 1 yomi name").map(([w]) => w));
@@ -128,7 +132,7 @@ function numbered(kind: string, n: string, part: string): Column | null {
     case "website": return isLabel ? slot(id, "links", "label") : part === "value" ? slot(id, "links", "value") : null;
     case "im": return part === "service" ? slot(id, "links", "label") : part === "value" ? slot(id, "links", "value") : { is: "skip" };
     case "event": return isLabel ? slot(id, "date", "label") : part === "value" ? slot(id, "date", "value") : null;
-    case "relation": return part === "value" ? { is: "left", word: "related person" } : { is: "skip" };
+    case "relation": return isLabel ? slot(id, "related", "label") : part === "value" ? slot(id, "related", "value") : { is: "skip" };
     case "custom field": return part === "value" ? { is: "left", word: "other details" } : { is: "skip" };
     case "address": {
       if (isLabel) return slot(id, "addresses", "label");
@@ -151,6 +155,8 @@ function columnOf(key: string, titleIsPrefix: boolean): Column | null {
   if (left) return { is: "left", word: left };
   if (SKIP.has(key) || /\b(yomi|phonetic)\b/.test(key)) return { is: "skip" };
   if (key === "anniversary" || key === "wedding anniversary") return slot(key, "date", "value", key === "anniversary" ? "Anniversary" : "Wedding anniversary");
+  const related = RELATED.get(key);
+  if (related) return slot(key, "related", "value", related);
   const link = LINKS.get(key.replace(/ \d+$/, ""));
   if (link !== undefined) return slot(key, "links", "value", link);
   const m = NUMBERED.exec(key);
@@ -216,6 +222,10 @@ function fillSlot(card: Card, s: Slot, orders: (DayOrder | undefined)[]): void {
     for (const v of values) if (!/^0+[/.-]0+[/.-]0+$/.test(v.trim())) card.day(readDay(v, orders[s.column]), label || "Date");
     return;
   }
+  if (s.kind === "related") {
+    for (const v of values) for (const each of split(v, s.label === "child" ? /:::|[;,\n]/ : /:::|\n/)) card.related(each, written || s.label);
+    return;
+  }
   if (s.kind === "addresses") {
     const one = (p: SlotPart) => s.parts.get(p)?.join(", ");
     const parts: AddressParts = { box: one("box"), extended: one("extended"), street: s.parts.get("line")?.join("\n"), city: one("city"), region: one("region"), code: one("code"), country: one("country") };
@@ -241,7 +251,7 @@ function fillCard(card: Card, row: string[], columns: (Column | null)[], orders:
     // A cell past the last heading is as unknown as one under a heading nobody knows.
     if (!column) { card.leave("other details"); continue; }
     if (column.is === "skip") continue;
-    if (column.is === "left") { card.leave(column.word); continue; }
+    if (column.is === "left") { card.leave(column.word === "photo" && /^https?:/i.test(cell) ? LINKED_PHOTO : column.word); continue; }
     if (column.is === "slot") {
       let s = slots.get(column.slot);
       if (!s) { s = { kind: column.kind, label: column.label, parts: new Map(), column: i }; slots.set(column.slot, s); }

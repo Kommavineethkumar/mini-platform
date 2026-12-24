@@ -17,6 +17,7 @@ const fx = vi.hoisted(() => ({
   disk: new Map<string, Uint8Array>(), stats: [] as string[],
   toasts: [] as string[], sent: [] as { intent: string; data: Record<string, unknown> }[], opened: [] as { app: string; view: string; params: Record<string, unknown> }[],
   answer: { ok: true } as { ok: boolean; status?: string }, copied: [] as string[], kv: new Map<string, unknown>(), prefs: {} as Record<string, unknown>,
+  apps: [] as unknown[],
 }));
 const stub = vi.hoisted(() => ({ props: null as PageScrollerProps | null, shown: [] as number[], lit: [] as unknown[] }));
 vi.mock("@mini/sdk", async () => {
@@ -24,6 +25,7 @@ vi.mock("@mini/sdk", async () => {
   const gone = () => Object.assign(new Error("not found"), { code: "not_found" });
   return {
     ...(await import("../../../sdk/js/src/source")),
+    ...(await import("../../../sdk/js/src/boardHandoff")),
     mini: {
       context: { workspace: "ws-a" }, theme: "light", view: { params: {}, slot: "full-page" }, get settings() { return fx.settings; },
       on: (name: string, cb: (data: never) => void) => {
@@ -31,6 +33,7 @@ vi.mock("@mini/sdk", async () => {
         fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); };
       },
       handle: () => () => {},
+      request: async () => fx.apps,
       ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); }, openView: (t: never) => { fx.opened.push(t); } },
       intents: { initial: () => null, send: async (r: never) => { fx.sent.push(r); return fx.answer; } },
       typed: () => ({ call: async (id: string) => (id === "reader.library.list.v1" ? { documents: [] } : id === "reader.prefs.get.v1" ? { prefs: fx.prefs } : {}) }),
@@ -213,6 +216,25 @@ describe("excerpts", () => {
     await press(byText("Ask the Agent about these"));
     expect(fx.sent.at(-1)?.data).toMatchObject({ attachments: [{ title: "Excerpts from paper", from: { kind: "document", path: "papers/paper.pdf" } }] });
     expect(host.querySelector(".notice")?.textContent).toContain("No Agent is installed to send this to.");
+  });
+  it("puts the study, or the excerpts selected, on a board, and says when Canvas is not here", async () => {
+    keep("papers/paper.pdf", kept(["a", 3, QUOTE, "Why?"])); keep("plants.pdf", kept(["b", 2, "Roots drink."]), "Plants");
+    await study();
+    fx.apps = [];
+    await press(label("More for these excerpts", panel()));
+    await press(byText("Put on a board"));
+    expect(fx.opened).toEqual([]);
+    expect(host.querySelector(".notice")?.textContent).toContain("Canvas is not installed here.");
+    fx.apps = [{ id: "dev.mini.canvas", enabled: true }];
+    await press(label("More for these excerpts", panel()));
+    await press(byText("Put on a board"));
+    expect(fx.opened.at(-1)).toMatchObject({ app: "dev.mini.canvas", view: "main", params: { handoff: { v: 1, from: "reader", title: "paper", groups: [{ items: [{ text: `Why?\n\n“${QUOTE}”`, from: { kind: "document", path: "papers/paper.pdf", page: 3 } }] }] } } });
+    await all();
+    await press(byText("Select all 2", panel()));
+    await press(label("More for the selected excerpts", panel()));
+    await press(byText("Put on a board"));
+    const both = fx.opened.at(-1)?.params.handoff as { title: string; groups: { title: string }[] };
+    expect([both.title, ...both.groups.map((g) => g.title).sort()]).toEqual(["Excerpts from 2 PDFs", "Plants", "paper"]);
   });
   it("copies or sends one card with its source", async () => {
     keep("papers/paper.pdf", kept(["a", 3, QUOTE]));

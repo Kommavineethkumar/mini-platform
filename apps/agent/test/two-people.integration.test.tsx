@@ -81,6 +81,26 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
       await until("no words left here", async () => !(await mini.kv.list("collab/")).some((k: string) => k.includes("chat-copy-")));
     }
 
+    // She shares a prompt. Ben finds it by typing "/", and Enter puts it in his box and sends nothing.
+    asha = await openAgent(ma, "c1");
+    await asha.pick("Team prompts");
+    await press("Share a prompt");
+    const words = async (q: string, v: string) => { const e = await until(q, () => document.querySelector<HTMLInputElement>(`.mini-dialog ${q}`)); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); };
+    await words("input", "Weekly update");
+    await words("textarea", "Write our weekly update.");
+    await press("Share prompt");
+    await until("it in the list", () => all(".tc-tip").some((e) => e.textContent?.includes("Write our weekly update.")));
+    await asha.close();
+    const his = await openAgent(mb);
+    const box = await until("his box", () => document.querySelector<HTMLTextAreaElement>("#ag-input"));
+    box.value = "/week";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    await until("Asha's prompt", () => all("[role=option]").some((e) => e.textContent?.includes("Asha: Write our weekly update.")));
+    document.querySelector("#ag-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await until("its words in his box", () => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Write our weekly update.");
+    expect(his.c.state.conv).toBeUndefined();
+    await his.close();
+
     // Ben's suggestion waits over her message box. Used, it is there to send, and nothing was sent.
     asha = await openAgent(ma, "c1");
     await until("the suggestion", () => all(".tc-tipline").some((e) => e.textContent?.includes("Ben suggests: Is Wednesday cheaper?")));
@@ -90,6 +110,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     expect((await asha.c.store.getConversation("c1"))?.items).toEqual(conv.items);
     await asha.pick("Shared chats");
     (await until("the row", () => all(".tc-row")[0])).click();
+    // She lets the team see when her agent works. Ben sees that it does, and nothing else about it.
+    const now = await mb.collab.room("chat-now", { presenceMs: 0 });
+    const works = (running: boolean) => { const { sessions } = asha.c.state; (asha.c as unknown as { set(p: object): void }).set({ sessions: { ...sessions, c1: { ...(sessions.c1 ?? { queue: [] }), running } } }); };
+    (await until("the switch", () => (all(".tc-pane [role=switch]") as HTMLButtonElement[]).find((b) => !b.disabled))).click();
+    await until("it is on", () => all(".tc-pane [role=switch]")[0]?.getAttribute("aria-checked") === "true");
+    works(true);
+    await until("working, at Ben", () => (now.entries()[0]?.value as { is?: string })?.is === "working");
+    expect(now.entries()[0]?.by).toBe(t.of("Asha").id);
+    works(false);
+    await until("finished, at Ben", () => (now.entries()[0]?.value as { is?: string })?.is === "finished");
     await press("Update…");
     (await until("what she kept back, still unticked", () => { const ticks = document.querySelectorAll<HTMLInputElement>(".tc-choices input[type=checkbox]"); return ticks.length === 3 && !ticks[2]?.checked ? ticks[0] : undefined; })).click();
     await press("Update shared chat");
@@ -98,7 +128,68 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     await press("Stop sharing…");
     await press("Stop sharing");
     await until("gone for everyone", () => list.entries().length === 0);
+    await until("nothing said of it", () => now.entries().length === 0);
+    now.close();
     await asha.close();
     list.close();
   } finally { await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a question the agent asked is put to the team, answered there, and closed when its owner answers", async () => {
+  await preloadLazyModules();
+  const parent = Object.getOwnPropertyDescriptor(window, "parent"), posted: { type?: string }[] = [];
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const [ma, mb, mv] = await Promise.all(["Asha", "Ben", "Vic"].map((who) => t.of(who).mini(APP))) as [Mini, Mini, Mini];
+    const store = new Controller(ma as never, { settings: {}, token: "t", hostUrl: "http://invalid", app: { id: APP, version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: ma.context } as never).store;
+    await store.saveRun(run as unknown as Run);
+    await store.saveConversation({ ...conv, items: [...conv.items, { kind: "run", id: "i9", runId: "r9", at: AT }] } as unknown as Conversation);
+    const step = { id: "st1", kind: "tool", action: "agent.ask_user.v1", virtual: "ask", title: "Which day?", status: "waiting", request: "req_1", startedAt: AT, ask: { prompt: "Which day suits the launch?", choices: [{ id: "tue", label: "Tuesday" }, { id: "wed", label: "Wednesday" }], allowText: true } };
+    const waits = (s: object = {}, r: object = {}) => ({ ...run, id: "r9", status: "waiting", endedAt: undefined, steps: [{ ...step, ...s }], segments: [{ type: "step", stepId: "st1" }], ...r });
+    await store.saveRun(waits() as unknown as Run);
+    // The card takes an answer only inside Mini's window, which this page is not in; what it would tell the window is kept here.
+    Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: (m: { type?: string }) => { posted.push(m); } } });
+    const waiting = async () => { const asha = await openAgent(ma, "c1"); const set = (r: object) => (asha.c as unknown as { set(p: object): void }).set({ runs: { ...asha.c.state.runs, r9: r } }); set(waits()); return { ...asha, set }; };
+    const asks = await mb.collab.room("chat-asks", { presenceMs: 0 });
+
+    let asha = await waiting();
+    (await until("the way to the team", () => all(".ask-card button").find((b) => /^Ask .+…$/.test(b.textContent ?? "")))).click();
+    (await until("the form", () => (all(".mini-dialog button") as HTMLButtonElement[]).find((b) => b.textContent === "Ask" && !b.disabled))).click();
+    await until("it at Ben", () => asks.entries().length === 1);
+    expect(JSON.stringify(asks.entries())).not.toMatch(/Launch plan|req_1|st1|c1"/);
+    await asha.close();
+
+    const ben = await openAgent(mb);
+    await ben.pick("Shared chats");
+    (await until("the question", () => all(".tc-row")[0])).click();
+    (await until("the choices", () => document.querySelectorAll<HTMLInputElement>(".tc-pane input[type=radio]")[1])).click();
+    const area = await until("room for words", () => document.querySelector<HTMLTextAreaElement>(".tc-pane textarea"));
+    area.value = "Mornings only";
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    await press("Send answer");
+    await until("his answer", () => all(".tc-pane .tc-tip").some((e) => e.textContent?.includes("Wednesday. Mornings only")));
+    await ben.close();
+
+    // Someone who may only look reads both and has nothing to answer with.
+    const vic = await openAgent(mv);
+    await vic.pick("Shared chats");
+    (await until("the question", () => all(".tc-row")[0])).click();
+    await until("Ben's answer", () => all(".tc-pane .tc-tip").some((e) => e.textContent?.includes("Mornings only")));
+    expect(document.querySelector(".tc-pane form")).toBeNull();
+    await vic.close();
+
+    // On her card it only fills in the box. Once she has answered, the question is closed for everyone.
+    asha = await waiting();
+    await press("Use the answer from Ben");
+    await until("it in her box", () => document.querySelector<HTMLInputElement>(".ask-card input")?.value === "Wednesday. Mornings only");
+    expect(posted.filter((m) => m.type?.startsWith("question.answer"))).toEqual([]);
+    asha.set(waits({ status: "ok" }, { status: "running" }));
+    await until("closed at Ben", () => asks.entries().some((e) => (e.value as { closed?: number }).closed));
+    expect(asks.entries().every((e) => (e.value as { by: { id: string } }).by.id === e.by)).toBe(true);
+    asks.close();
+    await asha.close();
+  } finally {
+    if (parent) Object.defineProperty(window, "parent", parent);
+    await t.end();
+  }
 }, 90_000);

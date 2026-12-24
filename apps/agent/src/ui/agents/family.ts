@@ -2,6 +2,7 @@
 // handed to a bot) and what those started in turn, as one tree a person can read at a glance. Pure: worked out from
 // the runs this view already holds, with each piece's state proved the way bots/startedWork.ts proves it.
 import { BUILTIN_ROLES } from "../../core/roles";
+import { PROJECT_ROLE } from "../../core/project-ask";
 import type { ConversationSummary, Run, RunStatus, Step, Usage } from "../../core/types";
 import type { UiState } from "../uiState";
 import { pieceState, starterLive, type StartedKind, type StartedState } from "../bots/startedWork";
@@ -124,6 +125,7 @@ export const fanoutChildId = (stepId: string, childId: string): string => `${ste
 export function roleName(role: string | undefined): string | undefined {
   const id = role?.trim();
   if (!id || id.startsWith(BOT_ROLE)) return undefined;
+  if (id.startsWith(PROJECT_ROLE)) return id.slice(PROJECT_ROLE.length);
   const builtin = (BUILTIN_ROLES as Record<string, { label: string } | undefined>)[id];
   return builtin?.label ?? id;
 }

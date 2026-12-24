@@ -1,0 +1,196 @@
+// @vitest-environment happy-dom
+// Answering in the inbox: what was said is in the row, a reply is written under it, and "I have this" takes what was handed over.
+// The Portal is a table of answers here; the rules are tested in state/inboxAnswerLogic.test.ts.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { OrgNotification } from "@mini/types";
+import { HostError, api } from "../api/client";
+import { inboxItems, inboxOpen } from "../state/inbox";
+import { answerAt, resetAnswersForTests, typeAnswer } from "../state/inboxAnswer";
+import { toItems } from "../state/inboxLogic";
+import { contexts } from "../state/store";
+import { must } from "../testSupport";
+import { FrameInbox } from "./Inbox";
+
+vi.mock("../state/inbox", async (orig) => ({ ...(await orig<typeof import("../state/inbox")>()), wireInbox: vi.fn(), refreshInbox: vi.fn(async () => {}) }));
+
+const base = { sender: "Ana", workspaceId: "ws_1", projectId: null, readAt: null };
+const said = (id: string, body: string, createdAt: number): OrgNotification => ({ ...base, id, kind: "message", conversationId: "cv_1", messageId: "ms_1", title: "general", body, createdAt });
+const given = (id: string, createdAt: number) => ({ ...base, id, kind: "task_assigned", taskId: "t_1", assignee: "user:u", title: "Ship it", body: "", createdAt }) as unknown as OrgNotification;
+const conversation = { id: "cv_1", org: "org_1", kind: "channel", scope: { kind: "org", id: "org_1" }, title: "general", members: ["user:u", "user:ana"], names: { "user:ana": "Ana Diaz" }, createdBy: "user:ana", createdAt: 0, lastAt: 0, head: 1, mine: [], unread: 0 };
+const wrote = { id: "ms_1", conversation: "cv_1", seq: 1, from: "user:ana", body: "hi", mentions: [], hops: 0, at: 1 };
+
+let root: HTMLElement;
+let calls: { method: string; path: string; body?: Record<string, unknown> }[];
+let portal: (method: string, path: string, body?: Record<string, unknown>) => unknown;
+const posted = (end: string) => calls.filter((c) => c.method === "POST" && c.path.endsWith(end));
+const panel = () => must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Inbox"]'));
+const row = (id: string) => must(panel().querySelector<HTMLElement>(`[data-inbox-row$="${id}"]`));
+const button = (where: HTMLElement, words: string) => [...where.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === words);
+/** Not in `act`, which holds drawing back to its end: a change is drawn before the next frame, as in a browser. */
+const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 4)); };
+const press = async (el: Element, key: string, o: KeyboardEventInit = {}) => { const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...o }); act(() => { el.dispatchEvent(e); }); await settle(); return e; };
+const show = async (...notes: OrgNotification[]) => {
+  inboxItems.value = toItems("acct_1", "org_1", "Acme", notes);
+  act(() => render(h(FrameInbox, {}), root));
+  act(() => { inboxOpen.value = true; });
+  await settle();
+};
+const write = async (id: string, words: string) => { act(() => typeAnswer(inboxItems.value.find((i) => i.note.id === id)?.key ?? "", words)); await settle(); };
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root); calls = [];
+  portal = (method, path) => {
+    if (path.includes("/messages")) return method === "POST" ? { message: { ...wrote, id: "ms_2", seq: 2, from: "user:u" } } : { messages: [wrote] };
+    if (path.includes("/conversations/")) return { conversation };
+    if (path === "tasks/t_1") return { task: { assignee: "user:u", assignedBy: "user:ana" }, comments: [] };
+    return {};
+  };
+  vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string, path: string, body?: Record<string, unknown>) => { calls.push({ method, path, ...(body ? { body } : {}) }); return portal(method, path, body); }) as typeof api.portal);
+  contexts.value = { local: [], accounts: [{ id: "acct_1", portalUrl: "https://p.example", user: { id: "u", email: "", name: "U" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "acct_1/ws_1", name: "Design", role: "member", projects: [] }] }] }], active: { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" } } as never;
+});
+afterEach(() => { act(() => { inboxOpen.value = false; render(null, root); }); root.remove(); contexts.value = null; inboxItems.value = []; resetAnswersForTests(); vi.restoreAllMocks(); });
+
+it("shows what was said, and sends a reply that names whoever said it", async () => {
+  await show(said("n1", "@{user:u} is 3 PM fine?", 10));
+  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("is 3 PM fine?");
+  act(() => must(button(row("n1"), "Reply")).click());
+  await settle();
+  const field = must(row("n1").querySelector("textarea"));
+  expect(document.activeElement).toBe(field);
+  expect(row("n1").querySelector(".inbox-reads")?.textContent).toBe("Ana Diaz is told. Everyone in general can read it.");
+  await write("n1", "Yes");
+  await press(field, "Enter");
+  expect(posted("/messages")).toHaveLength(1);
+  expect(posted("/messages")[0].body).toMatchObject({ body: "@{user:ana} Yes", replyTo: "ms_1" });
+  expect(row("n1").classList.contains("unread")).toBe(false);
+  expect(row("n1").textContent).toContain("Replied");
+  expect(document.activeElement).toBe(row("n1"));
+});
+
+it("shows what was said around it once Reply is pressed, and only then", async () => {
+  const line = (id: string, seq: number, from: string, body: string) => ({ ...wrote, id, seq, from, body });
+  const all = [line("ms_1", 9, "user:ana", "@{user:u} is 3 PM fine?"), line("ms_0", 8, "user:u", "I can do any day"), line("ms_2", 10, "user:ana", "Or 4")];
+  const was = portal;
+  portal = (method, path, body) => (method === "GET" && path.includes("/messages") ? { messages: all } : was(method, path, body));
+  await show(said("n1", "@{user:u} is 3 PM fine?", 10));
+  expect(calls).toEqual([]);
+  act(() => must(button(row("n1"), "Reply")).click());
+  await settle();
+  const talk = must(row("n1").querySelector(".inbox-talk"));
+  expect([...talk.children].map((l) => l.textContent)).toEqual(["You I can do any day", "Ana Diaz @you is 3 PM fine?", "Ana Diaz Or 4"]);
+  expect(talk.querySelector("[aria-current]")?.textContent).toContain("is 3 PM fine?");
+  expect(row("n1").querySelector(".inbox-said")).toBeNull();
+  await press(must(row("n1").querySelector("textarea")), "Escape");
+  expect(row("n1").querySelector(".inbox-talk")).toBeNull();
+  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("is 3 PM fine?");
+});
+
+it("writing in a row is only writing: letters, arrows and presses in the box do nothing else, and Shift+Enter is a new line", async () => {
+  await show(said("n1", "hi", 20), given("n2", 10));
+  row("n1").focus(); // the row given to them leads
+  await press(row("n1"), "r");
+  const field = must(row("n1").querySelector("textarea"));
+  for (const key of ["m", "j", "ArrowDown", "Home"]) await press(field, key);
+  act(() => { field.click(); });
+  expect(document.activeElement).toBe(field);
+  expect(row("n1").classList.contains("unread")).toBe(true);
+  await write("n1", "Yes");
+  expect((await press(field, "Enter", { shiftKey: true })).defaultPrevented).toBe(false);
+  await press(field, "Enter", { isComposing: true });
+  expect(posted("/messages")).toHaveLength(0);
+});
+
+it("Escape closes the box, not the inbox, and the words are there next time", async () => {
+  await show(said("n1", "hi", 10));
+  await press(row("n1"), "r");
+  await write("n1", "Half a thought");
+  await press(must(row("n1").querySelector("textarea")), "Escape");
+  expect(inboxOpen.value).toBe(true);
+  expect(row("n1").querySelector("textarea")).toBeNull();
+  expect(document.activeElement).toBe(row("n1"));
+  await press(row("n1"), "R");
+  expect(row("n1").querySelector("textarea")?.value).toBe("Half a thought");
+});
+
+it("a reply that may have gone keeps its words, and the next try is the same message", async () => {
+  await show(said("n1", "hi", 10));
+  await press(row("n1"), "r");
+  await write("n1", "Yes");
+  const works = portal;
+  portal = (m, p) => { if (m === "POST" && p.endsWith("/messages")) throw new HostError(502, { code: "unreachable", message: "The Portal did not answer." } as never); return works(m, p); };
+  await press(must(row("n1").querySelector("textarea")), "Enter");
+  expect(row("n1").textContent).toContain("Mini could not confirm that this was sent.");
+  expect(row("n1").querySelector("textarea")?.value).toBe("Yes");
+  expect(row("n1").classList.contains("unread")).toBe(true);
+  portal = works;
+  await press(must(row("n1").querySelector("textarea")), "Enter");
+  const ids = posted("/messages").map((c) => c.body?.clientId);
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(1);
+});
+
+it("I have this tells whoever gave the task, and the keyboard goes on to the next row", async () => {
+  await show(given("n1", 20), said("n2", "hi", 10));
+  row("n1").focus();
+  act(() => must(button(row("n1"), "I have this")).click());
+  await settle();
+  expect(posted("tasks/t_1/comments")).toEqual([{ method: "POST", path: "tasks/t_1/comments", body: { body: "I have this. @{ana}" } }]);
+  expect(row("n1").textContent).toContain("You have this");
+  expect(document.activeElement).toBe(row("n2"));
+});
+
+it("while an answer is on its way, a row the person went to keeps the keyboard, and one that focus only fell onto does not", async () => {
+  for (const went of [false, true]) {
+    let sent = () => {};
+    const was = portal;
+    portal = (method, path, body) => (method === "POST" && path.endsWith("/comments") ? new Promise((r) => { sent = () => r({}); }) : was(method, path, body));
+    await show(given("n1", 30), said("n2", "hi", 20), { ...said("n3", "yes", 10), conversationId: "cv_3" } as OrgNotification);
+    row("n1").focus();
+    act(() => must(button(row("n1"), "I have this")).click());
+    await settle();
+    if (went) { row("n2").focus(); await press(row("n2"), "ArrowDown"); } else must(button(row("n3"), "Open")).focus();
+    sent();
+    await settle();
+    expect(document.activeElement).toBe(row(went ? "n3" : "n2"));
+    expect(must(panel().querySelector(".inbox")).hasAttribute("data-keys")).toBe(went);
+    act(() => { inboxOpen.value = false; }); resetAnswersForTests(); portal = was;
+  }
+});
+
+it("a task that went to somebody else is not taken", async () => {
+  await show(given("n1", 10));
+  portal = () => ({ task: { assignee: "user:zed", assigneeLabel: "Zed" }, comments: [] });
+  act(() => must(button(row("n1"), "I have this")).click());
+  await settle();
+  expect(posted("comments")).toHaveLength(0);
+  expect(row("n1").textContent).toContain("Zed has this task now.");
+  expect(row("n1").classList.contains("unread")).toBe(true);
+});
+
+it("a comment whose answer was lost is looked for before it is written again", async () => {
+  await show(given("n1", 10));
+  const works = portal;
+  portal = (m, p) => { if (m === "POST" && p.endsWith("/comments")) throw new HostError(504, { code: "timeout", message: "It took too long." } as never); return works(m, p); };
+  act(() => must(button(row("n1"), "I have this")).click());
+  await settle();
+  expect(row("n1").textContent).toContain("Sending it again never posts it twice.");
+  portal = (m, p) => (p === "tasks/t_1/comments" ? { comments: [{ id: "c_9", author: { id: "u", name: "U" }, body: "I have this. @{ana}", createdAt: 11 }] } : works(m, p));
+  act(() => must(button(row("n1"), "I have this")).click());
+  await settle();
+  expect(posted("tasks/t_1/comments")).toHaveLength(1);
+  expect(answerAt(inboxItems.value[0].key).done).toBe("You have this");
+});
+
+it("a newer message does not take the box away, and stays unread after the reply", async () => {
+  await show(said("n1", "First", 10));
+  await press(row("n1"), "r");
+  await write("n1", "Yes");
+  act(() => { inboxItems.value = [...toItems("acct_1", "org_1", "Acme", [said("n2", "Second", 20)]), ...inboxItems.value]; });
+  await settle();
+  expect(row("n1").querySelector("textarea")?.value).toBe("Yes");
+  await press(must(row("n1").querySelector("textarea")), "Enter");
+  expect(row("n2").classList.contains("unread")).toBe(true);
+  expect(row("n2").querySelector(".inbox-said")?.textContent).toBe("Second");
+});

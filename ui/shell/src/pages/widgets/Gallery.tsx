@@ -53,8 +53,9 @@ const CELL = 160, ROW = 150, GAP = 14;
 export type PreviewLook = "glass" | "flat";
 export const PREVIEW_LOOKS: { value: PreviewLook; label: string }[] = [{ value: "glass", label: "Glass" }, { value: "flat", label: "Flat" }];
 
-/** A widget's static preview in the shared card, drawn at its real size and scaled to `width` (the Dashboard catalog's look). */
-export function PreviewCard({ w, size, width = 272, look = "glass" }: { w: GalleryWidget; size: WidgetSize; width?: number; look?: PreviewLook }) {
+/** A widget's static preview in the shared card, drawn at its real size and scaled to `width` (the Dashboard catalog's look).
+ *  244px fits the picture behind it in the gallery's narrowest card (300px, less its own room and the picture's). */
+export function PreviewCard({ w, size, width = 244, look = "glass" }: { w: GalleryWidget; size: WidgetSize; width?: number; look?: PreviewLook }) {
   const cols = size === "s" ? 1 : size === "xl" ? 4 : 2, rows = size === "l" || size === "xl" ? 2 : 1;
   const W = cols * CELL + (cols - 1) * GAP, H = rows * ROW + (rows - 1) * GAP;
   const k = Math.min(1, width / W);

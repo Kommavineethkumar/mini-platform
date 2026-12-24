@@ -434,7 +434,7 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
         {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} disabled={locked} onChange={(target) => changeAudience({ target })} options={[{ value: "", label: targets.length ? "Choose…" : "None available" }, ...targets.map((t) => ({ value: t.id, label: duplicates.has(t.name) ? `${t.name} · ${t.path}` : t.name }))]} />}
       </div>
       {canRequire && <Select label="Make it" value={availability} disabled={locked} onChange={(availability) => changeAudience({ availability })} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
-      <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you are allowed to approve that scope yourself."}</Note>
+      <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you may approve them there yourself."}</Note>
       {unconfirmed && <div role="status">Portal did not confirm this publication. {kind === "user" ? "Look for this version in Mini Library before uploading again." : "Open Requests to check before uploading again."} Nothing was resent.</div>}
       {err && <div role="alert" style={{ fontSize: "var(--pt-fs-sm)", color: "var(--danger-ink)" }}>{err}</div>}
     </Dialog>
@@ -783,7 +783,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
             undefined, () => setCleanItems(items), onWriteError);
         }}>Save template</Button>
       </div>
-      {existing && revision === undefined && <Note>This Portal does not expose a review revision for this template. Existing templates cannot be saved or deleted safely.</Note>}
+      {existing && revision === undefined && <Note>Your organisation’s server is too old to say if someone else changed this template, so it cannot be saved or deleted here.</Note>}
     </div>
   );
 }

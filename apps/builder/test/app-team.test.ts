@@ -159,7 +159,9 @@ describe("two people and one app", () => {
     await see(vi1.list, "Acme:New");
     await says(vi1, "You can look but not change them.");
     vi1.el("#win").click();
-    await says(vi1, "You can look at these records but not change them.");
+    // In Mini's own line over the app, with what they typed to copy.
+    const line = () => (vi1.el("[data-mini-saves]") as HTMLElement | null)?.shadowRoot?.querySelector("section")?.textContent ?? "";
+    await vi.waitFor(() => expect(line()).toContain("That wasn't savedYou can look at these records but not change them.Copy itGot it"), { timeout: 3000 });
     await see(vi1.list, "Acme:New");
     expect(o.portal.filter((c) => c.startsWith("Vi POST"))).toEqual([]);
   });

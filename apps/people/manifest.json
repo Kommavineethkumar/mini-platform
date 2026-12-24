@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.people",
   "name": "People",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -136,6 +136,90 @@
       "timeoutMs": 120000
     },
     {
+      "id": "people.photos.v1",
+      "title": "Read photos",
+      "description": "The photos of your contacts, a few at a time. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.photos.keep.v1",
+      "title": "Keep photos for an import",
+      "description": "Keeps the photos of a contacts file on this device, a few at a time, ahead of the import that puts them on cards. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "photos"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Keeps the photos of a contacts file on this device"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "people.photo.set.v1",
+      "title": "Change a photo",
+      "description": "Puts a photo on a contact, or takes it off. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "photo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "photo"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Changes the photo on this device; Undo puts back what was there"
+      },
+      "handler": "worker"
+    },
+    {
       "id": "people.import.v1",
       "title": "Import contacts",
       "description": "Writes the contacts of a file after you have looked them over. For People itself and the person: an agent or another app is refused.",
@@ -205,6 +289,104 @@
       "preview": {
         "kind": "text",
         "template": "Makes one contact of two; Undo splits them again"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "people.links.v1",
+      "title": "List who is connected",
+      "description": "Which of your contacts belong together, and what they are to each other. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.connect.v1",
+      "title": "Connect two people",
+      "description": "Notes that two people belong together and what the one is to the other, such as a partner or a child. The other can be a contact or a name only. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "of": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "word": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "of"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Connects two people on this device; Undo takes it back"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "people.disconnect.v1",
+      "title": "Take off a connection",
+      "description": "Takes off what connects two people. Both contacts stay. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "link"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Takes off the connection; both contacts stay, and Undo puts it back"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "people.connect.card.v1",
+      "title": "Add a connected person",
+      "description": "Makes a contact of someone who was only a name on another contact's page, and keeps them connected. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "link"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the person as a contact on this device; Undo makes them a name again"
       },
       "handler": "worker"
     },

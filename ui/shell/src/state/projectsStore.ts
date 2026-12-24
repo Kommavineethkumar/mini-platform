@@ -15,7 +15,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { labProjects } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
-  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, noteShare,
+  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects,
   outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
   type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
@@ -312,6 +312,15 @@ export function saveEnvironment(id: string, env: ProjectEnv): boolean {
   announce("Environment saved");
   return true;
 }
+/** The two may ask each other, or not any more. */
+export function pairUp(a: string, b: string, on: boolean): boolean {
+  const x = own(a), y = own(b);
+  return !!x && !!y && commit(pairProjects(projectsState.peek(), x, y, on));
+}
+/** The projects `p` may ask, and that may ask it. */
+export const pairedWith = (p: Project): Project[] => projects.value.filter((x) => paired(p, x));
+/** The sheet that lists them, for the project with this id. */
+export const pairSheet = signal<string | null>(null);
 export const skipEnvironment = (id: string) => { editProject(id, { envAsked: true }); };
 export function toggleProjectApp(id: string, appId: string) {
   const target = own(id);

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
-import type { ComponentChildren } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
+import type { ComponentChildren, RefObject } from "preact";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
-import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
+import { HOME_STARTERS, SURPRISES, type StarterPictureName, WORK_STARTERS, surprise } from "../core/examples";
 import type { ProjectInfo } from "../core/persist";
 import { type AppMark, faceFrom } from "../core/appIcon";
 import { type AppsOrder, NO_PREFS, type StartPrefs, withOrder, withPin } from "../core/startPrefs";
@@ -84,7 +84,9 @@ export interface StartScreenProps {
   model: ModelStatus | null;
   onSend: (ask: string) => void;
   onContinue: () => void;
-  /** Settings › Models. Absent outside Mini, where the banner has no action. */
+  /** Makes the app in one of the pictures as it comes (core/readyMade.ts) and opens it: the first thing offered while there is no model. */
+  onReady?: (which: StarterPictureName) => void;
+  /** Mini's "Connect a model" sheet (Settings › Models in an older Mini). Absent outside Mini, where the line has no action. */
   onChooseModel?: () => void;
   /** Builder's page in the Library, where its model grant lives. Absent outside Mini. */
   onOpenPermissions?: () => void;
@@ -129,9 +131,28 @@ export interface StartScreenProps {
   onDismissProblem?: () => void;
 }
 
+/** The pictures of what you can make, each a button. `titled`: pressing one puts its words in the box, and the title says which. */
+function StarterCards({ onPick, titled }: { onPick: (ex: (typeof WORK_STARTERS)[number]) => void; titled?: boolean }) {
+  return (
+    <ul class="bd-start-cards">
+      {WORK_STARTERS.map((ex) => (
+        <li key={ex.label}>
+          <button type="button" class="bd-start-card" data-picture={ex.picture} title={titled ? ex.text : undefined} onClick={() => onPick(ex)}
+            aria-labelledby={`bd-start-${ex.picture}`} aria-describedby={`bd-start-${ex.picture}-gives`}>
+            <StarterPicture name={ex.picture} />
+            <span class="bd-start-card-name"><span class="bd-start-card-icon"><Icon name={ex.icon} size={12} /></span><span id={`bd-start-${ex.picture}`}>{ex.label}</span></span>
+            <span id={`bd-start-${ex.picture}-gives`} class="bd-start-card-gives muted small">{ex.gives}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The first screen (build plan §2 Start): one question, one box, starters for work, and the apps the person already made. */
 export function StartScreen(p: StartScreenProps) {
   const { initial = "", recent, model, onSend, onContinue, onChooseModel, onOpenPermissions } = p;
+  const noModel = model?.access === "none";
   const [text, setText] = useState(() => p.words?.get() ?? initial);
   const words = useRef(p.words);
   words.current = p.words;
@@ -182,11 +203,11 @@ export function StartScreen(p: StartScreenProps) {
         )}
         {/* One of these at a time, the one that can cost the person their work first. */}
         {p.trouble}
-        {!p.trouble && model?.access === "none" && (
-          <Banner tone="info" role="status" title="Builder needs a model to write apps."
-            action={onChooseModel && <Button size="sm" onClick={onChooseModel}>Choose a model</Button>}>
-            Pick one in Settings, then come back here.
-          </Banner>
+        {noModel && p.onReady && (
+          <section class="bd-start-ideas" aria-labelledby="bd-start-ready-h">
+            <div class="bd-start-ideas-head"><h2 id="bd-start-ready-h" class="bd-start-cap muted small">Start with one that is ready to use</h2></div>
+            <StarterCards onPick={(ex) => p.onReady?.(ex.picture)} />
+          </section>
         )}
         {!p.trouble && model?.access === "denied" && (
           <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
@@ -206,34 +227,25 @@ export function StartScreen(p: StartScreenProps) {
           </div>
         )}
         {p.origin && p.sketch}
+        {noModel && <p class="bd-start-model muted small">{p.onReady ? "Or describe your own. " : ""}Builder needs a model to write it.{onChooseModel && <>{" "}<LinkButton size="inline" onClick={onChooseModel}>Connect a model</LinkButton></>}</p>}
         <div class="bd-start-box" ref={boxRef}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
-            <span class="muted small bd-start-hint" aria-live="polite">{model?.access === "none" && text.trim() ? "Choose a model first. Your words stay here." : startHint(text)}</span>
+            <span class="muted small bd-start-hint" aria-live="polite">{noModel && text.trim() ? "Connect a model first. Your words stay here." : startHint(text)}</span>
             {putBack ? <Button kind="ghost" size="sm" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
               : text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}
-            <Button kind="primary" size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
+            <Button kind={noModel ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>
-        <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h">
+        {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}
+        {!noModel && <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h">
           <div class="bd-start-ideas-head">
             <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">Or start from an idea</h2>
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
             <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={(e) => { fold((e.currentTarget as HTMLElement).closest<HTMLElement>(".bd-start-ideas"), moreIdeas, ".bd-start-chips"); setMoreIdeas(!moreIdeas); }}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
           </div>
-          <ul class="bd-start-cards">
-            {WORK_STARTERS.map((ex) => (
-              <li key={ex.label}>
-                <button type="button" class="bd-start-card" data-picture={ex.picture} title={ex.text} onClick={() => fill(ex.text)}
-                  aria-labelledby={`bd-start-${ex.picture}`} aria-describedby={`bd-start-${ex.picture}-gives`}>
-                  <StarterPicture name={ex.picture} />
-                  <span class="bd-start-card-name"><span class="bd-start-card-icon"><Icon name={ex.icon} size={12} /></span><span id={`bd-start-${ex.picture}`}>{ex.label}</span></span>
-                  <span id={`bd-start-${ex.picture}-gives`} class="bd-start-card-gives muted small">{ex.gives}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <StarterCards titled onPick={(ex) => fill(ex.text)} />
           {moreIdeas && (
             <ChipGroup class="bd-start-chips" label="Ideas for home">
               {HOME_STARTERS.map((ex) => (
@@ -241,7 +253,7 @@ export function StartScreen(p: StartScreenProps) {
               ))}
             </ChipGroup>
           )}
-        </section>
+        </section>}
         {resume && <Button class="bd-start-continue" onClick={onContinue}>Continue {recent}</Button>}
         {p.apps !== undefined && <YourApps {...p} onMakeFrom={(words) => {
           fill(words);
@@ -308,15 +320,34 @@ export function openFirst(apps: readonly ProjectInfo[], openId: string | undefin
  * a keyboard user can walk them without tabbing past every More button. Up from the top row goes to the search.
  */
 function moveAmongApps(e: KeyboardEvent) {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !(e.target instanceof HTMLElement) || !e.target.classList.contains("bd-app-open")) return;
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !(e.target instanceof HTMLElement)) return;
   const list = e.currentTarget as HTMLElement;
   const all = [...list.querySelectorAll<HTMLElement>(".bd-app-open")];
-  const at = all.indexOf(e.target);
+  const at = all.indexOf(e.target.closest(".bd-app")?.querySelector<HTMLElement>(".bd-app-open") as HTMLElement);
+  if (at < 0) return;
   const to = gridStep(e.key, at, all.length, { rects: all.map((b) => (b.closest(".bd-app") ?? b).getBoundingClientRect()), rtl: getComputedStyle(list).direction === "rtl" });
   if (to === null) return;
   const search = to === at && (e.key === "ArrowUp" || (e.key === "ArrowLeft" && at === 0)) ? list.closest(".bd-apps")?.querySelector<HTMLElement>(".bd-apps-search-in") : null;
   e.preventDefault();
   (search ?? all[to])?.focus();
+}
+
+/**
+ * The apps are one Tab stop: Tab reaches the card the keyboard was last on (else the first), then that card's own buttons, then
+ * what comes after the apps. Set on the buttons themselves, since the kit's icon button has no `tabIndex` of its own.
+ */
+function useOneCardStop(grid: RefObject<HTMLElement>) {
+  const last = useRef<Element | null>(null);
+  const mark = () => {
+    const cards = [...grid.current?.querySelectorAll(".bd-app") ?? []];
+    if (!last.current || !cards.includes(last.current)) last.current = cards[0] ?? null;
+    for (const card of cards) for (const b of card.querySelectorAll("button")) b.tabIndex = card === last.current ? 0 : -1;
+  };
+  useLayoutEffect(mark);
+  return (e: Event) => {
+    const card = (e.target as Element).closest(".bd-app");
+    if (card && card !== last.current) { last.current = card; mark(); }
+  };
 }
 
 /** Whether a key press happened in a place that takes typing, where "/" is a character and not a shortcut. */
@@ -388,6 +419,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
   const waysShown = (g: { app: ProjectInfo; ways: readonly ProjectInfo[] }) => g.ways.length > 0 && (family === undefined ? g.ways.some((w) => w.id === openId) : family === g.app.id);
   // Duplicate, Delete, Undo, a pin and another order are seen to happen: the card comes, goes or travels, and the others follow.
   const grid = useRef<HTMLUListElement>(null);
+  const onCard = useOneCardStop(grid);
   useListMotion(grid, (groups ?? []).flatMap((g) => (waysShown(g) ? [g.app.id, `${g.app.id}-ways`] : [g.app.id])), { view: query.trim() });
   // One app's name (or, for another way of an app, its short label), when it was changed, and its More menu.
   const appBody = (a: ProjectInfo, label?: string) => (
@@ -457,7 +489,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           {onMakeFrom && <Button kind="ghost" size="sm" icon="plus" onClick={() => onMakeFrom(query.trim())}>Make “{query.trim()}”</Button>}
         </p>
       ) : (
-        <ul ref={grid} class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} onKeyDown={moveAmongApps}>
+        <ul ref={grid} class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} onKeyDown={moveAmongApps} onFocusIn={onCard} onPointerDown={onCard}>
           {groups.map(({ app: a, ways: copies }, i) => {
             const pic = pictures?.[a.id];
             const shown = waysShown({ app: a, ways: copies });

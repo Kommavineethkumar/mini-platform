@@ -32,7 +32,7 @@ describe("the exact fields that leave", () => {
 
   it("a note: its title and text, read in the workspace it was found in", async () => {
     const { got, calls } = await gather(hit("note"), { note: { id: "x1", title: "Trip", text: "Pack\nPassport", kind: "note", pinned: true } });
-    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Trip", text: "Pack\nPassport" } });
+    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Trip", text: "Pack\nPassport", back: { view: "main", params: { noteId: "x1" } } } });
     expect(calls).toEqual([{ action: "notes.get.v1", input: { id: "x1", expectedWorkspace: "w1" }, context: { workspace: "w1" } }]);
   });
 
@@ -53,13 +53,13 @@ describe("the exact fields that leave", () => {
 
   it("a chat: Mini's last answer, not what the person wrote", async () => {
     const { got } = await gather(hit("chat"), { id: "x1", title: "T", text: "You: MY-WORDS", turns: [{ who: "mini", text: "First" }, { who: "you", text: "MY-WORDS" }, { who: "mini", text: "Last" }, { who: "you", text: "MY-WORDS" }] });
-    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Shown title", text: "Last" } });
+    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Shown title", text: "Last", back: { view: "main", params: { conversationId: "x1" } } } });
     expect((await gather(hit("chat"), { turns: [{ who: "you", text: "MY-WORDS" }] })).got).toEqual({ ok: false, message: "That chat has no answer to send yet." });
   });
 
   it("a board task: its title, notes and due day, without who it is for", async () => {
     const { got } = await gather(hit("task"), { tasks: [{ id: "other", title: "No" }, { id: "x1", title: "Book it", notes: "By train", due: "2026-12-31", assignee: "SOMEONE", createdBy: "SOMEONE" }] });
-    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Book it", text: "Book it\n\nBy train\n\nDue 2026-12-31" } });
+    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Book it", text: "Book it\n\nBy train\n\nDue 2026-12-31", back: { view: "main", params: { task: "x1", taskId: "x1" } } } });
   });
 
   it("words: a page when they are one web address, else the text alone", () => {
@@ -70,7 +70,7 @@ describe("the exact fields that leave", () => {
 
   it("keeps to the host's limits, in bytes", async () => {
     const { got } = await gather(hit("note"), { note: { title: "é".repeat(600), text: "x" } });
-    expect(new TextEncoder().encode(got.ok ? got.data.title : "é".repeat(600)).length).toBeLessThanOrEqual(500);
+    expect(new TextEncoder().encode(got.ok ? String(got.data.title) : "é".repeat(600)).length).toBeLessThanOrEqual(500);
     expect((await gather(hit("note"), { note: { title: "Long", text: "é".repeat(600_000) } })).got).toEqual({ ok: false, message: "That is too long to send to another app." });
   });
 });

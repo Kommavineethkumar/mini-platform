@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  assign, bindingOf, bindings, buildCatalog, canonical, conflicts, defaultKeyOf, dispatchFor, EXTRA_COMMANDS, groupOf, LAST_APP, platformKeys, SIDEBAR_GO,
+  assign, bindingOf, bindings, buildCatalog, canonical, conflicts, defaultKeyOf, dispatchFor, EXTRA_COMMANDS, groupOf, LAST_APP, platformKeys, SIDEBAR_GO, TOAST_GO,
   nativeAcceleratorOf, reservedChords, resetTo, WIDGET_GLANCE, WORKSPACE_JUMPS, workspaceGoCommand, type Os,
 } from "./shortcutsModel";
 
@@ -17,8 +17,9 @@ describe("platform defaults: make a stack, back to the last app and the workspac
     }
     for (const os of OSES) expect(platformKeys(os)[LAST_APP]).toBe("Ctrl+`");
     for (const os of OSES) expect(platformKeys(os)[SIDEBAR_GO]).toBe("Ctrl+Shift+`");
+    for (const os of OSES) expect(platformKeys(os)[TOAST_GO]).toBe("Mod+Shift+,");
     for (const os of OSES) expect(platformKeys(os)[WIDGET_GLANCE]).toBe("Mod+Shift+'");
-    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 5);
+    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 6);
   });
 
   it("have a key for the menu bar window, listed with Mini's own and written as the desktop registers it", () => {
@@ -69,5 +70,6 @@ describe("platform defaults: make a stack, back to the last app and the workspac
     expect(cat.find((c) => c.cmd === "makeStack")?.group).toBe("More");
     expect(EXTRA_COMMANDS.some((c) => c.name === "makeStack")).toBe(false);
     expect(groupOf("workspaceGo.1")).toBe("Workspaces");
+    expect(cat.find((c) => c.cmd === TOAST_GO)?.group).toBe("The bar and Mini");
   });
 });

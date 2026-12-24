@@ -22,6 +22,7 @@ import { makePoint, type MiniPoint } from "./pointParts";
 import { makeBar, type MiniBar } from "./barPreview";
 import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
+import { makePages } from "./pages";
 import { makePhone } from "./phone";
 import { makeShared } from "./shared";
 import { sharedKeyOf } from "@mini/types/sharedItem";
@@ -43,12 +44,14 @@ import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection, selectionPlace } from "./selection";
+import { installFirstFocus } from "./firstFocus";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installRecentsListener, installRunKeys, installShellKeys, installLabKeys } from "./shellKeys";
 import { isLabKey, isRunChord, isRunKey } from "@mini/types/shellKeys";
 import { installSwipeWatch } from "./swipes";
 import { installInk } from "./ink";
 import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
+import { watchThrown } from "./thrown";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
 import { ACCESS_CHANGED, hearAccess, type AccessChange } from "./accessChange";
@@ -225,6 +228,7 @@ function roomPanesOf(raw: unknown): RoomPanes[] | undefined {
 }
 
 export function createMini(envOverride?: Partial<MiniEnv>) {
+  if (!envOverride && typeof window !== "undefined") watchThrown(window); // before the app's code: what it throws later can be said
   nameShiftTab(); // an app without the kit, too: Shift+Tab is "Tab" for every key listener it adds after this
   let env: MiniEnv | null = envOverride && envOverride.bridge && envOverride.fetch ? (envOverride as MiniEnv) : null;
   const getEnv = (): MiniEnv => (env ??= { ...defaultEnv(), ...envOverride } as MiniEnv);
@@ -247,6 +251,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopSeamLift: (() => void) | null = null;
   let stopSeamDrops: (() => void) | null = null;
   let stopShellKeys: (() => void) | null = null;
+  let firstFocusOn = false;
   let stopGlideKeys: (() => void) | null = null;
   let stopDismissWatch: (() => void) | null = null;
   let stopChromeWatch: (() => void) | null = null;
@@ -964,6 +969,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document, () => seam.placeNow(), (how) => seam.sourceNow(how));
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
+      // The first key pressed in this frame reaches the field the app focused as it opened (WebKit refuses that call until then).
+      if (!opts.standalone && e.document?.defaultView && !firstFocusOn) { firstFocusOn = true; installFirstFocus(e.document); }
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
       if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document, { pointHere: () => pointRt.here() });
       // "Change it by pointing" on touch: a two-finger hold here tells the shell, which sees no touches inside a frame (once per document).
@@ -1007,6 +1014,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!opts.standalone && bridge.initMessage) applyInitBundle(bridge.initMessage);
       layoutEdit?.announce();
       shared.connected();
+      pages.connected();
       phone.connected();
       announceMode(); // a consumer that subscribed or left while the handshake was in flight
       for (const fn of awaitingInit.splice(0)) if (applyListeners.has(fn)) deliverInit(fn);
@@ -1153,6 +1161,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const activities = makeActivities(callerBase, (name, fn) => mini.handle(name, fn));
   const duplicate = makeDuplicate((name, fn) => mini.handle(name, fn));
   const shared = makeShared({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; } });
+  const pages = makePages({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; }, handle: (name, fn) => mini.handle(name, fn) });
   const phone = makePhone({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; } });
   const actionDid = makeActionDid((type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; });
   const surface = makeSurface((type, payload) => bridge?.post(type, payload), (name, fn) => mini.handle(name, fn));
@@ -1369,6 +1378,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     duplicate,
     /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`. CONTRACT § 5, "Shared items". */
     shared: shared.api,
+    /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". */
+    pages: pages.api,
     /** A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". */
     phone: phone.api,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */

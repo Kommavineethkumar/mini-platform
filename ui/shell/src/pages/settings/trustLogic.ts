@@ -19,7 +19,7 @@ const DAY = 86_400_000;
 export { dateWords };
 // The same words as the leash's dates, from the same formatter.
 const dayMonth = defaultFormatDay;
-const clockWords = dateWords({ hour: "2-digit", minute: "2-digit" }, true);
+const clockWords = dateWords({ hour: "numeric", minute: "2-digit" }, true);
 
 export interface Struck { rule: Rule; struckAt: number }
 

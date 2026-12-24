@@ -10,12 +10,18 @@ import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { appReview } from "../state/inbox";
 import { switchSheet } from "../state/islandSwitch";
 import { launcherOpen } from "../state/launcher";
+import { connectModelAsk } from "../state/connectModel";
 import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
-import { shapeSheet, starterSheet } from "../state/starters";
+import { helpSheet } from "../state/firstDayStore";
+import { stepsSheet } from "../state/firstStepsStore";
+import { askSheet, wireAsk } from "../state/whoToAskStore";
+import { shapeSheet, starterSheet, storySheet } from "../state/starters";
+import { activitySheet, wireActivity } from "../state/teamActivity";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
+import { wireStatus } from "../state/teamStatus";
 import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
@@ -39,13 +45,16 @@ import { CueSheetMount } from "./CueSheet";
 import { PaletteEarly } from "./palette/early";
 import { FrameOpensOverlay } from "./FrameOpensOverlay"; // ?perf=1: the last app opens as a table
 import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
+import { BringInMount } from "./bringIn/Mount"; // Bring something in: the sheet, and a file dropped on an empty pane
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
+import { ProjectAsksMount } from "./sidebar/ProjectAsks";
 import { ProjectShareMount } from "./sidebar/ProjectShare";
 import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
 import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
+import { setAsk } from "../state/mySetsStore"; // a set of sidebar widgets: its name and its times
 import { MoltMount } from "./Molt"; // An open app's new version changes in place (labs.molt)
 // Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
@@ -53,6 +62,7 @@ import { widgetGlanceOpen } from "../state/widgetGlance";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
+const WidgetSetDialogs = lazyComponent(() => import("./sidebar/WidgetSetDialogs").then((m) => m.WidgetSetDialogs));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
 const RecipeLaunchDialog = lazyComponent(() => import("./RecipeLaunchDialog").then((m) => m.RecipeLaunchDialog));
 const RecipeSaveDialog = lazyComponent(() => import("./RecipeSaveDialog").then((m) => m.RecipeSaveDialog));
@@ -61,6 +71,8 @@ const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMou
 const JoinAppsMount = lazyComponent(() => import("../pages/common/JoinApps").then((m) => m.JoinAppsMount));
 // The sidebar's workspace menu: rename or remove the open workspace, with the dialogs Settings › Workspaces has.
 const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Workspaces").then((m) => m.WorkspaceEditDialog));
+// Settings › Models' shortest ways to a model, over the app that asked (`settings {section: "models", connect}`).
+const ConnectModelMount = lazyComponent(() => import("./ConnectModel").then((m) => m.ConnectModelMount));
 const AppReview = lazyComponent(() => import("./AppReview").then((m) => m.AppReview));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
@@ -68,10 +80,15 @@ const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) =
 // Until its code is here, a field takes the keyboard, so what is typed right after Ctrl+K is kept (palette/early.tsx).
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
-/** Start a place with a set of first items. */
+const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) => m.FirstDayDialog));
+const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
+const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
+const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
+/** Start a place with a set of first items. */
 const StarterDialog = lazyComponent(() => import("./StarterDialog").then((m) => m.StarterDialog));
 const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamShelf));
+const TeamActivity = lazyComponent(() => import("./TeamActivity").then((m) => m.TeamActivity));
 // Widgets at a glance (labs.widgetglance)
 const WidgetGlance = lazyComponent(() => import("./WidgetGlance").then((m) => m.WidgetGlance));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
@@ -82,10 +99,16 @@ function DiscussionMount() {
   return discussionSheet.value ? <ItemDiscussion /> : null;
 }
 
-/** The team shelf, in any window. What is on it is read once the window is quiet. */
+/** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
 function ShelfMount() {
-  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); }), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); }), []);
   return shelfSheet.value ? <TeamShelf /> : null;
+}
+
+/** What changed in the team's items, in any window: read, and told, once the window is quiet. */
+function ActivityMount() {
+  useEffect(() => whenIdle(wireActivity), []);
+  return activitySheet.value ? <TeamActivity /> : null;
 }
 
 /** The two always-present live regions `announce()` writes to (state/announce.ts). */
@@ -112,8 +135,13 @@ export function Overlays() {
       {widgetGlanceOpen.value && <WidgetGlance />}
       <DiscussionMount />
       <ShelfMount />
+      <ActivityMount />
       {starterSheet.value && <StarterDialog />}
       {shapeSheet.value && <KeepShapeDialog />}
+      {storySheet.value && <StoryDialog />}
+      {stepsSheet.value && <FirstStepsDialog />}
+      {askSheet.value && <WhoToAskDialog />}
+      {helpSheet.value && <FirstDayDialog />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {stainKeptAsk.value && <StainKeptAskSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
@@ -122,11 +150,14 @@ export function Overlays() {
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {workspaceEdit.value && <WorkspaceEditDialog />}
+      {connectModelAsk.value && <ConnectModelMount />}
       <MakeStackMount />
       <ProjectPickMount />
       <EnvironmentSheetMount />
       <ProjectShareMount />
+      <ProjectAsksMount />
       <RenameTabMount />
+      {setAsk.value && <WidgetSetDialogs />}
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
       {recipeSaveOpen.value && <RecipeSaveDialog />}
       <KitMount />
@@ -142,6 +173,7 @@ export function Overlays() {
       <PhoneHomeMount />
       <PaneFanMount />
       <CueSheetMount />
+      <BringInMount />
       {confirmDlg.value && <ConfirmDialog />}
       <RoomAskCardMount />
       <BuilderDialog />

@@ -27,7 +27,7 @@ export function Apps({ apps }: { apps: NonNullable<GlanceModel["apps"]> }) {
       <h2 class="mb-h">Your apps</h2>
       <div class="mb-apps">
         {apps.map((a) => {
-          const src = packIcon(a.appId);
+          const src = packIcon(a.appId) ?? packIcon(a.appId, "jelly"); // Classic keeps its pictures on the host, out of reach here: one of Mini's own beats a letter
           return (
             <button type="button" key={a.appId} class="mb-app" aria-label={`Open ${a.name}`} title={a.name} onClick={() => { void sendGlanceAct({ kind: "open", target: { appId: a.appId } }); }}>
               {src ? <img src={src} alt="" aria-hidden="true" draggable={false} width={32} height={32} class="mini-app-icon" /> : <span class="mb-app-letter" aria-hidden="true">{[...a.name][0]?.toUpperCase()}</span>}

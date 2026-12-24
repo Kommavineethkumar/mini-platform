@@ -3,8 +3,7 @@
 import { Button, ErrorNote, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ChoreRow } from "./core";
-import { fullDate } from "./days";
-import { capital } from "./glances";
+import { capital, fullDate } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useSettled } from "./motion";
 import type { Entry } from "./worker";

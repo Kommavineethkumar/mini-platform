@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Button, Field, MenuItem, MenuSep } from "@mini/kit";
 import type { Session, Tool } from "../core/session";
@@ -19,10 +20,15 @@ function draftsOf(session: Session): Map<string, Draft> {
 /** The tool was deleted: a later one may get its id. */
 export const dropDraft = (session: Session, id: string): void => { draftsOf(session).delete(id); };
 
-/** `talk`: Moldable by talking (Labs) is on. */
-interface Props { tool: Tool; session: Session; inspect: SurfaceProps["inspect"]; talk?: boolean; onDuplicate(): void; onDelete(): void }
+/** The view has edits that are not saved. */
+export const hasDraft = (session: Session, id: string): boolean => draftsOf(session).has(id);
 
-export function ToolEditor({ tool, session, inspect, talk, onDuplicate, onDelete }: Props) {
+/** What a view is to the team. `line`: said above the script, with a way on. */
+export interface ToolTeam { name: string; line?: ComponentChildren; /** Absent once it is shared. */ onShare?(): void; onStop?(): void }
+/** `talk`: Moldable by talking (Labs) is on. */
+interface Props { tool: Tool; session: Session; inspect: SurfaceProps["inspect"]; talk?: boolean; team?: ToolTeam; onDuplicate(): void; onDelete(): void }
+
+export function ToolEditor({ tool, session, inspect, talk, team, onDuplicate, onDelete }: Props) {
   const kept = draftsOf(session);
   const [draft] = useState(() => { const d = kept.get(tool.id); return d?.from === tool.source ? d : undefined; });
   const [title, setTitle] = useState(draft?.title ?? tool.title);
@@ -40,12 +46,15 @@ export function ToolEditor({ tool, session, inspect, talk, onDuplicate, onDelete
           {(close) => (
             <>
               <MenuItem icon="copy" onClick={() => { close(); onDuplicate(); }}>Duplicate</MenuItem>
+              {team?.onShare && <MenuItem icon="users" onClick={() => { close(); team.onShare?.(); }}>Share with {team.name}…</MenuItem>}
+              {team?.onStop && <MenuItem icon="users" onClick={() => { close(); team.onStop?.(); }}>Stop sharing…</MenuItem>}
               <MenuSep />
               <MenuItem icon="trash" danger onClick={() => { close(); onDelete(); }}>Delete view</MenuItem>
             </>
           )}
         </MenuButton>
       </div>
+      {team?.line}
       <Editor value={source} onChange={setSource} onRun={save} />
       <ToolPreview tool={tool} session={session} inspect={inspect} talk={talk} />
       <TalkedChanges tool={tool} session={session} />

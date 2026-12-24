@@ -59,7 +59,7 @@ describe("Settings › Tabs", () => {
     const r = more.querySelector('[data-setting="tab-tidy-offer"]') as HTMLElement;
     expect(r).not.toBeNull();
     expect(r.textContent).toContain("Offer to tidy untouched tabs");
-    expect(r.textContent).toContain("A quiet line above your loose tabs. It only offers; nothing moves until you press Group all.");
+    expect(r.textContent).toContain("A quiet line above your ungrouped tabs. It only offers; nothing moves until you press Group all.");
     const sel = r.querySelector("select") as HTMLSelectElement;
     expect([...sel.options].map((o) => o.textContent)).toEqual(["Off", "10 tabs", "20 tabs", "30 tabs"]);
     expect(sel.value).toBe("10");

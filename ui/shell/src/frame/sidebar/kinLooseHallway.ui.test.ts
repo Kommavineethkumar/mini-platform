@@ -139,9 +139,9 @@ describe("offer lines in the Rooms hallway, Kin on", () => {
     await flush();
     expect(words()).toEqual([WORDS[0], WORDS[2]]);
     expect(titles()).toEqual([`Group ${WORDS[0]}`, `Group ${WORDS[2]}`]);
-    expect(politeText.value).toBe("Not now. 3 tabs from the Durable queues thread stay loose.");
+    expect(politeText.value).toBe("Not now. 3 tabs from the Durable queues thread stay ungrouped.");
     const t = must(toasts.value.at(-1), "toast");
-    expect([t.text, t.action]).toEqual(["Not now. These 3 tabs stay loose.", "Undo"]);
+    expect([t.text, t.action]).toEqual(["Not now. These 3 tabs stay ungrouped.", "Undo"]);
     await frame();
     expect(document.activeElement).toBe(btn(must(offers()[0]), ".kin-loose-stack"));
     act(() => must(t.onAction, "undo")());

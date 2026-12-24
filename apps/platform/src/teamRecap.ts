@@ -7,20 +7,20 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Names } from "@mini/sdk/conversations";
 import { notificationWords, parseConversation, parseMessage, userAddress, type MailItem, type Message, type OrgNotification } from "@mini/types";
-import { parseEntry, type DiscussionEntry } from "@mini/types/discussionIndex";
+import { parseEntry, type Actor, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { parseShelfEntry, type ShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
-import { orgPath, placeOf, portal, readRoom, shownMessage, TEAM_WORDS, words, type Place, type TeamMessage, type Untrusted } from "./team";
+import { askedPerson, linkTo, orgPath, placeOf, portal, readRoom, shownMessage, TEAM_WORDS, words, type Place, type TeamMessage, type Untrusted } from "./team";
 
 const HOUR = 3_600_000;
 /** A recap is read in one go: past these, it says how many more there are. */
-const MAX = { discussions: 10, messages: 10, tasks: 30, forYou: 20, text: 600 };
+const MAX = { discussions: 10, look: 30, messages: 10, tasks: 30, forYou: 20, text: 600 };
 /** The Portal's change feed keeps at most 1024 lines, fewer after a quiet time, and does not say how many. */
 const FEED = { page: 500, back: [1000, 200, 40, 8] };
 
 export interface RecapDiscussion {
-  app: string; key: string; title: string; lastBy: string; lastAt: string;
+  app: string; key: string; title: string; link?: string; lastBy: string; lastAt: string;
   /** What teammates wrote since then, oldest first. */
   messages?: TeamMessage[];
   /** Written since then too, before the first one here. */
@@ -28,13 +28,15 @@ export interface RecapDiscussion {
   /** The person never opened it, so only who wrote last is known. */
   notOpened?: true;
   handedOver?: { to: string; from: string; via?: string; at: string; toYou: boolean };
-  resolved?: { by: string; at: string };
+  resolved?: { by: string; via?: string; at: string };
 }
-export interface RecapKept { app: string; key: string; title: string; keptBy: string; via?: string; at: string; note?: string }
+export interface RecapKept { app: string; key: string; title: string; link?: string; keptBy: string; via?: string; at: string; note?: string }
 export interface RecapTask { id: string; title: string; column?: string; assignee?: string; isNew?: true; removed?: true; at: string; did: { who: string; what: string; at: string }[] }
 export interface RecapForYou { who: string; what: string; title?: string; text: string; at: string; taskId?: string; read: boolean }
 export interface TeamRecap {
   place: { kind: Place["kind"]; name: string }; since: string; until: string;
+  /** Whose doings these are, when one person was asked about: a teammate, or "You". */
+  person?: string;
   forYou: RecapForYou[]; discussions: RecapDiscussion[]; shelf: RecapKept[]; tasks: RecapTask[];
   /** How many more there are of each than this answer holds. */
   more?: { forYou?: number; discussions?: number; tasks?: number };
@@ -63,9 +65,12 @@ export function sinceOf(input: { since?: unknown; hours?: unknown }, now: number
 
 // ---------------------------------------------------------------- discussions and the shelf
 
-/** What of an entry is news: talk, a hand-over or a resolve since then that was not the person's own. */
-const isNews = (e: DiscussionEntry, since: number, me: string): boolean =>
-  e.lastAt > since || (!!e.with && e.with.at > since && e.with.by.id !== me) || (!!e.resolved && e.resolved.at > since && e.resolved.by.id !== me);
+/** What a recap tells of: since when, and whose doings. Every teammate's but the person's own, or those of the `one` asked about. */
+interface Ask { since: number; by: (id: string) => boolean; one: Actor | null; /** Discussions where that one may have written too: nobody can say. */ unsure: Set<string> }
+
+/** What of an entry is news: talk since then, or a hand-over or a resolve by one of them. */
+const isNews = (e: DiscussionEntry, { since, by }: Ask): boolean =>
+  e.lastAt > since || (!!e.with && e.with.at > since && by(e.with.by.id)) || (!!e.resolved && e.resolved.at > since && by(e.resolved.by.id));
 
 async function newMessages(ctx: WorkerCtx, at: Place, id: string, since: number): Promise<{ got: Message[]; names: Names; more: boolean }> {
   const base = orgPath(at, `conversations/${enc(id)}`);
@@ -75,20 +80,26 @@ async function newMessages(ctx: WorkerCtx, at: Place, id: string, since: number)
   return { got: page.filter((m) => m.at > since), names: parseConversation(c?.conversation)?.names ?? {}, more: page.length === 50 && page[0].at > since };
 }
 
-async function discussion(ctx: WorkerCtx, at: Place, e: DiscussionEntry, mine: readonly MailItem[], since: number): Promise<RecapDiscussion | null> {
+async function discussion(ctx: WorkerCtx, at: Place, e: DiscussionEntry, mine: readonly MailItem[], ask: Ask): Promise<RecapDiscussion | null> {
+  const { since, by, one } = ask;
   const me = at.me.id, who = (a: { id: string; name: string }) => (a.id === me ? "You" : a.name);
   const row: RecapDiscussion = {
-    app: e.app, key: e.key, title: e.title, lastBy: who(e.last), lastAt: iso(e.lastAt),
-    ...(e.with && e.with.at > since && e.with.by.id !== me ? { handedOver: { to: who(e.with.to), from: e.with.by.name, ...(e.with.via ? { via: e.with.via } : {}), at: iso(e.with.at), toYou: e.with.to.id === me } } : {}),
-    ...(e.resolved && e.resolved.at > since && e.resolved.by.id !== me ? { resolved: { by: e.resolved.by.name, at: iso(e.resolved.at) } } : {}),
+    app: e.app, key: e.key, title: e.title, ...linkTo(at, e), lastBy: who(e.last), lastAt: iso(e.lastAt),
+    ...(e.with && e.with.at > since && by(e.with.by.id) ? { handedOver: { to: who(e.with.to), from: who(e.with.by), ...(e.with.via ? { via: e.with.via } : {}), at: iso(e.with.at), toYou: e.with.to.id === me } } : {}),
+    ...(e.resolved && e.resolved.at > since && by(e.resolved.by.id) ? { resolved: { by: who(e.resolved.by), ...(e.resolved.via ? { via: e.resolved.via } : {}), at: iso(e.resolved.at) } } : {}),
   };
   const title = discussionTitle(e.app, e.key), channel = mine.find((c) => c.open && c.title === title && c.scope.kind === at.kind && c.scope.id === at.id);
-  if (!channel) return { ...row, notOpened: true };
+  if (!channel) {
+    const wrote = e.lastAt > since && by(e.last.id);
+    if (one && !wrote && e.lastAt > since) ask.unsure.add(e.id);
+    return wrote || row.handedOver || row.resolved ? { ...row, notOpened: true } : null;
+  }
   if (e.lastAt > since) {
     const { got, names, more } = await newMessages(ctx, at, channel.id, since), self = userAddress(me);
-    const theirs = got.filter((m) => m.from !== self), shown = theirs.slice(-MAX.messages);
+    const theirs = got.filter((m) => by(m.from.replace(/^user:/, ""))), shown = theirs.slice(-MAX.messages);
     if (shown.length) row.messages = shown.map((m) => { const s = shownMessage(m, names, self); return { ...s, text: cut(s.text) }; });
-    if (theirs.length > shown.length || more) row.earlier = Math.max(1, theirs.length - shown.length);
+    if (one && more) ask.unsure.add(e.id);
+    if (theirs.length > shown.length || (more && !one)) row.earlier = Math.max(1, theirs.length - shown.length);
   }
   return row.messages || row.handedOver || row.resolved ? row : null;
 }
@@ -130,41 +141,42 @@ async function feed(ctx: WorkerCtx, at: Place, since: number): Promise<{ events:
   return { events: events.filter((e) => num(e.at) > since && here(e)), whole };
 }
 
-function taskRows(board: Record<string, unknown>, feed: { events: readonly Record<string, unknown>[]; whole: boolean }, since: number, me: string): RecapTask[] {
+function taskRows(board: Record<string, unknown>, feed: { events: readonly Record<string, unknown>[]; whole: boolean }, { since, by, one }: Ask, me: string): RecapTask[] {
   const people = new Map(list(board.people).map((p) => [p.id, str(p.name)]));
   const columns = new Map((isObj(board.board) ? list(board.board.columns) : []).map((c) => [c.id, str(c.name)]));
-  const by = new Map<string, Did[]>();
+  const changes = new Map<string, Did[]>();
   const named = (a: string) => (a === userAddress(me) ? "you" : people.get(a.replace(/^user:/, "")));
-  for (const e of feed.events) { const d = didOf(e, named); if (d) by.set(d.task, [...(by.get(d.task) ?? []), d]); }
+  for (const e of feed.events) { const d = didOf(e, named); if (d) changes.set(d.task, [...(changes.get(d.task) ?? []), d]); }
   const rows: { at: number; row: RecapTask }[] = [];
-  const lines = (ds: readonly Did[]) => ds.filter((d) => d.actor !== me).map((d) => ({ who: people.get(d.actor) ?? "A teammate", what: d.what, at: iso(d.at) }));
+  const lines = (ds: readonly Did[]) => ds.filter((d) => by(d.actor)).map((d) => ({ who: d.actor === me ? "You" : people.get(d.actor) ?? "A teammate", what: d.what, at: iso(d.at) }));
   for (const t of list(board.tasks)) {
     const id = str(t.id), title = str(t.title);
     if (!id || !title) continue;
     const created = num(t.createdAt), changed = num(t.updatedAt), maker = isObj(t.createdBy) ? t.createdBy : {};
-    const seen = by.get(id) ?? [];
-    by.delete(id);
+    const seen = changes.get(id) ?? [];
+    changes.delete(id);
     let did = lines(seen);
     if (!seen.length && created <= since && changed <= since) continue;
-    if (created > since && maker.id !== me && !seen.some((d) => d.kind === "task.created")) did = [{ who: str(maker.name) ?? "A teammate", what: "added it", at: iso(created) }, ...did];
-    // Only the person's own doing, as far as anyone can tell.
-    if (!did.length && (feed.whole || (maker.id === me && changed <= created))) continue;
+    if (created > since && by(str(maker.id) ?? "") && !seen.some((d) => d.kind === "task.created")) did = [{ who: maker.id === me ? "You" : str(maker.name) ?? "A teammate", what: "added it", at: iso(created) }, ...did];
+    // Not by the one asked about, or only the person's own doing, as far as anyone can tell.
+    if (!did.length && (one || feed.whole || (maker.id === me && changed <= created))) continue;
     const last = Math.max(changed, ...seen.map((d) => d.at));
     const column = columns.get(t.column), assignee = str(t.assigneeLabel);
     rows.push({ at: last, row: { id, title, ...(column ? { column } : {}), ...(assignee ? { assignee: t.assignee === userAddress(me) ? "You" : assignee } : {}), ...(created > since ? { isNew: true as const } : {}), at: iso(last), did } });
   }
   // Not on the board any more: worth a line when a teammate took it off.
-  for (const [id, ds] of by) {
+  for (const [id, ds] of changes) {
     const gone = ds.find((d) => d.kind === "task.deleted");
-    if (gone?.title && gone.actor !== me) rows.push({ at: gone.at, row: { id, title: gone.title, removed: true, at: iso(gone.at), did: lines([gone]) } });
+    if (gone?.title && by(gone.actor)) rows.push({ at: gone.at, row: { id, title: gone.title, removed: true, at: iso(gone.at), did: lines([gone]) } });
   }
   return rows.sort((a, b) => b.at - a.at).map((r) => r.row);
 }
 
 // ---------------------------------------------------------------- all of it
 
-export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: unknown }): Promise<TeamRecap> {
-  const now = Date.now(), since = sinceOf(input, now), at = await placeOf(ctx), me = at.me.id;
+export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: unknown; person?: unknown }): Promise<TeamRecap> {
+  const now = Date.now(), since = sinceOf(input, now), at = await placeOf(ctx), me = at.me.id, one = await askedPerson(ctx, at, input.person);
+  const ask: Ask = { since, by: one ? (id) => id === one.id : (id) => id !== me, one, unsure: new Set() };
   const gaps: string[] = [], failures: unknown[] = [];
   /** One part that cannot be read leaves the others, and is named. */
   const part = async <T>(what: string, read: Promise<T>): Promise<T | null> => {
@@ -184,15 +196,24 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
   const mineIn = list(mine?.conversations).map(parseConversation).filter((c): c is MailItem => c !== null);
   const toMe = (e: DiscussionEntry) => Number(!!e.with && e.with.to.id === me && e.with.at > since);
   // Without the list of the person's channels nobody can say what they opened, so nothing is said of any.
-  const news = mine ? talks.filter((e) => isNews(e, since, me)).sort((a, b) => toMe(b) - toMe(a) || b.lastAt - a.lastAt) : [];
-  const discussions = (await Promise.all(news.slice(0, MAX.discussions).map((e) => part(`The discussion of “${e.title}”`, discussion(ctx, at, e, mineIn, since)))))
-    .filter((d): d is RecapDiscussion => d !== null && !(d.notOpened && d.lastBy === "You" && !d.handedOver && !d.resolved));
+  const news = mine ? talks.filter((e) => isNews(e, ask)).sort((a, b) => toMe(b) - toMe(a) || b.lastAt - a.lastAt) : [];
+  // Whose words are in one shows only once it is read, so for one person more of them are.
+  const looked = news.slice(0, one ? MAX.look : MAX.discussions);
+  const talked = (await Promise.all(looked.map((e) => part(`The discussion of “${e.title}”`, discussion(ctx, at, e, mineIn, ask))))).filter((d): d is RecapDiscussion => d !== null);
+  const discussions = talked.slice(0, MAX.discussions);
+  if (one) {
+    const name = one.id === me ? "they" : one.name, left = news.length - looked.length;
+    if (ask.unsure.size) gaps.push(`${ask.unsure.size === 1 ? "One more discussion has" : `${ask.unsure.size} more discussions have`} new messages this person has not opened or that go back too far, so whether ${name} wrote there too is not known.`);
+    if (list(board?.people).filter((p) => p.name === one.name).length > 1) gaps.push(`More than one person here is called ${one.name}, so what is listed as sent to the person may be from either.`);
+    if (left > 0) gaps.push(`Only the ${MAX.look} newest discussions were looked through; ${left} more changed since then.`);
+  }
 
-  const shelf = (shelfDoc?.entries ?? []).map(parseShelfEntry).filter((e): e is ShelfEntry => e !== null && e.at > since && e.by.id !== me).sort((a, b) => b.at - a.at)
-    .map((e): RecapKept => ({ app: e.app, key: e.key, title: e.title, keptBy: e.by.name, ...(e.via ? { via: e.via } : {}), at: iso(e.at), ...(e.note ? { note: e.note } : {}) }));
+  const shelf = (shelfDoc?.entries ?? []).map(parseShelfEntry).filter((e): e is ShelfEntry => e !== null && e.at > since && ask.by(e.by.id)).sort((a, b) => b.at - a.at)
+    .map((e): RecapKept => ({ app: e.app, key: e.key, title: e.title, ...linkTo(at, e), keptBy: e.by.id === me ? "You" : e.by.name, ...(e.via ? { via: e.via } : {}), at: iso(e.at), ...(e.note ? { note: e.note } : {}) }));
 
-  const tasks = board ? taskRows(board, changes ?? { events: [], whole: false }, since, me) : [];
-  if (tasks.length && !changes?.whole) gaps.push("The Portal keeps who changed which task only for a while, so some changes to tasks are missing here. A task with no name beside it may have been changed by the person themselves.");
+  const tasks = board ? taskRows(board, changes ?? { events: [], whole: false }, ask, me) : [];
+  if (one && board && !changes?.whole) gaps.push("The Portal keeps who changed which task only for a while, so some of what was done to tasks is missing here.");
+  else if (tasks.length && !changes?.whole) gaps.push("The Portal keeps who changed which task only for a while, so some changes to tasks are missing here. A task with no name beside it may have been changed by the person themselves.");
 
   // Said in a discussion that is here with its words already: not twice.
   const shown = new Set(discussions.filter((d) => d.messages).map((d) => discussionTitle(d.app, d.key)));
@@ -200,16 +221,16 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
   const wsId = String(ctx.context.workspace).slice(String(at.account).length + 1);
   const names: Names = Object.fromEntries([...list(board?.people).map((p) => [`user:${p.id}`, str(p.name)]), [userAddress(me), at.me.name]]);
   const forMe = (list(told?.notifications) as unknown as OrgNotification[])
-    .filter((n) => num(n.createdAt) > since && n.workspaceId === wsId && (at.kind === "workspace" || n.projectId === at.id) && !(n.kind === "message" && n.title && shown.has(n.title)))
+    .filter((n) => num(n.createdAt) > since && (!one || n.sender === one.name) && n.workspaceId === wsId && (at.kind === "workspace" || n.projectId === at.id) && !(n.kind === "message" && n.title && shown.has(n.title)))
     .map((n): RecapForYou => {
       const { who, action } = notificationWords(n), title = n.title ? itemTitle.get(n.title) ?? n.title : undefined;
       return { who, what: action, ...(title ? { title } : {}), text: cut(words(str(n.body) ?? "", names)), at: iso(n.createdAt), ...("taskId" in n ? { taskId: n.taskId } : {}), read: n.readAt != null };
     });
 
-  const more = { forYou: forMe.length - MAX.forYou, discussions: news.length - MAX.discussions, tasks: tasks.length - MAX.tasks };
+  const more = { forYou: forMe.length - MAX.forYou, discussions: (one ? talked : news).length - MAX.discussions, tasks: tasks.length - MAX.tasks };
   const over = Object.fromEntries(Object.entries(more).filter(([, n]) => n > 0));
   return {
-    place: { kind: at.kind, name: at.name }, since: iso(since), until: iso(now),
+    place: { kind: at.kind, name: at.name }, since: iso(since), until: iso(now), ...(one ? { person: one.id === me ? "You" : one.name } : {}),
     forYou: forMe.slice(0, MAX.forYou), discussions, shelf, tasks: tasks.slice(0, MAX.tasks),
     ...(Object.keys(over).length ? { more: over } : {}), gaps, untrusted: TEAM_WORDS,
   };

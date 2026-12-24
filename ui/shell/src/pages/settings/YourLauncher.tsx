@@ -1,15 +1,17 @@
 // Settings › General › Your launcher: everything the person changed about the launcher (core setting `launcher`, CONTRACT
-// § 3.17), in one place, each with its way back: their own commands, aliases, hidden rows, the pins (PalettePins.tsx) and
-// "Reset the launcher". They are made in the launcher itself (a row's Actions menu) or by the agent. A list with nothing in it
+// § 3.17), in one place, each with its way back: their own commands, aliases, hidden rows, the apps that see what they type, the
+// pins (PalettePins.tsx) and "Reset the launcher". They are made in the launcher itself (a row's Actions menu) or by the agent. A list with nothing in it
 // is not drawn. Rows go by the launcher's own names (launcherTitles.ts).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Toggle, formatShortcut } from "@mini/kit";
 import { LAUNCHER_ALIAS_MAX, type LauncherChange, type LauncherOwnCommand, type LauncherSettings } from "@mini/types/launcherSettings";
 import { shellAppActions } from "../../state/nativeAppMenu";
-import { changeLauncherSettings, launcherSettings, resetLauncherSettings, wireLauncherSettings } from "../../state/launcherSettings";
+import { changeLauncherSettings, forgetLauncherRow, launcherSettings, resetLauncherSettings, wireLauncherSettings } from "../../state/launcherSettings";
 import { keepOpened, openedOn, reloadOpened } from "../../state/openedLately";
 import { pinName } from "../../frame/palette/pins";
+import { thingsAppOf } from "../../frame/picker/appThings";
 import { ownSentence, plain } from "../../frame/picker/rows";
+import { appById } from "../../state/store";
 import type { PageProps } from "../common/shell";
 import { useLauncherTitles } from "./launcherTitles";
 import { PalettePins } from "./PalettePins";
@@ -19,7 +21,7 @@ const count = (n: number, one: string, many = `${one}s`): string[] => (n ? [`${n
 /** What was changed, in words: "2 commands, 1 alias"; empty when nothing was. */
 export const launcherSummary = (s: LauncherSettings): string => [
   ...count(s.commands.length, "command"), ...count(Object.keys(s.aliases).length, "alias", "aliases"),
-  ...count(s.hidden.length, "hidden row"), ...count(s.shown.length, "row you chose to show", "rows you chose to show"), ...count(s.pins.length, "pin"),
+  ...count(s.hidden.length, "hidden row"), ...count(s.shown.filter(thingsAppOf).length, "app that sees what you type", "apps that see what you type"), ...count(s.shown.filter((r) => !thingsAppOf(r)).length, "row you chose to show", "rows you chose to show"), ...count(s.pins.length, "pin"),
 ].join(", ");
 
 /** The changes that bring a deleted command back as it was, with its alias, its place among the pins and its hiding. */
@@ -63,8 +65,12 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
   const aliases = Object.entries(s.aliases);
   const titles = useLauncherTitles(aliases.length + s.hidden.length > 0);
-  const nameOf = (row: string) => pinName(row, titles).name;
+  const appOf = (row: string): string | null => { const id = thingsAppOf(row); return id && plain(appById.value.get(id)?.manifest.name ?? id); };
+  const nameOf = (row: string) => { const app = appOf(row); return app ? `Things from ${app}` : pinName(row, titles).name; };
+  const seeing = s.shown.filter(thingsAppOf);
   const change = async (done: string, ...c: LauncherChange[]) => { const no = await changeLauncherSettings(...c); setSaid(no ?? done); return no; };
+  /** An app's things go back to how they come: not to "always", which would let it see what is typed. */
+  const forget = async (done: string, row: string) => setSaid((await forgetLauncherRow(row)) ?? done);
   const remove = async (c: LauncherOwnCommand) => {
     const before = launcherSettings.peek(), done = `Deleted ${c.title}.`;
     if (await change(done, { do: "remove", id: c.id })) return;
@@ -102,7 +108,7 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
             <div class="set-row" key={c.id} data-own={c.id}>
               <div class="tx">
                 <div class="ti">{c.title}</div>
-                <div class="su">{ownSentence(c, shellAppActions.value)}</div>
+                <div class="su" style={{ whiteSpace: "pre-line" }}>{ownSentence(c, shellAppActions.value)}</div>
                 {c.madeBy && <div class="su">Made by {plain(c.madeBy.name)}. Mini asks you before it runs the first time.</div>}
               </div>
               <Button size="sm" icon="trash" label={`Delete ${c.title}`} onClick={() => void remove(c)}>Delete</Button>
@@ -120,7 +126,17 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
           {s.hidden.map((row) => { const name = nameOf(row); return (
             <div class="set-row" key={row} data-hidden-row={row}>
               <div class="tx"><div class="ti">{name}</div></div>
-              <Button size="sm" label={`Show ${name}`} onClick={() => void change(`${name} is in the launcher again.`, { do: "show", row })}>Show</Button>
+              <Button size="sm" label={`Show ${name}`} onClick={() => { const done = `${name} ${appOf(row) ? "are" : "is"} in the launcher again.`; void (appOf(row) ? forget(done, row) : change(done, { do: "show", row })); }}>Show</Button>
+            </div>
+          ); })}
+        </SettingGroup>
+      )}
+      {seeing.length > 0 && (
+        <SettingGroup id="launcher-apps" title="Apps that see what you type" sub="Mini asks these apps as you type in the launcher, and shows what they find.">
+          {seeing.map((row) => { const name = appOf(row)!; return (
+            <div class="set-row" key={row} data-seeing-row={row}>
+              <div class="tx"><div class="ti">{name}</div></div>
+              <Button size="sm" label={`Stop asking ${name} as you type`} onClick={() => void forget(`${name} no longer sees what you type.`, row)}>Stop</Button>
             </div>
           ); })}
         </SettingGroup>

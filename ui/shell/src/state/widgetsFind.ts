@@ -20,6 +20,9 @@ export function inPlace(d: WidgetData | null | undefined): string[] {
   const rows = (d.items ?? []).flatMap((i) => (i.action ? [i.action] : []));
   if (rows.some((a) => a.icon === "check")) say("Tick off");
   for (const a of [...rows.filter((x) => x.icon !== "check"), ...(d.actions ?? [])]) say(generic(a.label));
+  // A row's menu has several: the first one says what they are for ("Move to tomorrow").
+  const other = (d.items ?? []).find((i) => i.more?.length)?.more?.[0];
+  if (other) say(generic(other.label));
   if (d.add) {
     const l = d.add.label.trim();
     const add = l.length > LABEL_MAX || l.endsWith("?") ? "Write a line" : l;

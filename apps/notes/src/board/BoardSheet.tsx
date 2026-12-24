@@ -1,8 +1,8 @@
 // The sheet of "Add to-dos to Board": the note's open to-dos as tasks to check, one press that adds them one after another,
 // and the ones Board has already, with one press that ticks what is finished there. The rules are in model.ts, the calls and
 // the record of what was sent in send.ts.
-import { Button, Checkbox, DateField, ErrorNote, Field, Icon, NumberField, Select, Sheet, Spinner } from "@mini/kit";
-import type { Context } from "@mini/sdk";
+import { Button, Checkbox, DateField, ErrorNote, Field, Icon, NumberField, Select, Sheet, Spinner, useKeepClear } from "@mini/kit";
+import { mini, type Context } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayOf, type Todo } from "../todos/model";
 import { TITLE_MAX, fromNote, needValue, rowsOf, taskInput, tasksWord, titleWith, type BoardNow, type Need, type Row, type Rows } from "./model";
@@ -64,6 +64,9 @@ export function BoardSheet(p: BoardSheetProps) {
   // The sheet opens before Board has answered: the keyboard goes to the first control of the list once it is there.
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { if (ready) body.current?.querySelector<HTMLElement>("input, select, button")?.focus({ preventScroll: true }); }, [!!ready]);
+
+  // Each task may need the person's OK, asked while this sheet is open: the notice rests above Stop, not on it.
+  useKeepClear(mini.ui, () => status.current?.closest<HTMLElement>(".df") ?? null);
 
   const rows = ready?.rows ?? [];
   const is = (r: Row) => went.get(r.line);

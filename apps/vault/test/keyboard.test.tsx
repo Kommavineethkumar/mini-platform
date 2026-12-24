@@ -68,7 +68,7 @@ it("opens the new item form on its first field and hands focus back when it clos
 });
 
 it("moves into the import and export cards and back to More", async () => {
-  for (const [row, inside, close] of [["Import logins…", "input[type=file]", "Close import"], ["Export list…", ".transfer-card", "Close export"]] as const) {
+  for (const [row, inside, close] of [["Import…", ".bring-drop button", "Close import"], ["Export list…", ".transfer-card", "Close export"]] as const) {
     await press(named("More"));
     await press(named(row));
     expect(focused().matches(inside)).toBe(true);
@@ -127,4 +127,27 @@ it("moves from Show 2FA code to Copy code", async () => {
   await press(need(rows()[3], "row"));
   await press(named("Show 2FA code"));
   expect(focused()).toBe(named("Copy 2FA code"));
+});
+
+it("keeps the keyboard on Save item when the item could not be saved", async () => {
+  // As browsers do: a button that is turned off loses the keyboard (happy-dom keeps it there).
+  const watch = new MutationObserver(() => {
+    const at = document.activeElement as HTMLButtonElement;
+    if (!at.disabled) return;
+    Object.defineProperty(at, "disabled", { value: false, configurable: true });
+    at.blur();
+    Reflect.deleteProperty(at, "disabled");
+  });
+  watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["disabled"] });
+  try {
+    let fail = () => {};
+    mock.create.mockImplementationOnce(() => new Promise((_, no) => { fail = () => no(new Error("fixture")); }));
+    await press(named("New item"));
+    const form = need(document.querySelector("form"), "form");
+    for (const field of form.querySelectorAll<HTMLInputElement>("input")) await act(async () => { field.value = field.closest(".site-field") ? "mail.example" : "words"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { named("Save item").focus(); form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await vi.waitFor(() => expect(focused()).toBe(document.body));
+    await act(async () => { fail(); });
+    await vi.waitFor(() => expect(focused()).toBe(named("Save item")));
+  } finally { watch.disconnect(); }
 });

@@ -4,6 +4,7 @@ import { Fragment } from "preact";
 import { useRef } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { add, type BillOut, byWhen, capital, type Decision, groups, type Overview, rowAmount } from "./outlook";
+import { useRowStops } from "./rowStops";
 
 /** Rows marked paid a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
 export type Held = ReadonlyMap<string, BillOut>;
@@ -40,7 +41,7 @@ function DecisionRow({ d, onOpen, onKeep, onCancel }: Pick<Acts, "onOpen" | "onK
   );
 }
 
-/** Up and Down go to the same control of the next row; Tab still visits every one. */
+/** Up and Down go to the same control of the next row (rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
@@ -60,6 +61,7 @@ export function moveRows(e: KeyboardEvent): void {
 export function BillList({ data, held, openId, ...on }: Acts & { data: Overview; held: Held; openId: string | null }) {
   const list = useRef<HTMLDivElement>(null), m = useMoney();
   useKeepFocus(list);
+  useRowStops(list);
   const shown = data.bills.map((b) => held.get(b.id) ?? b).sort(byWhen), now = new Map(data.bills.map((b) => [b.id, b]));
   const over = shown.filter((b) => b.group === "over"), gone = over.filter((b) => b.cancelled), amounts = shown.map(rowAmount);
   // A bill goes to its next date, or leaves for the ones that are over: those may be folded away, so there it is another row.

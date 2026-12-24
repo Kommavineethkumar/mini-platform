@@ -2,7 +2,7 @@
 // What is on one's own list stays on this device until it is moved.
 import { mini } from "@mini/sdk";
 import { BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, Waiting } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { toBuyText } from "./answers";
 import { call, type Desk, type ShopList, words } from "./api";
 import type { Side } from "./PlanDialog";
@@ -10,6 +10,7 @@ import { counted } from "./sentences";
 import { isLeft, linesOf, readShopping } from "./shopping";
 import { ShoppingPage, withTick } from "./ShoppingPage";
 import { SideSwitch } from "./SideSwitch";
+import { useOnShow } from "./told";
 import type { SharedShopping } from "./useSharedList";
 import type { ListOut } from "./worker";
 
@@ -29,7 +30,7 @@ export function ShoppingTab({ list, shared, side, onSide, desk, onList, hasPlan,
   };
   const onShared = !!shared && side === "shared", ready = onShared && !!shared.shop;
   // Mini draws who else has it open around the shared list. Nothing of one's own list has a name for anyone else.
-  useEffect(() => { mini.shared?.show(ready ? { key: "shopping", title: "Shopping list" } : null); return () => mini.shared?.show(null); }, [ready]);
+  useOnShow("shopping", ready ? "Shopping list" : null);
 
   /** On the shared list first, then off this one: nothing is lost between the two. */
   async function move(): Promise<void> {
@@ -49,7 +50,7 @@ export function ShoppingTab({ list, shared, side, onSide, desk, onList, hasPlan,
   const note = onShared ? notice(shared) : "";
   return (
     <>
-      {shared && <SideSwitch label="Whose list" side={side} onSide={onSide} toBuy={there} />}
+      {shared && <SideSwitch label="Whose list" place={shared.place} side={side} onSide={onSide} toBuy={there} />}
       {!onShared ? <ShoppingPage key="yours" shop={own} desk={desk} basics empty={planned} more={movable ? [{ label: "Move to the shared list", icon: "users", onSelect: () => setMoving(true) }] : []} />
         : !shared.shop ? (shared.unreachable
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared list shows here once it can. Your own is under Yours." />

@@ -648,7 +648,7 @@ function RulesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
       {run.grantsUsed.length > 0 && (
         <div>
           {head("Allowed for this task")}
-          <div style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.grantsUsed.map((a) => a.replace(/\.v\d+$/, "")).join(", ")}</div>
+          <div style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-1)", overflowWrap: "anywhere" }}>{run.grantsUsed.map((a) => a.replace(/\.v\d+$/, "")).join(", ")}</div>
         </div>
       )}
       {lines.size > 0 && (

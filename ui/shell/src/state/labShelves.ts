@@ -1,14 +1,14 @@
 // The names inside a long group in Settings › Labs: Canvas has 35 labs, so its open group is split into a few parts a person
 // can look through. Words for the screen, so plain ones. A lab not named here still shows, last in its group under "More", and a
 // group with no entry here is one list. Give a group shelves when it passes fifteen labs. docs/design/labs-page.md.
-import { AGENT_APP, BUILDER_APP, CANVAS_APP, CREATIVE_APP, type Lab, type LabId } from "./labs";
+import { AGENT_APP, BUILDER_APP, CANVAS_APP, CREATIVE_APP, FILES_APP, NOTES_APP, type Lab, type LabId } from "./labs";
 
 type Shelf = readonly [name: string, labs: readonly LabId[]];
 
 export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [AGENT_APP]: [
     ["Safety and memory", ["stain", "customs", "leash", "agentids", "notebook", "replay"]],
-    ["Chatting", ["shades", "zoom", "genui", "stream"]],
+    ["Chatting", ["shades", "zoom", "genui", "comparesources", "stream"]],
     ["Watching it work", ["porthole", "crew", "helperstory", "liveboard", "planactual", "awayrecap"]],
     ["Time and cost", ["timesplit", "costsplit", "spendpace"]],
     ["Working by itself", ["wakelater", "nightcrew", "worktreeseed"]],
@@ -33,6 +33,19 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["From cards to an app", ["together", "fanoutcreative"]],
     ["Small and touch screens", ["holdmove", "thumbreach", "lanelife"]],
     ["A livelier board", ["play", "occasions", "doorwaycreative"]],
+  ],
+  [FILES_APP]: [
+    ["Looking at files", ["filepreviews", "filetables", "morekinds", "filetree", "zipfiles"]],
+    ["Finding things out", ["filefinder", "askfolder", "filespace", "comparefiles", "filesgit"]],
+    ["Keeping order", ["pickseveral", "tidyfolder", "filenames", "clearcopies", "foldercheckpoint"]],
+    ["Pictures", ["editpicture", "picturesready", "cleanpapers"]],
+    ["With other people", ["foldernote", "sharedfiles"]],
+  ],
+  [NOTES_APP]: [
+    ["Writing", ["quickinsert", "noteformat", "notetables", "notepictures", "notetemplates"]],
+    ["Long notes", ["outline", "noteparts", "findnote", "printnote"]],
+    ["Every day", ["todaynote", "teamnote", "todos", "followup"]],
+    ["Finding and sorting", ["asknotes", "relatednotes", "noteconnections", "picknotes", "tidytags"]],
   ],
 };
 

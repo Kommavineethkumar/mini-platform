@@ -2,6 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { practiceShop } from "../src/core/practice";
+import type { LabsOn } from "../src/host";
 import { Tests } from "../src/model";
 import { App } from "../src/ui/App";
 import { fakeHost } from "./fakeHost";
@@ -9,8 +10,8 @@ import { fakeHost } from "./fakeHost";
 export const must = <T,>(v: T | null | undefined, what = "that"): T => { if (v == null) throw new Error(`Not on the page: ${what}`); return v; };
 export const settle = () => act(async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 4)); });
 
-export async function draw(answer?: Parameters<typeof fakeHost>[0], o: { width?: number; before?: (m: Tests) => void | Promise<void> } = {}) {
-  const box = document.body.appendChild(document.createElement("div")), h = fakeHost(answer ?? practiceShop()), m = new Tests(h.host, 0);
+export async function draw(answer?: Parameters<typeof fakeHost>[0], o: { width?: number; labs?: Partial<LabsOn>; before?: (m: Tests) => void | Promise<void> } = {}) {
+  const box = document.body.appendChild(document.createElement("div")), h = fakeHost(answer ?? practiceShop(), o.labs), m = new Tests(h.host, 0);
   Object.defineProperty(window, "innerWidth", { value: o.width ?? 1280, configurable: true });
   await m.load();
   await o.before?.(m);

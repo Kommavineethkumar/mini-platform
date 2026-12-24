@@ -10,10 +10,12 @@ import { explain } from "../host";
 import { DRAFT, type Tests } from "../model";
 import { AnswerView } from "./Answer";
 import { Checks } from "./Checks";
+import { CompareView } from "./Compare";
 import { OpenDialog, PagePicker, SaveDialog, ValuesSheet } from "./Dialogs";
 import { NoAnswer } from "./NoAnswer";
 import { PageView } from "./PageView";
 import { type Panel, RequestBar } from "./RequestBar";
+import { RowBar } from "./Rows";
 import { RunView } from "./RunView";
 import { Side } from "./Side";
 import { More, useWidth } from "./parts";
@@ -30,7 +32,7 @@ export function App({ m }: { m: Tests }) {
   useTests(m);
   const root = useRef<HTMLDivElement>(null), width = useWidth(root), narrow = width < 640, [inside, setInside] = useState(false), [dialog, setDialog] = useState<Open>(null);
   const { state } = m, at = state.view === "request" ? m.find() : undefined, set = m.setOf(), draft = state.set === DRAFT;
-  useEffect(() => { m.host.title("Tests", state.view === "run" ? set?.name : at ? labelOf(at.req) : undefined); }, [m, state.view, set?.name, at?.req.name, at?.req.url]);
+  useEffect(() => { m.host.title("Tests", state.view !== "request" ? set?.name : at ? labelOf(at.req) : undefined); }, [m, state.view, set?.name, at?.req.name, at?.req.url]);
   useEffect(() => { if (draft) setInside(true); }, [draft]);
   // Send from anywhere in the view, whatever has the keyboard.
   useEffect(() => {
@@ -50,7 +52,7 @@ export function App({ m }: { m: Tests }) {
     <main class="ts-main">
       {narrow && <div class="ts-back"><Button kind="ghost" size="sm" icon="left" onClick={() => setInside(false)}>All tests</Button></div>}
       {state.saveError && <Banner tone="danger" action={<Button size="sm" onClick={() => void m.flush()}>Try again</Button>}>{state.saveError}</Banner>}
-      {state.view === "run" && set ? <RunView key={set.id} m={m} set={set} side={width >= 1080} /> : at?.req.page ? <PageView key={at.req.id} m={m} req={at.req} page={at.req.page} outcome={state.outcomes[at.req.id]} narrow={narrow} /> : at ? <RequestView key={at.req.id} m={m} side={width >= 1080} req={at.req} outcome={state.outcomes[at.req.id]} dialogs={{ values: () => setDialog({ kind: "values" }) }} />
+      {state.view === "compare" && set && state.labs.compare ? <CompareView key={set.id} m={m} set={set} values={() => setDialog({ kind: "values" })} /> : state.view !== "request" && set ? <RunView key={set.id} m={m} set={set} side={width >= 1080} /> : at?.req.page ? <PageView key={at.req.id} m={m} req={at.req} page={at.req.page} outcome={state.outcomes[at.req.id]} narrow={narrow} /> : at ? <RequestView key={at.req.id} m={m} side={width >= 1080} req={at.req} outcome={state.outcomes[at.req.id]} dialogs={{ values: () => setDialog({ kind: "values" }) }} />
         : <EmptyPanel icon="send" title="Nothing open" action={{ label: "New request", onClick: () => m.blank() }}>Choose a request from the list, or start a new one.</EmptyPanel>}
     </main>
   );
@@ -92,6 +94,7 @@ function RequestView({ m, req, outcome, side, dialogs }: { m: Tests; req: Req; o
           {!draft && <><MenuSep /><MenuItem icon="trash" danger onClick={() => { close(); m.remove(req.id); }}>Delete</MenuItem></>}
         </>}</More>
       </header>
+      <RowBar m={m} />
       {draft && <Banner tone="info" icon="edit" title="Filled in for you." action={<><Button size="sm" onClick={() => m.dropDraft()}>Discard</Button><Button size="sm" onClick={() => m.keepDraft()}>Save it</Button></>}>Look it over before you send it. {sends.length ? `It would send your ${list(sends)}. ` : ""}Nothing was sent or saved.{notes.length > 0 && <ul class="ts-notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}</Banner>}
       <RequestBar m={m} req={req} set={at.set} outcome={outcome} panel={panel} setPanel={setPanel} />
       {/* One sheet under the request holds the answer and what has to hold of it, side by side when there is room. */}

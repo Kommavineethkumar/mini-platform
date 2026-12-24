@@ -252,6 +252,14 @@ export function markReady(ctx: FrameCtx) {
   for (const t of readyTaps) { try { t(ctx); } catch (e) { console.error("[mini] frame ready tap failed", e); } }
 }
 
+/**
+ * An app says it is ready before it has registered what answers its rows and actions (the Browser reads its tabs first), and
+ * until then it answers as one with no handler does. So a view that became ready less than this long ago is asked again.
+ */
+const STARTING_MS = 6000;
+export const AGAIN_MS = 120;
+export const starting = (c: FrameCtx): boolean => c.readyAt !== undefined && performance.now() - c.readyAt < STARTING_MS;
+
 export function waitReady(ctx: FrameCtx, ms: number): Promise<boolean> {
   if (ctx.ready) return Promise.resolve(true);
   return new Promise((res) => {

@@ -1,4 +1,4 @@
-// A hand-off to the Agent is used once.
+// A hand-off to the Agent, or something sent to the person's phone through Remote, is used once.
 //
 // Asking from the search bar, a recipe, the Dashboard or "Ask the Agent beside it" opens the Agent with the question in its
 // view params (`apps/agent/src/core/launch.ts`, `parseLaunch`). A pane keeps its params: they are saved with the layout and
@@ -9,6 +9,10 @@
 //   the bot. The Agent keeps an unsent message itself, so nothing the person has not sent is lost by this.
 // - A hand-off found in something saved (closed before the frame started, or saved by an older Mini) is a draft for the
 //   person to read and send: it is never sent by itself (`restingParams`).
+//
+// "Send to my phone" (Remote's `share.url` and `share.text`) goes to the phone as Remote's view gets it, so it is the same: the
+// pane lets go of it once the frame has it, and nothing found in something saved is ever sent (what was sent is held by
+// state/toPhoneStore.ts, not by the pane).
 
 const AGENT = "dev.mini.agent";
 /** What `parseLaunch` reads, and `skills` (opens the Skills sheet). Everything else says where the view is, and stays. */
@@ -16,20 +20,22 @@ const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", 
 
 /**
  * A tab another app asked for in the Terminal, with a command at its prompt: once it is open, starting the pane again must not
- * open another (the Terminal keeps its own tabs). The changes the Editor was asked to show are the same: a list from yesterday must
- * not open over the person's files again. One found in something saved is dropped: nobody is asking for it now.
+ * open another (the Terminal keeps its own tabs). The changes and the places the Editor was asked to show are the same: a list from yesterday must
+ * not open over the person's files again. So is a link to put on a task: whichever app takes it asks which task, once. One found in
+ * something saved is dropped: nobody is asking for it now, and a link may name a file or a chat that has no place in a saved layout.
  */
-const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes"]);
+const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places", "task.link"]);
 /**
  * Someone's details, or a contacts file, sent to People: its Add box and its import hold them from there. Kept with the pane, an old
  * signature would open the Add box again at every start, and the words would stay in the saved layout.
  */
 const PEOPLE = "dev.mini.people", PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
+const REMOTE = "dev.mini.remote", REMOTE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.url"]);
 const withoutIntent = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
-const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)));
+const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)) || (appId === REMOTE && REMOTE_ONCE.has(params.intent)));
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.12.0",
+  "version": "1.15.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -454,6 +454,11 @@
       "view": "main"
     },
     {
+      "intent": "open.places",
+      "title": "Open the places in a text",
+      "view": "main"
+    },
+    {
       "intent": "share.text",
       "title": "Edit as a draft",
       "view": "main"
@@ -555,7 +560,7 @@
           }
         ],
         "footer": {
-          "text": "182 files",
+          "text": "Open the Editor",
           "open": {
             "app": "dev.mini.editor",
             "view": "main"
@@ -591,7 +596,7 @@
         "kind": "list",
         "title": "Recent files",
         "value": 3,
-        "subtitle": "recent files",
+        "subtitle": "files",
         "items": [
           {
             "id": "src/App.tsx",
@@ -904,6 +909,13 @@
       "default": false
     },
     {
+      "key": "labsTogether",
+      "type": "boolean",
+      "title": "Labs: Edit together",
+      "description": "In a team workspace or project, choose Edit together in More to let teammates open the text you have in front and type in it with you, with everyone's place shown in their colour and by name. They get the file's name and all of its text until you stop, and nobody starts it but you. Only you save the file; the others can save a copy. Files meant for keys, such as .env, are left out, and you are warned about a line that looks like a password. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsGuides",
       "type": "boolean",
       "title": "Labs: See how code is nested",
@@ -914,7 +926,7 @@
       "key": "labsCommit",
       "type": "boolean",
       "title": "Labs: Review and commit",
-      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. Off by default; also in Settings › Labs.",
+      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. With Changes since your last commit on too, both share this one list, and it says what you looked at. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -940,6 +952,16 @@
       "ui": {
         "slot": "context-menu"
       }
+    }
+  ],
+  "provides": [
+    {
+      "id": "editor.saved",
+      "version": "1.0.0"
+    },
+    {
+      "id": "editor.front",
+      "version": "1.0.0"
     }
   ],
   "consumes": [

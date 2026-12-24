@@ -6,7 +6,7 @@ import { mini, type MiniSidebar } from "@mini/sdk";
 import { openItems, type OpenItems } from "@mini/sdk/openItems";
 import type { SidebarEntry } from "@mini/types";
 import { explain } from "./api";
-import { isOpenRow, NO_ROW, OPEN_PREFIX, openRow, openRowId, shownPath } from "./openPdfs";
+import { isOpenRow, leftRow, NO_ROW, OPEN_PREFIX, openRow, openRowId, shownPath } from "./openPdfs";
 import type { ReaderSession } from "./session";
 
 const workspaceNow = (): string | undefined => { try { return mini.context?.workspace || undefined; } catch { return undefined; } };
@@ -15,6 +15,14 @@ export const rowsApi = (): MiniSidebar | undefined => {
   try { const sb: Partial<MiniSidebar> | undefined = mini.sidebar; return sb?.upsert ? mini.sidebar : undefined; } catch { return undefined; }
 };
 export const instanceNow = (): string | undefined => { try { return mini.view?.instance || undefined; } catch { return undefined; } };
+
+/** Takes the row of a PDF that was renamed or moved off the sidebar: the one at its new path is the PDF now. */
+export async function dropLeftRow(path: string): Promise<void> {
+  const sidebar = rowsApi();
+  if (!sidebar) return;
+  const ids = leftRow(await sidebar.list(), path);
+  if (ids.length) await sidebar.remove(ids);
+}
 
 export interface OpenPdfsDeps {
   session: ReaderSession;

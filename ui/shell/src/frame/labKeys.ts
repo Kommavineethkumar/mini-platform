@@ -27,14 +27,13 @@ export const LAB_KEY_COMMAND: Readonly<Record<LabKey, string>> = { "Mod+Shift+G"
  * Apps that already use a lab key for themselves keep it: the shell never asks their frames to forward it. Found by reading every
  * app's own keys (apps/*): ⌘⇧G (Ctrl+Shift+G) is Find previous in the Terminal on a Mac and Find next elsewhere
  * (apps/terminal/src/keys.ts), and Find previous in the Editor (CodeMirror's search keymap, apps/editor/src/cm.ts). No app uses ⌘⇧H.
- * ⌘⇧D (Ctrl+Shift+D) splits the pane in the Terminal and opens the changes in the Agent (apps/agent/src/ui/shortcuts.ts). The Browser and
- * the Canvas read their ⌘D (bookmark, duplicate) without looking at Shift (apps/browser/src/ui/Main.tsx, apps/canvas/src/keymap.ts), so
- * there it is theirs too. The Editor has only ⌘D.
+ * ⌘⇧D (Ctrl+Shift+D) splits the pane in the Terminal and opens the changes in the Agent (apps/agent/src/ui/shortcuts.ts). The Browser
+ * (bookmark), the Canvas (duplicate) and the Editor have only ⌘D, and leave the press with Shift alone.
  */
 export const APPS_KEEP: Readonly<Record<LabKey, readonly string[]>> = {
   "Mod+Shift+G": ["dev.mini.terminal", "dev.mini.editor"],
   "Mod+Shift+H": [],
-  "Mod+Shift+D": ["dev.mini.terminal", "dev.mini.agent", "dev.mini.browser", "dev.mini.canvas"],
+  "Mod+Shift+D": ["dev.mini.terminal", "dev.mini.agent"],
 };
 
 /** The lab each key belongs to. */

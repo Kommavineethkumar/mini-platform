@@ -12,18 +12,33 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-tab { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
 .rc-head { display: flex; align-items: center; gap: var(--sp-25); }
 .rc-head .grow { flex: 1; }
-.rc-bar { display: flex; align-items: center; min-width: 0; }
+.rc-bar { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* The line with the search stays while the cards go under it, and what takes focus stops below it. */
+.rc-stay { position: sticky; top: 0; z-index: 2; /* style-ok: above the cards, below the bar's dry run and sheets */ margin: calc(-1 * var(--sp-2)) calc(-1 * var(--sp-1)); padding: var(--sp-2) var(--sp-1); background: var(--ground); }
+.rc-gal :is(.rc-card, .rc-foldb, .rc-sec), .rc-sec { scroll-margin-top: 60px; /* style-ok: the height of that line */ }
 
 /* The gallery (ui/Gallery.tsx): a heading and small cards for each chore. */
-.rc-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-5) var(--sp-2); min-width: 0; }
+.rc-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-5) var(--sp-2); min-width: 0; }
 .rc.compact .rc-gal { grid-template-columns: minmax(0, 1fr); }
 /* A chore with one recipe takes one place, so two of them share a line. */
 .rc-sec:not([data-one]) { grid-column: 1 / -1; }
 .rc-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .rc-sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-05); }
 .rc-sec-h h2 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); color: var(--ink2); }
-.rc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-2); }
+/* ui/Gallery.tsx counts the columns by the same two measures (CARD_MIN, CARD_GAP). */
+.rc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-2); }
 .rc.compact .rc-grid { grid-template-columns: minmax(0, 1fr); }
+/* Under a group: what is not in sight, in words. */
+.rc-sec-f { display: flex; flex-wrap: wrap; gap: 0 var(--sp-1); margin: 0 0 calc(-1 * var(--sp-15)) calc(-1 * var(--sp-15)); }
+/* A chore with nothing that works here yet is one line, where there is room. */
+.rc:not(.compact) .rc-sec[data-none] { flex-flow: row wrap; align-items: center; gap: 0 var(--sp-3); }
+.rc:not(.compact) .rc-sec[data-none] > .rc-sec-f { margin: 0; }
+.rc.compact .rc-sec[data-none] { gap: 0; }
+.rc-sec[data-none] > .rc-grid { flex: 1 1 100%; margin-top: var(--sp-1); }
+.rc-foldb { min-height: max(28px, var(--hit-sm)); display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); text-align: left; cursor: pointer; }
+.rc-foldb > svg { flex: none; color: var(--muted); }
+.rc-foldb:hover { background: var(--hover); }
+.rc-foldb:focus-visible { outline: 2px solid var(--focus-ring); }
 .rc:not(.compact) .rc-sec.start .rc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .rc-card {
@@ -43,12 +58,15 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   font: inherit;
   transition: background var(--t-swap, 0ms), box-shadow var(--t-swap, 0ms);
 }
+/* One card under the other: each is as tall as its words, with no empty half. */
+.rc.compact .rc-grid > .rc-card { min-height: 0; }
 .rc-card:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
 .rc-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rc-card .top { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .rc-card .title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); letter-spacing: -.01em; color: var(--ink); overflow-wrap: anywhere; }
 .rc-card .desc { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rc-sec.start .desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; }
+.rc:not(.compact) .rc-card .desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+.rc .rc-sec.start .desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; }
 .rc-card .meta { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); align-items: center; font-size: var(--fs-meta); color: var(--muted); margin-top: auto; font-variant-numeric: tabular-nums; }
 .rc-card .meta:empty { display: none; }
 .rc-card .meta span { display: inline-flex; align-items: center; gap: var(--sp-1); }
@@ -70,6 +88,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   color: var(--ink2, var(--ink));
   flex: none;
 }
+.rc-tile-n { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .rc-tile.agent { color: var(--agent-ink); background: var(--agent-wash); box-shadow: none; }
 .rc-tile.missing { color: var(--faint); background: transparent; box-shadow: none; outline: 1px dashed var(--faint); outline-offset: -1px; } /* an app that is not installed: an empty dashed tile, not a paler one */
 
@@ -90,12 +109,13 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-row .main { flex: 1; min-width: 0; }
 .rc-row .t { display: block; font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The row's words are one button that opens its history; the chevron keeps the width of the icon button it replaced. */
-.rc-row-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; border-radius: var(--r-sm); }
+.rc-row-open { order: -2; flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; border-radius: var(--r-sm); }
 .rc-row-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rc-row-open .chev { width: var(--icon-hit); display: inline-flex; justify-content: center; flex: none; color: var(--muted); }
 /* Pause and Run now rest out of sight and show on hover, on focus, while running, with the menu open or the row expanded.
-   Opacity (not display) keeps them in the tab order, so Tab reaches them and focus reveals them. */
-.rc-row-acts { display: flex; gap: var(--sp-2); align-items: center; opacity: 0; pointer-events: none; }
+   Opacity (not display) keeps them in the tab order, so Tab reaches them and focus reveals them. They stand before a state
+   (Failed), which would otherwise rest alone in the middle of the row. */
+.rc-row-acts { order: -1; display: flex; gap: var(--sp-2); align-items: center; opacity: 0; pointer-events: none; }
 .rc-row:hover .rc-row-acts, .rc-row:focus-within .rc-row-acts, .rc-row.busy .rc-row-acts, .rc-row.menu-open .rc-row-acts, .rc-row.open .rc-row-acts { opacity: 1; pointer-events: auto; }
 @media (hover: none) { .rc-row-acts { opacity: 1; pointer-events: auto; } }
 @media (forced-colors: active) { .rc-row-acts { opacity: 1; pointer-events: auto; } }
@@ -166,7 +186,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   font-size: var(--fs-body);
 }
-.rc-app .grow { flex: 1; font-weight: var(--fw-medium); }
+.rc-app .grow { flex: 1; min-width: 0; font-weight: var(--fw-medium); }
+.rc-app .say { flex: 1; min-width: 0; color: var(--ink2); font-size: var(--fs-sm); }
+.rc-app .btn { flex: none; }
 
 .rc-group {
   border-radius: var(--c-group-r, var(--r-lg));
@@ -243,9 +265,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-tok-back mark[data-off] { background: var(--warn-wash); text-decoration: underline dashed var(--warn-ink); }
 .rc-checks { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 220px; overflow: auto; }
 .rc-sub { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-puts { margin-top: calc(-1 * var(--sp-2)); overflow-wrap: anywhere; }
 /* The run mode under a recipe's steps: clear of the last step, its shield set off from the words. */
 .rc-mode { margin-top: var(--sp-2); }
-.rc-mode > svg { vertical-align: -1px; margin-right: var(--sp-1); }
+.rc-mode svg { vertical-align: -1px; margin-right: var(--sp-1); }
 .rc-err { color: var(--danger-ink); font-size: calc(12.5px * var(--text-scale)); }
 .rc-ask { margin: 0; border: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); box-shadow: var(--c-group-sh, inset 0 0 0 var(--bw) var(--hair)); }
 .rc-ask legend { padding: 0; }
@@ -272,13 +295,16 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-side .item .w { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); flex: none; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 640px) {
+  /* More stays at the end of the name's line. The state and the two buttons share the line under it, always in sight, as on touch. */
   .rc-row { flex-wrap: wrap; gap: var(--sp-2); }
   .rc-row .rc-row-open { flex-basis: calc(100% - 50px); }
   .rc-row .s { gap: 0 var(--sp-25); }
   /* More stays beside the name. Pause and Run now are in it, and have a line of their own while the row is open. */
   .rc-row > .mini-ib { order: 1; }
   .rc-row > :not(.rc-row-open, .mini-ib) { order: 2; }
-  .rc-row .rc-row-acts { padding-left: calc(var(--icon-hit) + var(--sp-3)); }
+  /* Failed starts that line where the words do; the switch and Run again follow it, or start there themselves. */
+  .rc-row > :not(.rc-row-open, .mini-ib) { margin-inline-start: calc(var(--icon-hit) + var(--sp-3)); }
+  .rc-row > :not(.rc-row-open, .mini-ib) + .rc-row-acts { margin-inline-start: 0; }
   .rc-row:not(.open, .busy) .rc-row-acts { display: none; }
   .rc-edit-row { grid-template-columns: 1fr 1fr; }
 }
@@ -292,6 +318,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* A failed run's step and reason, above the history (flow AGT-65). */
 .rc-fail { margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-hist under the row's chevron */ padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+/* Why the last run of a closed row stopped, and the step that puts it right (whyFailed.ts). */
+.rc-row-fix { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-fail under the row's chevron */ color: var(--danger-ink); font-size: var(--fs-sm); }
+.rc-row-fix > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .rc-fail-t { font-weight: var(--fw-semibold); }
 .rc-fail-why { overflow-wrap: anywhere; }
 .rc-fail-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
@@ -340,6 +369,14 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-ev-in { display: flex; flex-direction: column; gap: var(--sp-15); }
 .rc-ev-in + .rc-ev-in { margin-top: var(--sp-2); }
 .rc-evt > legend { padding: 0; }
+/* What runs after a recipe, in its sheet (ui/After.tsx). */
+.rc-then { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.rc-then-row { width: calc(100% + 2 * var(--sp-2)); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); margin: 0 calc(-1 * var(--sp-2)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.rc-then-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rc-then-row b { font-weight: var(--fw-medium); }
+.rc-then-row > svg { flex: none; color: var(--muted); }
+.rc-then-row:hover { background: var(--hover); }
+.rc-then-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* The bar knows the pane: a dry run drawn while the command bar is open over Recipes (BarDryRun.tsx). Only drawn, never pressed. */
 .rc-card.dry-mark, .rc-row.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-1); border-radius: var(--r-lg); }
@@ -382,7 +419,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* The recipe search: a pill with the magnifier on the left and a "/" keycap (or Clear) on the right. */
 .rc-search .inp { border-radius: var(--r-pill); padding-right: calc(var(--sp-6) + var(--sp-15)); }
-.rc.compact .rc-search { width: 100%; }
+.rc.compact .rc-search { flex: 1; min-width: 0; }
 
 /* "New" on a recipe added in the last week: a small rounded badge in the accent wash. */
 .rc-new .mini-badge { border-radius: var(--r-pill); font-weight: var(--fw-medium); }
@@ -582,6 +619,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-read { padding-left: var(--sp-4); overflow-wrap: anywhere; }
 .rdid-list li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .rdid-icon { flex: none; align-self: flex-start; display: inline-flex; margin-top: var(--sp-05); color: var(--ok-ink); }
+.rdid-list li:has(> .btn) .rdid-icon { align-self: center; margin-top: 0; }
 .rdid-icon.undone { color: var(--muted); }
 .rdid-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rdid-what b { font-weight: var(--fw-medium); }
@@ -605,3 +643,43 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rf-note.ok { color: var(--ok-ink); }
 .rt-goes { padding-top: var(--sp-3); border-top: var(--bw) solid var(--hair); }
 .rt-goes-t { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+
+/* In a recipe's sheet: a need with a second line, and what a run leaves behind. */
+.rc-before .grow > .rc-sub { display: block; }
+.rc-leaves { margin-top: var(--sp-25); font-size: var(--fs-sm); color: var(--ink2); }
+/* What a run made, shared with the team (ui/Results.tsx). */
+.rs-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rs-text { font-size: var(--fs-body); line-height: var(--lh-loose); color: var(--ink); }
+.rs-start { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* No recipe holds every word: what comes close, then the ways on. */
+.rc-none { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.rc-none-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.rc-none-acts > .rc-sub { flex: 1 1 100%; overflow-wrap: anywhere; }
+
+/* A run's own line: its state, what came of it and when. */
+.rc-result-h { display: flex; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.rc-result-h > .sum { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rc-result-h > .rc-sub { flex: none; }
+/* In a narrow window the words have a line to themselves, under the state and the time. */
+@media (max-width: 480px) { .rc-result-h { flex-wrap: wrap; } .rc-result-h > .rc-sub { margin-left: auto; } .rc-result-h > .sum { order: 1; flex-basis: 100%; } }
+/* What ran by itself since the person last looked, on top of Routines (ui/Away.tsx). */
+.rc-away { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); background: var(--c-card-c, var(--raised)); }
+.wk-switch + .rc-away { margin-bottom: var(--sp-3); }
+.rc-away > .btn { align-self: flex-start; }
+.aw-head { display: flex; align-items: center; gap: var(--sp-2); }
+.aw-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.aw-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.aw-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-15) var(--sp-2) 0; font-size: var(--fs-sm); }
+.aw-row + .aw-row { border-top: 1px solid var(--hair); }
+.aw-icon { flex: none; display: inline-flex; margin-top: var(--sp-05); color: var(--ok-ink); }
+.aw-row.look .aw-icon { color: var(--danger-ink); }
+.aw-what { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.aw-what b { font-weight: var(--fw-semibold); }
+.aw-words { color: var(--ink2); }
+.aw-row.look .aw-words { color: var(--danger-ink); }
+.aw-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* On their own line they start where the words do. */
+.rc.compact .aw-acts:not(:empty) { flex-basis: 100%; margin-inline-start: calc(var(--sp-35) + var(--sp-2)); }
+.rc.compact .aw-acts > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-25)); }
+.aw-did { flex-basis: 100%; margin: 0 0 0 calc(var(--sp-35) + var(--sp-2)); }
+@media (forced-colors: active) { .rc-away { border: 1px solid CanvasText; } }

@@ -24,6 +24,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.useRealTimers
 
 describe("off", () => {
   it("asks Board nothing and leaves no trace", async () => {
+    host.finishedBefore(); // someone new is offered a few things to focus on (suggest.ui.test.tsx)
     host.state.actions.set(LIST, () => board(3));
     await mount();
     await press("Start 25m");

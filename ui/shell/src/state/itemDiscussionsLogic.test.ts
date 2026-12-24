@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { Address, ChatMessage } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import {
-  MARKS_MAX, applyChange, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, unreadIn, withWords, type DiscussionEntry,
+  DECISIONS_MAX, MARKS_MAX, applyChange, decidedRows, decisionsFull, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, unreadIn, withWords, type Decision, type DiscussionEntry, afterRead, resolvedWords,
 } from "./itemDiscussionsLogic";
-import { continuesRun, handoverBody, linkParts, wireBody } from "./itemThreadLogic";
+import { continuesRun, handoverBody, lineOf, linkParts, shownDecisions, taskNotes, wireBody } from "./itemThreadLogic";
 
 const APP = "dev.mini.canvas", KEY = "board-1";
 const ID = discussionEntryId(APP, KEY);
@@ -18,7 +18,9 @@ const sara = { id: "usr_s", name: "Sara" }, priya = { id: "usr_p", name: "Priya"
 
 describe("an index entry, written by a teammate", () => {
   it("reads back what was written", () => {
-    const e = applyChange(applyChange(null, base, { kind: "hand", seq: 1, at: 50, by: sara, to: priya }), base, { kind: "resolve", at: 60, by: priya });
+    const e = applyChange(applyChange(null, base, { kind: "hand", seq: 1, at: 50, by: sara, to: priya }), base, { kind: "resolve", at: 60, by: priya, via: "Claude" });
+    expect(e.resolved).toEqual({ by: priya, at: 60, via: "Claude" });
+    expect([resolvedWords(e.resolved as never, "usr_x"), resolvedWords({ by: priya, at: 1 }, "usr_p")]).toEqual(["Resolved by Priya via Claude", "You resolved this"]);
     expect(parseEntry({ id: e.id, value: entryValue(e), seq: 0 })).toEqual(e);
   });
 
@@ -92,6 +94,81 @@ describe("a change on the newest entry", () => {
   });
 });
 
+describe("what was decided", () => {
+  const d = (n: number, over: Partial<Decision> = {}): Decision => ({ id: `msg_${n}`, seq: n, text: `Decision ${n}`, by: priya, at: n * 10, ...over });
+  const all = (...list: Decision[]) => list.reduce((e, x) => applyChange(e, base, { kind: "decide", decision: x }), entry());
+  const ids = (e: DiscussionEntry) => (e.decided ?? []).map((x) => x.id);
+
+  it("reads back what was written, newest first", () => {
+    const e = all(d(1), d(3), d(2));
+    expect(ids(e)).toEqual(["msg_3", "msg_2", "msg_1"]);
+    expect(parseEntry({ id: e.id, value: entryValue(e), seq: e.seq })).toEqual(e);
+    expect(entryValue(entry())).not.toHaveProperty("decided");
+  });
+
+  it("stays through a message, a hand-over and Resolve, and keeps the name of whoever marked it first", () => {
+    let e = all(d(1));
+    for (const c of [{ kind: "said", seq: 4, at: 5, by: sara }, { kind: "hand", seq: 5, at: 6, by: sara, to: priya }, { kind: "resolve", at: 7, by: sara }, { kind: "decide", decision: d(1, { by: sara, at: 99 }) }] as const) e = applyChange(e, base, c);
+    expect(e.decided).toEqual([d(1)]);
+    expect(applyChange(e, base, { kind: "undecide", id: "msg_1" }).decided).toBeUndefined();
+    expect(applyChange(e, base, { kind: "undecide", id: "other" }).decided).toEqual([d(1)]);
+  });
+
+  it("takes five, and no sixth", () => {
+    const five = all(...[1, 2, 3, 4, 5].map((n) => d(n)));
+    expect(five.decided).toHaveLength(DECISIONS_MAX);
+    expect(decisionsFull(five, "msg_6")).toBe(true);
+    expect(decisionsFull(five, "msg_2")).toBe(false);
+    expect(ids(applyChange(five, base, { kind: "decide", decision: d(6) }))).toEqual(ids(five));
+  });
+
+  it("checks each one a teammate wrote, and keeps the rest of the entry", () => {
+    const raw = { id: "msg_1", seq: 2, text: "Yes", by: "usr_p", byName: "Priya", at: 5 };
+    const bad = [{ id: "a/../b" }, { id: 3 }, { seq: 0 }, { seq: 1.5 }, { seq: "2" }, { text: "" }, { text: "\u200b" }, { text: 3 }, { by: "" }, { at: -1 }, { at: "now" }];
+    for (const b of bad) { const e = kept({ decided: [{ ...raw, ...b }] }); expect(e.decided, JSON.stringify(b)).toBeUndefined(); expect(e.count).toBe(3); }
+    for (const b of [null, "x", {}, 3, [null, 4, "x", []]]) expect(kept({ decided: b }).decided).toBeUndefined();
+    const long = kept({ decided: [{ ...raw, text: `Ship\n\u202eit ${"x".repeat(5000)}` }, raw, ...Array.from({ length: 5000 }, (_, i) => ({ ...raw, id: `m${i}`, at: 1 }))] }).decided;
+    expect(long).toHaveLength(DECISIONS_MAX);
+    expect(long?.find((x) => x.id === "msg_1")?.text).toMatch(/^Ship it x+$/);
+    expect(long?.every((x) => x.text.length <= 120)).toBe(true);
+  });
+
+  it("is listed by item, the newest decision first", () => {
+    const a = { ...all(d(1), d(9)), id: "a" }, b = { ...all(d(5)), id: "b", resolved: { by: sara, at: 1 } };
+    expect(decidedRows([entry(), b, a]).map((e) => e.id)).toEqual(["a", "b"]);
+  });
+
+  it("shows the message's own words; what cannot be read is a note; what is not there is nothing", () => {
+    const m = (n: number, body: string) => ({ id: `msg_${n}`, conversation: "cnv_1", seq: n, from: "user:usr_p" as Address, body, mentions: [], hops: 0, at: n });
+    const { shown, look } = shownDecisions([d(1), d(2), d(3), d(4), d(5)], [m(1, "Said one")], { msg_2: m(2, "Said two"), msg_3: null, msg_4: "unread" }, () => "Someone");
+    expect(shown.map((x) => [x.line, x.from])).toEqual([["Said one", "message"], ["Said two", "message"], ["Decision 4", "noted"]]);
+    expect(look.map((x) => x.id)).toEqual(["msg_5"]);
+  });
+});
+
+describe("what comes of a message", () => {
+  const nameOf = (a: string) => (a === "user:usr_p" ? "Priya" : "Someone");
+  const said = (body: string) => ({ body, mentions: [...body.matchAll(/@\{([^}]+)\}/g)].map((x) => x[1] as Address) });
+
+  it("is one line, with names for mentions and an item's link in words", () => {
+    expect(lineOf(said(`Ask @{user:usr_p}\n\nand @{user:usr_x} about mini://open?app=${APP}&item=k`), nameOf)).toBe("Ask @Priya and @Someone about an item in Canvas");
+    expect(lineOf(said("\u200b \n"), nameOf)).toBe("");
+  });
+
+  it("is cut between characters, never inside one", () => {
+    const line = lineOf(said("👍".repeat(400)), nameOf);
+    expect([...line]).toHaveLength(120);
+    expect(line.endsWith("👍…")).toBe(true);
+  });
+
+  it("gives a task its whole words only when the title is not all of them, and the way back", () => {
+    const o = { title: "Do it", where: "From a comment by Priya.", link: "mini://x" };
+    expect(taskNotes(said("Do it"), nameOf, o)).toBe("From a comment by Priya.\n\nmini://x");
+    expect(taskNotes(said("Do it\nsoon, @{user:usr_p}"), nameOf, { ...o, link: null })).toBe("From a comment by Priya.\n\nDo it\nsoon, @Priya");
+    expect([...taskNotes(said("é".repeat(16_000)), nameOf, o)].length).toBeLessThan(10_000);
+  });
+});
+
 describe("the index as it is read", () => {
   const raw = (key: string, seq: number, over: Record<string, unknown> = {}) => ({ id: discussionEntryId(APP, key), value: { ...value, key, ...over }, seq, by: "usr_p", at: 1 });
   const doc = (head: number, entries: ReturnType<typeof raw>[], o: { whole?: boolean; gone?: string[] } = {}) => ({ head, entries, gone: o.gone ?? [], whole: o.whole ?? false });
@@ -109,6 +186,20 @@ describe("the index as it is read", () => {
   it("a whole read replaces what is known, but not what came after it was made", () => {
     const now = patchIndex(new Map(), doc(9, [raw("old", 2), raw("live", 9)]));
     expect(keys(patchIndex(now, doc(5, [raw("a", 5), raw("live", 4)], { whole: true })))).toEqual(["a@5", "live@9"]);
+  });
+
+  it("leaves an answer aside that events have already passed: it would bring back what was deleted since", () => {
+    // Asked for what came after 4; the events for "b" being written (5) and deleted (6) came first.
+    const held = { head: 6, entries: patchIndex(new Map(), doc(6, [raw("a", 4)])) };
+    expect(afterRead(held, 4, doc(5, [raw("b", 5)]), parseEntry)).toBe(held);
+    const next = afterRead(held, 6, doc(7, [raw("b", 7)]), parseEntry);
+    expect([next.head, keys(next.entries)]).toEqual([7, ["a@4", "b@7"]]);
+  });
+
+  it("starts over when a room that was asked for changes answers with everything", () => {
+    const held = { head: 9, entries: patchIndex(new Map(), doc(9, [raw("a", 9), raw("b", 2)])) };
+    const next = afterRead(held, 9, doc(3, [raw("a", 3)], { whole: true }), parseEntry);
+    expect([next.head, keys(next.entries)]).toEqual([3, ["a@3"]]);
   });
 
   it("knows when an event's changes start too far on", () => {

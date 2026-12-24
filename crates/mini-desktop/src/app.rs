@@ -279,6 +279,8 @@ pub(crate) enum UserEvent {
     TrayPopover { x: f64, y: f64, w: f64, h: f64 },
     /// The picture of the screen the menu bar window asked for was taken, or there is none.
     ScreenPicture(crate::screen_picture::Want, crate::screen_picture::Outcome),
+    /// The file dialog the menu bar window asked for closed: the first of [`crate::menubar_files::answers`], then one for each file.
+    MenubarFiles(serde_json::Value),
     /// The host's active workspace changed (`context.changed`): swap the pop-out windows to that workspace's.
     WorkspaceChanged(String),
     /// The OS memory pressure settled at a new level: at Warning or worse, hidden auxiliary webviews go at once.
@@ -1329,7 +1331,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 native.answer_picture(want, &Outcome::Failed);
                             } else if !picture::ask_permission() {
                                 native.answer_picture(want, &Outcome::NotAllowed);
-                            } else if let Some(screen) = native.hide_for_picture(target) {
+                            } else if let Some(screen) = native.step_aside(target) {
                                 let tx = proxy.clone();
                                 picture::take(want, screen, move |outcome| {
                                     let _ = tx.send_event(UserEvent::ScreenPicture(want, outcome));
@@ -1340,7 +1342,20 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             native.hide_menubar();
                             crate::screen_picture::open_permission_settings();
                         }
-                        ShellIpc::MenubarPicture { .. } | ShellIpc::MenubarPictureSettings => tracing::debug!(%win, "a picture asked for by a window that is not the menu bar's"),
+                        ShellIpc::MenubarFiles if win == crate::native::MENUBAR_WINDOW => {
+                            if native.step_aside(target).is_some() {
+                                let tx = proxy.clone();
+                                crate::picker::pick_alone(Box::new(move |paths| {
+                                    // Read off the main thread: a file may be on a slow disk or a network drive.
+                                    std::thread::spawn(move || {
+                                        for answer in crate::menubar_files::answers(&paths) {
+                                            let _ = tx.send_event(UserEvent::MenubarFiles(answer));
+                                        }
+                                    });
+                                }));
+                            }
+                        }
+                        ShellIpc::MenubarPicture { .. } | ShellIpc::MenubarPictureSettings | ShellIpc::MenubarFiles => tracing::debug!(%win, "a picture or files asked for by a window that is not the menu bar's"),
                         // Only the island's own page shapes the island.
                         ShellIpc::IslandReady if win == crate::native::ISLAND_WINDOW => native.push_island_state(),
                         ShellIpc::IslandExpand { expanded } if win == crate::native::ISLAND_WINDOW => native.set_island_expanded(expanded),
@@ -1679,6 +1694,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
             }
             Event::UserEvent(UserEvent::ScreenPicture(want, outcome)) => native.picture_taken(target, want, &outcome),
+            Event::UserEvent(UserEvent::MenubarFiles(answer)) => native.files_picked(target, &answer),
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 if let Some((n, over)) = wakes.note(Instant::now()) {
                     tracing::debug!(timer_wakes = n, secs = over.as_secs(), "main-thread timer wake-ups");

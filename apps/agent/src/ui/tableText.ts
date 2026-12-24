@@ -51,6 +51,9 @@ function field(text: string): string {
   return /[\n"]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
+/** One row of plain cells, for a table that is known without being drawn. */
+export const tsvRow = (cells: readonly string[]): string => cells.map(field).join("\t");
+
 /** Every row of the table, head first, cells joined by tabs and rows by newlines (no trailing newline). */
 export function tableTsv(table: HTMLTableElement): string {
   return Array.from(table.querySelectorAll("tr"))

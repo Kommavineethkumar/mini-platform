@@ -299,10 +299,10 @@ export function Members() {
                   </div>
                 </div>) },
             ] : [
-              { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{i.email}</b> },
-              { key: "role", title: "Role", width: 110, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
-              { key: "state", title: "Status", width: 120, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
-              { key: "dates", title: "Dates", width: 240, render: (i) => <span class="muted">{inviteDates(i)}</span> },
+              { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: "var(--fw-semibold)", whiteSpace: "normal", overflowWrap: "anywhere" }}>{i.email}</b> },
+              { key: "role", title: "Role", width: 90, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
+              { key: "state", title: "Status", width: 100, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
+              { key: "dates", title: "Dates", width: 170, render: (i) => <span class="muted" style={{ whiteSpace: "normal" }}>{inviteDates(i)}</span> },
               { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: revokeButton },
             ]} /></TableRows>
           )}

@@ -3,7 +3,7 @@
 import type { CollabScope } from "@mini/sdk";
 import { createContext } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type DeviceKv, deviceFor } from "../../core/team/device";
+import { type Asked, type DeviceKv, deviceFor, type Mine } from "../../core/team/device";
 import type { Controller } from "../controller";
 import { teamName, useTeam } from "./rooms";
 
@@ -13,6 +13,14 @@ export interface Door {
   team: string;
   /** Open the dialog for one of the person's own chats. It asks; it never shares by itself. */
   share: (chatId: string) => void;
+  /** Open the team's prompts, or the form that shares these words as one. It asks; it never shares by itself. */
+  prompts: (words?: string) => void;
+  /** What this device put to the team, by question. From its own notes: no room is opened to find out. */
+  asks: Readonly<Record<string, Asked>>;
+  /** Those notes changed. */
+  noted: () => void;
+  /** Open Shared chats at a chat or a question. */
+  see: (id: string) => void;
 }
 /** Only there in a team workspace or project, so a row that needs it is not shown anywhere else. */
 export const TeamDoor = createContext<Door | undefined>(undefined);
@@ -22,39 +30,64 @@ export interface DoorState {
   /** The chat the dialog is open for. */
   sharing: string | undefined;
   closeSharing: () => void;
+  /** The team's prompts are open: the list, or the form for `words`. */
+  prompting: { words?: string } | undefined;
+  closePrompts: () => void;
   /** The shared chat to show, when a link named one. `n` counts the asks, so the same link works twice. */
   asked: { id: string; n: number } | undefined;
+  /** What this device notes about its shares changed. */
+  noted: () => void;
+  notes: number;
   /** Open the page at one of them. */
   see: (id: string) => void;
 }
 
-const NONE: readonly string[] = [];
-/** The shares this device made of the open chat, from its own notes: no room is opened to find out. */
-export function useShares(c: Controller, door: DoorState, chatId: string | undefined): readonly string[] {
-  const [found, setFound] = useState<{ of: string; ids: readonly string[] }>();
-  const scope = door.door?.scope.key, of = scope !== undefined && chatId !== undefined ? `${scope}\n${chatId}` : undefined;
+/** The shares of one team that this device made. */
+export interface Shares { /** Those of the open chat. */ here: readonly string[]; /** The chats whose owner lets teammates see when their agent works, by share. */ tells: Readonly<Record<string, string>> }
+const NO_ASKS: Door["asks"] = {};
+const NONE: Shares = { here: [], tells: {} };
+/** From this device's own notes: no room is opened to find out. */
+export function useShares(c: Controller, door: DoorState, chatId: string | undefined): Shares {
+  const [found, setFound] = useState<{ of: string; all: Readonly<Record<string, Mine>> }>();
+  const of = door.door?.scope.key;
   useEffect(() => {
-    if (of === undefined || scope === undefined) return;
+    if (of === undefined) return;
     let live = true;
-    void deviceFor(c.mini.kv as unknown as DeviceKv, c.mini.context?.workspace, scope).read("mine").then((all) => {
-      if (live) setFound({ of, ids: Object.keys(all).filter((id) => all[id]?.chat === chatId) });
+    void deviceFor(c.mini.kv as unknown as DeviceKv, c.mini.context?.workspace, of).read("mine").then((all) => {
+      if (live) setFound({ of, all });
     }).catch(() => {});
     return () => { live = false; };
-  }, [c, of, door.sharing]);
-  return found && found.of === of ? found.ids : NONE;
+  }, [c, of, chatId, door.sharing, door.notes]);
+  return useMemo(() => {
+    if (!found || found.of !== of) return NONE;
+    const all = Object.entries(found.all);
+    return { here: all.filter(([, m]) => m.chat === chatId).map(([id]) => id), tells: Object.fromEntries(all.filter(([, m]) => m.tells).map(([id, m]) => [id, m.chat])) };
+  }, [found, of, chatId]);
 }
 
 export function useTeamDoor(c: Controller, showPage: () => void): DoorState {
   const scope = useTeam(c.mini);
   const [sharing, setSharing] = useState<{ chat: string; of: string }>();
+  const [prompting, setPrompting] = useState<{ words?: string; of: string }>();
   const [asked, setAsked] = useState<DoorState["asked"]>();
+  const [notes, setNotes] = useState(0), noted = useMemo(() => () => setNotes((n) => n + 1), []);
   const show = useRef(showPage);
   show.current = showPage;
   // Mini opens the Agent for a shared chat: a teammate's link, a hand-over, a mention.
   const see = useMemo(() => (id: string) => { setAsked((now) => ({ id, n: (now?.n ?? 0) + 1 })); show.current(); }, []);
   useEffect(() => c.mini.shared?.onOpen?.(see), [c]);
   const key = scope?.key;
-  const door = useMemo<Door | undefined>(() => scope && { scope, team: teamName(scope), share: (chat) => setSharing({ chat, of: scope.key }) }, [scope]);
+  const [asks, setAsks] = useState<{ of: string; all: Door["asks"] }>();
+  useEffect(() => {
+    if (key === undefined) return;
+    let live = true;
+    void deviceFor(c.mini.kv as unknown as DeviceKv, c.mini.context?.workspace, key).read("asks").then((all) => {
+      if (live) setAsks((now) => now?.of === key && JSON.stringify(now.all) === JSON.stringify(all) ? now : { of: key, all });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [c, key, notes]);
+  const mine = asks && asks.of === key ? asks.all : NO_ASKS;
+  const door = useMemo<Door | undefined>(() => scope && { scope, team: teamName(scope), share: (chat) => setSharing({ chat, of: scope.key }), prompts: (words) => setPrompting({ of: scope.key, ...(words === undefined ? {} : { words }) }), asks: mine, noted, see }, [scope, mine]);
   // A dialog belongs to the workspace it was opened in, and goes with it.
-  return { door, sharing: sharing && sharing.of === key ? sharing.chat : undefined, closeSharing: () => setSharing(undefined), asked, see };
+  return { door, sharing: sharing && sharing.of === key ? sharing.chat : undefined, closeSharing: () => setSharing(undefined), prompting: prompting && prompting.of === key ? prompting : undefined, closePrompts: () => setPrompting(undefined), asked, noted, notes, see };
 }

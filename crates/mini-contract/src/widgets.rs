@@ -398,8 +398,25 @@ fn good_action(o: &serde_json::Map<String, Value>) -> bool {
         && o.get("undo").is_none_or(|u| u.is_null() || u.as_object().is_some_and(|u| filled(u, "id")))
 }
 
+/// The latest `WidgetData.endsAt` (year 2100), as for an activity's times (CONTRACT § 3.11).
+pub const ENDS_AT_MAX: f64 = 4_102_444_800_000.0;
+
 /// Most buttons a widget may have for itself (`WidgetData.actions`).
 pub const ACTIONS_MAX: usize = 3;
+/// Most entries a row's "More" menu may have (`items[].more`).
+pub const ROW_MORE_MAX: usize = 4;
+
+/// A row's `more`: other things to do with it, each an action like the row's own.
+fn check_more(v: Option<&Value>, at: &str) -> MiniResult<()> {
+    match v {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::Array(a)) if a.len() <= ROW_MORE_MAX => match a.iter().position(|a| !a.as_object().is_some_and(good_action)) {
+            Some(i) => Err(inv(format!("{at}.more[{i}] needs id and label"))),
+            None => Ok(()),
+        },
+        Some(_) => Err(inv(format!("{at}.more must be a list of at most {ROW_MORE_MAX}"))),
+    }
+}
 
 /// `actions` (buttons for the widget as a whole) and `add` (a one-line box whose text goes to an action). Any kind may have them.
 fn check_acts(o: &serde_json::Map<String, Value>) -> MiniResult<()> {
@@ -441,6 +458,11 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             return Err(inv("updatedAt must be a time in milliseconds"));
         }
     }
+    if let Some(t) = o.get("endsAt").filter(|t| !t.is_null()) {
+        if !t.as_f64().is_some_and(|n| n.fract() == 0.0 && n > 0.0 && n <= ENDS_AT_MAX) {
+            return Err(inv("endsAt must be a time in milliseconds"));
+        }
+    }
     let items = match o.get("items") {
         None | Some(Value::Null) => None,
         Some(Value::Array(a)) if a.len() <= MAX_ITEMS => Some(a),
@@ -468,6 +490,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             }
             check_open(io.get("open"), &at)?;
             check_action(io.get("action"), &at)?;
+            check_more(io.get("more"), &at)?;
             if let Some(a) = io.get("avatar").filter(|a| !a.is_null()) {
                 check_avatar(a, &at)?;
             }
@@ -742,6 +765,24 @@ mod tests {
     }
 
     #[test]
+    fn a_row_may_have_a_few_more_actions() {
+        let row = |more: Value| json!({"kind": "list", "items": [{"title": "A", "more": more}]});
+        let go = json!({"id": "a.b.v1", "label": "Move to tomorrow", "icon": "clock", "done": "Moved", "undo": {"id": "a.b.v1"}});
+        for ok in [json!([]), Value::Null, json!([go]), json!([go, go, go, go])] {
+            assert!(validate_data(&row(ok.clone())).is_ok(), "{ok}");
+        }
+        for (more, want) in [
+            (json!([go, go, go, go, go]), "items[0].more must be a list of at most 4"),
+            (json!({}), "items[0].more must be a list of at most 4"),
+            (json!([go, {"id": "a.b.v1"}]), "items[0].more[1] needs id and label"),
+            (json!([{"id": "a.b.v1", "label": "Go", "undo": {}}]), "items[0].more[0] needs id and label"),
+            (json!([null]), "items[0].more[0] needs id and label"),
+        ] {
+            assert_eq!(validate_data(&row(more.clone())).expect_err("refused").message, want, "{more}");
+        }
+    }
+
+    #[test]
     fn row_avatar_seed_counts_characters_not_bytes() {
         assert!(validate_data(&row_with_avatar(json!({"seed": "a".repeat(64)}))).is_ok());
         assert!(validate_data(&row_with_avatar(json!({"seed": "é".repeat(64)}))).is_ok());
@@ -761,6 +802,17 @@ mod tests {
             json!({"kind": "metric", "value": 1, "add": {"id": "a.b.v1", "label": "Add", "field": "text", "input": [1]}}),
         ] {
             assert!(validate_data(&bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn a_widget_may_say_when_it_ends() {
+        let with = |t: Value| json!({"kind": "progress", "progress": {"value": 13, "max": 25, "label": "12 min left"}, "endsAt": t});
+        for ok in [json!(1_766_570_400_000_u64), Value::Null] {
+            assert!(validate_data(&with(ok.clone())).is_ok(), "{ok}");
+        }
+        for bad in [json!("10:00"), json!(0), json!(-1), json!(1.5), json!(9e15)] {
+            assert_eq!(validate_data(&with(bad.clone())).expect_err(&bad.to_string()).message, "endsAt must be a time in milliseconds");
         }
     }
 }

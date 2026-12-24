@@ -7,6 +7,7 @@ import { fullDate, inDays, MONTHS, weekday } from "./days";
 import { capital } from "./glances";
 import { useOpensRest } from "./motion";
 import { menuAt, type MenuAt } from "./PersonMenu";
+import { useRowStops } from "./rowStops";
 
 /** People marked talked to a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
 export type Held = ReadonlyMap<string, PersonRow>;
@@ -15,7 +16,7 @@ interface RowActions { openId: string | null; held: Held; onOpen: (id: string) =
 const COMING_SHOWN = 5;
 const HELLO_SHOWN = 4;
 
-/** Up and Down go to the same control of the next row; Tab still visits every one. */
+/** Up and Down go to the same control of the next row (rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
@@ -29,8 +30,10 @@ export function moveRows(e: KeyboardEvent): void {
 }
 
 function Group({ id, title, count, children }: { id: string; title: string; count?: number; children: ComponentChildren }) {
+  const box = useRef<HTMLElement>(null);
+  useRowStops(box);
   return (
-    <section aria-labelledby={`kt-${id}`}>
+    <section ref={box} aria-labelledby={`kt-${id}`}>
       <h2 id={`kt-${id}`} class="kt-group">{title}{count !== undefined && <RollingTally class="num kt-count" value={count} />}</h2>
       {children}
     </section>

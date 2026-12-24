@@ -64,7 +64,7 @@ it("answers a name Windows refuses in words, without asking the disk", async () 
   await act(async () => { root.querySelector<HTMLElement>('[aria-label="New file"]')!.click(); });
   const dialog = () => document.querySelector('[role="dialog"]')!;
   await act(() => {
-    const field = dialog().querySelector<HTMLInputElement>('input[placeholder="notes.md or src/lib.rs"]')!;
+    const field = dialog().querySelector<HTMLInputElement>('input[placeholder="notes.md or plans/launch.md"]')!;
     field.value = "plan 10:30.md";
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });

@@ -16,8 +16,8 @@ export function Tick({ habit, onTick }: { habit: HabitView; onTick: OnTick }) {
   const press = () => (counts ? onTick(habit, { add: 1 }, amount + 1) : onTick(habit, { done: !done }, done ? 0 : 1));
   return (
     <span class="tick-box">
-      {counts && amount > 0 && state !== "skipped" && <IconButton icon="minus" label={`Take one away from ${habit.name}`} onClick={() => onTick(habit, { add: -1 }, amount - 1)} />}
-      <button type="button" class="tick" data-state={state} data-counts={counts ? "" : undefined} aria-label={label} aria-pressed={counts ? undefined : done} title={counts ? `Add one, ${ofAll}` : done ? "Untick" : "Tick"}
+      {counts && amount > 0 && state !== "skipped" && <span class="in-row" data-col="less"><IconButton icon="minus" label={`Take one away from ${habit.name}`} onClick={() => onTick(habit, { add: -1 }, amount - 1)} /></span>}
+      <button type="button" class="tick" data-col="tick" data-state={state} data-counts={counts ? "" : undefined} aria-label={label} aria-pressed={counts ? undefined : done} title={counts ? `Add one, ${ofAll}` : done ? "Untick" : "Tick"}
         style={counts && !done ? { "--part": `${Math.round((amount / habit.amount) * 100)}%` } : undefined} onClick={press}>
         <span ref={mark} class="tick-mark">{state === "skipped" ? <span class="dash" /> : <Icon name={counts && !done ? "plus" : "check"} size={18} stroke={2} />}</span>
       </button>

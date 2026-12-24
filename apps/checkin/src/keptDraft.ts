@@ -3,9 +3,11 @@
 // person, never sent anywhere: someone else who signs in on this computer does not see it. A posted or emptied check-in leaves nothing behind.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { Context, Draft, Health } from "./core";
+import { answersText, readAnswers, saysSomething, type Answer } from "./questions";
 import { key } from "./service";
 
-export type Words = Pick<Draft, "done" | "next" | "blockers">;
+/** `answers`: what was written under the project's own questions (questions.ts), when there is any. */
+export type Words = Pick<Draft, "done" | "next" | "blockers"> & { answers?: Answer[] };
 export interface KeptDraft extends Words { health: Health; at: number }
 export interface DraftKv {
   get<T>(key: string, expectedWorkspace?: string): Promise<T | null | undefined>;
@@ -17,23 +19,24 @@ export interface DraftKv {
 export const KEEP_AFTER_MS = 600;
 /** `owner`: who is signed in to a shared project; "" in a workspace that is the person's own. */
 export const draftKey = (c: Context, owner = "") => key(c, owner ? `draft:${encodeURIComponent(owner)}` : "draft");
-export const blank = (d: Words) => !d.done.trim() && !d.next.trim() && !d.blockers.trim();
+export const blank = (d: Words) => !d.done.trim() && !d.next.trim() && !d.blockers.trim() && !d.answers?.some(saysSomething);
 
 /** A stored value as a draft, or null when it is not one or holds no words. */
 export function readDraft(v: unknown): KeptDraft | null {
   if (!v || typeof v !== "object") return null;
   const d = v as Record<string, unknown>;
   if (typeof d.done !== "string" || typeof d.next !== "string" || typeof d.blockers !== "string") return null;
+  const answers = readAnswers(d.answers);
   const draft: KeptDraft = {
     done: d.done, next: d.next, blockers: d.blockers,
     health: d.health === "at_risk" || d.health === "off_track" ? d.health : "on_track",
-    at: typeof d.at === "number" && Number.isFinite(d.at) ? d.at : 0,
+    at: typeof d.at === "number" && Number.isFinite(d.at) ? d.at : 0, ...(answers.length ? { answers } : {}),
   };
   return blank(draft) ? null : draft;
 }
 
 /** What a draft holds, to tell a change from a redraw. An empty form is no draft. */
-const textOf = (d: Words, health: Health) => blank(d) ? null : JSON.stringify([d.done, d.next, d.blockers, health]);
+const textOf = (d: Words, health: Health) => blank(d) ? null : JSON.stringify([d.done, d.next, d.blockers, health, answersText(d.answers)]);
 
 /**
  * Keeps the check-in form. `restore` puts a kept draft back and says whether it did: words typed before the read came back win,
@@ -76,7 +79,7 @@ export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose
     const write = () => {
       const before = stored.current;
       stored.current = text;
-      const done = text === null ? kv.delete(at, workspace) : kv.set(at, { done: form.done, next: form.next, blockers: form.blockers, health, at: Date.now() } satisfies KeptDraft, workspace);
+      const done = text === null ? kv.delete(at, workspace) : kv.set(at, { done: form.done, next: form.next, blockers: form.blockers, health, at: Date.now(), ...(form.answers?.some(saysSomething) ? { answers: form.answers } : {}) } satisfies KeptDraft, workspace);
       // Not kept this time: the next change tries again.
       void done.catch(() => { if (stored.current === text) stored.current = before; });
     };

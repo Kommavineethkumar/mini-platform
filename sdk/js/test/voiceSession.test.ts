@@ -37,6 +37,12 @@ describe("voice.session state", () => {
     expect(isVoiceCall("orb")).toBe(true);
     expect(isVoiceCall("rm -rf")).toBe(false);
   });
+  it("carries what is being read aloud, and reads an older Voice as nothing", () => {
+    expect(parseVoiceSession({ v: 1, reading: "r1" })?.reading).toBe("r1");
+    expect(parseVoiceSession({ v: 1 })?.reading).toBe("");
+    expect(parseVoiceSession({ v: 1, reading: { id: "r1" } })?.reading).toBe("");
+    expect(parseVoiceSession({ v: 1, reading: "x".repeat(99) })?.reading).toHaveLength(40);
+  });
   it("fits the 8 KB limit of a link state", () => {
     const big = { ...emptyVoiceSession(), reply: "r".repeat(800), text: "t".repeat(800), interim: "i".repeat(400), heard: "h".repeat(400), history: Array.from({ length: 5 }, (_, i) => ({ id: `h${i}`, text: "x".repeat(200), at: i, agent: "done", reply: "y".repeat(300) })) };
     expect(JSON.stringify(fitVoiceSession(big, 2500)).length).toBeLessThanOrEqual(2500);

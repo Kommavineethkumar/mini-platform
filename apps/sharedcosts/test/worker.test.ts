@@ -110,6 +110,21 @@ describe("a group", () => {
   });
 });
 
+describe("a trip's costs", () => {
+  it("know their trip by its id, until the link is taken away or put back", async () => {
+    const made = await run("sharedcosts.group.add.v1", { name: "Goa", people: ["Ana"], currency: "INR", trip: "mb1x0ab" });
+    expect(made.group.trip).toBe("mb1x0ab");
+    const flat = await run("sharedcosts.group.add.v1", { name: "Flat", people: ["Ana"] });
+    expect(flat.group).not.toHaveProperty("trip");
+    const linked = await run("sharedcosts.group.update.v1", { group: flat.group.id, trip: "t_2" });
+    expect((await run("sharedcosts.balances.v1", { group: flat.group.id })).trip).toBe("t_2");
+    await takeBack(linked.undo);
+    expect((await run("sharedcosts.groups.list.v1", {})).groups.map((g) => [g.name, g.trip])).toEqual(expect.arrayContaining([["Goa", "mb1x0ab"], ["Flat", undefined]]));
+    expect((await run("sharedcosts.cost.add.v1", { group: made.group.id, what: "Taxi", amount: 90 })).group.trip).toBe("mb1x0ab");
+    expect(await refusal("sharedcosts.group.update.v1", { group: flat.group.id, trip: "../x" })).toContain("trip is a trip's id");
+  });
+});
+
 describe("costs", () => {
   it("are paid by me for everyone when nothing else is said, as from the launcher", async () => {
     await goa();
@@ -309,4 +324,16 @@ it("reads past damaged values", async () => {
   expect((await run("sharedcosts.costs.list.v1", {})).entries.map((e) => e.id)).toEqual([entry.id]);
   host.kv.set("me", "junk");
   expect((await run("sharedcosts.groups.list.v1", {})).myName).toBeNull();
+});
+
+it("says who owes whom in every group in use at once, and leaves out the even and the archived ones", async () => {
+  expect(await run("sharedcosts.owed.v1", {})).toEqual({ groups: [], count: 0, text: "" });
+  const trip = await goa(["Ana", "Ben"]), flat = await goa(["Dev"], "Flat"), old = await goa(["Eli"], "Old"), even = await goa(["Fay"], "Even");
+  for (const [group, amount] of [[trip, 300], [flat, 100], [old, 50]] as const) await run("sharedcosts.cost.add.v1", { group, what: "Tea", amount });
+  await run("sharedcosts.group.update.v1", { group: old, archived: true });
+  const r = await run("sharedcosts.owed.v1", {});
+  expect(r.count).toBe(3);
+  expect(r.groups.map((g) => g.name)).toEqual(["Flat", "Goa"]);
+  expect(r.groups.map((g) => g.id)).not.toContain(even);
+  expect(r.text).toBe("### Flat\n\n- Dev pays you ₹50\n\n### Goa\n\n- Ana pays you ₹100\n- Ben pays you ₹100");
 });

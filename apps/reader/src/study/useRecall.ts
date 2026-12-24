@@ -78,7 +78,7 @@ export function recallMarks(base: ScrollerStudy | null, r: Recall, now: number, 
   };
 }
 
-export function useRecall(study: StudyApi, s: { path: string; generation: number; status: string }, deps: { tell(text: string): void; say(text: string): void }): RecallApi {
+export function useRecall(study: StudyApi, s: { path: string; generation: number; status: string }, deps: { tell(text: string): void; say(text: string): void }, moves = 0): RecallApi {
   const lab = useRecallLab();
   const workspace = workspaceNow();
   const key = lab && study.on && study.keeps && s.status === "ready" && s.path && workspace ? recallKey(workspace, s.path) : null;
@@ -104,7 +104,7 @@ export function useRecall(study: StudyApi, s: { path: string; generation: number
     void k.get(key, workspace).then((raw) => { if (live && keyRef.current === key) setLoaded({ key, recall: readRecall(raw) }); })
       .catch(() => { if (live) depsRef.current.tell("Couldn't read when this PDF's excerpts are due. Try opening it again."); });
     return () => { live = false; };
-  }, [key, workspace, s.generation]);
+  }, [key, workspace, s.generation, moves]);
   // A new PDF, or the lab turned off, ends a review.
   useEffect(() => { setRound(null); }, [key, s.generation]);
   // The count of due excerpts follows the clock while the lab is on.

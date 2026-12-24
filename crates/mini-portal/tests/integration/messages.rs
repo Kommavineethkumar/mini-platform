@@ -174,6 +174,50 @@ fn a_mention_notifies_members_who_can_read_it_and_nobody_else() {
     assert!(!left.contains(&"message".to_string()), "{left:?}");
 }
 
+/// A reply reaches whoever it answers and a direct message reaches the other person, named or not; reading the conversation
+/// anywhere reads those rows too.
+#[test]
+fn a_reply_and_a_direct_message_reach_the_inbox_and_reading_them_clears_it() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let inbox = |t: &str| p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), t))["notifications"].as_array().unwrap().clone();
+    let say = |t: &str, conv: &str, body: Value| p.ok(send(&p, &c, t, conv, body))["message"]["id"].as_str().unwrap().to_string();
+
+    // An ordinary line tells nobody; a reply tells the one it answers, and says that it is one.
+    let first = say(&c.priya, &id, json!({"body": "the draft is up"}));
+    assert_eq!((inbox(&c.priya), inbox(&c.rahul)), (vec![], vec![]));
+    let reply = say(&c.rahul, &id, json!({"body": "looks good", "replyTo": first}));
+    let got = inbox(&c.priya);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!((got[0]["messageId"].as_str(), got[0]["why"].as_str()), (Some(reply.as_str()), Some("reply")));
+    // Answering yourself tells nobody, and a reply that names the person tells them once.
+    say(&c.rahul, &id, json!({"body": "and one more", "replyTo": reply}));
+    assert_eq!(inbox(&c.rahul), Vec::<Value>::new());
+    say(&c.rahul, &id, json!({"body": format!("@{{user:{priya}}} see"), "replyTo": first}));
+    assert_eq!(inbox(&c.priya).len(), 2);
+    // A mention alone has no `why`.
+    say(&c.priya, &id, json!({"body": format!("@{{user:{}}} thanks", c.rahul_id)}));
+    assert_eq!(inbox(&c.rahul)[0].get("why"), None);
+    // Writing there read what came before it.
+    assert!(inbox(&c.priya).iter().all(|n| n["readAt"].is_number()));
+
+    // A direct message is one row, its latest, unread until the conversation is read.
+    let dm = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "dm", "members": [format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    say(&c.rahul, &dm, json!({"body": "free at 4?"}));
+    let last = say(&c.rahul, &dm, json!({"body": "or 5"}));
+    let direct = |t: &str| inbox(t).into_iter().filter(|n| n["why"] == "direct").collect::<Vec<_>>();
+    let got = direct(&c.priya);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!((got[0]["messageId"].as_str(), got[0]["body"].as_str(), got[0]["readAt"].is_null()), (Some(last.as_str()), Some("or 5"), true));
+    // Read up to the first one only: the latest is still to be read.
+    p.ok(p.post(&format!("{}/{dm}/read", convs(&c)), &c.priya, json!({"seq": 1})));
+    assert!(direct(&c.priya)[0]["readAt"].is_null());
+    p.ok(p.post(&format!("{}/{dm}/read", convs(&c)), &c.priya, json!({})));
+    assert!(direct(&c.priya)[0]["readAt"].is_number());
+    assert_eq!(direct(&c.rahul), Vec::<Value>::new(), "the writer hears nothing of their own message");
+}
+
 #[test]
 fn people_outside_a_conversation_are_refused() {
     let p = start();

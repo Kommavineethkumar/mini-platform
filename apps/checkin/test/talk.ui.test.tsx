@@ -53,7 +53,7 @@ it("stays quiet when nobody has replied, and has nothing in a personal workspace
   await mount(App);
   expect(entry("2").querySelector(".talk")?.textContent).toBe("ReplyMake a task");
   expect(root.querySelector(".talk-thread")).toBeNull();
-  expect(opens).toEqual(["replies", "round", "blockers", "days"]);
+  expect(opens).toEqual(["replies", "round", "blockers", "days", "questions"]);
   await reset();
   state.context = LOCAL;
   saveLocal(list);

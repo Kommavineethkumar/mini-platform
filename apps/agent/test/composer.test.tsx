@@ -499,7 +499,7 @@ describe("hero starters go through the composer's own submission", () => {
     expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Ask the agent to do something");
     const bare = setup({ models: [] });
     await show(bare);
-    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Add a model in Settings › Models to start");
+    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Write your message. It waits for a model.");
   });
 
   it("keeps drafts editable and retries only the failed model check once", async () => {

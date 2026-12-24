@@ -31,7 +31,7 @@ const settle = async (ms = 0): Promise<void> => { for (let i = 0; i < 6; i++) aw
 const run = (action: keyof typeof worker, input: object): Promise<unknown> => host.run(worker, action, input as never);
 async function open(params: Record<string, unknown> = {}): Promise<void> { shell.params = params; await act(async () => { render(<App />, root); }); await settle(); }
 const all = <T extends HTMLElement>(q: string): T[] => [...document.querySelectorAll<T>(q)];
-const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").trim();
+const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? (e.querySelector(".t") ?? e).textContent ?? "").trim();
 function control(name: string | RegExp, q = "button,input,textarea,select"): HTMLElement {
   const found = all(q).filter((e) => !e.closest("[hidden]") && (typeof name === "string" ? nameOf(e) === name : name.test(nameOf(e))));
   const [first] = found;

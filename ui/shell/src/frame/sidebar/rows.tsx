@@ -11,7 +11,7 @@ import { floatCard, isFloated, mayFloat, stopFloating } from "./floatCard";
 import { followCard, isFollowed, stopFollowing } from "./followCard";
 import { ARROW_LISTS, focusStop, LISTS, stopAt, stopsOf } from "./listStops";
 import { api, hostUrl } from "../../api/client";
-import { enginesMixed, folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
+import { enginesMixed, entries, folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
 import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
 import { engineLine, otherMarks, primaryMark, rowFacts, rowLabel, rowView, type RowShow, type RowView } from "../../state/rowFacts";
 import type { PaneName } from "../../state/threadModel";
@@ -20,6 +20,7 @@ import { runRowAction } from "./placeUndo";
 import { canCloseRow, closeRow } from "./closeUndo";
 import { actOnRows, closeRows, compareRows, pickedWith, sharedActs, snoozeRows } from "./pickedActs";
 import { Spark } from "./Spark";
+import { handPages, pageOfRow, takersFor } from "../../state/pageTakers";
 import { askAgentAbout, askSource, askWords, canOpenBeside, openRowBeside } from "./tabActions";
 import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, restoreRowFocus, sbDrag, sbDragAll, sbDrop, sbKeyLift, startDrag } from "./dnd";
 import { mayHaveLiveCard } from "../../state/siteCard";
@@ -39,7 +40,7 @@ import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundChatOf, openFoundChat } from "./kinFoundChat";
 import { foundPageMenu } from "./kinFoundPage";
 import { projectMenuFor, shareRowMenu } from "./projectMenu";
-import { folds, MORE_LABEL, useMoreFold } from "../menuFold";
+import { folds, MENU_BUDGET, MORE_LABEL, useMoreFold } from "../menuFold";
 import { useRevealFocus } from "./revealFocus";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
@@ -103,9 +104,12 @@ export function AskMark({ line, size = 11 }: { line: string; size?: number }) {
   return <span class="sb-ask" role="img" aria-label={line} title={line}><Icon name="shield" size={size} /></span>;
 }
 
+/** A row the person pinned in its app. The row's name says so too, so the mark itself is not read out. */
+export const PinMark = () => <span class="sb-gly sb-pinned" title="Pinned" aria-hidden="true"><Icon name="pin" size={11} /></span>;
+
 /**
  * Right-hand state of a row, as its view says (state/rowFacts.ts): the chart when the person turned it on, then one mark at rest,
- * the most important of the Ask mark, spinner, unread dot, speaker, badge and engine dot. The others are in the row's tooltip.
+ * the most important of the Ask mark, spinner, unread dot, speaker, badge, engine dot and pin. The others are in the row's tooltip.
  */
 function Meta({ v }: { v: RowView }) {
   const mark = primaryMark(v);
@@ -118,6 +122,7 @@ function Meta({ v }: { v: RowView }) {
       {mark === "badge" && <span class="sb-meta num">{v.badge}</span>}
       {mark === "unread" && <span class="sb-dot" role="img" aria-label="Unread" />}
       {mark === "engine" && v.engine && <span class="sb-eng" data-engine={v.engine.toLowerCase()} role="img" aria-label={`Opened in ${v.engine}`} />}
+      {mark === "pin" && <PinMark />}
     </>
   );
 }
@@ -291,6 +296,27 @@ export function EarlierFold({ label, count, noun, open, onToggle, preview, child
   );
 }
 
+/** The key of an open group's fold: an app's items by app, chats, tasks and sessions by kind, as the Browser layout's sections are. */
+export const foldKey = (p: { id: string }, noun: string): string => `earlier:${p.id.startsWith("i:") ? p.id : noun}`;
+
+/** The items past the newest few of each app, for the layouts that go by time (state/sidebarModel.ts `splitMixed`). */
+export function MoreItems({ count, children }: { count: number; children: () => ComponentChildren }) {
+  const open = useOpen("more:items", false);
+  return count > 0 ? <EarlierFold label="More" count={count} noun="item" open={open} onToggle={() => toggleFold("open:more:items")}>{open && children()}</EarlierFold> : null;
+}
+
+/** The way to the rest of an app's list ("All notes"), last under its rows: a press opens it, and there is nothing else to do with it. */
+export function AllRow({ e }: { e: SbEntry }) {
+  return (
+    <div class="sb-item sb-allrow" data-kind={e.kind}>
+      <button type="button" class="sb-r dim" title={e.title} onClick={() => void sidebarCommand(e, "activate")}>
+        <span style={{ display: "flex", color: "var(--sb-label3)" }}><Icon name="list" size={15} /></span>
+        <span class="t">{e.title}</span>
+      </button>
+    </div>
+  );
+}
+
 /**
  * The name of an icon-only button for an entry (a favourite tile, a rail tab): its title, as its tooltip shows it, then the
  * state its row would say (state/rowFacts.ts `rowLabel`), so a badge or an unread mark drawn on the icon is heard too.
@@ -407,6 +433,8 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   // The same two for a Browser tab, a chat and a Terminal session (tabActions.ts): a pane of its own, and the Agent beside it.
   const toAgent = askSource(e);
   const front = pairTab ? pairMenuTabs(e)?.target : null;
+  // Into the note, board or chat on screen: what dropping the tab on that pane does (state/pageTakers.ts). None, no row.
+  const takers = takersFor(e);
   const beside = !front && canOpenBeside(e);
   const stackLabel = stackMenuLabel(e, sidebarLayoutEntries.value, pickedRows.value);
   const linksLabel = copyLinksLabel(e, sidebarLayoutEntries.value, pickedRows.value);
@@ -459,14 +487,23 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const runDangerActs = run ? runActs.filter((a) => a.destructive) : [];
   // Projects (labs.projects): out of the project the sidebar shows, or into one.
   const inProject = projectMenuFor([e], m), toTeam = shareRowMenu(e);
-  const core = [true, inProject, toTeam, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
+  const shellRows = [true, inProject, toTeam, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
     + dangerActs.length + runDangerActs.length;
+  // Into what is on screen, near the top while there is room for it beside More…; behind it in a menu that is full already.
+  const takersLate = shellRows + takers.length >= MENU_BUDGET ? takers.length : 0;
+  const core = shellRows + takers.length - takersLate;
   // The app's own rows wait behind More… when the menu would run long (frame/menuFold.ts); Close and destructive rows stay last.
   const [more, showMore] = useMoreFold();
   const keepPlace = useRevealFocus();
-  const folded = !more && folds(core, appActs.length + runAppActs.length);
+  const folded = !more && folds(core, takersLate + appActs.length + runAppActs.length);
   const runAct = (a: { id: string }) => { onClose(); const ask = renameAsk(a.id); if (ask) ask(); else void runRowAction(e, a.id); };
   const hasDanger = canClose || dangerActs.length + runDangerActs.length > 0;
+  const takerRows = takers.map((t) => <MenuItem key={t.into} icon={t.icon} onClick={() => {
+    // The row as it is now: one that turned private, closed or went elsewhere while the menu was open is not handed over.
+    const now = entries.peek().find((x) => keyOf(x) === keyOf(e)), sent = now && now.url === e.url ? pageOfRow(now) : null;
+    onClose();
+    if (sent) void handPages(t.item, [sent], { source: e.ownerInstance });
+  }}>{t.words}</MenuItem>);
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>
@@ -489,6 +526,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
         onClose();
         void askAgentAbout(e);
       }}>{askWords(e)}</MenuItem>}
+      {!takersLate && takerRows}
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {inProject && <MenuItem icon="folder" shortcut="P" onClick={() => { onClose(); inProject.run(); }}>{inProject.words}</MenuItem>}
       {toTeam && <MenuItem icon="users" onClick={() => { onClose(); toTeam.run(); }}>{toTeam.words}</MenuItem>}
@@ -499,7 +537,8 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {liveCard && (isFloated(e) || mayFloat(e)) && <MenuItem icon="pip" onClick={() => { onClose(); if (isFloated(e)) stopFloating(); else void floatCard(e); }}>{isFloated(e) ? "Close its card's window" : "Open its card in a window"}</MenuItem>}
       {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
       {folded ? <><MenuSep /><MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem></> : <>
-        {appActs.length > 0 && <MenuSep />}
+        {(takersLate > 0 || appActs.length > 0) && <MenuSep />}
+        {takersLate > 0 && takerRows}
         {appActs.map((a) => <MenuItem key={a.id} shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
         {run && runAppActs.length > 0 && <MenuSep />}
         {run && runAppActs.map((a) => <MenuItem key={`run:${a.id}`} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}

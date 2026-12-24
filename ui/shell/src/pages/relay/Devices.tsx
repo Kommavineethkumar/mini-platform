@@ -23,7 +23,7 @@ export function RelayDevices({ sessions }: { sessions: number }) {
     danger: true,
     run: async () => { await action.run(async () => { await api.forgetRelayDevice(id); await load.reload(); }); },
   });
-  return <SettingGroup id="relay-devices" title="Remembered devices" sub="These devices can sign back in after Relay restarts, without a new pairing code. Forgetting one means it must pair again.">
+  return <SettingGroup id="relay-devices" title="Remembered devices" sub="These devices can come back without a new pairing link. One you forget must pair again.">
     {(load.error || action.error) && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}><ErrorNote error={load.error} /><ErrorNote error={action.error} /></div>}
     {devices.map((device) => {
       const online = live.data ? deviceOnline(device, devices, live.data.sessions) : undefined;

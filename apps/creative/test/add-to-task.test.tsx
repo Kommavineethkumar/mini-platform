@@ -93,10 +93,11 @@ describe("Add to a task…", () => {
     expect(JSON.stringify(o)).not.toMatch(/Hack|Customer|Asha|Priya|u-priya|vote|hidden/i);
   });
 
-  it("is in the recap's foot too", async () => {
+  it("is in What next at the recap's foot too", async () => {
     await openSession(CARDS);
     await press(root.querySelector<HTMLElement>(".recap-toggle"));
-    await press([...root.querySelectorAll<HTMLElement>(".recap-foot button")].find((b) => b.textContent?.trim() === "Add to a task…"));
+    await press([...root.querySelectorAll<HTMLElement>(".recap-foot button")].find((b) => b.textContent?.trim() === "What next"));
+    await press([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === "Add to a task…"));
     expect(fx.openView.mock.calls[0]?.[0].params.addWork.back).toEqual(LINK);
   });
 

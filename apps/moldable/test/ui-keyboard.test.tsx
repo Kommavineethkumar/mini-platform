@@ -104,6 +104,23 @@ describe("the notebook", () => {
     await press(ui.byText("nav.sf-back button", "A"));
     expect((at() as HTMLInputElement).value).toBe("A");
   });
+  it("goes to the title of a page that Duplicate page or Import as new page made", async () => {
+    const ui = await open();
+    const title = () => (at() as HTMLInputElement).value;
+    await press(ui.q('.sf-toolbar button[aria-label="More"]'));
+    await click(menuItem("Duplicate page"));
+    await settle();
+    expect(at().closest(".sf-toolbar")).toBeTruthy();
+    expect(title()).toBe("A copy");
+    await press(ui.q('.sf-toolbar button[aria-label="More"]'));
+    await click(menuItem("Import markdown…"));
+    await settle();
+    const text = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea') as HTMLTextAreaElement;
+    await act(async () => { text.value = "# Brought in\n\nWords"; text.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Import as new page"));
+    await settle();
+    expect(title()).toBe("Brought in");
+  });
   it("goes to a snippet when it is added, and to Add snippet when the last one is deleted", async () => {
     const ui = await open();
     await press(ui.byText("button", "Add snippet"));

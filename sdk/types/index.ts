@@ -29,6 +29,7 @@ export * from "./topbar";
 import type { LauncherBlock } from "./launcher";
 export * from "./launcher";
 export * from "./launcherSettings"; // what a person changed about it
+export * from "./launcherList"; // a list an app or an agent shows in it
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";
@@ -65,9 +66,11 @@ import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, Shell
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
 import type { SharedAsk, SharedInfo, SharedItem } from "./sharedItem";
+import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
+export * from "./startGoals"; // "Start by goal": what a person wants to get done, and the apps that open for it
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -278,6 +281,8 @@ export interface WidgetItem {
   open?: WidgetOpen;
   /** Button runs an action (normal rules apply). */
   action?: WidgetAction;
+  /** Other things to do with this row, at most four ("Move to tomorrow"): a "More" menu on the row, opened by its button or a right click. */
+  more?: WidgetAction[];
   /** `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). */
   private?: boolean;
 }
@@ -285,6 +290,12 @@ export interface WidgetItem {
 export interface WidgetData {
   kind: "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
   title?: string; subtitle?: string; updatedAt?: number;
+  /**
+   * When what this widget counts down to comes (ms): the end of what is running, or the start of what is next. Mini then keeps the time
+   * left in `subtitle`, `value`, `progress` and `glance.text` right by itself, from the clock, without running your action again. Still
+   * write them as of now ("12 min left", "8 min to go"): an older Mini shows them as they are. Leave it out while paused.
+   */
+  endsAt?: number;
   /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). */
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   /** list, timeline */
@@ -1051,11 +1062,15 @@ export type BridgeMessage =
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
-  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. An older shell ignores what an app sends.
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, with a few words or none. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: SharedItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
+  | { mini: 1; type: "shared.did"; words?: string }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
+  // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
+  // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
+  | { mini: 1; type: "pages.into"; into: PagesInto | null }
   // A pad on the paired phone (CONTRACT § 5, "A pad on the phone"): app → shell, what the phone shows while this view presents (`null`:
   // nothing); shell → app, the button that was pressed. `mini.phone`. An older shell ignores the first.
   | { mini: 1; type: "phone.show"; pad: PhonePad | null }
@@ -1097,6 +1112,10 @@ export type BridgeMessage =
   // `project`. Heard only from an Agent frame with the lab on, and answered with `command labs.projects.names {re, answer}`: names only
   // (`@mini/types/projectNames`), and a refusal while someone else may be looking.
   | { mini: 1; type: "project.names"; id: string; project?: string; workspace?: string }
+  // Projects (labs): the Agent asks whether the chat `chat`, in one project, may ask the project named `project`, and with `allow`, sent only
+  // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
+  // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).
+  | { mini: 1; type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.
@@ -1254,6 +1273,8 @@ export type BridgeMessage =
   // app → shell: the page threw after it loaded (an uncaught error or an unhandled rejection, runtime-sent, at most three a document).
   // `blank`: the page has nothing left on it. The shell offers a Reload, or its error state when blank.
   | { mini: 1; type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
+  // app → shell: the page of an app made in Builder holds changes that Mini has not stored (`on`), or everything is stored again.
+  | { mini: 1; type: "unsaved"; on: boolean }
   // App links (docs/INTEGRATION.md): provider/consumer handshake, state and signal stream, calls. Always through the shell.
   | { mini: 1; type: "link.hello"; link: string; role: "provider"; version: string; features?: string[] }
   | { mini: 1; type: "link.hello"; link: string; role: "consumer"; range: string; features?: string[] }

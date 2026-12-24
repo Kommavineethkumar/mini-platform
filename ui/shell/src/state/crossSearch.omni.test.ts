@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BOT_PICTURE_ACTION, type ActionInfo, type InvokeRequest, type InvokeResponse } from "@mini/types";
 import { botPictures, clearBotPictures, loadBotPictures } from "./botPictures";
-import { EDITOR_APP, botTriggerInput, crossSearch, hitTarget, hitsFromBookmarks, hitsFromBots, hitsFromFiles, hitsFromNotes, hitsFromRecipes, hitsFromTasks, type CrossHit } from "./crossSearch";
+import { EDITOR_APP, botTriggerInput, crossSearch, hitTarget, hitsFromBookmarks, hitsFromBots, hitsFromFiles, hitsFromNotes, hitsFromFoundRecipes, hitsFromRecipes, hitsFromTasks, type CrossHit } from "./crossSearch";
 
 const act = (id: string, appId: string, sideEffect = "none", input: unknown = {}): ActionInfo => ({ id, appId, appName: appId, title: id, sideEffect, input } as unknown as ActionInfo);
 const ok = (output: unknown): InvokeResponse => ({ status: "ok", output, invocation: "i" });
@@ -59,6 +59,13 @@ describe("providers", () => {
     const hits = hitsFromRecipes(OUT["recipes.list.v1"], "roadmap", "dev.mini.recipes");
     expect(hits).toEqual([{ id: "recipe:dev.mini.recipes:r1", kind: "recipe", title: "Roadmap digest", sub: "Summarise the roadmap weekly", appId: "dev.mini.recipes", ref: "r1" }]);
     expect(hitsFromRecipes(OUT["recipes.list.v1"], "ops", "r").map((h) => h.ref)).toEqual(["r2"]);
+  });
+  it("take the recipes Recipes found by other words as they are, and leave out one that fits only in part", () => {
+    const out = { recipes: [{ id: "backup-notes", title: "Back up my notes to a folder", description: "Saves them.", match: "all", runsAsIs: true }, { id: "tidy", title: "Tidy a folder", description: "", match: "all" }, { id: "x", title: "Else", match: "some" }] };
+    expect(hitsFromFoundRecipes(out, "export notes", "dev.mini.recipes")).toEqual([
+      { id: "recipe:dev.mini.recipes:backup-notes", kind: "recipe", title: "Back up my notes to a folder", sub: "Saves them.", appId: "dev.mini.recipes", ref: "backup-notes", facts: { runs: true } },
+      { id: "recipe:dev.mini.recipes:tidy", kind: "recipe", title: "Tidy a folder", sub: "Recipe", appId: "dev.mini.recipes", ref: "tidy" },
+    ]);
   });
   it("shape bots with their state, and mark the ones that cannot run now", () => {
     const hits = hitsFromBots(OUT["agent.bots.list.v1"], "roadmap", "dev.mini.agent");
@@ -176,6 +183,12 @@ describe("crossSearch over every installed source", () => {
     expect(invoke).toHaveBeenCalledWith({ action: "recipes.list.v1", input: { q: "roadmap" } });
     expect(invoke).toHaveBeenCalledWith({ action: "agent.bots.list.v1", input: { q: "roadmap", limit: 8 } });
     expect(hits.map((h) => h.kind)).toEqual(["note", "note", "file", "file", "task", "task", "recipe", "bot", "bot"]);
+  });
+  it("asks Recipes to search when it can, in place of reading its whole list", async () => {
+    const invoke = vi.fn(async (_r: InvokeRequest) => ok({ recipes: [{ id: "b", title: "Back up my notes to a folder", match: "all" }] }));
+    const hits = await crossSearch("export notes", [act("recipes.list.v1", "dev.mini.recipes"), act("recipes.find.v1", "dev.mini.recipes")], invoke);
+    expect(invoke.mock.calls.map(([r]) => r)).toEqual([{ action: "recipes.find.v1", input: { want: "export notes", limit: 5 } }]);
+    expect(hits.map((h) => h.ref)).toEqual(["b"]);
   });
   it("never calls a search action that is not read-only", async () => {
     const invoke = vi.fn(async (r: InvokeRequest) => ok(OUT[r.action]));

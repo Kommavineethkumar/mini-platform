@@ -286,7 +286,7 @@ describe("on this device (a pass to a room)", () => {
     const g = ids();
     let s = pass(emptyPaper(), { mode: "lend", holder: room, place, from }, T, g).state;
     s = revoke(s, must(s.passes[0]).id, T + 1, "holder").state;
-    const give = passPane(s, { pane: pane("v2"), mode: "give", holder: room, place: { ...place, key: "dock", newDock: true }, from: { name: "your Loose panes" } }, T + 2, g);
+    const give = passPane(s, { pane: pane("v2"), mode: "give", holder: room, place: { ...place, key: "dock", newDock: true }, from: { name: "your panes outside a room" } }, T + 2, g);
     if (!give.ok) throw new Error(give.message);
     s = undoGive(give.state, give.pass.id, T + 3).state;
     expect(parsePaper(serialisePaper(s), T + 4)).toEqual(s);
@@ -335,7 +335,7 @@ describe("asking for it back, and lending to a window (on this device)", () => {
     const person = pass(emptyPaper(), { mode: "lend" });
     expect(canAskBack(person.pass, T)).toBe(false);
     expect(askBack(person.state, person.pass.id, T + 1)).toMatchObject({ changed: false, message: "Asking a person for it back needs a network. Nothing was sent." });
-    const loose = pass(emptyPaper(), { mode: "give", holder: birch, place, from: { name: "your Loose panes" } });
+    const loose = pass(emptyPaper(), { mode: "give", holder: birch, place, from: { name: "your panes outside a room" } });
     expect(canAskBack(loose.pass, T)).toBe(false);
     expect(askBack(loose.state, loose.pass.id, T + 1).changed).toBe(false);
   });

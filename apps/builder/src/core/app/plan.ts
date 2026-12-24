@@ -85,16 +85,43 @@ const LONG_CHANGE_CHARS = 120;
 /** A change this short is a tweak, whatever its words. */
 const SHORT_CHANGE_CHARS = 12;
 
+/** Words that rename, take out or put together something, and what they are said of when only the page changes. */
+const RESHAPES = /\b(?:rename|remove|delete|drop|replace|merge|combine|split|call)\b|\bchange\b.{1,60}\bto\b|\btake\b.{0,40}\bout\b|\bget rid of\b/i;
+const ON_PAGE = /\b(?:buttons?|headings?|headers?|titles?|labels?|captions?|placeholders?|tabs?|icons?|colou?rs?|columns?|words?|texts?)\b/i;
+/** Said of records that are already there. */
+const SAVED = /\b(?:already|existing|old|saved)\b.{0,20}\b(?:saved|entered|added|records?|items?|entries|data)\b/i;
+/** Several records in one go: "tick several and change them together", "bulk reject". */
+const IN_BULK = /\b(?:in\s+)?bulk\b|\b(?:several|multiple|many|selected|ticked)\b.{0,60}\b(?:at\s+once|together|in\s+one\s+go|change|remove|delete|move|assign|update|edit)\b|\b(?:change|remove|delete|move|assign|update|edit|tick|select)\b.{0,60}\b(?:several|multiple|many|all\s+at\s+once|in\s+one\s+go)\b/i;
+
+/** Whether the change's words name something the app keeps: a table, a field, or a word of a choice field. */
+function namesSaved(text: string, html: string): boolean {
+  const said = ` ${plainWords(text)} `;
+  const has = (name: string): boolean => {
+    const w = plainWords(name);
+    // "Change the name to…" is said of the app itself more often than of a field.
+    return w.length > 2 && w !== "name" && w !== "title" && [w, `${w}s`, `${w}es`, w.replace(/y$/, "ies")].some((form) => said.includes(` ${form} `));
+  };
+  return tablesOf(html).some((t) => [t.name, t.one, t.many].some(has) || t.fields.some((f) => has(f.name) || (f.options ?? []).some(has)));
+}
+const plainWords = (s: string): string => s.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Whether a change reaches what the app has saved: several records at once, or something kept that is renamed or taken out. */
+function reachesSaved(text: string, html: string): boolean {
+  const page = ON_PAGE.test(text) || LOOKS.test(text);
+  if (IN_BULK.test(text) && !page) return true;
+  return RESHAPES.test(text) && (SAVED.test(text) || (!page && (/\beverywhere\b/i.test(text) || namesSaved(text, html))));
+}
+
 /**
- * Whether a change reads like a new feature, worth a short plan before it is made: it says to build something (add, new,
- * track, let me…) and names a thing an app has (a view, a page, a chart, a filter…), or it is long. Renames, colours,
- * sizes, wording and fixes are small, and so is anything a few words long. A heuristic: a wrong guess costs one short
- * turn, or skips one.
+ * Whether a change is worth a short plan before it is made: it reads like a new feature (it says to build something: add,
+ * new, track, let me…, and names a thing an app has: a view, a page, a chart, a filter…), it is long, or it is short but
+ * reaches records already saved (`html`, the app's file, says what it keeps). Other renames, colours, sizes, wording and fixes
+ * are small, and so is anything a few words long. A heuristic: a wrong guess costs one short turn, or skips one.
  */
-export function isLargeChange(ask: string): boolean {
+export function isLargeChange(ask: string, html = ""): boolean {
   const text = ask.replace(/\s+/g, " ").trim();
   if (text.length < SHORT_CHANGE_CHARS) return false;
-  if (text.length >= LONG_CHANGE_CHARS) return true;
+  if (text.length >= LONG_CHANGE_CHARS || reachesSaved(text, html)) return true;
   if (SMALL_CHANGE.test(text) || LOOKS.test(text)) return false;
   return BUILDS.test(text) && THINGS.test(text);
 }
@@ -120,6 +147,7 @@ HOW TO WORK (think it through silently; write only the change plan)
 2. Fit the change into the app that exists: reuse its data, its saved keys and its screen. Say what is added and what changes; everything else stays as it is.
 3. Fill in what they left out: fields and defaults, where the new control goes, what happens with empty input, zero, duplicates and deleting, and what data saved before the change looks like afterwards (old entries must keep working).
    Adding a field to a table is safe: old records have it empty. To rename or retype one, add a new field beside it, copy the old value across once where the new one is empty, and leave the old field in the table.
+   To rename a word of a choice field, keep the old word last in its list and rewrite the saved records that have it once at start; until then records with the old word show and filter like the new one.
    An app that already keeps a list under an "app:" key keeps it there, with nothing moved, unless the change is for Mini's Agent or another app to use those records. Then move them once: read the old list, add() each to the table, and remove the old key.
 4. Stay inside what Mini gives an app (below); swap in the closest thing it can do for the rest, and say so.
 5. Keep it small. Big rewrites are slow, so plan the one change asked for, done fully. Choose sensible defaults yourself; never leave a question open.

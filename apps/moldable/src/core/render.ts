@@ -25,6 +25,7 @@ export function specToText(spec: ViewSpec, maxRows = 40): string {
       return [`${spec.nodes.length} nodes, ${spec.edges.length} edges`, ...spec.edges.slice(0, maxRows).map((e) => `${label.get(e.from)} → ${label.get(e.to)}`), ...more(spec.edges.length)].join("\n");
     }
     case "bars": return [...spec.items.slice(0, maxRows).map((i) => `${i.label}: ${i.n}${spec.unit ?? ""}`), ...more(spec.items.length)].join("\n");
+    case "line": return [["", ...spec.series.map((x) => x.name)].join(" | "), ...spec.points.slice(0, maxRows).map((p, i) => [p.label, ...spec.series.map((x) => x.values[i] ?? "")].join(" | ")), ...more(spec.points.length)].join("\n");
     case "treemap": return [...spec.items.slice(0, maxRows).map((i) => `${i.label}: ${i.size}`), ...more(spec.items.length)].join("\n");
   }
 }

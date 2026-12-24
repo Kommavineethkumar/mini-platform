@@ -514,10 +514,10 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(calls.some(([a]) => a === "editor.write.v1")).toBe(false);
     if (becomesEligible) current["src/b.ts"] = "b after";
     await click(btn("Yes, undo", row));
-    await settle();
+    // The receipt speaks once every file has been read and written, however long that takes.
+    await vi.waitFor(() => expect(row.textContent).toContain("Put back 1 file. 1 changed since and was left alone."));
     const writes = calls.filter(([a]) => a === "editor.write.v1").map(([, input]) => input);
     expect(writes).toEqual([{ path: "src/a.ts", content: "before" }]);
-    expect(row.textContent).toContain("Put back 1 file. 1 changed since and was left alone.");
     expect((await c.store.getConversation(need(c.state.conv, "the open chat").id))?.fileNotes).toEqual([expect.stringContaining("src/a.ts")]);
   });
 

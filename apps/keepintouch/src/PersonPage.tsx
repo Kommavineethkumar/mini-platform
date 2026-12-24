@@ -25,7 +25,14 @@ function AddLine({ label, placeholder, button, onAdd }: { label: string; placeho
     box.current?.querySelector("input")?.focus();
   }
   return (
-    <div ref={box} class="kt-add">
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape here is about what is typed, not the whole page
+    <div ref={box} class="kt-add" onKeyDown={(e) => {
+      if (e.key !== "Escape" || e.isComposing || !text.trim() || !(e.target instanceof HTMLInputElement)) return;
+      // Escape would put the person away, and the words with them: it steps out of the line first.
+      e.preventDefault();
+      e.stopPropagation();
+      box.current?.querySelector("button")?.focus();
+    }}>
       <Field ariaLabel={label} placeholder={placeholder} value={text} onInput={(v) => { setText(v); setError(""); }} onEnter={() => void add()} error={error || undefined} />
       {text.trim() && <Button label={button} onClick={() => void add()}>Add</Button>}
     </div>

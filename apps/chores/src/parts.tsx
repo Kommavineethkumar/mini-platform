@@ -1,6 +1,6 @@
 // What a person's own chores and the shared ones both draw: one chore beside the list or over it, the search above it, and the
 // messages that take a change back.
-import { EmptyPanel, Field, IconButton, markActed, Select, Sheet, ToastStack, useListMotion, type StackToast } from "@mini/kit";
+import { EmptyPanel, Field, IconButton, markActed, Select, Sheet, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Beside } from "./Beside";
@@ -92,6 +92,10 @@ export function FilteredList({ rows, places, added, above, held, openId, ...on }
  *  list is here, then which page of it shows. */
 export function Frame({ wide, view, open, page, onClose, children, rest }: { wide: boolean; view: string | undefined; open?: { id: string; name: string }; page: ComponentChildren; onClose: () => void; children: ComponentChildren; rest: ComponentChildren }) {
   const root = useRef<HTMLElement>(null), main = useRef<HTMLDivElement>(null);
+  // The page opens after the whole list, so a chore opened with the keyboard takes it along; Escape brings it back.
+  const beside = useRef<HTMLElement>(null), along = useRef(false);
+  useEffect(() => { if (along.current) beside.current?.focus(); along.current = false; }, [wide && open?.id]);
+  useKeepFocus(main);
   // The first chore, and the last one gone: another page. Rows are moved by the list (ChoreList.tsx).
   useListMotion(main, [], { view, ready: !!view });
   // A chore opens beside the list: the list slides to the side it makes room on.
@@ -99,10 +103,10 @@ export function Frame({ wide, view, open, page, onClose, children, rest }: { wid
   return (
     <main ref={root} class="mini-root chores" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">Chores</h1>
-      <div ref={main} class="ch-main">{children}</div>
+      <div ref={main} class="ch-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>{children}</div>
       {wide && open && (
         // Escape puts the chore away, as it does the sheet a narrow pane shows it in.
-        <aside class="ch-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) onClose(); }}>
+        <aside ref={beside} tabIndex={-1} class="ch-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) onClose(); }}>
           <Beside id={open.id}><header class="ch-beside-head"><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={onClose} /></header>
           {page}</Beside>
         </aside>

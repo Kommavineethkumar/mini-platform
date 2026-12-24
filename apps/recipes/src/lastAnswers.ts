@@ -7,7 +7,7 @@
 //
 // Pure: no storage and no DOM.
 import { definitionDigest } from "@mini/sdk/runs";
-import type { Recipe, RecipeInput } from "./core";
+import { OWN_THINGS, type Recipe, type RecipeInput } from "./core";
 import { maskSecrets, secretKey } from "./readable";
 
 export interface LastAnswers {
@@ -83,4 +83,4 @@ export function readAnswers(raw: unknown, recipe: Recipe): Record<string, string
 
 /** The answers in one line, in the order of the inputs. */
 export const answersLine = (recipe: Recipe, values: Record<string, string>): string =>
-  recipe.inputs.map((i) => (values[i.name] ?? "").replace(/\s+/g, " ")).filter(Boolean).join(" · ");
+  recipe.inputs.map((i) => (values[i.name] && OWN_THINGS.has(i.type) ? `the same ${i.type}` : values[i.name] ?? "").replace(/\s+/g, " ")).filter(Boolean).join(" · ");

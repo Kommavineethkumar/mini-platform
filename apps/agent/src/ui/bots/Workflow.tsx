@@ -22,7 +22,7 @@ export function TimeZoneSelect({ value, onChange, label = "Time zone", ariaLabel
 
 /** A time as the schedule's zone reads it. */
 export function zoneStamp(ms: number, timeZone?: string): string {
-  const o: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" };
+  const o: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" };
   try {
     return new Intl.DateTimeFormat(undefined, { ...o, ...(timeZone ? { timeZone } : {}) }).format(ms);
   } catch {

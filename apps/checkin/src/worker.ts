@@ -95,8 +95,10 @@ type Actions = {
 };
 /** How far the next release is, for the widget. A board that cannot be read costs that one line, not the check-ins. */
 async function releaseOf(ctx: WorkerCtx, client: Client, c: Context): Promise<Release | undefined> {
-  const [tasksOf, next] = await Promise.all([board(client, c).catch(() => null), milestones(client, c).then((ms) => ms[0], () => undefined)]);
+  // The board is read only when there is a release to say something of: for most people there is none.
+  const next = await milestones(client, c).then((ms) => ms[0], () => undefined);
   if (!next) return undefined;
+  const tasksOf = await board(client, c).catch(() => null);
   if (!tasksOf) return { id: next.id, title: next.title, words: "Its tasks can't be read right now" };
   const tasks = personal(c) ? tasksOf.tasks : tasksOf.tasks.filter((t) => t.milestoneId === next.id);
   const mine = personal(c), list = mine ? await signs(client, c, next.id) : await sharedCopy(ctx, c, next.id).catch(() => null);
@@ -127,7 +129,8 @@ export default defineWorker<Actions>({
   async "checkin.draft.v1"(_input, ctx) { return makeDraft(clientFor(ctx), ctx.context as Context); },
   async "checkin.post.v1"(input, ctx) { return { update: await post(clientFor(ctx), ctx.context as Context, { done: input.done ?? "", next: input.next ?? "", blockers: input.blockers ?? "", health: input.health }) }; },
   async "checkin.widget.latest.v1"(_input, ctx) {
-    const c = ctx.context as Context, client = clientFor(ctx), shared = !personal(c) && !!c.project;
+    // Asked for directly: `guardedInvoke` first reads every action installed, which alone takes most of a widget run's 50 ms.
+    const c = ctx.context as Context, client: Client = { ...clientFor(ctx), invoke: <T>(action: string, input: unknown) => ctx.invoke<T>(action, input) }, shared = !personal(c) && !!c.project;
     const [feed, release, weekly] = await Promise.all([updates(client, c), releaseOf(ctx, client, c), weeklyHere(client, c)]);
     return checkinWidget({ feed, shared, weekly, release, now: Date.now() });
   },

@@ -63,7 +63,14 @@ shell test suite.
 
 ## The next thing (`start.html#next`, CRITIQUE row "start | The next thing")
 - Switch: Settings › Labs › The next thing (`labs.nextthing`), off by default. Built as its own lab although the hub marks it
-  superseded by Mise en place; when Mise en place has a desk to offer, its card stands alone, so the page never shows two.
+  superseded by Mise en place.
+- One suggestion at a time on the page, whichever labs are on (`suggesting` in state/nextThingStore.ts): a meeting about to
+  start, then the season the schedule offers, then Mise en place's desk for a usual room, then the next thing. The palette
+  says the same one. After any of them is turned away nothing but a meeting is suggested for ten minutes. The season chip
+  in the top bar keeps its offer either way. Tests: frame/emptyPaneOneSuggestion.ui.test.ts.
+- One thing, one row on that page (`listedAbove` in state/deskHourStore.ts): the tab or stone the card names, and the kept stone
+  in the day's list, are not in "Pick up where you left off" as well, and the season's quiet line gives way to its row in the
+  day's list. Tests: frame/homeStartLabs.ui.test.ts, with every "Start page and history" lab on.
 - The first empty pane (the shell's start page) shows one dashed card, never a list: the single next thing, a because line
   and what the press opens ("Nothing is sent or run."). The palette has the same one row ("The next thing: …") and Not now.
 - Local signals only, no network and no model; each source is read only while its own lab is on. Strongest first: a
@@ -332,8 +339,8 @@ shell test suite.
   kept in memory only (at most 12), never written anywhere, and dropped on lock, Presenting, Glance-safe, a workspace switch or the lab
   turning off; while Presenting or someone may be looking none are shown. The desk says this in its legend line.
 - The key inside an app: ⌘⇧D is one of the lab keys an app frame forwards while its lab is on (`LAB_KEYS`, frame/labKeys.ts; "Keys that
-  reach the shell" below), and on Windows and Linux a Browser page hands it over too. The Terminal (split), the Agent (changes), the Browser
-  (its own ⌘D, bookmark, ignores Shift) and the Canvas (⌘D, duplicate, likewise) keep it for themselves while the keyboard is in them.
+  reach the shell" below), and on Windows and Linux a Browser page hands it over too. The Terminal (split) and the Agent (changes) keep
+  it for themselves while the keyboard is in them. The Browser's ⌘D (bookmark) and the Canvas' (duplicate) are not taken with Shift.
 - Missing: the native macOS menu has no key equivalent for ⌘⇧D, so on a Mac it does nothing while the keyboard is in a web page (the
   palette works everywhere); pop-out windows, saved layouts and the launcher strip
   from the hub's mock are not on the desk (only rooms and the screen); drag-to-merge a pop-out onto the window's edge; reordering panes
@@ -1693,6 +1700,11 @@ change to that spec, previewed on the same value the Tools surface already previ
   link tag says "offline: captures wait here"; each item reads Waiting, Sent, Waiting for <Room>, Landed, Held (with the Mac's
   reason) or Undone, with Undo and Clear. Waiting items go when the link is live; a Sent item not acknowledged in 30 s goes again
   and the Mac drops the repeat by id.
+- A link (added 2026-12-24): a thought that is only an http(s) address is kept whole (up to 2,000 characters, no capital, no date, no
+  Room guessed from its words). When the computer's Browser is installed the digest says `can: ["open"]`, and the phone offers
+  "Open on your computer" first; pressing it sends `to: "browser"`, and the shell opens that address as a tab in the Browser, once,
+  and says so. The shell refuses `to: "browser"` for anything but a web address. An older computer never says `can`, so there it
+  stays a line in Notes.
 - Wire: the only path is the existing relay link. The Mac publishes a small digest (`core.sayland` status item: Room names, the
   current Room, up to 30 recent-item words a Room, results of the last 12 captures; no words while the Mac is locked, private
   entries never). The phone sends a core `focus_app` command (`viewId: "sayland"`, `openIfClosed: false`), which the host already

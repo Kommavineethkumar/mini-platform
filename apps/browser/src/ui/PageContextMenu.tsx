@@ -82,6 +82,8 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate }: 
   const hasLink = !!hit.linkUrl && isWebUrl(hit.linkUrl);
   const linkedImage = hasLink && !!imageSrc;
   const linkOpenAtRest = !linkedImage || !hit.selectionText;
+  // "Send to…" for the words, where the menu at rest has room for it.
+  const sendAtRest = !hasLink && !imageSrc && placeItems.length === 0;
   const laterAtRest = !linkedImage && !hit.selectionText;
   // Peek (lab): a preview of the link without leaving the page.
   const previewRow = tab && !tab.agent ? <MenuItem icon="eye" onClick={() => run(() => peekLink(tabId, hit.linkUrl ?? ""))}>Preview link</MenuItem> : null;
@@ -116,7 +118,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate }: 
       })}>{p.label}</MenuItem>)}
     </>}
     <MenuSep />
-    <PageActions part="daily" tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
+    <PageActions part="daily" sendAtRest={sendAtRest} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
     <span ref={revealed} hidden />
     {linkedImage && <>
@@ -147,7 +149,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate }: 
       <MenuItem onClick={() => run(() => openTab(hit.srcUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open image in new tab</MenuItem>
       <MenuItem onClick={() => copy(hit.srcUrl!)}>Copy image address</MenuItem>
     </>}
-    <PageActions part="rest" onTranslate={onTranslate} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
+    <PageActions part="rest" sendAtRest={sendAtRest} onTranslate={onTranslate} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     {tabTakesReadMark(tab) && <MenuItem icon="lock" check={readOnly} onClick={() => run(async () => {
       const r = await setReadPage(tab, !readOnly);
       if (r) quietToast(r.on ? "Agents can only read this page now." : "Agents can use this page again, as your rules allow.");

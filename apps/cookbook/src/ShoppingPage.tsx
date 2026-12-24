@@ -72,6 +72,7 @@ export function ShoppingPage({ shop, desk, more, empty, basics }: { shop: ShopLi
   const menu: MoreItem[] = [
     ...(basics ? [{ label: "Always at home", icon: "book" as const, onSelect: () => setDialog("basics") }] : []), ...(more ?? []),
     ...(desk.toNote && list.left > 0 ? [{ label: "Put the list in a note", icon: "note" as const, onSelect: () => desk.toNote?.(listNote(list, desk.today), "The list is in a note now.") }] : []),
+    ...(basics && desk.everyWeek ? [{ label: "Put this in a note every week…", icon: "cal" as const, onSelect: desk.everyWeek }] : []),
     ...(items.length && mayWrite ? [{ label: "Empty the list", icon: "trash" as const, danger: true, onSelect: () => clear({ everything: true }) }] : []),
   ];
 

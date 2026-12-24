@@ -11,13 +11,13 @@ import { cableLine, cablePath, portAnchor, portLabel, previewOf, type Cable } fr
 import { cableBeads, cablePick, crossingLine, crossings, liveCables, pauseCable, undoCrossing, unplugCable } from "../state/cablesStore";
 import { labCables } from "../state/labs";
 import { occlude } from "../state/occlusion";
-import { appById } from "../state/store";
+import { appWords } from "../state/askWords";
 import { visibleInterval } from "../state/visibleInterval";
 import { cableDrag, portKey } from "./CablePorts";
 import "./cables.css";
 
 type Box = { x: number; y: number; w: number; h: number };
-const nameOf = (app: string) => appById.value.get(app)?.manifest.name ?? app;
+const nameOf = appWords;
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 function boxIn(el: Element | null, origin: DOMRect): Box | null {

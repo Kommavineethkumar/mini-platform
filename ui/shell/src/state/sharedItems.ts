@@ -8,7 +8,8 @@ import type { CollabScope, Context } from "@mini/types";
 import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type SharedInfo, type SharedItem } from "@mini/types/sharedItem";
 import { appCollabMode, frameCollabScopes } from "./collabScope";
 import { CORE } from "./layout";
-import { appById, contexts, openView } from "./store";
+import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
+import { appById, contexts, layout, openView } from "./store";
 
 interface Said extends SharedItem { appId: string; viewId: string; bound: Context | undefined }
 
@@ -45,6 +46,17 @@ export const sharedViews = computed<ReadonlyMap<string, SharedView>>(() => {
   return out;
 });
 
+/**
+ * The views of `sharedViews` that are in this window's panes. The others are kept running out of sight, a whole workspace's after a
+ * switch, and nothing on screen may count on them.
+ */
+export const viewsOnShow = computed<readonly SharedView[]>(() => {
+  const here = new Set(layout.value.items.map((i) => (isOtherItem(i) ? innerIdOf(i.id) : i.id)));
+  return [...sharedViews.value.values()].filter((v) => here.has(v.itemId));
+});
+/** Is an item of this workspace or project in a pane? */
+export const onShowIn = (scopeKey: string): boolean => viewsOnShow.peek().some((v) => v.scope.key === scopeKey);
+
 /** One name for an item across this window: its scope, its app and its key. */
 export const sharedRef = (scopeKey: string, appId: string, key: string): string => JSON.stringify([scopeKey, appId, key]);
 
@@ -59,6 +71,17 @@ export const sharedAsked = signal<{ view: SharedView; act: SharedAsk } | null>(n
 export function askShared(itemId: string, act: SharedAsk): void {
   const view = sharedViews.peek().get(itemId);
   if (view && sharedInfoOf(view).available) sharedAsked.value = { view, act };
+}
+
+/** An item somebody did something to. */
+export type DoneItem = Pick<SharedView, "scope" | "appId" | "key" | "title"> & { viewId?: string };
+/** Told of each change this person makes to an item (state/teamActivity.ts), in the words that go on from their name. */
+export const didTaps = new Set<(item: DoneItem, words?: string) => void>();
+export function itemDid(item: DoneItem, words?: string): void { for (const tap of didTaps) tap(item, words); }
+/** An app's `shared.did`: about the item its view shows, if it is one of a team's. */
+export function sharedDid(itemId: string, words?: string): void {
+  const view = sharedViews.peek().get(itemId);
+  if (view) itemDid(view, words);
 }
 
 /**

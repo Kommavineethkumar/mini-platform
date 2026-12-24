@@ -3,11 +3,12 @@
 // the exact setting they need (inside "More voice options" when that is where it lives).
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { stillHeard } from "../src/core/errors";
+import { explainTranscribe, stillHeard } from "../src/core/errors";
 import { readSettings } from "../src/core/settings";
 import type { Host } from "../src/platform/host";
+import { fakeVoice } from "./fakeVoice";
 import { Main, meterScale } from "../src/ui/Main";
 
 const voice = vi.hoisted(() => ({ state: null as unknown as VoiceSessionState, call: (async () => undefined) as (...a: unknown[]) => Promise<unknown>, kv: new Map<string, unknown>() }));
@@ -222,13 +223,33 @@ describe("no speech model yet", () => {
   });
 });
 
+describe("a first look", () => {
+  beforeEach(() => { extra.host = { browserVoice: true, platform: { webSpeech: null, tts: fakeVoice().tts } as unknown as Host["platform"] }; });
+  it("without a speech model says what Voice is for, with one thing to do and two that work already", async () => {
+    const el = await mount({ engineLabel: "No voice model" }, {}, false);
+    expect(el.textContent).toContain("Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model");
+    // The missing Agent waits its turn: one thing at a time.
+    expect(el.querySelectorAll(".mini-banner")).toHaveLength(0);
+    expect([...el.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Settings › Models"]);
+    expect([...el.querySelectorAll(".starter-t")].map((b) => b.textContent)).toEqual(["Read something aloud", "Write a debrief"]);
+  });
+  it("offers the same once it can listen, and steps back when something was said", async () => {
+    const el = await mount({});
+    expect(el.querySelector(".lead")?.textContent).toContain("It goes to the Agent");
+    expect(el.querySelectorAll(".starter")).toHaveLength(2);
+    await act(() => render(null, el)); el.remove();
+    const later = await mount({ history: [{ id: "h1", text: "Hello", at: Date.now(), agent: "done", reply: "" }] });
+    expect(later.querySelectorAll(".starter, .lead")).toHaveLength(0);
+  });
+});
+
 describe("Live screen at rest", () => {
   it("has one mode switch and one way to Settings, and nothing else in the header", async () => {
     const el = await mount({});
     const lists = el.querySelectorAll('[role="tablist"]');
     expect(lists).toHaveLength(1);
     expect(must(lists[0]).getAttribute("aria-label")).toBe("Voice mode");
-    expect(tabs(el).map((t) => t.textContent?.trim())).toEqual(["Talk to Mini", "Team debrief"]);
+    expect(tabs(el).map((t) => t.textContent?.trim())).toEqual(["Talk", "Read aloud", "Debrief"]);
     expect(el.querySelectorAll('[aria-label="Voice settings"]')).toHaveLength(1);
     expect(el.querySelector('[aria-label="Voice status"]')).toBeNull();
     expect(el.textContent).not.toMatch(/Change provider|Change shortcut/);
@@ -257,6 +278,12 @@ describe("a card for something that can be tried again", () => {
     await press(el, "Send again");
     await press(el, "Say it again");
     expect(calls).toEqual([["retry"], ["orb"]]);
+  });
+  it("says what went wrong once: the title has the part the provider's words come after", async () => {
+    const el = await mount({ phase: "error", face: "error", error: explainTranscribe(Object.assign(new Error("The service is busy."), { code: "upstream_error" })) });
+    const card = must(el.querySelector('[role="alert"]'));
+    expect(card.querySelector(".title")?.textContent).toBe("Your words were not turned into text");
+    expect(card.querySelector(".sub")?.textContent).toBe("The service is busy.");
   });
   it("offers Say it again beside Try again only while the recording is still there", async () => {
     const calls = heardCalls();

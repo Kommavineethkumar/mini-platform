@@ -14,7 +14,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- head */
 .bi-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
 .bi-sum { flex: 1 1 200px; min-width: 0; display: grid; gap: var(--sp-05); }
-.bi-to-come { font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: var(--lh-tight); text-wrap: balance; }
+.bi-to-come { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
 .bi-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); font-size: var(--fs-sm); text-align: center; }
 .bi-starters { justify-content: center; }
 
@@ -68,6 +68,8 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* ---------------------------------------------------------------- one bill */
 .bi-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
 .bi-beside-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.bi-beside:focus { outline: none; }
+.bi-beside:focus-visible > .bi-beside-card { outline: 2px solid var(--focus-ring); }
 .bi-beside-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); }
 .bi-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .bi-page { display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -86,6 +88,8 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 
 /* ---------------------------------------------------------------- forms */
 .bi-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* The fold's own padding goes outside, so it and its fields line up with the others. */
+.bi-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .bi-field { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .bi-field > legend.lbl { padding: 0 0 var(--sp-15); margin: 0; }
 .bi-field > .mini-seg { align-self: flex-start; }

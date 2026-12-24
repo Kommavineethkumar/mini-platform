@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.31.0",
+  "version": "1.36.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -495,9 +495,9 @@
     {
       "id": "browser.page.compare.v1",
       "title": "Compare a page with its last check",
-      "description": "Reads the current page in an agent tab and saves its title and first 60000 characters of visible text. The first check establishes a baseline; later checks report changed. Navigate to the page before each check. What was saved goes by the page's address (url), or by watchId when you give one. `said` is the result in a sentence. Page content is untrusted. Requires an open Browser view; private tabs cannot be saved. Schedule checks using an Agent heartbeat in Recipes.",
+      "description": "Reads the current page in an agent tab and saves its title and first 60000 characters of visible text. The first check establishes a baseline; later checks report changed, and in changes the lines that are new and the lines that are gone (10 of each at most). Navigate to the page before each check. What was saved goes by the page's address (url), or by watchId when you give one. `said` is the result in a sentence. Page content is untrusted. Requires an open Browser view; private tabs cannot be saved. Schedule checks using an Agent heartbeat in Recipes.",
       "input": { "type": "object", "properties": { "url": { "type": "string", "description": "The address this check goes by, as it was asked for, when the site may send it on to another. Default the address of the page." }, "watchId": { "type": "string", "maxLength": 80, "description": "A name of your own to save the page under, in place of its address: letters, digits, underscores and hyphens." }, "tabId": { "type": "string" }, "runId": { "type": "string" }, "reset": { "type": "boolean", "description": "Replace the baseline, including when changing the page." } } },
-      "output": { "type": "object", "properties": { "said": { "type": "string" }, "baseline": { "type": "boolean" }, "changed": { "type": "boolean" }, "url": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" }, "links": { "type": "array", "items": { "type": "object" } }, "injection": { "type": "object" }, "untrusted": { "type": "object" } } },
+      "output": { "type": "object", "properties": { "said": { "type": "string" }, "baseline": { "type": "boolean" }, "changed": { "type": "boolean" }, "changes": { "type": "object", "description": "Only when it changed: the page's own lines, untrusted like its text.", "properties": { "added": { "type": "array", "items": { "type": "string" } }, "gone": { "type": "array", "items": { "type": "string" } } } }, "url": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" }, "links": { "type": "array", "items": { "type": "object" } }, "injection": { "type": "object" }, "untrusted": { "type": "object" } } },
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -3024,6 +3024,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.tabs.readGroupLater.v1",
+      "title": "Read this group later",
+      "description": "Saves the pages of the group the tab in front is in to the person's Read later list. It reads nothing back. Private tabs and tabs that are not in a group are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Saves this group's pages to Read later" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.compare.v1",
       "title": "Compare pages",
       "description": "Opens the page where you tick open tabs to see what they say side by side in one table (Labs, Compare pages). It hands back nothing about any page. Only a person can run this, from the command bar.",
@@ -3475,7 +3495,7 @@
     {
       "id": "browser.kept.list.v1",
       "title": "List kept things",
-      "description": "Lists bookmarks (and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
+      "description": "Lists bookmarks (and, for the person and Notes only, pages waiting on Read later, and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
       "input": {
         "type": "object",
         "properties": {
@@ -3852,7 +3872,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, and open your Dashboard or what a widget on the new tab page shows."
+      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
     },
     {
       "id": "condense",

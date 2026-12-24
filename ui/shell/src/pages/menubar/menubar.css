@@ -245,6 +245,12 @@
   outline-color: var(--focus-ring);
 }
 
+/* A file is held over the window: this is where it goes. */
+.mb-ask[data-over] {
+  background: color-mix(in srgb, var(--accent) 8%, var(--field));
+  outline-color: var(--accent);
+}
+
 .mb-ask-in {
   display: block;
   width: 100%;
@@ -934,6 +940,8 @@ button.mb-stat:hover {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  /* Room for the edge of Stop, which the scrolling part cut off. */
+  padding-inline-end: var(--sp-05);
   font-size: var(--fs-body);
   color: var(--muted);
 }
@@ -1102,6 +1110,9 @@ button.mb-stat:hover {
 
 .mb-err {
   grid-column: 1 / -1;
+  /* One line for each file that could not be added. */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   font-size: var(--fs-sm);
   color: var(--danger-ink, var(--danger));
 }
@@ -1325,7 +1336,7 @@ html.mini-linux:has(.mb-pop), html.mini-linux:has(.mb-pop) body { background: tr
 /* biome-ignore lint/style/noDescendingSpecificity: only the card's background, which the mood rules above never set */
 html.mini-linux .mb-pop { background: var(--sheet); }
 
-/* Copied text and pictures waiting to go with the next message, and the names of those that went. */
+/* Files, copied text and pictures waiting to go with the next message, and the names of those that went. */
 .mb-files {
   display: flex;
   flex-direction: column;

@@ -1,15 +1,16 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, EmptyPanel, FailureCard } from "@mini/kit";
-import { CRASHED, pageFailure, type PageFailureButton } from "../core/pageFailure";
+import { Banner, Button, EmptyPanel, FailureCard, LinkButton } from "@mini/kit";
+import { CRASHED, hostOf, pageFailure, type PageFailureButton, type PageFailureKind } from "../core/pageFailure";
 import { policyBlockCard } from "../core/policyBlock";
 import type { Blocked } from "../orgPolicy";
 import { premendedOn } from "../premended";
 import type { Warned } from "../linkWarn";
+import { usePageSlow } from "../pageNotOpen";
 
 /** A card over the page area: the page failed to open, or another Browser view holds it. */
-export function PageNote({ icon, title, children, action, secondary, also }: { icon: string; title: string; children?: unknown; action?: { label: string; run(): void }; secondary?: { label: string; run(): void }; also?: { label: string; run(): void } }) {
+export function PageNote({ icon, title, kind, children, action, secondary, also }: { icon: string; /** Which failure it tells of. */ kind?: string; title: string; children?: unknown; action?: { label: string; run(): void }; secondary?: { label: string; run(): void }; also?: { label: string; run(): void } }) {
   return (
-    <div class="int page-note">
+    <div class="int page-note" data-failure={kind}>
       <EmptyPanel fill icon={icon} title={title} body={children as any}
         actions={(action || secondary || also) && <>
           {secondary && <Button onClick={secondary.run}>{secondary.label}</Button>}
@@ -36,16 +37,19 @@ export function EngineAskNote({ host, engineName, privateTab, onOnce, onAlways, 
   );
 }
 
+/** What an ordinary failure is: the site or the way to it, told by kind. Anything else keeps the words it came with. */
+const ORDINARY: ReadonlySet<PageFailureKind> = new Set<PageFailureKind>(["youStopped", "dns", "offline", "interrupted", "refused", "timeout", "reset", "cert", "tls", "proxy", "redirects", "blocked", "invalid"]);
+
 const onlineState = () => typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" ? navigator.onLine : undefined;
 
 /** A page that did not open: why, and a way forward. When an engine other than Built-in could not open it, Built-in is offered for this tab.
  *  With Pre-mended on (the shell's word, premended.ts), the three-part card instead: what happened, what is safe, the one thing
  *  to do (core/pageFailure.ts). Its buttons are the same two ways forward, each only on a press. */
-export function FailedNote({ failed, engineName, offerBuiltIn, onRetry, onBuiltIn, url, crashedAgain }: { failed: string; engineName?: string; offerBuiltIn: boolean; onRetry(): void; onBuiltIn(): void; url?: string; crashedAgain?: boolean }) {
+export function FailedNote({ failed, engineName, offerBuiltIn, onRetry, onBuiltIn, onEditAddress, url, crashedAgain }: { /** Puts the keyboard on the address, selected. */ onEditAddress?(): void; failed: string; engineName?: string; offerBuiltIn: boolean; onRetry(): void; onBuiltIn(): void; url?: string; crashedAgain?: boolean }) {
   const recoveryCard = premendedOn.value;
   const [online, setOnline] = useState(onlineState);
   useEffect(() => {
-    if (!recoveryCard || typeof window === "undefined") return;
+    if (typeof window === "undefined") return;
     const refresh = () => setOnline(onlineState());
     window.addEventListener("online", refresh);
     window.addEventListener("offline", refresh);
@@ -54,23 +58,34 @@ export function FailedNote({ failed, engineName, offerBuiltIn, onRetry, onBuiltI
       window.removeEventListener("online", refresh);
       window.removeEventListener("offline", refresh);
     };
-  }, [recoveryCard]);
+  }, []);
+  const f = pageFailure({ failed, url, engineName, offerBuiltIn, crashedAgain, online });
+  const editAddress = onEditAddress && ORDINARY.has(f.kind) ? { label: "Edit address", run: onEditAddress } : undefined;
   if (recoveryCard) {
-    const f = pageFailure({ failed, url, engineName, offerBuiltIn, crashedAgain, online });
     const run = (b: PageFailureButton) => ({ label: b.label, icon: b.fix === "builtin" ? undefined : "refresh", onClick: b.fix === "builtin" ? onBuiltIn : onRetry });
     return (
       <div class="int page-note premended" data-failure={f.kind}>
         <FailureCard class="mini-error-card" title={f.title} happened={f.happened} safe={f.safe} todo={f.todo} tone={f.tone} level={2}
-          action={f.action && run(f.action)} secondary={f.secondary && run(f.secondary)} details={f.details} />
+          action={f.action && run(f.action)} secondary={f.secondary && run(f.secondary)} actions={editAddress && <LinkButton tone="muted" onClick={editAddress.run}>{editAddress.label}</LinkButton>} details={f.details} />
       </div>
     );
   }
   if (failed === CRASHED) {
     // A crash is never "could not open": say what happened in the crash card's own words, with its Reload.
-    const f = pageFailure({ failed, url, engineName, crashedAgain });
+    const crash = pageFailure({ failed, url, engineName, crashedAgain });
     return (
-      <PageNote icon="warn" title={f.title} action={{ label: f.action?.label ?? "Reload", run: onRetry }}>
-        {f.happened}
+      <PageNote icon="warn" title={crash.title} action={{ label: crash.action?.label ?? "Reload", run: onRetry }}>
+        {crash.happened}
+      </PageNote>
+    );
+  }
+  if (ORDINARY.has(f.kind)) {
+    const builtIn = f.secondary?.fix === "builtin" ? { label: f.secondary.label, run: onBuiltIn } : undefined;
+    return (
+      <PageNote icon={f.kind === "cert" ? "shield" : f.kind === "offline" ? "cloudoff" : "warn"} title={f.title} kind={f.kind}
+        action={f.action ? { label: f.action.label, run: onRetry } : editAddress} secondary={f.action ? editAddress : undefined} also={builtIn}>
+        <span class="pn-say">{f.happened}</span> <span class="pn-say">{f.todo}</span>
+        {f.details && <details class="pn-why"><summary>Technical details</summary><code>{f.details}</code></details>}
       </PageNote>
     );
   }
@@ -79,6 +94,17 @@ export function FailedNote({ failed, engineName, offerBuiltIn, onRetry, onBuiltI
       action={{ label: "Try again", run: onRetry }} secondary={offerBuiltIn ? { label: "Open in Built-in", run: onBuiltIn } : undefined}>
       {failed}{offerBuiltIn ? " Settings › Browser engine can switch every tab back to Built-in." : ""}
     </PageNote>
+  );
+}
+
+/** The site has not answered for a while: a line above the page says so, with the two things to do about it. The page still opens if the answer comes. */
+export function SlowNote({ tabId, url, onRetry, onStop }: { tabId: string; url: string; onRetry(): void; onStop(): void }) {
+  if (!usePageSlow(tabId)) return null;
+  return (
+    <Banner class="br-note" layout="bleed" role="status" icon="clock"
+      action={<><Button size="sm" onClick={onRetry}>Try again</Button><Button size="sm" kind="ghost" onClick={onStop}>Stop</Button></>}>
+      {hostOf(url) ?? "This page"} is taking a long time to open.
+    </Banner>
   );
 }
 

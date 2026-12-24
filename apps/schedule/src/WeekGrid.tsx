@@ -4,7 +4,7 @@
 // event (up and down in a day, left and right to the next day with one), Enter opens, Alt+arrows move, Alt+Shift+arrows resize.
 import type { Ref } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, listStep, RollingNumber, useListMotion, useSettle } from "@mini/kit";
+import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle } from "@mini/kit";
 import {
   DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
@@ -16,12 +16,18 @@ import { planColumn, spanIn } from "./secondClock";
 import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import { listWords } from "./river";
 import type { DayLoad } from "./dayLoad";
+import type { Ghost } from "./weekBlocks";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
 import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
+import { YOU_LEAD } from "./turns";
 
 export const HOUR_PX = 56;
 const STEP = 15;
+/** The arrow keys on an event, for its tooltip, assistive tech and the line that shows while the keyboard is on one. */
+const MOVE_KEYS = "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight";
+const moveHint = (): string => `Move it with ${formatShortcut("Alt+ArrowUp")} and the other arrows`;
+const lengthHint = (): string => `Change its length with ${formatShortcut("Alt+Shift+ArrowUp")} or ${formatShortcut("Alt+Shift+ArrowDown")}`;
 /** A pointer has to travel this far before a press becomes a drag. */
 const SLOP = 4;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
@@ -68,6 +74,10 @@ export interface WeekGridProps {
   loads?: { days: DayLoad[]; said: string | null } | undefined;
   /** Who is coming to an event of a shared schedule. Left out where nobody answers here. */
   turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
+  /** Blocks being chosen and not added yet ("Block out my week"): drawn where they would be, and the first one brought into sight. */
+  planned?: readonly Ghost[] | undefined;
+  /** This person leads it (turns.ts). */
+  leads?: ((o: Occurrence) => boolean) | undefined;
   /** The whole grid, for the settle when another view takes its place. */
   rootRef?: Ref<HTMLDivElement>;
   /** The search in the header: what it leaves is another set of events, not a changed one. */
@@ -100,7 +110,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, rootRef, search = "", ghosts, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, leads, rootRef, search = "", ghosts, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -130,6 +140,10 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
     el.scrollTop = px(minute);
     // Only when the days shown change: scrolling back while someone reads would be rude.
   }, [firstDay, days.length]);
+
+  // Blocks to choose from start in the morning, wherever the grid was: from the first one's half hour on.
+  const firstPlanned = planned?.length ? Math.min(...planned.map((g) => minuteOfDay(g.start))) : null;
+  useLayoutEffect(() => { if (firstPlanned !== null && scroller.current) scroller.current.scrollTop = px(Math.max(0, firstPlanned - 30)); }, [firstPlanned]);
 
   /** The day column and the minute under a pointer, or null when the days are not laid out. */
   const locate = (x: number, y: number, cached?: DOMRect | null): { day: number; minute: number } | null => {
@@ -341,7 +355,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
     const cant = who?.mine?.answer === "no";
     const coming = who && who.coming !== null && hasOthers(who) ? `${who.coming} coming` : null;
     // The marks are drawn as icons; what they mean is in the label, so the grid never says it with a symbol alone.
-    const said = [repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null].filter(Boolean);
+    const leading = status !== "past" && !!leads?.(occ);
+    const said = [leading ? "you lead this one" : null, repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null].filter(Boolean);
     const marks = [repeatSaid(v), occ.private ? "Only me" : null, v.live ? "Live in Mini" : null].filter(Boolean);
     return (
       <div
@@ -356,7 +371,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
           data-event={occ.eventId}
           {...stopProps(b.value, day)}
           aria-label={ghost ? `Proposed time for ${v.title}, ${dayLabel(v.start)}, ${time}, not added yet. Delete leaves it out` : `${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
-          aria-keyshortcuts={locked ? undefined : ghost ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight Delete" : "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"}
+          aria-keyshortcuts={locked ? undefined : ghost ? `${MOVE_KEYS} Delete` : `${MOVE_KEYS} Alt+Shift+ArrowUp Alt+Shift+ArrowDown`}
+          title={locked ? undefined : ghost ? moveHint() : `${moveHint()}. ${lengthHint()}`}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             if (locked) return;
@@ -389,7 +405,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
           {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={11} /><span class="t">{askWords(who)}</span></span>}
           {ghost && size === "md" && <span class="ev-meta">Proposed</span>}
           {task && size === "md" && <span class="ev-meta task-said">{task.words}</span>}
-          {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
+          {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, leading ? YOU_LEAD : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
         </button>
         {!locked && !ghost && !b.continuesAfter && (
           <div
@@ -521,6 +537,12 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
               >
                 {plan && <ZoneHours own labels={plan.own.find((o) => o.day === d)?.labels ?? []} hourPx={HOUR_PX} />}
                 {(layouts[i] ?? []).map((b) => block(b, d))}
+                {planned?.filter((g) => startOfDay(g.start) === d).map((g) => (
+                  <div key={g.id} class="ev ghost" style={{ top: px(minuteOfDay(g.start)), height: px((g.end - g.start) / MINUTE), left: 0, width: "100%" }}>
+                    <span class="ev-title"><span class="t">{g.title}</span></span>
+                    {g.end - g.start >= 60 * MINUTE && <span class="ev-time">{rangeLabel(g.start, g.end, hour12)}</span>}
+                  </div>
+                ))}
                 {gesture?.kind === "draw" && gesture.live && gesture.day === d && (
                   <div class="ev ghost" style={{ top: px(gesture.from), height: Math.max(px(gesture.to - gesture.from), 14), left: 0, width: "100%" }}>
                     <span class="ev-time">{rangeLabel(atMinute(d, gesture.from), atMinute(d, Math.max(gesture.to, gesture.from + STEP)), hour12)}</span>
@@ -532,6 +554,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
           </div>
         </div>
       </div>
+      {/* Only while the keyboard is on an event it can move (styles.css). Said to assistive tech by the event itself. */}
+      {!readOnly && <p class="keys-line" aria-hidden="true">{moveHint()}. {lengthHint()}.</p>}
     </div>
   );
 }

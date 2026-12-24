@@ -1,0 +1,7 @@
+.bring { display: flex; flex-direction: column; gap: var(--sp-3); }
+.bring p { margin: 0; }
+.bring-found { display: flex; flex-direction: column; gap: var(--sp-2); }
+.bring-found:empty { display: none; }
+.bring-wait, .bring-choices { display: flex; flex-direction: column; gap: var(--sp-2); }
+.bring-sample { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-1); color: var(--ink2); }
+.bring-sample li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

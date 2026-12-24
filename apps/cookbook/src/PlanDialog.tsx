@@ -10,6 +10,7 @@ import { useSettled } from "./motion";
 import { focusSoon, Words } from "./parts";
 import { capital } from "./shopping";
 import { MEAL_NAME_MAX } from "./plan";
+import type { TeamRow } from "./teamDishes";
 
 const OWN_LINES = ["Leftovers", "Eating out"];
 /** Dishes drawn in the list; typing finds the others. */
@@ -22,7 +23,7 @@ export type Side = "yours" | "shared";
 export type Weeks = Partial<Record<Side, { plan: WeekPlan["plan"]; place?: string }>>;
 interface Picked { id: string; name: string; serves: number }
 
-export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { day?: string; dish?: Picked; weeks: Weeks; side: Side; dishes: readonly DishRow[]; desk: Desk; onClose: () => void }) {
+export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { day?: string; dish?: Picked; weeks: Weeks; side: Side; dishes: readonly (DishRow | TeamRow)[]; desk: Desk; onClose: () => void }) {
   const [picked, setPicked] = useState<Picked | null>(dish ?? null), [date, setDate] = useState(day ?? desk.today);
   const [text, setText] = useState(""), [servings, setServings] = useState<number | null>(dish?.serves ?? null);
   const [active, setActive] = useState(0), [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -30,8 +31,8 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { 
   const input = useRef<HTMLInputElement>(null), people = useRef<HTMLDivElement>(null), form = useRef<HTMLFormElement>(null), list = useRef<HTMLDivElement>(null);
   const id = useFieldId("plan");
   useSettled(form, !picked);
-  const typed = text.trim();
-  const found = useMemo(() => findDishes(dishes, text).slice(0, SHOWN), [dishes, text]);
+  const typed = text.trim(), team = dishes.some((d) => d.id === picked?.id && "wishText" in d);
+  const found = useMemo(() => (typed ? findDishes(dishes, text) : dishes).slice(0, SHOWN), [dishes, text]);
   // The last row writes the words down as they are, unless they are a dish's whole name.
   const own = typed && !found.some((d) => flat(d.name) === flat(typed)) ? typed : "";
   const rows = found.length + (own ? 1 : 0), at = Math.min(active, rows - 1);
@@ -72,14 +73,14 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { 
             {weeks.yours && weeks.shared && <Segmented label="Which week" kind="choice" value={on} onChange={setOn} items={[{ value: "yours", label: "Your week" }, { value: "shared", label: "Shared week" }]} />}
             {!day && <Select label="Day" value={date} options={daysFrom(desk.today, DAYS).map((d) => ({ value: d, label: dayTitle(d) }))} onChange={setDate} />}
             <div ref={people}><NumberField label="For how many" value={servings} min={1} max={LIMITS.serves} steppers onInput={(n) => { setServings(n); setError(""); }} /></div>
-            {place && <p class="muted">{`Everyone in ${place} sees this dish as it is now, with its ingredients and steps. Your notes stay with you.`}</p>}
+            {place && !team && <p class="muted">{`Everyone in ${place} sees this dish as it is now, with its ingredients and steps. Your notes stay with you.`}</p>}
           </>
         ) : (
           <>
             <div>
               <label class="lbl" for={id}>A dish, or a few words of your own</label>
               <input ref={input} id={id} class="inp" type="text" autocomplete="off" maxLength={MEAL_NAME_MAX} value={text} role="combobox" aria-expanded={rows > 0} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={rows > 0 ? `${id}-${at}` : undefined}
-                placeholder={dishes.length ? "Search your dishes" : "Pasta at home"} onInput={(e) => { setText(e.currentTarget.value); setActive(0); setError(""); }}
+                placeholder={dishes.length ? (place ? "Search dishes" : "Search your dishes") : "Pasta at home"} onInput={(e) => { setText(e.currentTarget.value); setActive(0); setError(""); }}
                 onKeyDown={(e) => {
                   if (e.isComposing) return;
                   const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
@@ -90,7 +91,7 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { 
             {!typed && <div class="chips">{OWN_LINES.map((t) => <Chip key={t} onClick={() => void plan({ text: t })}>{t}</Chip>)}</div>}
             {rows > 0 && (
               <div ref={list} id={`${id}-list`} class="options" role="listbox" aria-label="Dishes">
-                {found.map((d, n) => <ListRow key={d.id} id={`${id}-${n}`} role="option" active={n === at} selected={n === at} title={<Words>{d.name}</Words>} tip={d.name} sub={aboutRow(d)} onClick={() => pick(d)} />)}
+                {found.map((d, n) => <ListRow key={d.id} id={`${id}-${n}`} role="option" active={n === at} selected={n === at} title={<Words>{d.name}</Words>} tip={d.name} sub={"wishText" in d && d.wishText ? `${d.wishText} · ${aboutRow(d)}` : aboutRow(d)} onClick={() => pick(d)} />)}
                 {own && <ListRow id={`${id}-${found.length}`} role="option" icon="note" active={at === found.length} selected={at === found.length} title={`Write down “${own}”`} onClick={() => void plan({ text: own })} />}
               </div>
             )}

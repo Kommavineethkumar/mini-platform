@@ -2721,9 +2721,11 @@ dependencies = [
  "rquickjs",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tracing",
+ "url",
  "uuid",
 ]
 
@@ -2755,11 +2757,13 @@ dependencies = [
 name = "mini-store"
 version = "0.1.1-beta.2"
 dependencies = [
+ "hex",
  "mini-contract",
  "mini-seal",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
 ]

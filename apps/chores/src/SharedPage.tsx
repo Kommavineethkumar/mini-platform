@@ -2,8 +2,7 @@
 import { Avatar, Button, IconButton, ListRow, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { menuAt, type MenuAt } from "./ChoreMenu";
-import { fullDate } from "./days";
-import { capital } from "./glances";
+import { capital, dateText, fullDate } from "./days";
 import { useSettled } from "./motion";
 import { doneWhen, mayThank, namesText, type SharedChore, type SharedDone } from "./shared";
 import type { Back, Shared } from "./useShared";
@@ -20,7 +19,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onMenu, onEntry
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const { row, line, turn, passedBy } = c, { me, mayWrite } = shared, name = row.name;
-  const inLine = line.some((p) => p.id === me.id), mine = turn?.id === me.id, others = line.filter((p) => p.id !== me.id);
+  const inLine = line.some((p) => p.id === me.id), mine = turn?.id === me.id, others = line.filter((p) => p.id !== me.id && !c.back.has(p.id));
   const doneByMe = c.history.some((h) => h.mine && h.day === today);
   const lastBy = (id: string) => c.history.find((h) => h.by?.id === id)?.day;
   const facts = [
@@ -47,9 +46,10 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onMenu, onEntry
       <section>
         <h3 class="ch-group">Taking turns</h3>
         {line.length === 0 ? <p class="muted ch-none">Nobody takes turns on this yet. Whoever joins and did it longest ago is next.</p>
-          : <ol ref={takers} class="ch-line">{line.map((p, i) => { const last = lastBy(p.id); return (
-              <li key={p.id} data-flip-key={p.id} class="ch-taker"><Avatar name={p.name} size={24} /><span class="ch-who">{p.id === me.id ? "You" : p.name}<span class="muted">{last ? `last did it ${doneWhen(last, today)}` : "not done it yet"}</span></span>{i === 0 && line.length > 1 && <span class="ch-turn" data-yours={mine ? "" : undefined}>Next</span>}</li>
+          : <ol ref={takers} class="ch-line">{line.map((p) => { const last = lastBy(p.id), back = c.back.get(p.id); return (
+              <li key={p.id} data-flip-key={p.id} class="ch-taker"><Avatar name={p.name} size={24} /><span class="ch-who">{p.id === me.id ? "You" : p.name}<span class="muted">{back ? `away, back on ${dateText(back, today)}` : last ? `last did it ${doneWhen(last, today)}` : "not done it yet"}</span></span>{p.id === turn?.id && line.length > 1 && <span class="ch-turn" data-yours={mine ? "" : undefined}>Next</span>}</li>
             ); })}</ol>}
+        {line.length > 1 && !turn && <p class="muted ch-none">Everyone who takes turns is away just now.</p>}
         {mayWrite && <div class="ch-acts ch-turn-acts">
           {!inLine && <Button size="sm" onClick={() => onTell(`You take turns now: ${name}`, () => shared.join(c))}>Take turns</Button>}
           {mine && others.length > 0 && <Button size="sm" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setPassing({ x: r.left, y: r.bottom + 4 }); }}>Pass it on</Button>}

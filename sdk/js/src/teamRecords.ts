@@ -13,7 +13,7 @@ import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabRole, typ
 import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
 import { CollabConflictError, CollabError, MiniApiError } from "./errors";
-import { isRecord } from "./protocol";
+import { isRecord, sameData } from "./protocol";
 
 export type RecordValue = Record<string, unknown>;
 /** `at`: when it was last changed, where the store knows. It is not part of the value: two people's edits of one record would otherwise always collide on it. */
@@ -128,15 +128,6 @@ function readPeople(entries: unknown): Record<string, string> {
     if (name) out[id.slice(PERSON.length)] = name;
   }
   return out;
-}
-
-/** The same data, whatever order its fields come in. */
-function same(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
-  if (!isRecord(a) || !isRecord(b) || Array.isArray(a) || Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => same(a[k], b[k]));
 }
 
 /** The whole workspace, also when the app is open in one of its projects: a table is shared with the workspace. */
@@ -570,7 +561,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         try { const g = await request<Record<string, unknown>>("GET", path(s, roomName(t))); doc = isRecord(g.doc) ? g.doc : g; } catch { throw unsure; }
         const there = isRecord(doc.entries) ? doc.entries[id] : undefined, at = isRecord(there) && typeof there.seq === "number" ? there.seq : 0;
         const live = isRecord(there) && there.tomb !== true;
-        if (value ? live && at > seq && same(there.value, value) : !live) return shown(at);
+        if (value ? live && at > seq && sameData(there.value, value) : !live) return shown(at);
         throw unsure;
       }
       if (Array.isArray(r.applied) && r.applied.length === 1) { const a = r.applied[0] as { seq?: unknown }; return shown(typeof a.seq === "number" ? a.seq : seq); }
@@ -612,7 +603,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
           const wantedRows = (open.get(t)?.entries() ?? []).filter((e) => (have.get(e.id) ?? -1) < e.at);
           await Promise.all(wantedRows.map((e) => mine(t).set(e.id, e.value)));
           const now = new Map((await mine(t).load()).map((r) => [r.id, r.value]));
-          if (wantedRows.some((e) => { const kept = now.get(e.id); return !kept || Object.keys(e.value).some((k) => !same(kept[k], e.value[k])); })) throw new Error("Your copy could not be saved, so sharing is still on. Try again.");
+          if (wantedRows.some((e) => { const kept = now.get(e.id); return !kept || Object.keys(e.value).some((k) => !sameData(kept[k], e.value[k])); })) throw new Error("Your copy could not be saved, so sharing is still on. Try again.");
         }
       }
       const sharing = known.sharing;

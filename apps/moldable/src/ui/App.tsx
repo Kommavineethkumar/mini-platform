@@ -6,6 +6,7 @@ import { askFor, type OpenRequest } from "../openPages";
 import type { Labs, Services, SurfaceProps } from "../services";
 import type { DockLayout } from "./Inspector";
 import { focusLost, macCtrl } from "./hooks";
+import { requestNav } from "./nav";
 import { pushPane, type DockState } from "./panes";
 import { Playground } from "./Playground";
 import { SURFACES, type SurfaceId } from "./surfaces";
@@ -145,6 +146,13 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
     if (open) setSurface(askFor(open));
   }, [open?.seq]);
   useEffect(() => services.openPages?.onOpen(setSurface), [services]);
+  // A teammate's link, from Mini. The section it opens in waits for the team's room; nothing being written elsewhere is lost, since
+  // every section keeps what was typed in it.
+  useEffect(() => services.team?.items?.onOpen((key) => {
+    const view = key.startsWith("v/");
+    requestNav(view ? { surface: "tools", toolId: key } : { surface: "notebook", pageId: key, linked: true });
+    setSurface(view ? "tools" : "notebook");
+  }), [services]);
 
   const shown = dock.open && dock.panes.length > 0;
   const focusSurface = () => root.current?.querySelector<HTMLElement>('[data-region="surface"]')?.focus();

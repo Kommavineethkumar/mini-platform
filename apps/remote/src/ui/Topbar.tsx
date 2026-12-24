@@ -41,7 +41,8 @@ export function ActivityRow({ ctl, a, compact }: { ctl: RemoteCtl; a: RemoteLive
       {!compact && a.expanded?.rows?.length ? <dl class="actv-rows">{a.expanded.rows.map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}</dd></div>)}</dl> : null}
       <span class="actv-btns">
         {(a.actions ?? []).map((b) => <button type="button" class="tb-btn sm" onClick={() => act("activity_action", b.id)}><FeedbackIcon state={fb(b.id)} />{b.label}</button>)}
-        <button type="button" class="tb-btn sm icon" aria-label={`Dismiss ${a.title}`} title="Dismiss" onClick={() => act("activity_dismiss")}><FeedbackIcon state={fb("activity_dismiss")} icon="x" size={12} /></button>
+        {/* A timer's Cancel says it; a cross beside it would look like the same thing and leave the timer running. */}
+        {!(a.kind === "timer" && a.actions?.length) && <button type="button" class="tb-btn sm icon" aria-label={`Dismiss ${a.title}`} title="Dismiss" onClick={() => act("activity_dismiss")}><FeedbackIcon state={fb("activity_dismiss")} icon="x" size={12} /></button>}
       </span>
     </div>
   );

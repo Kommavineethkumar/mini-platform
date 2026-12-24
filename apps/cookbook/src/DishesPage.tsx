@@ -6,6 +6,7 @@ import type { Desk } from "./api";
 import { type DishRow, findDishes, flat } from "./dish";
 import { useScrolledOn } from "./motion";
 import { More, type MoreItem, Words } from "./parts";
+import { moveRows } from "./rowStops";
 import { counted } from "./sentences";
 
 /** From this many dishes on, there is a search box. */
@@ -17,6 +18,7 @@ function dishMenu(d: DishRow, desk: Desk): MoreItem[] {
   return [
     { label: "Plan for a day", icon: "cal", onSelect: () => desk.planDish(d) },
     { label: "Add to shopping", icon: "plus", onSelect: () => void desk.shopFor(d) },
+    ...(desk.shareDish ? [{ label: "Share with the team", icon: "users" as const, onSelect: () => desk.shareDish?.(d) }] : []),
     { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(d.id) },
     { label: "Delete dish", icon: "trash", danger: true, onSelect: () => void desk.deleteDish(d) },
   ];
@@ -67,10 +69,10 @@ export function DishesPage({ dishes, tags, desk, onAdd, onSamples }: {
       )}
       {found.length === 0 && <EmptyPanel size="compact" announce title="No dish has all of these" secondary={{ label: "Show all dishes", onClick: () => { setQuery(""); setChosen(null); search.current?.querySelector("input")?.focus(); } }} />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul ref={list} class="rows" role="list" aria-label="Dishes">
+      <ul ref={list} class="rows" role="list" aria-label="Dishes" onKeyDown={moveRows}>
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={aboutRow(d)} data-dish={d.id} onClick={() => desk.openDish(d.id)} actions={<More label={`More for ${d.name}`} items={dishMenu(d, desk)} />} />
+            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={aboutRow(d)} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
           </li>
         ))}
       </ul>

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
 import manifest from "../manifest.json";
 import { dateText, localDay } from "../src/days";
 import worker, { type Actions } from "../src/worker";
@@ -214,6 +214,23 @@ describe("the widget", () => {
     await run("habits.skip.v1", { id: water.id });
     expect((await widget()).items?.map((i) => i.badge)).toEqual(["Done", "Skipped"]);
   });
+  it("skips today from the row, and takes back a tick or a skip that was a mistake", async () => {
+    await add({ name: "Read" }); await add({ name: "Drink water", amount: 2 });
+    const press = async (a: { id: string; input?: unknown } | undefined) => run((a?.id ?? "") as "habits.skip.v1", a?.input as Actions["habits.skip.v1"]["input"]);
+    const other = async (title: string) => (await widget()).items?.find((i) => i.title === title)?.more?.[0];
+    const skip = await other("Read");
+    expect(skip).toMatchObject({ label: "Skip today", done: "Skipped today", input: { date: "2026-12-24", skip: true } });
+    expect((await press(skip)).habit.today.state).toBe("skipped");
+    expect((await other("Read"))?.label).toBe("Do not skip today");
+    expect((await press(skip?.undo)).habit.today.state).toBe("open");
+    await run("habits.tick.v1", { name: "Read" });
+    await run("habits.tick.v1", { name: "Drink water", add: 2 });
+    const untick = await other("Read"), less = await other("Drink water");
+    expect([untick?.label, less?.label]).toEqual(["Not done after all", "Take one away"]);
+    expect((await press(untick)).habit.today).toMatchObject({ state: "open", amount: 0 });
+    expect((await press(untick?.undo)).habit.today.state).toBe("done");
+    expect((await press(less)).habit.today.amount).toBe(1);
+  });
   it("ticks and counts in place, and Undo puts back exactly what was there", async () => {
     await add({ name: "Read" }); await add({ name: "Drink water", amount: 8 });
     const press = async (a: { id: string; input?: unknown } | undefined) => run((a?.id ?? "") as "habits.tick.v1", a?.input as Actions["habits.tick.v1"]["input"]);
@@ -255,6 +272,13 @@ describe("the launcher", () => {
     for (const a of items.flatMap((i) => i.actions ?? [])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
     return items;
   }
+  it("finds a habit for the search, and Return opens it instead of ticking it", async () => {
+    await add({ name: "Read" });
+    expect(launcherSearchOf(manifest)?.action).toBe("habits.launcher.find.v1");
+    const s = await run("habits.launcher.find.v1", { query: "read" });
+    expect(checkLauncherScreen(s)).toBeNull();
+    expect(s).toMatchObject({ items: [{ title: "Read", actions: [{ do: "open", view: "main" }, { do: "run", title: "Tick" }, { title: "Skip today" }] }] });
+  });
   it("offers a list whose first action ticks and asks again, and adding with a name", async () => {
     const commands = launcherCommandsOf(manifest);
     expect(commands.map((c) => [c.id, c.mode, c.action, c.arguments?.[0]?.name])).toEqual([["tick", "screen", "habits.launcher.tick.v1", undefined], ["add", "run", "habits.add.v1", "name"]]);

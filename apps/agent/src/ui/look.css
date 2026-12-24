@@ -52,6 +52,8 @@
   --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); --hero-rim: var(--hair); --hero-top: transparent; }
 .ag-hero.ag-plain .pick.hero-ib, .ag-hero.ag-plain .hero-skills-h, .ag-hero.ag-plain .ag-head .crumb,
 .ag-hero.ag-plain .ag-head .crumb-sep, .ag-hero.ag-plain .ag-head .title { filter: none; text-shadow: none; }
+/* On the plain page a picked tool is the accent's own wash: the dark glass is for the artwork, and its icon was lost on it. */
+.ag-hero.ag-plain .pick.hero-ib:is([aria-pressed="true"], .ensemble.on) { background: var(--agent-wash); color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); }
 .ag-hero.ag-plain .ag-head .ib, .ag-hero.ag-plain .ag-head .ib:hover:not(:disabled) { background: transparent; }
 /* Under a look the plain page's header buttons take the hover wash, so hover differs from rest (no look: stays transparent). */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {

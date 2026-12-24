@@ -1,7 +1,8 @@
 // Excerpts leave the Reader (study/share.ts): what Notes, the Agent and the clipboard are given, and what stays.
 import { describe, expect, it } from "vitest";
 import { addExcerpt, setNote, studyMap, type NewExcerpt, type Study } from "../src/study/model";
-import { SHARE_LIMITS, agentAsk, excerptMarkdown, excerptsMarkdown, mapDoc, notesCapture, shareDoc, sourceLine, type ShareDoc } from "../src/study/share";
+import { SHARE_LIMITS, agentAsk, boardInput, excerptMarkdown, excerptsMarkdown, mapDoc, notesCapture, shareDoc, sourceLine, type ShareDoc } from "../src/study/share";
+import { citesOf } from "../../notes/src/sources/parse";
 import { must } from "./labs-kit";
 
 const id = (n: number) => `x${n.toString(36).padStart(10, "0")}`;
@@ -86,5 +87,42 @@ describe("Ask the Agent", () => {
     expect(data.attachments.at(-1)).not.toHaveProperty("from");
     expect(left).toBe(0);
     for (let i = 0; i < 9; i++) expect(data.attachments.map((a) => a.text).join()).toContain(`Words of ${i}.`);
+  });
+});
+
+describe("Put on a board", () => {
+  it("one PDF: a group for each chapter, own words first, each at its page", () => {
+    expect(boardInput([cells()])).toEqual({ from: "reader", title: "Cells [2nd ed.]", about: "2 excerpts", groups: [
+      { title: "One", items: [{ text: "“Cells divide.”", from: { kind: "document", path: "papers/cells.pdf", page: 3, title: "Cells [2nd ed.]", quote: "Cells divide." } }] },
+      { title: "Two", items: [{ text: "Ask about this\non Monday\n\n“Mitosis has four phases.”", from: { kind: "document", path: "papers/cells.pdf", page: 12, title: "Cells [2nd ed.]", quote: "Mitosis has four phases." } }] },
+    ] });
+  });
+  it("names a study with no chapters by its PDF, and what stands before the first one plainly", () => {
+    expect(boardInput([other()])?.groups.map((g) => g.title)).toEqual(["Plants"]);
+    const front = mapDoc(CELLS, studyMap(study(n(1, "A preface."), n(3, "Cells divide.", "One")), [{ title: "One", page: 2, level: 0 }]));
+    expect(boardInput([front])?.groups.map((g) => g.title)).toEqual(["Before the first chapter", "One"]);
+  });
+  it("several PDFs: a group for each; nothing for nothing", () => {
+    expect(boardInput([cells(), other()])).toMatchObject({ title: "Excerpts from 2 PDFs", about: "3 excerpts", groups: [{ title: "Cells [2nd ed.]" }, { title: "Plants" }] });
+    expect(boardInput([])).toBeNull();
+    expect(boardInput([{ ...CELLS, chapters: [] }])).toBeNull();
+  });
+});
+
+describe("a PDF that came from the web", () => {
+  const web = "https://example.org/plants.pdf";
+  it("has its address in each source line, which Notes reads as one source, the PDF", () => {
+    const one = must(notesCapture([{ ...other(), web }])), set = must(notesCapture([{ ...cells(), web }]));
+    expect(one.target.params.capture).toMatchObject({ path: "plants.pdf", web });
+    expect(set.target.params.capture.web).toBe(web);
+    const text = String(set.target.params.capture.selection);
+    expect(text).toContain(`> — Source: Cells (2nd ed.) · ${web} · papers/cells.pdf, page 12 · via Reader`);
+    const cites = citesOf(text);
+    expect(cites).toHaveLength(2);
+    expect(cites[1]).toMatchObject({ place: { kind: "document", path: "papers/cells.pdf", page: 12, title: "Cells (2nd ed.)" }, quotes: [{ text: "Mitosis has four phases." }] });
+  });
+  it("tells the Agent the address after the words", () => {
+    expect(must(agentAsk([{ ...other(), web }])).data.attachments[0]?.text).toBe(`Leaves are green.\n\nThis PDF came from ${web}`);
+    expect(must(agentAsk([{ ...other(), web }, cells()])).data.attachments.map((a) => a.text.includes(web))).toEqual([true, false]);
   });
 });

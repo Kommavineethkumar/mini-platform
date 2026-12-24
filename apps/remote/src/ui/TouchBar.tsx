@@ -2,12 +2,12 @@
 // a scrollable scrubber in the middle, and the top bar, deck and pairing controls on the right. In the dock a
 // control's details replace the strip (like a Touch Bar's expanded control); elsewhere they open below it.
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Chip, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Chip, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, useRovingGrid } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
 import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, runsAtOnce, type Layout, type TopbarEntry } from "../model";
 import { ActionSheet } from "./ActionSheet";
 import { notePocketUse } from "./pocketUse";
-import { AppGlyph, FeedbackIcon, Panel, stripKeys, useNow } from "./bits";
+import { AppGlyph, FeedbackIcon, Panel, focusFree, stripKeys, useNow } from "./bits";
 import { QuickOffers, RequestCard, inAskedOrder } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList, alertCount } from "./Topbar";
@@ -85,39 +85,51 @@ export function AppSwitcher({ ctl, onPick, compact }: { ctl: RemoteCtl; onPick?:
   const pick = (id: string | null) => { ctl.haptic(); ctl.focusOn(id); onPick?.(); };
   const pickSource = (source: "host" | "relay") => { ctl.haptic(); ctl.setFollowSource(source); onPick?.(); };
   const rest = apps.filter((a) => !openIds.includes(a.id));
-  const chip = (a: RemoteAppDescriptor) => (
-    <button type="button" role="option" aria-selected={a.id === current && !ctl.target.following} class={`chip app-chip${a.id === current ? " on" : ""}`} onClick={() => pick(a.id)}>
+  const listed = showAll ? rest : rest.slice(0, SWITCHER_MAX);
+  const lead = relay ? 3 : 1;
+  // In a panel the chips are one Tab stop worked with the arrows; in the strip the bar's own keys walk them.
+  const grid = useRovingGrid<HTMLDivElement>(lead + openIds.length + listed.length + (listed.length < rest.length ? 1 : 0), { cell: "button" });
+  const stop = (i: number) => (compact ? undefined : grid.tabIndex(i));
+  // Show all goes with what it did: on to the first app it showed.
+  const shownAll = useRef(false);
+  useLayoutEffect(() => {
+    if (!showAll || shownAll.current) return;
+    shownAll.current = true;
+    grid.props.ref.current?.querySelectorAll<HTMLElement>("button")[lead + openIds.length + SWITCHER_MAX]?.focus();
+  }, [showAll]);
+  const chip = (a: RemoteAppDescriptor, i: number) => (
+    <button type="button" role="option" tabIndex={stop(lead + i)} aria-selected={a.id === current && !ctl.target.following} class={`chip app-chip${a.id === current ? " on" : ""}`} onClick={() => pick(a.id)}>
       <AppGlyph app={a} size={14} via={ctl.via} />{a.name}
     </button>
   );
   return (
-    <div class={`switcher${compact ? " compact" : ""}`} role="listbox" aria-label="Apps to control">
+    <div class={`switcher${compact ? " compact" : ""}`} role="listbox" aria-label="Apps to control" {...(compact ? { ref: grid.props.ref } : grid.props)}>
       {relay ? (
         <>
-          <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "host"} class={`chip follow${ctl.target.following && ctl.target.source === "host" ? " on" : ""}`} onClick={() => pickSource("host")}>
+          <button type="button" role="option" tabIndex={stop(0)} aria-selected={ctl.target.following && ctl.target.source === "host"} class={`chip follow${ctl.target.following && ctl.target.source === "host" ? " on" : ""}`} onClick={() => pickSource("host")}>
             <Icon name="laptop" size={14} />Follow this computer
           </button>
-          <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "relay"} class={`chip follow${ctl.target.following && ctl.target.source === "relay" ? " on" : ""}`} onClick={() => pickSource("relay")}>
+          <button type="button" role="option" tabIndex={stop(1)} aria-selected={ctl.target.following && ctl.target.source === "relay"} class={`chip follow${ctl.target.following && ctl.target.source === "relay" ? " on" : ""}`} onClick={() => pickSource("relay")}>
             <Icon name="globe" size={14} />Follow your other device
           </button>
           <Chip
-            pressed={relay.followHostApps}
+            pressed={relay.followHostApps} tabIndex={stop(2)}
             title="When on, Mini on your other device opens or switches apps whenever this computer does"
             lead={<FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />}
             onClick={() => { void ctl.setRelayFollowHostApps(!relay.followHostApps); }}
           >Match this computer's apps</Chip>
         </>
       ) : (
-        <button type="button" role="option" aria-selected={ctl.target.following} class={`chip follow${ctl.target.following ? " on" : ""}`} onClick={() => pick(null)}>
+        <button type="button" role="option" tabIndex={stop(0)} aria-selected={ctl.target.following} class={`chip follow${ctl.target.following ? " on" : ""}`} onClick={() => pick(null)}>
           <Icon name="cursor" size={14} />Follow active app
         </button>
       )}
       {openIds.length > 0 && <span class="group-label">{relay && ctl.target.source === "relay" ? "Open on your other device" : "Open"}</span>}
-      {openIds.map((id) => chip(apps.find((a) => a.id === id)!))}
+      {openIds.map((id, i) => chip(apps.find((a) => a.id === id)!, i))}
       <span class="group-label">All apps</span>
-      {(showAll ? rest : rest.slice(0, SWITCHER_MAX)).map(chip)}
+      {listed.map((a, i) => chip(a, openIds.length + i))}
       {!showAll && rest.length > SWITCHER_MAX && (
-        <button type="button" class="chip" onClick={() => setShowAll(true)}>Show all {rest.length} apps</button>
+        <button type="button" class="chip" tabIndex={stop(lead + openIds.length + listed.length)} onClick={() => setShowAll(true)}>Show all {rest.length} apps</button>
       )}
     </div>
   );
@@ -196,7 +208,9 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   const { dnd, presenting } = ctl.snapshot.shell;
   // Calm at rest: the alerts pill only when something is live, Do Not Disturb is on or Mini is presenting.
   const showAlerts = alerts > 0 || dnd.enabled || presenting;
-  const paired = (ctl.pairing?.devices.length ?? 0) > 0 || !!ctl.pairing?.relayConnected;
+  const paired = (ctl.pairing?.devices.length ?? 0) > 0;
+  // With room and no phone yet, the button says in words what it is for; once one is paired it is a quiet mark.
+  const named = layout === "deck" && !!ctl.pairing && !paired;
 
   // More: the actions the scrubber has no room for (destructive ones last), then the top-bar panel when its pill is
   // hidden, and how this Remote is shown.
@@ -238,6 +252,12 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
     }
   }, [sub]);
 
+  // A request answered in the strip takes its buttons with it: the keyboard goes to the strip's Close, with the next one after it.
+  const inStrip = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (sub && inStrip.current && !inStrip.current.isConnected && focusFree()) document.querySelector<HTMLElement>(".tb.sub .close")?.focus();
+  });
+
   // In the strip, a sheet or an open control takes the whole bar.
   if (strip && ctl.sheet) {
     return (
@@ -254,7 +274,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
         {open === "more" ? (
           <div class="tb-scrub tb-menu" role="menu" aria-label="More" onKeyDown={stripKeys}>{menu}</div>
         ) : (
-          <div class="tb-scrub" onKeyDown={stripKeys}>
+          <div class="tb-scrub" onKeyDown={stripKeys} onFocusIn={(e) => { inStrip.current = e.target as Element; }}>
             {open === "apps" && <AppSwitcher ctl={ctl} onPick={close} compact />}
             {open === "needs" && reqs.map((r, i) => <RequestCard key={r.id} ctl={ctl} req={r} compact place={i} />)}
             {open === "needs" && !reqs.length && <span class="muted">Nothing needs you.</span>}
@@ -268,7 +288,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   const first = reqs[0];
   return (
     <div class={`tb-wrap tb-${layout}`}>
-      <div class="tb" role="toolbar" aria-label="Remote Touch Bar">
+      <div class="tb" role="toolbar" aria-label="Remote Touch Bar" onKeyDown={stripKeys}>
         <div class="tb-left" data-mini-region="bar/app" data-mini-region-label="Focused app">
           <button type="button" class="tb-pill app-pill" data-opens="apps" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
             <AppGlyph app={app} size={16} via={ctl.via} />
@@ -300,8 +320,8 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
             </button>
           )}
           {onPair && (
-            <button type="button" class={`tb-btn icon pair${paired ? " live" : ""}`} data-mini-region="bar/pair" data-mini-region-label="Phone pairing" aria-label={paired ? "Paired phones" : "Pair a phone"} title={paired ? "Paired phones" : "Pair a phone"} onClick={onPair}>
-              <Icon name="qr" size={14} />{paired && <span class="live-dot" aria-hidden="true" />}
+            <button type="button" class={`tb-btn pair${paired ? " icon live" : named ? "" : " icon"}`} data-mini-region="bar/pair" data-mini-region-label="Phone pairing" aria-label={paired ? "Paired phones" : "Pair a phone"} title={paired ? "Paired phones" : "Pair a phone"} onClick={onPair}>
+              <Icon name="qr" size={14} />{named && <span class="pair-word">Pair a phone</span>}{paired && <span class="live-dot" aria-hidden="true" />}
             </button>
           )}
           {rows.length > 0 && (
@@ -336,7 +356,7 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
   const { shown } = splitScrub(ctl.layout);
   return (
     // Keyed by app, so another app's actions start from the first one, however far the last app's were scrolled.
-    <div key={app.id} class="tb-scrub" role="group" aria-label={`${app.name} actions`} onKeyDown={stripKeys}>
+    <div key={app.id} class="tb-scrub" role="group" aria-label={`${app.name} actions`}>
       {live && (
         <span class={`live live-${live.kind}`} style={{ "--tint": live.tint ? `var(--${live.tint === "warn" ? "warn-ink" : live.tint})` : undefined } as never}>
           <button type="button" class="tb-btn live-main" onClick={() => (live.activity ? void ctl.send({ op: "activity_open", key: live.activity.key }, "live") : void focusOnDesktop(ctl, app.id, undefined, ctl.target.source === "relay" ? "relay" : undefined))}>

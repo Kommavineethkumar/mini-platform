@@ -15,13 +15,21 @@ export interface HandoffContent {
 
 export interface Answer { key: string; by: string; mine: boolean; text: string; at: number; waiting: boolean }
 export interface HandoffQuestion { id: string; text: string; answers: Answer[]; open: boolean }
-export interface HandoffTask { id: string; text: string; for?: string; taken: { by: string; mine: boolean; waiting: boolean } | null }
+export interface HandoffTask {
+  id: string; text: string; for?: string;
+  /** Who has it. `doneAt` is there once they said that it is done, and is when they did. */
+  taken: { by: string; mine: boolean; waiting: boolean; doneAt?: number } | null;
+}
 export interface TeamHandoff {
   key: string; by: string; mine: boolean; at: number; title: string; summary: string[]; questions: HandoffQuestion[]; tasks: HandoffTask[]; transcript?: string;
   /** Kept on this device until there is a connection. */
   waiting: boolean;
   /** How many questions still wait for an answer. */
   open: number;
+  /** How many tasks nobody has said are done. */
+  left: number;
+  /** It asked for something, and nothing of it is open any more. One that only tells something is never "finished". */
+  finished: boolean;
 }
 
 /** What a room hands over for one entry (`CollabEntry`). `by` is the portal's word on who wrote it. */
@@ -63,7 +71,8 @@ export function plain(v: unknown, most: number): string {
 // h~<author>~<handoff>                       the handoff
 // a~<author>~<handoff>~<question>~<writer>   one person's answer to a question
 // m~<author>~<handoff>~<question>            the author's word that a question is settled, or open again
-// c~<author>~<handoff>~<task>                who took a task
+// c~<author>~<handoff>~<task>                who took a task, and `done: true` once they finished it. In the same entry, so that only
+//                                            who has it can say so and letting go takes it back; an older Voice reads it as taken.
 const PERSON = /^[^~]{1,96}$/;
 const PART = /^[A-Za-z0-9_-]{1,40}$/;
 export const isPerson = (id: string) => PERSON.test(id);
@@ -154,7 +163,7 @@ export function readHandoffs(entries: readonly RoomEntry[], me: string, now: num
   const name = (e: RoomEntry, by: unknown) => (e.by === me ? "You" : plain(by, NAME_MOST) || "A teammate");
   const answers = new Map<string, Answer[]>(), lastAnswer = new Map<string, number>(), marks = new Map<string, { settled: boolean; seq: number }>(), taken = new Map<string, HandoffTask["taken"]>();
   for (const { k, e } of parts) {
-    const v = e.value as { by?: unknown; text?: unknown; settled?: unknown };
+    const v = e.value as { by?: unknown; text?: unknown; settled?: unknown; done?: unknown };
     const id = `${k.handoff}~${k.part}`;
     if (k.kind === "a") {
       const all = answers.get(id) ?? [];
@@ -162,7 +171,7 @@ export function readHandoffs(entries: readonly RoomEntry[], me: string, now: num
       answers.set(id, all);
       lastAnswer.set(id, Math.max(lastAnswer.get(id) ?? 0, e.seq));
     } else if (k.kind === "m") marks.set(id, { settled: v.settled === true, seq: e.seq });
-    else taken.set(id, { by: name(e, v.by), mine: e.by === me, waiting: !!e.pending });
+    else taken.set(id, { by: name(e, v.by), mine: e.by === me, waiting: !!e.pending, ...(v.done === true ? { doneAt: at(e) } : {}) });
   }
   return [...kept].map(([key, { e, content }]): TeamHandoff => {
     const questions = content.questions.map((q): HandoffQuestion => {
@@ -171,13 +180,50 @@ export function readHandoffs(entries: readonly RoomEntry[], me: string, now: num
       const reopened = !!mark && !mark.settled && mark.seq >= (lastAnswer.get(id) ?? 0);
       return { ...q, answers: all, open: !mark?.settled && (all.length === 0 || reopened) };
     });
+    const tasks = content.tasks.map((t): HandoffTask => ({ ...t, taken: taken.get(`${key}~${t.id}`) ?? null }));
+    const open = questions.filter((q) => q.open).length, left = tasks.filter((t) => t.taken?.doneAt === undefined).length;
     return {
-      key, by: name(e, content.by), mine: e.by === me, at: at(e), title: content.title, summary: content.summary, questions,
-      tasks: content.tasks.map((t) => ({ ...t, taken: taken.get(`${key}~${t.id}`) ?? null })),
+      key, by: name(e, content.by), mine: e.by === me, at: at(e), title: content.title, summary: content.summary, questions, tasks,
       ...(content.transcript ? { transcript: content.transcript } : {}),
-      waiting: !!e.pending, open: questions.filter((q) => q.open).length,
+      waiting: !!e.pending, open, left, finished: questions.length + tasks.length > 0 && open + left === 0,
     };
   }).sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.at - a.at || a.key.localeCompare(b.key)); // what waits is the newest, whatever the two clocks say
+}
+
+// ------------------------------------------------------------------ what is still open
+
+export interface OpenPoint {
+  handoff: string;
+  /** The question or task in it, as `pointOf` names it. */
+  point: string;
+  /** mine: I took it. forMe: it was meant for somebody of my name, and nobody took it. free: for anyone. question: no answer yet. */
+  why: "mine" | "forMe" | "free" | "question";
+  text: string;
+  /** The handoff's title. */
+  from: string;
+  waiting: boolean;
+}
+export const pointOf = (kind: "question" | "task", id: string) => `${kind}~${id}`;
+
+/** Whether a task "For Priya" may be meant for Priya Rao. It is a name somebody typed, so it only ever puts the task in front of her. */
+export function namesMe(who: string, me: string): boolean {
+  const a = who.normalize("NFC").toLowerCase(), b = me.normalize("NFC").toLowerCase();
+  return !!a && (a === b || a === b.split(" ")[0]);
+}
+
+/** What is still open in the handoffs and may be `me`'s to do: what I took first, then tasks to take, then questions. `others`: tasks that are not done and are somebody else's. */
+export function stillOpen(list: readonly TeamHandoff[], me: string): { points: OpenPoint[]; others: number } {
+  const by: Record<OpenPoint["why"], OpenPoint[]> = { mine: [], forMe: [], free: [], question: [] };
+  let others = 0;
+  for (const h of list) {
+    for (const t of h.tasks) {
+      if (t.taken?.doneAt !== undefined) continue;
+      const why = t.taken ? (t.taken.mine ? "mine" : null) : !t.for ? "free" : namesMe(t.for, me) ? "forMe" : null;
+      if (why) by[why].push({ handoff: h.key, point: pointOf("task", t.id), why, text: t.text, from: h.title, waiting: !!t.taken?.waiting }); else others++;
+    }
+    for (const q of h.questions) if (q.open) by.question.push({ handoff: h.key, point: pointOf("question", q.id), why: "question", text: q.text, from: h.title, waiting: false });
+  }
+  return { points: [...by.mine, ...by.forMe, ...by.free, ...by.question], others };
 }
 
 /** Everything in the room that hangs under a handoff: its answers, marks and who took its tasks. */

@@ -3,9 +3,10 @@
 //
 // The command is only ever the one the person's own hand-off carried (`ran`, core/launch.ts), never words of a model's, and it is
 // put at the prompt: the person presses Enter there.
-import { Button, LinkButton } from "@mini/kit";
+import { Button, Icon, LinkButton, ago } from "@mini/kit";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { Conversation, RanCommand } from "../core/types";
+import { addCheckResult, useCheck } from "./checks";
 import { toastError } from "./common";
 import type { Controller, UiState } from "./controller";
 import { shownMasked } from "./numbersShown";
@@ -23,6 +24,8 @@ export interface LatestChange {
   files: string[];
   /** The failed command its turn was asked about. */
   ran?: RanCommand;
+  /** When it last wrote a file, Unix ms: only a run of that command that began later says anything about the fix. */
+  at: number;
 }
 
 const sent = (path: string): string => (isAbsolute(path) || path.startsWith("${") ? path : `${WORKSPACE}/${path.replace(/^(?:\.\/)+/, "")}`);
@@ -38,7 +41,7 @@ export function latestChange(conv: Pick<Conversation, "items" | "checkpoints"> |
     if (!cp?.runId) continue;
     const asked = conv.items[turn];
     const ran = i > turn && asked?.kind === "user" ? asked.attachments?.filter((a) => a.ran).at(-1)?.ran : undefined;
-    return { runId: cp.runId, files: [...new Set(cp.files.flatMap((f) => (f.path ? [sent(f.path)] : [])))], ...(ran ? { ran } : {}) };
+    return { runId: cp.runId, files: [...new Set(cp.files.flatMap((f) => (f.path ? [sent(f.path)] : [])))], ...(ran ? { ran } : {}), at: Math.max(cp.createdAt, ...cp.files.map((f) => f.at)) };
   }
   return undefined;
 }
@@ -69,16 +72,31 @@ export function checkPlace(ran: RanCommand, copy: Conversation["worktree"]): { c
   return { cwd: top && ran.cwd?.startsWith(`${top}/`) ? `${root}${ran.cwd.slice(top.length)}` : root };
 }
 
-/** "Run npm test again to check the fix", with the press that puts it at the prompt. Nothing without a command, or without a Terminal. */
-export function CheckAgain({ conv, change }: { conv: Conversation; change: LatestChange }) {
+/** In the middle of a sentence: "just now", "2 min ago", "yesterday". */
+const passedWhen = (at: number): string => { const w = ago(at); return /\d$/.test(w) ? `on ${w}` : `${w.charAt(0).toLowerCase()}${w.slice(1)}`; };
+
+/**
+ * "Run npm test again to check the fix", with the press that puts it at the prompt; once it ran there, how it went, as Terminal tells
+ * it (checks.ts). Nothing without a command, or without a Terminal.
+ */
+export function CheckAgain({ c, conv, change }: { c: Controller; conv: Conversation; change: LatestChange }) {
   const here = useTerminalHere();
-  const { ran } = change;
+  const { ran } = change, place = ran ? checkPlace(ran, conv.worktree) : {};
+  const check = useCheck(c, conv.id, here ? ran : undefined, place, change.at);
   if (!ran || !here) return null;
-  const command = shownMasked(ran.command);
+  const command = shownMasked(ran.command), code = <code title={command}>{command}</code>, { last } = check ?? {};
+  if (check?.running) return <div class="ag-check-again" role="status"><span class="ag-check-words">Running {code} in Terminal</span></div>;
+  if (last?.exit === 0) return <div class="ag-check-again" role="status"><span class="ag-check-words ok"><Icon name="check" size={13} /> {code} passed {passedWhen(last.endedAt)}</span></div>;
+  if (last) return (
+    <div class="ag-check-again" role="status">
+      <span class="ag-check-words bad"><Icon name="danger" size={13} /> {code} still fails{last.errors ? `: ${last.errors} ${last.errors === 1 ? "error" : "errors"}` : ""}</span>
+      <Button size="sm" icon="plus" title="Puts the errors and what it printed in the message box. Nothing is sent until you send it" onClick={() => void addCheckResult(c, conv.id)}>Add the result</Button>
+    </div>
+  );
   return (
     <div class="ag-check-again">
-      <span class="ag-check-words">Run <code title={command}>{command}</code> again to check the fix</span>
-      <Button size="sm" icon="term" title={PUT_TIP} onClick={() => void putInTerminal(ran.command, checkPlace(ran, conv.worktree))}>Put in Terminal</Button>
+      <span class="ag-check-words">Run {code} again to check the fix</span>
+      <Button size="sm" icon="term" title={PUT_TIP} onClick={() => void putInTerminal(ran.command, { ...place, chat: conv.id })}>Put in Terminal</Button>
     </div>
   );
 }
@@ -87,5 +105,5 @@ export function CheckAgain({ conv, change }: { conv: Conversation; change: Lates
 export function AfterChanges({ c, s, runIds }: { c: Controller; s: UiState; runIds: readonly string[] }) {
   const conv = s.conv, change = latestChange(conv);
   if (!conv || !change || !runIds.includes(change.runId) || s.sessions[conv.id]?.running || s.session.running) return null;
-  return <><SeeChanges c={c} s={s} conv={conv} change={change} /><CheckAgain conv={conv} change={change} /></>;
+  return <><SeeChanges c={c} s={s} conv={conv} change={change} /><CheckAgain c={c} conv={conv} change={change} /></>;
 }

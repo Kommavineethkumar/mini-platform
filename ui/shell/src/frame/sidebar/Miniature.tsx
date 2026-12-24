@@ -37,7 +37,7 @@ export interface MiniatureProps {
   room: Room;
   /** Big: the room you are in (or Loose), interactive. Small: a row's picture, hidden from assistive tech. */
   size: "big" | "small";
-  /** The Loose arrangement: drawn dashed, labelled "Loose". */
+  /** Panes on screen in no room: drawn dashed. */
   loose?: boolean;
   /** Which pane has the focus now (big only). */
   focusKey?: PaneKey | null;
@@ -98,7 +98,7 @@ export function Miniature({ room, size, loose, focusKey, ring }: MiniatureProps)
   return (
     <div ref={boxRef} class={`rm-mini${big ? " big" : " small"}${loose ? " loose" : ""}${zoomed ? " zoomed" : ""}${c.dock ? " has-dock" : ""}`} data-key={`room:${room.id}`}
       style={{ "--rm-color": color, gridTemplateColumns: tracks || "1fr" }}
-      {...(big ? { role: "group", "aria-label": loose ? "Loose arrangement" : `Current room: ${room.name}` } : { "aria-hidden": "true" })}>
+      {...(big ? { role: "group", "aria-label": loose ? "Panes on screen, not saved as a room" : `Current room: ${room.name}` } : { "aria-hidden": "true" })}>
       {body}
       {c.dock && cell(c.dock, 0)}
       {c.side && <span class="rm-notch" aria-hidden="true" title={paneName(c.side)} />}

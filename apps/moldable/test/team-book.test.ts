@@ -275,16 +275,17 @@ describe("shared notebook pages", () => {
 
   it("knows who is where, by name, and tells Mini's own bar a title and never an id", async () => {
     const { sam, kim, id, a } = await pair();
+    // Reading a page is Mini's to tell, by its own rules; the room says only where someone writes.
+    kim.at(id);
+    await saved();
+    expect(sam.others).toMatchObject([{ name: "Kim", selection: [] }]);
+    expect(sam.others[0].editing).toBeFalsy();
     kim.at(id, a);
     await saved();
-    expect(sam.people(id).map((p) => p.name)).toEqual(["Kim"]);
     expect(sam.writer(id, a)).toMatchObject({ name: "Kim", editing: "Plan" });
     kim.at(id);
     await saved();
     expect(sam.writer(id, a)).toBeUndefined();
-    kim.at(null);
-    await saved();
-    expect(sam.people(id)).toEqual([]);
   });
 
   it("lets a viewer read, and nothing more", async () => {

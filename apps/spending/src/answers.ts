@@ -4,6 +4,7 @@ import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
 import { appName, type Book, categoryName, type Entry, signed, sum } from "./book";
 import { currencyOf } from "./currencies";
 import { addMonths, dayInWords, dayTitle, monthName, monthOf, monthTitle } from "./days";
+import { monthText } from "./forNote";
 import { entriesWord } from "./importPlan";
 import { example, plainMoney, toDecimal } from "./money";
 import { byCategory, compareWords, limitShort, limitWords, type Say, soFar } from "./month";
@@ -27,6 +28,8 @@ export interface MonthOut {
   entries: EntryOut[];
   /** How many entries were left out by `limit`. */
   more: number;
+  /** The total, the comparison and the categories in words; empty for a month without entries. */
+  text: string;
 }
 
 export const sayIn = (book: Book): Say => (minor) => plainMoney(minor, book.cash);
@@ -57,13 +60,14 @@ export function monthOut(month: string, entries: readonly Entry[], before: reado
   // With nothing before to compare with, the sentence would only say the total again.
   const both = before.length && entries.length && month <= monthOf(today) ? { now: soFar(entries, running, today), before: soFar(before, running, today) } : null, compared = both?.before ? both : null;
   const dec = (n: number): number => toDecimal(n, book.cash);
+  const comparison = compared ? compareWords(compared.now, compared.before, month, today, say) : null, limitNote = book.limit === null ? null : limitWords(total, book.limit, month, today, book.cash, say);
   return {
     month, currency: currencyOut(book), total: dec(total), count: entries.length, limit: book.limit === null ? null : dec(book.limit),
-    comparison: compared ? compareWords(compared.now, compared.before, month, today, say) : null,
-    limitNote: book.limit === null ? null : limitWords(total, book.limit, month, today, book.cash, say),
+    comparison, limitNote,
     compared: compared ? { now: dec(compared.now), before: dec(compared.before) } : null,
     byCategory: byCategory(entries, book, limitedFor(month, today)).map((c) => ({ name: c.name, total: dec(c.total), count: c.count, limit: c.limit === null ? null : dec(c.limit) })),
     entries: entries.slice(0, limit).map((e) => entryOut(e, book)), more: Math.max(0, entries.length - limit),
+    text: monthText(month, entries, book, today, [comparison, limitNote], say),
   };
 }
 
@@ -91,6 +95,23 @@ export function monthWidget(entries: readonly Entry[], book: Book, today: string
 /** Entries on the launcher's screen; the rest are in the app. */
 const LAUNCHER_ENTRIES = 60;
 
+function entryItem(e: Entry, book: Book, today: string): LauncherItem {
+  const out = entryOut(e, book), hidden = book.categories.some((c) => c.hidden && c.id === e.cat);
+  return {
+    id: e.id, title: nameOf(out), subtitle: `${dayTitle(e.date, today)} · ${out.category}`, icon: "note", tags: [{ text: sayIn(book)(signed(e)) }],
+    actions: [
+      { do: "open", title: "Open entry", icon: "edit", view: "main", params: { month: monthOf(e.date), entry: e.id } },
+      { do: "run", title: "Add the same today", icon: "copy", action: "spending.add.v1", input: { amount: out.amount, what: e.what, ...(hidden ? {} : { category: out.category }), ...(e.back ? { moneyBack: true } : {}) }, after: "refresh" },
+      { do: "run", title: "Delete entry", icon: "trash", tone: "danger", action: "spending.delete.v1", input: { id: e.id }, after: "refresh" },
+    ],
+  };
+}
+
+/** The entries that have the words typed in the launcher, newest first. */
+export function findScreen(entries: readonly Entry[], book: Book, today: string): LauncherAnswer {
+  return { screen: "list", search: "app", placeholder: "Search spending", items: entries.map((e) => entryItem(e, book, today)), empty: { title: "Nothing has those words", text: "Try a shop, a category or part of a note." } };
+}
+
 export function monthScreen(entries: readonly Entry[], book: Book, today: string): LauncherAnswer {
   const month = monthOf(today), say = sayIn(book);
   if (!entries.length) {
@@ -101,18 +122,7 @@ export function monthScreen(entries: readonly Entry[], book: Book, today: string
     id: `category:${c.id}`, title: c.name, subtitle: entriesWord(c.count), icon: "tag", tags: [{ text: say(c.total) }, ...(c.limit === null ? [] : [{ text: limitShort(c.total, c.limit, say) }])],
     actions: [{ do: "open", title: "Show these entries", icon: "list", view: "main", params: { month, category: c.name } }],
   }));
-  const hidden = new Set(book.categories.filter((c) => c.hidden).map((c) => c.id));
-  const rows: LauncherItem[] = entries.slice(0, LAUNCHER_ENTRIES).map((e) => {
-    const out = entryOut(e, book);
-    return {
-      id: e.id, title: nameOf(out), subtitle: `${dayTitle(e.date, today)} · ${out.category}`, icon: "note", tags: [{ text: say(signed(e)) }],
-      actions: [
-        { do: "open", title: "Open entry", icon: "edit", view: "main", params: { month, entry: e.id } },
-        { do: "run", title: "Add the same today", icon: "copy", action: "spending.add.v1", input: { amount: out.amount, what: e.what, ...(hidden.has(e.cat) ? {} : { category: out.category }), ...(e.back ? { moneyBack: true } : {}) }, after: "refresh" },
-        { do: "run", title: "Delete entry", icon: "trash", tone: "danger", action: "spending.delete.v1", input: { id: e.id }, after: "refresh" },
-      ],
-    };
-  });
+  const rows = entries.slice(0, LAUNCHER_ENTRIES).map((e) => entryItem(e, book, today));
   const note = book.limit === null ? "" : `, ${limitWords(total, book.limit, month, today, book.cash, say)}`;
   return { screen: "list", title: monthTitle(month), placeholder: "Search this month", sections: [{ title: shorten(`${say(total)} spent${note}`), items: sums }, { title: "Entries, newest first", items: rows }] };
 }

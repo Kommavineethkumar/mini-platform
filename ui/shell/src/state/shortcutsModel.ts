@@ -230,7 +230,7 @@ export const DEFAULT_KEYS: Readonly<Record<string, string>> = {
 export const MENUBAR_COMMAND = "openMenubar";
 /**
  * Keys that differ by platform, and run through the shared dispatch (a "run", not a hand-written handler): "Make a stack", "Back
- * to the last app", "Go to the sidebar", the menu bar window and the jump to workspace N. Ctrl+N is the Mac's (Cmd+N is "new"); Windows and Linux have
+ * to the last app", "Go to the sidebar", "Go to the notification", the menu bar window and the jump to workspace N. Ctrl+N is the Mac's (Cmd+N is "new"); Windows and Linux have
  * no free Ctrl+digit, so Alt+N.
  */
 export const WORKSPACE_JUMPS = 9;
@@ -243,6 +243,8 @@ export const PREV_APP = "openapps.prev";
 export const GO_TO_OPEN = "openapps.goto";
 /** Into the sidebar with the keyboard, and back out (frame/sidebarKey.ts). */
 export const SIDEBAR_GO = "sidebar.go";
+/** To the newest notification's button (Undo), and back (frame/toastKey.ts). */
+export const TOAST_GO = "toasts.go";
 /** Every widget as a sheet of cards (labs.widgetglance; frame/widgetGlanceCommands.ts). Bound only while the lab is on (state/shortcuts.ts). No app or system uses its key. */
 export const WIDGET_GLANCE = "widgetglance.toggle";
 export function platformKeys(os: Os): Readonly<Record<string, string>> {
@@ -253,6 +255,8 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     [LAST_APP]: "Ctrl+`",
     [MENUBAR_COMMAND]: mac ? "Ctrl+Mod+M" : "Mod+Alt+J",
     [SIDEBAR_GO]: "Ctrl+Shift+`",
+    // Not F6, which brings back a hidden top bar (frame/ChromeSeam.tsx). No app, browser or system uses this one.
+    [TOAST_GO]: "Mod+Shift+,",
     [WIDGET_GLANCE]: "Mod+Shift+'",
     ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
   };
@@ -514,6 +518,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "openShortcuts", title: "Keyboard shortcuts", sub: "The sheet of keys", keywords: ["keys", "shortcuts", "help"] },
   { name: "toggleSidebar", title: "Show or hide the sidebar", keywords: ["sidebar", "hide", "show"] },
   { name: SIDEBAR_GO, title: "Go to the sidebar", sub: "Then the arrow keys and Enter; the same key goes back", keywords: ["sidebar", "side bar", "focus", "keyboard", "tabs", "list"] },
+  { name: TOAST_GO, title: "Go to the notification", sub: "To its Undo or other button; the same key goes back", keywords: ["notification", "toast", "undo", "focus", "keyboard"] },
   { name: "toggleAgent", title: "Show or hide the Agent", keywords: ["agent", "assistant", "chat"] },
   { name: LAST_APP, title: "Back to the last app", sub: "The app you were in before this one", keywords: ["switch app", "open apps", "last app", "previous", "recent"] },
   { name: GO_TO_OPEN, title: "Go to something open", sub: "Every open view, the one used last first", keywords: ["switch app", "open apps", "open views", "switcher", "go to"] },
@@ -543,7 +548,7 @@ export function groupOf(name: string): string {
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
   if (/^(voice$|lasso\.)/.test(name)) return "Voice and Lasso";
-  if (/^(togglePalette$|openPalette$|openApps$|openapps\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|openMenubar$|widgetglance\.|toggleTheme$|lockMini$)/.test(name)) return "The bar and Mini";
+  if (/^(togglePalette$|openPalette$|openApps$|openapps\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|openMenubar$|widgetglance\.|toggleTheme$|lockMini$|toasts\.go$)/.test(name)) return "The bar and Mini";
   return "More";
 }
 

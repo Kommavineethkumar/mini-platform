@@ -89,7 +89,7 @@ export function EntryList({ desk, entries, newest, plainCategory }: {
         <Popover label={`More for ${nameOf(menu.entry)}`} x={menu.x} y={menu.y} width={MENU} onClose={() => setMenu(null)}>
           <MenuItem icon="edit" onClick={() => { setMenu(null); desk.edit(menu.entry); }}>Edit</MenuItem>
           <MenuItem icon="copy" onClick={() => { setMenu(null); desk.again(menu.entry); }}>Add the same today</MenuItem>
-          <MenuItem icon="trash" danger onClick={() => { setMenu(null); desk.remove(menu.entry); }}>Delete</MenuItem>
+          <MenuItem icon="trash" danger shortcut="Delete" onClick={() => { setMenu(null); desk.remove(menu.entry); }}>Delete</MenuItem>
         </Popover>
       )}
     </div>

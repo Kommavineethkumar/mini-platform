@@ -737,13 +737,13 @@ impl Native {
         }
     }
 
-    /// Take the window off the screen, a kept one too, for a picture of the screen (crate::screen_picture), without letting go of its
-    /// page. The screen it is on, or none when Mini is locked or a picture is being taken already.
-    pub fn hide_for_picture(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> Option<crate::screen_picture::Screen> {
-        if self.picturing || self.locked {
+    /// Take the window off the screen, a kept one too, for a picture of the screen (crate::screen_picture) or the file dialog
+    /// (crate::menubar_files), without letting go of its page. The screen it is on, or none when Mini is locked or one of them is going.
+    pub fn step_aside(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> Option<crate::screen_picture::Screen> {
+        if self.aside || self.locked {
             return None;
         }
-        self.picturing = true;
+        self.aside = true;
         self.close_menubar();
         if let Some(m) = self.menubar.as_mut() {
             m.idle.shown();
@@ -754,22 +754,41 @@ impl Native {
         Some(screens.iter().find(on).or(screens.first()).copied().unwrap_or((0.0, 0.0, 1440.0, 900.0)))
     }
 
-    /// The picture is taken, or there is none: the window comes back where it was and is told. Mini locked meanwhile: the picture is
-    /// dropped and the window stays away.
+    /// The picture is taken, or there is none.
     pub fn picture_taken(&mut self, target: &EventLoopWindowTarget<UserEvent>, want: crate::screen_picture::Want, outcome: &crate::screen_picture::Outcome) {
-        self.picturing = false;
+        if self.come_back(target) {
+            self.answer_picture(want, outcome);
+        }
+    }
+
+    /// The file dialog closed (the first answer), or the next file is read. Files of a dialog that a lock cut short are dropped.
+    pub fn files_picked(&mut self, target: &EventLoopWindowTarget<UserEvent>, answer: &Value) {
+        if answer.get("count").is_none() || self.come_back(target) {
+            self.tell_files(answer);
+        }
+    }
+
+    pub(super) fn tell_files(&self, answer: &Value) {
+        if let Some(m) = self.menubar.as_ref().filter(|_| !self.locked) {
+            let _ = m.view.evaluate_script(&scripts::menubar_files_script(answer));
+        }
+    }
+
+    /// The window comes back where it was. False when Mini locked meanwhile: it stays away, and what it stepped aside for is dropped.
+    fn come_back(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> bool {
+        self.aside = false;
         if self.locked {
             if let Some(m) = self.menubar.as_mut().filter(|m| !m.shown && RELEASE_HIDDEN_AUX) {
                 m.idle.hidden(Instant::now(), self.pressure);
             }
-            return;
+            return false;
         }
         if self.menubar.as_ref().is_some_and(|m| !m.shown) {
             if let Some(rect) = self.menubar_rect(target, self.menubar_h) {
                 self.show_menubar(rect);
             }
         }
-        self.answer_picture(want, outcome);
+        true
     }
 
     pub fn answer_picture(&self, want: crate::screen_picture::Want, outcome: &crate::screen_picture::Outcome) {

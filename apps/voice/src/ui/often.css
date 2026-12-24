@@ -1,0 +1,7 @@
+/* Ask often (Often.tsx): the kept requests as a wrapping row of quiet buttons. A long one is cut at the end; its whole text is its label. */
+.voice .often { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.voice .often .cap { margin: 0; }
+.voice .often-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
+.voice .often-list > li { min-width: 0; max-width: 100%; }
+.voice .often-list .btn { max-width: 100%; min-width: 0; }
+.voice .often :is(.often-gone, .often-said) { margin: 0; font-size: var(--fs-sm); color: var(--muted); }

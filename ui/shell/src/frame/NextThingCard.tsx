@@ -1,6 +1,7 @@
 // The next thing (labs.nextthing): the one suggestion the start page (the first empty pane) shows, with its because line,
 // what the press opens, and two answers: the press itself and Not now. Nothing happens until you press, and the press
-// only opens or arranges. When Mise en place has a desk to offer, its card stands alone, so the page never shows two.
+// only opens or arranges. When a desk or a season is offered first, that card stands alone
+// (state/nextThingStore.ts `suggesting`), so the page never shows two.
 import { Button } from "@mini/kit";
 import { doWords, opensWords } from "../state/nextThing";
 import { doNextThing, notNowNextThing, shownNextThing } from "../state/nextThingStore";

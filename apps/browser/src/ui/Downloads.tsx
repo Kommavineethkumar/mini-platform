@@ -1,7 +1,7 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, EmptyPanel, Icon, IconButton, useAutoChunk, useListMotion } from "@mini/kit";
-import { canOpenInReader, canRetry, inProgress, nameWarning, sourceLine, statusLine, type Download } from "../core/downloads";
+import { canOpenInReader, canRetry, inProgress, nameWarning, sourceAddress, sourceLine, statusLine, type Download } from "../core/downloads";
 import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, restoreDownloads, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
 import { control, pages } from "../pages";
 import { pageLeftBy } from "../lookAgainPageSignIn";
@@ -20,6 +20,8 @@ const KIND_ICON = { documents: "doc", images: "image", media: "play", archives: 
 
 /** The search and kind chips show once the list is long enough to need them. */
 const FILTERS_FROM = 4;
+
+const hasLocation = (d: Download) => !!d.path && d.state === "completed";
 
 /** What left the list, in words. The files themselves stay where they were saved. */
 export const takenText = (rows: readonly Download[]): string =>
@@ -53,6 +55,9 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [filtering]);
+  // The row whose "More" is open. It opens in the row itself: the list is a menu, and a second menu over it would close it.
+  const [more, setMore] = useState<string>();
+  const closeMore = (id: string) => { setMore(undefined); rowsBox.current?.querySelector<HTMLElement>(`[data-more-for="${CSS.escape(id)}"] button`)?.focus({ preventScroll: true }); };
   const finished = list.filter(d => d.state !== "started");
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
@@ -233,6 +238,14 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       dismissFocus.current = { trigger, neighbours: [] };
     }
   };
+  const copyLocation = (d: Download) => {
+    const path = live.current && reviewedDownload(d)?.path;
+    if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
+  };
+  const copySource = (d: Download) => {
+    const address = live.current && sourceAddress(d);
+    if (address) void copyAndToast(address, "Address copied", "Couldn't copy the address", () => live.current);
+  };
   const now = Date.now();
   // Day headings ("Today", "Yesterday", a date) only once the list spans more than one day.
   const days = groupByDay(visible, now);
@@ -305,19 +318,19 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" class="dl-do" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
             {retryable && <Button size="sm" kind="ghost" class="dl-do" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
+            {more === d.id && <div class="dl-more">
+              {hasLocation(d) && <Button size="sm" kind="ghost" icon="copy" onClick={() => { closeMore(d.id); copyLocation(d); }}>Copy file location</Button>}
+              {sourceAddress(d) && <Button size="sm" kind="ghost" icon="link" onClick={() => { closeMore(d.id); copySource(d); }}>Copy address it came from</Button>}
+            </div>}
             {d.state === "started" && <div class="dl-bar" role="progressbar" aria-label={d.name} aria-valuenow={percent}>
               <span style={percent === undefined ? undefined : { width: `${percent}%` }} />
             </div>}
           </div>
           {isFreshDownload(d, now) && <Badge kind="progress">New</Badge>}
           {d.state === "started" && <Button size="sm" kind="ghost" class="dl-cancel" disabled={cancelling.includes(d.id)} onClick={(e) => cancelFrom(d.id, e)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
-          {/* Copy and Remove rest hidden and show on hover or keyboard focus (styles.css .row-acts). */}
+          {/* More and Remove rest hidden and show on hover or keyboard focus (styles.css .row-acts). */}
           <span class="row-acts">
-          {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={() => {
-            if (!live.current) return;
-            const path = reviewedDownload(d)?.path;
-            if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
-          }} />}
+          {(hasLocation(d) || sourceAddress(d)) && <span data-more-for={d.id}><IconButton icon="more" label={`More for ${d.name}`} size={14} expanded={more === d.id} onClick={() => setMore(more === d.id ? undefined : d.id)} /></span>}
           <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={(e) => removeFrom(d, e)} />
           </span>
         </fieldset>

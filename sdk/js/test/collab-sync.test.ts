@@ -208,6 +208,70 @@ describe("sync", () => {
     again.close();
   });
 
+  it("says which offline changes were refused later, once and with their words, and nothing about the rest", async () => {
+    const portal = fakePortal();
+    portal.set("a", { title: "one" }); portal.set("b", { title: "two" }); portal.set("c", { title: "three" });
+    const h = fakeCollabHost(teamScope("member"), { kv: fakeKv("ws_1"), request: portal.request });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    const told: any[] = [];
+    room.subscribe("refused", (e) => told.push(e));
+    portal.up = false;
+    await room.update("a", { title: "mine" });
+    await room.update("b", { title: "the same" });
+    await room.remove("c", { ifSeq: portal.entries.c.seq });
+    await room.update("new", { title: "fine" });
+    expect(told).toEqual([]);
+    portal.set("a", { title: "theirs" }); portal.set("b", { title: "the same" }); portal.set("c", { title: "still used" });
+    portal.up = true;
+    h.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(told).toHaveLength(1));
+    expect(told[0].writes).toMatchObject([{ id: "a", op: "set", value: { title: "mine" }, code: "conflict" }, { id: "c", op: "del", code: "conflict" }]);
+    expect(told[0].message).toBe("2 changes you made offline could not be saved: someone changed them first.");
+    // Back online a refused change is told by its own promise, and by nothing else.
+    await expect(room.update("a", { title: "again" }, { ifSeq: 1 })).rejects.toThrow();
+    expect(told).toHaveLength(1);
+    room.close();
+  });
+
+  it("keeps what was refused before anybody listened, also from before a restart", async () => {
+    const portal = fakePortal(), kv = fakeKv("ws_1");
+    portal.set("a", { title: "one" });
+    const first = fakeCollabHost(teamScope("member"), { kv, request: portal.request });
+    const room = await createCollabRoom<Card>(first.host, "board", { presenceMs: 0 });
+    portal.up = false;
+    await room.update("a", { title: "mine" });
+    room.close();
+    portal.up = true;
+    portal.reject = () => ({ code: "forbidden" });
+    const again = await createCollabRoom<Card>(fakeCollabHost(teamScope("member"), { kv, request: portal.request }).host, "board", { presenceMs: 0 });
+    await vi.waitFor(() => expect(again.get("a")).toMatchObject({ value: { title: "one" } }));
+    const told: any[] = [];
+    again.subscribe("refused", (e) => told.push(e));
+    await vi.waitFor(() => expect(told).toHaveLength(1));
+    expect(told[0]).toMatchObject({ writes: [{ id: "a", value: { title: "mine" }, code: "forbidden" }], message: "A change you made offline could not be saved: you can only look here now. It said “mine”." });
+    again.close();
+  });
+
+  it("has Mini say it for an app that does not listen, and leaves it to an app with its own words for a conflict", async () => {
+    const go = async (listens: boolean) => {
+      const portal = fakePortal();
+      portal.set("a", { title: "one" });
+      const h = fakeCollabHost(teamScope("member"), { kv: fakeKv("ws_1"), request: portal.request });
+      const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+      if (listens) room.subscribe("conflict", () => {});
+      portal.up = false;
+      await room.update("a", { title: "mine" });
+      portal.set("a", { title: "theirs" });
+      portal.up = true;
+      h.hostEmit("portal.resync", { orgId: "org_1" });
+      await vi.waitFor(() => expect(room.get("a")?.value.title).toBe("theirs"));
+      await new Promise((r) => setTimeout(r, 1600));
+      room.close();
+      return h.postsOf("toast").map((p) => p.payload.text);
+    };
+    expect(await Promise.all([go(false), go(true)])).toEqual([["A change you made offline could not be saved: someone changed it first. It said “mine”."], []]);
+  });
+
   it("keeps edits from an offline device private after deletion and reuse of a room name", async () => {
     const portal = fakePortal();
     const h = fakeCollabHost(teamScope(), { request: portal.request });

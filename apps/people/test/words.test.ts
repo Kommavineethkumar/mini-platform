@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import type { Contact, SamePair, TypedRead } from "../src/types";
 import { choose, fixedDraft, kindsFor, piecesOf } from "../src/ui/typedFix";
 import { mailLink, safeLink } from "../src/ui/device";
-import { groupPeople, importButton, leftSaid, planSaid, sameSaid, tagsInSight, knownTags } from "../src/ui/words";
+import { groupPeople, importButton, leftSaid, photosSaid, planSaid, sameSaid, tagsInSight, knownTags } from "../src/ui/words";
 import { dayOf, howSoon } from "../src/ui/days";
 
 const none = { emails: [], phones: [], links: [], addresses: [], tags: [], dates: [] };
@@ -22,7 +22,9 @@ it("says what an import does in one sentence, and on its button", () => {
   const add = Array.from({ length: 36 }, () => card("x")), fill = Array.from({ length: 4 }, () => ({ id: "a", name: "a", next: card("a"), gains: [] }));
   expect(planSaid({ add, fill, same: 2, joined: 0 })).toBe("36 people to add. 4 you already have get something new. 2 are here already.");
   expect(planSaid({ add: [], fill: [], same: 0, joined: 0 })).toBe("This file has no one in it to add.");
-  expect(leftSaid({ left: { photo: 12 }, empty: 1, shortened: 0 }, { joined: 0 })).toEqual(["People does not keep photos, so 12 photos will be left out.", "1 empty card is skipped."]);
+  expect(leftSaid({ left: { sound: 12 }, empty: 1, shortened: 0 }, { joined: 0 })).toEqual(["People does not keep sounds, so 12 sounds will be left out.", "1 empty card is skipped."]);
+  expect(leftSaid({ left: { photo: 1, "linked photo": 2 }, empty: 0, shortened: 0 }, { joined: 0 })).toEqual(["1 photo could not be read and will be left out.", "2 photos are only links to the web. People does not open those, so they will be left out."]);
+  expect([photosSaid(340, 1000, 340), photosSaid(1000, 1000, 1000), photosSaid(2, 2, 1), photosSaid(1, 1, 0), photosSaid(0, 0, 0)]).toEqual(["Reading photos: 340 of 1,000.", "1000 people come with a photo.", "1 person comes with a photo.", "", ""]);
   expect([importButton(36, 0), importButton(36, 4), importButton(0, 1), importButton(0, 0)]).toEqual(["Add 36 people", "Add 36 and update 4", "Update 1 person", "Nothing chosen"]);
 });
 it("shows as many tags as fit one line", () => {

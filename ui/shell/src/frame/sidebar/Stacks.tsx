@@ -2,12 +2,12 @@
 // and "N loose tabs" with a Tidy button that proposes stacks for them on a review card (TidyReview.tsx, flow TAB-07).
 import { Icon } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { buildStacks, keyOf, pileSubtitle, type Pile } from "../../state/sidebarModel";
+import { buildStacks, foldPile, keyOf, pileSubtitle, type Pile, type SbEntry } from "../../state/sidebarModel";
 import { GroupMenuHost } from "./GroupMenu";
-import { appName, choosePile, chosenPile, now } from "../../state/sidebar";
+import { appName, choosePile, chosenPile, folded, now, toggleFold } from "../../state/sidebar";
 import { liftGroups, liftRows } from "../../state/attention";
 import { attendedEntries, attentionLookup } from "../../state/attentionStore";
-import { EntryIcon, EntryRow, type MenuAt } from "./rows";
+import { AllRow, EarlierFold, EntryIcon, EntryRow, foldKey, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { KinLooseOffers } from "./kinLoose";
@@ -16,7 +16,7 @@ import { TidyOffer, tidyOfferTabs } from "./TidyOffer";
 import { TidyReview } from "./TidyReview";
 
 /** The Tidy button's words for a screen reader. */
-export const TIDY_LABEL = "Tidy: review groups for the loose tabs";
+export const TIDY_LABEL = "Tidy: review groups for the ungrouped tabs";
 
 export function PileThumbs({ p }: { p: Pile }) {
   const th = [...p.thumbs].reverse();
@@ -64,6 +64,10 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const top = showLoose && s.loose.length ? null : s.active;
   const piles = liftGroups(top ? s.piles : [...(s.active ? [s.active] : []), ...s.piles], (p) => p.entries, att);
   const topEntries = liftRows(top ? top.entries : s.loose, (e) => e, att);
+  // The group on top folds as the same group does in the other layouts, and the choice is shared with them.
+  const fold = top ? foldPile({ ...top, entries: topEntries }, now.value) : { fresh: topEntries, earlier: [], label: "", noun: "" };
+  const foldId = top ? `open:${foldKey(top, fold.noun)}` : "";
+  const row = (e: SbEntry, dim?: boolean) => <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} dim={dim} sibs={`pile:${top?.id ?? "loose"}`} />;
   return (
     <>
       {(top || s.loose.length > 0) && (
@@ -73,7 +77,9 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             <span class="nm" data-cut-tip="">{top ? top.title : "Tabs"}</span>
             <span class="sb-meta num">{topEntries.length}</span>
           </div>
-          {topEntries.map((e) => <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} sibs={`pile:${top?.id ?? "loose"}`} />)}
+          {fold.fresh.map((e) => row(e))}
+          {fold.earlier.length > 0 && <EarlierFold label={fold.label} count={fold.earlier.length} noun={fold.noun} open={folded.value.has(foldId)} onToggle={() => toggleFold(foldId)}>{fold.earlier.map((e) => row(e, true))}</EarlierFold>}
+          {top?.all && <AllRow e={top.all} />}
         </div>
       )}
       {piles.length > 0 && (
@@ -94,7 +100,7 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {top && s.loose.length > 0 && (
         <div class="sb-loose">
           <span class="sb-fstack">{s.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
-          <button type="button" class="t" onClick={() => setShowLoose(true)} title="Show the loose tabs">{s.loose.length} loose {s.loose.length === 1 ? "tab" : "tabs"}</button>
+          <button type="button" class="t" onClick={() => setShowLoose(true)} title="Show the ungrouped tabs">{s.loose.length} ungrouped {s.loose.length === 1 ? "tab" : "tabs"}</button>
           {s.loose.length > 1 && !offered && <button type="button" class="sb-tidy" onClick={tidy} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>}
         </div>
       )}

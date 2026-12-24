@@ -2416,6 +2416,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "task.approval.decide" => "task.approval.decided",
         "task.review_link" => "task.review_link",
         "task.review_unlink" => "task.review_unlink",
+        "org.update" => "org.updated",
         "workspace.create" => "workspace.created",
         "workspace.update" => "workspace.updated",
         "project.create" => "project.created",
@@ -2484,6 +2485,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "project.created" | "project.imported" => one(
             org, kind, Audience::Project(a.target_id.clone()), ws, Some(a.target_id.clone()), json!({}),
         ),
+        // A new name, colour or logo: every member's Mini draws them, and each re-reads its own copy.
+        "org.updated" => one(org, kind, Audience::Org, None, None, json!({})),
         // A former reader cannot pass a scope check after deletion or removal. Ask org members to
         // re-read their own tree without revealing which scope, person, or operation changed it.
         "org.tree_changed" => Draft {

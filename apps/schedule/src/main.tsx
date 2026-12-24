@@ -9,6 +9,7 @@ import { TypedLine, UNDO, addedWords } from "./typedAsk";
 import { TYPE_ACTION } from "./typedLine";
 import { localeHour12, localeWeekStart } from "./locale";
 import { watchReminderJoin } from "./reminderJoin";
+import { watchCardNotes } from "./aroundPress";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -37,6 +38,8 @@ mini.on("command", (cmd: { name: string; args?: unknown }) => {
 });
 // The Join button on the reminder card (reminderJoin.ts): the same join, with a refusal said the same way.
 watchReminderJoin(mini, (text) => mini.ui.toastError(text));
+// Its Notes button, and Review on the card after a meeting (aroundPress.ts).
+watchCardNotes(mini, (text) => mini.ui.toastError(text));
 mini.ready().then(
   () => render(<App />, root),
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = e instanceof Error ? e.message : String(e); root.append(p); },

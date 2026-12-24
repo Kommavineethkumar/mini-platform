@@ -7,7 +7,7 @@ import { api, type ShellApp } from "../api/client";
 import { allFrames, callFrame, frameById, post } from "../frame/bridge";
 import { CORE, type ViewItem } from "./layout";
 import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, checkpointDecision, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
-import { activeContext, appById, contexts, eventTaps, hiddenFrames, hooks, layout, readSetting, titles, toast, windowMode } from "./store";
+import { activeContext, appById, contexts, eventTaps, focusView, focusedId, hiddenFrames, hooks, layout, openView, readSetting, setLayout, titles, toast, windowMode } from "./store";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { connectOtherWorkspace, otherFrames, type OtherFrame } from "./otherWorkspace";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
@@ -90,6 +90,42 @@ const isKeepAlive = (item: ViewItem, app?: ShellApp) =>
  */
 export const busyViews = signal<ReadonlySet<string>>(new Set());
 
+/**
+ * Views whose page holds changes that Mini has not stored: it says so itself (`unsaved`, CONTRACT § 5). Such a frame is the only place
+ * they are in, so it is never let go to save memory, and closing it once hides it and says why.
+ */
+export const unsavedViews = signal<ReadonlySet<string>>(new Set());
+/** Closed by the person while something in them was not saved: they go once it is, or when they are closed again while out of sight. */
+const closedUnsaved = new Set<string>();
+export function markUnsaved(id: string, on: boolean): void {
+  if (unsavedViews.peek().has(id) !== on) {
+    const next = new Set(unsavedViews.peek());
+    if (on) next.add(id); else next.delete(id);
+    unsavedViews.value = next;
+  }
+  if (!on && closedUnsaved.delete(id) && parked.peek().some((p) => p.item.id === id)) discard([id]);
+}
+/** True when the view stays for now because of what is not saved in it. */
+function keepsUnsaved(id: string, item: ViewItem): boolean {
+  if (!unsavedViews.peek().has(id) || closedUnsaved.has(id)) return false;
+  closedUnsaved.add(id);
+  const other = isOtherItem(item);
+  const name = other ? hooks.otherTitle(item).app : appById.peek().get(item.appId)?.manifest.name ?? "The app";
+  toast(`${name} is still open, because your latest changes in it aren't saved.`, {
+    icon: "warn", ttl: 10000, action: "Open", onAction: () => { if (other) putBack(item); else openView({ appId: item.appId, viewId: item.viewId, back: id }); },
+    second: { label: "Close anyway", run: () => { if (parked.peek().some((p) => p.item.id === id)) drop(id); } },
+  });
+  return true;
+}
+/** A pane from another workspace comes back as itself, in place of the one in front: a new pane would be a new page of its app. */
+function putBack(item: ViewItem): void {
+  const l = layout.peek();
+  if (l.items.some((i) => i.id === item.id)) { focusView(item.id); return; }
+  const at = Math.max(0, l.items.findIndex((i) => i.id === focusedId.peek()));
+  setLayout({ ...l, items: l.items.length ? l.items.map((i, n) => (n === at ? item : i)) : [item] });
+  focusView(item.id);
+}
+
 /** Views the person closed (⌘W, Close view, Close and stop): their frames go at once. */
 const closing = new Set<string>();
 const closingApps = new Set<string>();
@@ -134,12 +170,18 @@ function discard(ids: readonly string[]) {
     }
     // Give the app a moment to save; a frame that never said hello has nothing to save.
     if (ctx?.ready) post(ctx, { type: "lifecycle", state: "discarding" });
-    timers.set(id, setTimeout(() => drop(id), ctx?.ready ? DISCARD_GRACE_MS : 0));
+    timers.set(id, setTimeout(() => letGo(id), ctx?.ready ? DISCARD_GRACE_MS : 0));
   }
   discarding.value = next;
 }
+/** The grace period is over. What was not saved in it either keeps the view, as something to come back to. */
+function letGo(id: string) {
+  if (!unsavedViews.peek().has(id)) { drop(id); return; }
+  timers.delete(id);
+  const d = new Set(discarding.peek()); d.delete(id); discarding.value = d;
+}
 function drop(id: string) {
-  timers.delete(id); checks.delete(id); retained.delete(id);
+  timers.delete(id); checks.delete(id); retained.delete(id); closedUnsaved.delete(id);
   // Its frame goes, so its native pages go too: nothing would show them again, and they would keep running unseen.
   if (parked.peek().some((p) => p.item.id === id)) postDesktop({ type: "view.closed", viewInstance: id });
   batch(() => {
@@ -154,7 +196,7 @@ function enforce() {
   const ids = new Set(parkedNow.map((p) => p.item.id));
   for (const id of [...retained, ...checks.keys()]) if (!ids.has(id)) forgetCheck(id);
   const byId = new Map(parkedNow.map((p) => [p.item.id, p.app]));
-  discard(planDiscard(parkedNow, keepAliveLimit.value, (item) => busyViews.peek().has(item.id) || isKeepAlive(item, byId.get(item.id)), new Set([...discarding.value, ...retained])));
+  discard(planDiscard(parkedNow, keepAliveLimit.value, (item) => busyViews.peek().has(item.id) || isKeepAlive(item, byId.get(item.id)), new Set([...discarding.value, ...retained, ...unsavedViews.value])));
 }
 
 /**
@@ -174,14 +216,16 @@ export function quitPrep(): Promise<void> {
 
 /**
  * The person closed an app from the sidebar while its views wait hidden: each is told to save and then goes, as a view that is
- * let go to save memory does (an Editor that cannot save stays, and says so). Views in the layout are the store's to close.
+ * let go to save memory does (an Editor that cannot save stays, and says so; so does a view with something unsaved in it, once). Views in the layout are the store's to close.
  * Returns the ones told to go. `only`: that one view, not every hidden view of the app.
  */
 export function closeParked(appId: string, only?: string): string[] {
   const ctx = activeContext.peek();
-  const ids = parked.peek().filter((p) => p.item.appId === appId && (!only || p.item.id === only) && (!p.context || sameContext(p.context, ctx))).map((p) => p.item.id);
-  discard(ids);
-  return ids;
+  const items = parked.peek().filter((p) => p.item.appId === appId && (!only || p.item.id === only) && (!p.context || sameContext(p.context, ctx))).map((p) => p.item);
+  const go = items.filter((i) => !keepsUnsaved(i.id, i)).map((i) => i.id);
+  for (const id of go) if (unsavedViews.peek().has(id)) drop(id);
+  discard(go.filter((id) => !unsavedViews.peek().has(id)));
+  return go;
 }
 
 /** Note that a frame was on screen (LRU order). */
@@ -198,6 +242,7 @@ export function startFrameLifecycle() {
   hooks.framesClosed = (items, appId) => {
     for (const i of items) {
       const id = isOtherItem(i) ? innerIdOf(i.id) : i.id;
+      if (!appId && keepsUnsaved(id, i)) continue;
       closing.add(id);
       postDesktop({ type: "view.closed", viewInstance: id });
     }
@@ -230,6 +275,8 @@ export function startFrameLifecycle() {
     prevApps = appById.peek();
     prevContext = activeContext.peek();
     const inLayout = new Set(next.map((i) => i.id));
+    // Back on screen, a view is open like any other: closing it with something unsaved is said again.
+    for (const id of closedUnsaved) if (inLayout.has(id)) closedUnsaved.delete(id);
     const cur = parked.peek();
     // A workspace that is no longer the person's is not kept warm behind their back.
     const lost = (id: string) => { const f = leftOthers.get(id); return !!f && !resolveContext(contexts.peek(), f.context); };
@@ -256,7 +303,7 @@ export function startFrameLifecycle() {
     for (const p of gone) postDesktop({ type: "view.closed", viewInstance: p.item.id });
     parked.value = parked.peek().filter((p) => !gone.includes(p));
   });
-  effect(() => { keepAliveLimit.value; busyViews.value; enforce(); });
+  effect(() => { keepAliveLimit.value; busyViews.value; unsavedViews.value; enforce(); });
 
   const loadLimit = () => api.coreSettings().then((s) => {
     const v = readSetting<unknown>(s as Record<string, unknown>, "frames.keepAlive", readSetting<unknown>(s as Record<string, unknown>, "core.frames.keepAlive", DEFAULT_KEEP_ALIVE));

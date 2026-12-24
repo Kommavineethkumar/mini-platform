@@ -1,19 +1,23 @@
-// "Handed to others" in My tasks: open tasks the reader gave to somebody else, with who has each. Closed until it is pressed,
-// remembered on this device, and not there at all while it is empty.
+// "Handed to others" in My tasks: open tasks the reader gave to somebody else, with who has each, whether they answered and the
+// way back (HandedBack.tsx). Closed until it is pressed, remembered on this device, and not there at all while it is empty.
 //
 // Portal has no list by who assigned a task, so this reads the organisation's tasks and keeps the reader's. That is a bigger read
 // than My tasks itself: it is made when the panel opens, when it is refreshed or shown again, and at most twice a minute as tasks
 // change, never on My tasks' own timer.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Badge, Button, Icon } from "@mini/kit";
 import { userAddress } from "@mini/types";
 import { whoAmI } from "./api";
 import { assignedUserId, assigneeName, bare, dueInfo, explain } from "./core";
 import type { Ctx, MyTask } from "./core";
+import { HandedBack } from "./HandedBack";
+import { useMayWrite, useSaid } from "./handReads";
 import { useLiveSync } from "./live";
 import { AssigneeMark } from "./parts";
 import type { BoardApi } from "./portal";
+import "./handOver.css";
+import "./handMany.css";
 
 const GAP_MS = 30_000;
 const SHOWN = 5;
@@ -31,13 +35,19 @@ export function handedToOthers(tasks: readonly MyTask[], me: string): MyTask[] {
   }).sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9") || b.createdAt - a.createdAt);
 }
 
-export function HandedOver({ api, ctx, today, asked, onOpen }: {
-  api: Pick<BoardApi, "orgTasks">; ctx: Ctx; today: string;
+export function HandedOver({ api, ctx, today, asked, onOpen, onBack }: {
+  api: BoardApi; ctx: Ctx; today: string;
   /** Grows when the reader presses Refresh. */
   asked: number;
   onOpen: (t: MyTask) => void;
+  /** A task came back to the reader. */
+  onBack: () => void;
 }) {
-  const [tasks, setTasks] = useState<MyTask[]>([]);
+  const [given, setTasks] = useState<MyTask[]>([]);
+  const [meId, setMeId] = useState("");
+  /** Tasks that came back while their old holder was not told: they stay until that is settled. */
+  const [stuck, setStuck] = useState<MyTask[]>([]);
+  const tasks = useMemo(() => [...stuck, ...given.filter((t) => !stuck.some((x) => x.id === t.id))], [given, stuck]);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(wasOpen);
   const [all, setAll] = useState(false);
@@ -55,6 +65,7 @@ export function HandedOver({ api, ctx, today, asked, onOpen }: {
         const list = await api.orgTasks();
         if (!live || mine !== ticket) return;
         if (!Array.isArray(list)) throw new Error("Board received an incomplete list.");
+        setMeId(me);
         setTasks(handedToOthers(list, me));
         setError(null);
       } catch (e) { if (live && mine === ticket) setError(explain(e)); }
@@ -72,27 +83,37 @@ export function HandedOver({ api, ctx, today, asked, onOpen }: {
   useEffect(() => { if (asked) read.current.load(); }, [asked]);
   useLiveSync({ enabled: true, scope: { account: ctx.account, orgId: bare(ctx.org) }, onChange: () => read.current.soon() });
 
+  // "Show more" goes with what it did: the keyboard goes on to the first task it showed.
+  const box = useRef<HTMLDetailsElement>(null);
+  const shownMore = useRef(false);
+  useLayoutEffect(() => { if (!all || !shownMore.current) return; shownMore.current = false; box.current?.querySelectorAll<HTMLElement>("button.mine")[SHOWN]?.focus(); }, [all]);
   const list = useMemo(() => (all || tasks.length <= SHOWN + 1 ? tasks : tasks.slice(0, SHOWN)), [tasks, all]);
+  const said = useSaid(api, meId && `${ctx.account} ${meId}`, list, open, asked);
+  const may = useMayWrite(ctx, list, open);
   // A failed first read says nothing: the reader did not ask for this list, and My tasks above says when Portal is out of reach.
   if (!tasks.length) return null;
   return (
-    <details class="set-disc handed" open={open} onToggle={(e) => { const now = e.currentTarget.open; if (now === open) return; setOpen(now); keepOpen(now); }}>
+    <details ref={box} class="set-disc handed" open={open} onToggle={(e) => { const now = e.currentTarget.open; if (now === open) return; setOpen(now); keepOpen(now); }}>
       <summary>Handed to others<Badge>{tasks.length}</Badge></summary>
       {error && <p class="tb-pad muted" role="status">Could not refresh this list, so it may be out of date. {error}</p>}
       {list.map((t) => {
-        const due = dueInfo(t.due, today);
+        const due = dueInfo(t.due, today), holder = { id: assignedUserId(t) ?? "", name: assigneeName(t) };
         return (
-          <button key={t.id} type="button" class="mine" onClick={() => onOpen(t)}>
+          <div key={t.id}><button type="button" class="mine" onClick={() => onOpen(t)}>
             <AssigneeMark task={t} size={18} />
             <span class="mine-main">
               <span class="mine-title" title={t.title}>{t.title}</span>
-              <span class="mine-meta"><span class="ell">{assigneeName(t)} has it · {t.scope.project?.name ?? t.scope.workspace.name} · {t.columnName}</span>{due && <><span class="mine-sep"> · </span><span class={`due ${due.tone}`}>{due.label}</span></>}</span>
+              <span class="mine-meta"><span class="ell">{holder.name} · {t.scope.project?.name ?? t.scope.workspace.name} · {t.columnName}</span>{due && <><span class="mine-sep"> · </span><span class={`due ${due.tone}`}>{due.label}</span></>}</span>
             </span>
             <Icon name="right" size={12} />
           </button>
+          {open && <HandedBack api={api} task={t} meId={meId} holder={holder} comments={said.of(t.id)} canWrite={may(t)} onSaid={(body) => said.add(t.id, meId, body)}
+            onStuck={(on) => setStuck((was) => [...was.filter((x) => x.id !== t.id), ...(on ? [t] : [])])}
+            onBack={() => { setTasks((was) => was.filter((x) => x.id !== t.id)); onBack(); }} />}
+          </div>
         );
       })}
-      {list.length < tasks.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show {tasks.length - list.length} more</Button>}
+      {list.length < tasks.length && <Button size="sm" kind="ghost" onClick={() => { shownMore.current = true; setAll(true); }}>Show {tasks.length - list.length} more</Button>}
     </details>
   );
 }

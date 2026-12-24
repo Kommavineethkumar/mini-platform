@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.18.0",
+  "version": "1.23.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed for others to read; nothing goes before you see it and press Share.",
+  "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
   "icon": "icon.svg",
   "category": "developer",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -116,6 +116,16 @@
       "sideEffect": "local",
       "handler": "ui",
       "preview": { "kind": "text", "template": "Opens the Agent with the last command and its output; you send it" }
+    },
+    {
+      "id": "terminal.last.repeat.v1",
+      "title": "Run the last command again when files are saved",
+      "description": "Runs the last command of the terminal session in front again each time a file is saved (repeat, watch), until it is stopped. While it repeats, this stops it. Only the person can do this, and only with the experiment “Run again when you save” on; an agent uses terminal.run.v1.",
+      "input": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output": { "type": "object", "properties": { "repeats": { "type": "boolean" } }, "required": ["repeats"] },
+      "sideEffect": "local",
+      "handler": "ui",
+      "preview": { "kind": "text", "template": "Runs the last command of the session in front again after each save, until you stop it. If it repeats now, it stops" }
     },
     {
       "id": "terminal.scripts.v1",
@@ -415,7 +425,7 @@
   "capabilities": [
     { "id": "host.pty", "reason": "Run shell sessions" },
     { "id": "storage.kv", "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history" },
-    { "id": "shell.views", "reason": "Send a selection or an error to the Agent." },
+    { "id": "shell.views", "reason": "Send a selection or an error to the Agent. Labs, off unless you turn it on: open Notes with the text of a session you chose and read, which Notes saves only when you press Save there" },
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "List the scripts your project can run, such as those in its package.json, when you open Run a script" },
     { "id": "model", "reason": "Labs, off unless you turn it on: Say what you want done (your words, with your operating system, shell and folder name, go to the model you chose in Settings › Models, which writes a command for you to read), and What went wrong (the failed command and the end of what it printed, with values that look like secrets taken out, go to the same model, which explains it). Only when you press, and nothing runs until you press Enter" },
     { "id": "shell.sidebar", "create": "New session", "reason": "List your running shells in Mini's sidebar", "privacy": "private" }
@@ -450,13 +460,19 @@
     {"key": "labsSetups", "type": "boolean", "title": "Labs: Project set-ups", "description": "Save the tabs, splits, folders and names you have open as a set-up, and open them again together from More. New tabs are added beside the ones you have, and nothing is closed. You can keep a command with a tab: it is put at the prompt and never runs until you press Enter. Set-ups stay on this computer, and commands that look like they hold a secret are never kept. Off by default; also in Settings › Labs.", "default": false},
     {"key": "labsScripts", "type": "boolean", "title": "Labs: Run a project's scripts", "description": "More, then Run a script, lists what your project can run: the scripts in package.json, make targets, just recipes, cargo commands and others, for the folder you are in and the workspace folder. Every row shows the exact command. Pick one and it runs in this session when it waits at an empty prompt, else in a new tab in that folder, or put it at the prompt to edit it first. Terminal reads those files only when you open the list, only inside your workspace folder, and changes nothing. Off by default; also in Settings › Labs.", "default": false},
     {"key": "labsSayIt", "type": "boolean", "title": "Labs: Say what you want done", "description": "Say in your own words what you want done, and get a command at the prompt, with a sentence on what it does. Your own commands and snippets that fit show first, as you type. When a command fails, What went wrong? explains the common failures on this computer. For the rest, the model you chose in Settings › Models can be asked, only when you press: it gets your words, your operating system, shell and folder name, or the failed command and the end of what it printed, with values that look like secrets taken out. That is a help, not a guarantee. Nothing runs until you press Enter. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsRepeat", "type": "boolean", "title": "Labs: Run again when you save", "description": "After a command ends, More or a right-click in the terminal offers Run this again when files are saved. Terminal then runs that command, in that session and folder only, each time you save in the Editor or a file changes in that folder, once it waits at an empty prompt. The bar shows that it repeats, with the latest result and Stop. It also stops when you type or run something there, change folder, close the session or quit Mini, and after 8 hours. Commands that delete, publish or reach other computers are not offered, nor are coding agents and full-screen programs. Works for folders in your workspace. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsSessionNote", "type": "boolean", "title": "Labs: Save a session as a note", "description": "Keep what you did in a terminal: open More, then Save this session as a note, and choose which commands to keep and whether to include what they printed. You see the exact text before it goes to Notes, and Notes saves nothing until you press Save there. Values that look like secrets are taken out of the text. This is a help, not a guarantee: it can miss a secret, so look the text over. Choosing commands needs shell integration. Off by default; also in Settings › Labs.", "default": false},
     {"key": "shellIntegration", "type": "boolean", "title": "Shell integration", "description": "Lets Terminal see where each command starts and ends, so it can mark commands, jump between prompts and notice coding agents. It only adds hooks for zsh, bash and fish while the session runs, and edits none of your files. Sessions that are already open keep what they started with until you reopen them.", "default": true},
     {"key": "agentDetect", "type": "boolean", "title": "Recognise coding agents", "description": "Shows when a coding agent such as Claude Code, Codex or Gemini CLI is running in a session and what it is doing, on the tab and in the sidebar. Off: sessions look the way they always have, and nothing is notified.", "default": true},
     {"key": "agentNotifyWaiting", "type": "boolean", "title": "Notify when an agent needs me", "description": "Shows an alert when a coding agent is waiting for your permission or your answer and you are looking elsewhere.", "default": true},
     {"key": "agentNotifyDone", "type": "boolean", "title": "Notify when an agent finishes", "description": "Shows an alert when a coding agent finishes or stops with an error and you are looking elsewhere. Quick replies in the tab in front stay quiet.", "default": true}
   ],
   "provides": [
-    { "id": "coding.lastrun", "version": "1.0.0" }
+    { "id": "coding.lastrun", "version": "1.1.0" },
+    { "id": "coding.checks", "version": "1.0.0" }
+  ],
+  "consumes": [
+    { "id": "editor.saved", "range": "^1.0.0", "optional": true }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

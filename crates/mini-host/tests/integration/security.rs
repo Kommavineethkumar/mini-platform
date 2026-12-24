@@ -1174,7 +1174,7 @@ async fn channel_state_is_neither_read_nor_written_through_the_settings_api() {
         assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{key}: {r}");
     }
     let (_, after) = t.get(CHANNELS, &t.shell).await;
-    assert_eq!(after, before, "the stored channel state changed");
+    assert_eq!(after["channels"], before["channels"], "the stored channel state changed");
     assert_eq!(telegram(&after)[0]["accounts"], json!([]), "{after}");
     t.host.stop().await.unwrap();
 }

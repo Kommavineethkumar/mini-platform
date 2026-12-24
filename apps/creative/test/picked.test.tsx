@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 // Several cards at once: picked with Shift, Ctrl or X, then moved, labelled, copied or deleted from one bar, each with one Undo.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HOLD_PICK_MS } from "../src/holdPick";
 import { boardOf, voteId, type Item } from "../src/model";
 import { NO_PICKS, pickedCards, pickedStay, pickedText, pickRange, togglePick } from "../src/picked";
 import { Session } from "../src/Session";
@@ -71,6 +74,15 @@ const lane = (id: string) => el(id).closest("section.lane")?.getAttribute("aria-
 const undoText = () => root.querySelector(".creative-undo")?.textContent ?? "";
 const undo = () => click(named("Undo"));
 
+describe("a selected card's look", () => {
+  const css = readFileSync(resolve(__dirname, "../src/picked.css"), "utf8");
+  it("is quieter than the focus ring, which stays the only outline a card draws", () => {
+    for (const rule of css.match(/\.card\.picked \{[^}]*\}/g) ?? []) expect(rule).not.toContain("outline");
+    expect(css).toMatch(/\.card\.picked \{ border-color: var\(--hair3\);[^}]*var\(--sel\)/);
+    expect(css).toMatch(/forced-colors: active\) \{ \.creative-app \.card\.picked \{ border-color: Highlight; \}/);
+  });
+});
+
 describe("which cards are picked", () => {
   const board = boardOf([card("a", 1), card("b", 2), card("c", 3), card("d", 4, "decided")], "brainstorm", "me");
   it("goes by one press, and by Shift between two cards of a lane", () => {
@@ -111,6 +123,38 @@ describe("several cards on the board", () => {
     await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(picked()).toEqual([]);
     expect(bar()).toBeNull();
+  });
+
+  it("selects the whole lane with Ctrl+A on a card, and leaves Ctrl+A in a field alone", async () => {
+    await open(rows());
+    await key("d", "x");
+    await key("b", "a", { ctrlKey: true });
+    expect(picked()).toEqual(["a", "b", "c", "d"]);
+    const field = root.querySelector("textarea") as HTMLTextAreaElement;
+    const e = new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true });
+    await act(async () => { field.dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("undoes with Ctrl+Z while the notice shows, never from a field", async () => {
+    await open(rows());
+    const z = async (on: Element, o: KeyboardEventInit = {}) => {
+      const e = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true, ...o });
+      await act(async () => { on.dispatchEvent(e); });
+      await flush();
+      return e.defaultPrevented;
+    };
+    expect(await z(document.body)).toBe(false);
+    await key("a", "3");
+    await flush();
+    expect(lane("a")).toBe("Decided");
+    expect(await z(root.querySelector("textarea") as Element)).toBe(false);
+    expect(await z(document.body, { shiftKey: true })).toBe(false);
+    expect(lane("a")).toBe("Decided");
+    expect(await z(document.body)).toBe(true);
+    expect(lane("a")).toBe("Ideas");
+    expect(root.querySelector(".creative-undo")).toBeNull();
+    expect(await z(document.body)).toBe(false);
   });
 
   it("moves them together, and Undo puts each back where it was", async () => {
@@ -189,6 +233,38 @@ describe("several cards on the board", () => {
     expect(picked()).toEqual(["b"]);
     await press("c");
     expect(picked()).toEqual(["b", "c"]);
+  });
+
+  it("selects a card a finger rests on, not one it scrolls over or a button, and letting go is not a second press", async () => {
+    await open(rows());
+    vi.useFakeTimers();
+    try {
+      const touch = (id: string, type: string, y = 40, on = ".card-text") => act(async () => {
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(e, "touches", { value: type === "touchend" ? [] : [{ clientX: 40, clientY: y }] });
+        el(id).querySelector(on)?.dispatchEvent(e);
+      });
+      const rest = () => act(async () => { vi.advanceTimersByTime(HOLD_PICK_MS); });
+      await touch("a", "touchstart");
+      await touch("a", "touchmove", 60);
+      await rest();
+      await touch("a", "touchend");
+      await touch("a", "touchstart", 40, ".vote");
+      await rest();
+      await touch("a", "touchend");
+      expect(picked()).toEqual([]);
+      await touch("b", "touchstart");
+      await rest();
+      expect(picked()).toEqual(["b"]);
+      await touch("b", "touchend");
+      await press("b");
+      expect(picked()).toEqual(["b"]);
+      // The next tap is a press of its own.
+      await touch("c", "touchstart");
+      await touch("c", "touchend");
+      await press("c");
+      expect(picked()).toEqual(["b", "c"]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("does not act on a selected card that a deletion by someone else took away", async () => {

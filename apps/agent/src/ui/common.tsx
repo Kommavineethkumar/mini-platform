@@ -280,8 +280,7 @@ export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[];
         <b>Checklist</b>
         <span class="muted">{p.done} of {p.total} done</span>
         {p.blocked > 0 && <span class="todo-blocked-count"><Icon name="warn" size={11} />{p.blocked} blocked</span>}
-        {!open && p.active && <span class="todo-now muted" title={p.active.text}>{p.active.text}</span>}
-        <span style={{ flex: 1 }} />
+        {!open && p.active ? <span class="todo-now muted" title={p.active.text}>{p.active.text}</span> : <span style={{ flex: 1 }} />}
         <Icon name={open ? "down" : "up"} size={11} />
       </button>
       {open && (

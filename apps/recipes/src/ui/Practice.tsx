@@ -3,14 +3,14 @@
 // for whoever turned it off. This file holds the preview's state and draws it; its words are ../previewWords.ts.
 import { Button, Icon, IconButton, Spinner } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Recipe, deviceTzOffset, resolveInputs } from "../core";
 import { type PracticeFate, type PracticeResult, type PracticeStep, practise, sameInputs } from "../practice";
 import { previewLine, whatFound, wouldWrite } from "../previewWords";
 import { Mixed } from "../readable";
 import { afterError } from "../stepFail";
 import { type ActionInfo, api, explain } from "./api";
-import { bringIntoView } from "./focus";
+import { bringIntoView, focusFell } from "./focus";
 import { ReadableValue } from "./Readable";
 import { useLab } from "./useLab";
 
@@ -100,12 +100,19 @@ export function usePractice(recipe: Recipe, values: Record<string, string>, read
 }
 
 export function PracticeButton({ p, disabled }: { p: PracticeApi; disabled: boolean }) {
+  // Closing the preview takes its Close button away: the keyboard comes back here, where the preview was started.
+  const box = useRef<HTMLSpanElement>(null);
+  const shown = p.practice !== null, was = useRef(shown);
+  useLayoutEffect(() => {
+    if (was.current && !shown && focusFell()) box.current?.querySelector("button")?.focus({ preventScroll: true });
+    was.current = shown;
+  }, [shown]);
   // One button for both, so the keyboard stays where it is when the preview starts and ends.
   return (
-    <Button icon={p.running ? "stop" : "eye"} onClick={p.running ? p.stop : p.start} disabled={!p.running && disabled}
+    <span ref={box} style={{ display: "contents" }}><Button icon={p.running ? "stop" : "eye"} onClick={p.running ? p.stop : p.start} disabled={!p.running && disabled}
       title={p.running ? "Stop the preview" : "See what each step would do. It only reads, and changes nothing"}>
       {p.running ? "Stop" : "Preview"}
-    </Button>
+    </Button></span>
   );
 }
 

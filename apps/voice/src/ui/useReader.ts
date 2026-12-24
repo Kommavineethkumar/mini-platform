@@ -1,0 +1,272 @@
+// What Voice's own view knows about reading aloud, held by Main so a text goes on being read while the person looks at Talk or the
+// settings. The voice is the one spoken replies use (platform/host.ts), and the session view is told when it is taken, so a talk with
+// Mini, `voice.stop.v1` or another view of Voice stops the reading (session/provider.ts, `reading`).
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { chooseSpeaker, nameOf, ON_DEVICE, type Speaker } from "../core/providers";
+import { minutesLeft, nameFor, readable, type Readable, type ToRead } from "../core/readAloud";
+import { isReading, Reading, type ReadingState } from "../core/reading";
+import { Kept, movedTo, NEXT_MAX, readId, type KeptPlace, type NextUp } from "../core/readKept";
+import type { VoiceSettings } from "../core/types";
+import type { Host } from "../platform/host";
+import type { VoiceView } from "./useVoice";
+
+/** The steps of the speed control. The settings' own speaking rate is where a text starts. */
+export const READ_RATES = [0.8, 1, 1.2, 1.5, 2] as const;
+/** While it reads, the place is written this often at most. Pause, stop and leaving write it too. */
+const KEEP_EVERY_MS = 10_000;
+/** The breath between a text that ended and the one up next. */
+export const NEXT_AFTER_MS = 1200;
+
+export interface OpenText {
+  id: string;
+  what: ToRead;
+  name: string;
+  doc: Readable;
+  reading: Reading;
+}
+export interface Reader {
+  /** The text on screen, or null: the start screen. */
+  text: OpenText | null;
+  state: ReadingState | null;
+  rate: number;
+  /** Texts to go on with, newest first, without the one on screen. */
+  kept: readonly KeptPlace[];
+  /** What is read after this one, in order. */
+  next: readonly NextUp[];
+  /** The one before ended and this one is about to start by itself. */
+  coming: boolean;
+  /** What became of the text that arrived last while another one is open. `id`: it is in the list, and can be read now instead. */
+  note: { said: string; id: string } | null;
+  /** Put a text at the end of what is up next. */
+  add(what: ToRead): Promise<void>;
+  /** Read one of them now. The open text keeps its place. */
+  readNow(id: string): Promise<void>;
+  moveNext(id: string, to: number): void;
+  /** Whether a drop is still to come: the order is shown, and kept once it is settled. */
+  showOrder(id: string, to: number): void;
+  removeNext(id: string): void;
+  /** Play or Pause, also while the next one is about to start. */
+  toggle(): void;
+  /** Somebody talks with Mini right now, so nothing is read. */
+  busy: boolean;
+  /** What is typed or pasted on the start screen, kept while the person looks elsewhere in Voice. */
+  draft: string;
+  setDraft(t: string): void;
+  /** Whether anything here can speak: this device, or a provider. Null until Voice has looked. */
+  hasVoice: boolean | null;
+  /** Look again: a voice may have been added in Settings meanwhile. */
+  lookForVoice(): void;
+  /** Who reads, when that is a service the words are sent to. */
+  sentTo: string;
+  open(what: ToRead, o?: { play?: boolean; at?: number }): void;
+  /**
+   * A text another app sent. One that is being read, or waits for its Play, is not taken away for it: the new one is up next. `restored`: it is what this pane was opened with, which Mini hands over again each time it starts; one
+   * that was finished or closed here is left alone then. Says whether it opened.
+   */
+  arrive(what: ToRead, restored: boolean): Promise<boolean>;
+  openKept(p: KeptPlace): Promise<boolean>;
+  forget(p: KeptPlace): void;
+  close(): void;
+  setRate(r: number): void;
+}
+
+/** The nearest step at or under what Settings says, so "1.2" stays 1.2 and an odd value is not a missing option. */
+export const rateFrom = (rate: number): number => READ_RATES.reduce<number>((best, r) => (Math.abs(r - rate) < Math.abs(best - rate) ? r : best), 1);
+const pane = () => mini.view?.instance ?? "";
+const newId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg: VoiceSettings): Reader {
+  const [text, setText] = useState<OpenText | null>(null);
+  const [state, setState] = useState<ReadingState | null>(null);
+  const [draft, setDraft] = useState("");
+  const [rate, setRateState] = useState(() => rateFrom(cfg.rate));
+  const [places, setPlaces] = useState<KeptPlace[]>([]);
+  const [speakers, setSpeakers] = useState<Speaker[]>([]);
+  const [looked, setLooked] = useState(false);
+  const [next, setNext] = useState<NextUp[]>([]);
+  const [note, setNote] = useState<Reader["note"]>(null);
+  const [coming, setComing] = useState(false);
+  const kept = useMemo(() => new Kept(mini.kv, () => Date.now()), []);
+  const now = useRef({ cfg, speakers, text, rate, call: v.call, next });
+  now.current = { ...now.current, cfg, speakers, text, rate, call: v.call };
+  /** The id the session knows the current stretch of reading by, and whether it has said it back. */
+  const turn = useRef({ id: "", heard: false });
+  /** Stops the next text from starting by itself; null when none is about to. */
+  const wait = useRef<(() => void) | null>(null);
+  const busy = v.state.phase !== "off" && v.state.phase !== "error";
+  const busyNow = useRef(busy);
+  busyNow.current = busy;
+
+  const speaker = chooseSpeaker(cfg, speakers, host.browserVoice);
+  const hasVoice = speaker.engine !== "none" ? !!host.platform.tts : looked ? false : null;
+  const chosen = speaker.engine === "server" ? speakers.find((s) => s.id === speaker.provider) : undefined;
+  const sentTo = chosen && chosen.kind !== ON_DEVICE ? nameOf(chosen) : "";
+
+  const lookForVoice = () => void host.speech().then((c) => setSpeakers(c.speakers), () => { /* the device's own voice is left */ }).then(() => setLooked(true));
+  const loadPlaces = () => kept.list().then((l) => { setPlaces(l); return l; });
+  const showNext = (l: NextUp[]) => { now.current.next = l; setNext(l); return l; };
+  const loadNext = () => kept.next().then(showNext);
+  useEffect(() => { void loadPlaces(); void loadNext(); lookForVoice(); }, []);
+
+  const savePlace = (t: OpenText) => kept.keep(t.what, t.name, t.reading.state.at, t.doc.sentences.length);
+  /** Take a text off the screen. Pausing first keeps its place and gives the voice back (`follow`). */
+  const drop = (t: OpenText | null) => { t?.reading.pause(); t?.reading.dispose(); };
+
+  /** The stretch of reading the session knows of is over: it gives the voice back. */
+  const endTurn = () => {
+    const { id } = turn.current;
+    turn.current = { id: "", heard: false };
+    if (id) void now.current.call("reading", { id, on: false });
+  };
+  /** The next one does not start by itself any more. */
+  const stay = () => {
+    if (!wait.current) return;
+    wait.current(); wait.current = null;
+    setComing(false);
+    endTurn();
+  };
+
+  const open = (what: ToRead, o: { play?: boolean; at?: number; /** It follows another by itself. */ follows?: boolean } = {}) => {
+    const doc = readable(what.title, what.text), name = nameFor(what, doc);
+    if (!doc.sentences.length && !doc.blocks.length) return;
+    const id = readId(what), was = now.current.text;
+    // The same text again while it is open here: what is on screen goes on.
+    if (was?.id === id) { if (o.play && !was.reading.reading && !busyNow.current) was.reading.play(); return; }
+    if (!o.follows) stay();
+    drop(was);
+    setNote(null);
+    const place = places.find((p) => p.id === id), at = o.at ?? place?.at ?? 0;
+    const reading = new Reading(doc.sentences, {
+      tts: host.platform.tts, now: host.platform.now, after: host.platform.after,
+      voice: () => {
+        const { cfg: c, speakers: list } = now.current, s = chooseSpeaker(c, list, host.browserVoice);
+        return { voice: c.voice, ...(c.language ? { lang: c.language } : {}), ...(s.provider ? { provider: s.provider } : {}) };
+      },
+    }, { at, rate: now.current.rate, ...(o.follows ? { lead: what.title && at === 0 ? "Next: " : `Next: ${name}. ` } : {}) });
+    const opened: OpenText = { id, what, name, doc, reading };
+    now.current.text = opened;
+    follow(opened);
+    setText(opened); setState(reading.state);
+    if (o.play && !busyNow.current) reading.play();
+  };
+
+  /** Take one that waits off the list and open it. Its place is kept from here on, as that of any text that is read. */
+  const readNow = async (id: string, follows = false): Promise<boolean> => {
+    const row = now.current.next.find((x) => x.id === id);
+    if (!row) return false;
+    const was = now.current.text;
+    const what = await kept.take(row), at = (await loadPlaces()).find((p) => p.id === id)?.at;
+    // Somebody opened another text while this one was fetched: it goes back to where it waited.
+    if (follows && what && now.current.text !== was) { await kept.add(what, row.title, row.min); await kept.move(id, 0); void loadNext(); return true; }
+    void loadNext();
+    if (!what) return false;
+    open(what, { follows, play: !follows, ...(at === undefined ? {} : { at }) });
+    const t = now.current.text;
+    if (t?.id === id) await savePlace(t).then(loadPlaces);
+    return true;
+  };
+  /** The text ended: after a breath the next one is read, and says what it is. */
+  const goOn = async () => {
+    let off = false;
+    wait.current = () => { off = true; };
+    setComing(true);
+    for (const row of [...now.current.next]) if (await readNow(row.id, true)) break;
+    const t = now.current.text;
+    if (off) return;
+    if (!t || t.reading.state.phase !== "ready") { stay(); return; }
+    const cancel = host.platform.after(NEXT_AFTER_MS, () => { wait.current = null; setComing(false); if (now.current.text === t) t.reading.play(); });
+    wait.current = () => { off = true; cancel(); };
+  };
+
+  /** What the rest of Voice has to know as the reading moves: who has the voice, and the place to go on from. */
+  const follow = (t: OpenText) => {
+    let was = false, kepAt = 0, told = -1;
+    t.reading.subscribe(() => {
+      const s = t.reading.state, on = isReading(s);
+      setState(s);
+      const { call } = now.current;
+      if (on) {
+        // The one after another by itself goes on in the same stretch.
+        if (!was) { if (!turn.current.id) turn.current = { id: newId(), heard: false }; kepAt = 0; told = -1; }
+        if (wait.current) { wait.current(); wait.current = null; setComing(false); }
+        const mine = turn.current.id;
+        if (told !== s.at) void call("reading", { id: mine, on: true, at: s.at, of: t.doc.sentences.length }).then((r) => {
+          if ((r as { ok?: boolean } | undefined)?.ok === false && turn.current.id === mine) t.reading.pause("talking");
+        });
+        told = s.at;
+      } else if (was && !(s.phase === "done" && now.current.next.length)) endTurn();
+      const ended = was && s.phase === "done";
+      was = on;
+      if (s.phase === "done") { void kept.over(pane(), t.id); void kept.drop(t.id).then(loadPlaces); if (ended && now.current.next.length) void goOn(); }
+      else if (s.phase === "paused" || (on && Date.now() - kepAt >= KEEP_EVERY_MS)) { kepAt = Date.now(); void savePlace(t).then(on ? undefined : loadPlaces); }
+    });
+  };
+
+  // The session took the voice back, or a talk began.
+  const seen = v.state.reading;
+  useEffect(() => {
+    if (busy) { stay(); now.current.text?.reading.pause("talking"); return; }
+    const mine = turn.current;
+    if (!mine.id) return;
+    if (seen === mine.id) mine.heard = true;
+    else if (mine.heard) { stay(); now.current.text?.reading.pause("stopped"); }
+  }, [seen, busy]);
+
+  // Leaving: nothing goes on talking, and the place is kept while there still is a page to keep it from.
+  useEffect(() => {
+    const leave = () => { const t = now.current.text; stay(); if (t?.reading.reading) t.reading.pause("stopped"); };
+    const off = mini.on("lifecycle", ({ state: s }) => { if (s === "discarding") leave(); });
+    window.addEventListener("pagehide", leave);
+    return () => { off(); window.removeEventListener("pagehide", leave); stay(); drop(now.current.text); };
+  }, []);
+
+  const add: Reader["add"] = async (what) => {
+    const doc = readable(what.title, what.text), name = nameFor(what, doc), id = readId(what);
+    if (!doc.sentences.length) return;
+    if (now.current.text?.id === id) { setNote({ said: `“${name}” is the one that is open.`, id: "" }); return; }
+    const r = await kept.add(what, name, minutesLeft(doc.sentences, 0, 1));
+    await loadNext();
+    setNote(r === "added" ? { said: `Added “${name}”.`, id } : r === "there" ? { said: `“${name}” is already up next.`, id }
+      : { said: r === "full" ? `${NEXT_MAX} texts are waiting already. Remove one, then send “${name}” again.` : `“${name}” could not be kept on this device. Close this text, then send it again.`, id: "" });
+  };
+  const showOrder = (id: string, to: number) => showNext(movedTo(now.current.next, id, to));
+
+  return {
+    next, coming, note, add,
+    readNow: async (id) => { setNote(null); await readNow(id); },
+    showOrder,
+    moveNext(id, to) { showOrder(id, to); void kept.move(id, to); },
+    removeNext(id) { const row = now.current.next.find((x) => x.id === id); if (!row) return; setNote(null); showNext(now.current.next.filter((x) => x !== row)); void kept.over(pane(), id); void kept.take(row); },
+    toggle() { if (wait.current) stay(); else now.current.text?.reading.toggle(); },
+    text, state, rate, busy, sentTo, hasVoice, lookForVoice, draft, setDraft, open,
+    kept: text ? places.filter((p) => p.id !== text.id) : places,
+    async arrive(what, restored) {
+      const id = readId(what);
+      if (restored && (await kept.isOver(pane(), id) || (await loadNext()).some((x) => x.id === id))) return false;
+      if (!restored) void kept.notOver(pane(), id);
+      const t = now.current.text, s = t?.reading.state;
+      if (t && s && t.id !== id && hasVoice !== false && (isReading(s) || wait.current || s.phase === "ready")) { await add(what); return true; }
+      // Where it stopped last time is read now: this may be the first thing this view does.
+      const place = (await loadPlaces()).find((p) => p.id === id);
+      open(what, place ? { at: place.at } : {});
+      return true;
+    },
+    async openKept(p) {
+      const what = await kept.open(p);
+      if (!what) { await kept.drop(p.id); void loadPlaces(); return false; }
+      open(what, { at: p.at, play: true });
+      return true;
+    },
+    forget(p) { setPlaces((l) => l.filter((x) => x.id !== p.id)); void kept.drop(p.id); },
+    close() {
+      stay();
+      setNote(null);
+      if (now.current.text) void kept.over(pane(), now.current.text.id);
+      drop(now.current.text);
+      now.current.text = null;
+      setText(null); setState(null); void loadPlaces();
+    },
+    setRate(r) { setRateState(r); now.current.text?.reading.setRate(r); },
+  };
+}

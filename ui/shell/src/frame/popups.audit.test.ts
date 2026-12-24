@@ -58,6 +58,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/welcomeTour.css": { holder: "frame/WelcomeTour.tsx", matches: /useOverlayHold\("welcome-tour"\)/ }, // the Replay tour's card and ring (flow ONB-15) while a tour runs
   "frame/firstHint.css": { holder: "frame/FirstHint.tsx", matches: /occlude\("first-hint"\)/ }, // a first-run hint (flow ONB-22), only while no free side was left and it covers a page
   "frame/pastedPerform.css": { holder: "frame/PastedPerform.tsx", matches: /useOverlayHold\("pasted-perform"\)/ }, // the hand on its way to a pasted line's button (labs.copycall)
+  "frame/bringIn/drop.css": { why: "the outline over an empty pane while a file is held over it (frame/bringIn/Mount.tsx): an empty pane has no native page" },
   "frame/native.css": { why: "the occlusion pictures themselves" },
   "frame/unfold.css": { why: "Unfold (labs.unfold): the launch opening, played once as Mini starts and before any app page exists; a click or key skips it, and it is gone in about a second" },
   "frame/fledge.css": { why: "Fledge's lift-and-drop (labs.fledge): the app's icon flying from its pane to the Dock for under a second; it takes no pointer, and over a native page it may sit under it" },

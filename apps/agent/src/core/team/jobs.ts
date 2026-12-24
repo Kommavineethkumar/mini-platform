@@ -2,7 +2,11 @@
 // in plain words when it could not finish, and leaves nothing half done on the list.
 import { clearRoom, type CopyRoom, LEFT, LOOK_ONLY, OFFLINE, type OpenRoom, sendCopy, ShareProblem } from "./copy";
 import type { Device, Mine } from "./device";
-import { chatRows, checkChat, cleanText, copyRoom, encodeCopy, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
+import { chatRows, checkChat, cleanLine, cleanText, copyRoom, encodeCopy, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
+import { redactSecrets } from "../memory/safety";
+import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, MAX_PICKS, OPEN_EACH, type Reply, staleAsks } from "./asks";
+import { checkDoing, type Doing, type DoingState, staleDoing } from "./now";
+import { checkPrompt, mayRemove, MAX_PROMPTS, PROMPT_CHARS, PROMPT_NAME_CHARS, promptsOf, type TeamPrompt } from "./prompts";
 import { answerId, checkTip, staleTips, type Tip, TIP_CHARS, tipsOf, type Used, WAITING_EACH } from "./tips";
 
 /** The list's room: the parts of it used here. */
@@ -91,9 +95,11 @@ async function pack(parcel: Parcel) {
   if (bytes.length > MAX_COPY_BYTES) throw new ShareProblem(TOO_LONG);
   return { bytes, facts: { turns: parcel.turns.length, size: bytes.length, pieces: piecesFor(bytes.length), sha256: await sha256(bytes) } };
 }
+/** What the person chose to show of the chat stays as they chose it when its copy is updated. */
+const note = (all: Record<string, Mine>, id: string, mine: Mine) => { all[id] = { ...mine, ...(all[id]?.tells ? { tells: true } : {}) }; };
 /** It is shared from here on. What the device could not note is not worth calling it a failure. */
 async function noted(desk: Desk, id: string, mine: Mine, copy: string) {
-  await desk.device.change("mine", (all) => { all[id] = mine; }).catch(() => {});
+  await desk.device.change("mine", (all) => note(all, id, mine)).catch(() => {});
   await settled(desk, [copyRoom(copy)]).catch(() => {});
   await desk.device.forget(copyRoom(copy)).catch(() => {});
 }
@@ -122,7 +128,7 @@ export async function updateChat(desk: Desk, id: string, parcel: Parcel): Promis
   const { bytes, facts } = await pack(parcel);
   const same = facts.sha256 === old.sha256;
   if (same && parcel.title === old.title && parcel.note === (old.note ?? "")) {
-    await desk.device.change("mine", (all) => { all[id] = parcel.mine; }).catch(() => {});
+    await desk.device.change("mine", (all) => note(all, id, parcel.mine)).catch(() => {});
     return undefined;
   }
   const copy = same ? old.copy : await send(desk, bytes);
@@ -227,4 +233,153 @@ export async function sweepTips(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
   const old = staleTips(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id, nowOf(desk)).slice(0, 50);
   if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
+}
+
+// ------------------------------------------------------------------ whether a shared chat is being worked on
+
+/** Say how the person's own shared chats are doing. Said now or not at all: later it would no longer be true. */
+export async function say(room: ListRoom, me: Person, chatId: string, is: DoingState, at = Date.now()): Promise<void> {
+  if (room.readOnly || room.status !== "live") throw new ShareProblem(OFFLINE);
+  const value: Doing = { v: 1, id: chatId, by: { id: me.id, name: me.name }, at, is };
+  if (checkDoing(chatId, value) !== null) throw new ShareProblem("This can't be shown.");
+  await add(room, chatId, value);
+}
+
+/** Show teammates when the person's agent is working on this chat, or stop showing it and take away what was said. */
+export async function tell(desk: Desk, room: ListRoom, chatId: string, on: boolean): Promise<void> {
+  must(desk);
+  must(desk, room);
+  if (listed(desk, chatId).by.id !== desk.me.id) throw new ShareProblem("Only the person who shared this chat can change this.");
+  let known = false;
+  await desk.device.change("mine", (all) => {
+    const mine = all[chatId];
+    if (!mine) return;
+    known = true;
+    if (on) mine.tells = true; else delete mine.tells;
+  });
+  if (!known) throw new ShareProblem("This chat was shared from another device. Change this there.");
+  if (!on) await hush(room, [chatId]);
+}
+/** Take away what was said of these chats. */
+export async function hush(room: ListRoom, ids: readonly string[]): Promise<void> {
+  const there = ids.filter((id) => room.get(id)).slice(0, 50);
+  if (there.length) await room.batch(there.map((id) => ({ op: "del" as const, id })));
+}
+/** Clear what this person's devices said of chats that are no longer shared. */
+export async function sweepDoing(desk: Desk, room: ListRoom): Promise<void> {
+  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
+  await hush(room, staleDoing(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id, nowOf(desk))).catch(() => {});
+}
+
+// ------------------------------------------------------------------ prompts a team shares
+
+const promptWords = (name: string, text: string) => {
+  const words = { name: cleanLine(name, PROMPT_NAME_CHARS), text: cleanText(text) };
+  if (!words.text) throw new ShareProblem("Write the prompt first.");
+  if (!words.name) throw new ShareProblem("Give the prompt a name first.");
+  if (words.text.length > PROMPT_CHARS) throw new ShareProblem("This is too long to share. Shorten it and try again.");
+  if (redactSecrets(words.text).count || redactSecrets(words.name).count) throw new ShareProblem("This looks like it holds a password or key. Take it out, then share it.");
+  return words;
+};
+const ready = (room: ListRoom) => {
+  if (room.readOnly) throw new ShareProblem(LOOK_ONLY);
+  if (room.status !== "live") throw new ShareProblem(OFFLINE);
+};
+const promptAt = (room: ListRoom, id: string) => {
+  const row = room.get(id);
+  if (!row || checkPrompt(id, row.value) !== null) throw new ShareProblem("This prompt is no longer there.");
+  return row;
+};
+/** One change to a room that needs nothing else of the desk. */
+const changeNow = (room: ListRoom, signal: AbortSignal, op: Parameters<NonNullable<ListRoom["writeNow"]>>[0]) => change({ signal } as Desk, op, room);
+const PROMPTS_FULL = "There is no room for more prompts here. Remove one first, then try again.";
+const fits = (e: unknown) => codeOf(e) === "collab_too_large" ? new ShareProblem(PROMPTS_FULL) : e;
+
+/** Share a prompt with the team, or change one of the person's own. */
+export async function keepPrompt(room: ListRoom, me: Person, words: { name: string; text: string }, signal: AbortSignal, id?: string, at = Date.now()): Promise<TeamPrompt> {
+  ready(room);
+  const { name, text } = promptWords(words.name, words.text), by = { id: me.id, name: me.name };
+  const same = promptsOf(room.entries() as Row[]).find((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase());
+  if (same) throw new ShareProblem(`There is already a prompt called “${same.name}” here. Choose another name.`);
+  if (id === undefined) {
+    if (room.entries().length >= MAX_PROMPTS) throw new ShareProblem(PROMPTS_FULL);
+    const value: TeamPrompt = { v: 1, id: newToken(), by, at, name, text };
+    await add(room, value.id, value).catch((e) => { throw fits(e); });
+    return value;
+  }
+  const row = promptAt(room, id);
+  if ((row.value as TeamPrompt).by.id !== me.id) throw new ShareProblem("Only the person who shared this can change it.");
+  const value: TeamPrompt = { v: 1, id, by, at, name, text };
+  await changeNow(room, signal, { op: "set", id, value, ifSeq: row.seq ?? 0 }).catch((e) => { throw fits(e); });
+  return value;
+}
+
+export async function removePrompt(room: ListRoom, me: Person, role: string | undefined, id: string, signal: AbortSignal): Promise<void> {
+  ready(room);
+  const row = promptAt(room, id);
+  if (!mayRemove(row.value as TeamPrompt, me.id, role)) throw new ShareProblem("Only the person who shared this can remove it.");
+  await changeNow(room, signal, { op: "del", id, ifSeq: row.seq ?? 0 });
+}
+
+// ------------------------------------------------------------------ questions to the team
+
+const HOLDS_KEY = "This looks like it holds a password or key. Take it out, then try again.";
+const ASK_GONE = "This question is no longer there.";
+const askAt = (room: ListRoom, id: string) => {
+  const row = room.get(id);
+  if (!row || !id.startsWith("q") || checkAsk(id, row.value) !== null) throw new ShareProblem(ASK_GONE);
+  return { row, ask: row.value as Ask };
+};
+const roomy = (e: unknown) => codeOf(e) === "collab_too_large" ? new ShareProblem("There is no room for more here right now. Close a question first, then try again.") : e;
+
+/** Put a question to the team. Its choices go as they are; the words are what the person left in the box. */
+export async function askTeam(room: ListRoom, me: Person, q: { text: string; choices?: readonly string[]; many?: boolean }, at = Date.now()): Promise<Ask> {
+  ready(room);
+  const text = cleanText(q.text), choices = (q.choices ?? []).slice(0, MAX_PICKS).map((c) => cleanLine(c, CHOICE_CHARS));
+  if (!text) throw new ShareProblem("Write the question first.");
+  if (text.length > ASK_CHARS) throw new ShareProblem("This is too long. Shorten it and try again.");
+  if (redactSecrets([text, ...choices].join("\n")).count) throw new ShareProblem(HOLDS_KEY);
+  if (asksOf(room.entries() as Row[], at).filter((a) => a.by.id === me.id && a.closed === undefined).length >= OPEN_EACH) throw new ShareProblem(`You have ${OPEN_EACH} questions waiting. Close one to ask another.`);
+  const value: Ask = { v: 1, id: `q${newToken()}`, by: { id: me.id, name: me.name }, at, text, ...(choices.length ? { choices, ...(q.many ? { many: true as const } : {}) } : {}) };
+  if (checkAsk(value.id, value) !== null) throw new ShareProblem("This question can't be shared.");
+  await add(room, value.id, value).catch((e) => { throw roomy(e); });
+  return value;
+}
+
+/** Answer a teammate's question, or change the answer given before. The asker decides what to tell their agent. */
+export async function answerAsk(room: ListRoom, me: Person, askId: string, a: { picks?: readonly number[]; text?: string }, signal: AbortSignal, at = Date.now()): Promise<void> {
+  ready(room);
+  const { ask } = askAt(room, askId), text = cleanText(a.text ?? ""), picks = [...(a.picks ?? [])];
+  if (ask.by.id === me.id) throw new ShareProblem("This is your own question.");
+  if (ask.closed !== undefined) throw new ShareProblem(`${ask.by.name} has closed this question.`);
+  if (!text && !picks.length) throw new ShareProblem(ask.choices ? "Pick a choice or write an answer." : "Write an answer first.");
+  if (text.length > ANSWER_CHARS) throw new ShareProblem("This is too long. Shorten it and try again.");
+  if (redactSecrets(text).count) throw new ShareProblem(HOLDS_KEY);
+  const before = asksOf(room.entries() as Row[], at).find((x) => x.id === askId)?.replies.find((r) => r.by.id === me.id), row = before && room.get(before.id);
+  const id = before?.id ?? `r${newToken()}`, value: Reply = { v: 1, id, ask: askId, by: { id: me.id, name: me.name }, at, ...(picks.length ? { picks } : {}), ...(text ? { text } : {}) };
+  if (checkAsk(id, value) !== null) throw new ShareProblem("This answer can't be sent.");
+  await (row ? changeNow(room, signal, { op: "set", id, value, ifSeq: row.seq ?? 0 }) : add(room, id, value)).catch((e) => { throw roomy(e); });
+}
+
+/** The asker has what they needed. It stays for a day, closed, for those who answered. */
+export async function closeAsk(room: ListRoom, me: Person, id: string, signal: AbortSignal, at = Date.now()): Promise<void> {
+  ready(room);
+  const { row, ask } = askAt(room, id);
+  if (ask.by.id !== me.id) throw new ShareProblem("Only the person who asked can close this.");
+  if (ask.closed === undefined) await changeNow(room, signal, { op: "set", id, value: { ...ask, closed: Math.max(at, ask.at) }, ifSeq: row.seq ?? 0 });
+}
+
+/** Take a question off the list with everything answered to it. */
+export async function removeAsk(room: ListRoom, me: Person, role: string | undefined, id: string, signal: AbortSignal): Promise<void> {
+  ready(room);
+  const { row, ask } = askAt(room, id);
+  if (!mayRemove(ask, me.id, role)) throw new ShareProblem("Only the person who asked can remove this.");
+  await changeNow(room, signal, { op: "del", id, ifSeq: row.seq ?? 0 });
+  await dropAll(room, room.entries().filter((r) => (r.value as { ask?: unknown } | null)?.ask === id).map((r) => r.id));
+}
+const dropAll = async (room: ListRoom, ids: readonly string[]) => {
+  for (let i = 0; i < ids.length; i += 50) await room.batch(ids.slice(i, i + 50).map((id) => ({ op: "del" as const, id }))).catch(() => {});
+};
+export async function sweepAsks(room: ListRoom, me: Person, now = Date.now()): Promise<void> {
+  if (!room.readOnly && room.status === "live") await dropAll(room, staleAsks(room.entries() as Row[], me.id, now).slice(0, 100));
 }

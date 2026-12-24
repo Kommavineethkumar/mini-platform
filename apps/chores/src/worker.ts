@@ -5,8 +5,11 @@ import {
   type Chore, type ChoreFields, type ChoreRow, type PutOffBy,
 } from "./core";
 import { dateText, daysBetween, isDay, localDay } from "./days";
-import { doneScreen, dueWidget } from "./glances";
+import { doneScreen, dueWidget, findScreen } from "./glances";
 import { remind } from "./remind";
+import { entryProblem, ROOM, type SharedValue, waitingFor } from "./shared";
+import { readCopies, readHere } from "./teamCopy";
+import { type TeamChores, type TeamCopy, teamList } from "./teamGlance";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -18,6 +21,7 @@ type AddInput = ChoreFields & { lastDone?: string };
 
 export type Actions = {
   "chores.list.v1": { input: { filter?: "due" | "soon" | "all"; place?: string }; output: ChoreList };
+  "chores.team.v1": { input: Record<string, never>; output: TeamChores };
   "chores.last.v1": { input: Which & { limit?: number }; output: { chore: ChoreRow; answer: string; history: Entry[]; total: number } };
   "chores.done.v1": { input: Which & { date?: string; note?: string }; output: Changed & { date: string; already: boolean } };
   "chores.add.v1": { input: AddInput; output: Changed };
@@ -32,6 +36,7 @@ export type Actions = {
   "chores.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "chores.widget.due.v1": { input: Record<string, never>; output: WidgetData };
   "chores.launcher.done.v1": { input: { query?: string }; output: LauncherAnswer };
+  "chores.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
 const KEY = "chore:";
@@ -56,6 +61,11 @@ async function readGone(ctx: WorkerCtx): Promise<Gone[]> {
     return chore && isDay(v?.on) ? [{ on: v.on, chore }] : [];
   });
 }
+
+/** The shared chores of the team in front, as this device last read them. */
+const teamHere = (ctx: WorkerCtx, day: string) => readHere<SharedValue>(ctx, ROOM, entryProblem, day);
+/** The same for the widget and the launcher, where nothing said of the team may keep the person from their own chores. */
+const besides = async (ctx: WorkerCtx, day: string): Promise<TeamCopy | null> => { const c = await teamHere(ctx, day).catch(() => null); return c === "none" ? null : c; };
 
 async function idOf(ctx: WorkerCtx, i: Which): Promise<string> {
   if (typeof i.id === "string" && i.id) return i.id;
@@ -115,6 +125,11 @@ export default defineWorker<Actions>({
       places: [...new Map(rows.flatMap((r) => (r.place ? [[r.place.toLowerCase(), r.place] as const] : []))).values()].sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1)),
       deleted: gone.keys.length,
     };
+  },
+
+  async "chores.team.v1"(_input, ctx) {
+    const day = today();
+    return teamList(await teamHere(ctx, day), day);
   },
 
   async "chores.last.v1"(input, ctx) {
@@ -225,15 +240,28 @@ export default defineWorker<Actions>({
     return { chores: (await readGone(ctx)).sort((a, b) => (a.on < b.on ? 1 : -1)).map((g) => ({ id: g.chore.id, name: g.chore.name, when: g.on === day ? "deleted today" : `deleted ${dateText(g.on, day)}` })) };
   },
 
-  async "chores.remind.v1"(_input, ctx) { return remind(ctx, async (day) => reminderText((await readAll(ctx)).map((c) => rowOf(c, day)))); },
+  async "chores.remind.v1"(_input, ctx) {
+    return remind(ctx, async (day) => {
+      // What the shared chores say must not keep the person from hearing about their own.
+      const [all, teams] = await Promise.all([readAll(ctx), readCopies<SharedValue>(ctx, ROOM, entryProblem, day).catch(() => [])]);
+      const rows = all.map((c) => rowOf(c, day)), text = reminderText(rows, teams.reduce((n, t) => n + waitingFor(t.entries, t.me, day), 0));
+      return text ? { text, ...(reminderText(rows) ? {} : { side: "shared" }) } : null;
+    });
+  },
 
   async "chores.widget.due.v1"(_input, ctx) {
-    const day = today();
-    return dueWidget((await readAll(ctx)).map((c) => rowOf(c, day)), day);
+    const day = today(), [all, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    return dueWidget(all.map((c) => rowOf(c, day)), day, team);
   },
 
   async "chores.launcher.done.v1"(_input, ctx) {
-    const day = today();
-    return doneScreen((await readAll(ctx)).map((c) => rowOf(c, day)));
+    const day = today(), [all, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    return doneScreen(all.map((c) => rowOf(c, day)), day, team);
+  },
+
+  // Every chore, the team's too: Mini picks the ones that have the words.
+  async "chores.launcher.find.v1"(_input, ctx) {
+    const day = today(), [all, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    return findScreen(all.map((c) => rowOf(c, day)), day, team);
   },
 });
