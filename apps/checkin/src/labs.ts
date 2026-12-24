@@ -2,12 +2,12 @@
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 
-export interface Labs { leftOff: boolean; blockersStay: boolean }
+export interface Labs { leftOff: boolean; blockersStay: boolean; healthWeeks: boolean }
 
 /** Which experiments are on. Anything but a plain `true` reads as off. */
 export function readLabs(settings: unknown): Labs {
   const on = (key: string) => typeof settings === "object" && settings !== null && (settings as Record<string, unknown>)[key] === true;
-  return { leftOff: on("labsLeftOff"), blockersStay: on("labsBlockersStay") };
+  return { leftOff: on("labsLeftOff"), blockersStay: on("labsBlockersStay"), healthWeeks: on("labsHealthWeeks") };
 }
 
 export function useLabs(): Labs {

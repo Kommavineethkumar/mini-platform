@@ -8,6 +8,7 @@ import { useLabs } from "./labs";
 import { signedBy } from "./checkinBody";
 import { LeftOffCard, useLeftOff } from "./LeftOffCard";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
+import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
 import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
@@ -54,6 +55,7 @@ export function App() {
     const u = signedBy(confirmed, author);
     feedWrites.current++;
     leftOff.posted(u.id);
+    weeks.pick(null);
     setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
   };
   const [search, setSearch] = useState("");
@@ -380,7 +382,9 @@ export function App() {
     setForm(change);
     return true;
   } });
+  const sharedFeed = !personal(ctx) && !!ctx.project;
   const marked = useMarkedEntry(labs.blockersStay, ctx, view);
+  const weeks = useWeekFilter(labs.healthWeeks, ctx, feed, sharedFeed), shown = weeks.within(feed);
   const patch = (field: "done" | "next" | "blockers", value: string) => { draftRevision.current++; setForm(f => ({ ...f, [field]: value })); };
   const draftFromTasks = () => {
     const revision = draftRevision.current, scope = contextRevision.current;
@@ -584,7 +588,7 @@ export function App() {
         });
       }}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
       </div>
-      {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} shared={!personal(ctx) && !!ctx.project} onNotice={setNotice} onOpen={id => { setSearch(""); marked.open(id); }} />}
+      {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} shared={sharedFeed} onNotice={setNotice} onOpen={id => { setSearch(""); weeks.pick(null); marked.open(id); }} />}
       <div class="feed-head"><h2>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}</div>
       {feedError && <div class="actions">
         <ErrorNote error={feedError} />
@@ -594,9 +598,10 @@ export function App() {
       </div>}
       {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet." sub="Your check-ins show up here once you post one." action={<Button onClick={() => (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus()}>Write your first check-in</Button>} />}
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
+      {weeks.weeks && <HealthWeeks key={milestoneScope} filter={weeks} />}
       {feed && feed.length > 3 && <div class="feed-search" ref={searchBox}><Field ariaLabel="Search check-ins" placeholder="Search check-ins" icon="search" value={search} onInput={setSearch} trailing={search ? <IconButton icon="x" label="Clear search" onClick={() => setSearch("")} /> : <Kbd>/</Kbd>} /></div>}
-      {feed && search.trim() && !feed.some(u => matches(u, search)) && <Empty icon="search" title="No check-ins match" sub={`Nothing mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
-      {feed?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy"><IconButton icon="copy" label="Copy as text" onClick={() => {
+      {shown && search.trim() && !shown.some(u => matches(u, search)) && <Empty icon="search" title="No check-ins match" sub={`Nothing ${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
+      {shown?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy"><IconButton icon="copy" label="Copy as text" onClick={() => {
         void navigator.clipboard?.writeText(u.body).then(() => setNotice("Check-in copied."), () => setNotice("Could not copy this check-in."));
       }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time><p class="body">{u.body}</p></article>)}
     </section> : <section class="stack">
