@@ -256,6 +256,40 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("focus together at a time", async () => 
   } finally { globalThis.Date = Real; vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);
 
+it.skipIf(!process.env.MINI_E2E_BINARY)("a time for one block is moved", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cara"], apps: [APP] });
+  try {
+    const open = async (who: string) => openFocus(await t.of(who).mini(APP));
+    const asha = await open("Asha"), ben = await open("Ben"), cara = await open("Cara");
+    type Page = typeof asha;
+    const plans = (p: Page) => [...p.root.querySelectorAll(".coming li .coming-line")].map((l) => [...l.children].map((c) => c.textContent).join(" | "));
+    const chip = (p: Page) => p.root.querySelector<HTMLButtonElement>(".coming li button[aria-pressed]");
+    await asha.press("Propose a time");
+    await until("the form", () => asha.root.querySelector("fieldset"));
+    await asha.press("Propose");
+    for (const p of [ben, cara]) { (await until("I’m in", () => chip(p))).click(); await until("in", () => chip(p)?.getAttribute("aria-pressed") === "true"); }
+    await until("three in", () => plans(asha).join().includes("You, Ben and Cara are in"));
+    expect([ben, cara].map((p) => p.button("Change"))).toEqual([undefined, undefined]);
+    const room = await (await t.of("Cara").mini(APP)).collab.room("focus-plans", { presenceMs: 0 });
+    const at = () => Object.fromEntries(room.entries().map((e) => [t.people.find((p) => p.id === e.by)?.name, (e.value as { minutes: number }).minutes]));
+
+    // Asha makes it longer: only her own entry changes. Ben goes along with one press, and Cara stays with what she said.
+    await asha.press("Change");
+    const length = await until("the length", () => asha.root.querySelectorAll<HTMLSelectElement>("fieldset select")[1]);
+    length.value = "60"; length.dispatchEvent(new Event("change", { bubbles: true }));
+    await until("drawn", () => asha.root.querySelector("fieldset"));
+    (await until("Save", () => [...asha.root.querySelectorAll<HTMLButtonElement>("fieldset button")].find((b) => b.textContent === "Save"))).click();
+    for (const p of [ben, cara]) await until("the news", () => plans(p).some((l) => /are in \| Asha made it 60 min\. Change mine too$/.test(l)));
+    expect(at()).toEqual({ Asha: 60, Ben: 25, Cara: 25 });
+    await ben.press("Change mine too");
+    await until("Ben too", () => plans(asha).some((l) => /60 min.*You and Ben are in$/.test(l)));
+    expect(at()).toEqual({ Asha: 60, Ben: 60, Cara: 25 });
+    await until("Cara's two lines", () => plans(cara).some((l) => /25 min \| Only you are in \| Asha made it 60 min/.test(l)) && plans(cara).some((l) => /60 min \| Asha and Ben are in$/.test(l)));
+    room.close();
+    for (const p of [asha, ben, cara]) p.close();
+  } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 60_000);
+
 it.skipIf(!process.env.MINI_E2E_BINARY)("focus together at a time that repeats", async () => {
   // As above: only the pages' clock is moved on.
   const Real = globalThis.Date;

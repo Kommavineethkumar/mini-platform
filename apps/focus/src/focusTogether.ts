@@ -6,6 +6,10 @@
 // take a time away from the others: whoever proposed it can be out again like anyone else, those who are left keep it and read
 // that they do, and it is gone when nobody is in. No two people ever write the same entry either.
 //
+// So a plan is moved like that too: whoever was in it first says another time, length or words in their own entry, and what it was
+// before (`was`). The others are still in for the time they said, read on that line that it was moved, and go along with one press,
+// which writes their own entry. An older Focus does not know `was`, and shows two plans.
+//
 // Being in shares that one plan, and says so by the button. It does not turn on "Let others see when I'm focusing" (inFocus.ts):
 // this room never says that a timer runs. Whose an entry is comes from the `by` the Portal recorded.
 //
@@ -32,7 +36,10 @@ const NAME_MAX = 200;
 const TAG = /^[a-z0-9]{1,24}$/;
 
 /** What each person who is in writes. `start` is a time everywhere, in ms, so each reader sees it in their own zone. */
-export interface InValue { start: number; minutes: number; words: string; name: string }
+export interface InValue extends Terms { name: string; /** What they moved it from, the last few, newest last. */ was?: readonly Terms[] }
+export interface Terms { start: number; minutes: number; words: string }
+/** How many times somebody may still be in for that a plan was moved from. */
+const WAS_FEW = 3;
 export interface InEntry { id: string; by: string; at: number; value: InValue; pending?: true }
 
 export interface PlanRow {
@@ -51,6 +58,8 @@ export interface PlanRow {
   waiting: boolean;
   others: { id: string; name: string }[];
   names: string[];
+  /** Somebody who was in this one moved it: where to, and what that plan is called here. */
+  moved?: Terms & { by: string; name: string; key: string };
   /** This is one time of a plan that repeats (repeatPlans.ts). */
   series?: PlanSeries;
 }
@@ -97,28 +106,47 @@ export const cleanWords = (text: string): string => cut(text.replace(UNSAFE, " "
 export function planProblem(id: string, value: unknown): string | null {
   if (!TAG.test(id.split(":", 1)[0] ?? "")) return "id";
   if (!isObj(value)) return "not a plan";
+  const terms = termsProblem(value);
+  if (terms) return terms;
+  if (value.was !== undefined && !(Array.isArray(value.was) && value.was.length <= WAS_FEW && value.was.every((w) => isObj(w) && !termsProblem(w)))) return "was";
+  return typeof value.name === "string" && value.name.length <= NAME_MAX ? null : "name";
+}
+function termsProblem(value: Record<string, unknown>): string | null {
   if (typeof value.start !== "number" || !Number.isSafeInteger(value.start) || value.start <= 0 || value.start % MINUTE !== 0) return "start";
   if (typeof value.minutes !== "number" || !Number.isInteger(value.minutes) || value.minutes < PLAN_SHORTEST || value.minutes > BLOCK_MAX) return "minutes";
   // Sent as they are shown, so that two people who are in the same plan say the same.
-  if (typeof value.words !== "string" || cleanWords(value.words) !== value.words) return "words";
-  return typeof value.name === "string" && value.name.length <= NAME_MAX ? null : "name";
+  return typeof value.words !== "string" || cleanWords(value.words) !== value.words ? "words" : null;
 }
 
 export const entryId = (tag: string, me: string): string => `${tag}:${me}`;
-export const inValue = (p: { start: number; minutes: number; words: string }, name: string): InValue => ({ start: p.start, minutes: p.minutes, words: p.words, name: cut(name, NAME_MAX) });
+const termsOf = (p: Terms): Terms => ({ start: p.start, minutes: p.minutes, words: p.words });
+export const planKey = (tag: string, p: Terms): string => JSON.stringify([tag, p.start, p.minutes, p.words]);
+export const inValue = (p: Terms, name: string): InValue => ({ start: p.start, minutes: p.minutes, words: p.words, name: cut(name, NAME_MAX) });
 
-const endOf = (v: InValue) => v.start + v.minutes * MINUTE;
+/** This person's entry with other terms. What it was is kept while others may still be in for it, and not once it is that again. */
+export function movedValue(mine: InValue, to: Terms, name: string, others: boolean): InValue {
+  const key = planKey("", to), was = [...(mine.was ?? []), ...(others ? [termsOf(mine)] : [])];
+  const kept = was.filter((w, i) => planKey("", w) !== key && was.findIndex((x) => planKey("", x) === planKey("", w)) === i).slice(-WAS_FEW);
+  return { ...inValue(to, name), ...(kept.length ? { was: kept } : {}) };
+}
+
+const endOf = (v: Terms) => v.start + v.minutes * MINUTE;
 
 /** Every plan for one time that is not over, soonest first. People are in the order they said they are in. */
 export function planRows(entries: readonly InEntry[], me: string | undefined, now: number): PlanRow[] {
-  const rows = new Map<string, PlanRow>();
+  const rows = new Map<string, PlanRow>(), movedAt = new Map<string, number>();
   const good = entries.filter((e) => e.id.slice(e.id.indexOf(":") + 1) === e.by && endOf(e.value) > now && e.value.start - now <= FARTHEST);
   for (const e of [...good].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))) {
-    const { start, minutes, words, name } = e.value, tag = e.id.split(":", 1)[0] ?? "", key = JSON.stringify([tag, start, minutes, words]);
+    const { start, minutes, words, name } = e.value, tag = e.id.split(":", 1)[0] ?? "", key = planKey(tag, e.value);
     const row = rows.get(key) ?? { key, tag, start, end: endOf(e.value), minutes, words, me: false, first: e.by === me, waiting: false, others: [], names: [] };
     if (e.by === me) { row.me = true; row.waiting = e.pending === true; }
     else { row.others.push({ id: e.by, name: cleanName(name) }); row.names.push(cleanName(name)); }
     rows.set(key, row);
+  }
+  // The latest one to move it is the one that is told.
+  for (const e of good) for (const w of e.by !== me && e.value.start > now ? e.value.was ?? [] : []) {
+    const tag = e.id.split(":", 1)[0] ?? "", key = planKey(tag, e.value), row = rows.get(planKey(tag, w));
+    if (row && row.key !== key && (row.moved === undefined || e.at >= (movedAt.get(row.key) ?? 0))) { row.moved = { ...termsOf(e.value), by: e.by, name: cleanName(e.value.name), key }; movedAt.set(row.key, e.at); }
   }
   return [...rows.values()].sort((a, b) => a.start - b.start || a.key.localeCompare(b.key));
 }
@@ -204,6 +232,11 @@ export function dayInLine(start: number, now: number): string {
 export function whenWords(start: number, now: number, timeOf: (ms: number) => string): string {
   const day = dayInLine(start, now);
   return day === "today" ? timeOf(start) : `${day.replace(/^tomorrow$/, "Tomorrow")} at ${timeOf(start)}`;
+}
+/** What somebody did to a plan when they moved it, after their name: "moved it to 4:00 PM", "made it 60 min". */
+export function movedWords(row: Terms, to: Terms, now: number, timeOf: (ms: number) => string): string {
+  if (to.start !== row.start) return `moved it to ${whenInLine(to.start, now, timeOf)}${to.minutes !== row.minutes ? `, for ${to.minutes} min` : ""}`;
+  return to.minutes !== row.minutes ? `made it ${to.minutes} min` : "changed what it is for";
 }
 /** The same inside a sentence. */
 export const whenInLine = (start: number, now: number, timeOf: (ms: number) => string): string => whenWords(start, now, timeOf).replace(/^Tomorrow/, "tomorrow");

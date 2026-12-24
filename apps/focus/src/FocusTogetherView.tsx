@@ -6,7 +6,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { timeOfDay } from "./BarDryRun";
 import { useMinute } from "./BlockPlanView";
-import { dayInLine, draftTime, justNow, newDraft, planLengths, PLANS_EACH, whenInLine, whenWords, WORDS_MAX, type PlanDraft, type PlanRow, type PlanSeries } from "./focusTogether";
+import { cleanWords, dayInLine, draftTime, justNow, movedWords, newDraft, planKey, planLengths, PLANS_EACH, whenInLine, whenWords, WORDS_MAX, type PlanDraft, type PlanRow, type PlanSeries } from "./focusTogether";
 import { people, peopleWords } from "./inFocus";
 import { clashWords } from "./nextEvent";
 import { timeInLine, useClash } from "./NextEventView";
@@ -18,6 +18,8 @@ import { UNDO_MS, type Care, type FocusTogether } from "./useFocusTogether";
 /** How many plans show before "Show 2 more". */
 const FEW = 3;
 const FULL = { mine: `You have proposed ${PLANS_EACH} times, the most at once.`, all: "Enough plans are coming up here for now. Join one of them, or propose one later." };
+
+const BEGUN = "That time has begun, so nothing was changed.", NOT_IN = "You are not in that plan any more, so nothing was changed.";
 
 const hasSeries = (r: PlanRow): r is PlanRow & { series: PlanSeries } => r.series !== undefined;
 const Names = ({ me, names }: { me: boolean; names: string[] }) => <>{people({ me, names }).map((p, i) => (p.name ? <bdi key={i}>{p.text}</bdi> : p.text))}</>;
@@ -51,15 +53,22 @@ const firstOf = (d: Writing, now: number): { start: number; tomorrow?: boolean; 
   return days ? repeatFrom({ time: d.time, days, minutes: d.minutes, zone: zoneHere() }, now) : draftTime(d, now);
 };
 
-/** A plan that repeats, as the form has it when it is about to be changed. */
-const formOf = (r: PlanRow & { series: PlanSeries }): Writing => {
-  const { days } = r.series, at = wallAt(r.start).at;
-  return { time: [Math.floor(at / 60), at % 60].map((n) => String(n).padStart(2, "0")).join(":"), tomorrow: false, minutes: r.minutes, words: r.words, often: days.join() === WEEKDAYS.join() ? "weekdays" : "days", days };
+/** A plan as the form has it when it is about to be changed. */
+const formOf = (r: PlanRow): Writing => {
+  const days = r.series?.days, at = wallAt(r.start).at;
+  return { time: [Math.floor(at / 60), at % 60].map((n) => String(n).padStart(2, "0")).join(":"), tomorrow: dayInLine(r.start, Date.now()) !== "today", minutes: r.minutes, words: r.words, ...(days ? { often: days.join() === WEEKDAYS.join() ? "weekdays" as const : "days" as const, days } : {}) };
 };
-type Change = { row: PlanRow & { series: PlanSeries }; look: (d: Writing) => ReturnType<FocusTogether["changing"]> };
+/** What stands for a plan while this page is open: its entry, or for one time what it says. */
+const planId = (r: PlanRow) => r.series?.id ?? r.key;
+type Change = { row: PlanRow; look: (d: Writing) => ReturnType<typeof firstOf> };
+/** The same for a plan for one time: when it would be, and whether that is what it is already. */
+const movedTo = (r: PlanRow, d: Writing, now: number): ReturnType<typeof firstOf> => {
+  const at = draftTime(d, now);
+  return at && { ...at, same: planKey(r.tag, { start: at.start, minutes: d.minutes, words: cleanWords(d.words) }) === r.key };
+};
 
 function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, onSend, onClose }: {
-  /** The person's plan that it changes; without it, the form proposes one. */ change?: Change;
+  /** The person's plan that it changes, one that repeats or one for one time; without it, the form proposes one. */ change?: Change;
   draft: Writing; /** Just now, by a press: the first field gets the keyboard. */ opened: boolean; lengths: number[]; coming: PlanRow[]; place: string;
   /** What changes, on top of what is written by then. Any problem said before goes with it. */ onChange: (patch: Partial<Writing>) => void; onSend: (start: number, d: Writing, repeat?: Repeat) => void; onClose: () => void;
 }) {
@@ -67,8 +76,8 @@ function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, 
   const time = useRef<HTMLInputElement>(null), words = useRef<HTMLInputElement>(null), composing = useRef(false), picks = useRef<HTMLDivElement>(null);
   useEffect(() => { if (opened) time.current?.focus(); }, []);
   const days = daysOf(draft), when: ReturnType<typeof firstOf> = change ? change.look(draft) : firstOf(draft, now), start = when?.start;
-  const others = coming.filter((r) => !change || r.series?.id !== change.row.series.id), same = others.find((r) => r.start === start && r.me) ?? others.find((r) => r.start === start);
-  const people = change?.row.series.people ?? [], to = people.find((p) => p.id === draft.to);
+  const others = coming.filter((r) => !change || planId(r) !== planId(change.row)), same = others.find((r) => r.start === start && r.me) ?? others.find((r) => r.start === start);
+  const people = change?.row.series?.people ?? [], moving = change && !change.row.series ? change.row : undefined, to = people.find((p) => p.id === draft.to);
   const clash = useClash(start, (start ?? 0) + draft.minutes * 60_000);
   const send = () => {
     if (composing.current) return;
@@ -77,7 +86,7 @@ function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, 
     if (!at) { onChange({ ...d, problem: "Choose a time." }); time.current?.focus(); return; }
     if (draft.to && !to) { const { to: _gone, ...mine } = d; onChange({ ...mine, to: "", problem: "They are not in it any more, so you would still plan it. Choose somebody else, or save it as it is." }); return; }
     // The time can pass while the form is open: then it is tomorrow's, which the person has not seen yet.
-    if (when && !days && at.tomorrow !== when.tomorrow) { onChange({ ...d, tomorrow: true, problem: `${timeOfDay(at.start)} has passed today, so this is for tomorrow now. Change it, or propose it as it is.` }); time.current?.focus(); return; }
+    if (when && !days && at.tomorrow !== when.tomorrow) { onChange({ ...d, tomorrow: true, problem: `${timeOfDay(at.start)} has passed today, so this is for tomorrow now. Change it, or ${change ? "save" : "propose"} it as it is.` }); time.current?.focus(); return; }
     onSend(at.start, d, at.repeat);
   };
   const enter = (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) send(); } };
@@ -93,7 +102,7 @@ function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, 
       <label key="length">Length<select class="inp" value={String(draft.minutes)} onChange={(e) => onChange({ minutes: Number(e.currentTarget.value) })}>
         {lengths.map((n) => <option key={n} value={String(n)}>{n} min</option>)}
       </select></label>
-      <label key="often">How often<select class="inp" value={draft.often ?? "once"} onChange={(e) => {
+      {!moving && <label key="often">How often<select class="inp" value={draft.often ?? "once"} onChange={(e) => {
         const often = e.currentTarget.value as Often;
         // The day it would have been is chosen already.
         onChange({ often, ...(often === "days" && !draft.days ? { days: [weekdayOf(wallAt(start ?? now).date)] } : {}) });
@@ -101,7 +110,7 @@ function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, 
         {!change && <option value="once">Once</option>}
         <option value="weekdays">Every weekday</option>
         <option value="days">Chosen days</option>
-      </select></label>
+      </select></label>}
       {people.length > 0 && <label key="to">Planned by<select class="inp" value={to?.id ?? ""} onChange={(e) => onChange({ to: e.currentTarget.value })}>
         <option value="">You</option>
         {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -118,7 +127,8 @@ function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, 
       {spare <= 15 && <span class="note-spare">{spare} left</span>}
     </div>
     <p id={`${id}-c`} class="note-line propose-clash" role="status">{same ? <><Names me={same.me} names={same.names} /> {same.me || same.names.length > 1 ? "are" : "is"} in for {timeInLine(same.start)} already.</> : clash ? clashWords(clash, timeInLine) : ""}</p>
-    {change ? <p id={`${id}-d`} class="note-line">{start === undefined || when?.same ? "" : `From ${whenInLine(start, now, timeInLine)} on. `}Whoever is in every time stays in, and reads what you changed.{to && <> <bdi>{to.name}</bdi> can change it and stop it from now on, and you cannot.</>}</p>
+    {moving ? <p id={`${id}-d`} class="note-line">{moving.names.length ? <>You are in for what you save here. <Names me={false} names={moving.names} /> {moving.names.length > 1 ? "stay" : "stays"} in for {whenInLine(moving.start, now, timeInLine)}, {moving.names.length > 1 ? "read" : "reads"} what you changed, and can change theirs with one press.</> : <>Everyone in <bdi>{place}</bdi> sees it as you save it.</>}</p>
+      : change ? <p id={`${id}-d`} class="note-line">{start === undefined || when?.same ? "" : `From ${whenInLine(start, now, timeInLine)} on. `}Whoever is in every time stays in, and reads what you changed.{to && <> <bdi>{to.name}</bdi> can change it and stop it from now on, and you cannot.</>}</p>
       : <p id={`${id}-d`} class="note-line">Everyone in <bdi>{place}</bdi> sees this with your name, and you are in. Nothing starts by itself.{days && start !== undefined && ` The first time is ${whenInLine(start, now, timeInLine)}. People in another time zone see it in theirs.`}</p>}
     {draft.problem && <p role="alert" class="note-line note-problem">{draft.problem}</p>}
     <div class="note-acts">
@@ -147,7 +157,7 @@ export function ComingUp({ together, show, place, usual, lengths }: {
   const { coming, mayWrite, full, offline } = together;
   const id = useId();
   /** The plan the person is changing. `turn`: the change it had when they opened it; without it, the one on its line when they save. */
-  const [editing, setEditing] = useState<{ id: string; turn?: number; draft: Writing }>(), edited = editing && coming.filter(hasSeries).find((r) => r.series.id === editing.id && r.first);
+  const [editing, setEditing] = useState<{ id: string; turn?: number; once?: PlanRow; draft: Writing }>(), edited = editing && coming.find((r) => planId(r) === editing.id && r.first && (r.series || r.me));
   const [all, setAll] = useState(false), few = coming.slice(0, FEW), shown = all || (edited && !few.includes(edited)) ? coming : few;
   const [draft, setDraft] = useState<Writing>(), written = useRef(draft);
   written.current = draft;
@@ -192,6 +202,8 @@ export function ComingUp({ together, show, place, usual, lengths }: {
     const words = mine.flatMap((r) => {
       const old = was.get(r.key);
       if (!old) return [];
+      const { moved } = r;
+      if (moved && old.some((o) => o.id === moved.by) && !r.others.some((o) => o.id === moved.by)) return [`${moved.name} ${movedWords(r, moved, now, timeOfDay)}.`];
       return [...r.others.filter((o) => !old.some((x) => x.id === o.id)).map((o) => `${o.name} is in for ${when(r)}.`),
         ...old.filter((o) => !r.others.some((x) => x.id === o.id)).map((o) => `${o.name} is not in for ${when(r)} any more.`)];
     });
@@ -306,12 +318,32 @@ export function ComingUp({ together, show, place, usual, lengths }: {
     if (!refused(r, came) && to) tell(r, `${to.name} has this plan now.`);
     else if (came.did === "done") setSaid("Your plan is saved.");
   };
+  /** The same for a plan for one time. It is another line from then on, and the keyboard goes there. */
+  const move = async (r: PlanRow, start: number, d: Writing) => {
+    if (saving.current) return;
+    saving.current = true;
+    begin();
+    const to = { start, minutes: d.minutes, words: cleanWords(d.words) }, came = await together.move(r, to);
+    saving.current = false;
+    if (came === "failed") { setEditing((e) => e && { ...e, draft: { ...d, problem: "That was not saved. Try again." } }); return; }
+    if (came === "done") { endEdit(planKey(r.tag, to)); setSaid("Your plan is saved."); }
+    else { endEdit(planId(r)); setLost(came === "begun" ? BEGUN : NOT_IN); }
+  };
+  const goAlong = async (r: PlanRow) => {
+    begin();
+    const to = coming.find((x) => x.key === r.moved?.key);
+    if (!r.moved || r.moved.start <= Date.now()) { together.look(); return; }
+    back.current = { plan: r.moved.key };
+    if (await together.join(to ?? { ...r, ...r.moved })) setSaid(`You are in for ${whenInLine(r.moved.start, Date.now(), timeOfDay)}.`);
+    else unsaved();
+  };
   // Somebody else has it, or it has stopped, while the form was open: the form cannot do anything any more, and says so by going.
-  const lostEdit = editing && !edited && together.here && show && !saving.current ? editing : undefined;
+  const lostEdit = editing && !edited && (together.here || (editing.once && editing.once.start <= now)) && show && !saving.current ? editing : undefined;
   useEffect(() => {
     if (!lostEdit) return;
     const now = coming.filter(hasSeries).find((r) => r.series.id === lostEdit.id);
     endEdit(lostEdit.id);
+    if (lostEdit.once) { setLost(lostEdit.once.start <= Date.now() ? BEGUN : NOT_IN); return; }
     setLost(now ? `${now.series.planner} has this plan now, so nothing was changed.` : "The plan you were changing has stopped.");
   }, [lostEdit]);
 
@@ -322,22 +354,26 @@ export function ComingUp({ together, show, place, usual, lengths }: {
       <h2 id={`${id}-h`}>Coming up</h2>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
       <ul role="list" aria-labelledby={`${id}-h`}>
-        {shown.map((r, i) => <li key={r.series?.id ?? r.key} data-plan={r.series?.id} title={r.names.length > 2 ? r.names.join(", ") : undefined}>
+        {shown.map((r, i) => <li key={r.series?.id ?? r.key} data-plan={planId(r)} title={r.names.length > 2 ? r.names.join(", ") : undefined}>
           <span class="in-focus-line coming-line">
             <span><span class="in-focus-who">{whenWords(r.start, now, timeInLine)}{r.series && `, ${daysWords(r.series.days)}`}</span>, <span class="in-focus-until">{r.minutes} min</span></span>
             {r.words && <bdi class="coming-words">{r.words}</bdi>}
             <span><WhoIsIn row={r} offline={offline} place={place} /></span>
+            {r.moved && r.me && <span class="coming-news"><bdi>{r.moved.name}</bdi> {movedWords(r, r.moved, now, timeInLine)}.{mayWrite && <> <LinkButton size="inline" label={`Change mine too, and be in for ${whenInLine(r.moved.start, now, timeOfDay)}, ${r.moved.minutes} minutes`} onClick={() => void goAlong(r)}>Change mine too</LinkButton></>}</span>}
             {hasSeries(r) && <RepeatNotes row={r} told={told?.id === r.series.id ? told.text : undefined} mayWrite={mayWrite} onOk={() => void ok(r, i)} onPutBack={(date, day) => void skip(r, date, day, false)} />}
           </span>
           {/* One button all along, so the keyboard stays on it when somebody else comes or goes. */}
-          {mayWrite && (editing && hasSeries(r) && edited?.key === r.key
-            ? <ProposeForm draft={editing.draft} opened={opened.current} change={{ row: r, look: (d) => together.changing(r, formFrom(d)) }} lengths={planLengths([...lengths, r.minutes, editing.draft.minutes])} coming={coming} place={place}
-              onChange={(patch) => setEditing((e) => { if (!e) return e; const { problem: _said, ...rest } = e.draft; return { ...e, draft: { ...rest, ...patch } }; })} onSend={(_start, d) => void change(r, d)} onClose={() => endEdit(r.series.id)} />
+          {mayWrite && (editing && edited?.key === r.key
+            ? <ProposeForm draft={editing.draft} opened={opened.current} change={{ row: r, look: (d) => (hasSeries(r) ? together.changing(r, formFrom(d)) : movedTo(r, d, Date.now())) }} lengths={planLengths([...lengths, r.minutes, editing.draft.minutes])} coming={coming} place={place}
+              onChange={(patch) => setEditing((e) => { if (!e) return e; const { problem: _said, ...rest } = e.draft; return { ...e, draft: { ...rest, ...patch } }; })} onSend={(start, d) => void (hasSeries(r) ? change(r, d) : move(r, start, d))} onClose={() => endEdit(planId(r))} />
             : hasSeries(r)
             ? <RepeatActs row={r} when={when(r)} describedBy={`${id}-d`} onSay={(what) => void say(r, what, i)} onTakeBack={() => void takeBack(r, i)} onSkip={() => void skip(r, r.series.date, dayInLine(r.start, Date.now()), true)} onChange={() => { opened.current = true; begin(); setEditing({ id: r.series.id, turn: r.series.turn, draft: formOf(r) }); }} onTake={() => void take(r)} onStop={() => void stop(r)} />
-            : r.me && !r.names.length
-            ? <Chip size="sm" label={`Take back your plan for ${when(r)}`} title="Nobody else is in, so the plan goes" onClick={() => void press(r, i)}>Take it back</Chip>
-            : <Chip size="sm" {...(r.me ? { tone: "ok" } : {})} pressed={r.me} label={`I’m in for ${when(r)}, ${r.minutes} minutes, with ${peopleWords({ me: false, names: r.names })}`} title={r.me ? "You are in. Press to take it back" : "Say that you are in"} describedBy={r.me ? undefined : `${id}-d`} onClick={() => void press(r, i)}>I’m in</Chip>)}
+            : <span class="in-focus-acts">
+              {r.me && r.first && !r.moved && <LinkButton tone="muted" label={`Change your plan for ${when(r)}`} onClick={() => { opened.current = true; begin(); setEditing({ id: r.key, once: r, draft: formOf(r) }); }}>Change</LinkButton>}
+              {r.me && !r.names.length
+              ? <Chip size="sm" label={`Take back your plan for ${when(r)}`} title="Nobody else is in, so the plan goes" onClick={() => void press(r, i)}>Take it back</Chip>
+              : <Chip size="sm" {...(r.me ? { tone: "ok" } : {})} pressed={r.me} label={`I’m in for ${when(r)}, ${r.minutes} minutes, with ${peopleWords({ me: false, names: r.names })}`} title={r.me ? "You are in. Press to take it back" : "Say that you are in"} describedBy={r.me ? undefined : `${id}-d`} onClick={() => void press(r, i)}>I’m in</Chip>}
+            </span>)}
         </li>)}
       </ul>
       {coming.length > FEW && <LinkButton tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${coming.length - FEW} more`}</LinkButton>}
