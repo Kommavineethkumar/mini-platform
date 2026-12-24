@@ -4,6 +4,7 @@ import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
 import { appName, type Book, categoryName, type Entry, signed, sum } from "./book";
 import { currencyOf } from "./currencies";
 import { addMonths, dayInWords, dayTitle, monthName, monthOf, monthTitle } from "./days";
+import { monthText } from "./forNote";
 import { entriesWord } from "./importPlan";
 import { plainMoney, toDecimal } from "./money";
 import { byCategory, compareWords, limitShort, limitWords, type Say, soFar } from "./month";
@@ -27,6 +28,8 @@ export interface MonthOut {
   entries: EntryOut[];
   /** How many entries were left out by `limit`. */
   more: number;
+  /** The total, the comparison and the categories in words; empty for a month without entries. */
+  text: string;
 }
 
 export const sayIn = (book: Book): Say => (minor) => plainMoney(minor, book.cash);
@@ -56,13 +59,14 @@ export function monthOut(month: string, entries: readonly Entry[], before: reado
   const say = sayIn(book), total = sum(entries), running = month === monthOf(today);
   const compared = before.length && entries.length && month <= monthOf(today) ? { now: soFar(entries, running, today), before: soFar(before, running, today) } : null;
   const dec = (n: number): number => toDecimal(n, book.cash);
+  const comparison = compared ? compareWords(compared.now, compared.before, month, today, say) : null, limitNote = book.limit === null ? null : limitWords(total, book.limit, month, today, book.cash, say);
   return {
     month, currency: currencyOut(book), total: dec(total), count: entries.length, limit: book.limit === null ? null : dec(book.limit),
-    comparison: compared ? compareWords(compared.now, compared.before, month, today, say) : null,
-    limitNote: book.limit === null ? null : limitWords(total, book.limit, month, today, book.cash, say),
+    comparison, limitNote,
     compared: compared ? { now: dec(compared.now), before: dec(compared.before) } : null,
     byCategory: byCategory(entries, book, limitedFor(month, today)).map((c) => ({ name: c.name, total: dec(c.total), count: c.count, limit: c.limit === null ? null : dec(c.limit) })),
     entries: entries.slice(0, limit).map((e) => entryOut(e, book)), more: Math.max(0, entries.length - limit),
+    text: monthText(month, entries, book, today, [comparison, limitNote], say),
   };
 }
 

@@ -1,6 +1,7 @@
 // The Recipes tab, by the chore: which group a recipe stands in, what a search finds, and the few recipes worth offering first.
 // Pure: no DOM, no storage. The view is ui/Gallery.tsx.
 import { type Category, type Recipe, type Routine, AGENT_APP, CATEGORIES, OWN_ACTIONS, appInfo } from "./core";
+import { doesWithout } from "./stepFail";
 
 // ---------------------------------------------------------------- groups
 
@@ -10,6 +11,7 @@ export const GROUPS = [
   { id: "tidy", label: "Keep things tidy" },
   { id: "back", label: "Look back" },
   { id: "plan", label: "Plan and share" },
+  { id: "home", label: "Home and life" },
   { id: "web", label: "Reading and web" },
   { id: "code", label: "Code" },
 ] as const;
@@ -22,6 +24,8 @@ const CHORE_OF: ReadonlyMap<string, Chore> = new Map<string, Chore>([
   ["copy-folder-today", "tidy"], ["copy-file-today", "tidy"], ["folder-list", "tidy"], ["save-note-as-file", "tidy"],
   ["daily-standup", "back"], ["daily-log", "back"], ["weekly-wrap-up", "back"],
   ["day-sheet", "plan"], ["open-todos", "plan"], ["forgotten-todos", "plan"], ["checklist-again", "plan"], ["carry-open-todos", "plan"], ["focus-and-log", "plan"], ["board-update", "plan"], ["team-board-standup", "plan"],
+  ["week-at-home", "home"], ["bills-next-week", "home"], ["shopping-for-week", "home"], ["chores-this-week", "home"], ["people-to-greet", "home"],
+  ["return-or-claim", "home"], ["before-my-trip", "home"], ["money-this-month", "home"], ["habits-this-week", "home"],
   ["watch-page", "web"], ["summarise-page", "web"], ["read-later-digest", "web"], ["weekly-reading-digest", "web"],
   ["tabs-to-note", "web"], ["week-of-bookmarks", "web"], ["pages-i-read", "web"], ["open-my-pages", "web"],
   ["explain-terminal-error", "code"], ["review-file", "code"], ["what-i-committed", "code"],
@@ -35,15 +39,25 @@ const groupLabel = (id: GroupId): string => GROUPS.find((g) => g.id === id)?.lab
 // ---------------------------------------------------------------- what a recipe needs
 
 export const usesAgent = (r: Pick<Recipe, "prompt">): boolean => r.prompt.trim() !== "";
+const appOf = (s: Pick<Recipe["steps"][number], "action">): string => `dev.mini.${s.action.split(".")[0]}`;
 const appName = (id: string): string => { const { name } = appInfo(id); return name.charAt(0).toUpperCase() + name.slice(1); };
 
 /** What a recipe does, in its first sentence: the rest of the description is in its sheet. */
 export const promiseOf = (r: Pick<Recipe, "description">): string => /^.*?[.!?](?=\s+\S)/s.exec(r.description.trim())?.[0] ?? r.description.trim();
 
-/** The apps a recipe needs that are not here, by name. None while it is not known what is installed. */
-export function missingApps(r: Pick<Recipe, "apps" | "prompt">, installed: ReadonlySet<string>): string[] {
+/**
+ * The apps a recipe needs that are not here, by name. None while it is not known what is installed. Of the apps it goes on
+ * without, one is enough: with none of them it would find nothing, so then they are named as a choice. Not when an app it needs
+ * finds something too, as Trips does for a trip.
+ */
+export function missingApps(r: Pick<Recipe, "apps" | "prompt" | "steps">, installed: ReadonlySet<string>): string[] {
   if (!installed.size) return [];
-  return [...new Set(usesAgent(r) ? [...r.apps, AGENT_APP] : r.apps)].filter((a) => !installed.has(a)).map((a) => (a === AGENT_APP ? "the Agent" : appName(a)));
+  const optional = r.apps.filter((a) => doesWithout(r, a)), needed = r.apps.filter((a) => !optional.includes(a));
+  const missing = [...new Set(usesAgent(r) ? [...needed, AGENT_APP] : needed)].filter((a) => !installed.has(a)).map((a) => (a === AGENT_APP ? "the Agent" : appName(a)));
+  const last = r.steps.map((x) => optional.includes(appOf(x))).lastIndexOf(true), finds = r.steps.slice(0, Math.max(last, 0)).some((x) => needed.includes(appOf(x)));
+  if (!optional.length || finds || optional.some((a) => installed.has(a))) return missing;
+  const names = optional.map(appName), end = names.length > 3 ? `${names.length - 2} others` : names.at(-1);
+  return [...missing, names.length > 1 ? `${names.slice(0, names.length > 3 ? 2 : -1).join(", ")} or ${end}` : names[0] ?? ""];
 }
 
 export interface RecipeGroup { id: GroupId; label: string; recipes: Recipe[] }
@@ -76,6 +90,14 @@ const SAME: readonly (readonly string[])[] = [
   ["terminal", "command line", "shell", "console"],
   ["agent", "ai", "assistant"],
   ["team", "board", "colleague"],
+  ["bill", "payment", "subscription", "rent"],
+  ["money", "spending", "budget", "expense", "cost"],
+  ["shopping", "grocery", "groceries"],
+  ["dinner", "meal", "food", "cook"],
+  ["chore", "housework", "cleaning"],
+  ["trip", "travel", "holiday", "vacation", "packing"],
+  ["birthday", "friend", "family", "people"],
+  ["warranty", "warranties", "guarantee", "refund"],
 ];
 const SMALL = new Set(["a", "an", "and", "for", "in", "into", "my", "of", "on", "the", "this", "to", "with"]);
 
@@ -134,11 +156,12 @@ export interface Here {
   routines: readonly Pick<Routine, "recipeId">[];
 }
 
-/** Could it run here now: its apps are installed and every action it names is there? */
+/** Could it run here now: its apps are installed and every action it names is there, but for a step it goes on without? */
 function works(r: Recipe, here: Here): boolean {
   const known = new Set([...OWN_ACTIONS, ...here.actions].map((a) => a.id));
+  const without = new Set(r.prompt.trim() ? [] : r.steps.filter((s) => s.onFail === "carry").map((s) => s.action));
   return !missingApps(r, new Set(here.actions.map((a) => a.appId))).length
-    && [...r.steps.map((s) => s.action), ...r.actions.filter((a) => !a.endsWith(".*"))].every((a) => known.has(a));
+    && [...r.steps.map((s) => s.action), ...r.actions.filter((a) => !a.endsWith(".*"))].every((a) => known.has(a) || without.has(a));
 }
 /** How easy a start it is, 0 the easiest: no AI model, nothing to fill in, nothing beyond what Mini asks about, not a tool for one trade. */
 const effort = (r: Recipe): number => (usesAgent(r) ? 4 : 0) + (r.mode === "full" ? 2 : 0) + (r.inputs.some((i) => i.required && !i.default) ? 1 : 0) + (groupOf(r) === "code" || r.category === "team" ? 1 : 0);

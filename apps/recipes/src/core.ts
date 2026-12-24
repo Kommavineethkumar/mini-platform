@@ -7,6 +7,7 @@ import { type BotLookInfo, botLookOf } from "@mini/types";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
+import { HOME } from "./ready/home";
 import { TIDY } from "./ready/tidy";
 import { WORK } from "./ready/work";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
@@ -276,6 +277,15 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.schedule": { name: "Schedule", icon: "cal" },
   "dev.mini.focus": { name: "Focus", icon: "clock" },
   "dev.mini.platform": { name: "Mini", icon: "box" },
+  "dev.mini.belongings": { name: "Belongings", icon: "tag" },
+  "dev.mini.bills": { name: "Bills", icon: "bell" },
+  "dev.mini.chores": { name: "Chores", icon: "check" },
+  "dev.mini.cookbook": { name: "Cookbook", icon: "book" },
+  "dev.mini.habits": { name: "Habits", icon: "refresh" },
+  "dev.mini.keepintouch": { name: "Keep in touch", icon: "chat" },
+  "dev.mini.sharedcosts": { name: "Shared costs", icon: "users" },
+  "dev.mini.spending": { name: "Spending", icon: "chart" },
+  "dev.mini.trips": { name: "Trips", icon: "map" },
 };
 export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
 
@@ -425,6 +435,7 @@ export const BUILTIN: Recipe[] = [
   },
   ...TIDY,
   ...WORK,
+  ...HOME,
 ];
 
 // ---------------------------------------------------------------- validation
