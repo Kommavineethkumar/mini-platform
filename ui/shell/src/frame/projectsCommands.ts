@@ -3,13 +3,14 @@ import { labProjects } from "../state/labSignals";
 import { currentProject, enterProject, leaveProject, newProject, projectPick, projects, projectsLocked } from "../state/projectsStore";
 import { insideWords } from "../state/projects";
 import { appName, entries } from "../state/sidebar";
-import { paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
+import { isRuntimeWindow, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
 
 type PaletteRow = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string };
 const close = () => { paletteOpen.value = false; };
 /** A project is a place in the sidebar: a hidden sidebar comes into view over the page. */
 const show = () => { if (!sidebarShown.peek()) sidebarSheet.value = true; };
-const on = () => labProjects.value && !projectsLocked.value;
+/** A window of its own (a detached app) lists its apps, not the workspace's projects. */
+const on = () => labProjects.value && !projectsLocked.value && !isRuntimeWindow;
 const front = () => entries.value.find((e) => e.selected);
 export const PROJECT_OPEN = "projects.open:";
 
