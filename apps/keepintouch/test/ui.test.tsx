@@ -217,6 +217,20 @@ describe("home", () => {
     expect(text()).toContain("12 May");
     expect(has("Add a birthday")).toBe(false);
   });
+  it("asks on their page how often to talk to someone who has no answer yet, and then brings them up", async () => {
+    await run("keepintouch.person.add.v1", { name: "Bob", lastTalked: "2026-12-05" });
+    await mount();
+    expect(group("Say hello")).not.toContain("Bob");
+    await press("Bob");
+    await press("Set how often to talk");
+    await press("Every 2 weeks");
+    expect(has("Set how often to talk")).toBe(false);
+    expect(group("Say hello")).toContain("Bob");
+    expect(text()).toContain("every 2 weeks");
+    await press("Undo");
+    expect(group("Say hello")).not.toContain("Bob");
+    expect(has("Set how often to talk")).toBe(true);
+  });
   it("deletes with a way back, and never loses the keyboard", async () => {
     await mount();
     await press("More for Hannah"); await press("Delete");

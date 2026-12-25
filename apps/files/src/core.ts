@@ -48,7 +48,7 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   if (imageExt.has(extension)) return { kind: "image", size, summary: `${extension.toUpperCase()} image · ${formatBytes(size)}` };
   // A PDF is not text: never decode it here (no 1 MB limit, no "binary" dead end). The Reader app reads it.
   if (extension === "pdf") return { kind: "pdf", size, summary: `PDF document · ${formatBytes(size)}`, hint: "Read it with the Reader app: reader.text.v1 or reader.outline.v1 with this path." };
-  if (size > max) return { kind: "oversize", size, summary: `Preview limited to ${formatBytes(max)}.` };
+  if (size > max) return { kind: "oversize", size, summary: tooLarge(size) };
   // The host rejects malformed UTF-8; a literal U+FFFD is valid text, not a decode failure.
   if (text.includes("\0")) return { kind: "binary", size, summary: `Binary file · ${formatBytes(size)}` };
   if (["csv", "tsv"].includes(extension)) {
@@ -174,6 +174,8 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
 }
 
 // Step on what is shown: 1023.95 KB and up would round to "1024.0 KB", so it reads in MB.
+/** A file over the preview's limit, in words: how large it is, not the limit. */
+export const tooLarge = (size: number) => `At ${formatBytes(size)}, it is too large to show here.`;
 export const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes / 1024 < 1023.95 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 const toneCodeExt = new Set(["ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "rb", "java", "kt", "swift", "c", "h", "cpp", "cs", "sh", "css", "scss", "html", "vue", "svelte", "sql"]);

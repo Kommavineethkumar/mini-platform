@@ -49,6 +49,8 @@ export interface TeamDeps {
   tell: (text: string, offer?: Offer) => void;
   /** The person changed a shared trip, and the team has it: `words` go on from their name (did.ts). */
   did: (id: string, words: string) => void;
+  /** The team no longer shares a trip. */
+  gone?: (id: string) => void;
   /** The person's other apps. Left out: there are none. */
   invoke?: Invoke;
 }
@@ -567,6 +569,7 @@ export class TeamTrips {
       // Gone from the list here means that it is on its way out, even when the answer did not come.
       try { await this.sendAll(list, [{ op: "del", id }]); } catch (e) { if (list.get(id)) { await put(false); throw e; } }
       this.copies.delete(id);
+      this.deps.gone?.(id);
       // What a teammate wrote in the last moment comes along: the room is emptied only of what was read, and then read again.
       const all = new Map(r.entries().map((e) => [e.id, e]));
       for (let tries = 5; tries-- && r.entries().length;) {

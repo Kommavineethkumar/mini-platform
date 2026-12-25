@@ -20,7 +20,7 @@ vi.mock("@mini/sdk", () => {
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     onActive: (fn: (active: boolean) => void) => { shell.front = fn; fn(true); return () => {}; }, get settings() { return shell.settings; }, notify: { toast: async (t: { text: string }) => { shell.toasts.push(t); } },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
-    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, show: (s: unknown) => { shell.shown.push(s); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, gone: (key: string) => { shell.did.push(`gone: ${key}`); }, show: (s: unknown) => { shell.shown.push(s); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -99,7 +99,7 @@ describe("sharing a thing of one's own", () => {
     expect(shell.shown.at(-1)).toBeNull();
     await press("Undo");
     expect(Object.keys(team.values())).toEqual([key]);
-    expect(shell.did).toEqual(["Projector: shared it", "Projector: stopped sharing it", "Projector: undid that"]);
+    expect(shell.did).toEqual(["Projector: shared it", `gone: ${key}`, "Projector: undid that"]);
   });
   it("has an Undo that leaves it as it is where somebody shared it again since", async () => {
     team.put("me", "i:1", { ...drill, owner: me });
