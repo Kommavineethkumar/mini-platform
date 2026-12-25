@@ -6,7 +6,7 @@ import { displayedActionContext, type ConnState, type RemoteSource } from "../cl
 import type { PairingStatus, RemoteActionSchema, RemoteCommand, RemoteCommandResult, RemoteSnapshot } from "../protocol";
 import { REMOTE_APP_ID } from "../protocol";
 import {
-  actionProvided, PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, notHere, resolveTarget,
+  actionProvided, PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, pinsOver, notHere, resolveTarget,
   summarize, togglePin as togglePinModel,
   type ActionLayout, type FocusPref, type FollowSource, type Pins, type RemoteSummary, type Target,
 } from "../model";
@@ -20,6 +20,8 @@ export interface PrefStore {
   loadScopePref?(scope: FollowSource): Promise<unknown>;
   savePref(p: FocusPref, scope?: FollowSource): Promise<void>;
   savePins(p: Pins): Promise<void>;
+  /** Change the pins on top of what is stored now, and answer them. Rejects, with nothing changed, when that cannot be read. */
+  changePins?(fn: (now: Pins) => Pins): Promise<Pins>;
   saveSummary?(s: RemoteSummary): Promise<void>;
 }
 
@@ -35,6 +37,8 @@ export type MiniKv = Pick<Mini, "kv">;
 export function miniStore(mini: MiniKv): PrefStore {
   const get = async (k: string) => { try { return await mini.kv.get(k); } catch { return undefined; } };
   const set = async (k: string, v: unknown) => { writeLocal(`mini.remote.${k}`, v); try { await mini.kv.set(k, v); } catch { /* kept locally */ } };
+  // One change of the pins after another: two quick presses both stay.
+  let pinTurn: Promise<unknown> = Promise.resolve();
   return {
     async load() {
       const [pref, pins] = await Promise.all([get(PREFS_KEY), get(PINS_KEY)]);
@@ -46,6 +50,15 @@ export function miniStore(mini: MiniKv): PrefStore {
     },
     savePref: (p, scope = "host") => set(scope === "relay" ? RELAY_PREFS_KEY : PREFS_KEY, p),
     savePins: (p) => set(PINS_KEY, p),
+    changePins(fn) {
+      const run = pinTurn.then(async () => {
+        const raw = (await mini.kv.get<unknown>(PINS_KEY)) ?? readLocal(`mini.remote.${PINS_KEY}`), next = fn(normalizePins(raw));
+        await set(PINS_KEY, pinsOver(raw, next));
+        return next;
+      });
+      pinTurn = run.catch(() => {});
+      return run;
+    },
     saveSummary: async (s) => { try { await mini.kv.set(SUMMARY_KEY, s); } catch { /* best effort */ } },
   };
 }
@@ -175,6 +188,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   prefRef.current = pref;
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
+  const pinPress = useRef(0);
   const viewerScope: FollowSource = snapshot.viewer?.scope === "relay" ? "relay" : "host";
   const scopeRef = useRef<FollowSource>(viewerScope);
   scopeRef.current = viewerScope;
@@ -307,9 +321,14 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
 
   const togglePin = useCallback((appId: string, actionId: string, pinned?: boolean) => {
     try {
-      const next = togglePinModel(pinsRef.current, appId, actionId, pinned);
+      const was = pinsRef.current, want = pinned ?? !was[appId]?.includes(actionId), next = togglePinModel(was, appId, actionId, want);
       setPins(next);
-      void store.savePins(next);
+      if (!store.changePins) { void store.savePins(next); return; }
+      const turn = ++pinPress.current;
+      void store.changePins((now) => togglePinModel(now, appId, actionId, want)).then((saved) => { if (pinPress.current === turn) setPins(saved); }, (e) => {
+        setPins(was);
+        say(e instanceof Error ? e.message : String(e), "err");
+      });
     } catch (e) {
       say(e instanceof Error ? e.message : String(e), "err");
     }
