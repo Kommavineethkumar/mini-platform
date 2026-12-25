@@ -7,6 +7,12 @@ const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const WEEKDAY = /\b(?:by|due|due by|due on)(?: the)?(?: end of)? (sun(?:day)?|mon(?:day)?|tues?(?:day)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?)(?![\p{L}\p{N}'’-])/iu;
 const NEAR = /\b(?:(?:by|due|due by|due on)(?: the)?(?: end of)? (today|tonight|tomorrow)(?![\p{L}\p{N}'’-])|(today|tonight|tomorrow)[.!]?$)/iu;
 
+/** The title without its "tomorrow", which the date says: read a day later, the word would name another day. "By Friday" stays, as written. */
+export function withoutNear(words: string): string {
+  const rest = words.replace(NEAR, "").replace(/\s+/g, " ").replace(/[\s,;:–-]+$/, "").trim();
+  return rest || words;
+}
+
 /** The day, counted from the one the note was made on, or null: nothing certain is said, or it is past. */
 export function saidDay(text: string, made: string, today: string): string | null {
   // Code names no day.

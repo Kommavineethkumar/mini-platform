@@ -9,7 +9,7 @@ import { isWholeDays } from "./wholeDays";
 
 export const ASKED_KEY = "schedule.reminders.asked.v1";
 export const REMIND_ASK = `Do you want a reminder ${LEAD_MIN} minutes before your events?`;
-export const REMIND_ON = `Mini shows a card ${LEAD_MIN} minutes before each of your events, while Mini is open.`;
+export const REMIND_ON = `Mini shows a card ${LEAD_MIN} minutes before each of your events, while Mini is open. It leaves out the title of one that only you can see.`;
 const REMIND_FAILED = "Reminders could not be turned on. Try again, or turn on “Remind me before my events” in Schedule’s settings.";
 
 /** Whether an event just made is one a reminder would come for. */

@@ -6,7 +6,7 @@ import { TASK_LINE, scanLines } from "../core";
 import { personOf } from "../followup/model";
 import { dueOf, noteName, plainWords, withoutDate } from "../todos/model";
 import { DECISION_LABEL, decisionLines } from "./decided";
-import { saidDay } from "./said";
+import { saidDay, withoutNear } from "./said";
 
 /** The longest title Board takes. */
 export const TITLE_MAX = 200;
@@ -90,10 +90,10 @@ export interface Read {
   hint: string | null;
 }
 
-/** What a to-do line says. A day in words ("by Friday") is counted from `made`, the day the note was made, and stays in the title. A name is taken off the title only when it is one person of this board; anything unsure stays. */
+/** What a to-do line says. A day in words ("by Friday") is counted from `made`, the day the note was made, and stays in the title; "tomorrow" is taken off it. A name is taken off the title only when it is one person of this board; anything unsure stays. */
 export function readLine(text: string, c: { people: readonly Person[]; me: string | null; personal: boolean; today: string; made?: string | undefined }): Read {
   const written = dueOf(text, c.today), due = written ?? saidDay(text, c.made ?? c.today, c.today);
-  const titled = (s: string) => { const w = plainWords(s); return cut(written ? withoutDate(w, written, c.today) : w); };
+  const titled = (s: string) => { const w = plainWords(s); return cut(written ? withoutDate(w, written, c.today) : due ? withoutNear(w) : w); };
   const said = personOf(text), named = titled(text), bare = said.person ? titled(said.text) : named;
   if (!said.person) return { named, bare, who: null, due, hint: null };
   const found = peopleCalled(said.person, c.people, c.me), [one] = found;
@@ -142,7 +142,7 @@ function shape(text: string, today: string, decision = false): Shape {
   // The day and the names in a decision are part of what was decided: with another day it is another decision.
   if (decision) { const title = plainWords(text); return { words: text, core: coreOf(title), bits: new Set(bits(title)), person: "" }; }
   const said = personOf(text), due = dueOf(text, today), plain = plainWords(said.text);
-  const title = due ? withoutDate(plain, due, today) : plain;
+  const title = due ? withoutDate(plain, due, today) : withoutNear(plain);
   return { words: text, core: coreOf(title), bits: new Set(bits(title)), person: fold(said.person ?? "") };
 }
 const sameLine = (a: Shape, b: Shape) => a.core !== "" && a.core === b.core && (!a.person || !b.person || a.person === b.person);
