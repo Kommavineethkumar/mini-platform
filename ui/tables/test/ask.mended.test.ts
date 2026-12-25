@@ -143,3 +143,27 @@ describe("orders with a number of their own", () => {
     expect(read(sheet, "pie chart of amount by town", NOW)).toMatchObject({ sure: false, missed: ["pie"] });
   });
 });
+
+describe("short lists of everyday tables", () => {
+  it("counts invoices and never adds up their numbers", async () => {
+    const sheet = await csv("Invoice,Client,Issued,Total,Status\n301,Acme,2026-02-01,$400.00,Paid\n302,Birch,2026-02-12,$950.00,Overdue\n303,Acme,2026-03-02,$120.00,Paid\n304,Cedar,2026-03-20,$2300.00,Overdue\n305,Birch,2026-04-05,$640.00,Sent\n");
+    for (const [words, meant] of [["how many invoices are overdue", "Count the rows, only where Status is Overdue"], ["invoices for acme", "Count the rows, only where Client is Acme"], ["biggest invoice", "Show the row with the highest Total"], ["latest invoice", "Show the row with the latest Issued"]]) {
+      expect(said(sheet, words)).toBe(meant);
+      expect(read(sheet, words, NOW).sure).toBe(true);
+    }
+    expect(said(sheet, "invoices over 500")).toBe("Count the rows, only where Total is over $500");
+    expect(read(sheet, "clients with overdue invoices", NOW)).toMatchObject({ sure: false, missed: [], question: { measure: { of: "different", column: 1 } } });
+  });
+  it("goes by the marks for who is best and who is below 50", async () => {
+    const sheet = await csv("Student,Subject,Mark,Absent\nAsha,Maths,88,1\nAsha,Science,91,0\nBen,Maths,54,4\nBen,Science,61,2\nDev,Maths,39,6\nDev,Science,47,3\n");
+    for (const [words, meant] of [["best student", "Average of Mark for each Student, highest first"], ["worst subject", "Average of Mark for each Subject, lowest first"], ["best student by absent", "Add up Absent for each Student, highest first"], ["students below 50", "Count the different values of Student, only where Mark is 49 or less"]]) {
+      expect(said(sheet, words)).toBe(meant);
+      expect(read(sheet, words, NOW)).toMatchObject({ sure: false, missed: [] });
+    }
+  });
+  it("knows what is out of stock", async () => {
+    const sheet = await csv("Product,Category,In stock,Price\nTrowel,Tools,12,$8.50\nSpade,Tools,3,$24.00\nCompost,Soil,0,$6.75\nGrit,Soil,22,$4.20\n");
+    for (const words of ["out of stock", "what is out of stock", "how many products are out of stock"]) expect(said(sheet, words)).toBe("Count the rows, only where In stock is 0 or less");
+    expect(read(sheet, "products in tools", NOW)).toMatchObject({ sure: true, question: { measure: { of: "rows" } } });
+  });
+});

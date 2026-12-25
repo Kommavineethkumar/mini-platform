@@ -71,6 +71,9 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
+/** Said of a comment written offline, for as long as it waits. */
+const WAITS = "Not sent yet. It goes out when you are online.";
+
 export function TaskSheet({ talk = null, presenceRoom = null, reads, following = null, onHeard, linked = null, asked, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
@@ -385,8 +388,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
     commentDraft.current.parent = value; renderReplyTo(value);
   };
   const [posting, setPosting] = useState(false);
-  /** How the last send went, for a screen reader: the emptied box says nothing. */
-  const [went, setWent] = useState("");
+  const [postSaid, setPostSaid] = useState("");
   const postingComment = useRef(false);
   useLayoutEffect(() => {
     if (!openTaskDraft || data.board.personal) return;
@@ -811,12 +813,12 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
     postingComment.current = true;
     writing.stop();
     setPosting(true);
-    setWent("");
+    setPostSaid("");
     setPostError(null);
     try {
       const c = talk ? await talk.say(task, { text: commentDraft.current.text, marks: commentDraft.current.marks }, body, parent ?? undefined) : await api.addComment(task.id, body, undefined, parent ?? undefined);
       if (!sheet.open) return;
-      if (c === null) { setWords(EMPTY); setReplyTo(null); setWent("Your comment is waiting to be sent"); return; } // it waits, and shows as such
+      if (c === null) { setWords(EMPTY); setReplyTo(null); setPostSaid(WAITS); return; } // it waits, and shows as such
       if (!data.board.personal && (!c || typeof c.id !== "string" || !c.id.trim() || c.taskId !== task.id ||
           c.body !== body || typeof c.author?.name !== "string" || (meId && c.author.id !== meId) ||
           (c.thread?.parentId ?? null) !== parent || (c.thread && !Array.isArray(c.thread.reactions)))) {
@@ -824,7 +826,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
         return;
       }
       addToList(c);
-      setWords(EMPTY); setReplyTo(null); setWent("Comment posted"); onCommented(task.id);
+      setWords(EMPTY); setReplyTo(null); setPostSaid(parent ? "Reply posted" : "Comment posted"); onCommented(task.id);
       if (tail && viewport && !moved && viewport.scrollTop === scrollTop) {
         frame = requestAnimationFrame(() => {
           frame = undefined;
@@ -1306,8 +1308,9 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
             </Fragment>))}</ul>)}
             {talk && <WaitingTalk says={says} me={data.people.find((p) => p.id === meId)?.name ?? "You"} people={data.people} offline={talk.offline} locked={posting || !!discard || unfinishedComment} onEdit={(s) => void takeBack(s)} />}
             <div ref={listEnd} />
-            {posting && <p>Posting comment…</p>}
-            <span class="sr-only" role="status">{posting ? "Posting comment…" : went}</span>
+            {posting && <p role="status">Posting comment…</p>}
+            {/* Always here: a line that comes with its words is not read out. */}
+            <span class="sr-only" role="status">{postSaid === WAITS && !says.length ? "" : postSaid}</span>
             <ErrorNote error={postError} />
             {canEdit && (
               <div><div class="cm-new">

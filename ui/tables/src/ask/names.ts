@@ -31,6 +31,10 @@ export const isId = (sheet: Sheet, col: number): boolean => once(sheet, `id:${co
   return false;
 });
 
+const QUALITY = /^(mark|score|grade|rating|star)$/;
+/** The one column that says how good something was: a mark, a score, a rating. What is best goes by it, and not by hours or absences. */
+export const qualityOf = (sheet: Sheet): number | null => { const all = sheet.columns.flatMap((c, i) => c.kind === "number" && has(sheet, i, QUALITY) ? [i] : []); return all.length === 1 ? all[0] : null; };
+
 /** A column that numbers what each row is: "Order" with 1001, 1002 and on. */
 export const isRowNumber = (sheet: Sheet, col: number): boolean => { const c = sheet.columns[col]; return isId(sheet, col) || (c.kind === "number" && !c.adds && !c.look.percent && splitName(c.name).some((w) => ROW_OF.has(single(w)))); };
 

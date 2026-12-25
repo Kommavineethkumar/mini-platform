@@ -7,7 +7,7 @@ import { MIC_CHIP } from "../../state/island";
 import { criticallyDamped, sampleCurve } from "./curve";
 import { barClip, barRadius, centredRoom, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, pillShift, stageClip, titleTaken } from "./geometry";
 import { ModeController, type Box, type ModeEnv } from "./modeController";
-import { firstTimeHere, globalShortcut, markRegistered, NO_SYSTEM_KEYS_TOLD, shortcut, watchShortcut } from "./hostState";
+import { firstTimeHere, globalShortcut, markRegistered, NO_SYSTEM_KEYS_TOLD, refusedWords, shortcut, watchShortcut } from "./hostState";
 import { DEFAULT_SHORTCUT } from "./shortcut";
 
 
@@ -356,6 +356,16 @@ describe("the system-wide shortcut registration", () => {
     try {
       expect(firstTimeHere(NO_SYSTEM_KEYS_TOLD)).toBe(true);
       expect(firstTimeHere(NO_SYSTEM_KEYS_TOLD)).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it("says of a key that another app holds that it works inside Mini, once, and of a new one that the old one stays", () => {
+    const kept = new Map<string, string>(), label = (k: string) => k, taken = "Another application already uses that shortcut.";
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+    try {
+      expect(refusedWords("Ctrl+J", "Ctrl+J", taken, label)).toBe("Ctrl+J starts Voice only inside Mini. Another application already uses that shortcut.");
+      expect(refusedWords("Ctrl+J", "Ctrl+J", taken, label)).toBeNull();
+      expect(refusedWords("Ctrl+K", "Ctrl+J", "It is taken", label)).toBe("Ctrl+K could not be used. It is taken. Keeping Ctrl+J.");
+      expect(refusedWords("Ctrl+K", "Ctrl+J", undefined, label)).toBe("Ctrl+K could not be used. Keeping Ctrl+J.");
     } finally { vi.unstubAllGlobals(); }
   });
   it("marking registered twice keeps the same object", () => {

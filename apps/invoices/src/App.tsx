@@ -1,6 +1,7 @@
 // The app: the list, one invoice, or the form. App holds what is on screen; every change goes through the worker's actions, and
 // what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
+import { mineId } from "@mini/sdk/linked";
 import { asksFirstStep, Button, EmptyPanel, ErrorNote, Field, IconButton, LinkButton, MenuItem, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
@@ -87,6 +88,18 @@ export function App() {
   const showAll = (): void => { setTyped(""); (page.current?.querySelector<HTMLElement>("input[type=search]") ?? page.current?.querySelector<HTMLElement>(".btn.primary"))?.focus(); };
   const toOne = (id: string): void => { setPlace({ at: "one", id }); page.current?.scrollTo?.(0, 0); };
   const toForm = (of?: InvoiceOut): void => { setPlace(of ? { at: "form", of } : { at: "form" }); page.current?.scrollTo?.(0, 0); };
+
+  // One that is linked to something in another app, once the list is here.
+  const [linked, setLinked] = useState<string | null>(null);
+  useEffect(() => mini.shared?.onOpen(setLinked), []);
+  useEffect(() => {
+    if (linked === null || !shown) return;
+    const id = mineId(linked), missing = new Error("That invoice is not there any more.");
+    setLinked(null);
+    if (place.at === "form" || dialog) desk.fail(new Error("Finish or close what is open in Invoices first."));
+    else if (!id) desk.fail(missing);
+    else api.call("invoices.get.v1", { id }).then(() => toOne(id), (e: unknown) => desk.fail((e as { code?: string }).code === "not_found" ? missing : e));
+  }, [linked, shown]);
 
   // ---------------------------------------------------------------- one invoice
   const markSent = (o: Pick<InvoiceOut, "id">, sent: boolean): Promise<void> => attempt(() => api.call("invoices.sent.v1", { id: o.id, sent }));

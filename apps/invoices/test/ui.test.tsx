@@ -7,13 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
-const shell = vi.hoisted(() => ({ call: null as null | ((action: string, input: unknown) => Promise<unknown>), heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, ask: null as null | ((p: Record<string, unknown>) => void), title: [] as unknown[] }));
+const shell = vi.hoisted(() => ({ linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined, call: null as null | ((action: string, input: unknown) => Promise<unknown>), heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, ask: null as null | ((p: Record<string, unknown>) => void), title: [] as unknown[] }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
       app: { id: "dev.mini.invoices" }, context: { workspace: "local:dev" }, call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } }, activeInterval: () => () => {},
+      shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       on: (name: string, f: (v: unknown) => void) => { const set = shell.heard.get(name) ?? new Set(); shell.heard.set(name, set.add(f)); return () => set.delete(f); },
       onViewParams: (f: (p: Record<string, unknown>) => void) => { shell.ask = f; f(shell.params); return () => {}; },
     },
@@ -56,7 +57,7 @@ beforeEach(() => {
   vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
   vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, input as never); host.clock.advance(10); return out; };
-  shell.heard.clear();
+  shell.heard.clear(); shell.linkable.length = 0;
   root = document.createElement("div");
   document.body.append(root);
 });
@@ -382,6 +383,24 @@ describe("behind More", () => {
     await press("Done"); await undo();
     await press("More"); await press("Clients");
     expect(document.querySelector(".person")?.textContent).toContain("Tern");
+  });
+});
+
+describe("linked to something in another app", () => {
+  it("opens an invoice from its link, tells Mini which one is on screen, and leaves alone what is being written", async () => {
+    const { invoice } = await run("invoices.create.v1", { client: "Tern", lines: [{ what: "Work", price: 90 }] }), key = `mine:${invoice.id}`;
+    await open();
+    const go = async (k: string): Promise<void> => { await act(async () => { shell.open?.(k); }); await settle(); };
+    for (const k of ["mine:gone", invoice.id]) { await go(k); expect(told()).toContain("That invoice is not there any more."); }
+    expect(shell.linkable.filter(Boolean)).toEqual([]);
+    await go(key);
+    expect(paper()).toContain("Tern");
+    expect(shell.linkable.at(-1)).toEqual({ key, title: "2026-001" });
+    await press("All invoices");
+    expect(shell.linkable.at(-1)).toBeNull();
+    await press("New invoice"); await type("Client", "Lindgren"); await go(key);
+    expect(told()).toContain("Finish or close what is open in Invoices first.");
+    expect((control("Client") as HTMLInputElement).value).toBe("Lindgren");
   });
 });
 

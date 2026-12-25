@@ -606,7 +606,7 @@ describe("Schedule", () => {
     expect(has("Add to Schedule")).toBe(false);
   });
   it("takes a plan item that has a time, by this computer's time, and says so", async () => {
-    answer({ created: true });
+    answer({ created: true, id: "e9" });
     await mount({ trip: id });
     await press("More for Dinner"); expect(has("Add to Schedule")).toBe(false);
     await key(document.activeElement, "Escape");
@@ -616,6 +616,8 @@ describe("Schedule", () => {
     await save();
     expect(asked).toEqual([{ title: "Uffizi", date: "2027-05-15", time: "09:30", minutes: 60 }]);
     expect(text()).toContain("Added to Schedule: Uffizi");
+    await press("Show"); expect(shell.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main", params: { eventId: "e9", day: "2027-05-15" } });
+    expect(text()).not.toContain("Added to Schedule: Uffizi");
   });
   it("takes a booking without its code, and says why when it could not", async () => {
     await run("trips.booking.add.v1", { trip: id, type: "train", title: "Train to Florence", from: "2027-05-14", fromTime: "10:15", toTime: "12:40", code: "HX7K2P" });
@@ -631,6 +633,7 @@ describe("Schedule", () => {
     shell.call = async (action, input) => (Object.hasOwn(calendar.actions, action) ? calendar.actions[action as keyof typeof calendar.actions](input) : own(action, input));
     await mount({ trip: id }); await press("More"); await press("Add to Schedule");
     expect([calendar.days, text()]).toEqual([["Tuscany 2027-05-14..2027-05-21"], expect.stringContaining("On your Schedule")]);
+    await press("Show"); expect(shell.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main", params: { eventId: "e1", day: "2027-05-14" } });
     // The dates change somewhere that does not reach Schedule, as a teammate's change would.
     await run("trips.update.v1", { trip: id, to: "2027-05-23" }); await act(async () => send("visibility", true)); await settle(80);
     await press("More"); await press("Update on Schedule");
