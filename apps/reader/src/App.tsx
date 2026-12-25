@@ -2432,6 +2432,8 @@ function PasswordForm({ name, retry, onSubmit, onCancel }: { name: string; retry
   const password = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const why = useId();
+  // The browser honours autofocus once for a page, so the box that comes back after a wrong password asks for the keyboard itself.
+  useLayoutEffect(() => { if (retry || document.hasFocus()) password.current?.focus(); }, []);
   return (
     <form class="center" onSubmit={(e) => {
       e.preventDefault();
