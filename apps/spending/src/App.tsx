@@ -5,7 +5,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineKey } from "@mini/sdk/linked";
-import { asksFirstStep, Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, pickReceipt, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus, RollingFigures } from "@mini/kit";
+import { asksFirstStep, askTheAgent, Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, pickReceipt, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus, RollingFigures } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
@@ -290,6 +290,7 @@ export function App() {
           <MenuItem icon="tag" onClick={pick(() => setPanel("categories"))}>Categories</MenuItem>
           <MenuItem icon="globe" sub={currencyOf(setup.currency.code).code} onClick={pick(() => setPanel("currency"))}>Currency</MenuItem>
           <MenuSep />
+          {data.count > 0 && <MenuItem icon="agent" onClick={pick(() => void askTheAgent((ask) => mini.intents.send(ask), "left-to-spend", (m) => fail(new Error(m))))}>Ask the Agent what is left</MenuItem>}
           <MenuItem icon="image" onClick={pick(fromReceipt)}>Add from a receipt</MenuItem>
           <MenuItem icon="upload" onClick={pick(() => setPanel("import"))}>Import a file</MenuItem>
           {data.count > 0 && <MenuItem icon="download" onClick={pick(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}

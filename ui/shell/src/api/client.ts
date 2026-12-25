@@ -4,7 +4,7 @@ import type {
   AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityAvailability, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
   InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats, StainKeptList,
 } from "@mini/types";
-import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
+import type { McpServer, McpServersResponse, McpSignIn, McpSignInStep } from "../pages/settings/mcpServersModel";
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
 import { handPressing } from "@mini/types/remoteHand";
@@ -1092,6 +1092,14 @@ export const api = {
   /** One tool on or off, or the person's yes to tools that changed, each named by exactly what they read (`fp`). */
   mcpTools: (name: string, body: { tool: string; on: boolean } | { agree: Record<string, string> }) => req<McpServer & { agreed?: number }>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/tools`, body),
   mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),
+  /** Signing in to a server on its own page: what it asks for and the page to open. Nothing is opened, and no key comes back here. */
+  mcpSignIn: (name: string, app?: { clientId: string; clientSecret?: string; for: string }) => req<McpSignIn>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in`, app ?? {}),
+  mcpSignInStep: (name: string, id: string) => req<McpSignInStep>("GET", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in/${encodeURIComponent(id)}`),
+  /** The address the browser ended on, when it could not reach Mini by itself. */
+  mcpSignInAddress: (name: string, id: string, address: string) => req<McpSignInStep>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in/${encodeURIComponent(id)}`, { address }),
+  mcpSignInCancel: (name: string, id: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in/${encodeURIComponent(id)}`),
+  /** Forgets the sign-in and takes it back at the service. `told` false: the service could not be told. */
+  mcpSignOut: (name: string) => req<McpServer & { told?: boolean }>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-out`),
   mcpAction: (name: string, action: "start" | "stop" | "enable" | "disable") => req<McpServer>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/${action}`),
   policy: () => req<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
   /** The host's copy of the policy in force in one workspace (the same `GET /api/v1/policy`, for a context other than the current one). */
@@ -1276,7 +1284,7 @@ export class HandHeldError extends Error {
 }
 const HAND_HELD = [
   "decide", "allowGrant", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "setAgentUse", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
-  "confirmInstall", "mcpPut", "mcpAction", "mcpTools", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
+  "confirmInstall", "mcpPut", "mcpAction", "mcpTools", "mcpDelete", "mcpSignIn", "mcpSignInAddress", "mcpSignOut", "autoConnectProvider", "uninstall", "uninstallReviewed",
 ] as const satisfies readonly (keyof typeof api)[];
 for (const k of HAND_HELD) {
   const call = api[k] as (...a: unknown[]) => Promise<unknown>;

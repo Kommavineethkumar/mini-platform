@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { mineId } from "@mini/sdk/linked";
-import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
+import { asksFirstStep, askTheAgent, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PasteBooking } from "./BookingForm";
@@ -202,7 +202,7 @@ export function App() {
     desk.tell(`Added: ${r.trip.name}`, r.undo ?? undefined, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
   }
   if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
-    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onMore={(e) => setMenu(under(e, MENU))} /></>;
+    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onAsk={() => void askTheAgent((ask) => mini.intents.send(ask), "set-up-trip", fail)} onMore={(e) => setMenu(under(e, MENU))} /></>;
   return (
     <main ref={page} class="mini-root trips" data-page-scroll>
       <div ref={column} class="tr-column" aria-busy={waiting ? true : undefined}>

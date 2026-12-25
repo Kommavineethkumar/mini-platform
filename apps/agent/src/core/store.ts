@@ -274,6 +274,8 @@ export const K = {
   worktreeTrust: "worktree-trust",
   /** What the Agent counts to offer a skill for a task typed again and again (`HintStore`, `core/skillHints.ts`): hashes of words, never text. */
   skillHints: "skillHints",
+  /** Which suggestions the person put away and how often they used an idea, by id (`IdeasKept`, core/ideasNow.ts). */
+  ideas: "ideas",
   /** Which skills the person turned off, and the fingerprint of each they read and allowed (`SkillChoices`, core/skillChoices.ts). */
   skillChoices: "skill-choices",
   /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */

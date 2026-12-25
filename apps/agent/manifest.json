@@ -5439,6 +5439,13 @@
       "default": true
     },
     {
+      "key": "suggestIdeas",
+      "type": "boolean",
+      "title": "Suggest what to ask",
+      "description": "A new chat offers a few things to ask, such as getting ready for a trip that is near. Worked out on this device; no model is asked.",
+      "default": true
+    },
+    {
       "key": "memoryPersonWide",
       "type": "boolean",
       "title": "Preferences follow me",

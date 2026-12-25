@@ -235,6 +235,9 @@ export const editTeamPage = (row: TeamRow): void => {
 export const teamHere = () => (room && room.status !== "closed" && !room.readOnly ? { room, self: me() } : null);
 export const TEAM_CLOSED = "The team reading list is not open. Try again in a moment.";
 
+/** When the Portal took an entry of the list away, for the clean-up of what was on it. */
+export const goneAt = (at: Room) => (id: string): number | undefined => at.removedBy?.(id)?.at;
+
 /** Said by the shell: the dialog it was done in has closed, and a page the system draws would cover the Browser's own corner. */
 export const said = (at: Room, id: string, words: string) => { mini.ui.toast(at.get(id)?.pending ? `${words} The team sees it when you’re back online.` : words); };
 

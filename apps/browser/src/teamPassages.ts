@@ -13,7 +13,7 @@ import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, 
 import { sayOverPage } from "./pageNotice";
 import { mini } from "./mini";
 import { tabs, uid } from "./state";
-import { REFUSED, TEAM_CLOSED, askOfTeam, frontTeamPage, hideNote, markTeamPage, putTeamPage, said, teamHere, teamNoteFor, teamPages, teamPagesStatus, teamPassages, teamPlace, teamReplies, teamRowOf, teamWhy } from "./teamPages";
+import { REFUSED, TEAM_CLOSED, askOfTeam, goneAt, frontTeamPage, hideNote, markTeamPage, putTeamPage, said, teamHere, teamNoteFor, teamPages, teamPagesStatus, teamPassages, teamPlace, teamReplies, teamRowOf, teamWhy } from "./teamPages";
 
 export { POINT_OUT_LABEL } from "./core/teamPassages";
 /** What the dialog is asked to share. */
@@ -86,13 +86,16 @@ export const lineAt = signal<Readonly<Record<string, string>>>({});
 export const setLineAt = (page: string, passage: string): void => { lineAt.value = { ...lineAt.peek(), [page]: passage }; };
 const startOver = (page: string): void => { const { [page]: _was, ...rest } = lineAt.peek(); lineAt.value = rest; };
 
-const see = (page: string) => { const fresh = [...newPassages(page).map((p) => p.id), ...newReplies(page).map((r) => r.reply.id)]; if (fresh.length) keep([...(seen.peek() ?? []), ...fresh].slice(-SEEN_MAX)); return fresh; };
+const newOn = (page: string): string[] => [...newPassages(page).map((p) => p.id), ...newReplies(page).map((r) => r.reply.id)];
+const see = (fresh: string[]) => { if (fresh.length) keep([...(seen.peek() ?? []), ...fresh].slice(-SEEN_MAX)); };
 
 /** The person has read the page and what was pointed out on it. Answers why that was not saved, or the way back. */
 export async function readTeamPage(row: TeamRow): Promise<string | (() => Promise<string | null>)> {
-  const was = isNew(row), sorry = was ? await markTeamPage(row.id, true) : null;
+  // What was there at the press: a reply that comes while the mark is on its way was not read yet.
+  const was = isNew(row), there = newOn(row.id), sorry = was ? await markTeamPage(row.id, true) : null;
   if (sorry) return sorry;
-  const fresh = new Set(see(row.id));
+  see(there);
+  const fresh = new Set(there);
   startOver(row.id);
   return async () => { keep([...(seen.peek() ?? [])].filter((id) => !fresh.has(id))); return was ? markTeamPage(row.id, false) : null; };
 }
@@ -105,7 +108,7 @@ export const teamLineFor = (t: Tab | null | undefined): TeamRow | undefined => {
   return row && (teamNoteFor(t) ?? (newPassages(row.id).length || newReplies(row.id).length ? row : undefined));
 };
 /** Put the line away. It comes back with something new, and with the next start while the page itself is unread. */
-export const hideTeamLine = (row: TeamRow): void => { hideNote(row.id); see(row.id); startOver(row.id); };
+export const hideTeamLine = (row: TeamRow): void => { hideNote(row.id); see(newOn(row.id)); startOver(row.id); };
 
 /** Bring the page in a tab to the words. It says so itself when they are not there any more. */
 export async function goToPassage(tabId: string, quote: string): Promise<void> {
@@ -126,6 +129,6 @@ export function startTeamPassages(): () => void {
   return effect(() => {
     if (teamPagesStatus.value !== "ready") return;
     const at = teamHere();
-    if (at?.self && at.room.status === "live") for (const id of orphans(at.room.entries(), at.self.id, Date.now())) void at.room.remove(id).catch(() => { /* next time */ });
+    if (at?.self && at.room.status === "live") for (const id of orphans(at.room.entries(), at.self.id, Date.now(), goneAt(at.room))) void at.room.remove(id).catch(() => { /* next time */ });
   });
 }
