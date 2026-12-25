@@ -144,7 +144,7 @@ export function SurfaceCard({ step, run, c }: { step: Step; run: Run; c: Control
         <div class="sr-only" role="status" aria-live="polite">{said}</div>
         {live
           // Under the drawing, so that a line that comes and goes moves nothing the person is looking at.
-          ? (note || skips) && <div class="ask-acts surface-foot">{note && <span class="sub">{note}</span>}{skips}</div>
+          ? (note || skips) && <div class="ask-acts surface-foot">{note && <span class="surface-note">{note}</span>}{skips}</div>
           : skips && <div class="ask-acts">{skips}</div>}
       </div>
     </section>

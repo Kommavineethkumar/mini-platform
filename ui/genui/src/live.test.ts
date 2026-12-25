@@ -57,11 +57,11 @@ describe("a surface while it is written", () => {
       for (let i = 0; i < json.length; i += size) {
         live.write(json.slice(i, i + size));
         const now = live.get("");
-        for (const c of now?.components.values() ?? []) {
+        for (const c of now?.components?.values() ?? []) {
           for (const id of [c.child, ...(Array.isArray(c.children) ? c.children : [])]) if (typeof id === "string") expect(now?.components.has(id)).toBe(true);
         }
       }
-      expect([...(live.get("")?.components.values() ?? [])]).toEqual(TRIP.components);
+      expect([...(live.get("")?.components?.values() ?? [])]).toEqual(TRIP.components);
       expect(live.get("")?.dataModel).toEqual(TRIP.dataModel);
     }
   });
@@ -101,7 +101,7 @@ describe("a surface while it is written", () => {
     const live = written(JSON.stringify({ components: many }));
     expect(live.get("")?.components.size).toBe(LIMITS.components);
     const long = written(`{"components":[{"id":"root","component":"Text","text":"${"x".repeat(9000)}`);
-    expect((part(long, "root")?.text as string).length).toBe(LIMITS.text);
+    expect(String(part(long, "root")?.text).length).toBe(LIMITS.text);
   });
 
   it("holds still when the text turns out not to be JSON", () => {

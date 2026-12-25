@@ -86,7 +86,7 @@ describe("live drawing: one card from the first word to the end", () => {
     const play = async (o: object) => {
       const p = viewed(new FakePlatform({ script: [shows("t1"), [text("ok"), done()]] }), () => ({ status: "acted", name: "book", context: {}, dataModel: { where: "x" }, sourceComponentId: "go" }));
       const r = await runTurn(p, { text: "x", options: opts({ labsGenUi: true, ...o }) });
-      return { result: results(p, 1)[0].content.replace(/ui_\w+/g, "ui"), steps: surfaces(r.run.steps).map((s) => ({ ...s, id: "", startedAt: 0, endedAt: 0, surface: { ...s.surface, surfaceId: "" } })) };
+      return { result: String(results(p, 1)[0].content).replace(/ui_\w+/g, "ui"), steps: surfaces(r.run.steps).map((s) => ({ ...s, id: "", startedAt: 0, endedAt: 0, surface: { ...s.surface, surfaceId: "" } })) };
     };
     expect(await play({ labsLiveUi: true })).toEqual(await play({}));
   });

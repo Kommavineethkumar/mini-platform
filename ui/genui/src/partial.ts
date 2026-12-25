@@ -29,7 +29,15 @@ export interface JsonReader {
   readonly state: "open" | "ended" | "broken";
 }
 
-const PLAIN = /[^"\\\u0000-\u001f]+/y;
+/** Where the run of ordinary characters from `i` ends: at a quote, a backslash or a control character. */
+function plainEnd(s: string, i: number): number {
+  let at = i;
+  for (; at < s.length; at++) {
+    const c = s.charCodeAt(at);
+    if (c === 34 || c === 92 || c < 32) break;
+  }
+  return at;
+}
 const SCALAR = /[-+.0-9A-Za-z]/;
 const NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?([eE][-+]?\d+)?$/;
 const ESCAPES: Record<string, string> = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
@@ -44,7 +52,7 @@ export function createJsonReader(): JsonReader {
   let mode: "" | "key" | "text" | "word" = "";
   let held = "";
   /** An escape that has not all arrived ("\\", "\\u00"). */
-  let escape = "";
+  let half = "";
 
   const top = (): Frame | undefined => stack[stack.length - 1];
   const put = (v: Json) => {
@@ -98,30 +106,29 @@ export function createJsonReader(): JsonReader {
   function readText(s: string, i: number): number {
     let at = i;
     while (at < s.length) {
-      if (escape) {
-        escape += s[at++];
-        if (escape[1] === "u") {
-          if (escape.length < 6) continue;
-          const code = escape.slice(2);
+      if (half) {
+        half += s[at++];
+        if (half[1] === "u") {
+          if (half.length < 6) continue;
+          const code = half.slice(2);
           if (!/^[0-9a-fA-F]{4}$/.test(code)) return -1;
           held += String.fromCharCode(Number.parseInt(code, 16));
         } else {
-          const c = ESCAPES[escape[1]];
+          const c = ESCAPES[half[1]];
           if (c === undefined) return -1;
           held += c;
         }
-        escape = "";
+        half = "";
         continue;
       }
-      PLAIN.lastIndex = at;
-      const run = PLAIN.exec(s);
-      if (run) {
-        held += run[0];
-        at += run[0].length;
+      const end = plainEnd(s, at);
+      if (end > at) {
+        held += s.slice(at, end);
+        at = end;
         continue;
       }
       const c = s[at++];
-      if (c === "\\") escape = "\\";
+      if (c === "\\") half = "\\";
       else if (c === '"') {
         endText();
         return at;

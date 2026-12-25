@@ -8,6 +8,7 @@
 /* Not there yet: it keeps its place, and nothing can reach it. */
 .genui-sheet [data-pen="wait"] { visibility: hidden; }
 /* Without movement there is nothing to make room for yet. A cell keeps its column. */
+/* biome-ignore lint/complexity/noImportantStyles: some kit elements carry their display in a style of their own */
 .genui-sheet [data-pen="out"]:not(td, th) { display: none !important; }
 .genui-sheet :is(td, th)[data-pen="out"] { visibility: hidden; }
 /* Being drawn: all of the lines above the pen, and the pen's own line up to it, with a soft edge like fresh ink. */
