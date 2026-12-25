@@ -16,7 +16,7 @@ import type { Tax } from "./sums";
 import { entriesOf, type YearBy, yearCsv, yearsOf, yearSums } from "./year";
 
 /** This app's own action that takes a change back, for the launcher's and the widget's Undo. */
-export interface Undo { action: "invoices.undo.v1"; input: { token: string }; title: string }
+export interface Undo { action: "invoices.undo.v1"; input: { change: string }; title: string }
 /** `detail`: one more sentence, like what happens to a number. */
 export interface Did { message: string; detail?: string; undo: Undo }
 export interface Changed extends Did { invoice: InvoiceOut }
@@ -50,7 +50,7 @@ export type Actions = {
   "invoices.copy.v1": { input: Which & { corrected?: boolean }; output: Changed };
   "invoices.cancel.v1": { input: Which; output: Changed };
   "invoices.delete.v1": { input: Which; output: Did };
-  "invoices.undo.v1": { input: { token: string }; output: { message: string } };
+  "invoices.undo.v1": { input: { change?: string; /** Its name before: Mini takes a key like this for a secret, and offered no undo that has it. */ token?: string }; output: { message: string } };
   "invoices.handed.v1": { input: { id: string }; output: { ok: boolean } };
   "invoices.setup.v1": { input: Record<string, never>; output: SetupOut };
   "invoices.setup.save.v1": { input: SetupInput; output: Did & { setup: SetupOut } };
@@ -80,7 +80,7 @@ async function draftAs(d: Draft, inv: Invoice): Promise<Invoice | undefined> {
   return undefined;
 }
 
-const undoing = (token: string, title: string): Undo => ({ action: "invoices.undo.v1", input: { token }, title: title.slice(0, TITLE_MAX) });
+const undoing = (token: string, title: string): Undo => ({ action: "invoices.undo.v1", input: { change: token }, title: title.slice(0, TITLE_MAX) });
 const same = (r: Row, q: string): boolean => numberKey(r.number) === numberKey(q) || numberKey(r.client) === numberKey(q);
 
 /** The id meant by an id, a number, or a client's name that fits only one invoice. */
@@ -297,8 +297,8 @@ export default defineWorker<Actions>({
   },
 
   async "invoices.undo.v1"(input, ctx) {
-    const token = input?.token, now = today();
-    if (typeof token !== "string" || !token) throw refuse("token is needed: the answer of the change has it.");
+    const token = input?.change ?? input?.token, now = today();
+    if (typeof token !== "string" || !token) throw refuse("change is needed: the answer of the change has it.");
     return change(ctx, now, async (d) => {
       const back = await d.undoable(token);
       if (!back) throw refuse("That can no longer be taken back.", "not_found");
