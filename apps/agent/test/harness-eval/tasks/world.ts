@@ -20,6 +20,7 @@ import { WATCH_KV } from "../../../../browser/src/watch/store";
 import { cutAt, EACH, endingOf, grouped, notOpened, PART, placeText, readPlace, sharesOf } from "../../../../files/src/readfolder/plan";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import cookbook from "../../../../cookbook/src/worker";
+import { type MakeIn, makeTable } from "../../../../tables/src/makeTable";
 import { FakePlatform } from "../../fake";
 import { isPlanBlock, planDay } from "../../../../schedule/src/dayPlan";
 import { saveDay } from "../../../../schedule/src/daySave";
@@ -325,6 +326,11 @@ export class World extends FakePlatform {
     switch (action) {
       case "files.folder.read.v1":
         return this.readFolder(input);
+      case "tables.make.v1": // Tables' own code, on these files.
+        return makeTable(input as unknown as MakeIn, {
+          stat: async (path) => { const text = this.files.get(path); return text === undefined ? { exists: this.folders.has(path) || [...this.files.keys()].some((p) => p.startsWith(`${path}/`)), kind: "dir", size: 0 } : { exists: true, kind: "file", size: text.length }; },
+          create: async (path, text) => { this.files.set(path, text); },
+        });
       case "notes.search.v1":
         return { notes: this.notes.filter((n) => matches(n.text, str(input.query))).map((n) => ({ ...n, kind: "note", pinned: false, createdAt: n.updatedAt, snippet: n.text.slice(0, 120) })) };
       case "notes.list.v1":
