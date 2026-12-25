@@ -3,7 +3,7 @@
 // Nothing is asked of an app until Enter, Escape at any point asks nothing, and the card that opens on the picture has the keyboard.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, type MockInstance, vi } from "vitest";
 import { politeText, resetAnnouncements } from "../state/announce";
 import { closeLasso, lassoRun, lassoSelection } from "../state/lasso";
 import { captureDeps, KEY_STEP, lassoCapturing, startLassoCapture } from "../state/lassoCapture";
@@ -13,7 +13,7 @@ import { LassoCapture } from "./LassoCapture";
 
 const PNG = { output: { mediaType: "image/png", data: "AAAA" } };
 let root: HTMLElement, field: HTMLInputElement;
-let ask: ReturnType<typeof vi.spyOn>;
+let ask: MockInstance<typeof captureDeps.ask>;
 const layer = () => document.querySelector<HTMLElement>(".lc");
 const box = () => { const s = document.querySelector<HTMLElement>(".lc-box")?.style; return s ? [s.left, s.top, s.width, s.height].map(Number.parseFloat) : null; };
 const key = (k: string, o: KeyboardEventInit = {}) => { const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o }); act(() => { (document.activeElement ?? document.body).dispatchEvent(e); }); return e; };
