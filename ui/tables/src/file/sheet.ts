@@ -97,6 +97,29 @@ async function goesUp(source: Source, col: number, how: How, work: Work): Promis
   return steps >= 7 && ones >= steps * 0.95;
 }
 
+const NUMBERED = /^(?:sales |purchase |work |support )?(?:invoice|order|ticket|booking|receipt|bill|quote|quotation|estimate|case|claim|job|request|shipment|delivery|reservation|transaction|voucher)$/i;
+/** Whether a column called "Invoice" holds invoice numbers, in whatever order they stand: 301 to 306, each once, and few left out. */
+async function numbersThem(name: string, source: Source, col: number, how: How, work: Work): Promise<boolean> {
+  if (!NUMBERED.test(name.trim())) return false;
+  let low = Number.POSITIVE_INFINITY, high = Number.NEGATIVE_INFINITY, count = 0;
+  for (let r = 0; r < source.rows; r++) {
+    if ((r & 511) === 511 && work.due()) await work.rest(1);
+    const k = source.key(r, col, how);
+    if (k === null) continue;
+    // Below 100 it may as well be a number of tickets.
+    if (!Number.isInteger(k) || k < 100) return false;
+    count++; if (k < low) low = k; if (k > high) high = k;
+  }
+  if (count < 3 || high - low >= count * 10) return false;
+  const seen = new Uint8Array(high - low + 1);
+  for (let r = 0; r < source.rows; r++) {
+    if ((r & 511) === 511 && work.due()) await work.rest(1);
+    const k = source.key(r, col, how);
+    if (k !== null && seen[k - low]++) return false;
+  }
+  return true;
+}
+
 /** Read what every column holds. */
 export async function openSheet(source: Source, name: string, work: Work, dayFirst: boolean, notes: readonly string[], whole: boolean): Promise<OpenSheet> {
   const tallies: Tally[] = [], kept: number[] = [];
@@ -118,7 +141,7 @@ export async function openSheet(source: Source, name: string, work: Work, dayFir
     const title = nameOf(source, col, i), tally = tallies[i];
     let made = settle(title, tally, habits, false), runs = false;
     if (made.column.kind === "number" && made.column.adds && !made.column.look.decimals) {
-      runs = await goesUp(source, col, made.how, work);
+      runs = await goesUp(source, col, made.how, work) || await numbersThem(title, source, col, made.how, work);
       if (runs) made = settle(title, tally, habits, true);
     }
     if (source.fresh && !oneLine(source.heading(col))) made.column = { ...made.column, unnamed: true };

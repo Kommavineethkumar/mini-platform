@@ -5,7 +5,7 @@ import { fits } from "../fits";
 import { canBeLatest, orderOf } from "../groups";
 import { ALIKE, COMMON, MEMBERS, PEOPLE, QUIET, ROW, ROW_OF, SPENDING } from "../lexicon";
 import { plain } from "../line";
-import { isMoneyColumn, isPieces, outgoing, single, splitName } from "../names";
+import { isMoneyColumn, isPieces, outgoing, qualityOf, single, splitName } from "../names";
 import { keep } from "../rows";
 import { figureStep, stepOf } from "../say";
 import { DAY } from "../show";
@@ -35,8 +35,11 @@ export function settle(draft: Draft): void {
   // "Unpaid orders from Leeds", where each row has an order number of its own: those rows.
   else if (draft.only.length && !draft.by && !draft.pick && !draft.compare) line.take("C\\d+", (m) => {
     const raw = line.raws[line.marks.indexOf(m[0])]?.toLowerCase() ?? "";
-    if (!raw.endsWith("s") || !(ROW.has(single(raw)) || ROW_OF.has(single(raw))) || draft.counted(m[0])?.of !== "rows") return null;
-    draft.measure ??= { of: "rows" };
+    const counted = raw.endsWith("s") && !line.ref(m[0], "col")?.doubt ? draft.counted(m[0]) : null;
+    if (!counted) return null;
+    // "Suppliers in Leeds": each of them once, though they have many rows.
+    if (counted.of !== "rows") draft.doubt = true;
+    draft.measure ??= counted;
     return ";";
   });
   // "Started since 2020", "due this week": the word that says which date.
@@ -115,7 +118,9 @@ export function finish(draft: Draft, typed: string): Reading {
     // "Expenses in January against February": which rows were named by what goes out or comes in, so it is their money.
     const whole = draft.share || draft.compare || draft.mean, went = outgoing(sheet), f = whole || (draft.by && draft.order) ? draft.figure(false) : null;
     if (!whole || !f?.sure || !draft.only.some((o) => o.filter.column === went?.col)) draft.doubt = true;
-    draft.measure = f ? { of: "sum", column: f.col } : { of: "rows" };
+    // The best student has the best marks, not the most absences.
+    const good = draft.by && draft.order && !draft.share && /\b(best|worst|top)\b/.test(draft.typed) ? qualityOf(sheet) : null;
+    draft.measure = good !== null ? { of: "average", column: good } : f ? { of: "sum", column: f.col } : { of: "rows" };
   }
   // "Paid" was said, in a table that knows what is paid, and has come to nothing.
   const said = plain(typed);

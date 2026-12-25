@@ -4,7 +4,7 @@ import { keysOf, NUMBER, wordsOf } from "../cells";
 import { canAdd } from "../fits";
 import { COMMON } from "../lexicon";
 import { plain } from "../line";
-import { isId, isLevel, isRowNumber } from "../names";
+import { isId, isLevel, isMoneyColumn, isRowNumber } from "../names";
 import { stepOf } from "../say";
 import { namedInPart } from "../vocabulary";
 import type { Draft } from "./draft";
@@ -47,6 +47,9 @@ export function readConditions(draft: Draft): void {
     partOfWords(draft, col, text);
     return draft.where(at, { column: col, is: "has", text });
   });
+
+  // "Out of stock": none of it left.
+  line.take(`(?:(?:is|are|what|which|all) )*out of ${C}`, (m, at) => { const c = draft.col(m[1], (i) => canAdd(draft.sheet.columns[i]) && !isRowNumber(draft.sheet, i)); return c === null ? null : draft.where(at, { column: c, is: "between", to: 0 }); });
 
   // Its column beside it settles which value is meant.
   line.take(`${intro}${C} (?:is )?(not |except )?(?:is )?(?:in |for )?${V}((?: (?:,|or|and|, or|, and) V\\d+)*)`, (m, at) => {
@@ -144,7 +147,11 @@ export function limitPatterns(draft: Draft, shape: (cmp: string) => string[]): v
       if (!main) return null;
       // Without a sign on it, 5 may be dollars or pieces.
       if (!main.sure || (!money && draft.sheet.columns.some((k, i) => i !== main.col && canAdd(k) && !isId(draft.sheet, i)))) draft.doubt = true;
-      col = main.col;
+      // "Students below 50", where nobody was absent that often: the one column that 50 lies within is meant.
+      const { from, to } = limits(a.n, b?.n ?? a.n, stepOf(draft.sheet, main.col)), span = { from, to };
+      const within = parts(draft.sheet, main.col, span) ? [] : draft.sheet.columns.flatMap((k, i) => i !== main.col && k.kind === "number" && !isRowNumber(draft.sheet, i) && (!money || isMoneyColumn(draft.sheet, i)) && parts(draft.sheet, i, span) ? [i] : []);
+      col = within.length === 1 ? within[0] : main.col;
+      if (within.length === 1) draft.doubt = true;
     }
     const column = draft.sheet.columns[col];
     if ((percent && !column.look.percent) || (money && column.look.percent)) draft.doubt = true;
