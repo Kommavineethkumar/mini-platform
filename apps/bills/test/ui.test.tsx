@@ -199,6 +199,20 @@ describe("the list", () => {
     expect(group("To pay")).toContain("RentWas due 20 Dec · every month");
     expect(shell.setTitle).toHaveBeenLastCalledWith("Bills", "2 to pay");
   });
+  it("finds a bill by typing once there are many, by its name or how it is paid", async () => {
+    for (let i = 0; i < 7; i++) await add(`Bill ${i}`, 100 + i);
+    await mount();
+    expect(root.querySelector('input[type="search"]')).toBeNull();
+    await add("बिजली का बिल", 900, { paidWith: "UPI, salary account" });
+    await act(async () => { render(null, root); }); await mount();
+    for (const words of ["बिजली", "salary"]) {
+      await type("Search your bills", words); await settle();
+      expect([...root.querySelectorAll(".mini-lr-title")].map((t) => t.textContent)).toEqual(["बिजली का बिल"]);
+    }
+    await type("Search your bills", "zzz"); await settle();
+    await press("Show all bills");
+    expect(root.querySelectorAll("li[data-id]")).toHaveLength(12);
+  });
   it("marks as paid where it stands, once, keeps the keyboard there, and undoes it", async () => {
     await mount();
     await press("Mark Rent as paid");
