@@ -96,6 +96,8 @@ export interface VirtualSpecOptions {
   assign?: boolean;
   /** Labs (generative UI): offer `show_ui` (core/surface.ts). */
   surface?: boolean;
+  /** Labs (live drawing): the surface is drawn while the model writes it, so it is told in which order to write. */
+  liveSurface?: boolean;
   /** Labs (Projects): offer `projects_look` (core/project-names.ts). */
   projects?: boolean;
   /** Offer `change_together` (core/together.ts). */
@@ -261,7 +263,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   }
   if (o.together) specs.push(togetherSpec());
   if (o.script) specs.push(scriptSpec());
-  if (o.surface) specs.push(surfaceToolSpec());
+  if (o.surface) specs.push(surfaceToolSpec(o.liveSurface));
   if (o.projects) specs.push(projectsLookSpec());
   if (o.projects && o.ask && o.delegate) specs.push(projectAskSpec());
   if (o.teamChats) specs.push(teamChatsSpec());

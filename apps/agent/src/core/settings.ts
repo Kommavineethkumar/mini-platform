@@ -109,6 +109,8 @@ export interface AgentSettings {
   labsNotebook: boolean;
   /** Labs: generative UI (off by default). The agent may show a form, a choice or a short table in the chat (see `core/surface.ts`). */
   labsGenUi: boolean;
+  /** Labs: live drawing (off by default). What the agent shows is drawn while it is written. It turns `labsGenUi` on with it: there is nothing to draw without it. */
+  labsLiveUi: boolean;
   /** Labs: Compare sources (off by default). Attached sources can be compared in a table whose quotes are checked (see `core/compare.ts`). */
   labsCompare: boolean;
 }
@@ -180,7 +182,8 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsWorktreeSeed: worktreeSeedOn(s),
     labsPorthole: s.labsPorthole === true,
     labsNotebook: s.labsNotebook === true,
-    labsGenUi: s.labsGenUi === true,
+    labsGenUi: s.labsGenUi === true || s.labsLiveUi === true,
+    labsLiveUi: s.labsLiveUi === true,
     labsCompare: compareOn(s),
   };
 }

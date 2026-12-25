@@ -354,6 +354,7 @@ export type LabId =
   | "liveboard"
   | "livecards"
   | "livedoor"
+  | "livedraw"
   | "livemarks"
   | "livenotify"
   | "livewindow"
@@ -4458,6 +4459,16 @@ export const LABS: readonly Lab[] = [
     sentence: "The Agent can show a small form, choices or a short table in the chat, and what you press or fill in goes back to it. It is made only from Mini's own parts, so nothing in it can load or run anything.",
     where: "Agent chat",
     switch: { kind: "app", app: AGENT_APP, key: "labsGenUi" },
+  },
+  // Watch answers being drawn (docs/design/agent-live-drawing.md): the same cards, from the first word the model writes of them.
+  // Off: a card comes whole, as before (apps/agent/src/core/surface-draft.ts, ui/genui/src/live.ts and pen.ts). On, it brings
+  // "Answers you can press" with it, since there is nothing to draw without it.
+  {
+    id: "livedraw",
+    name: "Watch answers being drawn",
+    sentence: "When the Agent answers with a form, choices or a table, you see it drawn while it is written, and you can start filling it in before it is finished. Its buttons work only once all of it is there and checked.",
+    where: "Agent chat",
+    switch: { kind: "app", app: AGENT_APP, key: "labsLiveUi" },
   },
   // Compare sources (docs/design/agent-compare-sources.md): a table over a message's attachments whose quotes are looked for
   // on the device. Off: nothing is offered and a message is only a message (apps/agent/src/core/compare.ts, src/ui/CompareCard.tsx).

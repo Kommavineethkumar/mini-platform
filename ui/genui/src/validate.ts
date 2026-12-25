@@ -22,7 +22,7 @@ function actionFault(v: Json): string {
 }
 
 /** Why `v` is not a value of this property, as the end of a sentence; "" when it is one. */
-function fault(spec: PropSpec, v: Json): string {
+export function fault(spec: PropSpec, v: Json): string {
   switch (spec.kind) {
     case "text": return isText(v) ? "" : "must be text";
     case "number": return typeof v === "number" && Number.isFinite(v) ? "" : "must be a number";
@@ -77,6 +77,14 @@ function checkProps(c: ComponentDef, spec: ComponentSpec, data: JsonObject, erro
       if (why) errors.push(`${at}: "${name}" reads ${quote(v["@path"])}, and the value there ${why}.`);
     }
   }
+}
+
+/** Whether one component is right by itself: its name, its properties and their shapes. Its children and its data are not looked at. */
+export function partIsRight(c: ComponentDef, catalog: Catalog = basicCatalog): boolean {
+  const spec = Object.hasOwn(catalog.components, c.component) ? catalog.components[c.component] : undefined;
+  const errors: string[] = [];
+  if (spec) checkProps(c, spec, {}, errors);
+  return !!spec && errors.length === 0 && !tooLong(c);
 }
 
 /** Put the entries of a wire `components` list into `into`, a later id replacing an earlier one. */

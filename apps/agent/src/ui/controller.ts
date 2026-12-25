@@ -159,6 +159,7 @@ import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
 import { keptChange, noteGroupUndone, putGroupBack, type MadeChange, type TogetherChange } from "../core/together";
 import { leaveOff } from "../core/together-run";
+import { LiveSurfaces } from "./liveSurfaces";
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
@@ -431,6 +432,8 @@ export class Controller {
   readonly store: AgentStore;
   /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
   readonly surfaceWaits = createSurfaceWaits(() => this.set({}));
+  /** Labs (live drawing): the cards that are drawn while the agent writes them (liveSurfaces.ts). */
+  readonly liveSurfaces = new LiveSurfaces(() => Object.values(this.state.runs), () => this.set({}));
   /** The person's presses on a receipt's card (ui/ReceiptCard.tsx): their own changes, sent as Undo's are. No run and no model. */
   readonly receipts = {
     state: (r: ReceiptReview) => receiptState(this.byPress(), r),
@@ -925,6 +928,7 @@ export class Controller {
       // Round one hundred and fifty-eight: and the Agent's other views of this origin hear it too (`stainKept`).
       ...(cfg.labsStain ? { onStainKept: (workspace: string) => this.stainKept(workspace) } : {}),
       labsGenUi: cfg.labsGenUi,
+      labsLiveUi: cfg.labsLiveUi,
       labsCompare: cfg.labsCompare,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
@@ -11104,6 +11108,7 @@ export class Controller {
     switch (ev.type) {
       case "run": {
         this.toastSettled(ev.run, this.state.runs[ev.run.id]?.status);
+        this.liveSurfaces.sync(ev.run);
         this.set({ runs: { ...this.state.runs, [ev.run.id]: ev.run } });
         this.noteStainSent(ev.run);
         // The loop saves the run as paused when it really holds at a checkpoint: that is when "pausing" becomes "paused".
@@ -11133,6 +11138,9 @@ export class Controller {
         this.streamed(ev.runId, { ...run, segments: segs });
         break;
       }
+      case "surface_draft":
+        this.liveSurfaces.take(ev);
+        break;
       case "conversation": {
         // Before the list gets it: whether the list already had it says whether it can be a new chat's first save.
         this.holdFirstSave(ev.conversation);

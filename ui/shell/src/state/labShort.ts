@@ -211,6 +211,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   liveahead: "Live sessions planned in Schedule show on Creative's home.",
   liveboard: "The Agent draws its steps and ideas on a board as it works, and you can change them.",
   livecards: "Puts your real task list or calendar under an answer about it, ready to tick.",
+  livedraw: "Forms and tables from the Agent appear as they are written, and you can start on them early.",
   livemarks: "See headings, bold and to-dos as you write, with the marks faded.",
   localsite: "A button opens the local address a running command printed.",
   logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",

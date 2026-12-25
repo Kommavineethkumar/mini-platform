@@ -237,6 +237,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   liveboard: ["Live board", "Draw this on a board", "Agent board"],
   livecards: ["Live cards under answers", "Show it live"],
   livedoor: ["Live sessions at the top of Mini", "Live sessions in the top bar", "Join a session from the top bar", "Sessions on now"],
+  livedraw: ["Watch answers being drawn", "Live forms"],
   livemarks: ["Text that looks like what it means", "Rich text while writing", "Hide Markdown marks", "Live preview while typing", "Syntax colours in notes"],
   livenotify: ["Tell me when it's live", "Follow a session", "Session bell", "Live notifications"],
   livewindow: ["Live windows", "Live window", "Copy a live window", "Session in a note", "Embed a session"],

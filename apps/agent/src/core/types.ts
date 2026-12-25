@@ -65,6 +65,8 @@ export interface CompleteRequest {
   promptCacheKey?: string;
   /** The host says when it waits for a busy service (`waiting` chunks), so the person can be told. */
   tellWaits?: boolean;
+  /** Labs (live drawing): tools whose arguments the host also sends while the model writes them (`tool_draft` chunks). */
+  toolDrafts?: string[];
   /** The host waits at most this long at a time before it tries again: there is another model to turn to. */
   maxWaitMs?: number;
   /** The project folder a coding agent (Claude Code, Codex) works in for this chat, and whether it may change files there without asking. */
@@ -94,6 +96,8 @@ export type ModelChunk =
   | { type: "tool_use_delta"; id?: string; index?: number; partialJson?: string; inputJson?: string }
   | { type: "done"; stopReason?: string; usage?: Partial<Usage> & Record<string, unknown> }
   | { type: "error"; error?: MiniError | string; message?: string; code?: string; detail?: Record<string, unknown> }
+  /** A piece of the arguments of a call named in `toolDrafts`, to draw from. The call itself still comes whole, as `tool_use`. */
+  | { type: "tool_draft"; id: string; name: string; text: string }
   /** The host waits before it asks the service again. */
   | { type: "waiting"; reason?: string; waitMs?: number; attempt?: number }
   /** A local agent's report on one of its own tool calls. A later report with the same id carries only what changed. */
@@ -1349,6 +1353,9 @@ export type AgentEvent =
   | { type: "run"; run: Run }
   | { type: "text"; runId: string; delta: string }
   | { type: "thinking"; runId: string; delta: string }
+  /** Labs (live drawing): the next piece of the surface that is being written for a step, or `again`: it is written anew from its start. */
+  | { type: "surface_draft"; runId: string; stepId: string; text: string; again?: undefined }
+  | { type: "surface_draft"; runId: string; stepId: string; again: true; text?: undefined }
   | { type: "conversation"; conversation: Conversation }
   | { type: "island"; state: "working" | "needs" | "done" | "rest"; text: string; progress?: { done: number; total: number } }
   /** A run ended and everything that follows it (memory, delivery, hooks) is finished. `skillOffer`: the person has now typed this kind of task often enough to be offered a skill (never stored with the run). */
@@ -2435,6 +2442,8 @@ export interface Step {
 export interface RunOptions {
   /** Labs (off by default, app setting `labsGenUi`): offer `show_ui` to a run a person started in a view. */
   labsGenUi?: boolean;
+  /** Labs (off by default, app setting `labsLiveUi`): what `show_ui` shows is drawn while the model writes it (core/surface-draft.ts). */
+  labsLiveUi?: boolean;
 }
 export interface Step {
   /** For a surface step: what `show_ui` showed and, once the person acted, what they did. */

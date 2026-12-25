@@ -15,6 +15,7 @@ export interface RanWith {
   /** The person wants a plan before a big job. */
   planFirst?: true;
   genUi?: true;
+  liveUi?: true;
   compare?: true;
   stain?: true;
   helpersAtOnce?: number;
@@ -25,7 +26,7 @@ export interface RanWith {
 export function ranWith(o: Partial<RunOptions>): RanWith {
   return {
     ...(o.verify === "remind" || o.verify === "require" ? { verify: o.verify } : {}), ...(o.goOn ? { goOn: true as const } : {}), ...(o.typed ? { typed: true as const } : {}), ...(o.planFirst ? { planFirst: true as const } : {}),
-    ...(o.labsGenUi ? { genUi: true as const } : {}), ...(o.labsCompare ? { compare: true as const } : {}), ...(o.labsStain ? { stain: true as const } : {}),
+    ...(o.labsGenUi ? { genUi: true as const } : {}), ...(o.labsLiveUi ? { liveUi: true as const } : {}), ...(o.labsCompare ? { compare: true as const } : {}), ...(o.labsStain ? { stain: true as const } : {}),
     ...(o.fanoutConcurrency ? { helpersAtOnce: o.fanoutConcurrency } : {}), ...(o.tzOffsetMinutes ? { tz: o.tzOffsetMinutes } : {}),
   };
 }
@@ -35,7 +36,7 @@ export function optionsFrom(w: RanWith | undefined): Partial<RunOptions> {
   if (!w) return {};
   return {
     memory: !!w.memory, ...(w.verify ? { verify: w.verify } : {}), ...(w.goOn ? { goOn: true } : {}), ...(w.typed ? { typed: true } : {}), ...(w.planFirst ? { planFirst: true } : {}),
-    ...(w.genUi ? { labsGenUi: true } : {}), ...(w.compare ? { labsCompare: true } : {}), ...(w.stain ? { labsStain: true } : {}),
+    ...(w.genUi ? { labsGenUi: true } : {}), ...(w.liveUi ? { labsLiveUi: true } : {}), ...(w.compare ? { labsCompare: true } : {}), ...(w.stain ? { labsStain: true } : {}),
     ...(w.helpersAtOnce ? { fanoutConcurrency: w.helpersAtOnce } : {}), ...(w.tz ? { tzOffsetMinutes: w.tz } : {}),
   };
 }
