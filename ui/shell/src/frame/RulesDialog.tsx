@@ -4,10 +4,10 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, ListRow, Segmented, Select, Skeleton, Toggle, agoInline } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { RULES_MAX, aboutTeam, forNobody, isStanding, missingIn, ruleWords, startsByDay, startsWithTask, stepsFor, undoable, withNames, type Rule, type RuleWords, type Run, type When } from "@mini/types/teamRules";
+import { RULES_MAX, aboutTeam, askedOfNew, forNobody, isStanding, missingIn, ruleWords, startsByDay, startsWithTask, stepsFor, undoable, withNames, type Rule, type RuleWords, type Run, type When } from "@mini/types/teamRules";
 import { SaidWhenSettled } from "../pages/common/said";
 import { openItemOf } from "../state/itemDiscussions";
-import { EACH, appChoices, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eachOf, eventDay, firstDay, hourChoices, ideas, stillChoices, labelChoices, labelsOf, maySay, newDraft, newStep, ruleOf, sameDraft, setChoices, setOf, typedLabel, typedQuestion, typedText, typedTitle, withOn, withSet, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
+import { EACH, appChoices, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eachOf, eventDay, firstDay, hourChoices, ideas, stillChoices, labelChoices, labelsOf, listed, maySay, newDraft, newStep, ruleOf, sameDraft, setChoices, setOf, typedLabel, typedQuestion, typedText, typedTitle, withOn, withSet, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
 import { placesNear } from "../state/ruleElsewhere";
 import { openGoals } from "../state/goalsStore";
 import { openLooks } from "../state/lookBackStore";
@@ -257,10 +257,10 @@ function EachDay({ draft, busy, onChange }: { draft: Draft; busy: boolean; onCha
 }
 
 function Form({ board, draft, place, busy, me, onChange }: { board: unknown; draft: Draft; place: Place; busy: boolean; me: string; onChange: (d: Draft) => void }) {
-  const people: Option[] = place.people.map((p) => ({ value: p.id, label: p.id === me ? `${p.name} (you)` : p.name }));
+  const people: Option[] = place.people.map((p) => ({ value: p.id, label: p.id === me ? `${p.name} (you)` : listed(place, p) }));
   // Finishing a task is a person's to say: a rule cannot move one there, and "is finished" is what starts one.
-  const columns = (has: string): Option[] => place.columns.filter((c) => c.id !== place.done || c.id === has).map((c) => ({ value: c.id, label: c.name }));
-  const step = (key: number, to: Partial<StepDraft>) => onChange({ ...draft, steps: draft.steps.map((s) => (s.key === key ? { ...s, ...to } : s)) });
+  const columns = (has: string): Option[] => place.columns.filter((c) => c.id !== place.done || c.id === has).map((c) => ({ value: c.id, label: listed(place, c) }));
+  const step = (key: number, to: Partial<StepDraft>) => onChange({ ...draft, steps: draft.steps.map((s) => (s.key === key ? { ...s, ...to, ...("do" in to || "for" in to ? { wanted: undefined } : {}) } : s)) });
   const labels = labelsOf(board);
   const sets = setChoices(place, labels, draft.label);
   const list = useRef<HTMLOListElement>(null), [focus, setFocus] = useState<number | null>(null);
@@ -304,6 +304,7 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
                   <Select label="For" value={s.for} options={need(s.for, [{ value: "none", label: "Nobody yet" }, ...(forNobody(draft.on) ? [] : [{ value: "who", label: startsByDay(draft.on) ? "Whoever has it" : draft.on === "closed" ? "Whoever asked" : draft.on === "joined" ? "Whoever joined" : "Whoever did it" }]), ...people], "Choose somebody")} disabled={busy} onChange={(v) => step(s.key, { for: v })} />
                   <Select label="Due" value={s.days} options={dayChoices(s.days)} disabled={busy} onChange={(days) => step(s.key, { days })} />
                 </div>
+                {place.needs && <p class="rules-hint">{askedOfNew(place.needs)} Whoever looks after the Board can give it something to start with.</p>}
               </>}
               {s.do === "say" && <>
                 <Field ariaLabel={`The comment${n}`} placeholder="This is ready for you to look at" value={s.text} disabled={busy} onInput={(v) => step(s.key, { text: typedText(v) })} />
@@ -328,6 +329,7 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
                   <Select label="Day" value={eventDay(s.days)} options={dayChoices(eventDay(s.days)).filter((d) => Number(d.value) > 0)} disabled={busy} onChange={(days) => step(s.key, { days })} />
                   <Select label="Time" value={s.at} options={hourChoices(s.at)} disabled={busy} onChange={(at) => step(s.key, { at })} />
                 </div>
+                <p class="rules-hint">By the clock of whoever’s Mini does this. Others see it in their own time.</p>
               </>}
               {(s.do === "give" || s.do === "hand") && <Select ariaLabel={`Who gets it${n}`} value={s.to} options={need(s.to, people, "Choose somebody")} disabled={busy} onChange={(to) => step(s.key, { to })} />}
               {s.do === "move" && <Select ariaLabel={`Which column it goes to${n}`} value={s.column} options={need(s.column, columns(s.column), "Choose a column")} disabled={busy} onChange={(column) => step(s.key, { column })} />}
