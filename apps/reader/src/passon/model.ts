@@ -1,6 +1,7 @@
 // Turn words into a task, event or card (Labs: the Reader's `labsPassOn`): the mark a passage keeps of what came of it. One key
 // per workspace and PDF, on this device, written only when something was made or a mark was taken off. A mark holds the words,
 // their page and which thing in which app they became; where that thing stands now is asked of its app and never kept. Pure.
+import { leftOut } from "../stored";
 import { cut, oneLine } from "../study/model";
 import { requirePdfPath } from "../policy";
 
@@ -83,6 +84,9 @@ export function readMarks(stored: unknown): Mark[] {
   }
   return out;
 }
+/** The same in place of `stored`: a mark that could not be read stays with the rest. Throws when none could. */
+export const writeMarksOver = (stored: unknown, marks: readonly Mark[]): { v: 1; marks: readonly unknown[] } =>
+  ({ v: 1, marks: [...marks, ...leftOut(stored, "marks", readMarks(stored).map((m) => m.id))] });
 export const writeMarks = (marks: readonly Mark[]): { v: 1; marks: readonly Mark[] } => ({ v: 1, marks });
 
 /** With this mark. One that is there already stays as it is. */

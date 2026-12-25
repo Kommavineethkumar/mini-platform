@@ -45,7 +45,7 @@ export function keyLabel(keys: string, mac = isMac()): string {
 }
 
 export const SHORTCUTS: readonly { keys: string; label: string; group: string }[] = [
-  { keys: "mod+k", label: "Open the command palette", group: "Workspace" },
+  { keys: "mod+k", label: "Open the command bar", group: "Workspace" },
   { keys: "mod+/", label: "Show keyboard shortcuts", group: "Workspace" },
   { keys: "mod+i", label: "Show or hide details", group: "Workspace" },
   { keys: "mod+shift+b", label: "Open bot settings", group: "Workspace" },
@@ -87,7 +87,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
 
 const IMODE_LABEL = { plan: "Plan", review: "Review" } as const;
 const IMODE_ICON = { plan: "list", review: "eye" } as const;
-const MODE_LABEL: Record<Mode, string> = { ask: "Ask", full: "Full", read: "Read" };
+const MODE_LABEL: Record<Mode, string> = { ask: "Ask first", full: "Make changes in Mini", read: "Look only" };
 const FILTERS: [ChatFilter, string][] = [["all", "all chats"], ["bots", "bots"], ["running", "running chats"], ["needs", "chats that need you"], ["unread", "unread chats"], ["kept", "kept answers"]];
 
 /** The open chat out of the app: onto the clipboard, or (with what each run did) into a `.md` file. */
@@ -174,7 +174,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     } });
   }
   if (conv) {
-    if (!s.session.running) out.push({ id: "chat.compact", label: "Summarize older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
+    if (!s.session.running) out.push({ id: "chat.compact", label: "Summarise older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
     out.push({ id: "chat.fork", label: "Fork this chat", group: "This chat", icon: "split", words: "copy duplicate", run: () => c.forkChat() });
     if (typeof c.branchCompareChoices === "function" && c.branchCompareChoices().length) out.push({ id: "chat.compare", label: "Compare branches", group: "This chat", icon: "columns", words: "fork side by side diff versions", run: () => c.set({ branchCompare: true }) });
     // Going back in the chat: the list to pick from, undoing the last going back, and saving the point the chat is at now.
@@ -279,7 +279,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
   let group = "";
   return (
     <div class="ag-palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div ref={ref} class="ag-palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div ref={ref} class="ag-palette" role="dialog" aria-modal="true" aria-label="Command bar">
         <input ref={input} class="ag-palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="ag-palette-list" aria-autocomplete="list" aria-label="Search commands, chats, bots and skills"
           aria-activedescendant={list[active] ? `ag-pal-${active}` : undefined} placeholder="Search commands, chats, bots and skills" value={q} autoComplete="off" spellcheck={false}
           onInput={(e) => { setQ(e.currentTarget.value); setSel(); }}

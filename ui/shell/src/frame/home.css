@@ -132,7 +132,8 @@
   .home-main:has(> .home-side > .home-sec) .home-pairs .home-row { background: transparent; box-shadow: none; }
   .home-main:has(> .home-side > .home-sec) .home-pairs .home-row:hover { background: var(--hover); }
   .home-main:has(> .home-side > .home-sec) .home-pairs .home-row:active { background: var(--press); }
-  .home-main:has(.home-sec) ~ .home-sec .home-apps { grid-template-columns: repeat(auto-fit, minmax(calc(var(--sp-12) * 1.5 * var(--text-scale)), 1fr)); }
+  /* Seven or more spread over the row. Fewer stay side by side from the left: two alone would stand half a page apart. */
+  .home-main:has(.home-sec) ~ .home-sec .home-apps:has(> :nth-child(7)) { grid-template-columns: repeat(auto-fit, minmax(calc(var(--sp-12) * 1.5 * var(--text-scale)), 1fr)); }
 }
 /* Compact density, for a mouse: the same page, closer. */
 :root[data-density="compact"][data-pointer="fine"] .home-row { padding-block: var(--sp-1); }

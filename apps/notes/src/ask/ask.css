@@ -1,7 +1,5 @@
 /* "Ask your notes" (labs): the way in under the search box, and the page in the editor's place. */
-.notes .ask-way { flex: none; padding: 0 var(--sp-15) var(--sp-15); }
 /* One short list with To-dos and Today under it, a row apart as the notes are. */
-.notes .ask-way:has(+ .todo-way) { padding-bottom: 1px; }
 .notes .ask-way .rail-row { min-height: 30px; padding: 0 var(--sp-25); }
 .notes .ask-way .rail-row[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
 .notes .ask-way .rail-row > .kbd { flex: none; }

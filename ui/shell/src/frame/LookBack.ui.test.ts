@@ -375,6 +375,17 @@ describe("reading", () => {
     expect([...(dialog()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Close", "Copy", "Close"]);
     expect(dialog()?.textContent).toContain("Only people who can make changes in Design can write.");
   });
+  it("opens on what there is to press: a look back in the list, else the button that starts one", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    looks("a"); looks("b");
+    await enter(); await open();
+    expect(document.activeElement?.closest(".look-rows")).not.toBeNull();
+    await act(async () => { looksSheet.value = null; });
+    portal.room = {}; resetAskedForTests(); readAnew();
+    await act(async () => { contexts.value = { active: {}, local: [], accounts: [] } as never; }); await enter(); await open();
+    expect(document.activeElement?.textContent).toBe("Start a look back");
+    vi.restoreAllMocks();
+  });
   it("says when it is gone, and when it could not be read", async () => {
     looks("a");
     await enter(); await open({ at: "zz" });

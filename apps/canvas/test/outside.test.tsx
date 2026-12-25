@@ -157,7 +157,7 @@ describe("an agent from outside Mini", () => {
 
   it("does not draw while the lab is off, and says where to turn it on", async () => {
     mocks.settings = {};
-    try { expect(await draw({ title: "x", picture: PICTURE })).toEqual({ applied: false, note: expect.stringContaining("Settings › Labs") }); } finally { mocks.settings = { labsOutsideBoards: true }; }
+    try { expect(await draw({ title: "x", picture: PICTURE })).toEqual({ applied: false, note: expect.stringContaining("Settings › Advanced › Labs") }); } finally { mocks.settings = { labsOutsideBoards: true }; }
   });
 });
 
@@ -177,7 +177,7 @@ describe("another agent's board, or a chat's", () => {
 
 describe("who draws", () => {
   it("is what the host says, cleaned, and never two callers as one", () => {
-    expect(whoDraws({ kind: "external", agentId: "a", name: " Evil\n· Agent " + "x".repeat(80) })?.name).toMatch(/^Evil - Agent x+$/);
+    expect(whoDraws({ kind: "external", agentId: "a", name: ` Evil\n· Agent ${"x".repeat(80)}` })?.name).toMatch(/^Evil - Agent x+$/);
     expect(whoDraws({ kind: "external", agentId: "a", name: "x".repeat(80) })?.name).toHaveLength(40);
     expect(whoDraws({ kind: "system" })).toBeNull();
     expect(whoDraws({ kind: "agent", appId: "dev.mini.agent" } as never)).toBeNull();

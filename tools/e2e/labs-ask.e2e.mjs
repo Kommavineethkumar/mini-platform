@@ -242,7 +242,7 @@ try {
   }
   if (!server) await check("refused, not allowed, offline: said in words, and nothing was sent", async () => {
     for (const [fail, words] of [
-      [{ status: 403, code: "denied_by_rule", message: "Your organization doesn't allow openai models here. Pick another provider in Settings > Models." }, "Your organization doesn't allow openai models here"],
+      [{ status: 403, code: "denied_by_rule", message: "Your organization doesn't allow openai models here. Pick another provider in Settings › Agent › Models." }, "Your organization doesn't allow openai models here"],
       [{ status: 403, code: "capability_not_granted", message: "model is not granted" }, "Notes is not allowed to use your model, so nothing was sent."],
       [{ status: 404, code: "not_found", message: "no model provider is set up yet" }, "No model is set up yet, so nothing was sent."],
       [{ status: 502, code: "upstream_error", message: "could not reach the openai provider `x`: dns error" }, "Your model could not be reached."],

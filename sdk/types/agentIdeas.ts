@@ -63,9 +63,9 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Which bills and subscriptions come next, and what do they cost me in a year?", apps: app("bills") },
 
   { id: "summarize-notes", title: "Sum up my notes", sub: "The main points of what you wrote down.", icon: "note", group: "learn",
-    prompt: "Summarize what's in my notes", apps: app("notes") },
+    prompt: "Summarise what's in my notes", apps: app("notes") },
   { id: "summarize-page", title: "Sum up this web page", sub: "The page open in the Browser, in a few lines.", icon: "globe", group: "learn",
-    prompt: "Summarize the page I'm viewing in Browser", apps: app("browser") },
+    prompt: "Summarise the page I'm viewing in Browser", apps: app("browser") },
   { id: "make-cards", title: "Make flashcards from a note", sub: "Short questions to learn from. You check them first.", icon: "copy", topic: "flashcards", group: "learn",
     prompt: "Make flashcards from my note about ", apps: app("flashcards", "notes") },
 

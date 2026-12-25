@@ -1104,7 +1104,7 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .whr-note { margin: 0; font-size: var(--fs-body); }
 .whr-said { position: absolute; left: 50%; bottom: var(--sp-4); transform: translateX(-50%); z-index: 1; /* style-ok: over the rows, in the place and the look of the board's own undo bar */ display: flex; align-items: center; gap: var(--sp-3); width: max-content; max-width: calc(100% - 2 * var(--sp-4)); box-sizing: border-box; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35); min-height: 44px; border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .whr-said:not(:has(button)) { padding-right: var(--sp-35); }
-.whr-said:not([hidden]) + .wb-body { padding-bottom: 76px; }
+.whr-said:not([hidden]) + .wb-body { padding-bottom: 76px; scroll-padding-bottom: 76px; } /* and what the keyboard comes to stands above it, not behind it */
 .whr-said[hidden] { display: none; }
 .whr-said:focus { outline: none; }
 .whr-free { display: flex; align-items: center; gap: var(--sp-2); }

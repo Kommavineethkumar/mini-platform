@@ -28,7 +28,7 @@ import { OFFERS_LABEL } from "../core/toolbar";
 import { loadReadPages, readOnlyFor, readPages, setReadPage, tabTakesReadMark } from "../agentReadPages";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
-export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onUsePage, onLiveCard, onWatchPart }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Labs, Add from a page: given only where the page can be read for it (offersOpen.ts). */ onUsePage?(): void; /** Live cards (Labs): start one with the part under the pointer. Offered only when given. */ onLiveCard?(at: { x: number; y: number }): void; /** Watch the part under the pointer (watchPart.ts). */ onWatchPart?(at: { x: number; y: number }): void }) {
+export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onUsePage, onLiveCard, onWatchPart }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Add from this page: given only where something here can take from it (offersOpen.ts). */ onUsePage?(): void; /** Live cards (Labs): start one with the part under the pointer. Offered only when given. */ onLiveCard?(at: { x: number; y: number }): void; /** Watch the part under the pointer (watchPart.ts). */ onWatchPart?(at: { x: number; y: number }): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   const privateTab = tab?.private ?? false;

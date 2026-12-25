@@ -41,7 +41,7 @@ export const roomOf = (ratio: number, near: boolean): Room => (near ? "near" : r
 export function roomWords(room: Room, auto: boolean): string {
   if (room === "plenty") return "Plenty of room left.";
   if (room === "filling") return "Filling up. Long chats cost more with each message.";
-  return auto ? "Nearly full. Mini sums up older messages when you send." : "Nearly full. Summarize older messages to make room.";
+  return auto ? "Nearly full. Mini sums up older messages when you send." : "Nearly full. Summarise older messages to make room.";
 }
 
 /** A result by the name its step has in the chat ("Read page · example.com"), else by the tool's own name. */
@@ -79,14 +79,14 @@ export function wayWords(w: Waste): WayWords {
       const breaks = w.breaks ?? 0, switches = w.switches ?? 0;
       const when = breaks >= switches && breaks > 0 ? "after a break of 5 minutes or more" : switches > 0 ? "after the model was changed" : "because the start of the chat had changed";
       const times = w.count === 1 ? "This happened once" : `This happened ${w.count} times, mostly`;
-      return { size, title: "It read the whole chat again at full price", why: `${times} ${when}. Otherwise the provider keeps a chat ready for a short while, at a lower price. A shorter chat costs less to come back to.`, ...(w.fix ? { action: "Summarize older messages" } : {}) };
+      return { size, title: "It read the whole chat again at full price", why: `${times} ${when}. Otherwise the provider keeps a chat ready for a short while, at a lower price. A shorter chat costs less to come back to.`, ...(w.fix ? { action: "Summarise older messages" } : {}) };
     }
     case "failed_answers":
       return { size, title: `${n(w.count, "answer")} failed`, why: "It used tokens and gave nothing back. See why before you try again.", action: w.count === 1 ? "See what happened" : "See the last one" };
     case "failed_steps":
       return { size, title: `${n(w.count, "try", "tries")} did not work`, why: `${mostly}Each try reads the whole chat again.`, action: "See the steps" };
     case "long_chat":
-      return { size, title: "This chat has grown long", why: "Each message sends the conversation again. A summary keeps the main points, or start a new chat for a new subject.", action: "Summarize older messages" };
+      return { size, title: "This chat has grown long", why: "Each message sends the conversation again. A summary keeps the main points, or start a new chat for a new subject.", action: "Summarise older messages" };
     case "thinking":
       return { size, title: "Most of the writing was thinking", why: "Simple questions need less of it. Less effort answers faster and costs less.", action: "Use less effort" };
   }

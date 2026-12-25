@@ -102,6 +102,11 @@ These are names we use while building. Show the plain words instead; the old wor
 
 | Internal word | Say instead |
 | --- | --- |
+| Launcher, command palette, palette, search bar (⌘K) | Command bar |
+| Ask, Full and Read mode; Full access | Ask first, Make changes in Mini, Look only (a recipe that also sends and deletes: Run every step) |
+| Always allow (when it ends) | Allow for a while |
+| Denied | Not allowed |
+| organization, summarize, customize | organisation, summarise, customise |
 | Kin | Related tabs |
 | Lasso | Select part of the page / Selection shortcuts |
 | Rail | Icons only |
@@ -141,6 +146,10 @@ These are names we use while building. Show the plain words instead; the old wor
 | Wipe (a theme) | Sweep |
 | Ambient rim | Light on busy panes |
 | Stain | Web text (kept, or about to be sent) |
+
+`ui/shell/src/oneName.test.ts` fails when one of the first names in this table comes back, and
+`ui/shell/src/pages/settings/settingsPaths.test.ts` when a message names a place in Settings that is not there. Write the whole
+path, as Settings shows it ("Settings › Advanced › Labs").
 
 ## Before and after
 

@@ -167,6 +167,8 @@ body { background: var(--ground); overflow: hidden; }
 /* Agent IDs (Labs): who an MCP call signs in as, on its own line above the card's note. Information only. */
 .req-agent-id { display: block; overflow-wrap: anywhere; }
 .req-agent-id[data-outside] { color: var(--warn-ink); }
+/* What the call would show others that only the person sees now: said here as well, before the review says it again. */
+.req-private { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 .chips { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 a.chip { text-decoration: none; }
@@ -996,18 +998,17 @@ button.bot-working-open:hover { background: var(--wash); }
 .made-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .run-limit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); flex-wrap: wrap; }
 .run-limit > svg { color: var(--muted); flex: none; }
-.run-failed { display: flex; align-items: center; justify-content: flex-end; gap: 0 var(--sp-2); flex-wrap: wrap; }
-/* The reason keeps a readable width: in a narrow pane Retry moves under it instead of squeezing it to a few letters a line. */
-.run-failed > :first-child { flex: 1 1 260px; min-width: 0; }
-.run-error-words { min-width: 0; }
-.run-error-exact > summary { width: max-content; max-width: 100%; margin-top: var(--sp-05); color: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.run-failed { display: flex; flex-direction: column; gap: var(--sp-2); }
+.run-failed-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.run-error-words { flex: 1; min-width: 0; }
+.run-error-exact > summary { width: fit-content; white-space: nowrap; margin-top: var(--sp-05); color: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .run-error-exact > div { margin-top: var(--sp-05); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.run-failed > .btn { margin-block: var(--sp-1); }
-.run-failed > p { flex: 1 1 100%; margin: 0; padding-inline: var(--sp-3); font-size: var(--fs-sm); }
+.run-failed > p { margin: 0; font-size: var(--fs-sm); }
 /* Another model that could go on (run/ModelDown.tsx): the button, then where the chat goes with it. */
 .run-other-model { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); min-width: 0; }
 .run-other-model > .muted { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
-.run-failed > .run-other-model { flex: 1 1 100%; padding: 0 var(--sp-3) var(--sp-2); }
+/* After a failure its button stands in the one row of buttons, with where the chat goes beside it. */
+.run-failed-acts > .run-other-model { display: contents; }
 .run-stopped { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
 /* How a run of saved tests went (ui/TestRuns.tsx): one line, with its way to Tests. */
 .ag-tests { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -1510,20 +1511,24 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .sub-card .sub-steps { margin: 0; padding-left: 0; border-left: 0; gap: 0; }
 /* What an answer is plainly for (AnswerNext.tsx): two small buttons with the answer, their marks under its first letter. */
 .ag-next { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); }
+/* What a run made and Undo for it, on one line (MadeRow.tsx, RunReceipt.tsx). */
+.run-result { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; }
+.run-result:empty { display: none; }
+/* Under an answer, the line about its run is the last of it: near the words, not a whole turn's gap below. */
+.msg-agent + .run-foot { margin-top: -8px; }
+.run-foot > .msg-actions { align-self: center; margin-block: 0; }
+.run-dot { color: var(--faint); }
 /* Labs: a widget put under an answer (LiveCard.tsx): as wide as a form in the chat, not as the text. */
 .ag-live { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 460px; padding: var(--sp-3); }
 .ag-live-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
 .ag-live-head > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-live-head > .muted { flex: none; margin-inline-end: auto; font-size: var(--fs-meta); }
 .ag-live-foot { display: flex; justify-content: flex-end; }
-/* Under an answer's icons the line about its run belongs to them: near them, not a whole turn's gap below. */
-.msg-actions + .run-foot { margin-top: calc(-1 * var(--sp-25)); }
 .run-foot { display: flex; align-items: center; gap: var(--sp-05) var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
-.run-tries { color: var(--muted); }
 .run-foot > .run-facts { min-width: 0; }
 /* Open trace is part of the muted line: its size and weight, the muted ink (the link's own hover brings ink and the
    underline), standing on the summary's baseline; the keyboard's focus underlines it too. */
-.run-foot > :is(.run-facts, .run-tries, .run-escalated, .run-trace, .run-apps) { align-self: baseline; }
+.run-foot > :is(.run-facts, .run-dot, .run-trace, .run-apps) { align-self: center; }
 .run-foot > :is(.run-trace, .run-apps).btn { height: auto; min-height: 0; padding-block: var(--sp-1); line-height: inherit; /* the same line box as the words beside it, so neither stands half a pixel lower */ font-size: var(--fs-meta); font-weight: inherit; letter-spacing: inherit; }
 .run-foot > :is(.run-trace, .run-apps).btn:focus-visible { text-decoration-color: currentColor; }
 /* Which apps a run used (AppsUsed.tsx): the line is one more quiet link of the footer; its list opens under the whole row. */
@@ -1547,6 +1552,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .skill-list > li:last-child { border-bottom: 0; }
 .skill-row { display: flex; align-items: center; gap: var(--sp-3); }
 .skill-name { font-weight: var(--fw-semibold); }
+.skill-cmd { margin-inline-start: var(--sp-1); font-weight: var(--fw-regular, 400); font-size: var(--fs-meta); }
 .skill-says { margin-top: var(--sp-05); font-size: var(--fs-sm); line-height: var(--lh); }
 .skill-from { margin-top: var(--sp-05); font-size: var(--fs-meta); }
 .skill-head { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
@@ -1763,7 +1769,6 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 
 /* ---------------------------------------------------------------- Workspace 2.0: run timeline */
 .run-clock { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
-.run-escalated { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .run-waiting { padding: var(--sp-05) 0; }
 .run-steps { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .step-escalate { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -2091,7 +2096,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .think-body { background: var(--cushion-msg); border-radius: 0 var(--r-lg) var(--r-lg) 0; padding-right: var(--sp-3); }
 .ag-art-thread :is(.run-stopped, .ag-unread) { background: var(--cushion-msg); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
 /* A failed run is one danger box over the artwork: the cushion carries the danger tint, the note inside draws no second box. */
-.ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion-msg); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
+.ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion-msg); border-radius: var(--r-lg); }
+.ag-art-thread .run-failed > :not(:first-child) { padding: 0 var(--sp-3) var(--sp-2); }
 /* The kit's ErrorNote paints its own wash inline, so this one rule needs !important: without it the note's wash stacked on the box's and the row showed a seam at the Retry button. */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .ag-art-thread .run-failed > :first-child { background: transparent !important; }
@@ -2695,6 +2701,11 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rewind-row > .ag-receipt-act.btn:focus-visible { text-decoration-color: currentColor; }
 /* After a run that changed files (afterChanges.tsx): run the command that failed again. The command gives way before the words do. */
 .ag-check-again { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
+/* Beside the chips of what was made (`.run-result`). */
+.run-result > .ag-rewind-row { margin-top: 0; }
+.run-result > .ag-check-again { flex: 1 0 100%; margin-top: 0; }
+/* The chips just before it say what was changed, so its first dot would part nothing. */
+.ag-rewind-row[data-listed] > .ag-receipt + .ag-receipt-dot { display: none; }
 .ag-check-words { min-width: 0; }
 .ag-check-words.ok > svg { color: var(--ok-ink); }
 .ag-check-words.bad > svg { color: var(--danger-ink); }

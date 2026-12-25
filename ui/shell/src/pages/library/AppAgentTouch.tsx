@@ -73,7 +73,7 @@ export function AppAgentTouch(props: {
   if (!data.data) return null;
   if (data.data.failed) {
     return (
-      <div data-app-section="agents"><Section title="Agents in this app">
+      <div data-app-section="agents"><Section title="Allowed without asking you">
         <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="app-agents-unread">Mini couldn't read what you allowed agents to do, so this page can't say what they may do here without asking.</p>
       </Section></div>
     );
@@ -147,7 +147,7 @@ export function AppAgentTouch(props: {
   const gone = recent.filter((x) => !yeses.some((y) => y.hold.line.id === x.yes.hold.line.id));
   const hid = `app-agents-${props.appId.replace(/[^a-z0-9]/gi, "-")}`;
   return (
-    <div data-app-section="agents" data-testid="app-agents"><Section title="Agents in this app" sub="What you allowed agents to do in this app without asking you first.">
+    <div data-app-section="agents" data-testid="app-agents"><Section title="Allowed without asking you">
       <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="app-agents-summary">
         {appAgentSummary(yeses, props.appName, props.actions.length)}
       </p>

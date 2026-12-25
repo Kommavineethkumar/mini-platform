@@ -3012,6 +3012,9 @@ async fn collab_load(
         if collab::is_workshop_room(&p) && answer.get("entries").is_some() {
             answer["canvasWorkshopCloseEpoch"] = json!(epoch);
         }
+        if collab::is_creative_room(&p) {
+            answer["features"] = json!([collab::UNSIGNED_FEATURE]);
+        }
         Ok(answer)
     })
 }

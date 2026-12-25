@@ -8,6 +8,7 @@ import { CopyButton, dots, TypeIcon } from "./parts";
 import type { TripCosts } from "./costs";
 import { ToSchedule } from "./dialogs";
 import { LinkPage, openPage, PageLine, type Pages } from "./PagePart";
+import { isWatched } from "./pages";
 import type { PageOut } from "./pageStore";
 import { bookingEvent, TYPE_NAMES, type TripEvent } from "./plan";
 import { names, type Someone } from "./people";
@@ -145,8 +146,10 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
       {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
       {page ? <>
         <MenuItem icon="globe" onClick={() => { setMenu(null); openPage(page.url); }}>Open its page</MenuItem>
-        {pages.can && page.state !== "ended" && at.from && !at.over && <MenuItem icon="edit" onClick={() => { setMenu(null); setLinking(at); }}>How it is watched…</MenuItem>}
-        {page.state !== "ended" && !at.over && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); pages.stop(at); }}>Stop watching its page</MenuItem>}
+        {pages.can && page.state === "link" && at.from && !at.over && !at.open && <MenuItem icon="eye" onClick={() => { setMenu(null); setLinking(at); }}>Watch its page…</MenuItem>}
+        {page.state === "link" && <MenuItem icon="x" onClick={() => { setMenu(null); pages.remove(at); }}>Remove the link to its page</MenuItem>}
+        {pages.can && isWatched(page) && at.from && !at.over && <MenuItem icon="edit" onClick={() => { setMenu(null); setLinking(at); }}>How it is watched…</MenuItem>}
+        {isWatched(page) && !at.over && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); pages.stop(at, page.url); }}>Stop watching its page</MenuItem>}
       </> : pages.can && at.from && !at.over && !at.open && <MenuItem icon="eye" onClick={() => { setMenu(null); setLinking(at); }}>Watch its page…</MenuItem>}
       {costs && !at.open && <MenuItem icon="plus" onClick={() => { setMenu(null); costs.add(at); }}>Add its cost…</MenuItem>}
       {(!isMine(at) ? at.freeSeats !== 0 : (at.for ? at.for.length > 1 : !!trip.shared?.going.length)) && <MenuItem icon={isMine(at) ? "x" : "check"} onClick={() => { setMenu(null); void forMe(at, !isMine(at)); }}>{isMine(at) ? "It is not for me" : at.freeSeats ? "Take a free seat" : "It is for me too"}</MenuItem>}
