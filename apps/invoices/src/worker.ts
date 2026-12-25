@@ -1,5 +1,6 @@
 // The actions of Invoices. The one place that writes: the view, the launcher and the Agent all come through here, so they follow
 // the same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
+import { type LinkedItem, linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type InvoiceOut, invoiceOut, type RowOut, rowOut, type TaxOut, type WaitingOut } from "./answers";
@@ -56,6 +57,7 @@ export type Actions = {
   "invoices.logo.v1": { input: { logo: string }; output: { image: string | null } };
   "invoices.client.forget.v1": { input: { client: string }; output: Did };
   "invoices.year.v1": { input: { year?: number; by?: YearBy; file?: boolean }; output: YearOut };
+  "invoices.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "invoices.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "invoices.widget.waiting.v1": { input: Record<string, never>; output: WidgetData };
 };
@@ -387,6 +389,12 @@ export default defineWorker<Actions>({
       totals: yearSums(entries).map((s) => { const dec = (n: number): number => toDecimal(n, s.currency); return { currency: s.currency, count: s.count, beforeTax: dec(s.beforeTax), taxes: s.taxes.map((t) => ({ name: t.name, rate: t.rate / 1000, amount: dec(t.amount) })), tax: dec(s.tax), total: dec(s.total) }; }),
       ...(input?.file === true ? { file: { name: `invoices-${year}${by === "paid" ? "-paid" : ""}.csv`, text: yearCsv(entries, by) } } : {}),
     };
+  },
+
+  async "invoices.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const now = today(), { rows } = await read(ctx, now);
+    return linkedItems(input, [...rows].sort(byUrgency(now)).map((r) => ({ key: mineKey(r.id), title: r.number, kind: "Invoice", detail: r.client || "No client yet" })));
   },
 
   async "invoices.launcher.find.v1"(input, ctx) {

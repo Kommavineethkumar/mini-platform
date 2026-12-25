@@ -189,7 +189,8 @@
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "notes.create.v1"
+          "notes.create.v1",
+          "platform.timer.start.v1"
         ]
       },
       "notify": {},

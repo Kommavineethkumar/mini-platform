@@ -57,6 +57,7 @@ it("shares with everyone in one press, and nothing is sent before it", async () 
   expect(text()).toContain("Everyone in Sales");
   expect(text()).toContain("2 people besides you");
   expect(text()).toContain("The app only. This does not share your records");
+  expect(text()).toContain("Words and examples written into the app itself go along, so look it over first.");
   expect(publish).not.toHaveBeenCalled();
   expect(changes()).toEqual([]);
   await press("Share"); await says("Shared with everyone in Sales");

@@ -12,6 +12,12 @@
   "entry": {"ui": "ui/index.html", "worker": "worker.js"},
   "views": [{"id": "main", "title": "Workouts", "slots": ["pane", "full-page", "sidebar-panel", "dock"], "default": "pane"}],
   "capabilities": [{"id": "storage.kv", "reason": "Keep your workouts, plans and exercises on this device"}],
+  "provides": [
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
+    }
+  ],
   "actions": [
     {
       "id": "workouts.log.v1",
@@ -170,7 +176,7 @@
               "required": ["id", "date", "name", "title", "note", "exercises", "text"]
             }
           },
-          "thisWeek": {"type": "integer", "description": "How many of these are from this week, Monday to today"},
+          "thisWeek": {"type": "integer", "description": "How many of these are from this week, up to today"},
           "next": {"type": "string", "description": "Give it as before to go on"},
           "text": {"type": "string"}
         },
@@ -1274,9 +1280,10 @@
           "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
           "distanceUnit": {"type": "string", "enum": ["km", "mi"]},
           "restSeconds": {"type": "integer"},
-          "decided": {"type": "boolean"}
+          "decided": {"type": "boolean"},
+          "weekStart": {"type": "integer", "description": "The day their weeks begin on, 1 for Monday to 7 for Sunday"}
         },
-        "required": ["weightUnit", "distanceUnit", "restSeconds", "decided"]
+        "required": ["weightUnit", "distanceUnit", "restSeconds", "decided", "weekStart"]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -1291,7 +1298,8 @@
           "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
           "distanceUnit": {"type": "string", "enum": ["km", "mi"]},
           "restSeconds": {"type": "integer", "minimum": 0, "maximum": 900, "description": "0 turns it off"},
-          "guess": {"type": "boolean", "description": "true: the units are worked out and not the person's own words, so the first unit they type takes their place"}
+          "guess": {"type": "boolean", "description": "true: the units are worked out and not the person's own words, so the first unit they type takes their place"},
+          "weekStart": {"type": "integer", "enum": [1, 6, 7], "description": "The day their weeks begin on: 1 Monday, 6 Saturday, 7 Sunday"}
         }
       },
       "output": {
@@ -1300,9 +1308,10 @@
           "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
           "distanceUnit": {"type": "string", "enum": ["km", "mi"]},
           "restSeconds": {"type": "integer"},
-          "decided": {"type": "boolean"}
+          "decided": {"type": "boolean"},
+          "weekStart": {"type": "integer", "description": "The day their weeks begin on, 1 for Monday to 7 for Sunday"}
         },
-        "required": ["weightUnit", "distanceUnit", "restSeconds", "decided"]
+        "required": ["weightUnit", "distanceUnit", "restSeconds", "decided", "weekStart"]
       },
       "sideEffect": "local",
       "handler": "worker",
@@ -1397,6 +1406,76 @@
       "description": "This week's workouts, or the last one.",
       "input": {"type": "object", "properties": {}},
       "output": {"type": "object", "properties": {}, "additionalProperties": true},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "workouts.linked.items.v1",
+      "title": "Name workouts and plans for a link",
+      "description": "For links between items of different apps: what the workouts and plans with these keys are called, or which ones a few words find: their title and day, never the sets. Only Mini's own linking asks this. To find out more, use workouts.get.v1 or workouts.plan.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "sideEffect": "none",
       "handler": "worker"
     }

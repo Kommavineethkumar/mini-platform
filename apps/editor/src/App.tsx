@@ -3236,7 +3236,12 @@ export function App() {
         {/* One notice at a time above the file (SIMPLE_FIRST), most urgent first; the rest wait behind a quiet "N more notices". */}
         {noticesOpen ? notices : notices.slice(0, 1)}
         {notices.length > 1 && !noticesOpen && (
-          <button type="button" class="ed-more-notices" onClick={() => setAllNoticesFor(tab?.path ?? null)}>
+          <button type="button" class="ed-more-notices" onClick={(e) => {
+            const first = e.currentTarget.previousElementSibling;
+            setAllNoticesFor(tab?.path ?? null);
+            // This button goes: the keyboard goes on to the first thing to press in the notices that came.
+            requestAnimationFrame(() => { for (let at = first?.nextElementSibling; at && at !== bodyRef.current; at = at.nextElementSibling) { const to = at.querySelector<HTMLElement>("button:not(:disabled)"); if (to) { to.focus(); return; } } });
+          }}>
             {notices.length - 1} more {notices.length === 2 ? "notice" : "notices"}
           </button>
         )}

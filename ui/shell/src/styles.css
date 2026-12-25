@@ -107,8 +107,8 @@ a.btn { text-decoration: none; }
 .tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl) .ib:is([data-on="1"], [aria-expanded="true"]) { color: var(--tb-ink); }
 .tb-right :is(.tb-chip, .tb-st):not([data-tint]), .tb-right .tb-st:not([data-tint]) .tb-st-t { color: var(--tb-ink); }
 /* Groups are told apart by space, never by a line: 4 px inside a group and 12 px before the next one, so app actions, Inbox,
-   the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as four groups. */
-.tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
+   who can see this, the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as five groups. */
+.tb-right > :is(.tb-inbox-wrap, .tb-collab, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
 /* A button whose menu is open stays lit while the pointer is in the menu, in the band and in a pane's header alike. */
 :is(.tb-right, .tb-view, .phead) .ib[aria-haspopup][aria-expanded="true"] { background: var(--tb-fill, var(--sel)); color: var(--tb-ink, var(--ink)); }
 .tb-ctl { position: relative; display: inline-flex; }
@@ -200,8 +200,10 @@ a.btn { text-decoration: none; }
 .island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); }
 .isl-tools { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .island-card .isl-act[data-stale] { opacity: .6; }
-.island-card .isl-body { flex-basis: 100%; font-size: var(--fs-sm); padding: 0 0 var(--sp-05) 22px; }
-.island-card .isl-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); padding: 0 0 0 22px; }
+/* Under the row's words, past its icon. */
+.island-card :is(.isl-body, .isl-kv) { flex-basis: 100%; font-size: var(--fs-sm); padding-left: 22px; }
+.island-card .isl-body { padding-bottom: var(--sp-05); }
+.island-card .isl-kv { display: flex; justify-content: space-between; gap: var(--sp-3); }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
 .isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: var(--fs-sm); }
@@ -633,7 +635,7 @@ body { overscroll-behavior: none; }
   .tb-layouts { display: none; }
   .topband { gap: var(--sp-05); padding-right: var(--sp-15); }
   .tb-right { gap: var(--sp-05); }
-  .tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: 0; }
+  .tb-right > :is(.tb-inbox-wrap, .tb-collab, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: 0; }
   .island { max-width: min(520px, calc(100vw - 210px)); }
   .shell { --card-gap: 6px; }
   .main { right: calc(max(6px, var(--card-gap)) + var(--safe-right)); bottom: calc(max(6px, var(--card-gap)) + var(--safe-bottom)); }

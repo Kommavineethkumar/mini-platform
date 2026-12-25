@@ -69,13 +69,13 @@ export function TeamComments({ comments, number, version, onPart, spots = [], li
             {((onChange && !c.done) || seeable?.has(c.id) || onDo || onDone || onReply || (onUnsay && c.mine)) && (
               <div class="bd-say-acts">
                 {onWords && c.words && !c.done ? <Button size="sm" disabled={worded?.has(c.id)} title="Changes only these words in your app, without a model" onClick={() => onWords(c)}>{worded?.has(c.id) ? "In your app" : "Use these words"}</Button>
-                  : onChange && !c.done && <Button size="sm" onClick={() => onChange(c)}>Change this</Button>}
-                {onSee && seeable?.has(c.id) && <Button kind="ghost" size="sm" pressed={seeing === c.id} onClick={() => onSee(c)}>See it in the app</Button>}
+                  : onChange && !c.done && <Button size="sm" label={`Change this: ${c.text}`} onClick={() => onChange(c)}>Change this</Button>}
+                {onSee && seeable?.has(c.id) && <Button kind="ghost" size="sm" pressed={seeing === c.id} label={`See it in the app: ${c.text}`} onClick={() => onSee(c)}>See it in the app</Button>}
                 {onDo && !c.done && (!c.work || (c.work.mine && !c.work.made)) && <Button size="sm" title="In a copy of your own, which you can suggest when it is ready" onClick={() => onDo(c)}>{c.work ? "Go on with it" : "I'll do this"}</Button>}
-                {onLeave && c.work?.mine && !c.work.made && <Button kind="ghost" size="sm" onClick={() => onLeave(c)}>Leave it to others</Button>}
-                {onReply && <span data-reply={c.id}><Button kind="ghost" size="sm" expanded={replying === c.id} onClick={() => (replying === c.id ? close(c.id) : setReplying(c.id))}>Reply</Button></span>}
-                {onDone && <Button kind="ghost" size="sm" onClick={() => onDone(c, !c.done)}>{c.done ? "Not done yet" : "Mark as done"}</Button>}
-                {onUnsay && c.mine && <Button kind="ghost" size="sm" onClick={() => onUnsay(c)}>Delete</Button>}
+                {onLeave && c.work?.mine && !c.work.made && <Button kind="ghost" size="sm" label={`Leave it to others: ${c.text}`} onClick={() => onLeave(c)}>Leave it to others</Button>}
+                {onReply && <span data-reply={c.id}><Button kind="ghost" size="sm" expanded={replying === c.id} label={`Reply: ${c.text}`} onClick={() => (replying === c.id ? close(c.id) : setReplying(c.id))}>Reply</Button></span>}
+                {onDone && <Button kind="ghost" size="sm" label={`${c.done ? "Not done yet" : "Mark as done"}: ${c.text}`} onClick={() => onDone(c, !c.done)}>{c.done ? "Not done yet" : "Mark as done"}</Button>}
+                {onUnsay && c.mine && <Button kind="ghost" size="sm" label={`Delete: ${c.text}`} onClick={() => onUnsay(c)}>Delete</Button>}
               </div>
             )}
             {replies.length > 0 && (
@@ -84,7 +84,7 @@ export function TeamComments({ comments, number, version, onPart, spots = [], li
                   <li key={r.id}>
                     <SayHead c={r} number={number} version={version} />
                     <p class="bd-say-text">{r.text}</p>
-                    {onUnsay && r.mine && <div class="bd-say-acts"><Button kind="ghost" size="sm" onClick={() => onUnsay(r)}>Delete</Button></div>}
+                    {onUnsay && r.mine && <div class="bd-say-acts"><Button kind="ghost" size="sm" label={`Delete: ${r.text}`} onClick={() => onUnsay(r)}>Delete</Button></div>}
                   </li>
                 ))}
               </ul>

@@ -75,6 +75,8 @@ export type AppMessage =
   | { type: "shared.linkable"; item: SharedItem | null }
   /** The person changed the item on show, or the one named here (a row of a list). `whole`: that one is the whole workspace's, also in a project. */
   | { type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
+  /** The person took back an item of theirs: it is no longer shared with this team (state/takenBack.ts). */
+  | { type: "shared.gone"; key: string }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
@@ -504,6 +506,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.pick": { // needs an id (the answer is `shared.picked {re}`); words that cannot be shown read as none
       const title = pickTitle(d.title);
       return id ? { type: "shared.pick", id, ...(title ? { title } : {}) } : null;
+    }
+    case "shared.gone": {
+      const key = parseSharedKey(d.key);
+      return key ? { type: "shared.gone", key } : null;
     }
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.

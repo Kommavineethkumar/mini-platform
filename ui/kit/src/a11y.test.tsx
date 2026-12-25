@@ -51,10 +51,19 @@ describe("Sheet", () => {
     expect(document.activeElement).toBe(opener);
   });
   it("a dialog reads out who will see what is typed, which stands above its first field", () => {
-    mount(<Dialog title="Ask" sub="For the team" tells="seen" onClose={() => undefined}><p id="seen">Everyone here sees it.</p><input id="name" /></Dialog>);
+    mount(<Dialog title="Ask" sub="For the team" onClose={() => undefined}><p data-tells>Everyone here sees it.</p><input id="name" /></Dialog>);
     const ids = must(root.querySelector(".mini-dialog")?.getAttribute("aria-describedby")).split(" ");
     expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual(["For the team", "Everyone here sees it."]);
     expect(document.activeElement?.id).toBe("name");
+  });
+  it("a side panel does the same, also for words that come once it is known who is here, and says nothing when there are none", () => {
+    const at = (where?: string) => <Sheet title="Edit" onClose={() => undefined}>{where && <p id="who" data-tells>Everyone in {where} sees it.</p>}<input id="name" /></Sheet>;
+    mount(at());
+    expect(root.querySelector(".mini-sheet")?.hasAttribute("aria-describedby")).toBe(false);
+    mount(at("Design"));
+    expect(root.querySelector(".mini-sheet")?.getAttribute("aria-describedby")).toBe("who");
+    mount(at());
+    expect(root.querySelector(".mini-sheet")?.hasAttribute("aria-describedby")).toBe(false);
   });
   it("leaves the keyboard on a newer control that took it before the panel closed", () => {
     mount(<><button type="button" id="newer">Newer</button><Host modal={false} /></>);

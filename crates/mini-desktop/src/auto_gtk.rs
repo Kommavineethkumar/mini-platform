@@ -107,6 +107,26 @@ pub fn attach(view: &wry::WebView, a: Attach) {
     });
 }
 
+/// Tell when the page's own load failed before anything of it came, with its address and the engine's words. WebKit's own error
+/// page still comes, under the Browser's card: it keeps the failed address and the page before it in the history, so Try again and
+/// Back go where they say. A load that was stopped, replaced by another, or became a download is no failure.
+pub fn on_not_opened(view: &wry::WebView, tell: impl Fn(&str, &str) + 'static) {
+    view.webview().connect_load_failed(move |_, at, url, error| {
+        if not_opened(at, error) {
+            tell(url, error.message());
+        }
+        false
+    });
+}
+
+fn not_opened(at: webkit2gtk::LoadEvent, error: &gtk::glib::Error) -> bool {
+    use webkit2gtk::{LoadEvent, NetworkError, PolicyError};
+    matches!(at, LoadEvent::Started | LoadEvent::Redirected)
+        && !error.matches(NetworkError::Cancelled)
+        && !error.matches(gtk::gio::IOErrorEnum::Cancelled)
+        && error.kind::<PolicyError>().is_none()
+}
+
 fn on_dialog(a: &Attach, dialog: &webkit2gtk::ScriptDialog) -> bool {
     use webkit2gtk::ScriptDialogType as T;
     let ty = dialog.dialog_type();
@@ -786,4 +806,25 @@ fn encode(surface: &gtk::cairo::Surface, area: &CaptureArea, zoom: f64, format: 
     }
     .map_err(|e| engine_error("Could not encode the capture", e))?;
     Ok(crate::automation::capture_result(format.mime(), base64::engine::general_purpose::STANDARD.encode(bytes), out_w, out_h, per_css))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not_opened;
+    use gtk::glib::Error;
+    use webkit2gtk::{LoadEvent, NetworkError, PolicyError};
+
+    #[test]
+    fn only_a_page_that_never_came_is_told_as_not_opened() {
+        let no_address = Error::new(gtk::gio::ResolverError::NotFound, "Error resolving “site.example”: Name or service not known");
+        assert!(not_opened(LoadEvent::Started, &no_address));
+        assert!(!not_opened(LoadEvent::Committed, &no_address), "part of the page is there: it stays");
+        for stopped in [
+            Error::new(NetworkError::Cancelled, "Load request cancelled"),
+            Error::new(gtk::gio::IOErrorEnum::Cancelled, "Operation was cancelled"),
+            Error::new(PolicyError::FrameLoadInterruptedByPolicyChange, "Frame load was interrupted"),
+        ] {
+            assert!(!not_opened(LoadEvent::Started, &stopped), "stopped, replaced or a download: {stopped}");
+        }
+    }
 }

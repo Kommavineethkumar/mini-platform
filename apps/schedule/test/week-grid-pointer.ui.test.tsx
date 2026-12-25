@@ -74,6 +74,8 @@ it.each(["moved remotely", "made read-only"] as const)("does not commit a drag a
     await act(() => fire(event, "pointerdown", grab));
     await act(() => fire(window, "pointermove", grab + HOUR_PX / 2));
     expect(root.querySelector(".dragging")).not.toBeNull();
+    // An hour long and by itself, it has room for its hours in it.
+    expect(root.querySelector(".drag-time")).toBeNull();
 
     await show(change === "made read-only" ? { ...original, readOnly: true } : {
       ...original, value: { ...original.value, start: atMinute(day, 11 * 60), end: atMinute(day, 12 * 60) },
@@ -170,6 +172,29 @@ it.each(["move", "resize", "draw", "click", "grip press"] as const)("uses the pr
       if (action === "click") expect(onOpen).toHaveBeenCalledExactlyOnceWith(original.id);
       else expect(onOpen).not.toHaveBeenCalled();
     }
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("shows where a short event is going while it is dragged", async () => {
+  const day = +new Date(2026, 11, 9), start = atMinute(day, 9 * 60);
+  const root = document.body.appendChild(document.createElement("div"));
+  const fire = (target: EventTarget, name: string, clientY: number) => { target.dispatchEvent(new PointerEvent(name, { pointerId: 11, button: 0, clientX: 20, clientY, bubbles: true })); };
+  const short: Occurrence = { id: "fixture", eventId: "fixture", day: dayKey(day), readOnly: false, private: false, repeating: false,
+    value: { title: "Standup", kind: "meeting", start, end: start + 15 * 60_000, host: { id: "me", name: "Me" }, attendees: [] } };
+  try {
+    await act(() => render(<WeekGrid days={[day]} entries={[short]} overlays={[]} now={day} hour12={false} readOnly={false} onOpen={() => {}} onOpenItem={() => {}} onCreate={() => {}} onChange={() => {}} />, root));
+    const columns = root.querySelector(".cols"), event = root.querySelector(".ev-body");
+    if (!columns || !event) throw new Error("Expected a visible event in the week grid");
+    columns.getBoundingClientRect = () => new DOMRect(0, 0, 400, 24 * HOUR_PX);
+    expect(root.querySelector(".drag-time")).toBeNull();
+    await act(() => fire(event, "pointerdown", 9 * HOUR_PX));
+    await act(() => fire(window, "pointermove", 11 * HOUR_PX));
+    expect(root.querySelector(".drag-time")?.textContent).toBe("11:00 – 11:15");
+    await act(() => fire(window, "pointerup", 11 * HOUR_PX));
+    expect(root.querySelector(".drag-time")).toBeNull();
   } finally {
     await act(() => render(null, root));
     root.remove();

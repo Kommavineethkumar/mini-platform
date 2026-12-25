@@ -32,7 +32,7 @@ async function until(what: string, check: () => unknown) {
 }
 async function builder(team: ReturnType<typeof fakeTeam>, id: string, name: string, over: Partial<Host> = {}, canWrite = true) {
   const root = document.createElement("div"); document.body.appendChild(root); roots.push(root);
-  const store = new Store(null), shared = { show: vi.fn(), onOpen: vi.fn((_: (key: string) => void) => () => {}), did: vi.fn() };
+  const store = new Store(null), shared = { show: vi.fn(), onOpen: vi.fn((_: (key: string) => void) => () => {}), did: vi.fn(), gone: vi.fn() };
   let seen: unknown = null;
   const host: Host = {
     store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {}, model, shared,
@@ -750,6 +750,7 @@ describe("showing an app to the team", () => {
     expect(dialog()?.textContent).toContain("Stop showing Habits?");
     await press(asha.button("Stop showing it", dialog() ?? document));
     await until("the word that it is gone", () => ben.root.textContent?.includes("Asha stopped showing this app."));
+    expect(asha.shared.gone.mock.calls).toEqual([[key]]);
     await press(ben.button("Apps"));
     await act(async () => { open(key); });
     await until("the plain line", () => ben.root.textContent?.includes("This app isn't shown any more"));

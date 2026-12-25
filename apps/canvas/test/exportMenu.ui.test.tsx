@@ -192,6 +192,21 @@ describe("downloading", () => {
     expect(say).toHaveBeenCalledWith("Saved as canvas-board.pptx", true);
   });
 
+  it("says when the slides take their speaker notes along", async () => {
+    world();
+    const doc = board(), frame = [...doc.values()].find((s) => s.kind === "frame") as { notes?: string };
+    const row = () => items().find((b) => b.textContent?.startsWith("Download PowerPoint"))?.querySelector(".mi-sub")?.textContent;
+    mount(doc, []);
+    await click(button());
+    expect(row()).toBe(", 1 slide");
+    await click(button());
+    unmount();
+    frame.notes = "Do not promise a date";
+    mount(doc, []);
+    await click(button());
+    expect(row()).toBe(", 1 slide, notes");
+  });
+
   it("says how large the PNG will be, for what is chosen, before it is saved", async () => {
     const PNG = () => [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Download PNG"))?.querySelector(".mi-sub")?.textContent ?? "";
     world();

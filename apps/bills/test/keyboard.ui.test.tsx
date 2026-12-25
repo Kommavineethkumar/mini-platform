@@ -129,3 +129,14 @@ describe("the other two views", () => {
     expect(document.activeElement).toBe(months[0]);
   });
 });
+
+it("stays in Bills when the line for the first bills is put away", async () => {
+  await mount();
+  const line = document.querySelector<HTMLInputElement>(".bi-line input");
+  await act(async () => { if (line) { line.value = "Rent 900"; line.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await press("Add");
+  await press("Close the line");
+  expect(document.querySelector(".bi-line")).toBeNull();
+  // The nearest thing left under the line: the ways to look at the bills.
+  expect(here()).toBe("Coming up");
+});

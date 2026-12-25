@@ -8,7 +8,7 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 const h = vi.hoisted(() => ({ discussed: 0, sent: [] as unknown[], hand: undefined as undefined | ((params: object) => void), did: [] as { words: string; item: unknown }[],
-  host: null as unknown as TestHost, shown: undefined as unknown, open: (_key: string): unknown => undefined, collab: undefined as unknown, workspace: "w1", calls: [] as string[], apps: [] as object[], events: [] as object[], there: false,
+  host: null as unknown as TestHost, shown: undefined as unknown, linkable: undefined as unknown, open: (_key: string): unknown => undefined, collab: undefined as unknown, workspace: "w1", calls: [] as string[], apps: [] as object[], events: [] as object[], there: false,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", async (orig) => {
@@ -18,11 +18,12 @@ vi.mock("@mini/sdk", async (orig) => {
   return { ...(await orig<object>()), mini: {
     call: across, request: async () => h.apps, typed: () => ({ call }), on, settings: {}, get context() { return { workspace: h.workspace }; }, get collab() { return h.collab; },
     onViewParams: (fn: (params: object) => void) => { h.hand = fn; return () => {}; }, intents: { send: async (o: unknown) => { h.sent.push(o); return { ok: true, status: "opened" }; } }, updateSettings: async () => ({}), ui: { setTitle: () => {} },
-    shared: { show: (item: unknown) => { h.shown = item; }, onOpen: (fn: (key: string) => unknown) => { h.open = fn; return () => {}; }, onInfo: (fn: (info: { available: boolean }) => void) => { fn({ available: true }); return () => {}; }, discuss: () => { h.discussed += 1; }, did: (words: string, item: unknown) => { h.did.push({ words, item }); } },
+    shared: { show: (item: unknown) => { h.shown = item; }, linkable: (item: unknown) => { h.linkable = item; }, onOpen: (fn: (key: string) => unknown) => { h.open = fn; return () => {}; }, onInfo: (fn: (info: { available: boolean }) => void) => { fn({ available: true }); return () => {}; }, discuss: () => { h.discussed += 1; }, did: (words: string, item: unknown) => { h.did.push({ words, item }); }, gone: (item: string) => { h.did.push({ words: "gone", item }); } },
   } };
 });
 import { App } from "../src/App";
 import { dayOf } from "../src/days";
+import { ownKey, roundKey } from "../src/round";
 import { saying } from "../src/team";
 import { team } from "./teamRoom";
 
@@ -110,11 +111,16 @@ describe("sharing a deck", () => {
   });
   it("can be stopped by who shared it: the list loses it first, and the cards stay the person's", async () => {
     await add("Spanish", ["uno"]); await open(); await press("Spanish"); await press("More"); await press("Share with Studio"); await inDialog("Share deck"); await heard();
-    const room = `deck-${mineIs()}`, before = team.state.writes.length;
+    const deck = mineIs(), room = `deck-${deck}`, round = `round-${deck}`;
+    // A round somebody closed Mini on.
+    await change(() => team.put(round, "q:0", { tag: "stopped01", card: "card00", front: "uno", choices: ["one", "two"], right: 0 }));
+    const before = team.state.writes.length;
     await press("More"); expect(has("Keep my own copy")).toBe(false); await press("Stop sharing");
-    expect(text()).toContain("Everyone who added it keeps the copy they have"); await inDialog("Stop sharing"); await heard();
+    expect(text()).toContain("Everyone who added it keeps the copy they have"); await inDialog("Stop sharing"); await heard(); await heard();
     expect(team.state.writes[before]).toEqual({ op: "del", id: "deck" });
-    expect(team.entries(room)).toEqual([]); expect(team.entries("decks")).toEqual([]);
+    expect(team.entries(room)).toEqual([]); expect(team.entries("decks")).toEqual([]); expect(team.entries(round)).toEqual([]);
+    // Nothing the team keeps of it holds its name: not the deck, nor its practice and its race.
+    expect(h.did.filter((d) => d.words === "gone").map((d) => d.item)).toEqual([deck, roundKey(deck), ownKey(deck)]);
     expect(await fronts("Spanish")).toEqual(["uno"]); expect(text()).not.toContain("Shared with"); expect(text()).toContain("Spanish is no longer shared."); expect(h.shown).toBeNull();
   });
   it("says so when the workspace refuses, and shares nothing", async () => {
@@ -313,6 +319,39 @@ describe("a teammate's link", () => {
     await press("Add Spanish to my decks"); await heard(); await press("All decks");
     await act(async () => { h.open(S); }); await settle(); expect(title()).toBe("Spanish");
     await act(async () => { h.open("somethingelse"); }); await settle(); expect(text()).toContain("That deck is not shared with Studio any more.");
+  });
+});
+
+describe("linked to something in another app", () => {
+  it("opens the person's own deck by its key, also without a team, and names it to Mini alone", async () => {
+    team.state.scope = { ...team.team(), kind: "personal" };
+    await add("Spanish", ["uno"]); const { decks: [own] } = await run<{ decks: { id: string }[] }>("flashcards.decks.list.v1", {});
+    await open(); expect(h.linkable).toBeNull();
+    await act(async () => { h.open(`mine:${own?.id}`); }); await settle(); expect(title()).toBe("Spanish");
+    expect(h.linkable).toEqual({ key: `mine:${own?.id}`, title: "Spanish" }); expect(h.shown).toBeNull();
+    await press("All decks"); expect(h.linkable).toBeNull();
+    await act(async () => { h.open("mine:nope"); }); await settle(); expect(text()).toContain("That deck is no longer here.");
+  });
+  const BUSY = "Finish or close what is open in Flashcards first.", follow = async (key: string) => { await act(async () => { h.open(key); }); await settle(); };
+  it("takes nothing half done away: a card being changed, and cards being checked with a tick or new words", async () => {
+    ashas(); await add("Mine", ["x"]);
+    const { decks: [own] } = await run<{ decks: { id: string }[] }>("flashcards.decks.list.v1", {}), links = [`mine:${own?.id}`, S];
+    await open(); await press("Add Spanish to my decks"); await heard(); await press("More for uno"); await press("Edit card"); await write("Back", "one");
+    for (const key of links) { await follow(key); expect(text()).toContain(BUSY); expect((find("Back") as HTMLInputElement).value).toBe("one"); }
+    await inDialog("Cancel"); await follow(`mine:${own?.id}`); expect(title()).toBe("Mine");
+    const { id } = await h.host.run<{ id: string }>(worker, "flashcards.cards.suggest.v1", { source: { kind: "note", id: "n1", title: "Cells" }, cards: [{ front: "A cell", back: "Small", quote: "A cell is small." }] }, { actor: { kind: "agent" } } as never);
+    const check = async () => { await act(async () => { h.hand?.({ check: id }); }); await settle(); expect(title()).toBe("Check these cards"); };
+    // Only looked at, nothing is lost.
+    await check(); await follow(`mine:${own?.id}`); expect(title()).toBe("Mine");
+    const tick = async () => { await act(async () => document.querySelector<HTMLInputElement>(".suggested input")?.click()); await settle(); };
+    await check(); await tick();
+    for (const key of links) { await follow(key); expect(text()).toContain(BUSY); expect(title()).toBe("Check these cards"); }
+    await tick(); await press("Edit A cell"); await write("Back", "Very small"); await inDialog("Save card");
+    for (const key of links) { await follow(key); expect(text()).toContain(BUSY); expect(text()).toContain("Very small"); }
+  });
+  it("never opens a team's deck for a key of the person's own", async () => {
+    ashas(); await open(); await act(async () => { h.open(`mine:${S}`); }); await settle();
+    expect(text()).toContain("That deck is no longer here."); expect(title()).not.toBe("Spanish");
   });
 });
 

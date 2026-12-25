@@ -90,7 +90,7 @@ const names: string[] = [];
 const shared = {
   show: (item: typeof shown) => { if (JSON.stringify(item) !== JSON.stringify(shown)) { shown = item; if (item) names.push(item.title); info = item ? { ...NO_SHARED_INFO, available: true } : NO_SHARED_INFO; queueMicrotask(() => { for (const l of [...infoListeners]) l(info); }); } },
   onOpen: (fn: (key: string) => unknown) => { link = fn; return () => { link = undefined; }; },
-  discuss: vi.fn(), handOver: vi.fn(), info: () => info,
+  discuss: vi.fn(), handOver: vi.fn(), gone: vi.fn(), info: () => info,
   onInfo: (cb: (i: SharedInfo) => void) => { infoListeners.add(cb); cb(info); return () => { infoListeners.delete(cb); }; },
 };
 const install = (key: string, value: unknown) => Object.defineProperty(mini, key, { value, configurable: true });
@@ -111,7 +111,7 @@ const toScope = async (s: CollabScope) => { await act(async () => { scope = s; f
 
 beforeEach(async () => {
   posted.length = 0; names.length = 0; handlers.clear(); entries = new Map(); listeners = new Set(); scopeListeners = new Set(); infoListeners = new Set();
-  scope = scopeOf(); info = NO_SHARED_INFO; shown = null; link = undefined; offline = false; laterSide.value = "mine"; collab.room.mockClear(); shared.discuss.mockClear(); shared.handOver.mockClear();
+  scope = scopeOf(); info = NO_SHARED_INFO; shown = null; link = undefined; offline = false; laterSide.value = "mine"; collab.room.mockClear(); shared.discuss.mockClear(); shared.handOver.mockClear(); shared.gone.mockClear();
   install("collab", collab); install("shared", shared);
   await init(); await boot({ wipePrivate: false });
   await dispatch(...tabs.peek().tabs.map((t) => ({ type: "close", id: t.id }) as const));
@@ -350,6 +350,8 @@ describe("the list", () => {
     await show();
     await press("More for Tide tables"); await press("Remove for everyone");
     expect([...entries.keys()]).toEqual(["p:rest"]);
+    // Neither copy leaves its title in what Mini keeps for the team.
+    expect(shared.gone.mock.calls.flat().sort()).toEqual(["p:mine", "p:tide"]);
   });
   it("lets the person change their own title and reason", async () => {
     write("u_asha", "p:mine", bens({ url: "https://mine.example/", title: "Mine", by: people.asha }));

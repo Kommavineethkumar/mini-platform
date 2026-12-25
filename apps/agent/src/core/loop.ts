@@ -3804,7 +3804,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return { result, ...(stallResults.has(at) ? { output: stallResults.get(at) } : {}) };
     };
     const reader: Reader = {
-      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0,
+      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0, ...(opts.context ? { where: opts.context } : {}),
       read: async (a, args) => { const { result, output } = await call(a.id, args); return output !== undefined ? { output } : { why: toolWords(result).slice(0, 400) || `${a.id} did not answer.` }; },
     };
     const id = isPlain(input) ? input.id : undefined, record = await readRecord(p.store, id);

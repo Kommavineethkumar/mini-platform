@@ -67,6 +67,8 @@ export const pieceId = (index: number): string => `p${String(index).padStart(4, 
 /** One line of at most `max` characters: odd characters become a space, and no emoji is cut in half. */
 export const cleanLine = (text: string, max: number): string =>
   [...text].map((c) => ODD.test(c) ? " " : c).join("").replace(/ {2,}/g, " ").trim().slice(0, max).replace(/[\ud800-\udbff]$/, "").trim();
+/** The first `max` characters, never half of one. */
+export const cutTo = (text: string, max: number): string => text.length > max ? text.slice(0, max).replace(/[\ud800-\udbff]$/, "") : text;
 export const cleanText = (text: string): string => text.replace(/\r\n?/g, "\n").replace(ODD_TEXT, "").trim();
 
 // ------------------------------------------------------------------ what may go

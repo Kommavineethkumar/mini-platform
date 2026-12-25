@@ -94,7 +94,7 @@ export function AskDialog({ desk, group: g, entry: e, onAsk, onClose }: { desk: 
         <ErrorNote error={error} />
         <Field label="What does not look right" value={text} placeholder="You can leave this empty" onInput={(v) => { setError(null); setText(v.slice(0, QUESTION_MAX)); }} />
         <ChipGroup label="Often said">{usual.map((u) => <Chip key={u} pressed={text === u} onClick={() => { setError(null); setText(text === u ? "" : u); }}>{u}</Chip>)}</ChipGroup>
-        <p class="muted">{`Everyone in the group sees this beside the cost. ${askedOf(e, me)} can change the cost or say that it is right. Until then it counts as it is.`}</p>
+        <p class="muted" data-tells>{`Everyone in the group sees this beside the cost. ${askedOf(e, me)} can change the cost or say that it is right. Until then it counts as it is.`}</p>
         <button type="submit" hidden>Ask</button>
       </form>
     </Dialog>

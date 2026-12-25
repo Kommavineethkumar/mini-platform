@@ -97,6 +97,11 @@ describe("who sees it", () => {
     await act(async () => { handleEvent({ type: "portal.invalidate", account: "acc", orgId: "org", scopes: ["members", "tree"] } as never); });
     await flush(5);
     expect(texts(".new-here-who")).toEqual(["AshaLeads it", "Cara"]);
+    // Nobody is left to welcome them.
+    portal.answers["workspaces/ws/members"] = { members: [{ userId: "u_me", name: "Sara", role: "member" }] };
+    await act(async () => { handleEvent({ type: "portal.invalidate", account: "acc", orgId: "org", scopes: ["members", "tree"] } as never); });
+    await flush(5);
+    expect(card()).toBeNull();
   });
   it("is nobody who has been here for long, until they are added to a project", async () => {
     joined(100);

@@ -1,7 +1,8 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { allFields, findByName, fromStore, MAX, newCountdown, problem, rowOf, rowsOf, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
-import { localDay } from "./days";
+import { dateText, localDay } from "./days";
 import { findScreen, nextWidget } from "./glances";
 
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */
@@ -17,6 +18,7 @@ export type Actions = {
   "countdowns.update.v1": { input: Fields & { id: string }; output: Changed };
   "countdowns.delete.v1": { input: Which; output: { deleted: { id: string; name: string }; undo: Undo } };
   "countdowns.restore.v1": { input: Which; output: Changed };
+  "countdowns.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "countdowns.widget.next.v1": { input: Record<string, never>; output: WidgetData };
   "countdowns.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
@@ -79,6 +81,11 @@ export default defineWorker<Actions>({
     await put(ctx, c);
     await ctx.cap("storage.kv", "deleteMany", { keys: [GONE + c.id] });
     return { countdown: rowOf(c, Date.now()), undo: remove(c) };
+  },
+  async "countdowns.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const now = Date.now(), today = localDay(now);
+    return linkedItems(input, rowsOf(await readAll(ctx), now).map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Countdown", detail: dateText(r.day, today) })));
   },
   "countdowns.widget.next.v1": async (_input, ctx) => nextWidget(rowsOf(await readAll(ctx), Date.now())),
   "countdowns.launcher.find.v1": async (input, ctx) => findScreen(rowsOf(await readAll(ctx), Date.now()), String(input?.query ?? "")),

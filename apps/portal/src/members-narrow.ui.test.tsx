@@ -34,7 +34,7 @@ const openMenu = (name: string) => act(async () => { row(name)?.querySelector<HT
 
 it("shows one action and a menu that holds the others, and nothing on your own row", async () => {
   await show();
-  expect(buttons("Ben")).toEqual(["Offboard", "More for Ben"]);
+  expect(buttons("Ben")).toEqual(["Offboard Ben", "More for Ben"]);
   // Somebody already leaving is not offboarded again.
   expect(buttons("Cleo")).toEqual(["More for Cleo"]);
   expect(buttons("Uma")).toEqual([]);

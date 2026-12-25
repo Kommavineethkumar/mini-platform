@@ -6,6 +6,7 @@ import type { ReapplyResult } from "../core/replay";
 import { allUndone, runReceipt } from "../core/rewind-files";
 import type { Controller, RestoreFilesResult } from "./controller";
 import { planName } from "./GoBack";
+import { useScrollStop } from "./keyFocus";
 import { shownMasked } from "./numbersShown";
 import { pathName } from "@mini/kit/src/nativePath";
 
@@ -46,6 +47,8 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   }, [c, cp.id]);
   const plan = check.status === "done" ? check.plan : undefined;
   const steps = plan?.steps ?? [];
+  const list = useRef<HTMLUListElement>(null);
+  useScrollStop(list, {}, plan);
   const checkError = check.status === "failed" ? check.message : plan?.errors.length
     ? steps.length ? "Some files could not be checked. Unchecked files will be left alone." : plan.errors.join(" ")
     : "";
@@ -80,7 +83,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
       </>}
       {plan && steps.length > 0 && (
         <>
-          <ul aria-label="What undoing would do">
+          <ul ref={list} aria-label="What undoing would do">
             {steps.map((st) => {
               const [label, kind] = REWIND_OP[st.op] ?? [st.op, "neutral"];
               return <li key={st.path} title={st.reason}><Pill kind={kind}>{label}</Pill><span class="p">{shownMasked(planName(st))}</span>{st.reason && <span class="muted ag-rewind-why">{st.reason}</span>}</li>;

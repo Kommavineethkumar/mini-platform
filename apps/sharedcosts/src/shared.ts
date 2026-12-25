@@ -28,6 +28,11 @@ export function did(id: string, words: string): void {
   if (id === shown) mini.shared?.did(words);
   else soon = { id, words, at: Date.now() };
 }
+/** It is no longer shared: Mini lets go of its name in what it keeps for the team. */
+export function gone(id: string): void {
+  if (soon?.id === id) soon = null;
+  mini.shared?.gone?.(id);
+}
 
 
 /** The actions that change a group there is already. */

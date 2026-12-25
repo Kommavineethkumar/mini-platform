@@ -139,6 +139,20 @@ describe("the page", () => {
     expect(row("Bread")?.classList.contains("done")).toBe(false);
   });
 
+  it("Show all to-dos goes with its press, and leaves the keyboard on the page", async () => {
+    const drawn = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    mocks.db = [note("n_1", `Shop\n${Array.from({ length: 9 }, (_, i) => `- [ ] Thing ${i}`).join("\n")}`, 1)];
+    await start(); await press(way());
+    const filter = host.querySelector<HTMLInputElement>('input[aria-label="Filter to-dos"]');
+    if (!filter) throw new Error("no filter");
+    await act(async () => { filter.value = "zebra"; filter.dispatchEvent(new Event("input", { bubbles: true })); }); await tick();
+    const all = [...host.querySelectorAll<HTMLElement>(".todo-page button")].find((b) => b.textContent === "Show all to-dos");
+    all?.focus(); await press(all);
+    expect(rows()).toHaveLength(9);
+    expect(document.activeElement?.closest(".todo-page")).toBeTruthy();
+    drawn.mockRestore();
+  });
+
   it("saves what is being typed in the open note first, and stays with it when that cannot be saved", async () => {
     await start();
     await press(host.querySelector(".item"));

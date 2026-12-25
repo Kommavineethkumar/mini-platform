@@ -330,7 +330,9 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
             </div>
           </div>
         ) : (
-          <div ref={body} class="out-body">
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+          // biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page
+          <div ref={body} class="out-body" role="region" aria-label="The output" tabIndex={0}>
             <pre class="out-text">{hit < 0 ? shown : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus" tabIndex={-1}>{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
             {page && !pageReadFailed && page.remaining > 0 && (
               <AutoChunkSentinel enabled={!busy} root={body.current} rootMargin="360px 0px" onReach={loadMore} />

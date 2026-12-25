@@ -5,7 +5,7 @@ import type { Measure } from "../../types";
 import { canAdd, canAverage } from "../fits";
 import { keysOf, NUMBER } from "../cells";
 import { QUIET, SPENDING } from "../lexicon";
-import { isId, isLevel, isMoneyColumn, isPieces, isWho, single, splitName } from "../names";
+import { isId, isLevel, isMoneyColumn, isPieces, isRowNumber, isWho, single, splitName } from "../names";
 import { figureStep } from "../say";
 import { namedInPart } from "../vocabulary";
 import { LIMITS } from "./conditions";
@@ -172,6 +172,8 @@ export function readPicks(draft: Draft): void {
     if (!counted || !few) return null;
     return ";";
   };
+  /** A noun that names the rows themselves: "order", beside an Order ID or a column that only numbers the orders. */
+  const names = (mark: string): boolean => { const ref = line.ref(mark, "col"); return !!ref && (ref.part || (!!ref.cols.length && ref.cols.every((i) => isRowNumber(sheet, i) && draft.kind(i) === "number"))); };
   const plural = (mark: string): boolean => /[^s]s$/i.test(line.raws[line.marks.indexOf(mark)] ?? "");
   const pick = (word: string, n: string | undefined, named: number | null, { whole = false, who = false, many = false } = {}): boolean => {
     const top = n === undefined ? 1 : line.ref(n, "number")?.n ?? 0, timely = /latest|earliest|last|first/.test(word);
@@ -217,11 +219,11 @@ export function readPicks(draft: Draft): void {
   // "5 biggest expenses", "top 3 expenses by amount", "3 cheapest lunches", "the three highest salaries".
   line.take(`${of}(?:the )?(?:(${TOPS}) (N\\d+)|(N\\d+) (${TOPS}))(?: paid)? (${noun})(?: (?:scores?|values?|amounts?|ones))?(?: by (?:the )?(C\\d+))?`, (m) => {
     const word = m[2] ?? m[5], n = m[3] ?? m[4], ref = line.ref(m[6], "col"), timely = /latest|earliest|last|first/.test(word);
-    if (ref && !m[7] && ref.cols.some((i) => draft.kind(i) === (timely ? "date" : "number") && !ref.part)) { const c = number(m[6], timely); if (c === null || !pick(word, n, c)) return null; figure(m[1]); return ";"; }
+    if (ref && !m[7] && ref.cols.some((i) => draft.kind(i) === (timely ? "date" : "number")) && !names(m[6])) { const c = number(m[6], timely); if (c === null || !pick(word, n, c)) return null; figure(m[1]); return ";"; }
     const left = rows(m[6], false);
     if (left === null) return null;
     const by = m[7] ? number(m[7]) : null;
-    if ((m[7] && by === null) || !pick(word, n, by, { who: !!ref?.cols.some((i) => isWho(sheet, i)), whole: !!ref?.part || new RegExp(`^(?:${ROWS})$`).test(m[6]) })) return null;
+    if ((m[7] && by === null) || !pick(word, n, by, { who: !!ref?.cols.some((i) => isWho(sheet, i)), whole: names(m[6]) || new RegExp(`^(?:${ROWS})$`).test(m[6]) })) return null;
     // The first rows of a file, or the first in time?
     if (/last|first/.test(word)) draft.doubt = true;
     figure(m[1]);
@@ -234,11 +236,11 @@ export function readPicks(draft: Draft): void {
   });
   // "The biggest order": one row, where the table has a row for each.
   line.take(`(?:(?:what|which|the) )*(highest|lowest) (C\\d+)(?! (?:C\\d|number|count))`, (m) => {
-    if (!line.ref(m[2], "col")?.part || plural(m[2]) || draft.counted(m[2])?.of !== "rows") return null;
+    if (!names(m[2]) || plural(m[2]) || draft.counted(m[2])?.of !== "rows") return null;
     return pick(m[1], undefined, null, { whole: true }) ? ";" : null;
   });
   // One thing, that is to be named rather than measured.
-  line.take(`(?:(?:what|which|the) )*(cheapest|most expensive) (${THINGS}|C\\d+)`, (m) => { const left = rows(m[2], true); if (left === null) return null; const whole = !!line.ref(m[2], "col")?.part; if (whole && draft.counted(m[2])?.of !== "rows") draft.doubt = true; return pick(m[1], undefined, null, { whole, many: plural(m[2]) }) ? left : null; });
+  line.take(`(?:(?:what|which|the) )*(cheapest|most expensive) (${THINGS}|C\\d+)`, (m) => { const left = rows(m[2], true); if (left === null) return null; const whole = names(m[2]); if (whole && draft.counted(m[2])?.of !== "rows") draft.doubt = true; return pick(m[1], undefined, null, { whole, many: plural(m[2]) }) ? left : null; });
   line.take(`(?:the )?latest (${ROWS}|C\\d+|V\\d+)`, (m) => { if (line.ref(m[1], "col")?.cols.some((i) => draft.kind(i) === "date" && !line.ref(m[1], "col")?.part)) return null; const left = rows(m[1], false); return left !== null && pick("latest", undefined, null, { many: plural(m[1]) }) ? left : null; });
   if (draft.pick) { if (!draft.measure && !line.has("how much|total|average|median")) draft.measure = { of: "rows" }; line.take(`(?:that )?(?:we |i |they )*${VERB}(?= |$)`, () => ";"); line.take("list|find", () => ";"); }
 }

@@ -1,4 +1,5 @@
 import type { WidgetData, WidgetItem } from "@mini/types";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
   type Book, bookOf, checkOdometer, type DueState, ENTRIES_MAX, type Entry, type EntryType, type Fill, findVehicle, type Given, makeFill, makePaper, makeVehicle, makeWork, odometerNow, type Paper, paperRows,
@@ -30,6 +31,7 @@ export type Actions = {
   "vehicles.get.v1": { input: { vehicle?: string }; output: { today: string } & Book };
   "vehicles.delete.v1": { input: { id: string }; output: Changed };
   "vehicles.restore.v1": { input: { id: string }; output: { id: string } };
+  "vehicles.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "vehicles.export.v1": { input: { vehicle?: string }; output: { name: string; csv: string; rows: number } };
   "vehicles.import.preview.v1": { input: FileInput; output: PreviewOut };
   "vehicles.import.v1": { input: FileInput & { name?: string }; output: ImportedOut };
@@ -179,6 +181,10 @@ export default defineWorker<Actions>({
     });
     if (!swapped) throw changedSince();
     return { id: kept.key };
+  },
+  async "vehicles.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    return linkedItems(input, (await vehiclesIn(ctx)).map((v) => ({ key: mineKey(v.id), title: v.name, kind: "Vehicle", detail: { car: "Car", scooter: "Scooter", bike: "Bike" }[v.kind] })));
   },
   async "vehicles.export.v1"(i, ctx) {
     const v = findVehicle(await vehiclesIn(ctx), i?.vehicle), name = v.name.replace(/[^\p{L}\p{N} _-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);

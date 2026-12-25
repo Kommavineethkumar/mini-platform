@@ -273,7 +273,9 @@ describe("setup, the table, the launcher and the widget", () => {
     start(undefined, {});
     expect((await run("workouts.setup.get.v1", {})).decided).toBe(false);
     expect(await run("workouts.setup.set.v1", { restSeconds: 90 })).toMatchObject({ restSeconds: 90, decided: false });
-    expect(await run("workouts.setup.set.v1", { weightUnit: "lb", distanceUnit: "mi" })).toEqual({ weightUnit: "lb", distanceUnit: "mi", restSeconds: 90, decided: true });
+    expect(await run("workouts.setup.set.v1", { weightUnit: "lb", distanceUnit: "mi" })).toEqual({ weightUnit: "lb", distanceUnit: "mi", restSeconds: 90, decided: true, weekStart: 1 });
+    expect(await run("workouts.setup.set.v1", { weekStart: 7 })).toMatchObject({ weekStart: 7, weightUnit: "lb", decided: true });
+    expect(await refusal("workouts.setup.set.v1", { weekStart: 3 })).toContain("weekStart must be");
     expect(await refusal("workouts.setup.set.v1", { restSeconds: 5000 })).toContain("from 0 (off) to 900");
     expect(await refusal("workouts.setup.set.v1", { weightUnit: "stone" })).toBe("weightUnit must be kg or lb.");
   });
@@ -371,4 +373,21 @@ it("writes the same workout down once when an assistant asks twice, and twice wh
   expect((await run("workouts.recent.v1", {})).workouts).toHaveLength(1);
   await run("workouts.log.v1", input);
   expect((await run("workouts.recent.v1", {})).workouts).toHaveLength(2);
+});
+
+describe("workouts.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" }, AGENT = { kind: "agent", appId: "dev.mini.agent" };
+  const ask = (input: Actions["workouts.linked.items.v1"]["input"], actor: object = PERSON) => host.run<Actions["workouts.linked.items.v1"]["output"]>(worker, "workouts.linked.items.v1", input, { actor: actor as never });
+  it("names a workout by its title and day and a plan by its name, and nothing of what was done", async () => {
+    const { workout: w } = await run("workouts.log.v1", { text: "ran 5 km in 28 min", date: "2025-03-04", note: "Knee hurt" }), { plan } = await run("workouts.plan.save.v1", { name: "Upper body", exercises: [{ name: "Bench press", sets: 3 }] });
+    await log("bench press 60x8");
+    const ran = { key: `mine:${w.id}`, title: "Run", kind: "Workout", detail: "Tuesday 4 March 2025" }, upper = { key: `mine:${plan.id}`, title: "Upper body", kind: "Workout plan" };
+    expect(await ask({ keys: [`mine:${w.id}`, w.id, "mine:gone", `mine:${plan.id}`] })).toEqual({ items: [upper, ran] });
+    expect(await ask({ query: "run" }, AGENT)).toEqual({ items: [ran] });
+    expect(await ask({ query: "upper" })).toEqual({ items: [upper] });
+    await run("workouts.delete.v1", { id: w.id });
+    await run("workouts.plan.delete.v1", { id: plan.id });
+    expect(await ask({ keys: [`mine:${w.id}`, `mine:${plan.id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "run" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });

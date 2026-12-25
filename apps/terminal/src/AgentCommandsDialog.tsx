@@ -94,7 +94,7 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
           <div class="prow" key={p.pattern} data-flip-key={p.pattern}>
             <b class="agpat">{p.pattern}</b><span class="muted">{patternAgentLabel(p)}</span>
             <span style={{ flex: 1 }} />
-            <LinkButton tone="danger" disabled={busy} onClick={() => { if (closed.current || saving.current) return; removed.current = i; replaceList(liveList.current.filter((x) => x.pattern !== p.pattern)); }}>Remove</LinkButton>
+            <LinkButton tone="danger" label={`Remove ${p.pattern}`} disabled={busy} onClick={() => { if (closed.current || saving.current) return; removed.current = i; replaceList(liveList.current.filter((x) => x.pattern !== p.pattern)); }}>Remove</LinkButton>
           </div>
         ))}
         {!list.length && <p class="muted" style={{ fontSize: "var(--fs-sm)" }}>No commands added yet.</p>}
