@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import { MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
 import { type PreviewAnswer, previewAsker } from "../core/app/reach";
 import { previewReader, type RealRead } from "../core/app/realPreview";
+import { RECORD_PREFIX } from "../core/app/records";
 import { buildAppDoc, buildFixtureDoc, buildPreviewDoc } from "../core/preview";
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
@@ -207,7 +208,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     swappedAt.current = 0;
     swapSaves.current = null;
   }, []);
-  const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); };
+  const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); setPutIn(tried.current !== null); };
   const lastSaves = useRef(saves);
   // An html app's `mini.ask` is answered by Builder's own model when the stage lends it (`answer`); bounded in previewAsker.
   const answers = Boolean(pointer?.answer);
@@ -221,8 +222,11 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   onRead.current = pointer?.real?.read;
   // What the person put into the app while trying it, as it was at its last save: the next version opens with it, as the app itself
   // does once it is in use. Other data to start with (`base`) or a restart lets it go.
-  const base = kv ? JSON.stringify(kv) : "";
+  // A record is told by its key and when it was made: rows of a spreadsheet are the same ones after the app got another field.
+  const base = kv ? JSON.stringify(Object.entries(kv).map(([k, v]) => (k.startsWith(RECORD_PREFIX) && isRecord(v) ? [k, v.createdAt] : [k, v]))) : "";
   const tried = useRef<{ base: string; kv: Record<string, unknown> } | null>(null);
+  /** The person put something in: the stage says that it is for trying. */
+  const [putIn, setPutIn] = useState(false);
   const baseRef = useRef(base);
   baseRef.current = base;
   const buildDoc = (): { channel: string; html: string; real?: readonly string[] } => {
@@ -323,7 +327,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       } else if (type === "error" && typeof message === "string") {
         setErrors((x) => (x.includes(message) ? x : [...x.slice(-4), message]));
       } else if (type === "title" && typeof title === "string") setTitle(title);
-      else if (type === "tried") tried.current = isRecord(rest.kv) ? { base: baseRef.current, kv: rest.kv } : null;
+      else if (type === "tried") { tried.current = isRecord(rest.kv) ? { base: baseRef.current, kv: rest.kv } : null; setPutIn(true); }
       else if (type === "toast" && typeof text === "string") setToast(text);
       else if (type === "pointed" || type === "point-off" || type === "retext" || type === "words-off" || type === "marks" || type === "toured" || type === "spot" || type === "try-open" || type === "try-put" || type === "try-drop" || type === "watch-leave" || type === "views") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
     });
@@ -340,5 +344,5 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     win.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type, ...body }, "*");
   }, [doc.channel]);
 
-  return { frame, doc: doc.html, real: doc.real !== undefined, command, reloadMs, saveReload, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => { tried.current = null; setNonce((n) => n + 1); } };
+  return { frame, putIn, doc: doc.html, real: doc.real !== undefined, command, reloadMs, saveReload, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => { tried.current = null; setPutIn(false); setNonce((n) => n + 1); } };
 }

@@ -99,11 +99,15 @@ export class RowsStore {
   }
 }
 
+/** When the rows were first shown. The same rows keep their time while the app is changed, so that they are known to be the same. */
+const shownAt = new WeakMap<HeldRows, number>();
+
 /** The rows as the preview's storage holds an app's records, by the table the page declares now. `most`: only the first ones. */
 export function previewRows(html: string, held: HeldRows, most = Number.POSITIVE_INFINITY): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   // In the order of the sheet, and all from before now.
-  const from = Date.now() - held.kept.count - 60_000;
+  const from = shownAt.get(held) ?? Date.now() - held.kept.count - 60_000;
+  shownAt.set(held, from);
   let n = 0;
   for (const part of held.parts)
     for (const r of n < most ? fitTo(html, held.kept.table, part.records.slice(0, most - n)) ?? [] : []) {
