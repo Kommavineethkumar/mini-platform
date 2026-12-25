@@ -52,6 +52,9 @@ const NONE: readonly string[] = [];
 
 type Open = { kind: "add"; start?: Start } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" | "morning" | "export" } | { kind: "import"; brought?: BroughtFile[] }
   | { kind: "tell"; thing?: ThingRow } | { kind: "check" | "stepBack" } | { kind: "want"; what: string } | { kind: "haveOne"; want: WantRow } | { kind: "retell" | "day" | "ask" | "book" | "broken" | "care" | "goes"; shared: SharedRow } | { kind: "recall"; rows: SharedRow[] };
+/** The small forms about a shared thing whose words are kept, and what was being done with each. */
+const LEFT = { book: "booking", ask: "asking for", broken: "writing what is wrong with", care: "writing down the care of" } as const;
+const isLeft = (kind: string): kind is keyof typeof LEFT => kind in LEFT;
 
 /** A thing of the team's, from the launcher or the widget. */
 const sharedOf = (params: unknown): string | null => { const key = (params as { shared?: unknown } | null | undefined)?.shared; return typeof key === "string" && key ? key : null; };
@@ -302,6 +305,8 @@ export function App() {
     onEdit={(row) => setDialog({ kind: "edit", row })} onLend={(row) => setDialog({ kind: "lend", row })} onBack={(row) => void isBack(row)} onGone={(row, gone) => void markGone(row, gone)} onDelete={(row) => void remove(row)}
     onPictures={(row, files) => void addPictures(row, files)} onFirst={(row, photo) => void firstPhoto(row, photo)} onRemovePhoto={(row, photo) => void removePhoto(row, photo)} onSaved={(words) => say(words)} onFail={(m) => failed(new Error(m))} />;
   const form = { places: list?.places ?? [], today, currency, onClose: close };
+  /** Which form it is, for one about a shared thing (`leftShared`). */
+  const about = (kind: keyof typeof LEFT, r: SharedRow) => formIn(`${kind}:${r.key}`, shared.key);
   // An import that was taken back takes the older line that offers its Undo along.
   const dialogs = dialog && (
     dialog.kind === "add" ? <ThingForm {...form} {...(dialog.start ? { start: dialog.start } : {})} onSave={add} />
@@ -313,21 +318,21 @@ export function App() {
       const { key, back } = await shared.share(told, dialog.thing?.id);
       close(); tell(`${dialog.thing ? "Shared" : "Added"}: ${told.name.trim()}`, back, () => openTeams(key, true));
     }} />
-    : dialog.kind === "want" ? <WantDialog team={team ?? ""} what={dialog.what} today={today} onSave={(what, by) => kept(shared.want(what, by), `${team ?? "The team"} sees that you look for it: ${what.trim()}`)} onClose={close} />
+    : dialog.kind === "want" ? <WantDialog form={formIn("want", shared.key)} team={team ?? ""} what={dialog.what} today={today} onSave={(what, by) => kept(shared.want(what, by), `${team ?? "The team"} sees that you look for it: ${what.trim()}`)} onClose={close} />
     : dialog.kind === "haveOne" ? <TellDialog team={team ?? ""} start={{ name: dialog.want.want.what }} wanted={dialog.want.want.name} onClose={close} onSave={async (told) => {
       const { key, back } = await shared.answer(dialog.want, told);
       close(); tell(`Added for ${dialog.want.want.name}: ${told.name.trim()}`, back, () => openTeams(key, true));
     }} />
     : dialog.kind === "retell" ? <TellDialog form={formIn(`edit:${dialog.shared.key}`, shared.key)} team={team ?? ""} item={dialog.shared.item} {...(dialog.shared.picture ? { picture: dialog.shared.picture } : {})} onSave={(told) => kept(shared.change(dialog.shared, told), `Saved: ${told.name.trim()}`)} onClose={close} />
     : dialog.kind === "day" ? <DayDialog item={dialog.shared.item} today={today} onSave={(day) => kept(shared.dueBack(dialog.shared, day), `${day ? "The team sees when it is back" : "The day is taken away"}: ${named(dialog.shared)}`)} onClose={close} />
-    : dialog.kind === "book" ? <BookDialog row={shared.rowOf(dialog.shared.key) ?? dialog.shared} rows={shared.rows} me={me} today={today} onClose={close} onSave={async (all, from, to) => {
+    : dialog.kind === "book" ? <BookDialog form={about("book", dialog.shared)} row={shared.rowOf(dialog.shared.key) ?? dialog.shared} rows={shared.rows} me={me} today={today} onClose={close} onSave={async (all, from, to) => {
       const { done, back } = await shared.bookAll(all, from, to);
       close(); tell(`Booked ${spanText({ from, to }, today)}: ${someText(done)}${fewer(done, all)}`, back);
     }} />
     : dialog.kind === "goes" ? <GoesDialog row={dialog.shared} rows={shared.rows} onSave={(others) => kept(shared.goWith(dialog.shared, others), others.length ? `These go together now: ${named(dialog.shared)} and ${others.length === 1 ? shared.rowOf(others[0] ?? "")?.item.name ?? "one more" : `${others.length} more`}` : `It goes on its own now: ${named(dialog.shared)}`)} onClose={close} />
-    : dialog.kind === "ask" ? <AskDialog row={dialog.shared} onSave={(note) => kept(shared.ask(dialog.shared, note), `You asked for it: ${named(dialog.shared)}`)} onClose={close} />
-    : dialog.kind === "broken" ? <BrokenDialog row={dialog.shared} me={me} team={team ?? ""} onSave={(note) => kept(shared.broken(dialog.shared, note), `The team sees that it does not work: ${named(dialog.shared)}`)} onClose={close} />
-    : dialog.kind === "care" ? <CareDialog item={dialog.shared.item} {...(dialog.shared.care ? { care: dialog.shared.care } : {})} me={me} today={today} onSave={(told) => kept(shared.setCare(dialog.shared, told), `Regular care saved: ${named(dialog.shared)}`)}
+    : dialog.kind === "ask" ? <AskDialog form={about("ask", dialog.shared)} row={dialog.shared} onSave={(note) => kept(shared.ask(dialog.shared, note), `You asked for it: ${named(dialog.shared)}`)} onClose={close} />
+    : dialog.kind === "broken" ? <BrokenDialog form={about("broken", dialog.shared)} row={dialog.shared} me={me} team={team ?? ""} onSave={(note) => kept(shared.broken(dialog.shared, note), `The team sees that it does not work: ${named(dialog.shared)}`)} onClose={close} />
+    : dialog.kind === "care" ? <CareDialog form={about("care", dialog.shared)} item={dialog.shared.item} {...(dialog.shared.care ? { care: dialog.shared.care } : {})} me={me} today={today} onSave={(told) => kept(shared.setCare(dialog.shared, told), `Regular care saved: ${named(dialog.shared)}`)}
       onEnd={() => { const r = dialog.shared; close(); onShared.onCareEnd(r); }} onClose={close} />
     : dialog.kind === "recall" ? <RecallDialog rows={dialog.rows} today={today} onSave={(all, by) => kept(shared.recall(all, by), `${all[0]?.item.holder?.name} is asked to bring back ${all.length === 1 && all[0] ? named(all[0]) : `${all.length} things`}`)} onClose={close} />
     : dialog.kind === "check" ? <CheckDialog team={team ?? ""} count={shared.rows.length} onSave={() => kept(shared.startCheck(), `${team ?? "The team"} is asked to look`)} onClose={close} />
@@ -349,6 +354,13 @@ export function App() {
     return row ? { title: `You were ${row.lent ? "changing the loan of" : "lending"} “${row.name}”`, goOn: () => setDialog({ kind: "lend", row }) } : "gone" as const;
   };
 
+  const leftShared = (form: string) => {
+    if (form === "want") return { title: "You were asking who has a thing", goOn: () => setDialog({ kind: "want", what: "" }) };
+    const cut = form.indexOf(":"), kind = form.slice(0, cut), row = shared.rowOf(form.slice(cut + 1));
+    if (!isLeft(kind)) return null;
+    return row ? { title: `You were ${LEFT[kind]} “${row.item.name}”`, goOn: () => setDialog({ kind, shared: row }) } : "gone" as const;
+  };
+
   return (
     <main ref={all} class="mini-root belongings" data-beside={wide && shownPage ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
@@ -359,7 +371,7 @@ export function App() {
           {!teamTab && <LeftForm key={workspace} host={mini} what="a thing" busy={!!dialog} nameOf={(id) => rows.find((r) => r.id === id)?.name}
             onGoOn={(id) => { const row = rows.find((r) => r.id === id); setDialog(row ? { kind: "edit", row } : { kind: "add" }); }} other={leftLoan} />}
           {teamTab && shared.can && <LeftForm key={shared.key} host={mini} list={shared.key} what="a shared thing" busy={!!dialog} nameOf={(key) => shared.rowOf(key)?.item.name}
-            onGoOn={(key) => { const row = key ? shared.rowOf(key) : undefined; setDialog(row ? { kind: "retell", shared: row } : { kind: "tell" }); }} />}
+            onGoOn={(key) => { const row = key ? shared.rowOf(key) : undefined; setDialog(row ? { kind: "retell", shared: row } : { kind: "tell" }); }} other={leftShared} />}
           {teamTab ? <SharedList shared={shared} today={today} openKey={wide ? sharedKey : null} {...onShared} /> : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="box" title="What do you own, and where is it?" body="Write a thing down once. Years later you still find its serial number, its warranty and who borrowed it.">
               <FirstThing today={today} onAdd={addFirst} onMore={(start) => setDialog({ kind: "add", start })} onExample={() => addFirst(exampleThing(today))} onImport={() => setDialog({ kind: "import" })} />

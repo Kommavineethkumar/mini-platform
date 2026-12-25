@@ -14,6 +14,7 @@ import { shown } from "./amounts";
 import { ofWords, whereWords, type Goal } from "./goals";
 import { nameOf, type Notice } from "./notices";
 import { outcomeWords, picksOf, type Question } from "./questions";
+import { sinceWords } from "./sinceWords";
 import type { RoomEntry, TeamLink } from "./teamLinks";
 
 /** In `storage.kv` (per workspace), one for each room scope: a project has its own. */
@@ -214,11 +215,4 @@ export const linkThings = (list: readonly TeamLink[], me: Me): Thing[] => list.m
 
 // ---------------------------------------------------------------- words
 
-/** "since Friday", in the reader's own days. */
-export function sinceWords(at: number, now: number): string {
-  const d = new Date(at), n = new Date(now), day = (back: number) => new Date(n.getFullYear(), n.getMonth(), n.getDate() - back);
-  if (d >= day(0)) return `since ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
-  if (d >= day(1)) return "since yesterday";
-  return `since ${d >= day(6) ? d.toLocaleDateString(undefined, { weekday: "long" }) : d.toLocaleDateString(undefined, { day: "numeric", month: "long", ...(d.getFullYear() === n.getFullYear() ? {} : { year: "numeric" }) })}`;
-}
 export const lineWords = (n: number, at: number, now: number): string => `${n} ${n === 1 ? "thing" : "things"} changed ${sinceWords(at, now)}`;
