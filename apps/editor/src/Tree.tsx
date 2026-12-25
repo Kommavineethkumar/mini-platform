@@ -172,8 +172,8 @@ export const Tree = memo(function Tree(p: Props) {
   // The tree is one Tab stop however many files it lists: the row last focused, else the open file's, else the first.
   const { root = "", place } = p;
   const [at, setAt] = useState<string | null>(place?.at ?? null), was = useRef(p.active);
-  /** The open file changed: its row is brought into sight once it is drawn (its folder may still be read), unless the person scrolls first. */
-  const show = useRef<string | null>(null);
+  /** The list came back with no place of its own to go to, or the open file changed: its row is brought into sight once it is drawn (its folder may still be read), unless the person scrolls first. */
+  const show = useRef<string | null>(place ? null : p.active);
   useEffect(() => { if (was.current !== p.active) { was.current = p.active; show.current = p.active; setAt(null); } }, [p.active]);
   if (place) place.at = at;
   const first = p.dirs[root]?.entries?.[0]?.name;

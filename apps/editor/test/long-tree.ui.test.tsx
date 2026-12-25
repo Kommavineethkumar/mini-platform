@@ -87,9 +87,9 @@ it("brings the open file's row into sight when another file is opened from somew
   const shown: (string | undefined)[] = [];
   HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { shown.push(this.dataset.path); };
   act(() => render(<Fixture active="z1.ts" />, root));
-  expect(shown).toEqual([]); // the list comes back where it was left
+  expect(shown).toEqual(["z1.ts"]); // the list came back: at the open file, not at its top
   act(() => render(<Fixture active="flat/component-with-a-long-name-2500.tsx" />, root));
-  expect(shown).toEqual(["flat/component-with-a-long-name-2500.tsx"]);
+  expect(shown).toEqual(["z1.ts", "flat/component-with-a-long-name-2500.tsx"]);
   act(() => { tree().scrollTop = 0; tree().dispatchEvent(new Event("scroll")); });
-  expect(shown.length).toBe(1); // scrolled away: it is left alone
+  expect(shown.length).toBe(2); // scrolled away: it is left alone
 });
