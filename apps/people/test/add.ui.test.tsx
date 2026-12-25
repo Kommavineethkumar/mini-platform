@@ -70,6 +70,8 @@ it("says when the person is here already, and adds only what is new to their car
   expect(root.querySelector("main h1")?.textContent).toBe("Asha Rao");
 });
 
+/** The words a box points at. */
+const about = (label: string) => (field(label).getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
 it("offers the same as a form, filled with what was read, and says plainly what is wrong with it", async () => {
   await mount(App, []);
   await type(BOX, "Asha Rao, asha@example.com");
@@ -81,7 +83,9 @@ it("offers the same as a form, filled with what was read, and says plainly what 
   await press("Save");
   expect(saved()).toHaveLength(0);
   expect(root.querySelector('[role="alert"]')?.textContent).toMatch(/name/);
+  expect([field("Name").getAttribute("aria-invalid"), about("Name")]).toEqual(["true", "Add a name first."]);
   await type("Name", "Asha Rao");
+  expect(field("Name").getAttribute("aria-invalid")).toBeNull();
   await type("Email", "asha@example.org");
   await press("Another phone");
   expect(named(document.activeElement)).toBe("Phone 2");
@@ -89,6 +93,9 @@ it("offers the same as a form, filled with what was read, and says plainly what 
   await type("Day of the birthday", "31");
   await press("Save");
   expect(says()).toContain("Give the birthday a day and a month");
+  // The box says it too, for a person who hears one box at a time.
+  expect(about("Day of the birthday")).toMatch(/^Give the birthday a day and a month/);
+  expect(field("Month of the birthday").getAttribute("aria-invalid")).toBe("true");
   await type("Day of the birthday", "");
   await press("Save");
   expect(saved()[0]).toMatchObject({ name: "Asha Rao", emails: [{ value: "asha@example.org" }], phones: [{ value: "+91 98400 12345" }] });

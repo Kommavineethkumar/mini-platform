@@ -7,9 +7,10 @@ import { titleFrom } from "../../core/store";
 import { namesOf } from "../../core/team/checks";
 import type { Mine } from "../../core/team/device";
 import { shareWords, TOO_LONG } from "../../core/team/jobs";
-import { type Choices, type Choice, cleanLine, encodeCopy, MAX_COPY_BYTES, MAX_TURNS, messages, NAME_MAX, NOTE_MAX, type SharedChat, type SharedTurn, STANDS } from "../../core/team/shared";
+import { type Choices, type Choice, cleanLine, encodeCopy, MAX_COPY_BYTES, MAX_TURNS, messages, NAME_MAX, NOTE_MAX, type Person, type SharedChat, type SharedTurn, STANDS } from "../../core/team/shared";
 import { Markdown } from "../markdown";
 import { Stands } from "./Stands";
+import { TellSome } from "./Tell";
 import type { TeamHost } from "./useTeamChats";
 import "./team.css";
 
@@ -48,6 +49,7 @@ export function ShareChat({ host, chatId, answer, onDone, onClose }: { host: Tea
   const [few, setFew] = useState<ReadonlySet<string>>();
   /** Undefined until the person changes it. */
   const [carries, setCarries] = useState<boolean>();
+  const [tell, setTell] = useState<readonly Person[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const job = useRef<AbortController>();
@@ -87,7 +89,7 @@ export function ShareChat({ host, chatId, answer, onDone, onClose }: { host: Tea
   const hidden = going.reduce((n, t) => n + t.hidden, along?.hidden ?? 0);
   const tooLong = size > MAX_COPY_BYTES || going.length > MAX_TURNS;
   const before = ready?.before, name = cleanLine(title, NAME_MAX);
-  const told = before ? host.watchers(before.chat).map((p) => p.name) : [];
+  const follow = before ? host.watchers(before.chat) : [], told = follow.map((p) => p.name);
   const from = ready?.from, carry = carries ?? (before ? !!host.from(before.chat) : true);
   const known = useMemo(() => before && new Set([...before.mine.sent, ...before.mine.kept]), [before]);
   const wait = host.readOnly ? `You can read what is shared in ${host.team}, but not share there.`
@@ -107,6 +109,7 @@ export function ShareChat({ host, chatId, answer, onDone, onClose }: { host: Tea
       const chat = done ?? before?.chat;
       // The chat is shared by now. That it goes on from another one is worth saying, and no reason to call the rest a failure.
       const missed = chat && from ? await host.follow(chat, carry ? from : undefined).then(() => undefined, () => `“${from.title}” couldn't be linked. Update the shared chat to try again.`) : undefined;
+      if (chat && tell.length) void host.point(chat, tell);
       if (chat && !mine.signal.aborted) onDone(chat, !!before && !!done, missed);
     } catch (e) {
       if (!mine.signal.aborted) setError(shareWords(e));
@@ -128,8 +131,9 @@ export function ShareChat({ host, chatId, answer, onDone, onClose }: { host: Tea
           <Select<Term> label="How long" value={term} disabled={sending} onChange={setTerm}
             options={[...(before?.chat.until ? [{ value: "as" as const, label: `Until ${endDay(before.chat.until)}, as it is now` }] : []), { value: "open", label: "Until I stop sharing it" }, ...TERMS]}
             hint={term === "open" ? undefined : `After that nobody in ${host.team} sees it, and the copy is removed the next time you open your Agent here. What someone added to a chat of their own stays with them.`} />
-          <p class="tc-says">Everyone in {host.team} can read what is ticked below, with your name, this name and your note. What the agent did on the way, files, pictures and attachments stay with you.</p>
+          <p class="tc-says" data-tells>Everyone in {host.team} can read what is ticked below, with your name, this name and your note. What the agent did on the way, files, pictures and attachments stay with you.</p>
           {told.length > 0 && <p class="tc-note"><Icon name="bell" size={14} /><span>{namesOf(told.length > 4 ? [...told.slice(0, 3), `${told.length - 3} others`] : told)} {told.length === 1 ? "follows" : "follow"} this, and {told.length === 1 ? "is" : "are"} told in Mini's inbox when you change what is in it.</span></p>}
+          <TellSome team={host.team} mates={host.mates} chosen={tell} onChange={setTell} disabled={sending} without={follow.map((p) => p.id)} says={told.length ? "Nobody else hears of it by itself." : before ? "Nobody hears of an update by itself." : "They find it under Shared chats. Nobody hears of it by itself."} />
           {from && <section class={carry ? "tc-choice" : "tc-choice out"} aria-label="What it continues">
             <Checkbox checked={carry} disabled={sending} onChange={setCarries} label={<span class="tc-who"><strong>Continues “{from.title}”</strong><small>Shared by {from.by.name}</small></span>} />
             <div class="tc-words"><p class="tc-plain">People who read either chat can open the other.</p></div>

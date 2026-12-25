@@ -190,7 +190,7 @@ function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, r
     asking.current = false;
   }
   async function undo(card: JustAdded) {
-    try { await takeBack(card.undo); setSaid("Card taken back out."); } catch (e) { setSaid(words(e)); }
+    try { await takeBack(card.undo); setAdded(""); setSaid("Card taken back out."); } catch (e) { setSaid(words(e)); }
     setRecent((list) => list.filter((c) => c !== card));
     setCount((n) => Math.max(0, n - (card.undo[0] ? (card.undo[0].input.cards as unknown[]).length : 0)));
     await refresh();
@@ -198,7 +198,7 @@ function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, r
   return (
     <>
       {d.sent && !d.list && d.back.trim() && <p class="muted" role="status">{`The text you sent is on the back. Write a question or a word for it on the front.${tidy(d.back).length > TEXT_MAX ? ` It is long for a card: keep the part to learn, up to ${grouped(TEXT_MAX)} characters.` : ""}`}</p>}
-      <SideField label="Front" value={d.front} onInput={(front) => { set({ front }); setMissing(null); }} error={missing?.side === "front" ? missing.text : undefined} onEnter={() => focusField(form.current, first + 1)} />
+      <SideField label="Front" value={d.front} onInput={(front) => { set({ front }); setMissing(null); setSaid(""); setAdded(""); }} error={missing?.side === "front" ? missing.text : undefined} onEnter={() => focusField(form.current, first + 1)} />
       <Twins cards={twins} who={there.who} onOpen={setOpen} />
       <SideField label="Back" rows={d.sent && !d.list ? 5 : undefined} value={d.back} onInput={(back) => { set({ back }); setMissing(null); }} error={missing?.side === "back" ? missing.text : undefined} onEnter={save} />
       <BothWays on={d.both} set={set} />

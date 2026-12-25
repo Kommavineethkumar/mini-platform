@@ -144,11 +144,12 @@ export function storedEvents(entries: { id: string; record: unknown }[], isPriva
   return out;
 }
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-/** "Today", "Tomorrow" or the weekday: no locale is assumed, the worker may not have one. */
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "today", "tomorrow", "on Monday", or "on 8 Jan" from a week away: no locale is assumed, the worker may not have one. */
 function dayWord(ts: number, now: number): string {
-  const days = Math.round((startOfDay(ts) - startOfDay(now)) / 86_400_000);
-  return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : WEEKDAYS[new Date(ts).getDay()];
+  const days = Math.round((startOfDay(ts) - startOfDay(now)) / 86_400_000), day = new Date(ts);
+  return days <= 0 ? "today" : days === 1 ? "tomorrow" : `on ${days < 7 ? WEEKDAYS[day.getDay()] : `${day.getDate()} ${MONTHS[day.getMonth()]}`}`;
 }
 
 /** The words for when the next thing starts, shown even where the title is hidden: no title, only how soon. */
@@ -158,7 +159,7 @@ export function glanceOf(next: { start: number; end: number } | undefined, now: 
   const minutes = Math.max(1, Math.ceil((next.start - now) / 60_000));
   if (minutes < 60) return { text: `Next in ${minutes} min`, icon: "cal" };
   if (minutes < 24 * 60) return { text: `Next in ${Math.round(minutes / 60)} h`, icon: "cal" };
-  return { text: `Next ${dayWord(next.start, now).toLowerCase()}`.slice(0, 24), icon: "cal" };
+  return { text: `Next ${dayWord(next.start, now)}`.slice(0, 24), icon: "cal" };
 }
 
 /**

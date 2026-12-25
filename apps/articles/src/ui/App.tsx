@@ -357,6 +357,13 @@ export function App() {
   const unread = state.news.some((p) => !p.readAt);
   const under = !!reading && !wide;
   const pageBox = useRef<HTMLDivElement>(null);
+  // Try again is gone once the sites are here: the keyboard goes on with the first post, else with what there is to press.
+  const troubled = useRef(false);
+  useLayoutEffect(() => {
+    const was = troubled.current;
+    troubled.current = !!state.error;
+    if (was && !state.error && document.hasFocus() && (!document.activeElement || document.activeElement === document.body)) pageBox.current?.querySelector<HTMLElement>("[data-row],button")?.focus({ preventScroll: true });
+  }, [state.error]);
   usePageSettles(pageBox, !state.ready || state.error || bare || state.place || underSaved || (tab === "sites" && site) ? "" : inSearch ? "search" : inShort ? "short" : tab);
   return (
     <main class="articles" ref={root} data-size={size} data-layout={bare ? "bare" : wide ? "beside" : "over"}>

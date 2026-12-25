@@ -10,9 +10,10 @@ import {
   KEEP_ATTR, TOPBAR_ACTION_PREFIX, lockedKeys, draft, editMode, framesEditing, hooks, patchRegion, patchRegions, phase, preview, scope, selection,
   setSelectionScopeCheck, shellOverrides, topbarEdit,
 } from "../../state/layoutEdit";
+import { announce } from "../../state/announce";
 import { strip } from "../../state/topbarActions";
 import { EdIcon } from "./icons";
-import { type Bar, UI_ATTR, boxOf, elInScope, isContainer, markScope, measure, parentRegion, regionIdOf, regionOf, siblingAxis, siblingsOf, skeletonBits } from "./shellRegions";
+import { type Bar, UI_ATTR, boxOf, elInScope, isContainer, labelOf, markScope, measure, parentRegion, regionIdOf, regionOf, siblingAxis, siblingsOf, skeletonBits } from "./shellRegions";
 
 /** The shell element of the selection (the inspector reads it too). */
 export const selectedEl = signal<HTMLElement | null>(null);
@@ -141,7 +142,18 @@ export function ShellEditor() {
       const r = allowed(e.target) ? null : regionOf(e.target as Element);
       setHover(r && elInScope(r, scope.peek()) ? r : null);
     };
-    const key = (e: KeyboardEvent) => { if ((e.key === "Enter" || e.key === " ") && !allowed(e.target) && inChrome(e.target)) e.preventDefault(); };
+    // The keyboard's press: the frozen control it is on does nothing, and while editing its region is selected.
+    const key = (e: KeyboardEvent) => {
+      if ((e.key !== "Enter" && e.key !== " ") || allowed(e.target) || !inChrome(e.target)) return;
+      e.preventDefault();
+      if (phase.peek() !== "editing") return;
+      e.stopPropagation(); // a row's own Space would pick it up to move it
+      if (e.repeat) return;
+      const r = regionOf(e.target as Element);
+      if (!r || !elInScope(r, scope.peek())) return;
+      selectShell(r);
+      announce(`Selected ${labelOf(r)}. Its settings are in the Inspector.`);
+    };
     const evs = ["mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu"] as const;
     document.addEventListener("pointerdown", down, true);
     document.addEventListener("pointermove", move, true);

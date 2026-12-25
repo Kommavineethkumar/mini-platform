@@ -357,6 +357,9 @@ const MENU_CLOSE_UNPINNED: ToolbarMenuEntry = { id: "menu:closeUnpinned", label:
 const MENU_CLOSE_DUPLICATES: ToolbarMenuEntry = { id: "menu:closeDuplicates", label: "Close duplicate tabs", icon: "x", danger: true };
 const MENU_CLOSE_PRIVATE: ToolbarMenuEntry = { id: "menu:closePrivate", label: "Close all private tabs", icon: "eyeoff", danger: true };
 
+/** What the Downloads button is called: its dot (one runs, something new to see) in words. */
+export const downloadsLabel = (busy: number, unseen: number): string => (busy ? `Downloads, ${busy} in progress` : unseen ? "Downloads, something new" : "Downloads");
+
 export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const pct = Math.round(i.zoom * 100);
   const list: ToolbarItem[] = [];
@@ -395,7 +398,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.refreshOnSave === undefined || i.waitsToBeRead) list.push(later);
   // The page to any app: a page item too, so it is one press away in More and can stand in the bar.
   if (!i.standalone && i.canShare) list.push({ id: "menu:share", name: "Send to…", title: "Send to…", icon: "send", default: "menu", shortcut: SEND_PAGE_KEY });
-  const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: i.downloadsBusy || i.downloadsUnseen ? "band" : "menu" };
+  const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: downloadsLabel(i.downloadsBusy, i.downloadsUnseen), icon: "download", default: i.downloadsBusy || i.downloadsUnseen ? "band" : "menu" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   list.push(downloads);
   const reader: ToolbarItem = { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: i.reader === "off" ? "menu" : "band", rare: true, shortcut: "Mod+Shift+R" };

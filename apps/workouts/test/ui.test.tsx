@@ -404,6 +404,30 @@ describe("plans", () => {
     await press("Undo");
     expect(page()).toContain("Plan what you do often");
   });
+  it("says where an exercise of a workout went when it is moved", async () => {
+    await run("workouts.plan.save.v1", { name: "A", exercises: [{ name: "Plank" }, { name: "Run" }] });
+    await open();
+    await press("Plans", "[role=tab]");
+    await press("Start A");
+    await press("More for Run"); await press("Move up", "[role=menuitem]");
+    expect(all(".ex h2").map((h) => h.textContent)).toEqual(["Run", "Plank"]);
+    expect(document.querySelector("main p[role=status]")?.textContent).toBe("Run, now 1 of 2.");
+  });
+  it("says which exercise Enter adds, also after one was added", async () => {
+    await open();
+    await press("Plans", "[role=tab]");
+    await press("New plan");
+    await press("Add exercises");
+    const said = (): string => document.querySelector("#pick-now")?.textContent ?? "";
+    await type("Find or name an exercise", "plank");
+    expect(said()).toBe("Plank");
+    await key("Enter");
+    expect(said()).toBe("Plank added.");
+    await key("ArrowDown");
+    expect(said()).toBe(all(".pick-list [role=option]")[1]?.querySelector(".mini-lr-title")?.textContent);
+    await type("Find or name an exercise", "run");
+    expect(said()).toBe("Run");
+  });
   it("puts back an exercise taken out of a plan, with its sets and where it stood", async () => {
     await run("workouts.plan.save.v1", { name: "A", exercises: [{ name: "Plank", sets: 3 }, { name: "Run" }] });
     await open();

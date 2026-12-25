@@ -227,6 +227,13 @@ describe("when it cannot be changed", () => {
     await press("More"); await press("Remind me in the morning");
     expect(text()).toContain("also for a team subscription you look after");
   });
+  it("offers a viewer of an empty list a way to ask, and nothing they may not do", async () => {
+    await mount(team.scope("viewer"));
+    await press("Studio");
+    expect(text()).toContain("Nothing is listed yet.");
+    expect(text()).not.toContain("can ask for a new one");
+    expect(has("Ask for access…")).toBe(true);
+  });
   it("shows the last list while offline", async () => {
     team.put("u1", "s:1", hosting);
     await mount();

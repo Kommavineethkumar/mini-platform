@@ -37,9 +37,10 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Put your week or your shopping list in a note, when you press for it",
+      "reason": "Put your week or your shopping list in a note, and start a timer for a step while you cook, when you press for it",
       "actions": [
-        "notes.create.v1"
+        "notes.create.v1",
+        "platform.timer.start.v1"
       ]
     },
     {

@@ -3,7 +3,7 @@
 // so the two can't differ, and what no field can show stays there untouched.
 import { Button, DateField, IconButton, Select, TextArea } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { type FieldProblem, type Offers, type StepField, fits, numberOf, readInput, refProblems, unshown, withValue } from "../stepFields";
 import { thingsOf } from "../stepChoices";
 import { wholePath } from "../stepEach";
@@ -146,7 +146,7 @@ const MOMENTS: readonly { value: string; label: string }[] = [
   { value: "{{nowMs}}", label: "Now" }, { value: "{{dayEndMs}}", label: "The end of today" }, { value: "{{weekEndMs}}", label: "The end of this week" },
 ];
 /** What a list says under it: its hint and what is wrong with it, together, so a screen reader reads both with the field. */
-const under = (hint: string | undefined, error: string | undefined): ComponentChildren => (error ? <>{hint}<div class={hint ? "hint rc-err" : "rc-err"}>{error}</div></> : hint);
+export const under = (hint: string | undefined, error: string | undefined): ComponentChildren => (error ? <>{hint}<div class={hint ? "hint rc-err" : "rc-err"}>{error}</div></> : hint);
 
 /** A moment, chosen by its name; "Another moment…" is the number itself, or another step's. */
 function MomentField({ value, offers, onChange, label, hint, error, required, place, name }: { name: string; label: string; place: Place; required: boolean; hint?: string | undefined; error?: string | undefined; value: number | string | undefined; offers: () => Offers; onChange: (v: unknown) => void }) {
@@ -204,7 +204,7 @@ function ChoiceField({ f, value, place, offers, hint, error, onChange }: { f: St
 function ListField({ f, value, place, offers, hint, error, onChange }: { f: StepField; value: string[] | string | undefined; place: Place; offers: () => Offers; hint?: string | undefined; error?: string | undefined; onChange: (v: unknown) => void }) {
   const kept = value === undefined ? [] : Array.isArray(value) ? value : [value];
   const [rows, setRows] = useState(kept);
-  const box = useRef<HTMLFieldSetElement>(null);
+  const box = useRef<HTMLFieldSetElement>(null), note = useId();
   const same = (a: readonly string[]) => a.length === kept.length && a.every((x, i) => x === kept[i]);
   const shown = same(rows) || same(rows.filter(Boolean)) ? rows : kept; // changed in the text: that wins
   const put = (next: string[]) => {
@@ -214,14 +214,14 @@ function ListField({ f, value, place, offers, hint, error, onChange }: { f: Step
   };
   const focus = (i: number) => setTimeout(() => { const all = box.current?.querySelectorAll("textarea"); (all?.[Math.min(i, all.length - 1)] ?? box.current?.querySelector<HTMLElement>(".rc-list-add"))?.focus(); }, 0);
   return (
-    <fieldset ref={box} class="rc-fields rc-texts">
+    <fieldset ref={box} class="rc-fields rc-texts" aria-describedby={error || hint ? note : undefined}>
       <legend class="lbl">{f.label}{f.required && <span class="rc-need"> (required)</span>}</legend>
       {shown.map((t, i) => (
         <TokenField key={i} name={`${f.label}, text ${i + 1}`} value={t} place={place} offers={offers} onInput={(v) => put(shown.map((x, j) => (j === i ? v : x)))}
           trailing={<IconButton icon="x" label={`Remove text ${i + 1} from ${f.label}`} onClick={() => { put(shown.filter((_, j) => j !== i)); focus(i); }} />} />
       ))}
       <div><Button size="sm" icon="plus" class="rc-list-add" label={`Add a text to ${f.label}`} onClick={() => { setRows([...shown, ""]); focus(shown.length); }}>Add</Button></div>
-      {error ? <div class="hint rc-err">{error}</div> : hint && <div class="hint">{hint}</div>}
+      {error ? <div id={note} class="hint rc-err">{error}</div> : hint && <div id={note} class="hint">{hint}</div>}
     </fieldset>
   );
 }

@@ -58,7 +58,7 @@ describe("top bar visual calm", () => {
   it("spaces the right-hand cluster 4 px inside a group and 12 px between groups", () => {
     expect(decl(".tb-right", "gap")).toBe("var(--sp-1)");
     expect(decl(".tb-layouts", "gap")).toBe("var(--sp-1)");
-    expect(decl(".tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child)", "margin-inline-start")).toBe("calc(var(--sp-3) - var(--sp-1))");
+    expect(decl(".tb-right > :is(.tb-inbox-wrap, .tb-collab, .tb-layouts, .tb-ctl):not(:first-child)", "margin-inline-start")).toBe("calc(var(--sp-3) - var(--sp-1))");
   });
 
   it("writes the band in two type sizes and two weights", () => {

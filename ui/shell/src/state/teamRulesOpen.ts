@@ -22,7 +22,7 @@ export function openRulesFor(params: unknown): boolean {
 }
 export const closeRules = (): void => { rulesSheet.value = null; };
 
-const TASK = /^task\.(created|moved|updated|assigned)$/;
+const TASK = /^task\.(created|moved|updated|assigned|commented)$/;
 /** This person did something to a task that a rule may start with. What a rule did never starts one. */
 export const ruleMayStart = (ev: MiniEvent): boolean => {
   const e = ev as unknown as Record<string, unknown>;
@@ -80,5 +80,5 @@ export function wireRules(): void {
   wired = true;
   eventTaps.add(onEvent);
   momentTaps.add(onMoment);
-  if (!isRuntimeWindow) { setTimeout(() => { resume(); lookAtDays(); }, LATE_FIRST_MS); setInterval(lookAtDays, LATE_EVERY_MS); }
+  if (!isRuntimeWindow) { setTimeout(() => { resume(); lookAtDays(); }, LATE_FIRST_MS); setInterval(() => { resume(); lookAtDays(); }, LATE_EVERY_MS); }
 }

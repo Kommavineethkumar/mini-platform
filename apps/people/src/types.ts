@@ -187,8 +187,8 @@ export interface PeopleActions {
   "people.disconnect.v1": { input: { link: string }; output: { change: Change } };
   /** Makes a card of someone who is only a name, and connects it in the name's place. */
   "people.connect.card.v1": { input: { link: string }; output: { contact: Contact; change: Change } };
-  /** Two cards that are two people: stop offering to merge them. */
-  "people.notsame.v1": { input: { a: string; b: string }; output: { ok: true } };
+  /** Two cards that are two people: stop offering to merge them. `again` takes that back. */
+  "people.notsame.v1": { input: { a: string; b: string; again?: boolean }; output: { ok: true } };
   "people.notsame.list.v1": { input: Record<string, never> | undefined; output: { pairs: string[] } };
   /** Takes a change back. A contact edited since is left as it is and counted in `kept`. */
   "people.undo.v1": { input: { change: string }; output: { undone: number; kept: number } };

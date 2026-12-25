@@ -55,7 +55,7 @@
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -78,7 +78,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -129,7 +129,7 @@
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -152,7 +152,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -217,7 +217,7 @@
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -240,7 +240,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -291,7 +291,7 @@
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -314,7 +314,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -383,7 +383,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -406,7 +406,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -447,7 +447,7 @@
               "type": "object",
               "properties": {
                 "date": {"type": "string"},
-                "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                 "amount": {"type": "integer"}
               },
               "required": ["date", "state", "amount"]
@@ -516,7 +516,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -539,7 +539,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -632,7 +632,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -655,7 +655,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -729,7 +729,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -752,7 +752,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -823,7 +823,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -846,7 +846,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -959,7 +959,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -982,7 +982,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
