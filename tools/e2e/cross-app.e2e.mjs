@@ -137,7 +137,7 @@ try {
   const askHandlers = (handlers.handlers ?? []).filter((h) => h.intent === "ask.agent");
   console.log(`  ask.agent handlers on the host: ${JSON.stringify(askHandlers.map((h) => h.appId))}`);
 
-  const { page, frame } = await open(BROWSER, { shell: "Browser", w: 1240, h: 760, onPage: watch404 });
+  const { page } = await open(BROWSER, { shell: "Browser", w: 1240, h: 760, onPage: watch404 });
   await snap(page, "xa-browser-open");
   const goTo = async (url) => {
     const addr = page.getByRole("combobox", { name: /address/i }).first();
@@ -236,8 +236,14 @@ try {
   const chat = await waitFor("the full chat", () => agentView("main"));
   // The turn's steps are open while one of them waits for the person, and fold to one line when it ends: open that line after the end.
   await chat.getByRole("button", { name: "See steps", exact: true }).waitFor();
-  await chat.getByRole("button", { name: "1 edit", exact: true, expanded: false }).click();
-  await chat.getByRole("button", { name: /Write a workspace file/ }).click();
+  const step = chat.getByRole("button", { name: /Write a file only if it has not changed/ });
+  await waitFor("the turn's steps to open", async () => {
+    // A press that lands while the line is still folding is lost: press again only while it says that it is folded.
+    if (!(await step.isVisible())) await chat.getByRole("button", { name: "1 edit", exact: true, expanded: false }).click({ timeout: 1000 }).catch(() => undefined);
+    await page.waitForTimeout(300);
+    return step.isVisible();
+  });
+  await step.click();
   await chat.getByRole("button", { name: `Open ${RESULT_PATH} in Editor`, exact: true }).click();
   await check("The Agent's own Open in Editor puts the result in the Editor, text intact", async () => {
     const ed = await waitFor("the Editor", () => page.frames().find((f) => f.url().includes(`/apps/${EDITOR}/`)));
