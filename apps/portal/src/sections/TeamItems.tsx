@@ -2,7 +2,7 @@
 // workspace's Home the same over it and its projects, and on Portal's Home across every place ("With your teams"). Apps say what they show and Mini keeps it
 // (docs/design/collaboration-framework.md, "Shared items"); nothing here writes. The pure part is ../teamItems.ts.
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, LinkButton, Pill, Section, ago } from "@mini/kit";
 import { mayWriteTasks } from "../answerHere";
 import { appsAt, isForbidden, mini } from "../host";
@@ -12,6 +12,7 @@ import { useOnScreen } from "../onScreen";
 import { PackageIcon } from "../PackageIcon";
 import * as api from "../portal";
 import { boardContext, isClosed, type ProjectRow } from "../projects";
+import { UnderOfflineLine } from "../reach";
 import { useSession, type Session } from "../session";
 import { TEAM_LIMIT, TEAM_PLACES, appChips, inTurn, isWith, itemAt, itemWords, lately, placesOf, teamItems, type AppChip, type NamedPlace, type TeamItem } from "../teamItems";
 import { bare } from "../util";
@@ -159,6 +160,8 @@ function ItemList({ rows, label }: { rows: readonly Row[]; label: string }) {
 }
 
 export function NotChecked({ words, checking, onRetry }: { words: string; checking: boolean; onRetry: () => void }) {
+  // Under "You are offline" there is nothing to press: it is read again when the connection is back.
+  if (useContext(UnderOfflineLine)) return <p class="muted pt-team-note">{words.startsWith("This ") ? "Not available without a connection." : "Some of this is not available without a connection."}</p>;
   return <p class="muted pt-team-note" role="status">{checking ? "Checking…" : words} <LinkButton size="inline" disabled={checking} onClick={onRetry}>Try again</LinkButton></p>;
 }
 

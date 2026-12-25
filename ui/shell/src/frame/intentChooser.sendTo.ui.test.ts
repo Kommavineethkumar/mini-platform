@@ -52,7 +52,7 @@ it("offers Send to my phone last, with the step it needs, until a phone is paire
   installed = text;
   const one = await open("r1", "share.text", { text: "x" });
   expect(names()).toEqual(["Agent", "Notes", "Schedule", "Remote"]);
-  expect(rowOf("Remote")?.querySelector(".ic-last")?.textContent).toBe("Pair a phone first");
+  expect(rowOf("Remote")?.querySelector(".ic-last")?.textContent).toBe("Connect a phone first");
   key("Escape");
   await one.done;
   fx.phones = [{ id: "p1" }];
@@ -63,7 +63,7 @@ it("offers Send to my phone last, with the step it needs, until a phone is paire
   // The host goes on listing a phone whose time is over until something asks for it: that one is not paired any more.
   Object.assign(fx, { phones: [{ id: "p1", pairedAt: Date.now() - 5 * 3_600_000 }], ttl: 240 });
   const late = await open("r2b", "share.text", { text: "x" });
-  expect(rowOf("Remote")?.textContent).toContain("Pair a phone first");
+  expect(rowOf("Remote")?.textContent).toContain("Connect a phone first");
   // Picked all the same: Remote gets it, keeps it and leads to pairing.
   press("Send to my phone");
   await late.done;

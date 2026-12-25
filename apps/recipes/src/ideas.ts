@@ -8,6 +8,7 @@
 // An agent, an outside agent, another app, a recipe's or a routine's steps, and anything inside a task never count.
 //
 // What is never looked at: a row's summary and detail. Only its time, its action id, who acted and where are read.
+import { saidAt } from "./saidClock";
 import { type Category, type InputType, type Mode, type SideEffect, APP_ID, AGENT_APP, localParts } from "./core";
 
 /** A row of the activity log, as much of it as is read here. */
@@ -219,7 +220,7 @@ export function doing(id: string, actions: readonly IdeaAction[]): string {
   return /^\p{Lu}(\p{Ll}|\s)/u.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
 }
 const joined = (i: Idea, actions: readonly IdeaAction[]) => i.actions.map((a) => doing(a, actions)).join(", then ");
-const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const clock = (m: number) => saidAt(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
 
 export function ideaWords(i: Idea, actions: readonly IdeaAction[]): { line: string; how: string } {
   // A routine leaves out a step that asks first (one that sends data out), so it is only suggested for the others.

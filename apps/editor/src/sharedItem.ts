@@ -15,3 +15,7 @@ export function didShared(what: keyof typeof named, words: string): void {
   if (!named[what] || front() !== named[what]) return;
   try { sharedApi()?.did?.(words); } catch { /* what they did is saved all the same */ }
 }
+/** This person took back what they shared under `key`: Mini lets go of its name in what it keeps for the team (`mini.shared.gone`). */
+export function goneShared(key: string): void {
+  try { sharedApi()?.gone?.(key); } catch { /* it is no longer shared all the same */ }
+}

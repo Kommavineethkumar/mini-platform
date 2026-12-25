@@ -29,7 +29,7 @@ export function SuggestDialog({ host, chat, onDone, onClose }: { host: TeamHost;
     footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={sending || !text.trim() || !host.tipsLive} onClick={() => void go()}>{sending ? "Suggesting…" : "Suggest"}</Button></>}>
     <div class="tc-share">
       <TextArea label="Message" rows={5} value={text} disabled={sending} onInput={(v) => setText(v.slice(0, TIP_CHARS))} placeholder="What should the agent do or answer next?" />
-      <p class="tc-says">{chat.by.name} is told in their inbox, and decides whether to send it to their agent. Everyone in {host.team} can read it.</p>
+      <p class="tc-says" data-tells>{chat.by.name} is told in their inbox, and decides whether to send it to their agent. Everyone in {host.team} can read it.</p>
       {!host.tipsLive && !sending && <p class="tc-note" role="status">Connecting to {host.team}…</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}
     </div>

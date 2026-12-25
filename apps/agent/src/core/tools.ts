@@ -165,6 +165,20 @@ export function initialActiveTools(offered: ActionInfo[], allTools: ToolMap, his
   };
 }
 
+/**
+ * Lets go of the tools whose loading and use a summary took out of the history, in place: as the next message of the chat would. Kept,
+ * they would stand in front of the whole prompt for the rest of the run, and leave with the next one, so the cache is made twice.
+ */
+export function letGoOfTools(offered: ActionInfo[], allTools: ToolMap, tools: ToolMap, activeActionIds: Set<string>, activatedNamespaces: Set<string>, history: readonly ModelMessage[]): boolean {
+  const next = initialActiveTools(offered, allTools, history, true);
+  if (next.activeActionIds.size === activeActionIds.size) return false;
+  Object.assign(tools, next.tools);
+  activeActionIds.clear();
+  for (const id of next.activeActionIds) activeActionIds.add(id);
+  activatedNamespaces.clear();
+  return true;
+}
+
 /** What a run may load on the way: every tool that is not there from the start. The same list whatever was loaded so far. */
 export function laterTools(allTools: ToolMap): ToolSpec[] {
   return allTools.specs.filter((s) => { const a = allTools.byName.get(s.name); return !!a && !alwaysActive(a); });

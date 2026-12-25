@@ -113,7 +113,12 @@ it("stays on screen while the lists are read again, and does not make a second o
 it("says a wrong time at its line and makes nothing", async () => {
   await show();
   await press("Every Monday at 09:00");
+  const said = document.querySelector('.sw-more > [role="status"]');
+  expect(said?.textContent).toBe("");
   await press("Mon").catch(() => press("Monday"));
+  // Read out as it goes wrong, not only once Turn on is pressed.
+  expect(said?.isConnected).toBe(true);
+  expect(said?.textContent).toMatch(/day/i);
   await press("Turn on 3");
   expect(made).toEqual([]);
   expect(sheet()?.querySelector('[role="alert"]')?.textContent).toMatch(/^Bills due in the next 7 days: /);

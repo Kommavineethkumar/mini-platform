@@ -80,6 +80,8 @@ describe("sidebar entries", () => {
     expect(row("running")).toMatchObject({ title: "Paused", state: { loading: false } });
     expect(row("running", { ...disk, conversationId: "other" })).toMatchObject({ title: "Working…", state: { loading: true } });
     expect(row("waiting")).toMatchObject({ title: "Needs your approval", state: { loading: false } });
+    // The chat's own status still says how the run began while the run waits for the person.
+    expect(row("running", { ...disk, paused: undefined, status: "waiting" } as never)).toMatchObject({ title: "Needs your approval", state: { agent: true, loading: false } });
     expect(row("interrupted")).toMatchObject({ title: "Interrupted", state: { loading: false, unread: true } });
   });
   it("rejects stale shell delete actions without deleting the chat", async () => {

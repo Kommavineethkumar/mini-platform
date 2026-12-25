@@ -43,13 +43,19 @@ export function undoneLine(r: UndoOutcome): string {
   ].join(" ");
 }
 
+/** The chat and the last message the person sent in it. */
+const lastOf = (conv: UiState["conv"]): string => `${conv?.id ?? ""} ${conv?.items.filter((i) => i.kind === "user").at(-1)?.id ?? ""}`;
+
 /**
  * A kit toast with Undo while the last going back can still be undone (until a message is sent; the record is kept with
  * the chat, so a reload keeps it). Closing it only puts it away: the list in More still has Undo. Once it can no longer be
  * undone the toast says so and why, until the person closes it.
  */
 export function GoBackNote({ c, s, lab = true }: { c: Controller; s: UiState; /** The Replay lab is on (default); off, there is only the note about going back. */ lab?: boolean }) {
-  const [note, setNote] = useState<{ id: number; text: string } | undefined>(undefined);
+  // What the last press came to. It is about the chat as it is now, so the next message takes it away.
+  const [said, setSaid] = useState<{ id: number; text: string; at: string } | undefined>(undefined);
+  const note = said?.at === lastOf(s.conv) ? said : undefined;
+  const setNote = (n: { id: number; text: string } | undefined) => setSaid(n && { ...n, at: lastOf(c.state.conv) });
   const st = undoState(s);
   const [putAway, setPutAway] = useState<string>();
   const u = st?.kind === "ready" && st.u.branchId !== putAway ? st.u : undefined;

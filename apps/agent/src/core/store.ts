@@ -267,6 +267,8 @@ export const K = {
   run: (id: string) => `run:${id}`,
   /** Held from an `agent.ask.v1` taking the run id its caller chose until that ask is over (`ownerExtras` in the worker). */
   askRun: (runId: string) => `ask-run:${runId}`,
+  /** The app that started this chat with `agent.ask.v1`, when it is not one of Mini's own (core/app-asks.ts). */
+  askedBy: (convId: string) => `asked-by:${convId}`,
   recipes: "recipes",
   /** Setup scripts of `.mini/worktree.json` the person approved, by main checkout (`WorktreeTrust`, core/worktree-config.ts). */
   worktreeTrust: "worktree-trust",
@@ -488,7 +490,7 @@ export const unsupportedAtomic = (e: unknown) => {
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
   K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botJobs(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
-  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.liveCards(convId),
+  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */

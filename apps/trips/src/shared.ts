@@ -31,6 +31,11 @@ export function did(id: string, words: string): void {
   if (id === shown) mini.shared?.did(words);
   else soon = { id, words, at: Date.now() };
 }
+/** It is no longer shared: Mini lets go of its name in what it keeps for the team. */
+export function gone(id: string): void {
+  if (soon?.id === id) soon = null;
+  mini.shared?.gone?.(id);
+}
 
 /** The actions that change what a team sees of a trip. The packing list is the person's own, so those run where they always do. */
 const CHANGES = /^trips\.(plan|booking|todo)\.|^trips\.(update|remove|putback)\./;
@@ -109,7 +114,7 @@ export interface Place { trip: string; tab: Tab }
 /** What a part of the view asks App for. */
 export interface Desk {
   /** Says what was done, with a way back: an action, or work of its own that may answer with something to say. */
-  tell: (text: string, undo?: Undo | (() => Promise<string | undefined>), sub?: string) => void;
+  tell: (text: string, undo?: Undo | (() => Promise<string | undefined>), sub?: string, /** A way to what was made, in another app. */ see?: { label: string; run: () => void }) => void;
   fail: (e: unknown) => void;
   /** Takes something back that the trip on screen may go away with: that is then no news. Shows the list instead of a trip that went. */
   takingBack: <T extends { deletedTrip?: string } | null>(work: () => Promise<T>) => Promise<T>;

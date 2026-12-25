@@ -4,6 +4,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Button, EmptyPanel, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -98,7 +99,15 @@ export function App() {
   // A widget, the launcher or a link asks for one habit.
   useEffect(() => mini.on("params", (params) => { if (typeof params.habit === "string") setPage({ at: "habit", id: params.habit, back: "today" }); }), []);
   // A teammate's link to a habit kept together: the person's own page of it, or its line in the list when they do not keep it.
-  useEffect(() => mini.shared?.onOpen((key) => setAsked(key)), []);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setLinked(id); else setAsked(key); }), []);
+  /** One of the person's own, from what it is linked to in another app. */
+  const [linked, setLinked] = useState("");
+  useEffect(() => {
+    if (!linked || !lists) return;
+    setLinked("");
+    if (all.some((h) => h.id === linked)) setPage({ at: "habit", id: linked, back: "today" }); else toast("That habit is not there any more.");
+  }, [linked, lists]);
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
   useEffect(() => {
     if (!asked || !lists || !together?.ready) return;
     setAsked("");
@@ -219,12 +228,15 @@ export function App() {
     goal: (h) => setAiming(together?.of.get(h.id)?.group?.id ?? null),
     end: (h) => setEnding(together?.of.get(h.id)?.group?.id ?? null),
     leave: async (h) => {
-      const link = together?.of.get(h.id)?.link;
+      const { link, group } = together?.of.get(h.id) ?? {};
       if (!together || !link) return;
       const { behind, mayKeep, place } = together;
       await together.leave(link);
+      // Others who keep it still have it by its name. With nobody else it is no longer the team's.
+      const alone = mayKeep && !group?.people.some((p) => !p.me);
+      if (alone) mini.shared?.gone?.(link.id);
       // What others have of it goes with a write, which waits for the workspace, and for someone who may only look never comes.
-      toast(!mayKeep ? `${h.name} is not kept together any more. You may only look in ${place}, so what you did until now stays there.` : behind ? `${h.name} is only yours once ${place} can be reached again.` : `${h.name} is only yours again.`, () => together.relink(link));
+      toast(!mayKeep ? `${h.name} is not kept together any more. You may only look in ${place}, so what you did until now stays there.` : behind ? `${h.name} is only yours once ${place} can be reached again.` : `${h.name} is only yours again.`, async () => { await together.relink(link); if (alone) tellTeam(link.id, "shared it again"); });
     },
   };
   /** For the team's "What changed": what was agreed about a habit kept together. Never who did it or did not, nor who is away. Its name
@@ -253,7 +265,7 @@ export function App() {
     if (day && !own.today.due) setRestOpen(true);
     tellTeam(link.id, group ? "joined in" : day ? `shared it, to start on ${day}` : "shared it", group);
     await load();
-    toast(`${group ? `You keep ${own.name} too` : `${own.name} is kept together in ${t.place}`}${day ? `, from ${day}` : ""}.`, async () => { await t.leave(link); if (added) await run("habits.delete.v1", { id: own.id }); });
+    toast(`${group ? `You keep ${own.name} too` : `${own.name} is kept together in ${t.place}`}${day ? `, from ${day}` : ""}.`, async () => { await t.leave(link); if (!group) mini.shared?.gone?.(link.id); if (added) await run("habits.delete.v1", { id: own.id }); });
   }
   const onKeep = (group: Group) => setKeeping({ group, habit: sameName(all, group.habit.name) });
   async function cheer(group: Group, person: Person) {

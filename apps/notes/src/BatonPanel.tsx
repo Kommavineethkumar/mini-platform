@@ -80,8 +80,8 @@ export function BatonReview({ items, canUndo, onTake, onDrop, onUseTheirs, onTak
                 <Lines lines={item.insert} label="Together" kind="theirs" />
                 <p class="baton-note">You and the Agent changed different words here, so both are kept.</p>
                 <div class="baton-acts">
-                  <button type="button" class="btn sm" onClick={() => actOnReview(() => onTake(item))}>Take</button>
-                  <button type="button" class="btn sm ghost" onClick={() => actOnReview(() => onDrop(item.id))}>Drop</button>
+                  <button type="button" class="btn sm" aria-label={`Take, line ${item.at + 1}`} onClick={() => actOnReview(() => onTake(item))}>Take</button>
+                  <button type="button" class="btn sm ghost" aria-label={`Drop, line ${item.at + 1}`} onClick={() => actOnReview(() => onDrop(item.id))}>Drop</button>
                 </div>
               </>
             ) : item.kind === "clean" ? (
@@ -89,8 +89,8 @@ export function BatonReview({ items, canUndo, onTake, onDrop, onUseTheirs, onTak
                 {item.remove.length > 0 && <Lines lines={item.remove} label="Was" kind="was" />}
                 {item.insert.length > 0 && <Lines lines={item.insert} label="The Agent's" kind="theirs" />}
                 <div class="baton-acts">
-                  <button type="button" class="btn sm" onClick={() => actOnReview(() => onTake(item))}>Take</button>
-                  <button type="button" class="btn sm ghost" onClick={() => actOnReview(() => onDrop(item.id))}>Drop</button>
+                  <button type="button" class="btn sm" aria-label={`Take, line ${item.at + 1}`} onClick={() => actOnReview(() => onTake(item))}>Take</button>
+                  <button type="button" class="btn sm ghost" aria-label={`Drop, line ${item.at + 1}`} onClick={() => actOnReview(() => onDrop(item.id))}>Drop</button>
                 </div>
               </>
             ) : (
@@ -98,8 +98,8 @@ export function BatonReview({ items, canUndo, onTake, onDrop, onUseTheirs, onTak
                 <Lines lines={item.mine} label="Yours" kind="mine" />
                 <Lines lines={item.theirs} label="The Agent's" kind="theirs" />
                 <div class="baton-acts">
-                  <button type="button" class="btn sm" onClick={() => actOnReview(() => onDrop(item.id))}>Keep mine</button>
-                  <button type="button" class="btn sm ghost" onClick={() => actOnReview(() => onUseTheirs(item))}>Use the Agent's</button>
+                  <button type="button" class="btn sm" aria-label={`Keep mine, line ${item.at + 1}`} onClick={() => actOnReview(() => onDrop(item.id))}>Keep mine</button>
+                  <button type="button" class="btn sm ghost" aria-label={`Use the Agent's, line ${item.at + 1}`} onClick={() => actOnReview(() => onUseTheirs(item))}>Use the Agent's</button>
                 </div>
               </>
             )}

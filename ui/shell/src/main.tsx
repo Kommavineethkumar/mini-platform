@@ -44,6 +44,7 @@ import { installTooltips } from "./state/tooltipSetup";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
 import { afterFirstScreen } from "./state/firstScreen";
+import { bringVoiceFramesAfterFirstScreen } from "./frame/voice/afterPage";
 import { startLauncherLink } from "./state/launcherLink";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import { receiveMenubarFiles } from "./state/pickedFiles";
@@ -204,6 +205,8 @@ function bootShell() {
   // A `mini://` link clicked outside Mini (state/hostLinks.ts): desktop main window only, once loaded and unlocked.
   if (isDesktop()) startHostLinks();
 
+  // Voice and the Island, first in the queue: each job waits for a quiet moment of its own, and a person can miss these two.
+  if (!isAuxiliaryWindow) bringVoiceFramesAfterFirstScreen();
   // Look again (Labs): another window's word that browsing data was deleted reaches this window's Browser frames
   // (state/historyCleared.ts). Its own chunk, once the window is quiet; it acts only while Look again is on.
   afterFirstScreen(() => import("./state/historyCleared").then((m) => { m.startClearedRelay(); }, () => {}));

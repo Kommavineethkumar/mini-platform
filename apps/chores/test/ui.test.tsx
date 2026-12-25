@@ -420,7 +420,9 @@ describe("the morning reminder", () => {
     expect(plan.entries.size).toBe(0);
     await press("More"); await press("Remind me in the morning");
     expect(dialog()?.textContent).toContain("Only while Mini is open.");
-    await toggle();
+    await type("Time", ""); await press("Save");
+    const time = document.querySelector('[role="dialog"] input[type="time"]');
+    expect([time?.getAttribute("aria-invalid"), document.getElementById(time?.getAttribute("aria-describedby") ?? "")?.textContent]).toEqual(["true", "Give a time, like 09:00."]);
     await key(await type("Time", "07:30"), "Enter");
     expect(dialog()).toBeNull();
     expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
@@ -435,7 +437,7 @@ describe("the morning reminder", () => {
   it("stays off, and says why, when Mini does not allow it", async () => {
     host.revoke("schedule");
     await mount();
-    await press("More"); await press("Remind me in the morning"); await toggle(); await press("Save");
+    await press("More"); await press("Remind me in the morning"); await press("Save");
     expect(dialog()?.textContent).toContain("Chores is not allowed to use reminders and schedules");
     expect(shell.settings).toEqual({});
   });

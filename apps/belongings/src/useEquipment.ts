@@ -118,6 +118,8 @@ async function gone(r: Room, key: string, ifSeq: number): Promise<void> {
 
 /** Puts a change in the team's "What changed" list, under the name of the thing. Everybody there reads it: what was done, never who has it or a note. */
 const did = (key: string, item: Item, words: string): void => { mini.shared?.did?.(words, { key, title: item.name }); };
+/** It is no longer shared: Mini lets go of its name in what it keeps for the team. */
+const tookBack = (key: string): void => { mini.shared?.gone?.(key); };
 const UNDID = "undid that", RETOLD = "changed what it says";
 
 /** `onLost`: a change that was on its way when the connection dropped, and was then refused. */
@@ -226,7 +228,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     const key = itemKey(thing ?? newId()), value = tell({ owner: { id: me.id, name: me.name } }, told);
     const seq = await both(r, { op: "set", id: key, value, ifSeq: r.get(key)?.seq ?? 0 }, showing(r, key, told.picture));
     did(key, value, "shared it");
-    return { key, back: () => run(async (q) => { await gone(q, key, seq); did(key, value, UNDID); }) };
+    return { key, back: () => run(async (q) => { await gone(q, key, seq); tookBack(key); }) };
   });
   const mine = (row: Row) => row.mine ?? row.asks.find((a) => a.id === me.id);
 
@@ -286,8 +288,9 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     stop: (row) => run(async (r) => {
       const beside = [careKey(row.key), recallKey(row.key)].flatMap((id): Op[] => { const value = r.get(id)?.value; return value ? [{ op: "set", id, value }] : []; });
       await gone(r, row.key, seqOf(r, row));
-      did(row.key, row.item, "stopped sharing it");
-      return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: row.item, ifSeq: q.get(row.key)?.seq ?? 0 }, [...showing(q, row.key, row.picture ?? ""), ...beside]); did(row.key, row.item, UNDID); });
+      tookBack(row.key);
+      // Somebody may have shared it again since: theirs stays, and the person is told.
+      return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: row.item, ifSeq: 0 }, [...showing(q, row.key, row.picture ?? ""), ...beside]); did(row.key, row.item, UNDID); });
     }),
     ask: (row, note) => run(async (r) => {
       const { id, value } = askOf(row, me, note);
@@ -311,7 +314,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     endCheck: () => run(async (r) => {
       const was = r.get(CHECK_KEY)?.value;
       if (was) await r.remove(CHECK_KEY);
-      return async () => { if (was) await run((q) => q.update(CHECK_KEY, was, { ifSeq: q.get(CHECK_KEY)?.seq ?? 0 })); };
+      return async () => { if (was) await run((q) => q.update(CHECK_KEY, was, { ifSeq: 0 })); };
     }),
     // That a thing is where it should be is no news, and thirty of them would hide what is.
     looked: (row, there) => run(async (r) => {

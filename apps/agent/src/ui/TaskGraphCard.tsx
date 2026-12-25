@@ -130,7 +130,9 @@ function NodeBody({ node: n, actions: a }: { node: GraphNode; actions: NodeActio
   const earlier = earlierReadOutcomes(n);
   return (
     <>
-      {n.result && n.status === "done" && <div style={{ ...meta, whiteSpace: "pre-wrap", maxHeight: 120, overflow: "auto" }}>{n.result}</div>}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+      {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
+      {n.result && n.status === "done" && <div role="group" aria-label={`Result of ${n.title}`} tabIndex={0} style={{ ...meta, whiteSpace: "pre-wrap", maxHeight: 120, overflow: "auto" }}>{n.result}</div>}
       {earlier.length > 0 && (
         <details class="ag-fold" style={meta}>
           <summary>Attempt history</summary>
@@ -156,7 +158,7 @@ function NodeBody({ node: n, actions: a }: { node: GraphNode; actions: NodeActio
 }
 
 /** The nodes as boxes in dependency layers, left to right, with a connector between layers. One tab stop: the arrow
- *  keys (and Home / End) move between boxes, Tab goes on into the focused box's buttons. */
+ *  keys (and Home / End) move between boxes, Tab goes on into the focused box's result and buttons. */
 function NodeGraph({ graph, actions }: { graph: TaskGraph; actions: NodeActions }) {
   const layout = useMemo(() => layoutGraph(graph.nodes), [graph.nodes]);
   const byId = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);

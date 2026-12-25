@@ -12,7 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
-import { appsRead, cameFrom, heldReason, memoryChecks, scopeWords, showCommit, typeWords, unconfirmed, type Commit, type MemoryChecks, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
+import { appsRead, cameFrom, heldReason, memoryChecks, scopeWords, showCommit, sitesIn, typeWords, unconfirmed, type Commit, type MemoryChecks, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { soundsLikeRule } from "../core/person-rule-cue";
 import { readSettings } from "../core/settings";
 import type { DreamMode } from "../core/memory/config";
@@ -187,8 +187,8 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
           </>
         ) : it.status === "proposed" ? (
           <>
-            <Button size="sm" kind="primary" onClick={() => void c.acceptMemory(it.id)}>Save</Button>
-            <Button size="sm" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
+            <Button size="sm" kind="primary" label={`Save: ${it.text}`} onClick={() => void c.acceptMemory(it.id)}>Save</Button>
+            <Button size="sm" label={`No thanks: ${it.text}`} onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
           </>
         ) : (
           <>
@@ -245,7 +245,7 @@ function Details({ c, it }: { c: Controller; it: MemoryItem }) {
     ["Used", it.uses ? `${plural(it.uses, "time")}${it.lastUsedAt ? `, last on ${fullDay(it.lastUsedAt)}` : ""}` : "Not yet"],
     ...(it.updatedAt > it.createdAt ? [["Last changed", fullDay(it.updatedAt)] as [string, string]] : []),
     ...(it.checkedAt ? [["Confirmed by you", fullDay(it.checkedAt)] as [string, string]] : []),
-    ...(it.source.web?.length ? [["Pages read before", it.source.web.join(", ")] as [string, string]] : []),
+    ...(it.source.web?.length ? [[sitesIn(it.source.web).length ? "Pages read before" : "Read before", it.source.web.join(", ")] as [string, string]] : []),
     ...(it.source.tools?.length ? [["Also looked at", appsRead(it.source.tools)] as [string, string]] : []),
     ...(it.about ? [["About", it.about.name] as [string, string]] : []),
     ...(it.aliases?.length ? [["Also found by", it.aliases.join(", ")] as [string, string]] : []),

@@ -3,6 +3,9 @@
 // Pure: the view and the worker (the launcher's screen) each hand it their own way to list a folder.
 import { isBlocked, isTablePath, joinPath } from "./policy";
 
+const byName = new Intl.Collator("en", { numeric: true });
+const minute = (t: number): number => Math.floor(t / 60_000);
+
 export interface Found { path: string; size: number; mtime: number }
 export interface Walked { files: Found[]; /** Not everything was looked at: a limit was reached, or a folder would not open. */ part: boolean }
 export interface Listed { name: string; kind: string; size: number; mtime: number }
@@ -42,6 +45,7 @@ export async function findTables(list: (folder: string) => Promise<readonly List
     if (depth === max.depth && below.length) part = true;
     level = part && now() > until ? [] : below;
   }
-  files.sort((a, b) => b.mtime - a.mtime || (a.path < b.path ? -1 : 1));
+  // Files saved in the same minute were saved together: those go by name, "list-2" before "list-10".
+  files.sort((a, b) => minute(b.mtime) - minute(a.mtime) || byName.compare(a.path, b.path));
   return { files: files.slice(0, max.files), part: part || files.length > max.files };
 }

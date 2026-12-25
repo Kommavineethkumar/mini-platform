@@ -33,7 +33,7 @@ describe("safe previews", () => {
     expect(previewOf("page.html", "<script>bad()</script><h1>Hello</h1><p>World &amp; all</p>").content).toBe("Hello World & all");
     expect(previewOf("photo.png", "", 2048)).toMatchObject({ kind: "image", size: 2048 });
     expect(previewOf("blob.bin", "\0data")).toMatchObject({ kind: "binary" });
-    expect(previewOf("large.txt", "oversize", 100, 10)).toMatchObject({ kind: "oversize" });
+    expect(previewOf("large.txt", "oversize", 100, 10)).toMatchObject({ kind: "oversize", summary: "At 100 B, it is too large to show here." });
   });
 
   it("decodes an HTML entity once, so an escaped entity stays text", () => {

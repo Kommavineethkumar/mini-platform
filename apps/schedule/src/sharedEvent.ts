@@ -30,6 +30,9 @@ export function useLinkableEvent(item: SharedItem | null): void {
   useEffect(() => { sharedApi()?.linkable?.(key && title ? { key, title } : null); }, [key, title]);
 }
 
+/** The event became one that only this person sees: Mini lets go of its name in what it keeps for the team. */
+export const eventGone = (id: string): void => { sharedApi()?.gone?.(id); };
+
 /**
  * Names `item` while it is open, and opens a teammate's key once `ready` (the schedule was read) and nothing else is `busy` in
  * front of it: what is being written in an open dialog stays, and `onWait` says that the event comes after it.

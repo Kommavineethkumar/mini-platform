@@ -1391,9 +1391,9 @@ it("shows the first lines of long words, then all of them", async () => {
 // ------------------------------------------------------------------ "What changed", and what an agent can read
 
 it("tells Mini what this person did to the file on show, and not what a teammate did or what is in it", async () => {
-  const did: (string | undefined)[] = [];
+  const did: (string | undefined)[] = [], gone: string[] = [];
   await mount();
-  sdk.shared = { show: () => {}, onOpen: () => () => {}, onInfo: () => () => {}, discuss: () => {}, did: (w?: string) => { did.push(w); } };
+  sdk.shared = { show: () => {}, onOpen: () => () => {}, onInfo: () => () => {}, discuss: () => {}, did: (w?: string) => { did.push(w); }, gone: (key: string) => { gone.push(key); } };
   await openShare("server.txt"); await press(button(share(), "Share file")); await settle(20);
   // It was shared, but it is not on show.
   expect(did).toEqual([]);
@@ -1413,6 +1413,11 @@ it("tells Mini what this person did to the file on show, and not what a teammate
   await act(async () => { await bens("Agenda.md", "# Agenda"); }); await settle();
   await pick("Agenda.md");
   expect(did).toHaveLength(2);
+  // What stopped being shared leaves no name behind in what Mini keeps for the team.
+  const id = listed().find((f) => f.name === "server.txt")?.id;
+  await pick("server.txt"); await paneRow("Stop sharing…");
+  await press(button(dialog("Stop sharing this file?"), "Stop sharing")); await settle(12);
+  expect(gone).toEqual([id]); expect(did).toHaveLength(2);
 });
 
 const ask = async (id: string, input: unknown = {}, context: Record<string, unknown> = { workspace: "fixture" }) => await (sdk.handlers.get(id) as (i: unknown, c: unknown) => Promise<Record<string, unknown>>)(input, { context, actor: { kind: "agent" } });

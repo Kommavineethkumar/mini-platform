@@ -1455,7 +1455,7 @@
   ".mini-shimmer{background: linear-gradient(90deg, var(--sh-a, var(--muted)) 0%, var(--sh-a, var(--muted)) 40%, var(--sh-b, var(--ink)) 50%, var(--sh-a, var(--muted)) 60%, var(--sh-a, var(--muted)) 100%);background-size: 250% 100%;-webkit-background-clip: text;background-clip: text;color: transparent;animation: mini-shimmer 2.4s var(--ease-linear) infinite;}",
   "@keyframes mini-shimmer{from{background-position: 100% 0}}",
   "@keyframes mini-shimmer{to{background-position: -150% 0}}",
-  ".mini-attn{border-radius: inherit;animation: mini-attn 1.8s var(--ease) infinite;}",
+  ".mini-attn{border-radius: inherit;animation: mini-attn 1.8s var(--ease) 3;}",
   "@keyframes mini-attn{0%{box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent) 55%, transparent)}}",
   "@keyframes mini-attn{70%, 100%{box-shadow: 0 0 0 7px color-mix(in srgb, var(--agent) 0%, transparent)}}",
   ".mini-pline{position: relative;height: 2px;border-radius: 2px;background: var(--hair2);overflow: hidden;flex: none;}",

@@ -190,7 +190,7 @@ export async function makeShapeTask(o: MakeShapeTask): Promise<Outcome> {
   }
   const giveUp = () => room.remove(key, { ifSeq: place.seq }).catch(() => { /* free again after MAKING_MS */ });
   // Kept on this device only: nobody else knows yet, so two people could both go on.
-  if (place.pending) { await room.remove(key).catch(() => {}); return refused(OFFLINE); }
+  if (place.pending) { await room.remove(key, { ifSeq: before?.seq ?? 0 }).catch(() => {}); return refused(OFFLINE); }
   if (!o.current()) { await giveUp(); return { is: "gone" }; }
 
   /** A task on the Board under these words that no other shape has. */

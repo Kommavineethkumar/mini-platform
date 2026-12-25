@@ -1993,6 +1993,13 @@
               "input",
               "title"
             ]
+          },
+          "outside": {
+            "type": "array",
+            "description": "Bookings that are not on the days of the trip any more, each with its day: what is booked keeps its dates. Tell the person, since only they or the company can move those",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -2395,6 +2402,26 @@
           "schedule": {
             "type": "string",
             "description": "What became of the trip's days on the person's Schedule, when they stood there"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -3557,7 +3584,7 @@
           },
           "items": {
             "type": "array",
-            "description": "Several, by id",
+            "description": "Several, by name or id",
             "items": {
               "type": "string"
             }
@@ -3619,6 +3646,13 @@
               "input",
               "title"
             ]
+          },
+          "missing": {
+            "type": "array",
+            "description": "What was asked for and fits nothing on the list",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -4071,6 +4105,10 @@
           "key": {
             "type": "string",
             "description": "From the undo of the change"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -4083,6 +4121,26 @@
         "properties": {
           "trip": {
             "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -4225,7 +4283,7 @@
     {
       "id": "trips.linked.items.v1",
       "title": "Name trips for a link",
-      "description": "For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. Never a booking, a place or a note, and never a trip that a team shares. Only Mini's own linking asks this. To find out more, use trips.get.v1.",
+      "description": "For links between items of different apps: what the trips with these keys are called and when they are, the person's own and the ones that teammates share here, or which trips a few words find. Never a booking, a place or a note. Only Mini's own linking asks this. To find out more, use trips.get.v1.",
       "input": {
         "type": "object",
         "properties": {

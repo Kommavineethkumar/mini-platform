@@ -31,13 +31,16 @@ const person = (userId: string, managerUserId: string | null = null): NetPerson 
   ({ userId, name: userId, email: `${userId}@acme.test`, title: null, role: "member", managerUserId, teams: [], joinedAt: null }) as NetPerson;
 const twoPeople: NetworkData = { generatedAt: 1, canManage: false, viewerUserId: null, people: [person("ada"), person("bo", "ada")], bots: [], links: [] };
 
-it("shows a tab's number only when it is above zero", async () => {
+it("offers a tab only when somebody is in it or it is the one picked, and nothing about bots or teams without any", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   try {
     await act(() => render(h(NetworkToolbar, { data: twoPeople, filter: "all", query: "", onFilter: vi.fn(), onQuery: vi.fn() }), root));
     const tab = (label: string) => [...root.querySelectorAll<HTMLButtonElement>(".net-tab")].find((b) => b.textContent?.trim().startsWith(label));
     expect(tab("People")?.querySelector(".net-tab-n")?.textContent).toBe("2");
-    expect(tab("Bots")?.querySelector(".net-tab-n")).toBeNull();
+    expect(tab("Bots")).toBeUndefined();
+    expect(root.textContent).not.toContain("bots working");
+    expect(root.querySelector(".net-tbtn")).toBeNull();
+    await act(() => render(h(NetworkToolbar, { data: twoPeople, filter: "bots", query: "", onFilter: vi.fn(), onQuery: vi.fn() }), root));
     expect(tab("Bots")?.textContent?.trim()).toBe("Bots");
   } finally {
     await act(() => render(null, root));

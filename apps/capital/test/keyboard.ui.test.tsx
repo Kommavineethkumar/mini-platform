@@ -10,7 +10,8 @@ const today = vi.hoisted(() => { const d = new Date(); return `${d.getFullYear()
 const db = vi.hoisted(() => ({ hours: [] as Record<string, unknown>[], backlog: [] as Record<string, unknown>[], tasks: [] as Record<string, unknown>[] }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: {
   context: { workspace: "local:one" }, settings: {}, on: () => () => {}, ui: { setTitle() {}, openView() {} }, activeInterval: () => () => {},
-  call: async (name: string, input: { id?: string }) => {
+  call: async (name: string, input: { id?: string; status?: string }) => {
+    if (name === "capital.task.update.v1") db.tasks = db.tasks.map((t) => (t.id === input.id ? { ...t, status: input.status } : t));
     if (name === "capital.backlog.complete.v1") db.backlog = db.backlog.filter((b) => b.id !== input.id);
     if (name === "capital.hour.close.v1") db.hours = db.hours.map((h) => (h.id === input.id ? { ...h, status: "completed" } : h));
     return name === "capital.hour.list.v1" ? { hours: db.hours } : name === "capital.backlog.list.v1" ? { backlog: db.backlog } : name === "capital.task.list.v1" ? { tasks: db.tasks } : {};
@@ -153,4 +154,15 @@ it("a year of days in History is one stop for Tab, with the arrows, Home and End
   await key("End");
   expect(document.activeElement).toBe(days()[11]);
   expect(days().filter((b) => b.tabIndex === 0)).toEqual([days()[11]]);
+});
+
+it("goes to the task that took its place when one in the Agent queue is marked complete, then to the form", async () => {
+  db.tasks = ["one", "two"].map((id) => ({ id, title: id, status: "running" }));
+  await open("Agent queue");
+  await press(button("Mark complete: one"));
+  expect(document.activeElement).toBe(button("Mark complete: two"));
+  await press(button("Running"));
+  await press(button("Mark complete: two"));
+  expect(host.querySelectorAll("article")).toHaveLength(0);
+  expect(document.activeElement).toBe(host.querySelector("form input"));
 });

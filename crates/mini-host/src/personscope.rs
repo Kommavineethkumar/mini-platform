@@ -19,6 +19,9 @@
 //! * One loan ([`lend`]): while the person's own chat with Mini's Agent runs `people.lookup.v1`, People's worker may read
 //!   People's store although the Agent is the caller. It covers `get`, `getMany` and `list` of that one run of that one
 //!   action, asked for by the Agent's own window with nothing in between, and nothing else.
+//! * One value the Agent always reads of its own ([`lend_rules`]): "Your rules", which hold in every job, also in one that
+//!   another app, the command bar or an outside agent handed to it. The caller is then not the Agent, and without this the
+//!   Agent could not know the rules and would refuse to act at all. It covers `get` of that one key, for the Agent's worker.
 //!
 //! The extra op `contexts` returns the workspaces and projects the person can scope data to (ids and names only, no roles
 //! and no folder paths): an app token cannot read `GET /contexts`, and a project picker needs real project ids.
@@ -57,18 +60,26 @@ impl PersonCap {
 const LENT_ACTIONS: &[(&str, &str)] = &[("dev.mini.people", "people.lookup.v1")];
 const LENT_OPS: &[&str] = &["get", "getMany", "list"];
 const AGENT_APP: &str = "dev.mini.agent";
+/// Where the Agent keeps the person's own rules (`RULES_KEY` in apps/agent/src/core/person-rules.ts).
+const RULES_KEY: &str = "rules:person";
 
 /// The store of one app, lent for reading to one execution of one action. It ends with the `Arc` that [`lend`] gave with it.
 pub(crate) struct Lend {
     app_id: String,
     run: Actor,
+    /// Only this value, by `get`; `None`: every read.
+    only: Option<&'static str>,
     open: Weak<()>,
 }
 
 impl Lend {
     /// Is this capability call a read of the lent store, by the run it was lent to, while the action still runs?
-    pub(crate) fn covers(&self, actor: &Actor, app_id: &str, capability: &str, op: &str) -> bool {
-        self.open.strong_count() > 0 && capability == CAPABILITY && LENT_OPS.contains(&op) && app_id == self.app_id && actor == &self.run
+    pub(crate) fn covers(&self, actor: &Actor, app_id: &str, capability: &str, op: &str, args: &Value) -> bool {
+        let read = match self.only {
+            Some(key) => op == "get" && args.get("key").and_then(|k| k.as_str()) == Some(key),
+            None => LENT_OPS.contains(&op),
+        };
+        self.open.strong_count() > 0 && capability == CAPABILITY && read && app_id == self.app_id && actor == &self.run
     }
 }
 
@@ -93,7 +104,20 @@ pub(crate) fn lend(dev: bool, window: Option<&InstalledApp>, actor: &Actor, task
         return None;
     }
     let open = Arc::new(());
-    Some((Lend { app_id: app.id.clone(), run: actor.clone(), open: Arc::downgrade(&open) }, open))
+    Some((Lend { app_id: app.id.clone(), run: actor.clone(), only: None, open: Arc::downgrade(&open) }, open))
+}
+
+/// Lets the Agent's worker read the person's own rules while it works for someone else: another app, Mini's own window, the
+/// command line or an outside agent. They only ever make it more careful (docs/DECISIONS.md D174). Nothing else of its store
+/// is opened, so what it remembers about the person stays out of such a job. A call from the Agent itself needs no loan, and
+/// a background surface has only what it declared.
+pub(crate) fn lend_rules(actor: &Actor, app: &InstalledApp, def: &ActionDef) -> Option<(Lend, Arc<()>)> {
+    let itself = matches!(actor, Actor::App { app_id } | Actor::Agent { app_id, .. } if *app_id == app.id);
+    if app.id != AGENT_APP || itself || !matches!(def.handler, mini_contract::Handler::Worker) || crate::surfaces::current_claim().is_some() {
+        return None;
+    }
+    let open = Arc::new(());
+    Some((Lend { app_id: app.id.clone(), run: actor.clone(), only: Some(RULES_KEY), open: Arc::downgrade(&open) }, open))
 }
 
 /// The app whose store this is: the caller itself (or its own agent runs). Anyone else is refused.
@@ -428,16 +452,46 @@ mod tests {
         let (it, open) = lent(|_| ()).unwrap();
         let run = agent(AGENT_APP, "run_1");
         for op in ["get", "getMany", "list"] {
-            assert!(it.covers(&run, PEOPLE, CAPABILITY, op), "{op}");
+            assert!(it.covers(&run, PEOPLE, CAPABILITY, op, &json!({ "key": "p/a" })), "{op}");
         }
         for op in ["set", "delete", "contexts", "anything"] {
-            assert!(!it.covers(&run, PEOPLE, CAPABILITY, op), "{op}");
+            assert!(!it.covers(&run, PEOPLE, CAPABILITY, op, &json!({ "key": "p/a" })), "{op}");
         }
-        assert!(!it.covers(&run, "dev.mini.keep", CAPABILITY, "get"), "another app's store");
-        assert!(!it.covers(&run, PEOPLE, "storage.kv", "get"), "another capability");
-        assert!(!it.covers(&agent(AGENT_APP, "run_2"), PEOPLE, CAPABILITY, "get"), "another run");
-        assert!(!it.covers(&agent("dev.test.helper", "run_1"), PEOPLE, CAPABILITY, "get"));
+        assert!(!it.covers(&run, "dev.mini.keep", CAPABILITY, "get", &json!({ "key": "p/a" })), "another app's store");
+        assert!(!it.covers(&run, PEOPLE, "storage.kv", "get", &json!({ "key": "p/a" })), "another capability");
+        assert!(!it.covers(&agent(AGENT_APP, "run_2"), PEOPLE, CAPABILITY, "get", &json!({ "key": "p/a" })), "another run");
+        assert!(!it.covers(&agent("dev.test.helper", "run_1"), PEOPLE, CAPABILITY, "get", &json!({ "key": "p/a" })));
         drop(open);
-        assert!(!it.covers(&run, PEOPLE, CAPABILITY, "get"), "the action is over");
+        assert!(!it.covers(&run, PEOPLE, CAPABILITY, "get", &json!({ "key": "p/a" })), "the action is over");
+    }
+    #[tokio::test]
+    async fn the_agent_reads_the_persons_rules_for_whoever_it_works_for_and_nothing_else() {
+        let ask = def("agent.ask.v1", "external", "worker");
+        let the_agent = app(AGENT_APP, "local");
+        let rules = json!({ "key": RULES_KEY });
+        for who in [
+            Actor::App { app_id: "dev.mini.browser".into() },
+            agent("dev.test.helper", "run_1"),
+            Actor::External { agent_id: "x".into(), name: "x".into() },
+            Actor::User,
+            Actor::System,
+        ] {
+            let (it, open) = lend_rules(&who, &the_agent, &ask).unwrap_or_else(|| panic!("{who:?}"));
+            assert!(it.covers(&who, AGENT_APP, CAPABILITY, "get", &rules), "{who:?}");
+            for (op, args) in [("get", json!({ "key": "mem2.person" })), ("get", json!({})), ("getMany", json!({ "keys": [RULES_KEY] })), ("list", json!({})), ("set", json!({ "key": RULES_KEY, "value": null })), ("delete", rules.clone())] {
+                assert!(!it.covers(&who, AGENT_APP, CAPABILITY, op, &args), "{who:?} {op} {args}");
+            }
+            assert!(!it.covers(&who, PEOPLE, CAPABILITY, "get", &rules), "another app's store");
+            assert!(!it.covers(&agent(AGENT_APP, "run_2"), AGENT_APP, CAPABILITY, "get", &rules), "another caller");
+            drop(open);
+            assert!(!it.covers(&who, AGENT_APP, CAPABILITY, "get", &rules), "the action is over");
+        }
+        let browser = Actor::App { app_id: "dev.mini.browser".into() };
+        assert!(lend_rules(&browser, &app(PEOPLE, "local"), &ask).is_none(), "only the Agent has them");
+        assert!(lend_rules(&browser, &the_agent, &def("agent.ask.v1", "external", "ui")).is_none(), "a view reads its own store");
+        assert!(lend_rules(&agent(AGENT_APP, "run_1"), &the_agent, &ask).is_none(), "the Agent itself needs no loan");
+        let surface = serde_json::from_value(json!({ "id": "s", "type": "status", "title": "S", "action": "a.b.v1", "needs": [] })).unwrap();
+        let claim = crate::surfaces::Claim { app_id: "dev.mini.browser".into(), app_name: "Browser".into(), surface };
+        assert!(crate::surfaces::with_claim(claim, async { lend_rules(&browser, &the_agent, &ask) }).await.is_none());
     }
 }

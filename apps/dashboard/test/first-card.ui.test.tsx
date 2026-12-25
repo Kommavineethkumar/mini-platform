@@ -50,12 +50,12 @@ describe("what it offers", () => {
     expect(cardGoals(ALL).slice(0, 4).every((g) => !g.gets)).toBe(true);
     const few = cardGoals(["dev.mini.browser", "dev.mini.editor", "dev.mini.terminal", "dev.mini.notes"]);
     expect(few.slice(0, 4).map((g) => [g.goal.id, g.gets])).toEqual([["write", undefined], ["research", undefined], ["code", undefined], ["week", "dev.mini.schedule"]]);
-    expect(goalOpens(few[3])).toEqual([{ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.schedule", goal: "week" } }]);
+    expect(goalOpens(few[3])).toEqual({ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.schedule", goal: "week" } });
   });
-  it("opens a goal's two apps side by side", () => {
+  it("has Mini open a goal's two apps together, so one never takes the other's place", () => {
     const read = cardGoals(ALL).find((g) => g.goal.id === "read");
     assert(read);
-    expect(goalOpens(read).map((o) => [o.app, !!o.beside])).toEqual([["dev.mini.reader", false], ["dev.mini.notes", true]]);
+    expect(goalOpens(read)).toEqual({ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.reader", goal: "read" } });
   });
   it("has one fitting next goal for each, never one already started", () => {
     const all = cardGoals(null);
