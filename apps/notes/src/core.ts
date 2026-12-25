@@ -491,8 +491,8 @@ export function stampWriter(cur: Note, next: Note, agent: boolean): Note {
   return agent ? { ...rest, editedBy: "agent" } : rest;
 }
 
-const titleCollator = typeof Intl !== "undefined" && Intl.Collator ? new Intl.Collator(undefined, { sensitivity: "base" }) : null;
-const compareTitle = (a: string, b: string): number => titleCollator ? titleCollator.compare(a, b) : a.localeCompare(b, undefined, { sensitivity: "base" });
+const titleCollator = typeof Intl !== "undefined" && Intl.Collator ? new Intl.Collator(undefined, { sensitivity: "base", numeric: true }) : null;
+const compareTitle = (a: string, b: string): number => titleCollator ? titleCollator.compare(a, b) : a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
 
 /**
  * The order of the list, as a comparison. `title` reads a row's title, so a caller that kept each note's title

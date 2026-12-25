@@ -3,13 +3,14 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ContextsTree } from "@mini/types";
+import { isForTheClock } from "./backstage";
 import { appCollabMode, setAppCollabMode } from "./collabScope";
 import { contexts } from "./store";
 import { mayMake, mayRun, newLabel, runnable } from "./teamWrites";
 
 const APPS = join(__dirname, "../../../../apps");
 const manifests = readdirSync(APPS).flatMap((d) => { try { return [JSON.parse(readFileSync(join(APPS, d, "manifest.json"), "utf8")) as { actions?: { id: string; sideEffect?: string }[] }]; } catch { return []; } });
-const all = manifests.flatMap((m) => m.actions ?? []);
+const every = manifests.flatMap((m) => m.actions ?? []), all = every.filter((a) => !isForTheClock(a.id));
 
 type Roles = { org?: string; ws?: string; prj?: string };
 const at = (roles: Roles, project = false, own = false) => {
@@ -27,6 +28,11 @@ afterEach(() => { contexts.value = null; appCollabMode.value = {}; });
 const TASK = "teamboard.task.create.v1", SEND = "platform.team.message.send.v1", STATUS = "platform.team.status.set.v1", CHECKIN = "checkin.post.v1", ASK = "platform.team.question.ask.v1";
 
 describe("what a person may run here", () => {
+  it("leaves out a collection run that only Mini's schedule may start, in every place, and keeps the person's own", () => {
+    const check = () => { const ids = runnable(every).map((a) => a.id); expect(ids).not.toContain("testing.watch.run.v1"); expect(ids).toContain("testing.run.v1"); };
+    expect(every.map((a) => a.id)).toContain("testing.watch.run.v1");
+    check(); at({ ws: "member" }); check(); at({ org: "guest" }, false, true); check();
+  });
   it("is everything for a member, in a workspace of their own, and before a place is known", () => {
     expect(runnable(all)).toBe(all);
     at({ ws: "member" }); expect(runnable(all)).toBe(all);

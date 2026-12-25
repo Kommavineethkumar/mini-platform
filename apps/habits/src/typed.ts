@@ -6,13 +6,17 @@ import type { Details } from "./edits";
 
 const NUMBERS: Record<string, number> = { once: 1, one: 1, twice: 2, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
 const DAY = "(?:mon(?:days?)?|tue(?:s(?:days?)?)?|wed(?:nesdays?)?|thu(?:rs?(?:days?)?)?|fri(?:days?)?|sat(?:urdays?)?|sun(?:days?)?)";
-const WEEK = /[\s,]+(?:(once|twice)|(\d|one|two|three|four|five|six|seven)\s+(?:times|days)|(\d)\s?x)\s+(?:a|per|each|every)\s+week\s*$/i;
-const DAYS = new RegExp(`[\\s,]+(?:on\\s+|every\\s+)?(${DAY}(?:\\s*(?:,|&|and|\\s)\\s*(?:and\\s+)?${DAY})*)\\s*$`, "i");
+const WEEK = /[\s,]+(?:(once|twice)|(\d|one|two|three|four|five|six|seven)\s+(?:times|days)|(\d)\s?x)(?:\s*\/\s*|\s+(?:a|per|each|every)\s+)week\s*$/i;
+/** "Gym 3 times weekly", "yoga every week". */
+const WEEKLY = /[\s,]+(?:(?:(once|twice)|(\d|one|two|three|four|five|six|seven)\s+(?:times|days)|(\d)\s?x)\s+weekly|weekly|(?:every|each)\s+week)\s*$/i;
+const DAYS = new RegExp(`[\\s,]+(?:on\\s+|every\\s+|each\\s+)?(${DAY}(?:\\s*(?:,|/|&|and|\\s)\\s*(?:and\\s+)?${DAY})*)\\s*$`, "i");
 const SETS: readonly [RegExp, DayId[]][] = [
   [/[\s,]+(?:on\s+|every\s+)?(?:weekdays?|work\s?days?)\s*$/i, DAY_IDS.slice(0, 5)],
   [/[\s,]+(?:(?:on|at|every)\s+)?(?:the\s+)?weekends?\s*$/i, DAY_IDS.slice(5)],
 ];
 const EVERY_DAY = /[\s,]+(?:every\s?day|daily|each\s+day)\s*$/i;
+/** The same said first: "every Sunday call Mum". */
+const FIRST = new RegExp(`^((?:every|each)\\s+(?:${DAY}(?:\\s*(?:,|/|&|and)\\s*(?:and\\s+)?${DAY})*|weekdays?|weekends?|day|week))\\s*,?\\s+(\\S.*)$`, "i");
 /** "Gym mon to fri". */
 const STRETCH = new RegExp(`[\\s,]+(?:on\\s+|every\\s+|from\\s+)?(${DAY})\\s*(?:-|–|—|to|through)\\s*(${DAY})\\s*$`, "i");
 /** The comma of "10,000 steps" is part of the number. */
@@ -25,8 +29,8 @@ export function readLine(text: string): (Details & { name: string }) | null {
   /** Takes what is said at the end off the line; what is not `fits` stays in the name. */
   const take = (re: RegExp, fits: (m: RegExpExecArray) => boolean = () => true): RegExpExecArray | null => { const m = re.exec(left); if (!m?.index || !fits(m)) return null; left = left.slice(0, m.index).trim(); return m; };
   const often = (): boolean => {
-    const times = (m: RegExpExecArray): number => { const n = m[2] ?? m[3] ?? m[1] ?? ""; return NUMBERS[n.toLowerCase()] ?? Number(n); };
-    const week = take(WEEK, (m) => times(m) >= 1 && times(m) <= 7);
+    const times = (m: RegExpExecArray): number => { const n = m[2] ?? m[3] ?? m[1] ?? ""; return n ? NUMBERS[n.toLowerCase()] ?? Number(n) : 1; };
+    const fits = (m: RegExpExecArray) => times(m) >= 1 && times(m) <= 7, week = take(WEEK, fits) ?? take(WEEKLY, fits);
     if (week) { Object.assign(said, { every: "week", times: times(week) }); return true; }
     for (const [re, days] of SETS) if (take(re)) { Object.assign(said, { every: "days", days: [...days] }); return true; }
     const stretch = take(STRETCH);
@@ -46,7 +50,11 @@ export function readLine(text: string): (Details & { name: string }) | null {
     return true;
   };
   // The amount and how often stand in either order at the end of the line.
-  if (often()) amount(); else if (amount()) often();
+  if (often()) amount();
+  else if (!amount() || !often()) {
+    const first = FIRST.exec(left), was = left;
+    if (first) { left = `${first[2]} ${first[1]}`; if (!often()) left = was; else if (said.amount === undefined) amount(); }
+  }
   const name = oneLine(left.replace(/[\s,;:.–-]+$/u, ""), NAME_MAX);
   return name ? { name, ...said } : null;
 }

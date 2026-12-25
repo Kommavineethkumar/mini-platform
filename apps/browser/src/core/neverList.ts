@@ -6,7 +6,7 @@ const TRACKING = new Set([
   "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid", "ttclid", "li_fat_id", "igshid",
   "mc_cid", "mc_eid", "_ga", "_gl", "_hsenc", "_hsmi", "mkt_tok", "oly_anon_id", "oly_enc_id", "vero_id", "ref_src", "ref_url", "s_cid",
 ]);
-const isTracking = (name: string) => { const n = name.toLowerCase(); return n.startsWith("utm_") || TRACKING.has(n); };
+export const isTracking = (name: string) => { const n = name.toLowerCase(); return n.startsWith("utm_") || TRACKING.has(n); };
 
 /**
  * The address a snapshot is filed under: http(s) only, no fragment, no tracking parameters, no user name or password.

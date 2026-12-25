@@ -5,7 +5,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineKey } from "@mini/sdk/linked";
-import { asksFirstStep, askTheAgent, Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, pickReceipt, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus, RollingFigures } from "@mini/kit";
+import { asksFirstStep, askTheAgent, Banner, Button, Chip, EmptyPanel, IconButton, LinkButton, MenuItem, MenuSep, pickReceipt, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus, RollingFigures } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
@@ -73,7 +73,9 @@ export function App() {
   const [setup, setSetup] = useState<SetupOut | null>(null);
   const [data, setData] = useState<MonthOut | null>(null);
   const [version, setVersion] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null), retried = useRef(false);
+  // Try again goes with the error it stood beside: the keyboard goes on to the line.
+  useEffect(() => { if (!error && retried.current) { retried.current = false; if (document.activeElement === document.body) line.current?.focus(); } }, [error]);
   const [text, setText] = useState("");
   const [filter, setFilter] = useState<string | null>(null);
   const [newest, setNewest] = useState<string | null>(null);
@@ -246,7 +248,7 @@ export function App() {
       <h1 class="sr-only">Spending</h1>
       {blank && !searching && <First page={page} asked={first} />}
       <EntryLine desk={desk} text={text} setText={setText} inputRef={line} shown={month} showMonth={showMonth} onAdded={setNewest} />
-      <ErrorNote error={error} />
+      {error && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => { retried.current = true; void refresh(); }}>Try again</Button>}>{error}</Banner>}
       <p class="sr-only" role="status">{only && !searching ? `${only}: ${entriesWord(entries.length)}, ${onlySaid}` : said}</p>
       <Under box={whole}>
       {searching ? <SearchView desk={desk} version={version} shown={data.entries} onClose={closeSearch} /> : blank ? (

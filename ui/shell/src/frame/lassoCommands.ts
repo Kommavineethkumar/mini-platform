@@ -15,5 +15,5 @@ export function captureWithLasso(): void {
 export const LASSO_COMMANDS: Record<string, () => void> = { "lasso.capture": captureWithLasso };
 
 export const LASSO_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
-  { name: "lasso.capture", title: "Capture an area of the screen", sub: "Drag a rectangle, then ask about the picture", keywords: ["lasso", "capture", "screenshot", "area", "region", "select", "picture", "image", "snip"], icon: "window", available: () => lassoPrefs.value.enabled, shortcut: LASSO_CAPTURE_SHORTCUT },
+  { name: "lasso.capture", title: "Capture an area of the screen", sub: "Choose a rectangle, then ask about the picture", keywords: ["lasso", "capture", "screenshot", "area", "region", "select", "picture", "image", "snip"], icon: "window", available: () => lassoPrefs.value.enabled, shortcut: LASSO_CAPTURE_SHORTCUT },
 ];
