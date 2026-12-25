@@ -6,6 +6,7 @@
 // the host asks the person about and which keeps one login per site and sign-in name. The password is never logged, kept
 // or sent back.
 import { defineWorker } from "@mini/sdk/worker";
+import { SAVED_KEY } from "./saved";
 import { vaultGlance, type VaultGlanceData } from "./widgets";
 
 export type LoginSaveStatus = "created" | "updated" | "unchanged";
@@ -53,6 +54,8 @@ export default defineWorker<VaultActions>({
     const answer = await ctx.cap<{ status?: unknown; item?: { id?: unknown; name?: unknown } } | null>("vault", "saveLogin", login);
     const status = answer?.status;
     if ((status !== "created" && status !== "updated" && status !== "unchanged") || typeof answer?.item?.id !== "string") throw new Error("Vault did not say whether the login was saved.");
+    // The login is saved either way: an open list that is not told shows it the next time it is read.
+    if (status !== "unchanged") await ctx.cap("storage.kv", "set", { key: SAVED_KEY, value: Date.now() }).catch(() => {});
     return { status, id: answer.item.id, name: typeof answer.item.name === "string" ? answer.item.name : login.site, site: login.site, username: login.username };
   },
 });

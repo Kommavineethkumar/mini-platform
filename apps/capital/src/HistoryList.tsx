@@ -3,6 +3,7 @@ import { AutoChunkSentinel, Chip, ChipGroup, Icon, LinkButton, listStep, useAuto
 import type { ComponentChildren } from "preact";
 import { categoryName, type Row } from "./core";
 import { categoryCounts, filterHours, groupByDay, highlight, hourLines, isoDay, weekSummary } from "./history";
+import { firstWeekday } from "./weekPlan";
 import { focusSoon } from "./focusSoon";
 import { clockWord } from "./planTimes";
 import "./history.css";
@@ -42,7 +43,7 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport, chang
   const active = category && counts.some((c) => c.category === category) ? category : null;
   const shown = useMemo(() => filterHours(hours, query, active, today), [hours, query, active, today]);
   const groups = useMemo(() => groupByDay(shown, today), [shown, today]);
-  const week = useMemo(() => weekSummary(hours, today), [hours, today]);
+  const week = useMemo(() => weekSummary(hours, today, firstWeekday()), [hours, today]);
   const filtering = Boolean(query.trim() || active);
   const found = shown.length ? `${shown.length} of ${hours.length} ${hours.length === 1 ? "hour" : "hours"}` : "No hours match. Try fewer words, or a day such as yesterday.";
   // A year of days: the first are drawn at once, the rest as the page is scrolled.

@@ -122,6 +122,8 @@ export async function updateLink(disk: Disk, store: Store, id: string, given: { 
       if (st.size > PAGE_LIMITS.file) return no("tooBig");
       const was = (await disk.read(path, 0, PAGE_LIMITS.file)).bytes;
       if (was.length !== st.size) { if (i < TRIES) continue; return no("changed"); }
+      // Many programs empty a file and then write it: somebody's save is under way, and what they write is to be kept.
+      if (!was.length && i < TRIES) continue;
       if (was.includes(0) || !isUtf8(was)) return no("format");
       const mark = was[0] === 0xef && was[1] === 0xbb && was[2] === 0xbf ? 3 : 0, table = await openCsvOnly(was.subarray(mark), false), r = merge(await table.sheet(0), state, now.page, now.when, o.anyway);
       if (r.why !== undefined) return no(r.why, r.words, r.why === "file" || r.why === "key" ? {} : { anyway: true });

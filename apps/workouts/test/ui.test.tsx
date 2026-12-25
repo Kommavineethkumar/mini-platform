@@ -221,6 +221,26 @@ describe("the workout under way", () => {
     expect(value(`Bench press, set ${had}, weight in kg`)).toBe("62.5");
     expect(value(`Bench press, set ${had}, reps`)).toBe("5");
   });
+  it("says a set is not saved for as long as it is not, and never finishes without it", async () => {
+    await begin();
+    const works = shell.call;
+    const full = Object.assign(new Error("Mini could not save because the disk is full. Free some space and try again."), { code: "internal" });
+    shell.call = async (action, input) => { if (action === "workouts.current.save.v1") throw full; return works?.(action, input); };
+    await press("Bench press, set 1: write down 60 kg × 8");
+    expect(page()).toContain("Not saved yet. Mini could not save because the disk is full.");
+    await press("Finish");
+    expect(rows()).toEqual([]);
+    expect(page()).toContain("Not saved yet.");
+    await press("Back to all workouts");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Your last changes to this workout are not saved yet.");
+    await press("Keep editing");
+    shell.call = works;
+    await press("Try again");
+    expect(page()).not.toContain("Not saved yet.");
+    expect((await run("workouts.current.get.v1", {})).current?.items[0]?.sets[0]?.v).toMatchObject({ weight: 60, reps: 8 });
+    await press("Back to all workouts");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
   it("takes over what another window wrote, and leaves when it is finished there", async () => {
     await begin();
     const { current } = await run("workouts.current.get.v1", {}), [bench, ...rest] = current?.items ?? [];

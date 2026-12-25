@@ -5956,7 +5956,7 @@
       "items": {
        "type": "string"
       },
-      "description": "The others, by name."
+      "description": "The others, by name. Never the person's own name: they are in it already."
      },
      "currency": {
       "type": "string",
@@ -6758,6 +6758,14 @@
       "type": "string",
       "maxLength": 40,
       "description": "The name."
+     },
+     "again": {
+      "type": "string",
+      "description": "Only from the undo of a removal: who came back"
+     },
+     "other": {
+      "type": "boolean",
+      "description": "True only when the person said that this is someone else who has their own name."
      }
     },
     "required": [

@@ -1,0 +1,8 @@
+{
+  "tasks": {
+    "a client paid a part, and the next bill": { "passed": true, "modelCalls": 5, "toolCalls": 7, "usd": 0.0526 },
+    "a car back from its service": { "passed": true, "modelCalls": 5, "toolCalls": 7, "usd": 0.0539 },
+    "an evening written down in three apps": { "passed": true, "modelCalls": 5, "toolCalls": 7, "usd": 0.0476 },
+    "before the end of the month, from three apps": { "passed": true, "modelCalls": 3, "toolCalls": 4, "usd": 0.0296 }
+  }
+}

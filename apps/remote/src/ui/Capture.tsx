@@ -8,6 +8,7 @@ import { SAY_TEXT_MAX, landing, openChips, queueLine, settle, understand, whyLin
 import { URL_MAX, checkLink } from "../tophone";
 import type { SayLand } from "./sayLandQueue";
 import { listen, recognizer, speechKind, type SpeechKind } from "./speech";
+import { useKept } from "./kept";
 
 export interface CaptureProps {
   land: SayLand;
@@ -24,7 +25,7 @@ const MAC = "your computer";
 export function Capture({ land, say, haptic, now = () => new Date(), speech = globalThis }: CaptureProps) {
   const lang = (globalThis.navigator?.language || "en-US").slice(0, 35);
   const [kind, setKind] = useState<SpeechKind>("typing");
-  const [text, setText] = useState("");
+  const [text, setText] = useKept("capture", "");
   const [alts, setAlts] = useState<string[]>([]);
   const [settled, setSettled] = useState<SaySettled>({});
   const [picking, setPicking] = useState<number | null>(null);

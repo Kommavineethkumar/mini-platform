@@ -63,6 +63,9 @@ describe("history helpers", () => {
     expect(categoryCounts(hours)[0]).toEqual({ category: "Learning", count: 2 });
     expect(groupByDay(hours, today).map(g => [g.label, g.hours.map(h => h.id)])).toEqual([["Today", ["b", "a"]], ["Yesterday", ["c"]], ["Mon, Dec 14", ["d"]]]);
     expect(weekSummary(hours, today)).toEqual({ logged: 3, topCategory: "Learning" });
+    // A Sunday is in the week where weeks begin on one.
+    expect(weekSummary([{ id: "s", date: "2026-12-13", category: "Learning", status: "completed" }], "2026-12-17", 7).logged).toBe(1);
+    expect(weekSummary([{ id: "s", date: "2026-12-13", category: "Learning", status: "completed" }], "2026-12-17").logged).toBe(0);
   });
 });
 

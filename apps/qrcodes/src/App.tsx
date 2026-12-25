@@ -61,7 +61,7 @@ export function App() {
     setSaving(false);
     if (editing) stopEditing(); else setDraft({ kind: draft.kind, fields: {} });
     await reload();
-    say(`Saved: ${code.name}`, undo);
+    say(`Saved: ${code.name}`, undo ?? undefined);
     requestAnimationFrame(focusForm); // after the dialog has given the keyboard back
   }
   async function remove(row: CodeRow): Promise<void> {
