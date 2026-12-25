@@ -1,4 +1,5 @@
 // Controls and read-outs for the board's custom fields. One control per field type; the same file draws the chips on cards.
+import { homeDates } from "@mini/types/region";
 import { useRef, useState } from "preact/hooks";
 import { Checkbox, Chip, Icon, NumberField } from "@mini/kit";
 import { DateOrNone } from "./DateOrNone";
@@ -187,7 +188,7 @@ export function CardField({ def, value, people, today }: { def: FieldDef; value:
     const s = String(value);
     const d = DUE_WORDS.test(def.name) ? dueInfo(s, today) : null;
     if (d) { text = d.label.replace(/^Due /, ""); tone = d.tone; }
-    else { const [y, m, dd] = s.split("-").map(Number); text = new Date(Date.UTC(y, m - 1, dd)).toLocaleDateString("en-US", SHORT); }
+    else { const [y, m, dd] = s.split("-").map(Number); text = new Date(Date.UTC(y, m - 1, dd)).toLocaleDateString(homeDates() ?? "en-US", SHORT); }
   } else if (def.type === "checkbox") text = "";
   else if (def.type === "tags") text = (value as string[]).slice(0, 2).join(", ") + ((value as string[]).length > 2 ? ` +${(value as string[]).length - 2}` : "");
   else text = valueWords(def, value, people).join(", ");
