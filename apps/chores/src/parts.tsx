@@ -1,6 +1,7 @@
 // What a person's own chores and the shared ones both draw: one chore beside the list or over it, the search above it, and the
 // messages that take a change back.
 import { Chip, EmptyPanel, SearchField, IconButton, markActed, Select, Sheet, ToastStack, useKeepFocus, useListMotion, type StackToast, textPx } from "@mini/kit";
+import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Beside } from "./Beside";
@@ -122,8 +123,9 @@ export function Frame({ wide, view, open, page, onClose, children, rest }: { wid
   useKeepFocus(main);
   // The first chore, and the last one gone: another page. Rows are moved by the list (ChoreList.tsx).
   useListMotion(main, [], { view, ready: !!view });
+  useBesidePlace(root, ".ch-main", wide ? open?.id : null);
   // A chore opens beside the list: the list slides to the side it makes room on.
-  useListMotion(root, ["list"], { selector: ":scope > .ch-main", layout: wide && open ? "beside" : "alone", ready: !!view });
+  useListMotion(root, ["list"], { selector: ":scope > .ch-main", aside: true, layout: wide && open ? "beside" : "alone", ready: !!view });
   return (
     <main ref={root} class="mini-root chores" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">Chores</h1>

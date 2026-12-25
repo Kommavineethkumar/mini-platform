@@ -9,7 +9,7 @@
 // of the words of a title, and leaves out what only the person may see. Everything here is pure but the calls it is handed.
 import { parseSource } from "@mini/sdk";
 import { dayLabel } from "./memory/digest";
-import { stem, words } from "./memory/text";
+import { stem, words, wordsIn } from "./memory/text";
 import { AGENT_APP_ID, type ActionInfo, type Source, type ToolSpec } from "./types";
 import { SEARCH_APPS } from "./virtual-names";
 
@@ -70,7 +70,7 @@ function shared(raw: string, key: string): string {
 }
 
 function termsOf(text: string): { word: string; term: string }[] {
-  const raw = text.toLowerCase().normalize("NFKC").replace(/['’]s\b/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const plain = text.toLowerCase().normalize("NFKC").replace(/['’]s\b/g, ""), raw = wordsIn(plain);
   const keys = new Set(words(text));
   const seen = new Set<string>();
   const all = raw.flatMap((w) => {
@@ -391,7 +391,8 @@ function holds(r: Row, t: { word: string; term: string }): number {
   const part = (text: string): number => {
     const low = text.toLowerCase().normalize("NFKC");
     if (!low.includes(t.term)) return 0;
-    return low.split(/[^\p{L}\p{N}]+/u).some((w) => w === t.term || stem(w) === t.word) ? 1 : low.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(t.term)) ? 0.7 : 0.35;
+    const all = wordsIn(low);
+    return all.some((w) => w === t.term || stem(w) === t.word) ? 1 : all.some((w) => w.startsWith(t.term)) ? 0.7 : 0.35;
   };
   return Math.max(2 * part(r.title), part(r.text));
 }

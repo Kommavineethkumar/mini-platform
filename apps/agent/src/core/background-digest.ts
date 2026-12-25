@@ -40,7 +40,7 @@ function stepTexts(run: Run, of: "input" | "output"): string[] {
 const cutHead = (s: string, max: number): string => [...s].slice(0, Math.max(0, max)).join("").trim();
 
 /** Words alone: no case, and no punctuation at the ends of one. */
-const words = (norm: string): string[] => norm.toLowerCase().split(" ").map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean);
+const words = (norm: string): string[] => norm.toLowerCase().split(" ").map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, "")).filter(Boolean);
 /** Whether a sentence quotes `heard` (words joined by one space) part way through: five words in a row (18 characters or more), or one long word (a path, a link, an id). */
 const QUOTE_WORDS = 5;
 function quotes(norm: string, heard: string): boolean {
