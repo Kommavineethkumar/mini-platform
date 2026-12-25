@@ -6,6 +6,7 @@
 
 use super::RoomPath;
 use crate::model::CollabEntryRow;
+use mini_contract::app_ids;
 
 const DAY: i64 = 86_400_000;
 
@@ -95,7 +96,7 @@ const fn shared(app: &'static str, room: &'static str, lead: &'static str) -> Ow
 }
 const fn on_card(lead: &'static str) -> Own {
     Own {
-        app: "dev.mini.creative",
+        app: app_ids::CREATIVE,
         room: "s.*",
         lead,
         who: Some(Who::Part(':', 2)),
@@ -106,23 +107,6 @@ const fn on_card(lead: &'static str) -> Own {
 
 use Also::{Behind, DayOver, Days, FromEnd, Kept, Named, Without, WithoutAny};
 use Who::{Last, Part, Rest, Writer};
-
-const CHECKIN: &str = "dev.mini.checkin";
-const SCHEDULE: &str = "dev.mini.schedule";
-const FOCUS: &str = "dev.mini.focus";
-const DASHBOARD: &str = "dev.mini.dashboard";
-const HABITS: &str = "dev.mini.habits";
-const CHORES: &str = "dev.mini.chores";
-const READER: &str = "dev.mini.reader";
-const COOKBOOK: &str = "dev.mini.cookbook";
-const RECIPES: &str = "dev.mini.recipes";
-const BROWSER: &str = "dev.mini.browser";
-const EDITOR: &str = "dev.mini.editor";
-const TERMINAL: &str = "dev.mini.terminal";
-const VOICE: &str = "dev.mini.voice";
-const MOLDABLE: &str = "dev.mini.moldable";
-const BUILDER: &str = "dev.mini.builder";
-const CANVAS: &str = "dev.mini.canvas";
 
 /// A chore's entries go after a month, with their chore, and the oldest in a full list.
 const OF_A_CHORE: &[Also] = &[Days(27), Without("c:", ':', 1), Behind(1000)];
@@ -151,66 +135,84 @@ static OWN: &[Own] = &[
     or("core", "activity", "", Writer, &[Behind(150)]),
     or("core", "ruleruns", "run-", Writer, &[Days(1), Behind(900)]),
     // Check-ins
-    own(CHECKIN, "blockers", "h:", Last('~')),
-    own(CHECKIN, "blockers", "a:", Last('~')),
-    own(CHECKIN, "blockers", "m:", Last('~')),
-    own(CHECKIN, "days", "a:", Last('~')),
-    own(CHECKIN, "days", "p:", Rest),
-    own(CHECKIN, "signoffs", "s:", Last('~')),
-    own(CHECKIN, "handover", "h:", Rest),
-    own(CHECKIN, "handover", "a:", Last('~')),
-    own(CHECKIN, "replies", "r:", Writer),
+    own(app_ids::CHECKIN, "blockers", "h:", Last('~')),
+    own(app_ids::CHECKIN, "blockers", "a:", Last('~')),
+    own(app_ids::CHECKIN, "blockers", "m:", Last('~')),
+    own(app_ids::CHECKIN, "days", "a:", Last('~')),
+    own(app_ids::CHECKIN, "days", "p:", Rest),
+    own(app_ids::CHECKIN, "signoffs", "s:", Last('~')),
+    own(app_ids::CHECKIN, "handover", "h:", Rest),
+    own(app_ids::CHECKIN, "handover", "a:", Last('~')),
+    own(app_ids::CHECKIN, "replies", "r:", Writer),
     // Schedule
-    own(SCHEDULE, "schedule-replies", "", Last('~')),
-    own(SCHEDULE, "schedule-which-time", "q~", Last('~')),
-    own(SCHEDULE, "schedule-which-time", "a~", Last('~')),
-    own(SCHEDULE, "schedule-open", "", Last('~')),
-    own(SCHEDULE, "schedule-away", "", Last('~')),
-    own(SCHEDULE, "schedule-busy", "", Last('~')),
+    own(app_ids::SCHEDULE, "schedule-replies", "", Last('~')),
+    own(app_ids::SCHEDULE, "schedule-which-time", "q~", Last('~')),
+    own(app_ids::SCHEDULE, "schedule-which-time", "a~", Last('~')),
+    own(app_ids::SCHEDULE, "schedule-open", "", Last('~')),
+    own(app_ids::SCHEDULE, "schedule-away", "", Last('~')),
+    own(app_ids::SCHEDULE, "schedule-busy", "", Last('~')),
     // Focus
-    own(FOCUS, "in-focus", "", Rest),
-    shared(FOCUS, "focus-plans", "every."),
-    own(FOCUS, "focus-plans", "", Last(':')),
-    own(FOCUS, "focus-promises", "", Last(':')),
-    shared(FOCUS, "focus-notes", "read:"),
-    shared(FOCUS, "focus-notes", "now:"),
-    or(FOCUS, "focus-notes", "", Part(':', 0), &[Named("to", ':')]),
-    // Dashboard
-    own(DASHBOARD, "team-today", "", Rest),
-    own(DASHBOARD, "notices", "notice.", Last('.')),
-    own(DASHBOARD, "notices", "seen.", Last('.')),
-    or(DASHBOARD, "questions", "ask.", Last('.'), &[Days(1)]),
-    or(DASHBOARD, "questions", "answer.", Last('.'), &[Days(1)]),
+    own(app_ids::FOCUS, "in-focus", "", Rest),
+    shared(app_ids::FOCUS, "focus-plans", "every."),
+    own(app_ids::FOCUS, "focus-plans", "", Last(':')),
+    own(app_ids::FOCUS, "focus-promises", "", Last(':')),
+    shared(app_ids::FOCUS, "focus-notes", "read:"),
+    shared(app_ids::FOCUS, "focus-notes", "now:"),
     or(
-        DASHBOARD,
+        app_ids::FOCUS,
+        "focus-notes",
+        "",
+        Part(':', 0),
+        &[Named("to", ':')],
+    ),
+    // Dashboard
+    own(app_ids::DASHBOARD, "team-today", "", Rest),
+    own(app_ids::DASHBOARD, "notices", "notice.", Last('.')),
+    own(app_ids::DASHBOARD, "notices", "seen.", Last('.')),
+    or(
+        app_ids::DASHBOARD,
+        "questions",
+        "ask.",
+        Last('.'),
+        &[Days(1)],
+    ),
+    or(
+        app_ids::DASHBOARD,
+        "questions",
+        "answer.",
+        Last('.'),
+        &[Days(1)],
+    ),
+    or(
+        app_ids::DASHBOARD,
         "goals",
         "sum.",
         Last('.'),
         &[Without("goal.", '.', 1), Days(1)],
     ),
     // Habits and Chores
-    own(HABITS, "together", "m:", Last(':')),
-    own(HABITS, "together", "a:", Rest),
-    or(HABITS, "together", "c:", Last(':'), OF_A_HABIT),
-    or(HABITS, "together", "n:", Last(':'), OF_A_HABIT),
-    or(HABITS, "together", "t:", Last(':'), OF_A_HABIT),
-    or(HABITS, "together", "i:", Last(':'), OF_A_HABIT),
-    own(CHORES, "chores", "a:", Rest),
-    or(CHORES, "chores", "d:", Last(':'), OF_A_CHORE),
-    or(CHORES, "chores", "h:", Last(':'), OF_A_CHORE),
-    or(CHORES, "chores", "t:", Last(':'), OF_A_CHORE),
-    or(CHORES, "chores", "y:", Last(':'), OF_A_CHORE),
-    or(CHORES, "chores", "p:", Last(':'), OF_A_CHORE),
-    or(CHORES, "chores", "n:", Last(':'), OF_A_CHORE),
-    or(CHORES, "chores", "o:", Last(':'), OF_A_CHORE),
+    own(app_ids::HABITS, "together", "m:", Last(':')),
+    own(app_ids::HABITS, "together", "a:", Rest),
+    or(app_ids::HABITS, "together", "c:", Last(':'), OF_A_HABIT),
+    or(app_ids::HABITS, "together", "n:", Last(':'), OF_A_HABIT),
+    or(app_ids::HABITS, "together", "t:", Last(':'), OF_A_HABIT),
+    or(app_ids::HABITS, "together", "i:", Last(':'), OF_A_HABIT),
+    own(app_ids::CHORES, "chores", "a:", Rest),
+    or(app_ids::CHORES, "chores", "d:", Last(':'), OF_A_CHORE),
+    or(app_ids::CHORES, "chores", "h:", Last(':'), OF_A_CHORE),
+    or(app_ids::CHORES, "chores", "t:", Last(':'), OF_A_CHORE),
+    or(app_ids::CHORES, "chores", "y:", Last(':'), OF_A_CHORE),
+    or(app_ids::CHORES, "chores", "p:", Last(':'), OF_A_CHORE),
+    or(app_ids::CHORES, "chores", "n:", Last(':'), OF_A_CHORE),
+    or(app_ids::CHORES, "chores", "o:", Last(':'), OF_A_CHORE),
     // Reader and Articles
-    own(READER, "review-looks", "ask:", Part(':', 1)),
-    own(READER, "review-looks", "answer:", Part(':', 1)),
-    own(READER, "team-highlights", "share:", Part(':', 1)),
-    own(READER, "team-highlights", "mark:", Part(':', 1)),
-    own(READER, "team-highlights", "reply:", Part(':', 1)),
+    own(app_ids::READER, "review-looks", "ask:", Part(':', 1)),
+    own(app_ids::READER, "review-looks", "answer:", Part(':', 1)),
+    own(app_ids::READER, "team-highlights", "share:", Part(':', 1)),
+    own(app_ids::READER, "team-highlights", "mark:", Part(':', 1)),
+    own(app_ids::READER, "team-highlights", "reply:", Part(':', 1)),
     or(
-        "dev.mini.articles",
+        app_ids::ARTICLES,
         "reading",
         "r:",
         Last(':'),
@@ -218,119 +220,143 @@ static OWN: &[Own] = &[
     ),
     // Cookbook, Bills and Recipes
     or(
-        COOKBOOK,
+        app_ids::COOKBOOK,
         "dinners",
         "c:",
         Last(':'),
         &[Without("d:", ':', 1)],
     ),
-    or(COOKBOOK, "dinners", "e:", Last(':'), OF_A_DINNER),
-    or(COOKBOOK, "dinners", "b:", Last(':'), OF_A_DINNER),
-    or(COOKBOOK, "dinners", "h:", Last(':'), OF_A_DINNER),
-    or(COOKBOOK, "dinners", "t:", Last(':'), OF_A_DINNER),
+    or(app_ids::COOKBOOK, "dinners", "e:", Last(':'), OF_A_DINNER),
+    or(app_ids::COOKBOOK, "dinners", "b:", Last(':'), OF_A_DINNER),
+    or(app_ids::COOKBOOK, "dinners", "h:", Last(':'), OF_A_DINNER),
+    or(app_ids::COOKBOOK, "dinners", "t:", Last(':'), OF_A_DINNER),
     or(
-        COOKBOOK,
+        app_ids::COOKBOOK,
         "dishes",
         "w:",
         Last(':'),
         &[Without("d:", ':', 1)],
     ),
-    own(COOKBOOK, "trips", "t:", Rest),
-    own(COOKBOOK, "eaters", "n:", Rest),
-    own("dev.mini.bills", "subscriptions", "u:", Last('~')),
-    own(RECIPES, "recipe-library", "recipe~", Last('~')),
-    own(RECIPES, "recipe-library", "suggest~", Last('~')),
-    own(RECIPES, "recipe-library", "runs~", Last('~')),
-    own(RECIPES, "recipe-library", "result~", Last('~')),
-    own(RECIPES, "recipe-library", "ask~", Last('~')),
-    own(RECIPES, "recipe-library", "cover~", Last('~')),
-    own(RECIPES, "recipe-library", "offer~", Last('~')),
-    own(RECIPES, "recipe-library", "answer~", Part('~', 2)),
+    own(app_ids::COOKBOOK, "trips", "t:", Rest),
+    own(app_ids::COOKBOOK, "eaters", "n:", Rest),
+    own(app_ids::BILLS, "subscriptions", "u:", Last('~')),
+    own(app_ids::RECIPES, "recipe-library", "recipe~", Last('~')),
+    own(app_ids::RECIPES, "recipe-library", "suggest~", Last('~')),
+    own(app_ids::RECIPES, "recipe-library", "runs~", Last('~')),
+    own(app_ids::RECIPES, "recipe-library", "result~", Last('~')),
+    own(app_ids::RECIPES, "recipe-library", "ask~", Last('~')),
+    own(app_ids::RECIPES, "recipe-library", "cover~", Last('~')),
+    own(app_ids::RECIPES, "recipe-library", "offer~", Last('~')),
+    own(app_ids::RECIPES, "recipe-library", "answer~", Part('~', 2)),
     or(
-        RECIPES,
+        app_ids::RECIPES,
         "recipe-library",
         "reply~",
         Last('~'),
         &[FromEnd('~', 1)],
     ),
     // Browser
-    own(BROWSER, "team-pages", "r:", Rest),
-    own(BROWSER, "team-pages", "k:", Rest),
-    own(BROWSER, "team-pages", "w:", Rest),
-    own(BROWSER, "team-pages", "q:", Writer),
-    own(BROWSER, "team-pages", "y:", Writer),
-    own(BROWSER, "team-pages", "h:", Writer),
-    own(BROWSER, "team-watches", "f:", Rest),
+    own(app_ids::BROWSER, "team-pages", "r:", Rest),
+    own(app_ids::BROWSER, "team-pages", "k:", Rest),
+    own(app_ids::BROWSER, "team-pages", "w:", Rest),
+    own(app_ids::BROWSER, "team-pages", "q:", Writer),
+    own(app_ids::BROWSER, "team-pages", "y:", Writer),
+    own(app_ids::BROWSER, "team-pages", "h:", Writer),
+    own(app_ids::BROWSER, "team-watches", "f:", Rest),
     // Editor and Terminal
-    or(EDITOR, "change-looks", "a.", Last('.'), OF_A_CHANGE),
-    or(EDITOR, "change-looks", "m.", Writer, OF_A_CHANGE),
-    own(TERMINAL, "shared-commands", "s~", Last('~')),
-    own(TERMINAL, "shared-commands", "p~", Last('~')),
-    own(TERMINAL, "shared-commands", "b~", Last('~')),
-    own(TERMINAL, "shared-commands", "w~", Last('~')),
     or(
-        TERMINAL,
+        app_ids::EDITOR,
+        "change-looks",
+        "a.",
+        Last('.'),
+        OF_A_CHANGE,
+    ),
+    or(app_ids::EDITOR, "change-looks", "m.", Writer, OF_A_CHANGE),
+    own(app_ids::TERMINAL, "shared-commands", "s~", Last('~')),
+    own(app_ids::TERMINAL, "shared-commands", "p~", Last('~')),
+    own(app_ids::TERMINAL, "shared-commands", "b~", Last('~')),
+    own(app_ids::TERMINAL, "shared-commands", "w~", Last('~')),
+    or(
+        app_ids::TERMINAL,
         "shared-commands",
         "t~",
         Last('~'),
         &[WithoutAny("b~", '~', 1)],
     ),
     or(
-        TERMINAL,
+        app_ids::TERMINAL,
         "shared-commands",
         "n~",
         Last('~'),
         &[WithoutAny("b~", '~', 1)],
     ),
     or(
-        TERMINAL,
+        app_ids::TERMINAL,
         "shared-commands",
         "d~",
         Last('~'),
         &[WithoutAny("b~", '~', 1)],
     ),
     // Voice
-    own(VOICE, "messages", "t~", Part('~', 1)),
-    or(VOICE, "messages", "r~", Last('~'), &[Also::Part('~', 1)]),
-    own(VOICE, "handoffs", "h~", Part('~', 1)),
-    own(VOICE, "handoffs", "m~", Part('~', 1)),
-    or(VOICE, "handoffs", "a~", Last('~'), &[Also::Part('~', 1)]),
-    own(VOICE, "words", "w-", Writer),
-    // Moldable and Builder
-    own(MOLDABLE, "shared-views", "v/", Part('/', 1)),
-    own(MOLDABLE, "pinned-results", "r/", Part('/', 1)),
-    own(MOLDABLE, "pinned-results", "ran/", Part('/', 1)),
-    own(BUILDER, "team-apps", "app~", Last('~')),
-    own(BUILDER, "team-apps", "done~", Last('~')),
-    own(BUILDER, "team-apps", "hand~", Last('~')),
-    own(BUILDER, "team-apps", "ask~", Last('~')),
-    or(BUILDER, "team-apps", "say~", Last('~'), OF_AN_APP),
-    or(BUILDER, "team-apps", "answer~", Last('~'), OF_AN_APP),
-    or(BUILDER, "team-apps", "pick~", Last('~'), OF_AN_APP),
-    or(BUILDER, "team-apps", "work~", Last('~'), OF_AN_APP),
-    or(BUILDER, "team-apps", "take~", Last('~'), OF_AN_APP),
-    or(BUILDER, "team-apps", "used~", Last('~'), OF_AN_APP),
+    own(app_ids::VOICE, "messages", "t~", Part('~', 1)),
     or(
-        BUILDER,
+        app_ids::VOICE,
+        "messages",
+        "r~",
+        Last('~'),
+        &[Also::Part('~', 1)],
+    ),
+    own(app_ids::VOICE, "handoffs", "h~", Part('~', 1)),
+    own(app_ids::VOICE, "handoffs", "m~", Part('~', 1)),
+    or(
+        app_ids::VOICE,
+        "handoffs",
+        "a~",
+        Last('~'),
+        &[Also::Part('~', 1)],
+    ),
+    own(app_ids::VOICE, "words", "w-", Writer),
+    // Moldable and Builder
+    own(app_ids::MOLDABLE, "shared-views", "v/", Part('/', 1)),
+    own(app_ids::MOLDABLE, "pinned-results", "r/", Part('/', 1)),
+    own(app_ids::MOLDABLE, "pinned-results", "ran/", Part('/', 1)),
+    own(app_ids::BUILDER, "team-apps", "app~", Last('~')),
+    own(app_ids::BUILDER, "team-apps", "done~", Last('~')),
+    own(app_ids::BUILDER, "team-apps", "hand~", Last('~')),
+    own(app_ids::BUILDER, "team-apps", "ask~", Last('~')),
+    or(app_ids::BUILDER, "team-apps", "say~", Last('~'), OF_AN_APP),
+    or(
+        app_ids::BUILDER,
+        "team-apps",
+        "answer~",
+        Last('~'),
+        OF_AN_APP,
+    ),
+    or(app_ids::BUILDER, "team-apps", "pick~", Last('~'), OF_AN_APP),
+    or(app_ids::BUILDER, "team-apps", "work~", Last('~'), OF_AN_APP),
+    or(app_ids::BUILDER, "team-apps", "take~", Last('~'), OF_AN_APP),
+    or(app_ids::BUILDER, "team-apps", "used~", Last('~'), OF_AN_APP),
+    or(
+        app_ids::BUILDER,
         "team-apps",
         "want~",
         Last('~'),
         &[Named("ask", '~')],
     ),
     or(
-        BUILDER,
+        app_ids::BUILDER,
         "team-apps",
         "make~",
         Last('~'),
         &[Named("ask", '~')],
     ),
-    own(BUILDER, "team-app-*", "", Last('~')),
+    own(app_ids::BUILDER, "team-app-*", "", Last('~')),
     // Canvas and Creative
-    own(CANVAS, "canvas-workshop*", "w:", Rest),
-    own(CANVAS, "canvas-workshop*", "v:", Last(':')),
-    own(CANVAS, "canvas-workshop*", "i:", Writer),
-    own(CANVAS, "canvas-feedback*", "r:", Writer),
-    own("dev.mini.creative", "going", "", Last('~')),
+    own(app_ids::CANVAS, "canvas-workshop*", "w:", Rest),
+    own(app_ids::CANVAS, "canvas-workshop*", "v:", Last(':')),
+    own(app_ids::CANVAS, "canvas-workshop*", "i:", Writer),
+    own(app_ids::CANVAS, "canvas-feedback*", "r:", Writer),
+    own(app_ids::CREATIVE, "going", "", Last('~')),
     on_card("v:"),
     on_card("r:"),
     on_card("k:"),
@@ -549,29 +575,33 @@ mod tests {
         for (app, name, key) in [
             ("core", "status", "status:usr_ben"),
             ("core", "about", "about-usr_ben"),
-            (CHECKIN, "blockers", "h:2026-12-24~usr_ben"),
-            (CHECKIN, "handover", "h:usr_ben"),
-            (SCHEDULE, "schedule-away", "0f1e~usr_ben"),
-            (SCHEDULE, "schedule-which-time", "a~k1~2~usr_ben"),
-            (FOCUS, "in-focus", "usr_ben"),
-            (FOCUS, "focus-plans", "in.t1:usr_ben"),
-            (FOCUS, "focus-notes", "usr_ben:t1"),
-            (DASHBOARD, "notices", "seen.k1.usr_ben"),
-            (HABITS, "together", "m:h1:t1:usr_ben"),
-            (READER, "team-highlights", "mark:usr_ben:m1"),
-            (COOKBOOK, "eaters", "n:usr_ben"),
-            (RECIPES, "recipe-library", "answer~r1~usr_ben~usr_ana"),
+            (app_ids::CHECKIN, "blockers", "h:2026-12-24~usr_ben"),
+            (app_ids::CHECKIN, "handover", "h:usr_ben"),
+            (app_ids::SCHEDULE, "schedule-away", "0f1e~usr_ben"),
+            (app_ids::SCHEDULE, "schedule-which-time", "a~k1~2~usr_ben"),
+            (app_ids::FOCUS, "in-focus", "usr_ben"),
+            (app_ids::FOCUS, "focus-plans", "in.t1:usr_ben"),
+            (app_ids::FOCUS, "focus-notes", "usr_ben:t1"),
+            (app_ids::DASHBOARD, "notices", "seen.k1.usr_ben"),
+            (app_ids::HABITS, "together", "m:h1:t1:usr_ben"),
+            (app_ids::READER, "team-highlights", "mark:usr_ben:m1"),
+            (app_ids::COOKBOOK, "eaters", "n:usr_ben"),
             (
-                RECIPES,
+                app_ids::RECIPES,
+                "recipe-library",
+                "answer~r1~usr_ben~usr_ana",
+            ),
+            (
+                app_ids::RECIPES,
                 "recipe-library",
                 "offer~r1~usr_ana~usr_cleo~usr_ben",
             ),
-            (BROWSER, "team-watches", "f:usr_ben"),
-            (VOICE, "messages", "t~usr_ben~m1"),
-            (MOLDABLE, "shared-views", "v/usr_ben/s1"),
-            (BUILDER, "team-app-notes-x", "abc~0~usr_ben"),
-            (CANVAS, "canvas-workshop.team.t1", "v:s1:usr_ben"),
-            ("dev.mini.creative", "going", "s1~usr_ben"),
+            (app_ids::BROWSER, "team-watches", "f:usr_ben"),
+            (app_ids::VOICE, "messages", "t~usr_ben~m1"),
+            (app_ids::MOLDABLE, "shared-views", "v/usr_ben/s1"),
+            (app_ids::BUILDER, "team-app-notes-x", "abc~0~usr_ben"),
+            (app_ids::CANVAS, "canvas-workshop.team.t1", "v:s1:usr_ben"),
+            (app_ids::CREATIVE, "going", "s1~usr_ben"),
         ] {
             let none = there(app, name, &[]);
             assert!(none.set(BEN, key) && !none.set(ANA, key), "a new {key}");
@@ -603,31 +633,31 @@ mod tests {
     #[test]
     fn what_a_team_shares_stays_everybodys() {
         for (app, name, key) in [
-            (FOCUS, "focus-plans", "every.t1:usr_ben"),
-            (FOCUS, "focus-notes", "read:t1:usr_ben"),
-            (RECIPES, "recipe-library", "covers~r1~usr_ben"),
-            (CHORES, "chores", "c:c1"),
-            (HABITS, "together", "h:h1"),
-            (BROWSER, "team-pages", "p:p1"),
-            (CHECKIN, "replies", "t:t1"),
-            (CHECKIN, "blockers", "h:2026-12-24~not a person"),
-            ("dev.mini.creative", "s.s1", "c1"),
-            ("dev.mini.creative", "s.s1", "cp:usr_ben"),
+            (app_ids::FOCUS, "focus-plans", "every.t1:usr_ben"),
+            (app_ids::FOCUS, "focus-notes", "read:t1:usr_ben"),
+            (app_ids::RECIPES, "recipe-library", "covers~r1~usr_ben"),
+            (app_ids::CHORES, "chores", "c:c1"),
+            (app_ids::HABITS, "together", "h:h1"),
+            (app_ids::BROWSER, "team-pages", "p:p1"),
+            (app_ids::CHECKIN, "replies", "t:t1"),
+            (app_ids::CHECKIN, "blockers", "h:2026-12-24~not a person"),
+            (app_ids::CREATIVE, "s.s1", "c1"),
+            (app_ids::CREATIVE, "s.s1", "cp:usr_ben"),
         ] {
             let has = there(app, name, &[(key, BEN, 0, json!({"v": 1}))]);
             assert!(has.set(ANA, key) && has.del(ANA, key), "{key}");
         }
         assert!(
-            has_own(&room(BUILDER, "team-app-x"))
-                && !has_own(&room(BUILDER, "team-appx"))
-                && !has_own(&room("dev.mini.trips", "trip.t1"))
+            has_own(&room(app_ids::BUILDER, "team-app-x"))
+                && !has_own(&room(app_ids::BUILDER, "team-appx"))
+                && !has_own(&room(app_ids::TRIPS, "trip.t1"))
         );
     }
 
     #[test]
     fn an_entry_that_names_nobody_is_of_whoever_wrote_it() {
         let has = there(
-            BROWSER,
+            app_ids::BROWSER,
             "team-pages",
             &[("q:p1:x", BEN, 0, json!({"v": 1}))],
         );
@@ -652,8 +682,8 @@ mod tests {
                 && old("core", "starters", "hello-usr_cleo~usr_ben", 60)
         );
         assert!(
-            !old(DASHBOARD, "questions", "answer.k1.usr_ben", 0)
-                && old(DASHBOARD, "questions", "answer.k1.usr_ben", 2)
+            !old(app_ids::DASHBOARD, "questions", "answer.k1.usr_ben", 0)
+                && old(app_ids::DASHBOARD, "questions", "answer.k1.usr_ben", 2)
         );
         assert!(!old("core", "ruleruns", "run-1", 0) && old("core", "ruleruns", "run-1", 2));
         // The oldest of a list that is full.
@@ -674,21 +704,22 @@ mod tests {
             ("t:c1:usr_ben", BEN, 3, json!({})),
         ];
         assert!(
-            !there(CHORES, "chores", &chore).del(ANA, "t:c1:usr_ben")
-                && there(CHORES, "chores", &chore[1..]).del(ANA, "t:c1:usr_ben")
+            !there(app_ids::CHORES, "chores", &chore).del(ANA, "t:c1:usr_ben")
+                && there(app_ids::CHORES, "chores", &chore[1..]).del(ANA, "t:c1:usr_ben")
         );
         let notebook = [
             ("b~b1~usr_cleo", CLEO, 3, json!({})),
             ("t~b1~s1~usr_ben", BEN, 3, json!({})),
         ];
         assert!(
-            !there(TERMINAL, "shared-commands", &notebook).del(ANA, "t~b1~s1~usr_ben")
-                && there(TERMINAL, "shared-commands", &notebook[1..]).del(ANA, "t~b1~s1~usr_ben")
+            !there(app_ids::TERMINAL, "shared-commands", &notebook).del(ANA, "t~b1~s1~usr_ben")
+                && there(app_ids::TERMINAL, "shared-commands", &notebook[1..])
+                    .del(ANA, "t~b1~s1~usr_ben")
         );
         // A dinner's day, over a week ago and yet to come.
         let dinner = |days: i64| {
             there(
-                COOKBOOK,
+                app_ids::COOKBOOK,
                 "dinners",
                 &[
                     ("d:d1", CLEO, 9, json!({"date": day_of(NOW - days * DAY)})),
@@ -705,7 +736,7 @@ mod tests {
         // What is said to a change goes with it, for whoever shared it, and for anyone once it is closed.
         let change = |closed: Value| {
             there(
-                EDITOR,
+                app_ids::EDITOR,
                 "change-looks",
                 &[
                     ("c.x1", ANA, 0, json!({"closed": closed})),
@@ -733,12 +764,17 @@ mod tests {
                 "over-usr_ana~usr_ben",
             ),
             (
-                has(VOICE, "messages", "r~usr_ana~m1~usr_ben", json!({})),
+                has(
+                    app_ids::VOICE,
+                    "messages",
+                    "r~usr_ana~m1~usr_ben",
+                    json!({}),
+                ),
                 "r~usr_ana~m1~usr_ben",
             ),
             (
                 has(
-                    RECIPES,
+                    app_ids::RECIPES,
                     "recipe-library",
                     "reply~q1~usr_ana~usr_ben",
                     json!({}),
@@ -746,12 +782,17 @@ mod tests {
                 "reply~q1~usr_ana~usr_ben",
             ),
             (
-                has(FOCUS, "focus-notes", "usr_ben:t1", json!({"to": "usr_ana"})),
+                has(
+                    app_ids::FOCUS,
+                    "focus-notes",
+                    "usr_ben:t1",
+                    json!({"to": "usr_ana"}),
+                ),
                 "usr_ben:t1",
             ),
             (
                 has(
-                    BUILDER,
+                    app_ids::BUILDER,
                     "team-apps",
                     "say~s1~usr_ben",
                     json!({"app": "app~notes~usr_ana"}),
@@ -760,7 +801,7 @@ mod tests {
             ),
             (
                 has(
-                    BUILDER,
+                    app_ids::BUILDER,
                     "team-apps",
                     "want~a1~usr_ben",
                     json!({"ask": "ask~a1~usr_ana"}),
@@ -782,7 +823,7 @@ mod tests {
             ("v:c1:usr_ben", BEN, 0, json!({"t": "vote"})),
             ("r:c1:usr_ben:up", BEN, 0, json!({"t": "react"})),
         ];
-        let board = there("dev.mini.creative", "s.s1", &on);
+        let board = there(app_ids::CREATIVE, "s.s1", &on);
         for key in ["v:c1:usr_ben", "r:c1:usr_ben:up"] {
             assert!(
                 !board.set(ANA, key) && !board.del(ANA, key) && board.del(BEN, key),
@@ -793,12 +834,12 @@ mod tests {
                 "{key} with its card"
             );
             assert!(
-                there("dev.mini.creative", "s.s1", &on[1..]).del(ANA, key),
+                there(app_ids::CREATIVE, "s.s1", &on[1..]).del(ANA, key),
                 "{key} after its card"
             );
             // It comes back when it went with the card, not when the person took it off, and never made up.
             let once = |by: &str| {
-                let mut board = there("dev.mini.creative", "s.s1", &on[..1]);
+                let mut board = there(app_ids::CREATIVE, "s.s1", &on[..1]);
                 let mut gone = row(key, by, 0, Value::Null);
                 gone.tomb = true;
                 board.1.push(gone);
@@ -806,7 +847,7 @@ mod tests {
             };
             assert!(once(CLEO).set(ANA, key), "{key} comes back");
             assert!(!once(BEN).set(ANA, key), "{key} taken off");
-            let bare = there("dev.mini.creative", "s.s1", &on[..1]);
+            let bare = there(app_ids::CREATIVE, "s.s1", &on[..1]);
             assert!(
                 !bare.set(ANA, key) && !bare.del(ANA, key),
                 "{key} never there"

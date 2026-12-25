@@ -88,8 +88,8 @@ export function App() {
         return r;
       } catch (e) { quiet.current = false; throw e; }
     },
-    tell: (text, undo, sub) => {
-      const id: number = say({ text, ...(sub ? { sub } : {}), ...(undo ? { actions: [{ label: "Undo", run: async () => {
+    tell: (text, undo, sub, see) => {
+      const id: number = say({ text, ...(sub ? { sub } : {}), ...(see || undo ? { actions: [...(see ? [{ label: see.label, run: () => { drop(id); see.run(); } }] : []), ...(undo ? [{ label: "Undo", run: async () => {
         drop(id);
         if (typeof undo === "function") {
           await attempt(desk, async () => { const left = await undo(); if (left) say({ text: left }); });
@@ -105,7 +105,7 @@ export function App() {
           // An import says what it left, because the person had changed it.
           if (undo.action === "trips.import.undo.v1" && typeof r?.message === "string") say({ text: r.message });
         } catch (e) { fail(e); }
-      } }] } : {}) });
+      } }] : [])] } : {}) });
       if (typeof undo === "object" && undo.action === "trips.import.undo.v1") imported.current = id;
     },
   };
