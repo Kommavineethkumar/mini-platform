@@ -281,6 +281,13 @@ it("distinguishes no results in checked files from a complete search", async () 
   await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain("Some files weren’t searched"));
 });
 
+it("says files found by name as such, and what to do when there may be more", async () => {
+  document.body.append(root);
+  const run = vi.fn().mockResolvedValue({ groups: [{ path: "invoice-1.txt", hits: [], nameOnly: true, more: false }], total: 0, truncated: true, source: "files" });
+  await act(() => { render(<FindInFiles initial="invoice" run={run} onPick={vi.fn()} onClose={() => {}} />, root); });
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toBe("1 file by name. There may be more. Type more to narrow it down."));
+});
+
 it("keeps where the results came from in the status tooltip, not the footer", async () => {
   document.body.append(root);
   const run = vi.fn().mockResolvedValueOnce({ ...result("/fixture/hit.txt"), source: "files" });
