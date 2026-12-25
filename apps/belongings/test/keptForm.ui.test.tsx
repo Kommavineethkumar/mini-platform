@@ -2,12 +2,13 @@
 // Mini closed while this form was open: opened again, it has everything that was typed, also what waits under "More details".
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 const saved = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { typed: () => ({ call: async () => ({}) }), context: { workspace: "w1" }, settings: {}, on: () => () => {}, kv: {
   get: async (k: string) => saved.get(k), set: async (k: string, v: unknown) => { saved.set(k, structuredClone(v)); }, delete: async (k: string) => { saved.delete(k); }, list: async () => [...saved.keys()],
 } } }));
 import { KEEP_FORM_MS } from "@mini/kit/src/keptForm";
+import { TellDialog } from "../src/SharedDialogs";
 import { ThingForm } from "../src/ThingForm";
 const settle = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const field = (label: string) => {
@@ -36,4 +37,39 @@ it("has back what was typed in it, and saves that", async () => {
   expect([field("What is it").value, field("Serial number").value]).toEqual(["Washing machine", "FD 9912"]);
   await press("Add thing");
   expect((onSave.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ name: "Washing machine", serial: "FD 9912" });
+});
+
+beforeEach(async () => { await settle(20); saved.clear(); document.body.replaceChildren(); });
+const PHOTO = { photo: "data:image/jpeg;base64,/9j/AAAA", thumb: "data:image/jpeg;base64,/9j/BBBB" };
+const draw = async (form: Parameters<typeof render>[0], at = document.body.appendChild(document.createElement("div"))) => { await act(async () => { render(form, at); }); await settle(20); return at; };
+
+it("has back the photos that were picked, saves them with the thing, and keeps none once the form is closed", async () => {
+  saved.set("typed.photo.a.000", PHOTO); saved.set("typed.photo.b.000", { photo: "nothing" });
+  const onSave = vi.fn(async (_fields: unknown, _pictures: unknown) => {});
+  const at = await draw(<ThingForm places={[]} today="2026-12-25" currency="USD" onSave={onSave} onClose={() => {}} />);
+  expect(document.body.textContent).toContain("What you typed is back.");
+  expect(document.body.textContent).toContain("1 photo chosen");
+  await type("What is it", "Washing machine");
+  await press("Add thing");
+  expect(onSave.mock.calls[0]?.[1]).toEqual([PHOTO]);
+  await draw(null, at);
+  expect([...saved.keys()]).toEqual([]);
+});
+
+it("starts without old photos when it was opened for another thing", async () => {
+  saved.set("typed.photo.a.000", PHOTO);
+  await draw(<ThingForm start={{ brief: true, name: "Tent" }} places={[]} today="2026-12-25" currency="USD" onSave={async () => {}} onClose={() => {}} />);
+  expect(document.body.textContent).not.toContain("photo chosen");
+  expect([...saved.keys()].filter((k) => k.startsWith("typed.photo."))).toEqual([]);
+});
+
+it("has back what was typed about a shared thing, in that list only", async () => {
+  const tell = (list: string) => draw(<TellDialog form={`add@${list}`} team="Studio" onSave={async () => {}} onClose={() => {}} />);
+  await tell("p1");
+  await type("What is it", "Projector");
+  await settle(KEEP_FORM_MS + 50);
+  await tell("p2");
+  expect(field("What is it").value).toBe("");
+  await tell("p1");
+  expect(field("What is it").value).toBe("Projector");
 });

@@ -8,6 +8,7 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk"
   get: async (k: string) => saved.get(k), set: async (k: string, v: unknown) => { saved.set(k, structuredClone(v)); }, delete: async (k: string) => { saved.delete(k); }, list: async () => [...saved.keys()],
 } } }));
 import { KEEP_FORM_MS } from "@mini/kit/src/keptForm";
+import { PromiseDialog, TalkDialog } from "../src/FormDialog";
 import { PersonForm } from "../src/PersonForm";
 const settle = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const field = (label: string) => {
@@ -36,4 +37,20 @@ it("has back what was typed in it, and saves that", async () => {
   expect([field("Name").value, field("How you know them").value]).toEqual(["Maya", "From the mill"]);
   await press("Add person");
   expect((onSave.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ name: "Maya", how: "From the mill" });
+});
+
+it("has back what was written in the small windows, each for its own person", async () => {
+  const draw = async (form: Parameters<typeof render>[0]) => { await act(async () => { render(form, document.body.appendChild(document.createElement("div"))); }); await settle(20); };
+  const common = { today: "2026-12-25", onSave: async () => {}, onClose: () => {} };
+  await draw(<TalkDialog form="talk p1" name="Maya" {...common} />);
+  await type("What was said", "The new job starts in March");
+  await draw(<PromiseDialog form="promise p1" name="Maya" {...common} />);
+  await type("What you promised", "Send the photos");
+  await settle(KEEP_FORM_MS + 50);
+  await draw(<TalkDialog form="talk p2" name="Theo" {...common} />);
+  expect(field("What was said").value).toBe("");
+  await draw(<TalkDialog form="talk p1" name="Maya" {...common} />);
+  expect(field("What was said").value).toBe("The new job starts in March");
+  await draw(<PromiseDialog form="promise p1" name="Maya" {...common} />);
+  expect(field("What you promised").value).toBe("Send the photos");
 });
