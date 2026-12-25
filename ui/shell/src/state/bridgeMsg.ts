@@ -1161,7 +1161,7 @@ export function questionDecision(r: ApprovalRequest | undefined, msg: Pick<Quest
   if (r.kind !== "question") return { ok: false, reason: "Only a question can be answered from here. Review this request in Mini." };
   if (!requestFrom(r, appId, place)) return { ok: false, reason: "This question was asked by another app." };
   if (r.status !== "pending") return { ok: false, reason: gone };
-  if (r.routedTo && r.routedTo !== "user") return { ok: false, reason: "An admin of your organization answers this question." };
+  if (r.routedTo && r.routedTo !== "user") return { ok: false, reason: "An admin of your organisation answers this question." };
   if (msg.decision === "deny") return { ok: true, decision: "deny" };
   const d = (r.detail ?? {}) as { choices?: unknown; allowText?: unknown; waitFor?: unknown };
   const choices = Array.isArray(d.choices) ? d.choices.filter((c): c is { id: string } => !!c && typeof (c as { id?: unknown }).id === "string").map((c) => c.id) : [];

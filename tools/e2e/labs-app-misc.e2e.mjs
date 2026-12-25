@@ -643,7 +643,7 @@ try {
     const host = await startRealHost(binary, packages);
     try {
       const s = await session(browser, host);
-      if (only.has("page")) { console.log("Settings › Labs"); await labsPage(s); }
+      if (only.has("page")) { console.log("Settings › Advanced › Labs"); await labsPage(s); }
       if (only.has("apps")) { console.log("App labs"); await appLabs(s); }
       await s.page.close();
     } finally { await host.close(); }

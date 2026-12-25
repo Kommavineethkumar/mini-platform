@@ -46,18 +46,38 @@ const sizeOf = (v: unknown): number => bytesOf(JSON.stringify(v));
 const isState = (v: unknown): v is Stored => !!v && typeof v === "object" && (v as Stored).v === 1 && Array.isArray((v as Stored).tasks) && Array.isArray((v as Stored).comments);
 const isPart = (v: unknown): v is Part => isState(v);
 
+/** Said when what is stored cannot be read (cut short, or written by a newer Board). It is never written over. */
+export const cannotRead = (what: string) => Object.assign(new Error(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Board, or a backup, may bring it back.`), { code: "conflict", detail: { reason: "unreadable" } });
+/** Throws when something is stored under the board's key and it is not a board: an empty one would take its place. */
+export function boardOrNothing({ raw, state }: Kept): void { if (raw !== undefined && raw !== null && !state) throw cannotRead("Your board"); }
+
+const isRow = (v: Task | null): v is Task => !!v && typeof v.id === "string" && typeof v.title === "string";
+const isSaid = (v: Comment | null): v is Comment => !!v && typeof v.id === "string" && typeof v.taskId === "string";
+/** Nearly every board is whole, and copying a long one takes time. */
+const only = <T>(rows: T[], good: (v: T) => boolean): T[] => (rows.every(good) ? rows : rows.filter(good));
+const whole = (s: PersonalState): PersonalState => {
+  const tasks = only(s.tasks, isRow), comments = only(s.comments, isSaid);
+  return tasks === s.tasks && comments === s.comments ? s : { ...s, tasks, comments };
+};
+/** `next` with the rows that were left out when `was` was read, of its own value and of the parts in `gone`: they stay stored. */
+export function withOdd(next: PersonalState, was: Kept, gone: readonly string[]): PersonalState {
+  const from = [...(isState(was.raw) ? [was.raw] : []), ...gone.flatMap((id) => was.parts.get(id) ?? [])];
+  const tasks = from.flatMap((p) => p.tasks.filter((t) => t !== null && !isRow(t))), comments = from.flatMap((p) => p.comments.filter((c) => c !== null && !isSaid(c)));
+  return tasks.length + comments.length ? { ...next, tasks: [...next.tasks, ...tasks], comments: [...next.comments, ...comments] } : next;
+}
+
 /** The board with its parts. A part that stays away is left out and still named, so nothing written later forgets it. */
 export async function readKept(store: Pick<KvStore, "get">, key: string): Promise<Kept> {
   for (let attempt = 0; ; attempt++) {
     const raw = await store.get<unknown>(key), parts: Kept["parts"] = new Map();
     if (!isState(raw)) return { raw, state: null, parts };
-    if (!raw.more?.length) return { raw, state: raw, parts };
+    if (!raw.more?.length) return { raw, state: whole(raw), parts };
     const values = await Promise.all(raw.more.map((id) => store.get<unknown>(partKey(key, id))));
     raw.more.forEach((id, i) => { const v = values[i]; if (isPart(v)) parts.set(id, v); });
     // One is gone: the board was changed between the two reads.
     if (parts.size < raw.more.length && attempt < 4) continue;
     const { more: _more, ...own } = raw, all = [...parts.values(), own];
-    return { raw, parts, state: { ...own, tasks: all.flatMap((p) => p.tasks), comments: all.flatMap((p) => p.comments) } };
+    return { raw, parts, state: whole({ ...own, tasks: all.flatMap((p) => p.tasks), comments: all.flatMap((p) => p.comments) }) };
   }
 }
 
@@ -75,7 +95,7 @@ export function layOut(s: PersonalState, was: Kept, done: string, newName: () =>
   const said = new Map<string, Comment[]>();
   for (const c of s.comments) { const list = said.get(c.taskId); if (list) list.push(c); else said.set(c.taskId, [c]); }
   const partOf = (tasks: Task[]): Part => ({ v: 1, tasks, comments: tasks.flatMap((t) => said.get(t.id) ?? []) });
-  const home = new Map([...was.parts].flatMap(([id, p]) => p.tasks.map((t) => [t.id, id] as const)));
+  const home = new Map([...was.parts].flatMap(([id, p]) => p.tasks.filter(isRow).map((t) => [t.id, id] as const)));
   const boxes = new Map<string, Box>([...was.parts.keys()].map((id) => [id, { tasks: [], bytes: 0 }])), own: Box = { tasks: [], bytes: 0 };
   for (const t of s.tasks) (boxes.get(home.get(t.id) ?? "") ?? own).tasks.push(t);
   const same = new Set<string>();

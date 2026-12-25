@@ -465,7 +465,7 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
               staged={{
                 change: <>{ran ? fix.done : fix.fix.summary}{failed}</>,
                 diff: fix.parts ? fix.parts.map((p) => ({
-                  text: `− ${p.label}: ${p.from}`, then: `+ ${p.label}: ${p.to}`, checked: p.ticked,
+                  text: `− ${p.label}: ${p.from}`, to: `+ ${p.label}: ${p.to}`, checked: p.ticked,
                   result: p.result && (p.result.pass ? "pass" as const : "fail" as const), note: p.result?.note,
                 })) : fix.fix.diff,
                 onToggleLine: fix.parts && !ran ? (i, on) => { const p = fix.parts?.[i]; if (p) fix.toggle(p.key, on); } : undefined,

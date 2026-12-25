@@ -298,6 +298,8 @@ it.each([true, false])("explains the available invite handoff without guessing t
     expect(root.querySelector('input[aria-label="Invite link"]')).toBeNull();
   }
   expect(root.textContent).toContain("under I have an invite during setup");
+  // Words to send as they are, with all that is needed to come in.
+  expect(button("Copy message")).toBeDefined();
   expect(root.textContent).not.toContain("http://portal.example.test:8443");
   expect(codes()).toEqual([token]);
   expect(posts()).toHaveLength(1);

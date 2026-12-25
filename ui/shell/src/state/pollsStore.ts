@@ -177,15 +177,21 @@ export async function dropPoll(scope: CollabScope, key: string): Promise<{ undo:
 
 /** What a task made of a closed poll is called to start with: the question with its answer, when one is in front. */
 export function taskWords(c: Counted): string { const won = winnerOf(c.tally); return won === null ? c.poll.question.text : `${c.poll.question.text} ${c.poll.question.answers[won]}`; }
+/** What stands in a task or a note made of it: the question, and what people picked, as numbers. */
+export const pollSource = (c: Counted): string => `From the poll “${c.poll.question.text}”. ${outcomeWords(c.poll.question, c.tally)}`;
+/** Keep with a poll that a task was made of it. False when that did not arrive. */
+export async function noteMade(scope: CollabScope, poll: Pick<Poll, "id">, task: { id: string; title: string }): Promise<boolean> {
+  try { return !!scope.self && !!(await writeAsked(scope, [{ op: "set", id: madeKey(poll.id, scope.self.id, randomWord(10)), value: madeValue({ task: task.id, title: task.title }) }])).size; } catch { return false; }
+}
 /** Make a task of what came out, and keep that it came from here. Null when it is made, else why not. One poll gets one, whoever presses. */
 export async function makeOfPoll(scope: CollabScope, c: Counted, title: string, to: Actor | null): Promise<string | null> {
   const entries = await entriesNow(scope), is = entries && isOf(entries.values(), c.poll.key, Date.now()), first = is?.made?.[0];
   if (entries && !is) return GONE;
   if (is?.tally.open) return "This poll is open again, so nothing has come out of it yet.";
   if (first) return `${first.by === scope.self?.id ? "You have" : "A teammate has"} made a task of this poll already: “${first.title}”.`;
-  const made = await makeTask(scope, { title, to, notes: `From the poll “${c.poll.question.text}”. ${outcomeWords(c.poll.question, c.tally)}` });
+  const made = await makeTask(scope, { title, to, notes: pollSource(c) });
   if ("why" in made) return made.why;
-  try { if (scope.self && (await writeAsked(scope, [{ op: "set", id: madeKey(c.poll.id, scope.self.id, randomWord(10)), value: madeValue({ task: made.id, title }) }])).size) return null; } catch { /* said below */ }
+  if (await noteMade(scope, c.poll, { id: made.id, title })) return null;
   // It is on the board: saying "not made" would make somebody do it twice.
   toast("The task is on the board, but this poll could not note it.", { icon: "warn" });
   return null;

@@ -65,7 +65,7 @@ describe("the sheet", () => {
   const other = { kind: "view" as const, key: "view", title: "Views", items: [{ id: `command:${SHEET_COMMAND}`, kind: "view" as const, title: "What you can type" }, { id: "command:x", kind: "view" as const, title: "Help me" }] };
   it("is asked for by ?, with words that narrow it, and by a plain question", () => {
     expect([" ? ", "? Date"].map(asksSheet)).toEqual([{ how: "sheet", words: "" }, { how: "sheet", words: "date" }]);
-    for (const t of ["help", "Help", "what can I type", "What can I type here?", "how do I search", "how to use the launcher"]) expect(asksSheet(t), t).toEqual({ how: "row", words: "" });
+    for (const t of ["help", "Help", "what can I type", "What can I type here?", "how do I search", "how to use the command bar"]) expect(asksSheet(t), t).toEqual({ how: "row", words: "" });
     expect(asksSheet("help with search")).toEqual({ how: "row", words: "search" });
     expect(asksSheet("how do I search by date?")).toEqual({ how: "row", words: "date" });
     expect(["", "help desk notes", "why?", "helpful", "how do I get better at naming things?", "help me with my essay"].map(asksSheet)).toEqual([null, null, null, null, null, null]);

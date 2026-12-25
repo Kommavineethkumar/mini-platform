@@ -487,7 +487,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const align = (c: number): JSX.CSSProperties => ({ textAlign: table.aligns[c] ?? "left" });
       blocks.push(
         <div key={k++} class="md-table-box">
-          <div class="md-table-wrap" tabIndex={0} role="region" aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`}>
+          <section class="md-table-wrap" tabIndex={0} aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`}>
             <table class="md-table">
               <thead>
                 <tr>{table.head.map((c, j) => <th key={j} scope="col" class={c.length <= 24 ? "short" : undefined} style={align(j)}>{cellContent(c)}</th>)}</tr>
@@ -498,7 +498,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
                 ))}
               </tbody>
             </table>
-          </div>
+          </section>
           <IconSwapButton class="md-table-copy" icon="copy" activeIcon="check" label="Copy table" activeLabel="Copied" size={14} onClick={copyTable} />
         </div>,
       );

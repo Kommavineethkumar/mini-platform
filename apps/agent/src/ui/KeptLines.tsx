@@ -44,7 +44,7 @@ export function KeptLines({ c, conv, locked }: { c: Controller; conv: Conversati
   return (
     <div ref={root} class="mem-block">
       <div class="cap">Kept from earlier messages</div>
-      <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>The agent reads these notes in place of the messages it summarized. Correct what is wrong; your own words stay.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>The agent reads these notes in place of the messages it summarised. Correct what is wrong; your own words stay.</div>
       <ul class="ag-pin-list ag-kept-list" aria-label="Kept from earlier messages">
         {shown.map((line, i) => (
           <li key={`${i}:${line}`} data-line={i}>

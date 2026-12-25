@@ -441,6 +441,9 @@ button, input, textarea, select {
 .btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, var(--r-md));border:0;background:var(--c-btn-c, var(--pill));background-image:var(--btn-sheen);box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
 .btn.primary{background:var(--fill-sheen),var(--accent-fill);color:var(--on-accent);box-shadow:var(--fill-shadow)}
 .btn.ghost{background:transparent;box-shadow:none}
+/* A quiet button that starts a line: its words line up with the text above it. */
+.btn.ghost.flush{margin-inline-start:-12px}
+.btn.ghost.sm.flush{margin-inline-start:-9px}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--c-btn-r, var(--r-sm))}
 .btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:var(--fs-body);border-radius:var(--c-btn-r, var(--r-md))}
@@ -873,9 +876,10 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-seg > button:active:not([aria-selected="true"]) { background-color: var(--press); }
 .mini-seg > button[aria-selected="true"] { color: var(--ink); transition: color var(--dur-fast) var(--ease); }
 .mini-seg > button:focus-visible { outline-offset: -1px; }
+/* No will-change on the thumb: a layer of its own hid the chosen words in a dialog long enough to scroll (WebKitGTK). */
 /* biome-ignore lint/style/noDescendingSpecificity: the switch thumb above shares the .thumb name; the two parts never nest, so the order cannot change which rule applies */
 .mini-seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow));
-  transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); will-change: transform; pointer-events: none; }
+  transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
 .dark .mini-seg .thumb { background: var(--c-thumb-c, #26262b); }
 @media (forced-colors: active) { .dark .mini-seg .thumb { background: Highlight; } }
 .mini-seg:not(.ready) .thumb { transition: none; }

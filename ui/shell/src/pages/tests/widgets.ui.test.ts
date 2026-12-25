@@ -35,7 +35,7 @@ const info = (a: InstalledApp, w: Record<string, any>, preview: unknown): Widget
 
 const NOTES = app("dev.test.notes", "Notes", [def("recent", "Recent notes", { placements: ["sidebar", "dashboard"], preview: metric("12", "notes this week") })]);
 const SYS = app("dev.test.sysmon", "System monitor", [def("cpu", "Memory use", { placements: ["sidebar", "dashboard"], preview: metric("38%", "of memory") })]);
-const BOARD = app("dev.test.board", "Team board", [def("due", "Due soon", { placements: ["dashboard"], preview: metric("4", "tasks due") })]);
+const BOARD = app("dev.test.board", "Board", [def("due", "Due soon", { placements: ["dashboard"], preview: metric("4", "tasks due") })]);
 const CATALOG: CatalogEntry = {
   packageId: "dev.test.weather", version: "1.0.0", name: "Weather", publisher: "Mini", description: "Forecast", category: "utilities", scopeKind: "public", availability: "available",
   installed: false, updateAvailable: false, source: "local",
@@ -719,7 +719,7 @@ describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-wi
     await act(async () => { render(h(SidebarWidgets, {}), root); });
     const zone = root.querySelector<HTMLElement>(".sb-widgets")!;
     const drag = (type: string) => { const e = new Event(type, { bubbles: true, cancelable: true }) as DragEvent; Object.defineProperty(e, "dataTransfer", { value: { types: [WIDGET_DRAG_TYPE], dropEffect: "" } }); return e; };
-    draggingWidget.current = { key: `${BOARD.id}/due`, appId: BOARD.id, appName: "Team board", widget: "due", title: "Due soon", description: "", sizes: ["s"], defaultSize: "s", placements: ["dashboard"], availability: "installed", needsInput: false } as never;
+    draggingWidget.current = { key: `${BOARD.id}/due`, appId: BOARD.id, appName: "Board", widget: "due", title: "Due soon", description: "", sizes: ["s"], defaultSize: "s", placements: ["dashboard"], availability: "installed", needsInput: false } as never;
     await act(async () => { zone.dispatchEvent(drag("dragover")); });
     expect(zone.dataset.drop).toBe("no");
     expect(zone.textContent).toContain("Not available in the sidebar");

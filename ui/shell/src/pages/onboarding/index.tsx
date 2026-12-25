@@ -9,11 +9,11 @@
 import "./onboarding.css";
 import "./stage.css";
 import { LeadTile } from "../../frame/LeadTile";
-import { type ComponentChildren, createContext, Fragment, isValidElement, toChildArray } from "preact";
+import { type ComponentChildren, type ComponentType, createContext, Fragment, isValidElement, toChildArray } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, useScrollEdges } from "@mini/kit";
 import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from "@mini/types";
-import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
+import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type MissingApp, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
 import { setupIsIn } from "../../state/setupDraft";
 import { loadContext, onboarded, relaySessionId } from "../../state/store";
@@ -38,15 +38,15 @@ import { installQueue, type InstallQueue } from "./installQueue";
 import { leaveToGoal } from "./leaveToGoal";
 import { fallbackIcon, iconSource } from "../common/svg";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
+import { CombinedReview } from "../common/CombinedReview";
 import { ConnectFields, ConnectProgress, useConnect } from "../settings/Accounts";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, doorApplies, useDoorGate } from "../settings/Door";
-import { connectDoneText, connectLabel, isLoopbackIp, parseInvite, type ConnectForm } from "../settings/accountsLogic";
+import { connectDoneText, connectLabel, inviteFields, isLoopbackIp, parseInvite, type ConnectForm } from "../settings/accountsLogic";
 import { asMode, AGENT_MODES, type AgentMode, saveSetting } from "../settings/core";
 import { currentEngineId, onboardingCards, pickLabel, pickPlan, platformOf } from "../settings/engineLogic";
 import { switchWatcher } from "../settings/engineLive";
 import { PROVIDER_KINDS, detectedChip, detectedSub, providerBody, validateProvider, kindLabel, type ProviderForm } from "../settings/modelsLogic";
-import { PermissionLines } from "../library/InstallFlow";
-import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../library/logic";
+import { installSource } from "../library/logic";
 import { ChoiceGroup } from "../settings/SettingsUi";
 import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
@@ -58,7 +58,7 @@ import { useJoinInvite } from "./JoinInvite";
 import { Preview, type PreviewApp, previewView } from "./Preview";
 import { LookPicker, OnboardingBackdrop } from "./Backdrop";
 import {
-  DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, appLine, askCount, autoConnectName, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
+  DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, appLine, autoConnectName, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
   agentSummary, destinationKey, foundSummary, notReadySummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, pendingEnvKeys, shownEnvKeys, usableEnvKeys, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
   settledCount, sortFirstParty, stepInfo, workspacePlan, WELCOME_PATHS, moveChoice, teamDestinations, type JoinedDestination, type AgentGroup, type AutoConnect, type RowState, type Start, type Step,
 } from "./logic";
@@ -372,6 +372,7 @@ export const SwapIcon = ({ k, name, size = 13 }: { k: string; name: string; size
 function Welcome(c: Ctx & { onPath: (s: Start) => void; onInvited?: () => void; onLook?: (s: Start) => void; onQuick: () => Promise<void>; catalog?: CatalogEntry[]; installed?: string[]; onFifteen?: (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => void }) {
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<Start>(c.start);
+  const [restored, setRestored] = useState<Restored>();
   useEffect(() => { c.onLook?.(sel); }, [sel]); // the picture beside the choices follows the one in hand
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
@@ -389,6 +390,7 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onInvited?: () => void; 
     setSel(to.v);
     refs.current[n]?.focus();
   };
+  if (restored) return <RestoredHere restored={restored} />;
   return (
     <div class="onb-hello">
       <h1 class="t-head onb-hero-title">Welcome to Mini</h1>
@@ -432,8 +434,43 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onInvited?: () => void; 
           );
         })}
       </div>
+      <HaveBackup disabled={busy} onDone={setRestored} />
       {labBackdrop.value && <LookPicker />}
       {labFifteen.value && c.onFifteen && <FifteenSentence entries={c.catalog ?? []} installed={c.installed ?? []} onKeep={c.onFifteen} busy={busy} />}
+    </div>
+  );
+}
+
+/** What came back, in words, and the apps that are not here. */
+interface Restored { text: string; missing: MissingApp[] }
+
+/** For someone who comes from another computer: a restore takes the place of the steps. */
+function HaveBackup({ disabled, onDone }: { disabled: boolean; onDone: (r: Restored) => void }) {
+  const [Restore, setRestore] = useState<ComponentType<{ onClose: () => void; onDone: (text: string, workspaces?: { id: string; name: string }[], missing?: MissingApp[]) => void }>>();
+  const act = useAction();
+  const open = async () => { const m = await act.run(() => import("../settings/RestoreDialog")); if (m) setRestore(() => m.RestoreDialog); };
+  return (
+    <div class="onb-backup">
+      <button type="button" class="btn ghost sm" data-onb-backup disabled={disabled || act.busy} onClick={() => void open()}>I have a Mini backup</button>
+      <ErrorNote error={act.error} />
+      {Restore && <Restore onClose={() => setRestore(undefined)} onDone={(text, _workspaces, missing = []) => { setRestore(undefined); onDone({ text, missing }); }} />}
+    </div>
+  );
+}
+
+/** The one screen after it: what came back, the apps to add, and the way in. */
+function RestoredHere({ restored }: { restored: Restored }) {
+  const Missing = useLoad(async () => (await import("../settings/MissingApps")).MissingApps, []).data;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <div class="onb-hello onb-restored">
+      <h1 class="t-head onb-hero-title" ref={heading} tabIndex={-1}>Your backup is here</h1>
+      <p class="muted onb-desc onb-lede" role="status">{restored.text} You can undo this in Settings, under Privacy and security.</p>
+      {restored.missing.length > 0 && Missing && <div class="onb-desc"><Missing missing={restored.missing} /></div>}
+      <div class="onb-hello-acts">
+        <button type="button" class="btn primary onb-act onb-press" data-onb-primary onClick={() => { clearOnboardingProgress(); leaveOnboarding(); }}>Open Mini<Icon name="right" size={13} /></button>
+      </div>
     </div>
   );
 }
@@ -520,56 +557,6 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
         )}
       {entries.length > 0 && <SidebarNote>Picked apps wait in the sidebar with a download mark. Nothing installs until the last step.</SidebarNote>}
     </Frame>
-  );
-}
-
-function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]; onClose: () => void; onDone: (failed: string[]) => void }) {
-  const [lines, setLines] = useState<Record<string, ReviewLine[]>>(() => Object.fromEntries(reviews.map((r) => [r.reviewId, reviewLines(r)])));
-  const latest = useRef(lines);
-  const phase = useRef<"open" | "installing" | "closed">("open");
-  useLayoutEffect(() => () => { phase.current = "closed"; }, []);
-  const act = useAction();
-  const n = askCount(reviews);
-  const close = () => {
-    if (phase.current !== "open") return;
-    phase.current = "closed";
-    onClose();
-  };
-  const confirm = () => {
-    if (phase.current !== "open") return;
-    phase.current = "installing";
-    const approved = reviews.map(r => ({ id: r.reviewId, name: r.app.name, grants: acceptedIds(latest.current[r.reviewId] ?? []) }));
-    void act.run(async () => {
-      const failed: string[] = [];
-      for (const r of approved) {
-        if (phase.current !== "installing") return;
-        try { await api.confirmInstall(r.id, r.grants); }
-        catch (e) { failed.push(`${r.name}: ${humanError(e)}`); }
-      }
-      if (phase.current !== "installing") return;
-      phase.current = "closed";
-      onDone(failed);
-    });
-  };
-  const toggle = (rid: string, id: string, on: boolean) => {
-    if (phase.current !== "open") return;
-    const current = latest.current;
-    latest.current = { ...current, [rid]: (current[rid] ?? []).map(l => l.id === id ? { ...l, accepted: on } : l) };
-    setLines(latest.current);
-  };
-  return (
-    <Dialog title="Review permissions" sub={n ? `${n} permissions across ${reviews.length} ${reviews.length === 1 ? "app" : "apps"}. Nothing is installed until you accept.` : "These apps only use automatic permissions."} width={620} onClose={close}
-      footer={<><Button onClick={close} disabled={act.busy}>Not now</Button><Button kind="primary" onClick={confirm} disabled={act.busy}>{act.busy ? "Installing…" : "Install and allow"}</Button></>}>
-      {reviews.map((r) => (
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", marginBottom: "var(--sp-05)" }}>
-            <AppIcon icon={r.app.icon} appId={r.app.id} name={r.app.name} size={28} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{r.app.name} {r.app.version}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.app.publisher}</span>
-          </div>
-          <PermissionLines lines={lines[r.reviewId] ?? []} onToggle={(id, on) => toggle(r.reviewId, id, on)} />
-        </div>
-      ))}
-      <ErrorNote error={act.error} />
-    </Dialog>
   );
 }
 
@@ -992,7 +979,7 @@ function Account(c: Ctx & { /** The invite link that opened Mini. */ arrived?: s
   const [byHand, setByHand] = useState(false);
   // "I have an invite": the invite is read first, and the full form is one press away.
   const short = c.short === true && !byHand && !labDoor.value;
-  const pasteInvite = <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />;
+  const pasteInvite = <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const found = !!parseInvite(text); if (found) conn.set(inviteFields(text)); return found; }} />;
   const working = busyAfter && <p role="status">{opening ? "Opening your team workspace…" : "Checking your team workspace…"}</p>;
   const join = useJoinInvite({
     conn, busy: busyAfter, arrived: c.arrived, onBack: back, paste: pasteInvite, progress: <>{working}<ErrorNote error={problem} /></>,

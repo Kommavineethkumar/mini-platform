@@ -58,8 +58,8 @@
     },
     {
       "id": "tables.launcher.open.v1",
-      "title": "Table files in the launcher",
-      "description": "The table files opened lately and the ones found in the workspace, as a screen of Mini's launcher, for the person only.",
+      "title": "Table files in the command bar",
+      "description": "The table files opened lately and the ones found in the workspace, as a screen of Mini's command bar, for the person only.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -67,8 +67,8 @@
     },
     {
       "id": "tables.launcher.find.v1",
-      "title": "Find a table in the launcher",
-      "description": "The table files opened lately, by name, for Mini's launcher and for the person only.",
+      "title": "Find a table in the command bar",
+      "description": "The table files opened lately, by name, for Mini's command bar and for the person only.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -310,7 +310,7 @@
       "key": "askModel",
       "type": "boolean",
       "title": "Use my model when a question is not clear",
-      "description": "Tables reads the questions you type here on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
+      "description": "Tables reads the questions you type here on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Agent › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
       "default": true
     },
     {

@@ -23,6 +23,8 @@ describe("titles and previews", () => {
   it("previews the text after the title", () => {
     expect(previewOf("Title\nline one\n\nline two")).toBe("line one line two");
     expect(previewOf("Only a title")).toBe("");
+    // What stands behind a figure is drawn under the note, not in a row of the list.
+    expect(previewOf("My month\nI spent 12.50[^spent] so far.\n\n[^spent]: [Spending](mini://open?app=dev.mini.spending), as shown there.")).toBe("I spent 12.50 so far.");
     expect(previewOf("T\n" + "word ".repeat(100), 20).endsWith("…")).toBe(true);
     expect(previewOf("\u2028\n# \n  word \t and\n\n another\n")).toBe("word and another");
     expect(previewOf(`T\nprecise\n${"later\n".repeat(20_000)}`, 8)).toBe("precise…");

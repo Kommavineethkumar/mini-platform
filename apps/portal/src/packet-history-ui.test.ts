@@ -95,7 +95,7 @@ async function click(label: string) {
   await act(async () => { btn?.click(); });
 }
 
-it("does not publish an organization skill from its canceled editor", async () => {
+it("does not publish an organisation skill from its canceled editor", async () => {
   fx.role = "admin";
   fx.navParams = { tab: "skills" };
   fx.request.mockImplementation(async (_account, method, _path, body) =>
