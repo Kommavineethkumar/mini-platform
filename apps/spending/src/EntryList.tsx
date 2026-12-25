@@ -15,12 +15,14 @@ const FIRST = 300;
 /** The entry menu's width: it opens under its button, lined up on the right. */
 const MENU = 200;
 
-export function EntryList({ desk, entries, newest, plainCategory }: {
+export function EntryList({ desk, entries, newest, plainCategory, further = 0, onFurther }: {
   desk: Desk; entries: readonly EntryOut[];
   /** The entry just added, marked for a moment. */
   newest?: string | null;
   /** All entries are of one category, so it is not repeated on each. */
   plainCategory?: boolean;
+  /** How many there are beyond `entries`, and what brings them. */
+  further?: number; onFurther?: () => void;
 }) {
   const { money, today } = desk;
   const box = useRef<HTMLDivElement>(null);
@@ -87,7 +89,7 @@ export function EntryList({ desk, entries, newest, plainCategory }: {
           </section>
         );
       })}
-      {shown.length < entries.length && <Button kind="ghost" onClick={() => setAll(true)}>{`Show ${entries.length - shown.length} more`}</Button>}
+      {shown.length < entries.length + further && <Button kind="ghost" onClick={() => { setAll(true); onFurther?.(); }}>{`Show ${entries.length + further - shown.length} more`}</Button>}
       {menu && (
         <Popover label={`More for ${nameOf(menu.entry)}`} x={menu.x} y={menu.y} width={MENU} onClose={() => setMenu(null)}>
           <MenuItem icon="edit" onClick={() => { setMenu(null); desk.edit(menu.entry); }}>Edit</MenuItem>

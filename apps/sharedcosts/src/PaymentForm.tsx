@@ -18,6 +18,7 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
   const [amount, setAmount] = useState(entry ? write(entry.amount) : next ? write(next.amount) : ""), [date, setDate] = useState(entry?.date ?? desk.today), [note, setNote] = useState(entry?.note ?? "");
   const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), { busy, begin, end } = useSaving(), form = useRef<HTMLFormElement>(null);
   const fields: PaymentFields = { from: personCalled(g, from)?.id, to: personCalled(g, to)?.id, amount, date, note };
+  const [asOpened] = useState(fields);
   const read = paymentFrom(fields, within(g), desk.today, { id: "", at: 0 });
 
   /** Each one's balance once this is written down. A payment being changed no longer counts as it was. */
@@ -32,7 +33,8 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
       return;
     }
     if (!begin()) return;
-    try { await onSave(fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); end(); }
+    // Of a payment there is already, only what was changed here: what another window or the Agent changed meanwhile stays.
+    try { await onSave(entry ? Object.fromEntries(Object.entries(fields).filter(([k, v]) => v !== asOpened[k as keyof PaymentFields])) : fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); end(); }
   }
   const change = (run: () => void): void => { setProblem(null); run(); };
   const marks = (at: Place) => (problem?.at === at ? { invalid: true, describedBy: "payment-says" } : {});
