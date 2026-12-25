@@ -21,6 +21,7 @@ import { MOVE_KEY } from "../movewords/key";
 import { RUN_STARTERS } from "../runs/starters";
 import { GATHER_KEYS } from "../gather/useGatherPanel";
 import { SUPPORT_KEY, SUPPORT_LABEL } from "../support/key";
+import { KeysDialog } from "./KeysDialog";
 import { KindPicker } from "./KindMenu";
 import { copyFormatted } from "./copyFormatted";
 import type { NoteFiles } from "./NoteFiles";
@@ -111,6 +112,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   // What was selected when the menu opened.
   const [selection, setSelection] = useState("");
   const [onSentence, setOnSentence] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const revealed = useRef<HTMLDivElement>(null);
   // The picker a row opened in place of this menu; focus comes back to More when it closes.
   const [follow, setFollow] = useState<"kind" | "also" | null>(null);
@@ -137,7 +139,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const locked = !!setAgentAccess && !!current && agentsOnlyRead(current);
   const groups = [
     // What few people need: the kind, the Markdown, what agents may do (in sight while it is on), the note as a file, as stickies.
-    count(canKind, !blank, setAgentAccess && current && !locked, !blank, !blank, !blank, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, !blank && onMakeCards, link, onChecklist),
+    count(canKind, !blank, setAgentAccess && current && !locked, !blank, !blank, !blank, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, !blank && onMakeCards, link, onChecklist, true),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSteps, onSources, onPublish && current),
     count(onSentence, onArrange, openTogether, onMoveWords, onBringBack, onConnections, files.print),
@@ -214,6 +216,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   // The menu closes first, so it is not on the paper.
   const printRow = !blank && files.print && <MenuItem icon="print" shortcut={formatShortcut("Mod+P")} disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => files.print?.(), 0); }}>Print or save as PDF</MenuItem>;
   const publishRow = onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>;
+  const keysRow = <MenuItem icon="keyboard" onClick={() => { close(); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem>;
   return (
     <>
       <IconButton icon="more" label="More" haspopup="menu" expanded={open || follow !== null} onClick={toggle} />
@@ -251,11 +254,13 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {wait < 2 && boardRow}
           {(!long || locked) && agentRow}
           {!long && kindRow}
-          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{supportRow}{arrangeRow}{togetherRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{kindRow}{markdownRow}{!locked && agentRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{makeCardsRow}{makeAppRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
+          {!long && keysRow}
+          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{supportRow}{arrangeRow}{togetherRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{kindRow}{markdownRow}{!locked && agentRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{makeCardsRow}{makeAppRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}{keysRow}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
           {canDelete && <MenuSep />}
           {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
         </Popover>
       )}
+      {keysOpen && <KeysDialog onClose={() => { setKeysOpen(false); focusMore(); }} />}
       {follow === "kind" && at && kind && (
         <KindPicker at={at} current={kind} onChange={(k) => void changeKind(k)} onClose={closeKind} />
       )}

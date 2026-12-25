@@ -1,0 +1,40 @@
+// "Keyboard shortcuts" in the note's More menu: the keys Notes has of its own, as this computer writes them, with those that write
+// and move things in a note first: nothing else on screen tells of them. What a key does is said where it is heard
+// (insert/ListKeys.tsx, App.tsx, format/FormatBar.tsx).
+import { Dialog, formatShortcut } from "@mini/kit";
+import { KeyList, type KeyListGroup } from "@mini/kit/src/keyList";
+import { useLabSwitch } from "../labSwitch";
+
+type Row = readonly [does: string, keys: readonly string[], words?: string, lab?: "find" | "format" | "print"];
+const LABS = { find: "Find and replace in a note", format: "Format the words you choose", print: "Print a note" } as const;
+const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
+  ["In a note", [
+    ["Move a line, a list item or a heading’s whole part up", ["Alt+Shift+ArrowUp"], "reorder arrange section above"],
+    ["Move it down", ["Alt+Shift+ArrowDown"], "reorder arrange section line list item below"],
+    ["Set a list item in, or back out", ["Tab", "Shift+Tab"], "indent outdent level nested"],
+    ["Go on without the list", ["Shift+Enter"], "new line break"],
+    ["Leave the text", ["Escape", "Tab"], "exit focus next button"],
+    ["Undo, and redo", ["Mod+Z", "Mod+Shift+Z"], "take back"],
+    ["Bold", ["Mod+B"], "strong", "format"],
+    ["Italic", ["Mod+I"], "emphasis", "format"],
+    ["Strikethrough", ["Mod+Shift+X"], "cross out", "format"],
+    ["Link", ["Mod+U"], "web address", "format"],
+    ["Find in this note", ["Mod+F"], "search replace", "find"],
+    ["Print or save as PDF", ["Mod+P"], "paper", "print"],
+  ]],
+  ["Your notes", [
+    ["New note", ["Mod+N"], "add create"],
+    ["Search notes", ["/"], "find"],
+    ["Go through the list", ["ArrowUp", "ArrowDown"], "next previous note"],
+    ["Change between Write and Preview", ["Mod+E"], "read look markdown"],
+    ["Save now", ["Mod+S"], "keep"],
+  ]],
+];
+
+export function KeysDialog({ onClose }: { onClose: () => void }) {
+  const on = { find: useLabSwitch("labsFindInNote"), format: useLabSwitch("labsFormat"), print: useLabSwitch("labsPrint") };
+  const groups: KeyListGroup[] = GROUPS.map(([name, rows]) => [name, rows.map(([does, keys, words, lab]) => ({
+    does, keys: keys.map((k) => formatShortcut(k)), words, ...(lab && !on[lab] ? { off: LABS[lab] } : {}),
+  }))]);
+  return <Dialog title="Keyboard shortcuts" width={480} onClose={onClose}><KeyList groups={groups} /></Dialog>;
+}

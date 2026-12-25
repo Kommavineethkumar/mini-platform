@@ -67,8 +67,10 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The button cuts a long name itself, and this would cut the ring around it. */
+.intent:has(> .intent-name) { overflow: visible; }
 /* The name is a button that turns into a field in the same place (BlockTitle.tsx). */
-.intent-name { display: inline-flex; align-items: center; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.intent-name { display: inline-flex; align-items: center; max-width: min(320px, 100%); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 .intent-name:hover { background: var(--hover); color: var(--ink); }
 /* The pencil follows the last word: beside a name on two lines it stood away from the words, at the edge of the box. */
 .intent-name svg { display: inline-block; margin-inline-start: var(--sp-15); vertical-align: -0.1em; color: var(--muted); }
