@@ -3804,7 +3804,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return { result, ...(stallResults.has(at) ? { output: stallResults.get(at) } : {}) };
     };
     const reader: Reader = {
-      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0,
+      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0, ...(opts.context ? { where: opts.context } : {}),
       read: async (a, args) => { const { result, output } = await call(a.id, args); return output !== undefined ? { output } : { why: toolWords(result).slice(0, 400) || `${a.id} did not answer.` }; },
     };
     const id = isPlain(input) ? input.id : undefined, record = await readRecord(p.store, id);
@@ -5994,7 +5994,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // task undone while reading as if it were under way. One nudge: make the call, or say what was not done.
         const skippedBot = awaitingHandoff && requestedBotId && guard.mode === "read" &&
           run.steps.length === 1 && !/[?？؟]/u.test(turn.text);
-        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && (skippedBot || (!jobKept && promisesAction(turn.text)))) {
+        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && (skippedBot || (!jobKept && promisesAction(turn.text, run.steps)))) {
           promiseNudged = true;
           if (skippedBot) {
             // A discarded draft can otherwise contradict the bot's report in every later turn.

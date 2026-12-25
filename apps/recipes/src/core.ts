@@ -7,7 +7,7 @@ import { saidAt } from "./saidClock";
 import { type BotLookInfo, botLookOf } from "@mini/types";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
-import type { ExpectedRoutine, RecipesUndo } from "./undo";
+import type { ExpectedRoutine, RecipesUndo, Stands } from "./undo";
 import type { RunFail } from "./whyStopped";
 import { HOME } from "./ready/home";
 import { READING } from "./ready/reading";
@@ -225,6 +225,8 @@ export interface Routine {
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
+  /** Where it stands after a change was taken back (undo.ts). */
+  stands?: Stands;
 }
 
 export interface StepResult {
@@ -1537,6 +1539,7 @@ export type RecipesActions = {
   "recipes.note.runs.v1": { input: { noteId: string }; output: { runs: RunRecord[]; schedule: NoteScheduleView | null } };
   "recipes.note.schedule.v1": { input: NoteScheduleInput; output: { schedule: NoteScheduleView | null } };
   "recipes.kept.list.v1": { input: KeptListInput; output: KeptList };
+  "recipes.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: import("@mini/sdk/linked").LinkedItem[] } };
 };
 
 /** `recipes.note.run.v1`: a recipe note's text, run as the recipe it defines (noteRuns.ts). */

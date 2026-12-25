@@ -99,6 +99,8 @@ export interface TeamRecords {
    * hears which ones the Portal has, by their place, also when a later part fails.
    */
   many(table: string, ops: { id: string; value: RecordValue | null; base?: RecordValue }[], saved: (index: number) => void): Promise<void>;
+  /** A record changed with no connection that the Portal would not take later, as it was written, and why. What came before anyone listened is told first. */
+  onLost(cb: (table: string, id: string, value: RecordValue, why: string) => void): () => void;
   /** Records a shared table takes. */
   readonly room: number;
   /** Who uses the app here, as the workspace knows them. */
@@ -466,6 +468,15 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     }
     return e instanceof Error ? e : new Error(String(e));
   }
+  type Lost = [table: string, id: string, value: RecordValue, why: string];
+  let lost: Lost[] = [];
+  const lostSubs = new Set<(...l: Lost) => void>();
+  const tellLost = () => {
+    if (!lostSubs.size) return;
+    const now = lost;
+    lost = [];
+    for (const l of now) for (const cb of [...lostSubs]) { try { cb(...l); } catch (e) { console.error("[mini] shared records listener failed", e); } }
+  };
   const live = (r: CollabRoom<RecordValue, unknown>) => r.status === "live";
   /** The tables, and what is said about them. */
   const everyRoom = () => [...(rooms?.values() ?? []), ...(talk ? [talk] : [])];
@@ -486,6 +497,16 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       room.subscribe("presence", look);
       // The change on this device was not kept: what it said is not what the record was.
       room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); notice = CHANGED_FIRST; call(stateSubs); });
+      // Changed with no connection, and not taken now: `set` settled long ago, so nobody else has the words any more.
+      room.subscribe("refused", (e) => {
+        for (const w of e.writes) {
+          const why = w.code === "conflict" ? CHANGED_FIRST : w.code === "forbidden" ? `${READ_ONLY} What you changed while offline was not saved.` : w.code === "too_large" ? "This record is too large to share." : "What you changed while offline was not saved.";
+          if (w.code !== "conflict") notice = why;
+          if (w.op === "set" && isRecord(w.value)) lost.push([t, w.id, w.value, why]);
+        }
+        tellLost();
+        call(stateSubs);
+      });
       room.subscribe("unsent", (e) => { notice = e.writes.length ? e.message : undefined; call(stateSubs); });
       room.subscribe("status", (e) => {
         if (e.status === "access-removed") void check();
@@ -969,6 +990,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       try { await room.update(id, w.value, { ifSeq: 0 }); }
       catch (e) { if (e instanceof CollabConflictError) return; throw plain(e); }
     },
+    onLost(cb) { lostSubs.add(cb); queueMicrotask(tellLost); return () => { lostSubs.delete(cb); }; },
     onState(cb) { stateSubs.add(cb); return () => { stateSubs.delete(cb); }; },
     store,
     async countMine() { return (await Promise.all(tables.map((t) => mine(t).load()))).reduce((n, rows) => n + rows.length, 0); },

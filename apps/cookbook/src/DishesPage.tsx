@@ -46,10 +46,10 @@ export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek }: {
     <>
       <header class="head">
         <h1>{narrowed ? `${counted(found.length, "dish", "dishes")} found` : counted(dishes.length, "dish", "dishes")}</h1>
-        <Button kind="primary" icon="plus" onClick={() => onAdd(false)}>Add dish</Button>
+        <span class="top-acts"><Button kind="primary" icon="plus" onClick={() => onAdd(false)}>Add dish</Button>
         <More label="More" items={[
           { label: "Paste a whole recipe", icon: "copy", onSelect: () => onAdd(true) }, { label: "Import", icon: "upload", onSelect: desk.bringIn }, { label: "Export", icon: "download", onSelect: () => desk.takeOut() },
-        ]} />
+        ]} /></span>
       </header>
       {(dishes.length >= SEARCH_FROM || tags.length > 0) && (
         <div class="finders" ref={search}>

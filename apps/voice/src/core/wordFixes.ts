@@ -3,6 +3,8 @@
 // they take it out. It is read by Voice alone, changes the words before they are sent, and goes nowhere by itself; in a team's workspace
 // a person can share one (core/teamWords.ts). Pure, apart from `changeFixes`, which takes the store it writes to.
 
+import { oddRows } from "./unread";
+
 export const FIXES_KEY = "voice.fixes";
 /** In a team's workspace more than one person may use this computer, so each has a list of their own. */
 export const fixesKeyFor = (person: string): string => `${FIXES_KEY}:${encodeURIComponent(person)}`;
@@ -111,8 +113,9 @@ export interface FixStore {
 }
 /** Changes the list from what is kept now. Rejects when that failed; answers false when `change` had nothing to do. */
 export async function changeFixes(store: FixStore, at: string, change: (list: WordFix[]) => WordFix[] | null): Promise<boolean> {
-  const next = change(readFixes(await store.get(at)));
+  const stored = await store.get(at), next = change(readFixes(stored));
   if (!next) return false;
-  await (next.length ? store.set(at, next) : store.delete(at));
+  const all = [...next, ...oddRows(stored, (row) => readFixes([row]).length > 0, "The words you corrected")];
+  await (all.length ? store.set(at, all) : store.delete(at));
   return true;
 }

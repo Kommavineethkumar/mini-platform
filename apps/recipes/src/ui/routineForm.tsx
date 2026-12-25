@@ -215,6 +215,9 @@ export function WhenGiven({ f, title, actions = [], timed }: { f: RoutineForm; t
   const { recipe } = f;
   const composition = (name: string, on: boolean) => { if (on) f.composing.current.add(name); else f.composing.current.delete(name); };
   const waits = f.onEvent ? yesSteps(recipe, (id) => actions.find((a) => a.id === id)?.sideEffect) : [];
+  // The dates of a monthly, few-weeks or one-time routine are said with its own fields.
+  const next = (f.paused && !f.preview.length) || isCalendarKind(f.form.kind) ? "" : f.preview.length ? `Next runs: ${f.preview.map((p) => formatWhen(p, f.tz, Date.now(), f.form.timeZone)).join(", ")}`
+    : f.routine?.host?.nextAt ? `Next run: ${formatWhen(f.routine.host.nextAt, f.tz, Date.now(), f.form.timeZone)}` : "Mini works out the next run when you save.";
   const asks = askSteps(recipe).flatMap((i) => (recipe.steps[i] ? [`“${stepName(recipe.steps[i])}”`] : []));
   return (
     <>
@@ -228,9 +231,8 @@ export function WhenGiven({ f, title, actions = [], timed }: { f: RoutineForm; t
       {!f.onEvent && asks.length > 0 && <div class="rc-sub">Run by itself, it leaves out {asks.join(" and ")}, because {asks.length === 1 ? "that asks" : "those ask"} you first.</div>}
       {recipe.steps.some(isQuestion) && !waits.length && <div class="rc-sub">This recipe asks you a question. A run stops there and waits up to a day for your answer; other runs are skipped until then.</div>}
       <PausedNote />
-      {f.onEvent || timed || (f.paused && !f.preview.length && !f.formError) ? null : f.formError ? <div class="rc-err">{f.formError}</div> : isCalendarKind(f.form.kind) ? null : (
-        <div class="rc-sub">{f.preview.length ? `Next runs: ${f.preview.map((p) => formatWhen(p, f.tz, Date.now(), f.form.timeZone)).join(", ")}` : f.routine?.host?.nextAt ? `Next run: ${formatWhen(f.routine.host.nextAt, f.tz, Date.now(), f.form.timeZone)}` : "Mini works out the next run when you save."}</div>
-      )}
+      {/* One line that stays, so that a change in it is read out: what is wrong with the times, or when it runs next. */}
+      {!f.onEvent && !timed && <div role="status" class={f.formError ? "rc-err" : next ? "rc-sub" : "sr-only"}>{f.formError || next}</div>}
     </>
   );
 }

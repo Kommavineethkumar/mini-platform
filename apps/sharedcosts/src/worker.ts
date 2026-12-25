@@ -2,11 +2,12 @@
 // follow the same rules. The rules are in the pure modules beside this file; storage is in store.ts.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { datesInRange, type DatesInput, type DatesList, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
+import { type LinkedItem, linkedItems, mineId, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, findScreen, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
 import { guessCurrency, isCurrency } from "@mini/types/currencies";
-import { addDays, dayCount, dayInWords, dayOf, isDay, monthOf } from "./days";
+import { addDays, dayCount, dayInWords, dayOf, dayTitle, isDay, monthOf } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
 import { type Ahead, costDates, costsAhead } from "./forSchedule";
@@ -15,7 +16,7 @@ import { mineIn, type MineOut, whyNot } from "./mine";
 import { comingUp, nextOf } from "./monthly";
 import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
-import { change, create, type Draft, keepMyName, listGroups, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
+import { change, create, type Draft, keepMyName, listGroups, teamHere, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
 import { settle } from "./split";
 import { countWord, NO_BUDGET, wentOver } from "./words";
 
@@ -49,7 +50,7 @@ export type Actions = FileActions & {
   "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; spendFrom?: string; trip?: string; settleBy?: string; budget?: string | number }; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
-  "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string }; output: GroupSaved };
+  "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string; /** From the undo of a removal: the id they had. */ again?: string }; output: GroupSaved };
   "sharedcosts.person.remove.v1": { input: { group: string; person: string }; output: GroupSaved };
   "sharedcosts.spending.state.v1": { input: InGroup; output: SpendingState };
   "sharedcosts.spending.set.v1": { input: { id: string; there?: boolean }; output: { id: string; message: string; undo?: Undo } };
@@ -57,6 +58,7 @@ export type Actions = FileActions & {
   "sharedcosts.myname.set.v1": { input: { name: string }; output: { name: string } };
   "sharedcosts.dates.list.v1": { input: DatesInput; output: DatesList };
   "sharedcosts.coming.v1": { input: { to?: string }; output: { today: string; coming: Ahead[] } };
+  "sharedcosts.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "sharedcosts.launcher.balances.v1": { input: Record<string, never>; output: LauncherAnswer };
   "sharedcosts.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "sharedcosts.widget.balances.v1": { input: Record<string, never>; output: WidgetData };
@@ -465,12 +467,14 @@ export default defineWorker<Actions>({
     return change(ctx, id, (d) => {
       const was = input.person === undefined ? undefined : person(d, input.person);
       if (was?.me && !d.group.team) throw refuse("You stay “Me” here. The name for texts you share is asked when you copy a summary.");
+      // Somebody who was removed comes back as the one they were, so what was done before that can be taken back too.
+      const who = typeof input.again === "string" && /^p_[0-9a-f]{12}$/.test(input.again) && !d.group.people.some((p) => p.id === input.again) ? input.again : fresh;
       const problem = nameProblem(name, d.group.people.filter((p) => p.id !== was?.id && (!p.me || d.group.team)));
       if (problem) throw refuse(problem, "conflict");
       if (!was && d.group.people.length >= PEOPLE_MAX) throw refuse(`A group can have up to ${PEOPLE_MAX} people.`, "conflict");
-      d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? { ...p, name } : p)) : [...d.group.people, { id: fresh, name }] };
+      d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? { ...p, name } : p)) : [...d.group.people, { id: who, name }] };
       return was ? groupSaved(d, `${was.name} is now ${name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, person: was.id, name: was.name }, title: `Call ${name} ${was.name} again` })
-        : groupSaved(d, `Added ${name} to ${d.group.name}. ${name} joins new costs, not the ones before.`, { action: "sharedcosts.person.remove.v1", input: { group: id, person: fresh }, title: `Remove ${name}` });
+        : groupSaved(d, `Added ${name} to ${d.group.name}. ${name} joins new costs, not the ones before.`, { action: "sharedcosts.person.remove.v1", input: { group: id, person: who }, title: `Remove ${name}` });
     });
   },
 
@@ -482,7 +486,7 @@ export default defineWorker<Actions>({
       if (used) throw refuse(`${p.name} is in ${countWord(used, "entry", "entries")}, so ${p.name} stays in the group. Without ${p.name} those would no longer add up.`, "conflict");
       if (d.group.people.length <= 2) throw refuse("A group needs at least one other person.", "conflict");
       d.group = { ...d.group, people: d.group.people.filter((x) => x.id !== p.id) };
-      return groupSaved(d, `Removed ${p.name} from ${d.group.name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, name: p.name }, title: `Add ${p.name} again` });
+      return groupSaved(d, `Removed ${p.name} from ${d.group.name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, name: p.name, again: p.id }, title: `Add ${p.name} again` });
     });
   },
 
@@ -522,6 +526,20 @@ export default defineWorker<Actions>({
     if (dayCount(to) - dayCount(day) > MINE_DAYS) throw refuse(`Ask for at most ${MINE_DAYS} days ahead.`);
     for (const g of await listGroups(ctx)) if (!g.archived) groups.push(await open(ctx, g.id));
     return { today: day, coming: costsAhead(groups, to, day).filter((c) => c.date <= to).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) };
+  },
+
+  // By name and day, never an amount or who pays. Of what a team shares only the groups: a cost there has no key that the team knows.
+  async "sharedcosts.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const ask = parseLinkedAsk(input), keys = "keys" in ask ? ask.keys : null, most = keys ? keys.length : "limit" in ask ? ask.limit : 0, now = today();
+    const groups = await listGroups(ctx, keys ? [...new Set(keys.map((k) => (mineId(k) ?? k).split(".")[0] ?? ""))] : undefined), own = groups.filter((g) => !g.team);
+    const found = linkedItems(input, [...own.map((g) => ({ key: mineKey(g.id), title: g.name, kind: "Group" })), ...(await teamHere(ctx, groups)).map((g) => ({ key: g.id, title: g.name, kind: "Group", detail: `Shared with ${g.team?.place}` }))]).items;
+    // Costs take a read for each group, so only the groups that the keys name are read, or by words the ones in use last, until there are enough.
+    for (const g of keys ? own.filter((g) => keys.some((k) => k.startsWith(mineKey(`${g.id}.`)))) : own.filter((g) => !g.archived).slice(0, SCREEN_GROUPS)) {
+      if (found.length >= most) break;
+      found.push(...linkedItems(input, (await open(ctx, g.id)).entries.flatMap((e) => (isPayment(e) ? [] : [{ key: mineKey(e.id), title: e.what, kind: "Cost", detail: `${dayTitle(e.date, now)}, ${g.name}` }]))).items);
+    }
+    return { items: found.slice(0, most) };
   },
 
   async "sharedcosts.launcher.balances.v1"(_input, ctx) {

@@ -10,6 +10,7 @@ import worker from "../src/worker";
 import type { UnderWay } from "../src/workout";
 import { mismatch } from "./schema";
 
+const AGENT = { actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, task: "r1" } as never;
 let host: TestHost, restore: () => void;
 const start = (now = new Date(2026, 11, 23, 10), kv: Record<string, unknown> = { setup: { v: 1, weight: "kg", distance: "km", rest: 0 } }): void => {
   host = createTestHost({ manifest, now, kv });
@@ -31,7 +32,7 @@ const refusal = async <K extends keyof Actions & string>(action: K, input: unkno
   expect(JSON.stringify([...host.kv])).toBe(before);
   return message;
 };
-const undo = async (u: { action: string; input: Record<string, unknown> } | undefined): Promise<unknown> => { if (!u) throw new Error("no undo"); return run(u.action as keyof Actions, u.input as never); };
+const undo = async (u: { action: string; input: Record<string, unknown> } | null | undefined): Promise<unknown> => { if (!u) throw new Error("no undo"); return run(u.action as keyof Actions, u.input as never); };
 const log = async (text: string): Promise<string> => (await run("workouts.log.v1", { text })).workout.id;
 const recent = async (): Promise<string[]> => (await run("workouts.recent.v1", {})).workouts.map((w) => `${w.date.slice(5)} ${w.title}: ${w.exercises.map((e) => e.text).join("; ")}`);
 const kg = (weight: number, reps: number) => ({ weight, weightUnit: "kg" as const, reps });
@@ -363,4 +364,30 @@ describe("setup, the table, the launcher and the widget", () => {
     expect(host.calls.filter((c) => JSON.stringify(c).includes("2025-"))).toEqual([]);
     expect((await run("workouts.exercise.history.v1", { id: "squat" })).count).toBe(1680);
   });
+});
+
+it("writes the same workout down once when an assistant asks twice, and twice when a person does", async () => {
+  const input = { text: "ran 5 km in 28 min" }, ask = (): Promise<unknown> => worker["workouts.log.v1"](input, host.ctxFor(AGENT)) as Promise<unknown>;
+  expect(await ask()).not.toHaveProperty("already");
+  expect(await ask()).toMatchObject({ message: "That workout is written down already.", already: true, undo: null });
+  expect((await run("workouts.recent.v1", {})).workouts).toHaveLength(1);
+  await run("workouts.log.v1", input);
+  expect((await run("workouts.recent.v1", {})).workouts).toHaveLength(2);
+});
+
+describe("workouts.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" }, AGENT = { kind: "agent", appId: "dev.mini.agent" };
+  const ask = (input: Actions["workouts.linked.items.v1"]["input"], actor: object = PERSON) => host.run<Actions["workouts.linked.items.v1"]["output"]>(worker, "workouts.linked.items.v1", input, { actor: actor as never });
+  it("names a workout by its title and day and a plan by its name, and nothing of what was done", async () => {
+    const { workout: w } = await run("workouts.log.v1", { text: "ran 5 km in 28 min", date: "2025-03-04", note: "Knee hurt" }), { plan } = await run("workouts.plan.save.v1", { name: "Upper body", exercises: [{ name: "Bench press", sets: 3 }] });
+    await log("bench press 60x8");
+    const ran = { key: `mine:${w.id}`, title: "Run", kind: "Workout", detail: "Tuesday 4 March 2025" }, upper = { key: `mine:${plan.id}`, title: "Upper body", kind: "Workout plan" };
+    expect(await ask({ keys: [`mine:${w.id}`, w.id, "mine:gone", `mine:${plan.id}`] })).toEqual({ items: [upper, ran] });
+    expect(await ask({ query: "run" }, AGENT)).toEqual({ items: [ran] });
+    expect(await ask({ query: "upper" })).toEqual({ items: [upper] });
+    await run("workouts.delete.v1", { id: w.id });
+    await run("workouts.plan.delete.v1", { id: plan.id });
+    expect(await ask({ keys: [`mine:${w.id}`, `mine:${plan.id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "run" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });

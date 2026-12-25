@@ -139,8 +139,8 @@ function closest(words: string, text: string): { a: number; b: number; wrong: nu
 const LETTER = /[\p{L}\p{M}\p{N}]/u;
 /** Scripts that put no space between words: there is no end of a word to go to. */
 const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
-/** A changed passage may begin or end inside a word that changed: then the whole word is marked. */
-function wholeWords(text: string, { from, to }: { from: number; to: number }): { from: number; to: number } {
+/** The passage with the words it cuts taken whole: chosen a little short, or changed at its ends since. */
+export function wholeWords(text: string, { from, to }: { from: number; to: number }): { from: number; to: number } {
   const inside = (i: number) => { const a = text[i - 1] ?? "", b = text[i] ?? ""; return LETTER.test(a) && LETTER.test(b) && !NO_SPACES.test(a) && !NO_SPACES.test(b); };
   for (let n = 0; n < 24 && from > 0 && inside(from); n++) from--;
   for (let n = 0; n < 24 && to < text.length && inside(to); n++) to++;

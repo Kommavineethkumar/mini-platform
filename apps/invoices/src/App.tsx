@@ -1,6 +1,7 @@
 // The app: the list, one invoice, or the form. App holds what is on screen; every change goes through the worker's actions, and
 // what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
+import { mineId } from "@mini/sdk/linked";
 import { asksFirstStep, Button, EmptyPanel, ErrorNote, Field, IconButton, LinkButton, MenuItem, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
@@ -85,6 +86,18 @@ export function App() {
   const toOne = (id: string): void => { setPlace({ at: "one", id }); page.current?.scrollTo?.(0, 0); };
   const toForm = (of?: InvoiceOut): void => { setPlace(of ? { at: "form", of } : { at: "form" }); page.current?.scrollTo?.(0, 0); };
 
+  // One that is linked to something in another app, once the list is here.
+  const [linked, setLinked] = useState<string | null>(null);
+  useEffect(() => mini.shared?.onOpen(setLinked), []);
+  useEffect(() => {
+    if (linked === null || !shown) return;
+    const id = mineId(linked), missing = new Error("That invoice is not there any more.");
+    setLinked(null);
+    if (place.at === "form" || dialog) desk.fail(new Error("Finish or close what is open in Invoices first."));
+    else if (!id) desk.fail(missing);
+    else api.call("invoices.get.v1", { id }).then(() => toOne(id), (e: unknown) => desk.fail((e as { code?: string }).code === "not_found" ? missing : e));
+  }, [linked, shown]);
+
   // ---------------------------------------------------------------- one invoice
   const markSent = (o: Pick<InvoiceOut, "id">, sent: boolean): Promise<void> => attempt(() => api.call("invoices.sent.v1", { id: o.id, sent }));
   const handed = (o: InvoiceOut): void => { api.call("invoices.handed.v1", { id: o.id }).catch(desk.fail); };
@@ -119,7 +132,7 @@ export function App() {
       <h1 class="sr-only">{TITLE}</h1>
       {!list || !setup ? <div class="column">{error ? <EmptyPanel kind="error" title="Your invoices could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></>}</div>
         : place.at === "form" ? <Editor key={place.of?.id ?? "new"} setup={setup} of={place.of} onDetails={() => setDialog({ kind: "details" })} onClose={() => (place.of ? toOne(place.of.id) : toList())}
-            onSaved={(r) => { desk.did(r); toOne(r.invoice.id); void reload(); }} />
+            onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
         : place.at === "one" ? <InvoicePage id={place.id} version={shown.version} onGone={() => toList()} onBack={() => toList(place.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
             onPaid={(of) => setDialog({ kind: "pay", of })} onUnpay={(o, payment) => void attempt(() => api.call("invoices.payment.remove.v1", { id: o.id, payment }))} onEdit={(of) => (of.sentOn ? setDialog({ kind: "sent", of }) : toForm(of))}
             onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} />

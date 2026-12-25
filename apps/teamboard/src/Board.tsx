@@ -2,6 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MAKE_APP_LABEL, mini } from "@mini/sdk";
+import { mineId } from "@mini/sdk/linked";
 import { openTeamRules } from "./ViaPill";
 import { SHOW_TASK, shownId } from "@mini/sdk/showItem";
 import { tellFirstDone } from "@mini/sdk/firstDone";
@@ -25,6 +26,7 @@ import { completionPending, type PendingCompletion } from "./completionPending";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
 import { CardFaces, OpenBy, useOpenTasksBy } from "./presence";
 import { boardDoneColumn, reviewMoveReason } from "./core";
+import { taskLinkKey } from "./linkedTasks";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, NoMatches, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
@@ -852,8 +854,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else if (personal && projectParam(args)) setProjectOpen(true);
     else { const sent = readWork(args, (args as { redelivered?: unknown } | undefined)?.redelivered !== true); if (sent) { wantWork.current = sent; setWantTick((n) => n + 1); } }
   }), [personal]);
-  // A task or a request form a teammate linked to: Mini opened this board where the link says the task is, and gives only its key.
-  useEffect(() => mini.shared?.onOpen((key) => { const id = taskOfKey(key), form = formOfKey(key); if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), []);
+  // A task that was linked to, or a request form a teammate linked to: Mini opened this board where the link says it is, and gives only its
+  // key. A person's own and a team's have keys of their own, and one is never taken for the other.
+  useEffect(() => mini.shared?.onOpen((key) => { const id = personal ? mineId(key) : taskOfKey(key), form = formOfKey(key); if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), [personal]);
   const boardContext = (project: string | undefined) => ({ account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) });
   const unfound = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
   const missing = (id: string) => { unfound(); openRows.current?.forget(id); };
@@ -1139,6 +1142,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // Not before it is known who I am: a task of mine has its row already.
   const openRow = open && data && meId ? shownTask(open, data.board, meId) : null;
   useEffect(() => openRows.current?.show(openRow), [openRow?.id, openRow?.title, openRow?.subtitle, openRow?.mine]);
+  // Linked to items of other apps, by this person alone.
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: taskLinkKey(open.id, personal), title: open.title } : null); }, [open?.id, open?.title, personal]);
+  useEffect(() => () => mini.shared?.linkable?.(null), []);
   // An Agent beside the board can offer the open task (CONTRACT § 5, `beside.item`): its id and title, never its words.
   useEffect(() => { try { return mini.ui?.besideItem?.(open && { kind: "task", id: open.id, title: open.title }); } catch { return undefined; /* not hosted */ } }, [open?.id, open?.title]);
 
@@ -2467,7 +2473,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <TaskSheet presenceRoom={presenceRoom} reads={reads} following={onlyHere(open.id) ? null : <FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
-            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
+            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
           meetings={meetings} linkedWork={<><LinkedWork key={open.id} links={links.get(open.id) ?? []} times={meetings} today={today} canWrite={canLink} personal={personal} names={names} fresh={freshWork}
             onRemove={(l) => (isPrivate(l) ? mine.remove(l) : linked.remove(l))} onPutBack={(l) => (isPrivate(l) ? mine.putBack(l) : linked.putBack(l))}
             onOpen={(l) => openAny(linkNow(l, meetings), { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} /><TaskCode task={open} /></>} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} talk={talk} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
@@ -2487,13 +2493,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
             focusBeside(id); setOpenId(null); origins.forget(id); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d));
             // The bar says it was deleted and takes it back; a linked card's other places are more than the bar can say.
             const asker = no === undefined ? undefined : forms.requests.get(id)?.person, deleted = surface.deleted(id);
-            const linkedElsewhere = !!surface.linkOf(id), words = asker ? `Turned down ${open.title}. ${open.createdBy.name} is told.` : deleted;
+            const linkedElsewhere = !!surface.linkOf(id), told = !!asker && follows.reaches(asker), words = asker ? `Turned down ${open.title}.${told ? ` ${open.createdBy.name} is told.` : ""}` : deleted;
             if (asker) {
               follows.hear({ task: open, asker, no: no ?? "" });
               void forms.turnDown(open, no ?? "").then((kept) => { if (!kept) mini.ui.toastError(`${open.createdBy.name} will not see this under “Your requests”. Check your connection.`); });
             }
             const canBring = was ? !!local?.api.restoreTask : !personal && !!can.restore;
-            if (canBring) { setUndo({ kind: "delete", id, title: was?.task.title ?? open.title, deleted: was ?? null, from: openFrom, ...(asker ? { asker: open.createdBy.name } : {}), expires: Date.now() + UNDO_DELETE_MS }); say(`${words.replace(/\.$/, "")}. Press Z to undo.`); }
+            if (canBring) { setUndo({ kind: "delete", id, title: was?.task.title ?? open.title, deleted: was ?? null, from: openFrom, ...(asker ? { asker: told ? open.createdBy.name : "" } : {}), expires: Date.now() + UNDO_DELETE_MS }); say(`${words.replace(/\.$/, "")}. Press Z to undo.`); }
             else if (activeUndo.current?.id === id) setUndo(null);
             // Undo brings the task back with what is linked to it; the links of one that stays deleted go on a later opening.
             if (!canBring) { linked.forget(id); follows.forget(id); }

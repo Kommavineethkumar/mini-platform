@@ -280,6 +280,7 @@
               "host.desktop",
               "skills.write",
               "shell.launcher",
+              "shell.settings",
               "web.pdf",
               "net.listen"
             ]
@@ -952,6 +953,7 @@
           "host.desktop",
           "skills.write",
           "shell.launcher",
+          "shell.settings",
           "web.pdf",
           "net.listen"
         ]

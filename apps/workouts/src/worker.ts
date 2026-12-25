@@ -1,22 +1,25 @@
 // The actions of Workouts. The one place that writes: the view, the launcher and the Agent all come through here, so they
 // follow the same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
+import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
 import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { toCsv } from "./csv";
-import { dayOf, isDay, monthOf, onDay } from "./days";
+import { dayOf, dayTitle, isDay, monthOf, onDay } from "./days";
 import { type FileInput, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack as takeBackImport } from "./importActions";
 import { byName, COMMON, type Exercise, findExact, meantBy, NAME_MAX, nameKey, oneLine, STARTERS } from "./exercises";
 import { type Best, bests, type Entry } from "./history";
 import { LINE_MAX, readLine } from "./line";
 import { checkSet, counted, isBlank, isKind, isWhole, KIND_WORDS, type Kind, misfit, type SetVals, type Units } from "./sets";
 import { change, changeCurrent, type Draft, eachMonth, type Kept, lastDays, lastTimes, listMonths, lookFor, monthsWith, read, refuse, isWeekStart, REST_MAX, type Setup } from "./store";
-import { doneItems, firstSets, ITEMS_MAX, type Item, type Last, newestFirst, NOTE_MAX, type OpenItem, type Plan, type PlanItem, PLANS_MAX, SETS_MAX, type Target, titleOf, TITLE_MAX, type UnderWay, type Workout } from "./workout";
+import { doneItems, firstSets, ITEMS_MAX, type Item, type Last, nameIn, newestFirst, NOTE_MAX, type OpenItem, type Plan, type PlanItem, PLANS_MAX, SETS_MAX, type Target, titleOf, TITLE_MAX, type UnderWay, type Workout } from "./workout";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 export interface Saved { workout: WorkoutOut; message: string; undo?: Undo }
+/** `already`: it was there, asked for again by an assistant, and nothing was added. */
+export type Added = Omit<Saved, "undo"> & { undo: Undo | null; already?: true };
 export interface Done { message: string; undo?: Undo }
 
 export interface ItemInput { id?: string; name?: string; kind?: Kind; sets: SetVals[] }
@@ -28,7 +31,7 @@ export interface LastOut extends Last { exercise: string }
 export interface CurrentOut { current: UnderWay | null; exercises: Exercise[]; last: LastOut[] }
 
 export type Actions = {
-  "workouts.log.v1": { input: { text?: string; date?: string; name?: string; note?: string; exercises?: ItemInput[] }; output: Saved };
+  "workouts.log.v1": { input: { text?: string; date?: string; name?: string; note?: string; exercises?: ItemInput[] }; output: Added };
   "workouts.recent.v1": { input: { limit?: number; before?: string }; output: { workouts: WorkoutOut[]; thisWeek: number; next?: string; text: string } };
   "workouts.get.v1": { input: { id: string }; output: { workout: WorkoutOut } };
   "workouts.update.v1": { input: { id: string; date?: string; name?: string; note?: string; exercises?: ItemInput[] }; output: Saved };
@@ -51,6 +54,7 @@ export type Actions = {
   "workouts.setup.get.v1": { input: Record<string, never>; output: SetupOut };
   "workouts.setup.set.v1": { input: { weightUnit?: Units["weight"]; distanceUnit?: Units["distance"]; restSeconds?: number; guess?: boolean; weekStart?: number }; output: SetupOut };
   "workouts.export.v1": { input: Record<string, never>; output: { name: string; csv: string; rows: number; workouts: number } };
+  "workouts.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "workouts.copy.list.v1": { input: Record<string, never>; output: { copies: CopyOut[] } };
   "workouts.copy.restore.v1": { input: { id: string }; output: { added: number; message: string } };
   "workouts.copy.file.v1": { input: { id: string }; output: { name: string; text: string } };
@@ -68,6 +72,10 @@ const RECENT = 20, RECENT_MAX = 200, HISTORY = 20, HISTORY_MAX = 2000;
 const GLANCE_MONTHS = 2;
 
 const today = (): string => dayOf(new Date());
+/** Asked by an assistant. The same asked for twice is there once then; a person who types it twice gets two. */
+const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
+/** Everything a person would read on it. */
+const plain = (w: Workout): string => JSON.stringify([w.date, w.name, w.note, w.items.map((i) => [i.ex, i.sets.map((s) => Object.entries(s).sort(([a], [b]) => (a < b ? -1 : 1)))])]);
 const newId = (kind: string): string => `${kind}_${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`;
 const howMany = (v: unknown, usual: number, most: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(most, Math.max(1, Math.floor(v))) : usual);
 const gone = (what: string): Error => refuse(`That ${what} is not here any more.`, "not_found");
@@ -232,11 +240,13 @@ export default defineWorker<Actions>({
     const first = line === null ? null : readLine(line, kept.exercises, kept.setup.units, now);
     if (first && !first.ok) throw refuse(first.help);
     const date = input.date === undefined ? (first?.ok ? first.date : now) : dayGiven(input.date);
-    return change(ctx, [monthOf(date)], (d) => {
+    return change<Added>(ctx, [monthOf(date)], (d) => {
       const said = line === null ? null : readLine(line, d.exercises, d.setup.units, now);
       if (said && !said.ok) throw refuse(said.help);
       const items = [...(said?.items.map((i) => ({ ex: join(d, i.exercise).id, sets: i.sets })) ?? []), ...(input.exercises === undefined ? [] : itemsGiven(d, input.exercises))];
       const w: Workout = { id: newId("w"), date, at: Date.now(), name: input.name === undefined ? "" : textOf(input.name, "name", TITLE_MAX), note: input.note === undefined ? said?.note ?? "" : textOf(input.note, "note", NOTE_MAX, true), items };
+      const there = assists(ctx) ? d.months.get(monthOf(date))?.find((x) => plain(x) === plain(w)) : undefined;
+      if (there) return { workout: out(d, there), message: "That workout is written down already.", already: true, undo: null };
       d.put(w);
       const shown = d.setup.units;
       d.setup = typedUnits(d.setup, w);
@@ -516,6 +526,17 @@ export default defineWorker<Actions>({
     return { name: "workouts.csv", ...toCsv(all), workouts: all.length };
   },
 
+  // What was done says something of a person's health: only what it is called and its day.
+  async "workouts.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const ask = parseLinkedAsk(input), most = "keys" in ask ? ask.keys.length : ask.limit, now = today(), { plans, exercises } = await read(ctx);
+    const found = linkedItems(input, plans.map((p) => ({ key: mineKey(p.id), title: p.name, kind: "Workout plan" }))).items;
+    if (found.length < most) await eachMonth(ctx, await listMonths(ctx), (_m, workouts) => {
+      found.push(...linkedItems(input, workouts.map((w): LinkedItem => ({ key: mineKey(w.id), title: titleOf(w.name, w.items.map((i) => nameIn(exercises, i.ex))), kind: "Workout", detail: dayTitle(w.date, now) }))).items);
+      return found.length >= most;
+    });
+    return { items: found.slice(0, most) };
+  },
   async "workouts.copy.list.v1"(_input, ctx) { return { copies: await listCopies(ctx) }; },
   async "workouts.copy.restore.v1"(input, ctx) { return bringBack(ctx, input?.id); },
   async "workouts.copy.file.v1"(input, ctx) { return copyFile(ctx, input?.id); },

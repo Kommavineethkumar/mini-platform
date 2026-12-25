@@ -1,6 +1,6 @@
 // Connect a phone through a connected or custom portal, or a direct link, then show
 // the QR code, link and code, rotate or stop sharing, and revoke paired phones.
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, ConnectionPill, Icon, Pill, Spinner, encodeQr, qrPath, useFocusScope } from "@mini/kit";
 import type { PairingStatus, StartPairingRequest } from "../protocol";
 import { fmtCountdown, friendlyError } from "../model";
@@ -63,6 +63,8 @@ function isPortalUrl(value: string): boolean {
 /** How long a phone may stay paired, in minutes and in words. */
 const STAYS = [[30, "30 minutes"], [240, "4 hours"], [720, "12 hours"], [1440, "24 hours"]] as const;
 
+const BAD_ADDRESS = "Enter the HTTPS portal base URL, such as https://mini.example.com, without a path.";
+
 /** `waiting`: what is kept for the phone (Send to my phone), newest first. It goes to the phone paired here. */
 export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClose: () => void; waiting?: readonly Pick<PhoneItem, "title" | "seen">[] }) {
   const api = ctl.source.pairing;
@@ -78,6 +80,8 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
   const [selectedApps,setSelectedApps] = useState<string[]>([]);
   const [custom, setCustom] = useState("");
   const [copied, setCopied] = useState(false);
+  /** What a press here or a phone did, for a screen reader: said in a line that is there from the start. */
+  const [said, setSaid] = useState("");
   // "More options" folds the duration and the other-network (relay) choices away.
   const [moreOpen, setMoreOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -125,10 +129,13 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
 
   const endOf = (d: PairingStatus["devices"][number]) => { const at = p ? phoneEnds(d, p) : null; return at === null ? "" : ` · connected until ${untilWords(at, Date.now())}`; };
 
-  async function act(label: string, fn: () => Promise<PairingStatus>) {
+  const joinedSaid = joined ? `${joined.name} is connected.${kept && shows(p?.scope) ? ` ${kept.what} ${kept.many ? "are" : "is"} ${kept.seen ? "on it now" : `on ${kept.many ? "their" : "its"} way to it`}.` : " You can close this and use Mini from your phone."}` : "";
+  useEffect(() => { if (joinedSaid) setSaid(joinedSaid); }, [joinedSaid]);
+
+  async function act(label: string, fn: () => Promise<PairingStatus>, done?: (now: PairingStatus) => string) {
     if (!activeDialog.current || changingPairing.current) return;
-    changingPairing.current = true; setBusy(label); setError(null);
-    try { await fn(); } catch (e) { if (activeDialog.current) setError(friendlyError(e)); }
+    changingPairing.current = true; setBusy(label); setError(null); setSaid("");
+    try { const now = await fn(); if (done && activeDialog.current) setSaid(done(now)); } catch (e) { if (activeDialog.current) setError(friendlyError(e)); }
     finally { changingPairing.current = false; if (activeDialog.current) setBusy(null); }
   }
   const start = (req: StartPairingRequest, label: string) => act(label, () => api!.start({ ttlMinutes: 10, scope, deviceTtlMinutes:duration, selectedApps, ...req }));
@@ -137,7 +144,7 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
   const link = candidate && isPhoneUrl(candidate) ? candidate : null;
   const copy = async () => {
     if (!link) return;
-    try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1600); }
+    try { await navigator.clipboard.writeText(link); setCopied(true); setSaid("Link copied."); setTimeout(() => { setCopied(false); setSaid((now) => (now === "Link copied." ? "" : now)); }, 1600); }
     catch { setError("Could not copy. Select the link and copy it yourself."); }
   };
 
@@ -150,13 +157,14 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
           <div><strong>Connect a phone</strong><span class="muted">See and control Mini from your phone, and send things to it.</span></div>
           <button type="button" class="tb-btn icon" aria-label="Close" title="Close" onClick={close}><Icon name="x" size={14} /></button>
         </header>
+        <p class="sr-only" role="status">{said}</p>
         <div class="modal-body">
           {!api && <p class="muted">This Mini cannot connect a phone yet.</p>}
-          {error && <p class="field-err" role="alert">{error}</p>}
+          {error && <p id="pair-error" class="field-err" role="alert">{error}</p>}
           {joined ? (
-            <div class="pair-joined" role="status">
+            <div class="pair-joined">
               <span class="pair-joined-ic"><Icon name="check" size={16} /></span>
-              <span class="pair-joined-text">{joined.name} is connected.{kept && shows(p?.scope) ? ` ${kept.what} ${kept.many ? "are" : "is"} ${kept.seen ? "on it now" : `on ${kept.many ? "their" : "its"} way to it`}.` : " You can close this and use Mini from your phone."}</span>
+              <span class="pair-joined-text">{joinedSaid}</span>
               <Button size="sm" kind="primary" onClick={close}>Done</Button>
             </div>
           ) : kept && api && !p?.devices.length ? (
@@ -191,8 +199,8 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
                   </div>
                 )}
                 <div class="row-btns">
-                  <Button size="sm" icon="refresh" onClick={() => void act("rotate", () => api.rotate())} disabled={!!busy}>{busy === "rotate" ? "Getting a new code…" : "Get a new code"}</Button>
-                  <Button size="sm" kind="danger" icon="stop" onClick={() => void act("stop", () => api.stop())} disabled={!!busy}>{busy === "stop" ? "Stopping…" : "Stop sharing"}</Button>
+                  <Button size="sm" icon="refresh" onClick={() => void act("rotate", () => api.rotate(), (now) => (now.pairCode ? `The new code is ${now.pairCode}.` : "There is a new code."))} disabled={!!busy}>{busy === "rotate" ? "Getting a new code…" : "Get a new code"}</Button>
+                  <Button size="sm" kind="danger" icon="stop" onClick={() => void act("stop", () => api.stop(), () => "Sharing has stopped.")} disabled={!!busy}>{busy === "stop" ? "Stopping…" : "Stop sharing"}</Button>
                 </div>
               </div>
             </div>
@@ -220,10 +228,11 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
                   <form class="copy-row" noValidate onSubmit={(e) => {
                     e.preventDefault();
                     const u = custom.trim();
-                    if (!isPortalUrl(u) || new URL(u).protocol !== "https:") { setError("Enter the HTTPS portal base URL, such as https://mini.example.com, without a path."); return; }
+                    if (!isPortalUrl(u) || new URL(u).protocol !== "https:") { setError(BAD_ADDRESS); return; }
                     void start({ mode: "relay", relayUrl: u }, "custom");
                   }}>
-                    <input type="url" aria-label="Custom relay URL" placeholder="https://relay.example.com" value={custom} onInput={(e) => setCustom(e.currentTarget.value)} />
+                    <input type="url" aria-label="Custom relay URL" placeholder="https://relay.example.com" value={custom} aria-invalid={error === BAD_ADDRESS || undefined} aria-describedby={error === BAD_ADDRESS ? "pair-error" : undefined}
+                      onInput={(e) => { setCustom(e.currentTarget.value); if (error === BAD_ADDRESS) setError(null); }} />
                     <Button size="sm" type="submit" disabled={!!busy || !custom.trim()}>Connect through this address</Button>
                   </form>
                 </div>
@@ -242,7 +251,7 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
                     <li key={d.id} class="dev-row">
                       <Icon name="mobile" size={14} />
                       <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Another network" : "Same network"} · seen {agoWithin(d.lastSeenAt)}{endOf(d)}</span></span>
-                      <Button size="sm" kind="danger" label={`Disconnect ${d.name}`} onClick={() => void act(`revoke:${d.id}`, () => api.revoke(d.id))} disabled={!!busy}>Disconnect</Button>
+                      <Button size="sm" kind="danger" label={`Disconnect ${d.name}`} onClick={() => void act(`revoke:${d.id}`, () => api.revoke(d.id), () => `${d.name} is no longer connected.`)} disabled={!!busy}>Disconnect</Button>
                     </li>
                   ))}
                 </ul>

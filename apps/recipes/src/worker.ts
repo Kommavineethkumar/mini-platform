@@ -1,6 +1,7 @@
 // Headless Recipes actions (the host's QuickJS runtime). The views, Mini's agent, external agents and the host's
 // scheduler all go through these. Storage is `storage.kv` (per app × workspace); steps call other apps' actions
 // through the dispatcher as this app, so the person's rules apply.
+import { linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker } from "@mini/sdk/worker";
 import {
   expectedProblem,
@@ -15,6 +16,8 @@ import {
   undoDelete,
   undoPause,
   undoSkip,
+  standsAt,
+  stoodBack,
   undoRecipeDeleted,
   undoRecipeReplaced,
   undoRecipeSaved,
@@ -163,6 +166,10 @@ import { countOnly, isPrivateRead, personStarted, personsRoutine, saidWho } from
 import { asAsked, fromTeamIn, teamNote } from "./teamAsks";
 import { NOT_IN_YOUR_PLACE, anotherApp, changesRecipes, forAnotherApp, isTeamStep, savedByOf, startedByOf, startsAgent, startsOwn, teamSaveRefused, withoutTeam } from "./teamSteps";
 import { recipePageLinks } from "./pageLinks";
+import { scheduleWords } from "./routineWords";
+import { roomHere } from "@mini/sdk/teamCopy";
+import { TEAM_ROOM, teamList } from "./teamRecipes";
+import { resultList } from "./teamResults";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
@@ -172,10 +179,10 @@ import { LIST_OUTPUT_MAX, keepListRuns, readListPart } from "./listRuns";
 import { notInList, stopsInside } from "./runsAnother";
 import { LIST_RAN, begins, ended, mayRunAgain, nothingLeft } from "./listRest";
 import type { SidebarEntry, WidgetData } from "@mini/types";
-import { canRead } from "./stored";
+import { canRead, filled } from "./stored";
 
 /** What is stored under a key, or null when it is not there or cannot be read (stored.ts): one damaged value takes nothing else along. */
-const readable = <T>(key: string, v: T | null | undefined): T | null => (canRead(key, v) ? v ?? null : null);
+const readable = <T>(key: string, v: T | null | undefined): T | null => (v === undefined || v === null || !canRead(key, v) ? null : filled(key, v));
 const kv = {
   async get<T>(ctx: WorkerCtx, key: string): Promise<T | null> {
     const r = await ctx.cap<{ value?: T | null }>("storage.kv", "get", { key });
@@ -1252,7 +1259,7 @@ async function listedNow(ctx: WorkerCtx) {
   const { routines, pause } = await reconciledRoutines(ctx);
   // Only the person gets what a run found in a document (readInside.ts), and no other app what it was told by their team.
   const mine = mayReadHere(ctx.actor, ctx.task, false), other = callerOf(ctx).startsWith("app:");
-  const listed = mine ? routines : routines.map((r) => ({ ...r, history: r.history.map(withoutFound).map((h) => (other ? withoutTeam(h) : h)) }));
+  const listed = routines.map(({ stands: _, ...r }) => (mine ? r : { ...r, history: r.history.map(withoutFound).map((h) => (other ? withoutTeam(h) : h)) }));
   return { routines: listed, ...(isPaused(pause, Date.now()) ? { paused: pausedNow(pause) } : {}) };
 }
 
@@ -2345,6 +2352,22 @@ export default withWholeText(defineWorker<RecipesActions>({
   },
 
   /**
+   * What a recipe or a routine is called, for links from other apps (developer/linked-items.md): never what starts a routine but its
+   * times, since that can name a folder or a page. What the team shares is told to the person alone: no action here tells an agent of it.
+   */
+  async "recipes.linked.items.v1"(input, ctx) {
+    const who = whoAsksLinked(ctx.actor, ctx.task);
+    const [recipes, routines, team] = await Promise.all([allRecipes(ctx), listRoutinesOnly(ctx), who === "person" ? roomHere(ctx, TEAM_ROOM, () => null).then((r) => r?.entries ?? []) : []]);
+    return linkedItems(input, [
+      ...recipes.filter((r) => !r.builtin).map((r) => ({ key: mineKey(r.id), title: r.title, kind: "Recipe" })),
+      ...routines.map((r) => ({ key: mineKey(r.id), title: r.label, kind: "Routine", detail: scheduleWords(r.schedule) })),
+      ...teamList(team, "").map((t) => ({ key: t.key, title: t.opened.recipe.title, kind: "Recipe", detail: "Shared with your team" })),
+      ...resultList(team, "").map((r) => ({ key: r.key, title: r.title, kind: "Result", detail: "Shared with your team" })),
+      ...recipes.filter((r) => r.builtin).map((r) => ({ key: mineKey(r.id), title: r.title, kind: "Recipe", detail: "Ready-made" })),
+    ]);
+  },
+
+  /**
    * Something happened in an app (sdk/js/src/routineEvents.ts). Each enabled routine that waits for it is started through the
    * host, which runs it afterwards, so the app that sent this is answered at once and a run still going is never doubled.
    */
@@ -2624,19 +2647,19 @@ export default withWholeText(defineWorker<RecipesActions>({
     ].filter(Boolean);
     return {
       routine: next, runs: describeWhen(next), ...(schedule ? { schedule } : {}),
-      ...(keptAt !== undefined ? { undo: undoUpdate(next, keptAt) } : {}), ...(told.length ? { note: told.join(" ") } : {}),
+      ...(keptAt !== undefined ? { undo: undoUpdate(next, r, keptAt) } : {}), ...(told.length ? { note: told.join(" ") } : {}),
     };
   },
 
   async "recipes.routine.pause.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
     unchangedSince(input?.expectedRoutine, r);
-    const next: Routine = { ...r, enabled: false, updatedAt: Date.now() };
+    const next: Routine = stoodBack({ ...r, enabled: false, updatedAt: Math.max(Date.now(), (r.updatedAt ?? 0) + 1) }, input?.expectedRoutine ?? (r.enabled ? undefined : { was: standsAt(r) }));
     delete next.pausedReason;
     await saveRoutine(ctx, next);
     await hostSet(ctx, next).catch((e) => { if (errCode(e) !== "not_found") throw e; });
     // One undo from the bar (undo.ts): the shell keeps it only for a change the person ran from the bar, and runs it only on a press.
-    const undo = undoPause(next, r.enabled);
+    const undo = undoPause(next, r);
     return { routine: next, undo: undo ?? null };
   },
 
@@ -2652,14 +2675,14 @@ export default withWholeText(defineWorker<RecipesActions>({
     }
     unchangedSince(input?.expectedRoutine, r);
     if (!r.enabled && onceOver(r, Date.now())) throw Object.assign(new Error("Its one date is over. Choose a new one in Recipes to run it again."), { code: "conflict", detail: { routine: r.id } });
-    const next: Routine = { ...(coverOver(r, Date.now()) ? withoutEnd(r) : r), enabled: true, updatedAt: Date.now() };
+    const next: Routine = stoodBack({ ...(coverOver(r, Date.now()) ? withoutEnd(r) : r), enabled: true, updatedAt: Math.max(Date.now(), (r.updatedAt ?? 0) + 1) }, input?.expectedRoutine ?? (r.enabled ? { was: standsAt(r) } : undefined));
     delete next.pausedReason;
     delete next.ranOnce;
     await checkChain(ctx, next, "conflict");
     if (!r.enabled) delete next.skipUntil; // turned on again: it runs from now
     await saveRoutine(ctx, next);
     await hostSet(ctx, next);
-    const undo = undoResume(next, !r.enabled);
+    const undo = undoResume(next, r);
     return { routine: next, undo: undo ?? null };
   },
 
@@ -2682,9 +2705,9 @@ export default withWholeText(defineWorker<RecipesActions>({
       if (input?.until === undefined && next === undefined) throw Object.assign(new Error("When this routine runs next is not known, so there is nothing to skip."), { code: "conflict" });
       until = input?.until ?? (next === undefined ? undefined : next + 1);
     }
-    const next: Routine = { ...rest, ...(until === undefined ? {} : { skipUntil: until }), updatedAt: Math.max(now, (r.updatedAt ?? 0) + 1) };
+    const next: Routine = stoodBack({ ...rest, ...(until === undefined ? {} : { skipUntil: until }), updatedAt: Math.max(now, (r.updatedAt ?? 0) + 1) }, input?.expectedRoutine);
     await saveRoutine(ctx, next);
-    return { routine: next, undo: undoSkip(next, was) };
+    return { routine: next, undo: undoSkip(next, r, was) };
   },
 
   /** Run now. The host's scheduler does it, so a run that is still going is skipped and failures are counted like scheduled ones. */
@@ -2769,12 +2792,12 @@ export default withWholeText(defineWorker<RecipesActions>({
       const no = editRestoreProblem(k, keptAt, who, now);
       if (no || !k) throw Object.assign(new Error(no?.message ?? "That is no longer kept."), { code: no?.code ?? "not_found", detail: { routine: id } });
       unchangedSince(input.expectedRoutine, r);
-      let back: Routine = { ...editUndone(r, k), updatedAt: Math.max(now, (r.updatedAt ?? 0) + 1) };
+      let back: Routine = stoodBack({ ...editUndone(r, k), updatedAt: Math.max(now, (r.updatedAt ?? 0) + 1) }, input.expectedRoutine);
       if (back.enabled && onceOver(back, now)) back = { ...back, enabled: false, pausedReason: onceMissedWords(back, now) };
       const again = await keepEdit(ctx, r, who);
       await saveChanged(ctx, r, back);
       await kv.del(ctx, keptEditKey(id, k.keptAt)).catch(() => undefined);
-      return { routine: back, ...(again !== undefined ? { undo: undoUpdate(back, again) } : {}) };
+      return { routine: back, ...(again !== undefined ? { undo: undoUpdate(back, r, again) } : {}) };
     }
     const kept = await kv.get<KeptRoutine<Routine, RunRecord>>(ctx, KEY.kept + id);
     const existsNow = (await kv.get<Routine>(ctx, KEY.routine + id)) !== null;
@@ -2784,7 +2807,8 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (kept.routine.note && noteRoutineOf(await listRoutinesOnly(ctx), kept.routine.note.noteId)) {
       throw Object.assign(new Error("That note has another schedule now, so nothing was put back."), { code: "conflict", detail: { routine: id } });
     }
-    let routine: Routine = { ...kept.routine, id, updatedAt: Date.now() };
+    // It stands as it was when it was deleted, so what was changed on it before can be taken back next.
+    let routine: Routine = stoodBack({ ...kept.routine, id, updatedAt: Date.now() }, { was: standsAt(kept.routine) });
     delete routine.nextSlot;
     if (routine.enabled && onceOver(routine, Date.now())) routine = { ...routine, enabled: false, pausedReason: onceMissedWords(routine, Date.now()) };
     await checkChain(ctx, routine, "conflict");

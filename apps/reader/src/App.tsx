@@ -27,6 +27,7 @@ import { FindAll } from "./findall/FindAll";
 import { useFindAll, type FindAllApi } from "./findall/useFindAll";
 import { ProjectShelf, type MarksList } from "./shelf/Shelf";
 import { useKeepPages } from "./shelf/keep";
+import { linkedPath, useLinkable } from "./linked";
 import { markCurrent, Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchCommentKey, matchKey, shownKeys, type CommandId } from "./keys";
 import { CopySourceError, ReaderSession, type DocState } from "./session";
@@ -735,6 +736,7 @@ export function App() {
     };
   }, [flushPrefs]);
   useEffect(() => { try { mini.ui?.setTitle?.(...readerTitle(ready, s.title, s.page, s.pages)); } catch { /* not hosted */ } }, [ready, s.title, s.page, s.pages]);
+  useLinkable(ready && session.inThisWorkspace() ? s.path : "", s.title || s.name);
   // An Agent beside the PDF can offer it (CONTRACT § 5, `beside.item`): its path and title, never its words. One from outside the workspace has no path.
   useEffect(() => { try { return mini.ui?.besideItem?.(ready && s.path ? { kind: "document", path: s.path, title: s.title || s.name } : null); } catch { return undefined; /* not hosted */ } }, [ready, s.path, s.title, s.name]);
   const announceTimer = useRef<{ timer: ReturnType<typeof setTimeout>; actionGeneration?: number }>();
@@ -1027,6 +1029,17 @@ export function App() {
   const [linkedRow, setLinkedRow] = useState<{ review: string; id: string }>();
   /** A teammate's link to a review, or to a comment in one, from Mini: only ids, or null when it was none. The newest copy opens, or the one the comment is on, as a review link does. */
   const sharedOpening = useRef<symbol>();
+  /** One of the person's own PDFs, from what it is linked to in another app. The newest link opens. */
+  async function openLinked(id: string) {
+    const request = Symbol(), context = activeContext();
+    sharedOpening.current = request;
+    setNotice("");
+    try {
+      const path = await linkedPath(id, context?.workspace);
+      if (sharedOpening.current !== request || !sameWorkspace(context, activeContext())) return;
+      if (path) await session.openPath(path); else setNotice("That PDF is not in Reader’s list any more.");
+    } catch (e) { setNotice(explain(e)); }
+  }
   async function openSharedReview(to: { reviewId: string; commentId?: string } | null) {
     const request = Symbol();
     sharedOpening.current = request;
@@ -1167,7 +1180,7 @@ export function App() {
     announce: (words) => setArrived((was) => (was === words ? `${words}\u00a0` : words)) });
   const sharedWords = useRef<{ id: string; words: string }>();
   // Not while presenting: what is shown to a room of people is not told to the team as well.
-  const discussion = useSharedReview({ view: commentRefresh && !live.denied && !presenting ? activeReview?.view : undefined, open: (to) => void openSharedReview(to), shared: sharedWords });
+  const discussion = useSharedReview({ view: commentRefresh && !live.denied && !presenting ? activeReview?.view : undefined, open: (to) => void openSharedReview(to), mine: (id) => void openLinked(id), shared: sharedWords });
   // See a review through (Labs: the Reader's `labsReviewWork`; reviewwork/): how the tasks made from its comments stand.
   const workOn = labs.on.reviewWork && commentRefresh && !live.denied && !presenting ? activeReview?.view : undefined, work = useReviewWork(workOn);
   const follow = useFollowPerson({
@@ -1816,7 +1829,7 @@ export function App() {
     escape: () => {
       const L = layers.current;
       if (L.presenting) leavePresenting();
-      else if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { closeFind(); } else if (follow.on) follow.stop(); else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
+      else if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { closeFind(); } else if (follow.on) follow.stop(); else if (study.open) study.setOpen(false); else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
       else if (labs.brief) labs.unlight();
     },
   };
@@ -2420,6 +2433,8 @@ function PasswordForm({ name, retry, onSubmit, onCancel }: { name: string; retry
   const password = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const why = useId();
+  // The browser honours autofocus once for a page, so the box that comes back after a wrong password asks for the keyboard itself.
+  useLayoutEffect(() => { if (retry || document.hasFocus()) password.current?.focus(); }, []);
   return (
     <form class="center" onSubmit={(e) => {
       e.preventDefault();

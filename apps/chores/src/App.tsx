@@ -24,7 +24,7 @@ import { PutOffDialog } from "./PutOffDialog";
 import { clock } from "./remind";
 import { RemindDialog, useReminder } from "./RemindDialog";
 import { ShareDialog } from "./ShareDialog";
-import { shareOwn } from "./shareOwn";
+import { movedTo, shareOwn } from "./shareOwn";
 import { SharedChores } from "./SharedChores";
 import { waitsFor } from "./shared";
 import { focusLine, StartLine } from "./StartLine";
@@ -81,11 +81,11 @@ export function App() {
     { value: "yours", label: "Yours" }, { value: "shared", label: <><span class="ch-place">{shared.place}</span>{yourTurn > 0 && <span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span>}</> }]} />;
   return shared && side === "shared"
     ? <SharedChores key={team?.key} shared={shared} today={own.list?.today ?? ""} switcher={switcher} reminding={reminding} own={own.list?.chores ?? []} onShareOwn={(rows) => shareOwn(rows, shared, own.reload)} wanted={wanted} onWanted={() => setWanted(null)} />
-    : <OwnChores own={own} shared={shared} switcher={switcher} reminding={reminding} asked={asked} onAsked={() => setAsked(null)} linked={linked} onLinked={() => setLinked(null)} brought={brought} onBrought={() => setBrought(null)} />;
+    : <OwnChores own={own} shared={shared} switcher={switcher} reminding={reminding} asked={asked} onAsked={() => setAsked(null)} linked={linked} onLinked={() => setLinked(null)} onMoved={(key) => { setSide("shared"); setWanted(key); }} brought={brought} onBrought={() => setBrought(null)} />;
 }
 
-function OwnChores({ own: { list, version, error, reload }, shared, switcher, reminding: [reminder, setReminder], asked, onAsked, linked, onLinked, brought, onBrought }: {
-  own: Loaded; shared?: Shared; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; asked: string | null; onAsked: () => void; linked: string | null; onLinked: () => void; brought: BroughtFile[] | null; onBrought: () => void;
+function OwnChores({ own: { list, version, error, reload }, shared, switcher, reminding: [reminder, setReminder], asked, onAsked, linked, onLinked, onMoved, brought, onBrought }: {
+  own: Loaded; shared?: Shared; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; asked: string | null; onAsked: () => void; linked: string | null; onLinked: () => void; onMoved: (key: string) => void; brought: BroughtFile[] | null; onBrought: () => void;
 }) {
   const wide = useWide();
   const [openId, setOpenId] = useState(asked);
@@ -109,7 +109,8 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   useEffect(() => {
     if (linked === null || !list) return;
     onLinked();
-    if (list.chores.some((c) => c.id === linked)) setOpenId(linked); else failed(new Error("That chore is not there any more."));
+    if (list.chores.some((c) => c.id === linked)) { setOpenId(linked); return; }
+    void movedTo(linked).catch(() => null).then((key) => (key ? onMoved(key) : failed(new Error("That chore is not there any more."))));
   }, [linked, list]);
   useEffect(() => { if (list) mini.ui.setTitle(TITLE, !list.chores.length ? undefined : list.due ? `${list.due} due` : "Nothing due"); }, [list]);
   // Nothing of a person's own list has a name for anyone else.

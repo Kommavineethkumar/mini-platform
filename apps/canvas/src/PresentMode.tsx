@@ -188,6 +188,9 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
       // Space and Enter on a control press it; everywhere else they go on.
       if (inControl && (e.key === " " || e.key === "Enter")) { e.stopPropagation(); return; }
       e.stopPropagation();
+      // Notes longer than their box scroll with the up and down arrows once the keyboard is in them; every other key still turns the slide.
+      const say = t?.closest?.(".canvas-notes-say");
+      if (say && (e.key === "ArrowUp" || e.key === "ArrowDown") && say.scrollHeight > say.clientHeight + 1) return;
       if (NEXT.has(e.key)) {
         e.preventDefault();
         if (!e.repeat || (e.key !== " " && e.key !== "Enter")) go(e.shiftKey && e.key === " " ? -1 : 1);

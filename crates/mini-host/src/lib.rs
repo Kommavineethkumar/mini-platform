@@ -60,7 +60,9 @@ pub mod listing;
 pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
+mod mcp_oauth;
 mod mcp_setup;
+mod mcp_sign_in;
 mod mcp_tools;
 mod mcp_wire;
 pub mod metrics;
@@ -94,6 +96,7 @@ pub mod portal_gateway; // the org model gateway summary cached per org, lent to
 pub mod live_entries; // CONTRACT § 3.11: the live entries that are up, for a shell that starts or comes back
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod launcher; // the core setting `launcher` and the capability `shell.launcher`: aliases, pins, own commands
+pub mod everyday; // the capability `shell.settings`: the everyday settings an agent may change for the person
 pub mod quicklinks; // the core setting `palette.quicklinks`: the palette's own links, checked on write
 pub mod protect;
 pub mod receipts;

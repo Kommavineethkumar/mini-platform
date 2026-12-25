@@ -251,7 +251,9 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
                 {proposal !== undefined && (
                   <section class="bot-create-proposal" aria-label="Proposed instructions">
                     <div class="lbl">Proposed instructions</div>
-                    <div class="bot-create-proposal-text">{proposal}</div>
+                    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+                    {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
+                    <div class="bot-create-proposal-text" role="group" aria-label="The proposed text" tabIndex={0}>{proposal}</div>
                     <div class="bot-create-row">
                       <Button size="sm" kind="primary" onClick={() => { edit({ instructions: proposal }); setProposal(undefined); }}>Keep</Button>
                       <Button size="sm" onClick={() => setProposal(undefined)}>Discard</Button>

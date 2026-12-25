@@ -32,6 +32,18 @@ describe("palette ranking", () => {
     expect(rankItems(items, "start term").map((x) => x.id)).toEqual(["a1"]);
     expect(rankItems(items, "start zzz")).toEqual([]);
   });
+  it("reads a question for the words that count, and never lists by the small ones alone", () => {
+    const rows: PaletteItem[] = [
+      { id: "here", kind: "view", title: "Here now", sub: "Teammates online now", keywords: ["who", "online"] },
+      { id: "files", kind: "app", title: "Files" },
+      { id: "todo", kind: "app", title: "Board", keywords: ["to do"] },
+    ];
+    const ids = (q: string) => rankItems(rows, q).map((x) => x.id);
+    for (const q of ["who is online", "who's online", "who\u2019s online", "who are online"]) expect([q, ids(q)]).toEqual([q, ["here"]]);
+    expect(ids("the files")).toEqual(["files"]);
+    expect(ids("to do")).toEqual(["todo"]);
+    expect([ids("is the"), ids("the zebra")]).toEqual([[], []]);
+  });
   it("matches ids, keywords and fuzzy subsequences", () => {
     expect(rankItems(items, "notes.create")[0].id).toBe("a3");
     expect(rankItems(items, "theme")[0].id).toBe("s2");

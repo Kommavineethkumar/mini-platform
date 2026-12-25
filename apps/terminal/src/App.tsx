@@ -2,6 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
+import { textScaleNow } from "@mini/kit/src/textScale";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion, type DeskProject } from "@mini/kit";
 import { tookOf } from "./cmdLog";
 import { cmdPill, commandAlert, commandSaid, withTimes, type CmdRun } from "./cmdStatus";
@@ -30,7 +31,7 @@ import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { commandAndOutput } from "./copyBlock";
 import { lineCount, pastePreview } from "./paste";
 import { dropPlan, shellKind, type Dropped } from "./drop";
-import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
+import { DEFAULT_PROFILE, exportName, exportText, readProfile, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
@@ -45,6 +46,7 @@ import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { madeFor } from "./task";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
+import { withUnread } from "./unread";
 import { syncKeepShells } from "./keepShells";
 import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
 import { aroundSelection, outputRequest } from "./sendTo";
@@ -433,12 +435,15 @@ export function App() {
   const patternsRef = useRef(patterns);
   const [patternsState, setPatternsState] = useState<"loading" | "ready" | "unavailable">("loading");
   const [patternsRead, setPatternsRead] = useState(0);
+  /** As they were read or saved last, with what cannot be read among them. */
+  const storedPatterns = useRef<unknown>(undefined);
   const [agentsOpen, setAgentsOpen] = useState(false);
   useEffect(() => {
     let active = true;
     setPatternsState("loading");
     void mini.kv.get<unknown>(AGENT_COMMANDS_KEY).then((raw) => {
       if (!active) return;
+      storedPatterns.current = raw;
       patternsRef.current = readPatterns(raw);
       setPatterns(patternsRef.current);
       setPatternsState("ready");
@@ -446,15 +451,16 @@ export function App() {
     return () => { active = false; };
   }, [patternsRead]);
   const savePatterns = async (next: AgentPattern[]) => {
-    const list = readPatterns(next);
+    const list = readPatterns(next), all = withUnread(list, storedPatterns.current, (row) => readPatterns([row]).length > 0, "Your agent commands") as AgentPattern[];
     try {
-      await mini.kv.set(AGENT_COMMANDS_KEY, list);
+      await mini.kv.set(AGENT_COMMANDS_KEY, all);
     } catch (error) {
       // A lost reply is not evidence the settings were lost. Verify the exact list without writing again.
       const saved = await mini.kv.get<unknown>(AGENT_COMMANDS_KEY).catch(() => undefined);
-      if (!Array.isArray(saved) || saved.length !== list.length ||
-          !list.every((entry, i) => saved[i]?.pattern === entry.pattern && saved[i]?.agent === entry.agent)) throw error;
+      if (!Array.isArray(saved) || saved.length !== all.length ||
+          !all.every((entry, i) => saved[i]?.pattern === entry.pattern && saved[i]?.agent === entry.agent)) throw error;
     }
+    storedPatterns.current = all;
     patternsRef.current = list;
     setPatterns(list);
     // Sessions that are already open learn the new list too; an older host that cannot take it is left alone.
@@ -1179,7 +1185,12 @@ export function App() {
   };
   const pickTeamSnippet = async (review: SnippetReview, text: string) =>
     snippetReview.current === review && !!currentPickerTarget(review) && team.put(text, () => setSnipOpen(null));
-  const saveSnippets = (next: Snippet[]) => { setSnippets(next); void kvSet(SNIPPETS_KEY, next); };
+  const saveSnippets = (next: Snippet[]) => {
+    const was = snippets;
+    setSnippets(next);
+    void mini.kv.get<unknown>(SNIPPETS_KEY).then((stored) => mini.kv.set(SNIPPETS_KEY, withUnread(next, stored, (row) => readSnippets([row]).length > 0, "Your snippets")))
+      .catch((e: unknown) => { setSnippets(was); mini.ui.toastError((e as Error | null)?.message?.includes("could not be read") ? (e as Error).message : "Your snippets could not be saved. Try again."); });
+  };
   const retryProfiles = async () => {
     if (retryingProfiles.current) return;
     retryingProfiles.current = true;
@@ -1192,7 +1203,8 @@ export function App() {
       setProfilesState("unavailable");
     } finally { retryingProfiles.current = false; }
   };
-  const saveProfiles = async (next: Profile[]) => {
+  const saveProfiles = async (list: Profile[]) => {
+    const next = withUnread(list, await mini.kv.get<unknown>(PROFILES_KEY), (row) => readProfile(row) !== null, "Your profiles");
     try {
       await mini.kv.set(PROFILES_KEY, next);
     } catch (error) {
@@ -1613,7 +1625,10 @@ export function App() {
     // A theme pack arrives as tokens on the root's style (sdk `pack`), not as a theme change: follow it, then repaint.
     const followPack = () => { if (followPackGround(document.documentElement.style)) live.current.forEach((s) => { s.refreshTheme(); }); };
     followPack();
-    const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(followPack);
+    // Mini's text size comes the same way, and the terminal's letters follow it.
+    let scale = textScaleNow();
+    const followText = () => { if (scale === textScaleNow()) return; scale = textScaleNow(); live.current.forEach((s) => { s.apply(settingsRef.current); }); };
+    const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => { followPack(); followText(); });
     packWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     // The host keeps its own copy of "keep terminals after quitting", since it decides at quit with this app maybe closed.
     // While the shells are taken the host's copy waits; it is sent again once access comes back.
@@ -1941,6 +1956,16 @@ export function App() {
   });
 
   const empty = sessions !== null && sessions.length === 0;
+  // The button that starts a shell is off while it starts, which takes the keyboard from it: back on it when no shell came. And once
+  // the last session is closed there is no terminal to go to: on to the way to a new one.
+  const startedFrom = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const now = document.activeElement, was = startedFrom.current;
+    if (busy) { startedFrom.current = now instanceof HTMLElement && now.closest(".overlay") ? now : was; return; }
+    startedFrom.current = null;
+    if (!document.hasFocus() || (now && now !== document.body)) return;
+    if (was?.isConnected) was.focus(); else if (empty) screen.current?.querySelector<HTMLElement>(".overlay button:not([disabled])")?.focus();
+  }, [busy, empty]);
   // Nothing runs in a shell that is over. `exit` is a command that never says it ended, and its clock would go on for good.
   const seen = activeId && !active?.ended ? cmdRuns[activeId] : undefined, from = active?.cmdFrom, to = active?.cmdTo;
   const run = useMemo(() => seen && withTimes(seen, { ...(from ? { cmdFrom: from } : {}), ...(to ? { cmdTo: to } : {}) }), [seen, from, to]);

@@ -2,7 +2,7 @@ import { mini } from "@mini/sdk";
 import { Button, BusyButton, Dialog, encodeQr, ErrorNote, Field, IconButton, ListRow, type QrCode, type StackToast, ToastStack, useKeepFocus } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { codes, explain } from "./api";
-import { type CodeRow, countText, fieldsFor, KIND_ICONS, NAME_MAX, nameFor, search } from "./core";
+import { type CodeRow, countText, fieldsFor, givenText, KIND_ICONS, NAME_MAX, nameFor, search } from "./core";
 import { type Draft, make, Maker } from "./Maker";
 import { Picture, PictureButtons } from "./Picture";
 import { useCodes } from "./useCodes";
@@ -16,7 +16,7 @@ const SEARCH_FROM = 8;
 /** `saved` is there for a saved code: what was filled in, so that it can be changed. */
 interface Large { name: string; detail: string; qr: QrCode; saved?: Editing & { draft: Draft } }
 interface Editing { id: string; name: string }
-interface Params { code?: unknown; text?: unknown; new?: unknown }
+interface Params { code?: unknown; new?: unknown }
 
 export function App() {
   const { rows, error, reload } = useCodes();
@@ -61,7 +61,7 @@ export function App() {
     setSaving(false);
     if (editing) stopEditing(); else setDraft({ kind: draft.kind, fields: {} });
     await reload();
-    say(`Saved: ${code.name}`, undo);
+    say(`Saved: ${code.name}`, undo ?? undefined);
     requestAnimationFrame(focusForm); // after the dialog has given the keyboard back
   }
   async function remove(row: CodeRow): Promise<void> {
@@ -70,9 +70,9 @@ export function App() {
 
   // Opened by the launcher, a widget or the Agent: with a saved code to show, or some text to begin with.
   const onParams = (params: unknown) => {
-    const p = (params ?? {}) as Params;
+    const p = (params ?? {}) as Params, text = givenText(params);
     if (typeof p.code === "string" && p.code) void open(p.code);
-    else if (typeof p.text === "string" && p.text.trim()) { setEditing(null); setDraft({ kind: "text", fields: { text: p.text } }); focusForm(); }
+    else if (text) { setLarge(null); setSaving(false); setEditing(null); setDraft({ kind: "text", fields: { text } }); focusForm(); }
     else if (p.new) focusForm();
   };
   const latest = useRef(onParams);

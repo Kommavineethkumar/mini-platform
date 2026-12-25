@@ -8,6 +8,7 @@ import type { Actions } from "../src/worker";
 import worker from "../src/worker";
 import { mismatch } from "./schema";
 
+const AGENT = { actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, task: "r1" } as never;
 let host: TestHost, restore: () => void;
 beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 20, 10), kv: { book: { v: 1, rev: 0, currency: "EUR", dueDays: 14, next: "2026-001" } } });
@@ -33,7 +34,7 @@ const LINE = [{ what: "Poster", price: 100 }];
 const create = async (client = "Lindgren", more: Actions["invoices.create.v1"]["input"] = {}) => (await run("invoices.create.v1", { client, lines: LINE, ...more })).invoice;
 const sent = async (client?: string, more?: Actions["invoices.create.v1"]["input"]) => { const o = await create(client, more); return (await run("invoices.sent.v1", { id: o.id, date: o.date })).invoice; };
 const numbers = async (): Promise<string[]> => (await run("invoices.list.v1", {})).invoices.map((i) => `${i.number} ${i.state}`);
-const undo = (d: { undo: { input: { token: string } } }) => run("invoices.undo.v1", d.undo.input);
+const undo = (d: { undo: { input: { token: string } } | null }) => run("invoices.undo.v1", d.undo?.input ?? { token: "" });
 
 it("declares exactly the actions it has, and none that looks may change something", () => {
   expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
@@ -364,4 +365,38 @@ describe("the widget and the launcher", () => {
     expect(s.items[0]?.actions.map((a) => a.do)).toEqual(["open", "run"]);
     expect(checkLauncherScreen(await run("invoices.launcher.find.v1", { query: "zzz" }))).toBeNull();
   });
+});
+
+it("makes the same draft once when an assistant asks twice, and twice when a person does", async () => {
+  const input = { client: "Lindgren", lines: LINE }, ask = (): Promise<unknown> => worker["invoices.create.v1"](input, host.ctxFor(AGENT)) as Promise<unknown>;
+  const first = await ask() as { invoice: { id: string } };
+  expect(await ask()).toMatchObject({ invoice: { id: first.invoice.id }, message: "2026-001 for Lindgren is there already, as a draft.", already: true, undo: null });
+  expect(await numbers()).toEqual(["2026-001 draft"]);
+  await run("invoices.sent.v1", { id: first.invoice.id });
+  expect(await ask()).not.toHaveProperty("already");
+  await run("invoices.create.v1", input);
+  expect(await numbers()).toHaveLength(3);
+});
+
+it("takes several changes to one invoice back, the last one first", async () => {
+  const made = await run("invoices.create.v1", { client: "Lindgren", lines: LINE }), id = made.invoice.id;
+  const steps = [made, await run("invoices.update.v1", { id, set: { note: "Thanks" } }), await run("invoices.sent.v1", { id }), await run("invoices.paid.v1", { id, amount: 40 }), await run("invoices.paid.v1", { id })];
+  for (const s of steps.reverse()) await undo(s);
+  expect(await numbers()).toEqual([]);
+  expect((await run("invoices.setup.v1", {})).nextNumber).toBe("2026-001");
+});
+
+describe("invoices.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" }, AGENT = { kind: "agent", appId: "dev.mini.agent" };
+  const ask = (input: Actions["invoices.linked.items.v1"]["input"], actor: object = PERSON) => host.run<Actions["invoices.linked.items.v1"]["output"]>(worker, "invoices.linked.items.v1", input, { actor: actor as never });
+  it("names one by its key, its number or its client, and says nothing of what it comes to", async () => {
+    const { id } = await create("Lindgren");
+    await create("Tern Films");
+    const row = { key: `mine:${id}`, title: "2026-001", kind: "Invoice", detail: "Lindgren" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] })).toEqual({ items: [row] });
+    expect(await ask({ query: "lindgren" }, AGENT)).toEqual({ items: [row] });
+    await run("invoices.delete.v1", { id });
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "2026" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });

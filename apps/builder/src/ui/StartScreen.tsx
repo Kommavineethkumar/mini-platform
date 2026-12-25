@@ -72,8 +72,10 @@ export function startHint(text: string, offers: readonly SeedOffer[] = [], touch
 export interface StartScreenProps {
   /** What is in the box when Start opens (a suggestion Builder was opened with). */
   initial?: string;
-  /** Where what is in the box is kept while Start is closed. Absent: it goes with Start. */
-  words?: { get: () => string | undefined; set: (text: string) => void };
+  /** Where what is in the box is kept while Start is closed. Absent: it goes with Start. `kept`: what was in it before Mini closed. */
+  words?: { get: () => string | undefined; set: (text: string) => void; kept?: string };
+  /** The same for the form of "Your own list" (core/typedWords.ts). */
+  listWords?: OwnStartProps["words"];
   /** The name of the draft to go back to, or undefined when there is none. */
   recent?: string;
   /** The app that is open now, when it is one of `apps`: its card comes first, marked, and pressing it goes on with it. */
@@ -176,10 +178,12 @@ function StarterCards({ onPick, titled, aria, ideas = [], onIdea }: { onPick: (e
 export function StartScreen(p: StartScreenProps) {
   const { initial = "", recent, model, onSend, onContinue, onChooseModel, onOpenPermissions } = p;
   const noModel = model?.access === "none";
-  const [text, setText] = useState(() => p.words?.get() ?? initial);
+  const [text, setText] = useState(() => p.words?.get() ?? (initial || p.words?.kept || ""));
   const words = useRef(p.words);
   words.current = p.words;
   useEffect(() => { words.current?.set(text); }, [text]);
+  // Read a moment after Start opened: an empty box takes them.
+  useEffect(() => { if (p.words?.kept && !text) setText(p.words.kept); }, [p.words?.kept]);
   const send = () => {
     const ask = text.trim();
     if (ask) onSend(ask);
@@ -210,7 +214,7 @@ export function StartScreen(p: StartScreenProps) {
   // A starter that is a finished app asks which the person wants: that app, or its words in the box.
   const choice = useReadyChoice(p.onUseReady, fill);
   const sheet = useSheetStart(p.onUseSheet && { onMake: p.onUseSheet, words: text, onWords: fill, prominent: noModel, ...(model?.access === "ready" ? { onAsk: onSend } : {}) });
-  const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel });
+  const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel, ...(p.listWords ? { words: p.listWords } : {}) });
   // A file that is dropped meanwhile has its own card, and this one comes back when that is closed.
   const table = !sheet.step && p.seed?.table;
   const ways = table ? null : sheet.step || own.step || <div class="bd-start-ways">{sheet.entry}{own.entry}</div>;
@@ -354,7 +358,8 @@ function ForProjectNote({ name, color, about, onLeaveOut, onDismiss, toBox }: No
         <div class="bd-start-for-about muted small">
           <details>
             <summary>What {name} is for goes along with your words</summary>
-            <p>{about}</p>
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+            <p tabIndex={0}>{about}</p>
           </details>
           <Button kind="ghost" size="sm" onClick={() => { onLeaveOut?.(); toBox(); }}>Leave it out</Button>
         </div>

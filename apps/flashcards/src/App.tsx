@@ -1,13 +1,16 @@
 import { type BroughtFile, useBrought } from "@mini/bring";
+import { windowOpen } from "@mini/bring/brought";
 import { Button, Dialog, ErrorNote, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { startWithOf } from "@mini/sdk/startWith";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { AddView, type Draft, EMPTY_DRAFT } from "./AddView";
+import { AddView, EMPTY_DRAFT } from "./AddView";
+import { DraftBox, halfWritten } from "./keepDraft";
 import { call, takeBack, words } from "./api";
 import { counted } from "./days";
-import { type DeckRow, perDay } from "./decks";
+import { DECK_GONE, type DeckRow, perDay } from "./decks";
 import { DecksView } from "./DecksView";
 import { DeckView } from "./DeckView";
 import { NewPerDay } from "./dialogs";
@@ -64,7 +67,13 @@ export function App() {
   const [files, setFiles] = useState<{ way: "import" | "export"; deck?: string; brought?: BroughtFile[] } | null>(null);
   /** The deck the person was just in, or "" after another screen: the list of decks puts the focus there. Null when the app opens. */
   const [lastDeck, setLastDeck] = useState<string | null>(null);
-  const draft = useRef<Draft>(EMPTY_DRAFT);
+  const [draft] = useState(() => new DraftBox());
+  const bringBack = async () => {
+    const kept = await draft.open(workspace.current);
+    if (!kept) return;
+    setPage((p) => (p.at === "add" ? { ...p, turn: ++ids } : p));
+    tell(kept.list.trim() ? "The list you had not added yet is still here, under Add cards, Paste a list." : "The card you were writing is still here, under Add cards.");
+  };
   /** Handed over by another app. It waits here for the decks to be read, and for an answer when a card is half written. */
   const [sent, setSent] = useState<Sent | null>(null);
   /** Cards that wait to be checked, by their source. */
@@ -116,16 +125,19 @@ export function App() {
 
   useEffect(() => {
     void refresh();
+    void bringBack();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const soon = () => { clearTimeout(timer); timer = setTimeout(() => void refresh(), 120); };
     const offs = [
       mini.on("storage.changed", (e) => { if (typeof e.key === "string" && /^(?:deck|suggest):/.test(e.key)) soon(); }),
       mini.on("events.lagged", soon),
+      // Mini closes this view, or itself: what is typed is written at once.
+      mini.on("lifecycle", ({ state }) => { if (state === "discarding") draft.keep(); }),
       mini.on("context", (c) => {
         if (c.workspace === workspace.current) return;
         // Another workspace has its own decks: nothing of the last one stays on screen.
         workspace.current = c.workspace;
-        draft.current = EMPTY_DRAFT;
+        void bringBack();
         setLibrary(null); setLastDeck(null); setToasts([]); setSent(null); setKeeping([]); setWaiting([]); go({ at: "decks" }); void refresh();
       }),
       mini.on("visibility", (visible) => { if (visible) soon(); }),
@@ -161,14 +173,26 @@ export function App() {
   const team = useTeamDecks(library?.decks, page.at === "deck" ? page.id : page.at === "review" ? page.deck : undefined, useCallback((deck: DeckRow) => {
     call("flashcards.team.unlink.v1", { deck: deck.id }).then(() => tell(`${deck.name} is no longer shared with ${deck.team?.where}. The cards you have stay yours.`), () => {}).then(refresh);
   }, [tell, refresh]));
+  /** Cards that are being checked have ticks or words that are kept nowhere yet. */
+  const checking = useRef(false);
+  /** A link does not take away what is half done: it says so, and everything stays. */
+  const inTheWay = () => { const on = windowOpen() || checking.current; if (on) tell("Finish or close what is open in Flashcards first."); return on; };
   /** A shared deck that a teammate's link asks for, and then the row of the list to go to. */
   const [wanted, setWanted] = useState(""), [toRow, setToRow] = useState("");
-  useEffect(() => mini.shared?.onOpen((key) => setWanted(key)), []);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setLinked(id); else setWanted(key); }), []);
+  /** One of the person's own, from what it is linked to in another app. */
+  const [linked, setLinked] = useState("");
+  useEffect(() => {
+    if (!linked || !library) return;
+    setLinked("");
+    if (!library.decks.some((d) => d.id === linked)) tell(DECK_GONE); else if (!inTheWay()) go({ at: "deck", id: linked });
+  }, [linked, library]);
   useEffect(() => {
     if (!wanted || !team) return;
     const inRound = deckOfRound(wanted), inOwn = deckOfOwn(wanted), key = inRound ?? inOwn ?? wanted, own = team.deckOf(key);
     if ((!own || inRound || inOwn) && !team.ready) return;
     setWanted("");
+    if (inTheWay()) return;
     // Asked into a round: straight to it. One that is over by now leads to its deck.
     const round = inRound && team.rounds.find((r) => r.id === inRound);
     if (round) { toRound(round.id, round.name); return; }
@@ -186,6 +210,7 @@ export function App() {
   // Only a shared deck and a round of it are others' to hear of, by the name they already see. Never what a person reviews.
   const item = seen && open ? { key: seen, title: open.name } : team && page.at === "round" ? { key: roundKey(page.id), title: `Live round of ${page.name}` } : team && page.at === "own" ? { key: ownKey(page.id), title: `Round of ${page.name}` } : null;
   useEffect(() => { mini.shared?.show(item); }, [item?.key, item?.title]);
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
   const toRound = (id: string, name: string, from?: string) => go({ at: "round", id, name, from });
   const toOwn = (id: string, name: string, from?: string) => go({ at: "own", id, name, from });
   /** A round takes its cards from the person's own copy, which is the workspace's while they are there. */
@@ -235,15 +260,14 @@ export function App() {
   const usual = () => { const all = own(); return (all.find((d) => d.id === draft.current.deck) ?? all.find((d) => d.id === lastDeck) ?? all.find((d) => d.id === library?.latest) ?? all[0])?.id ?? ""; };
   const add = (deck: string, how: "one" | "list" = "one", from?: string) => go({ at: "add", deck, how, from, first: !own().length });
 
-  /** Something the person typed. A text that was handed over and left as it came is not. */
-  const halfWritten = [draft.current.front, draft.current.back, draft.current.list].some((s) => s.trim() && s !== draft.current.sent);
+  const typing = halfWritten(draft.current);
   const take = (given: Sent) => {
     const deck = usual(), list = "list" in given;
     draft.current = { ...EMPTY_DRAFT, deck, ...(list ? { list: given.list, sent: given.list } : { back: given.back, sent: given.back, page: given.page }) };
     setSent(null);
     go({ at: "add", deck, how: list ? "list" : "one", turn: ++ids });
   };
-  useEffect(() => { if (sent && library && !halfWritten) take(sent); }, [sent, library]);
+  useEffect(() => { if (sent && library && !typing) take(sent); }, [sent, library]);
 
   return (
     <main class="flashcards mini-root">
@@ -263,7 +287,7 @@ export function App() {
           waiting={waiting.filter((w) => w.deck === open?.name)} onCheck={(id) => go({ at: "check", id, from: page.id })} justKept={page.kept} />
       )}
       {page.at === "check" && (
-        <SuggestView key={page.id} id={page.id} decks={library?.decks ?? []} tell={tell} refresh={refresh} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} onKept={(deck) => go({ at: "deck", id: deck, kept: true })} onAgain={() => go({ at: "check", id: page.id, from: page.from })} />
+        <SuggestView key={page.id} id={page.id} decks={library?.decks ?? []} tell={tell} refresh={refresh} onTouched={(on) => { checking.current = on; }} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} onKept={(deck) => go({ at: "deck", id: deck, kept: true })} onAgain={() => go({ at: "check", id: page.id, from: page.from })} />
       )}
       {page.at === "round" && team && (
         <RoundView key={`${team.key} ${page.id}`} id={page.id} name={page.name} team={team} again={((d) => (d && team.mayWrite ? () => startRound(d) : undefined))(team.deckOf(page.id))}
@@ -293,7 +317,7 @@ export function App() {
         setAskingLimit(false);
         await refresh();
       }} />}
-      {sent && library && halfWritten && (
+      {sent && library && typing && (
         <Dialog title="Use the new text?" sub="The card you were writing is not added yet. The new text takes its place." width={380} onClose={() => setSent(null)}
           footer={<><Button onClick={() => setSent(null)}>Keep mine</Button><Button kind="primary" onClick={() => take(sent)}>Use the new text</Button></>} />
       )}

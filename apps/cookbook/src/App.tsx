@@ -64,8 +64,8 @@ const isTab = (v: unknown): v is Tab => TABS.some((t) => t.value === v);
 const SETTLE_MS = 120;
 /** From this many planned dinners on, the week is a plan. */
 const A_FEW = 3;
-/** What the SDK and @mini/sdk/teamCopy keep of the team's rooms. */
-const BESIDE = /^(collab\/|me:)/;
+/** What the SDK and @mini/sdk/teamCopy keep of the team's rooms, and what is half done (unfinished.ts). */
+const BESIDE = /^(collab\/|me:|open:)/;
 let ids = 0;
 
 /** Today, also past midnight while the app stays open and after the computer slept. */
@@ -288,9 +288,11 @@ export function App() {
     takeOff: (d) => void change(async () => { const r = await pot?.takeOff(d); if (screen.at === "team dish") leave(); return r as Done; }),
   };
   const row = (id: string): DishRow | undefined => data?.dishes.find((d) => d.id === id);
-  // One of the team's is not the person's to link by this key, so only their own dish is named.
+  // Of what the team shares only a dish is named, never a dinner or the shopping list.
   const own = screen.at === "dish" || screen.at === "cook" ? row(screen.id) : undefined;
-  useEffect(() => { mini.shared?.linkable?.(own ? { key: mineKey(own.id), title: own.name } : null); }, [own?.id, own?.name]);
+  const teams = screen.at === "team dish" || (screen.at === "cook shared" && screen.from === "team dish") ? teamRows.find((d) => d.id === screen.id) : undefined;
+  const linkable = own ? { key: mineKey(own.id), title: own.name } : teams && { key: `dish:${teams.id}`, title: teams.name };
+  useEffect(() => { mini.shared?.linkable?.(linkable ?? null); }, [linkable?.key, linkable?.title]);
 
   // Another place, dish or step settles under the tabs, and so does the list once the first dish is in it.
   const panel = useRef<HTMLDivElement>(null);
@@ -330,7 +332,7 @@ export function App() {
       {sharing && pot && data && <ShareDishesDialog one={sharing.one} dishes={data.dishes} shared={pot} rows={teamRows} desk={desk} onClose={() => setSharing(null)} onDone={() => { setSharing(null); if (screen.at === "tab") setSide("shared"); }} />}
       {held && (
         <Dialog title={held.screen.at === "form" ? "Open the new dish?" : "Leave without saving?"} sub="The dish you are writing is not saved yet." width={380} onClose={() => setHeld(null)}
-          footer={<><Button onClick={() => setHeld(null)}>Keep writing</Button><Button kind="danger" onClick={() => arrive(held)}>{held.screen.at === "form" ? "Discard and open" : "Discard"}</Button></>} />
+          footer={<><Button onClick={() => setHeld(null)}>Keep writing</Button><Button kind="danger" onClick={() => { unsaved.current = false; arrive(held); }}>{held.screen.at === "form" ? "Discard and open" : "Discard"}</Button></>} />
       )}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden items={toasts} onDismiss={(id) => setToasts((l) => l.filter((t) => t.id !== id))} />
     </main>

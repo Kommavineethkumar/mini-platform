@@ -214,7 +214,7 @@ describe("cooking", () => {
     expect(text()).toContain("Step 2 of 3"); expect(document.querySelector(".cook-text")?.textContent).toBe("Fry for 10 minutes.");
     await press("1 cup dal");
     expect(text()).toContain("1 of 2 ticked");
-    await key("Escape"); await press("Cook");
+    await key("Escape"); await press("Carry on cooking");
     expect(text()).toContain("Step 2 of 3"); expect(text()).toContain("1 of 2 ticked");
     await press("Next step"); await press("Finish");
     expect(h1()).toBe("Dal"); expect(has("Cook")).toBe(true);
@@ -414,7 +414,11 @@ it("says when the cookbook cannot be read, and tries again", async () => {
   await open();
   expect(text()).toContain("Your cookbook could not be read");
   h.refuse = null;
+  const lay = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   await press("Try again");
+  // The button went with the message: the keyboard goes on in what came in its place.
+  expect(document.activeElement === document.body ? "nothing" : document.activeElement?.closest("main")?.tagName).toBe("MAIN");
+  lay.mockRestore();
   expect(h1()).toBe("What is for dinner this week?");
 });
 

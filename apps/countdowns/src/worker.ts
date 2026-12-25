@@ -1,20 +1,24 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { allFields, findByName, fromStore, MAX, newCountdown, problem, rowOf, rowsOf, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
-import { localDay } from "./days";
+import { dateText, localDay } from "./days";
 import { findScreen, nextWidget } from "./glances";
 
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 export interface Changed { countdown: Row; undo: Undo }
+/** What a call that adds answers: `already` when it was there, and nothing was added. */
+export type Added = Omit<Changed, "undo"> & { undo: Undo | null; already?: true };
 interface Which { id?: string; name?: string }
 
 export type Actions = {
   "countdowns.list.v1": { input: Record<string, never>; output: { today: string; countdowns: Row[] } };
-  "countdowns.add.v1": { input: Fields & { text?: string }; output: Changed };
+  "countdowns.add.v1": { input: Fields & { text?: string }; output: Added };
   "countdowns.update.v1": { input: Fields & { id: string }; output: Changed };
   "countdowns.delete.v1": { input: Which; output: { deleted: { id: string; name: string }; undo: Undo } };
   "countdowns.restore.v1": { input: Which; output: Changed };
+  "countdowns.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "countdowns.widget.next.v1": { input: Record<string, never>; output: WidgetData };
   "countdowns.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
@@ -27,6 +31,8 @@ const readAll = async (ctx: WorkerCtx): Promise<Countdown[]> => (await values(ct
 async function readGone(ctx: WorkerCtx): Promise<{ day: string; countdown: Countdown }[]> {
   return (await values(ctx, GONE)).flatMap((v) => { const d = v as Deleted | null, countdown = fromStore(d?.countdown); return countdown && typeof d?.day === "string" ? [{ day: d.day, countdown }] : []; });
 }
+/** Asked by an assistant. The same asked for twice is there once then; a person who types it twice gets two. */
+const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
 const newId = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 async function one(ctx: WorkerCtx, i: Which | undefined): Promise<Countdown> {
@@ -47,8 +53,10 @@ export default defineWorker<Actions>({
     return { today: localDay(now), countdowns: rowsOf(await readAll(ctx), now) };
   },
   async "countdowns.add.v1"(input, ctx) {
-    const now = Date.now(), c = newCountdown(newId(), input ?? {}, localDay(now));
-    room((await readAll(ctx)).length);
+    const now = Date.now(), c = newCountdown(newId(), input ?? {}, localDay(now)), all = await readAll(ctx);
+    const there = assists(ctx) ? all.find((x) => JSON.stringify(allFields(x)) === JSON.stringify(allFields(c))) : undefined;
+    if (there) return { countdown: rowOf(there, now), already: true, undo: null };
+    room(all.length);
     await put(ctx, c);
     return { countdown: rowOf(c, now), undo: remove(c) };
   },
@@ -73,6 +81,11 @@ export default defineWorker<Actions>({
     await put(ctx, c);
     await ctx.cap("storage.kv", "deleteMany", { keys: [GONE + c.id] });
     return { countdown: rowOf(c, Date.now()), undo: remove(c) };
+  },
+  async "countdowns.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const now = Date.now(), today = localDay(now);
+    return linkedItems(input, rowsOf(await readAll(ctx), now).map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Countdown", detail: dateText(r.day, today) })));
   },
   "countdowns.widget.next.v1": async (_input, ctx) => nextWidget(rowsOf(await readAll(ctx), Date.now())),
   "countdowns.launcher.find.v1": async (input, ctx) => findScreen(rowsOf(await readAll(ctx), Date.now()), String(input?.query ?? "")),

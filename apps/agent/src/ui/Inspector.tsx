@@ -739,7 +739,9 @@ export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgr
   }, [run.id, running]);
   return <section class="ag-bgtasks" aria-label="Background tasks">{head("Background tasks")}{run.bgTasks?.map(task => <div key={task.taskId}>
     <div><code>{task.command}</code> · {task.state}</div>
-    <pre style={{ whiteSpace: "pre-wrap", maxHeight: 150, overflow: "auto" }}>{task.tail}</pre>
+    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+    {/* biome-ignore lint/a11y/useSemanticElements: a pre keeps the output's line breaks; the region role names it. */}
+    <pre role="region" aria-label={`Output of ${task.command}`} tabIndex={0} style={{ whiteSpace: "pre-wrap", maxHeight: 150, overflow: "auto" }}>{task.tail}</pre>
     {task.state === "running" && <Button size="sm" disabled={stopping.current.has(stopKey(task.taskId))} onClick={() => void stop(task.taskId)}>
       {stopping.current.has(stopKey(task.taskId)) ? "Stopping…" : "Kill"}
     </Button>}

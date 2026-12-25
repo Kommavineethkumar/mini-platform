@@ -71,6 +71,7 @@ import { useScreens } from "./motion";
 import { useNaming } from "./useNaming";
 import { readStartPrefs, withPin } from "../core/startPrefs";
 import { type PrefsStore, useStartPrefs } from "./useStartPrefs";
+import { type TypedStore, useTypedWords } from "./useTypedWords";
 import { THREAD_WIDTH } from "../core/chatWidth";
 import { type ChatWidthStore, useChatWidth } from "./useChatWidth";
 import { DownloadToast, useDownload } from "./useDownload";
@@ -107,6 +108,7 @@ import {
 } from "../core/handoff";
 import { type ForProject, forProjectParam, projectBackground } from "../core/forProject";
 import { rowOf } from "../core/sideRows";
+import { LIST_WORDS, START_WORDS } from "../core/typedWords";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
@@ -363,6 +365,8 @@ export interface Host extends TeamHost {
   handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
   /** The order and the pins of Start's "Your apps" (core/startPrefs.ts). Absent outside Mini. */
   startPrefs?: PrefsStore;
+  /** The words typed and not sent, kept on this device (core/typedWords.ts). Absent outside Mini. */
+  typedWords?: TypedStore;
   /** How wide the person made the chat (core/chatWidth.ts). Absent outside Mini, where it lasts as long as Builder is open. */
   chatWidth?: ChatWidthStore;
   /** Trail (Labs, core/trail.ts): the trails this device keeps of the apps made from a hand-off. Absent outside Mini. */
@@ -2377,6 +2381,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // arrival) have a place of their own, so what was typed before they came is there again once they are used.
   const startTyped = useRef(new Map<string, string>());
   const startKey = arrival?.id ?? "start";
+  // They are there again after Mini was closed, too (core/typedWords.ts): Start's own, and each app's.
+  const keptWords = useTypedWords(host.typedWords);
   const madeFrom = originFor(origins.book, draft.projectId);
   // Where this app is (Labs, Trail; ui/WhereItIs.tsx): the app's own chip opens the places it has gone to, one row each.
   const placesOn = trailLab && working && !atStart;
@@ -2459,7 +2465,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return (
       <div ref={onScreen} class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen key={startKey} initial={arrival?.prefill ?? host.prefill}
-          words={{ get: () => startTyped.current.get(startKey), set: (t) => { startTyped.current.set(startKey, t); } }} recent={hasRecentWork(draft) && (running || !draft.wanted || draft.app) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
+          words={{ get: () => startTyped.current.get(startKey), set: (t) => { startTyped.current.set(startKey, t); if (!arrival) keptWords.put(START_WORDS, t); }, kept: arrival ? undefined : keptWords.before(START_WORDS) }}
+          listWords={{ get: () => keptWords.of(LIST_WORDS), set: (t) => keptWords.put(LIST_WORDS, t) }} recent={hasRecentWork(draft) && (running || !draft.wanted || draft.app) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
           {...(arrival?.seed && !arrival.quiet ? { seed: {
             offers: seedOffers(arrival.seed.seed),
             ...(arrival.seed.seed.sheet && !arrival.seed.inWords ? { table: <SeedSheet key={arrival.id} {...arrival.seed} onMake={(plan, rows) => useSheet(plan, rows, arrival.seed)}
@@ -2491,7 +2498,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               if (now.access === "none") { connectModel?.(); return; }
             }
             if (arrival) startTyped.current.delete(startKey);
-            else startTyped.current.set(startKey, "");
+            else { startTyped.current.set(startKey, ""); keptWords.put(START_WORDS, ""); }
             pendingSeed.current = arrival?.seed ?? null;
             pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
             pendingSketch.current = trailLab && arrival?.screen ? {
@@ -2511,7 +2518,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {...(!arrival?.asked && teamSameMod ? { same: (text: string) => sameLine(text, arrival ? {} : { onMake: (a) => {
             // The person's own words stay: they are for a teammate now, too.
             const id = `team-${a.id}`;
-            startTyped.current.set(startKey, ""); startTyped.current.set(id, text);
+            startTyped.current.set(startKey, ""); startTyped.current.set(id, text); keptWords.put(START_WORDS, "");
             setArrivalProblem(undefined); setArrival({ id, from: "team", title: a.by, prefill: text, asked: a.id });
           } }) } : {})}
           {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} canWrite={team.canWrite()} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} />}
@@ -2641,7 +2648,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ...(offeredNote && lastTurn ? { offer: { note: offeredNote, onKeep: () => keepNotes([...(draft.notes ?? []), offeredNote]), onSkip: () => setNotesSkipped(lastTurn.id) } } : {}),
             } } : {})}
             {...(fillAsk && fillAsk.project === draft.projectId && fillAsk.key !== filledKey.current ? { fill: fillAsk } : {})} onFilled={(key) => { filledKey.current = key; }}
-            words={{ get: () => typed.current.get(chatKey) ?? "", set: (t) => { typed.current.set(chatKey, t); } }}
+            words={{ get: () => typed.current.get(chatKey) ?? "", set: (t) => { typed.current.set(chatKey, t); if (draft.projectId) keptWords.put(draft.projectId, t); }, kept: draft.projectId ? keptWords.before(draft.projectId) : undefined }}
             {...(askLab && draft.app && host.model ? { ask: {
               asked, ...(answering ? { answering } : {}), ...(askProblem ? { problem: askProblem } : {}),
               onAsk: (q: string) => { void askQuestion(q); }, onStop: stopAsking,
@@ -2950,7 +2957,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 {draft.app?.lastReply !== undefined && (
                   <details class="bd-last">
                     <summary>Last reply</summary>
-                    <pre class="code mono ro">{draft.app.lastReply}</pre>
+                    <pre class="code mono ro" tabIndex={0} aria-label="Last reply, read only">{draft.app.lastReply}</pre>
                   </details>
                 )}
               </section>

@@ -256,6 +256,14 @@ describe("what changed between two PDFs", () => {
     expect(panel()).toBeNull();
   });
 
+  it("Escape on the page closes Study", async () => {
+    await set({ labsStudy: true });
+    await press(byLabel("More")); await press(byText("Start studying this PDF"));
+    const escape = () => act(async () => { host.querySelector("main")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(host.querySelector("aside.side.study")).toBeTruthy();
+    await escape();
+    expect(host.querySelector("aside.side.study")).toBeNull();
+  });
   it("closes with Escape, and never stands beside Study or a review", async () => {
     await set({ labsCompare: true, labsStudy: true });
     await press(byLabel("More")); await press(byText("Start studying this PDF"));

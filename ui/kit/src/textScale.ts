@@ -31,6 +31,13 @@ function stored(): TextSize | null {
  */
 export const textPx = (px: number): string => `calc(${px}px * var(--text-scale, 1))`;
 
+/** The multiplier this page is drawn with now: what the shell, or a host, wrote on the root. 1 when nothing did. */
+export function textScaleNow(): number {
+  if (typeof document === "undefined") return 1;
+  const n = Number.parseFloat(document.documentElement?.style?.getPropertyValue?.("--text-scale") ?? "");
+  return n >= 0.5 && n <= 3 ? n : 1;
+}
+
 /** The multiplier for a size (1 for anything unknown). */
 export function textScaleOf(size: TextSize): number {
   return TEXT_SIZES.find((s) => s.id === size)?.scale ?? 1;

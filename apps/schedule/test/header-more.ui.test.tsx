@@ -100,12 +100,12 @@ const start = async () => {
   await vi.waitFor(() => expect(button("Week")).toBeTruthy());
 };
 
-it("keeps only the reminder and calendar files in More when no other app is installed in a personal workspace", async () => {
+it("keeps only the reminder, calendar files and the way to the Agent in More when no other app is installed in a personal workspace", async () => {
   mock.kind = "personal";
   await start();
   await act(async () => {});
   await openMore();
-  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Remind me 5 minutes before", "Import a calendar file", "Paste a plan…"]);
+  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Remind me 5 minutes before", "Import a calendar file", "Paste a plan…", "Ask the Agent to plan my day"]);
   expect(root.querySelector(".more-dot")).toBeNull();
   expect(root.querySelector(".show-row")).toBeNull();
 });

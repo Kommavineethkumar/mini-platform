@@ -72,6 +72,15 @@ describe("linking a bill to its note and its event", () => {
     expect(JSON.stringify([...kv])).not.toMatch(/Rent/);
     expect((kv.get("linked-items") as any).pairs).toEqual([[expect.any(String), BILLS, "mine:b1", NOTES, "mine:n1", expect.any(Number)]]);
   });
+  it("a link that cannot be read stays with the others, and links that cannot be read are left alone", async () => {
+    const odd = { from: [BILLS, "mine:b2"], to: [NOTES, "mine:n1"] }, newer = { v: 2, links: [odd] };
+    kv.set("linked-items", { v: 1, pairs: [odd] });
+    await link({ item: RENT, to: [{ app: NOTES, id: "n1" }] });
+    expect((kv.get("linked-items") as { pairs: unknown[] }).pairs).toEqual([expect.arrayContaining([BILLS, "mine:b1"]), odd]);
+    kv.set("linked-items", newer);
+    await expect(link({ item: RENT, to: [{ app: NOTES, id: "n1" }] })).rejects.toThrow("could not be read. Nothing was changed");
+    expect(kv.get("linked-items")).toEqual(newer);
+  });
   it("links twice without a second link, whichever end it starts from", async () => {
     await link({ item: RENT, to: [{ app: NOTES, id: "n1" }] });
     const again = await link({ item: { app: NOTES, id: "n1" }, to: [RENT, RENT] });
@@ -167,6 +176,9 @@ describe("what is asked", () => {
     const r = await run("platform.items.find.v1", { query: "RÉNT" });
     expect(r.items.map((x: any) => x.title)).toEqual(["Rent", "Rent notes", "Pay the rent", "Team rent plan"]);
     expect((await run("platform.items.find.v1", { query: "rent", app: "Bills" })).items.map((x: any) => x.title)).toEqual(["Rent"]);
+  });
+  it("puts the names that start with the words first, and finds a team's item by the id its app gives", async () => {
+    expect((await run("platform.items.find.v1", { query: "rent", limit: 2 })).items.map((x: any) => x.title)).toEqual(["Rent", "Rent notes"]);
   });
   it("says what is wrong in words", async () => {
     expect((await refused(linked({ app: "dev.mini.vault", id: "x" }))).message).toBe("Items of that app can’t be linked. These can: Bills (dev.mini.bills), Notes (dev.mini.notes), Schedule (dev.mini.schedule).");

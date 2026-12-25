@@ -1,4 +1,5 @@
 import { mini } from "@mini/sdk";
+import { mineKey } from "@mini/sdk/linked";
 import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, Skeleton, ToastStack, useKeepFocus, type StackToast } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { summary, TONES, type Fields, type Row } from "./core";
@@ -29,22 +30,35 @@ export function App() {
   const { rows, error, reload } = useCountdowns();
   const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState(() => asked(mini.view?.params));
   const main = useRef<HTMLElement>(null), toastId = useRef(0);
+  /** The key of one that is linked to something in another app, until the list is here. */
+  const [linked, setLinked] = useState<string | null>(null), typed = useRef(false);
   useKeepFocus(main);
   useEffect(() => mini.on("params", (p) => setWant(asked(p))), []);
   useEffect(() => { if (!want || !rows) return; const row = rows.find((r) => r.id === want); setWant(""); if (row && !open) setOpen({ row }); }, [want, rows]);
+  useEffect(() => mini.shared?.onOpen(setLinked), []);
+  useEffect(() => {
+    if (linked === null || !rows) return;
+    const row = rows.find((r) => mineKey(r.id) === linked);
+    setLinked(null);
+    if (!row) failed(new Error("That countdown is not there any more."));
+    else if (typed.current) failed(new Error("Finish or close what is open in Countdowns first."));
+    else setOpen({ row });
+  }, [linked, rows]);
+  useEffect(() => { mini.shared?.linkable?.(open?.row ? { key: mineKey(open.row.id), title: open.row.name } : null); }, [open?.row?.id, open?.row?.name]);
   // The title can be seen by others, so it holds no name.
   useEffect(() => { if (rows) mini.ui.setTitle(TITLE, rows.length ? summary(rows) : undefined); }, [rows]);
 
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
+  const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
   function say(text: string, undo?: Undo) {
     const id = ++toastId.current;
     const back = async () => {
       drop(id);
-      try { await mini.call(undo?.action ?? "", undo?.input ?? {}); await reload(); } catch (e) { setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]); }
+      try { await mini.call(undo?.action ?? "", undo?.input ?? {}); await reload(); } catch (e) { failed(e); }
     };
     setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(undo ? { actions: [{ label: "Undo", run: back }] } : {}) }]);
   }
-  async function done(text: string, undo: Undo) { setOpen(null); await reload(); say(text, undo); }
+  async function done(text: string, undo: Undo | null) { setOpen(null); await reload(); say(text, undo ?? undefined); }
   async function save(f: Fields, row?: Row) {
     const r = row ? await counts.call("countdowns.update.v1", { id: row.id, ...f }) : await counts.call("countdowns.add.v1", f);
     await done(`${row ? "Saved" : "Added"}: ${r.countdown.name}`, r.undo);
@@ -70,7 +84,7 @@ export function App() {
             {passed.length > 0 && <Disclosure title={`Passed (${passed.length})`}>{list(passed)}</Disclosure>}
           </>}
       </div>
-      {open && <CountdownForm {...open} onSave={(f) => save(f, open.row)} {...(open.row ? { onDelete: () => remove(open.row as Row) } : {})} onClose={() => setOpen(null)} />}
+      {open && <CountdownForm key={open.row?.id} {...open} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} {...(open.row ? { onDelete: () => remove(open.row as Row) } : {})} onClose={() => setOpen(null)} />}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>
   );
