@@ -11,7 +11,7 @@ import { ExampleLine, isExample } from "./FirstDeck";
 import { at, type Card, type CardRow, type DeckRow, findCards, MORE_NEW } from "./decks";
 import { EditCard, editNote, ExportDeck, MoveCard, RenameDeck } from "./dialogs";
 import { Counted, useScrolledOn } from "./motion";
-import { KnowByLine, SetDay } from "./KnowBy";
+import { KnowByLine, OwnDayLine, SetDay, SetOwnDay } from "./KnowBy";
 import { NewsLine, useNews } from "./News";
 import { More, type MoreItem, Top, useEscape, Words } from "./parts";
 import { CHOICES, LATE_MS } from "./round";
@@ -156,6 +156,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           ...(inUse ? [{ label: "Go through all cards", icon: "layers" as const, onSelect: onAll }] : []),
           ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }, { label: "Export", icon: "download" as const, onSelect: onExport }] : []),
           ...(inUse && near.plan ? [{ label: "Set a time to review", icon: "clock" as const, onSelect: () => setOpen({ kind: "time" }) }] : []),
+          ...(inUse && !deck.team && !deck.own ? [{ label: "Set a day to know it by", icon: "cal" as const, onSelect: () => setOpen({ kind: "by" }) }] : []),
           { label: "Rename deck", icon: "edit", onSelect: () => setOpen({ kind: "rename" }) },
           ...withTeam.map((m, i) => (i ? m : { ...m, apart: true })),
           { label: "Delete deck", icon: "trash", danger: true, onSelect: removeDeck },
@@ -183,6 +184,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           </section>
           {team && deck.team?.place === team.key && <RoundPlans team={team} only={deck.team.id} when="later" tell={tell} />}
           {team && deck.team?.place === team.key && <KnowByLine deck={deck} team={team} limit={limit} tell={tell} refresh={refresh} onChange={() => setOpen({ kind: "by" })} />}
+          <OwnDayLine deck={deck} limit={limit} tell={tell} refresh={refresh} onChange={() => setOpen({ kind: "by" })} />
           {justKept && near.plan && !planned && !waiting.length && <div class="news"><p>Do you want a time to review these cards?</p><Button size="sm" onClick={() => setOpen({ kind: "time" })}>Set a time</Button></div>}
           {changed && <div class="news"><p role="status"><Words>{`“${sourceTitle(changed.source)}”`}</Words>{` changed. ${counted(stale, "card")} may be out of date.`}</p><Button size="sm" onClick={() => askAgent(updatePrompt(sourceTitle(changed.source), deck.name), tell)}>Ask the Agent to update</Button></div>}
           {news && <NewsLine news={news} all={cards.length} only={only === "news"} onOnly={(on) => setPart(on ? "news" : null)} />}
@@ -248,6 +250,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
       {open?.kind === "plan" && team && deck.team && <PlanRound team={team} deck={{ id: deck.team.id, name: deck.name }} tell={tell} onClose={() => setOpen(null)} />}
       {open?.kind === "own" && team && deck.team && <OwnUntil team={team} deck={{ id: deck.team.id, name: deck.name }} was={own?.day} tell={tell} onStart={(day) => onOwn(deck, day).then(() => setOpen(null))} onClose={() => setOpen(null)} />}
       {open?.kind === "by" && team && deck.team && <SetDay team={team} deck={{ id: deck.team.id, name: deck.name }} tell={tell} onClose={() => setOpen(null)} />}
+      {open?.kind === "by" && !deck.team && <SetOwnDay deck={{ id, name: deck.name }} was={deck.own?.by} tell={tell} refresh={refresh} onClose={() => setOpen(null)} />}
       {open?.kind === "out" && team && deck.team && <TakenOutCards team={team} deck={{ id: deck.team.id, name: deck.name }} out={earlier.out} tell={tell} onClose={() => setOpen(null)} />}
       {open?.kind === "share" && team && <ShareDeck deck={deck} place={team.place} onClose={() => setOpen(null)} onShare={async () => {
         await team.share(deck);
