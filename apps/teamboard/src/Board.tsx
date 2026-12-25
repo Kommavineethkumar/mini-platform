@@ -2022,6 +2022,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     setDrag({ id: t.id });
   };
   const endDrag = () => { dragRef.current = null; colMids.current = null; cancelDragRaf(); setDrag(null); setDropAt(null); window.setTimeout(flush, 0); };
+  /** Also for dragenter: on Linux a drop is refused after one that nobody took, until the pointer moves again. */
   const overColumn = (e: DragEvent, column: string) => {
     if (!dragRef.current) return;
     e.preventDefault();
@@ -2816,7 +2817,7 @@ function ColumnView(p: {
   }, [cue]);
   const over = overBy(p.total, p.room);
   return (
-    <section class={`col${p.completed ? " completed" : ""}${p.dropIndex !== null ? " over" : ""}`} role="listitem" data-room-over={over ? "" : undefined} aria-label={`${p.column.name}, ${p.total} ${p.total === 1 ? "task" : "tasks"}${over ? `, ${over} over` : ""}`} onDragOver={p.onDragOver} onDrop={p.onDrop}>
+    <section class={`col${p.completed ? " completed" : ""}${p.dropIndex !== null ? " over" : ""}`} role="listitem" data-room-over={over ? "" : undefined} aria-label={`${p.column.name}, ${p.total} ${p.total === 1 ? "task" : "tasks"}${over ? `, ${over} over` : ""}`} onDragEnter={p.onDragOver} onDragOver={p.onDragOver} onDrop={p.onDrop}>
       <div class="col-head">
         <span class="col-dot" aria-hidden="true" />
         <h2 class="name" title={p.column.name}>{p.column.name}</h2>
@@ -2832,7 +2833,8 @@ function ColumnView(p: {
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
           <ul class="col-cards" role="list" aria-label={`Tasks in ${p.column.name}`}>{items}</ul>
         )}
-        {p.tasks.length === 0 && p.dropIndex === null && !p.adding && !p.nothingMatches && <EmptyPanel size="inline" icon={null} class="col-empty" title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
+        {/* Out of sight but still there while a card is held above it: a column that got shorter would slip away from under the pointer. */}
+        {p.tasks.length === 0 && !p.adding && !p.nothingMatches && <EmptyPanel size="inline" icon={null} class="col-empty" title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
         {p.adding && <QuickAdd already={p.already} line={p.line} draftProbe={p.draftProbe} left={p.left} column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
       </div>
       {/* One way to add, where the next card would land: at the foot of the column. It stays in sight when a long column scrolls. */}

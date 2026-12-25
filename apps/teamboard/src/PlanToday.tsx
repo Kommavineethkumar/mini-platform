@@ -476,6 +476,7 @@ export function PlanToday(p: PlanTodayProps) {
           {kept && list.length === 0 && gone.length === 0 && !said && <EmptyPanel size="compact" icon="sun" title="Nothing picked yet" body="Add the few tasks you mean to do today. They stay on this device." />}
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
           <ol ref={listRef} class="pt-picks" role="list" aria-label="Picked for today, in order"
+            onDragEnter={(e) => { if (dragging.current) e.preventDefault(); }}
             onDragOver={(e) => { if (!dragging.current) return; e.preventDefault(); const at = indexAt(e.clientY); setDrop((d) => (d === at ? d : at)); }}
             onDrop={(e) => { const id = dragging.current; if (!id) return; e.preventDefault(); const before = others()[indexAt(e.clientY)]?.task.id ?? null; dragging.current = null; setDrop(null); place(id, before); }}>
             {list.flatMap((x, i) => {

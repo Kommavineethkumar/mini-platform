@@ -132,3 +132,19 @@ it("puts the empty box for a new task away once the board turns view only, and k
   await vi.waitFor(() => expect(root.querySelector(".col-add")).toBeNull());
   expect(boxOf()?.value).toBe("Call the printer");
 });
+
+it("takes a held card from the moment it comes over a column, and keeps an empty column as tall as it was", async () => {
+  await mount([task("a", "todo")]);
+  const card = root.querySelector('[data-task="a"]'), doing = [...root.querySelectorAll(".col")][1], empty = doing?.querySelector(".col-empty");
+  if (!card || !empty) throw new Error("Missing card or column");
+  // happy-dom has no "ondragenter", so Preact listens for the name as it is written.
+  const drag = async (on: Element, type: string) => { const e = new Event(`on${type.toLowerCase()}` in card ? type.toLowerCase() : type, { bubbles: true, cancelable: true }); await act(async () => { on.dispatchEvent(e); await new Promise((r) => setTimeout(r, 30)); }); return e.defaultPrevented; };
+  expect(await drag(empty, "DragEnter")).toBe(false); // nothing of the board's own is held
+  await drag(card, "DragStart");
+  // WebKit on Linux asks here, and refuses a drop until the pointer moves again when nobody answers.
+  expect(await drag(empty, "DragEnter")).toBe(true);
+  expect(doing?.classList.contains("over")).toBe(true);
+  expect(doing?.contains(empty)).toBe(true);
+  await drag(card, "DragEnd");
+  expect(doing?.classList.contains("over")).toBe(false);
+});
