@@ -6,7 +6,7 @@
 import type { Actor } from "@mini/types/discussionIndex";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import type { SharedItem } from "@mini/types/sharedItem";
-import { DID_KEPT, activityId, parseActivity, type ActivityEntry } from "@mini/types/teamActivity";
+import { DID_KEPT, DID_STOPPED, TAKEN_BACK, activityId, isTakenBack, parseActivity, type ActivityEntry } from "@mini/types/teamActivity";
 import type { CoreEntry, CoreOp } from "./coreRooms";
 import { namesOf } from "./homeTeam";
 
@@ -20,11 +20,29 @@ const DROP_MAX = 50;
 /** A person's changes to one item no further apart than this are one entry. */
 export const MERGE_MS = 4 * 3_600_000;
 /** An entry's place in the room, also of one that says nothing usable, so that it can go when the room is full. */
-export interface ActivitySlot { id: string; seq: number; entry: ActivityEntry | null }
+export interface ActivitySlot { id: string; seq: number; entry: ActivityEntry | null; /** An item was taken back here: older lines about it count no more. */ taken?: true }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-export const parseSlot = (e: CoreEntry): ActivitySlot => ({ id: e.id, seq: e.seq, entry: parseActivity(e) });
+export const parseSlot = (e: CoreEntry): ActivitySlot => ({ id: e.id, seq: e.seq, entry: parseActivity(e), ...(isTakenBack(e.value) ? { taken: true as const } : {}) });
+
+/** When (`seq`) the item with this `discussionEntryId` was last taken back, or 0. */
+export const takenAt = (slots: ReadonlyMap<string, ActivitySlot> | undefined, id: string): number => { const s = slots?.get(id); return s?.taken ? s.seq : 0; };
+/** The lines that count: about items that were not taken back since. */
+export const liveEntries = (slots: ReadonlyMap<string, ActivitySlot> | undefined): ActivityEntry[] =>
+  [...(slots?.values() ?? [])].flatMap(({ entry: e }) => (e && e.seq > takenAt(slots, discussionEntryId(e.app, e.key)) ? [e] : []));
+
+/**
+ * What takes an item out of the room: everyone's lines about it, then the mark that it was taken back.
+ * No more than the Portal takes at once; `more` when there are others.
+ */
+export function takenOps(slots: ReadonlyMap<string, ActivitySlot>, id: string): { ops: CoreOp[]; more: boolean } {
+  const lines = [...slots.values()].filter((s) => s.entry && discussionEntryId(s.entry.app, s.entry.key) === id);
+  return {
+    ops: [...lines.slice(0, DROP_MAX - 1).map((s) => ({ op: "del" as const, id: s.id, ifSeq: s.seq })), { op: "set", id, value: TAKEN_BACK, ifSeq: slots.get(id)?.seq ?? 0 }],
+    more: lines.length >= DROP_MAX,
+  };
+}
 
 /** The entry as it is written. Its time is not in it: the Portal's is. */
 export const activityValue = (e: ActivityEntry): Record<string, unknown> => ({
@@ -103,7 +121,8 @@ export const moreWho = (n: number): string => (n === 1 ? "1 more person" : `${n}
  * not counted again. An item that is `yours` is named first: "Launch plan and 4 other things".
  */
 export function newsLine(entries: Iterable<ActivityEntry>, me: string | undefined, mark: number, shown: (e: ActivityEntry) => boolean, yours: (id: string) => boolean = () => false): string | null {
-  const news = newestFirst(entries).filter((e) => isNews(e, me, mark)), left = news.filter((e) => !shown(e));
+  // That somebody keeps a thing of theirs to themselves again is in the list, and no news of a thing.
+  const news = newestFirst(entries).filter((e) => isNews(e, me, mark) && e.did.at(-1) !== DID_STOPPED), left = news.filter((e) => !shown(e));
   const [first] = left;
   if (!first) return null;
   const people = [...new Map(left.map((e) => [e.by.id, e.by])).values()];

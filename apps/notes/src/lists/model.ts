@@ -54,6 +54,16 @@ export function listsOf(v: unknown): KeptList[] {
   }
   return newestFirst(out);
 }
+/**
+ * What is stored once `make` has changed the lists in it. A list that cannot be read here (one a newer Notes keeps) stays with
+ * the rest, and when none of it can be read it throws, so that nothing is written over it.
+ */
+export function changedLists(stored: unknown, make: (lists: readonly KeptList[]) => readonly KeptList[]): { v: 1; lists: unknown[] } {
+  const rows = (stored as { lists?: unknown } | null | undefined)?.lists;
+  if (stored !== undefined && stored !== null && !Array.isArray(rows)) throw new Error("The kept lists could not be read.");
+  const now = listsOf(stored), read = new Set<unknown>(now.map((l) => l.id));
+  return { v: 1, lists: [...newestFirst(make(now)), ...(Array.isArray(rows) ? rows : []).filter((r) => !read.has((r as { id?: unknown } | null)?.id))] };
+}
 export const newestFirst = (lists: readonly KeptList[]): KeptList[] => [...lists].sort((a, b) => b.at - a.at);
 /** The first ten, and the one in use wherever it stands. */
 export const inSight = (lists: readonly KeptList[], on: string | null, all: boolean): readonly KeptList[] =>

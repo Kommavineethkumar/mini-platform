@@ -91,12 +91,16 @@ body { background: var(--ground); color: var(--ink); }
 .cook-needs li[data-ticked] .words { color: var(--muted); text-decoration: line-through; }
 .cook-steps { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .cook-choice { display: flex; }
-.cook-one { scroll-margin-block: var(--sp-4) 96px; display: grid; align-content: start; gap: var(--sp-2); min-height: calc(150px * var(--text-scale)); }
+.cook-one { scroll-margin-block: var(--sp-4) 96px; display: grid; gap: var(--sp-2); }
+/* The step and its timers: "Next step" stays where it is, also when a step has none. */
+.cook-now { display: grid; align-content: start; gap: var(--sp-5); min-height: calc(150px * var(--text-scale)); }
 .cook-text { font-size: calc(var(--fs-head) * 1.35); line-height: var(--lh); font-weight: var(--fw-medium); letter-spacing: var(--track-title); text-wrap: pretty; }
 .cook-all { list-style: none; counter-reset: step; display: grid; gap: var(--sp-5); font-size: var(--fs-head); line-height: var(--lh); }
 .cook-all li { counter-increment: step; display: grid; grid-template-columns: calc(32px * var(--text-scale)) minmax(0, 1fr); }
 .cook-all li:not(:only-child)::before { content: counter(step); color: var(--muted); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .cook-all li:only-child { display: block; }
+.cook-step { display: grid; gap: var(--sp-2); }
+.step-timers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
 .cook-nav { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); padding-block: var(--sp-3) calc(var(--sp-3) + var(--bottom-inset)); background: var(--ground); }
 .cook-nav[data-one] { grid-template-columns: 1fr; }
 .cook-nav .btn { min-height: 48px; font-size: var(--fs-title); }
@@ -212,7 +216,7 @@ body { background: var(--ground); color: var(--ink); }
 @media (min-width: 860px) {
   .column:has(.cook) { max-width: 1040px; }
   .cook { grid-template-columns: minmax(240px, 3fr) minmax(0, 5fr); gap: var(--sp-10); align-items: start; }
-  .cook-one { min-height: calc(260px * var(--text-scale)); }
+  .cook-now { min-height: calc(260px * var(--text-scale)); }
   .cook-text { font-size: calc(var(--fs-head) * 1.6); }
 }
 @media (forced-colors: active) { .meal-main:focus-visible { outline-color: Highlight; } }

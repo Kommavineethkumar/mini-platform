@@ -585,9 +585,14 @@ describe("Replay · peek-files", () => {
     it("See its files reads on the press, shows the file and both comparisons, and changes nothing", async () => {
       const { c, invoked } = await setup();
       const active = c.state.conv?.activeBranchId;
+      const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
       await act(async () => { await c.openReplayPeek(MAIN_BRANCH_ID, "r2"); });
       await settleUntil(() => !!peekEl());
+      await settle();
+      tall.mockRestore();
       const look = must(peekEl(), "look");
+      // Longer than its box, the list of turns takes the keyboard so that it can be scrolled.
+      expect(look.querySelector<HTMLElement>('[aria-label="Turns set aside"]')?.tabIndex).toBe(0);
       // Only steps that changed kept files offer it: two edits, not the send.
       expect([...look.querySelectorAll("button")].filter((b) => b.textContent === "See its files")).toHaveLength(2);
       expect(look.querySelector(".ag-replay-peek-filebox")).toBeNull();

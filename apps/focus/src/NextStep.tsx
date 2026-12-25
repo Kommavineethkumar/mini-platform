@@ -2,10 +2,11 @@
 import { mini } from "@mini/sdk";
 import { LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { asksAfter, cleanStep, finishedBy, NEXT_KEY, offered, parseSteps, STEP_MAX, takeStep, withoutStep, withStep, type NextStep, type TimerBlock } from "./nextSteps";
+import { asksAfter, cleanStep, finishedBy, NEXT_KEY, notSteps, offered, parseSteps, STEP_MAX, takeStep, withoutStep, withStep, type NextStep, type TimerBlock } from "./nextSteps";
+import { rowsToChange } from "./store";
 import { useKept, type KeptKey } from "./useKept";
 
-const KEPT: KeptKey<NextStep[]> = { key: NEXT_KEY, parse: (v) => parseSteps(v, Date.now()), pack: (list) => (list.length ? list : undefined) };
+const KEPT: KeptKey<NextStep[]> = { key: NEXT_KEY, parse: (v) => parseSteps(v, Date.now()), pack: (list, stored) => { const odd = notSteps(rowsToChange(stored)); return list.length || odd.length ? [...odd, ...list] : undefined; } };
 const NOT_SAVED = "It could not be saved on this device.";
 const NONE: ReadonlySet<string> = new Set();
 

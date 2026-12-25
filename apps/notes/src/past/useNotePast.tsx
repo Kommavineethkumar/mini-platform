@@ -9,11 +9,13 @@ import { canKeep, keepingStore, noteVersions, sameNote } from "./model";
 
 const words = (n: number) => `${n} ${n === 1 ? "word" : "words"}`;
 
-export function useNotePast(room: NotesRoom | null, { noteId, asked, announce, setError }: {
+export function useNotePast(room: NotesRoom | null, { noteId, asked, announce, setError, reload }: {
   /** The note that is open: what was written in it is kept when it is left. */
   noteId: string | null;
   /** The note a delete is asked about: what is kept is read meanwhile. */
   asked: Note | null | undefined; announce: (text: string) => void; setError: (e: string) => void;
+  /** Read the list again: this window's own writes are not told to it. */
+  reload: () => unknown;
 }) {
   const past = usePast<Note>(room, { valid: validNote, same: sameNote });
   const now = useRef<Past<Note> | null>(null);
@@ -28,7 +30,10 @@ export function useNotePast(room: NotesRoom | null, { noteId, asked, announce, s
 
   /** Put a deleted note back where it is still gone; one that is there again is left as it is. */
   const putBack = async (note: Note, r: NotesRoom) => {
-    try { await r.update(note.id, note, { ifSeq: 0 }); } catch (e) { if (!(e instanceof CollabConflictError)) throw new Error(explain(e)); }
+    if (r.get(note.id)) return;
+    // No version is named: while the delete still waits here, only the room knows which one it was made on, and "none" would be refused.
+    try { await r.update(note.id, note); } catch (e) { if (!(e instanceof CollabConflictError)) throw new Error(explain(e)); }
+    reload();
   };
   return {
     /** Null on this device's own notes, in a personal copy, and where Mini can't say who is writing. */

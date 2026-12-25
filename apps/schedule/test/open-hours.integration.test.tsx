@@ -68,8 +68,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha offers times, two people press the
     expect(hers.by).toBe(asha.id);
     expect(Object.values(hers.value.out ?? {})).toEqual([[at("15:00")]]);
     expect(JSON.stringify(hers)).not.toContain("Dentist");
-    // What Ben writes under Asha's id is nobody's offer.
-    await forBen.update(`${"f".repeat(32)}~${asha.id}`, { ...hers.value, out: {} });
+    // The Portal takes nothing from Ben under Asha's id.
+    await expect(forBen.update(`${"f".repeat(32)}~${asha.id}`, { ...hers.value, out: {} })).rejects.toThrow("not_yours");
     expect(line(b)).toContain("Asha: 3 open");
 
     // Both have the same day open and press 2 PM in the same moment.

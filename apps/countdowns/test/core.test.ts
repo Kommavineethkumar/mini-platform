@@ -74,6 +74,23 @@ describe("a line in plain words", () => {
     expect(read("Sundance film 4 May 2027")?.name).toBe("Sundance film");
     expect(read("Room 12 painting 4 May 2027")?.name).toBe("Room 12 painting");
   });
+  it("counts to the first of several days, and to the last once they have begun", () => {
+    const at = (line: string) => { const r = readLine(line, "2026-12-25"); return [r?.name, r?.date, r?.other]; };
+    expect([at("Trip to Goa 9 to 13 January"), at("Goa Jan 9-13, 2028"), at("Conference Dec 28 to Jan 3"), at("School holiday 20 Dec to 4 Jan"), at("Leave 20 Dec 2026 to 4 Jan 2027")]).toEqual([
+      ["Trip to Goa", "2027-01-09", "2026-01-09"], ["Goa", "2028-01-09", undefined], ["Conference", "2026-12-28", "2025-12-28"], ["School holiday", "2027-01-04", "2026-12-20"], ["Leave", "2027-01-04", "2026-12-20"]]);
+    // Hours, not days.
+    expect(readLine("Party May 5 to 9 pm", "2026-12-25")).toMatchObject({ date: "2027-05-05", time: "21:00" });
+  });
+  it("leaves the weekday beside a date out of the name, but not one that is the name", () => {
+    const at = (line: string) => { const r = readLine(line, "2026-12-25"); return [r?.name, r?.date]; };
+    expect([at("Fri 8 Jan school starts"), at("School starts Friday, 8 January 2027"), at("Exam on Monday 11 January 2027"), at("Good Friday 26 March")]).toEqual([["school starts", "2027-01-08"], ["School starts", "2027-01-08"], ["Exam", "2027-01-11"], ["Good Friday", "2027-03-26"]]);
+  });
+  it("knows other ways to say a day", () => {
+    const at = (line: string) => { const r = readLine(line, "2026-12-25"); return [r?.name, r?.date]; };
+    expect([at("Exam 14/3"), at("Rent due on the 5th"), at("Rent the 31st"), at("Sale ends tonight"), at("14 days until exam"), at("Christmas"), at("New Year’s Eve")]).toEqual([
+      ["Exam", "2027-03-14"], ["Rent due", "2027-01-05"], ["Rent", "2026-12-31"], ["Sale ends", "2026-12-25"], ["exam", "2027-01-08"], ["Christmas", "2026-12-25"], ["New Year’s Eve", "2026-12-31"]]);
+    for (const line of ["24/7 support", "Exam 3/4", "Christmas party", "The 5th element"]) expect(at(line), line).toEqual([line, ""]);
+  });
   it("counts to the start of a stretch of hours, not to its end", () => {
     const time = (s: string) => { const r = read(`Exam 30 Dec ${s}`); return [r?.name, r?.time]; };
     expect(["9 - 11 am", "1:30 to 3pm", "11-1 pm", "9am - 5pm", "10:00-12:30", "10 pm to 1 am", "5 pm"].map(time)).toEqual([["Exam", "09:00"], ["Exam", "13:30"], ["Exam", "11:00"], ["Exam", "09:00"], ["Exam", "10:00"], ["Exam", "22:00"], ["Exam", "17:00"]]);

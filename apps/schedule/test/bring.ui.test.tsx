@@ -183,3 +183,22 @@ it("says so when this device cannot keep it, and keeps the search open", async (
   expect(field()).toBeTruthy();
   expect(rows()).toEqual([]);
 });
+
+it("what a newer Schedule brought stays when a thing is added, and a list that cannot be read is not written over", async () => {
+  const at = `schedule.bring.v1/${encodeURIComponent(String((lab.shared.scope as { key?: string }).key))}/a`;
+  const newer = { id: "z", title: "Recording", what: { kind: "recording", ref: "r1" }, at: 1 };
+  lab.kv.set(at, { v: 1, items: [newer] });
+  await start();
+  await openEvent("Workshop");
+  await press("Add something to have ready");
+  await settle();
+  await key("ArrowDown"); await key("Enter");
+  await settle();
+  expect(stored("a")?.items).toMatchObject([{ title: expect.any(String) }, newer]);
+  const whole = { v: 2, things: { z: newer } };
+  lab.kv.set(at, whole);
+  await key("ArrowDown"); await key("Enter");
+  await settle();
+  expect(lab.kv.get(at)).toEqual(whole);
+  expect(box()?.textContent).toContain("could not be read. Nothing was changed");
+});

@@ -126,7 +126,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
           <button type="button" class={`tb-btn icon${timing ? " on" : ""}`} aria-expanded={timing} aria-label="Timers and reminders" title="Timers and reminders" onClick={() => { pick("controls"); setTiming(!timing || shownTab !== "controls"); }}><Icon name="clock" size={16} /></button>
         )}
         <button type="button" class={`tb-btn icon${s.shell.dnd.enabled ? " on" : ""}`} aria-pressed={s.shell.dnd.enabled} aria-label="Do Not Disturb" title="Do Not Disturb" onClick={toggleDnd}><Icon name="bell" size={16} /></button>
-        {onPair && <button type="button" class="tb-btn icon" aria-label="Pair a phone" title="Pair a phone" onClick={onPair}><Icon name="qr" size={16} /></button>}
+        {onPair && <button type="button" class="tb-btn icon" aria-label="Connect a phone" title="Connect a phone" onClick={onPair}><Icon name="qr" size={16} /></button>}
       </header>
       {ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void ctl.source.refresh()} />}
 
@@ -174,7 +174,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
           <>
             <AppRail ctl={ctl} />
             {ctl.via !== "mini" && (
-              <button type="button" class="tb-btn danger m-forget" onClick={() => (ctl.source as LinkSource).forget?.()}><Icon name="logout" size={14} />Unpair this phone</button>
+              <button type="button" class="tb-btn danger m-forget" onClick={() => (ctl.source as LinkSource).forget?.()}><Icon name="logout" size={14} />Disconnect this phone</button>
             )}
           </>
         )}

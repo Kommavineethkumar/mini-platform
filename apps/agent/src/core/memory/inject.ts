@@ -3,7 +3,7 @@
 // user message and never saved in the chat. Both are fenced and labelled as data, and both are budgeted in tokens.
 import type { MemoryConfig } from "./config";
 import { tokenEstimate } from "./text";
-import { pageTask, unconfirmed } from "./upkeep";
+import { pageTask, readFrom, unconfirmed } from "./upkeep";
 import type { MemoryContext, MemoryItem, ScopeKind } from "./types";
 
 const ORDER: ScopeKind[] = ["person", "workspace", "project", "chat"];
@@ -16,7 +16,7 @@ const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 /** One item as the model reads it. */
 export function line(i: MemoryItem): string {
   // The outcome of a task that read a page may be the page's words: said to exist, and read only when it is asked for.
-  const outcome = !i.detail ? "" : pageTask(i) ? " → (its outcome came from a web page; agent.memory.recall.v1 has it)" : ` → ${i.detail}`;
+  const outcome = !i.detail ? "" : pageTask(i) ? ` → (its outcome came from ${readFrom(i)}; agent.memory.recall.v1 has it)` : ` → ${i.detail}`;
   const body = i.type === "episode" ? `${i.text}${outcome} (${day(i.createdAt)})` : i.text;
   return `- [${i.type}${i.scope === "person" ? "" : ` · ${i.scope}`}${unconfirmed(i) ? ` · ${UNCONFIRMED}` : ""}${i.conflictWith?.length ? ` · ${DISPUTED}` : ""}] ${fence(body)}`;
 }

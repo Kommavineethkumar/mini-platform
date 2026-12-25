@@ -3,7 +3,7 @@
 // what the bar already ranked with (the section the row is in, what was typed, the pane's app, this device's usage
 // count) and never changes the order, runs anything or keeps anything.
 import { enterWord } from "@mini/kit";
-import { isOtherWord, pinCommandTitleMatch, tokenScore, type PaletteItem, type PaletteKind } from "../../state/rank";
+import { isOtherWord, pinCommandTitleMatch, prepareTokens, tokenScore, type PaletteItem, type PaletteKind } from "../../state/rank";
 import { SUGGESTED_GROUP_KEY } from "../../state/firstWeekModel";
 import { OWN_GROUP_KEY } from "./bar";
 import { ANSWERS_GROUP_KEY } from "./barAnswers";
@@ -83,7 +83,9 @@ export function wordReason(word: string, item: PaletteItem): string | null {
 
 /** The reasons a typed query matches the row, one per word up to `WHY_WORDS_MAX`, then a count of the rest. */
 export function queryReasons(query: string, item: PaletteItem): string[] {
-  const words = query.trim().split(/\s+/).filter(Boolean);
+  // The small words of a question ("how do i …") did not bring the row here, so they are no reason for it.
+  const tokens = prepareTokens(query);
+  const words = query.trim().split(/\s+/).filter((w, i) => w && !tokens[i]?.small);
   if (!words.length) return [];
   const out: string[] = [];
   let rest = 0;

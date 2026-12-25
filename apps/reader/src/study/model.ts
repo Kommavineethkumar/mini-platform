@@ -8,6 +8,7 @@
 // are the person's own selection; the boxes are where those words sit on the page, as fractions of the page box. One action
 // reads the key: `kept.items`, which answers the Notes app for the person and nobody else (keptExcerpts.ts), so the Agent never
 // sees what someone studies unless they send it (share.ts). Pure: no DOM, no host.
+import { leftOut } from "../stored";
 import type { Rotation } from "../core";
 
 export const STUDY_PREFIX = "mini.reader.study.v1:";
@@ -120,6 +121,14 @@ export function readStudy(stored: unknown, pages = 0): Study {
 export const writeStudy = (s: Study, title = ""): { v: 1; excerpts: Excerpt[]; title?: string } => {
   const t = cut(oneLine(title), STUDY_LIMITS.title);
   return { v: 1, excerpts: s.excerpts, ...(t ? { title: t } : {}) };
+};
+/**
+ * As stored in place of `stored`, which was read as `was`. An excerpt that was left out stays with the rest: one a newer Reader wrote,
+ * or one past the end of a file that got shorter. Throws when nothing of it could be read.
+ */
+export const writeStudyOver = (stored: unknown, was: Study, next: Study, title = ""): { v: 1; excerpts: unknown[]; title?: string } => {
+  const rest = leftOut(stored, "excerpts", was.excerpts.map((e) => e.id)), made = writeStudy(next, title);
+  return rest.length ? { ...made, excerpts: [...made.excerpts, ...rest] } : made;
 };
 /** The title kept with a PDF's excerpts, or "" (one kept before titles were). */
 export const readStudyTitle = (stored: unknown): string => { const t = rec(stored)?.title; return typeof t === "string" ? cut(oneLine(t), STUDY_LIMITS.title) : ""; };

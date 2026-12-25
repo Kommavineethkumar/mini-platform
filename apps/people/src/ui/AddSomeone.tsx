@@ -10,7 +10,7 @@ import { LIST_TEXT, type ListRead, TOO_LONG } from "../core/list";
 import { readTyped } from "../core/typed";
 import { type Contact, type Draft, LIMITS, type TypedKind } from "../types";
 import { choose, fixedDraft, type Fixes, kindsFor, type Piece, piecesOf } from "./typedFix";
-import { dayProblem, formOf, type Form, PersonFields, tidyForm } from "./PersonFields";
+import { dayProblem, formOf, type Form, PersonFields, tidyForm, WRONG_ID } from "./PersonFields";
 import { FIRST_LINE, FirstWords } from "./First";
 import { ListOffer, useList } from "./ListOffer";
 import { Face, NewPhoto, type PagePhotoProps } from "./Photo";
@@ -93,7 +93,7 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
             {here.next && <Button size="sm" kind="primary" onClick={() => void fill()} disabled={busy}>Add to their card</Button>}
           </div>
         )}
-        {error && <ErrorNote error={error} />}
+        {error && <ErrorNote id={WRONG_ID} error={error} />}
         <div class="pp-add-acts">
           <Button kind={here?.next ? undefined : "primary"} onClick={() => void save()} disabled={!something || busy || picture.busy} title={`Save (${formatShortcut("Mod+Enter")})`}>{busy ? "Saving…" : here ? "Save as someone else" : "Save"}</Button>
           {form
@@ -112,7 +112,7 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
       {first ? <FirstWords /> : <header class="pp-page-head">{back}<h1>Add someone</h1></header>}
       {note}
       {form
-        ? <><div class="pp-add-face">{face}{!photo && <span class="pp-quiet">Press the circle to add a photo.</span>}</div><PersonFields form={form} onForm={(f) => onAdding({ ...adding, form: f })} tags={tags} onSave={() => void save()} withAbout /></>
+        ? <><div class="pp-add-face">{face}{!photo && <span class="pp-quiet">Press the circle to add a photo.</span>}</div><PersonFields form={form} onForm={(f) => onAdding({ ...adding, form: f })} tags={tags} onSave={() => void save()} withAbout refused={!!error} /></>
         : (
           <div class="pp-add-both">
             <TypedText boxRef={area} value={text} pieces={pieces} lit={lit} maxLength={LIST_TEXT} onSave={() => void save()}

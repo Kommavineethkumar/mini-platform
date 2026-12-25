@@ -1,5 +1,6 @@
 // Under a run that made a note for the second time today: the older one of the same name, and a button to keep only this one
 // (../twice.ts). Each older note goes through the run's own undo, so one that was edited since is left as it is.
+import { saidAt } from "../saidClock";
 import { Button } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -11,8 +12,8 @@ import { type RoutineRow, api, explain } from "./api";
 import { focusFell } from "./focus";
 
 const day = (at: number) => new Date(at).toDateString();
-/** As every other time in Recipes: "17:03". */
-const clock = (at: number) => { const p = localParts(at, deviceTzOffset()); return `${String(p.h).padStart(2, "0")}:${String(p.min).padStart(2, "0")}`; };
+/** As every other time in Recipes: "17:03", or "5:03 PM". */
+const clock = (at: number) => { const p = localParts(at, deviceTzOffset()); return saidAt(`${String(p.h).padStart(2, "0")}:${String(p.min).padStart(2, "0")}`); };
 
 /** Notes refuses to read one that is in Trash or gone. */
 const stillThere = (id: string): Promise<boolean> => mini.call<{ note?: unknown }>("notes.get.v1", { id }).then((r) => !!r?.note, () => false);

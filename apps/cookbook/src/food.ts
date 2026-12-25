@@ -116,9 +116,14 @@ export function foodKey(name: string): string {
   return last ? alike([...words, singular(last)].join(" ")) : name.trim().toLowerCase();
 }
 
+/** "tinned tomatoes", "canned black beans", "beans in a tin". */
+const IN_TIN = /^(?:\S+ )?(?:tinned|canned|jarred)\b|\bin a (?:tin|can|jar)$/i;
+
 /** The part of the shop: the longest known words win, then the ones nearest to the end of the name. */
 export function guessGroup(name: string, inTin = false): GroupId {
   const words = wordsOf(name).map((w) => singular(w));
+  // "400 g tinned tomatoes" says it in the name.
+  if (IN_TIN.test(name)) inTin = true;
   for (let len = Math.min(4, words.length); len > 0; len--) {
     for (let end = words.length; end >= len; end--) {
       const hit = GROUP_OF.get(words.slice(end - len, end).join(" "));

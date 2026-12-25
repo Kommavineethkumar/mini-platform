@@ -4,6 +4,7 @@
 //
 // A rule is this person's own: it stays in `storage.kv` on this device, for one board, and nothing is made without a press.
 // Days are calendar days counted from the first one, so a clock change never moves them and the 31st stays the 31st.
+import { cannotRead } from "./boardParts";
 import { bare } from "./core";
 import type { Ctx, Task } from "./core";
 import { addDays, dayLabel } from "./plan";
@@ -109,6 +110,14 @@ export function parseRules(raw: unknown): Rules {
     rules.push({ id: rid, task, every, from: r.from, next: r.next, seed, ...(trying ? { trying } : {}) });
   }
   return { v: 1, rules };
+}
+
+/** What to store in place of `raw`: a rule that could not be read stays with the rest. Throws when none could, so none is lost. */
+export function rulesOver(raw: unknown, next: Rules): Rules {
+  const o = record(raw);
+  if (raw !== undefined && raw !== null && (o?.v !== 1 || !Array.isArray(o.rules))) throw cannotRead("What comes round on this board");
+  const read = new Set<unknown>(parseRules(raw).rules.map((r) => r.id)), rest = (Array.isArray(o?.rules) ? o.rules : []).filter((r) => r !== null && !read.has(record(r)?.id));
+  return rest.length ? { ...next, rules: [...next.rules, ...rest] } : next;
 }
 
 export function seedOf(t: Task): Seed {

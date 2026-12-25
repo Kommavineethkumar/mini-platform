@@ -85,6 +85,16 @@ describe("sharing a template with the team", () => {
     expect(shared()).toEqual([]); expect(names("Yours")).toEqual(["Our call"]);
   });
 
+  it("Undo leaves it when a teammate gave it another name meanwhile", async () => {
+    const asha = new Person(team, "Asha"); keep(asha, "Our call");
+    await asha.open(); await newNote(asha); await manage(asha);
+    await press(asha, "Share Our call with everyone in Design");
+    const b = team.beside(TEAM_ROOM), row = [...b.entries.values()][0];
+    await act(async () => { b.tell([b.set(row?.id ?? "", { ...(row?.value as SharedValue), name: "First call" }, "usr_ben")]); });
+    await press(asha, "Undo");
+    expect(shared().map((t) => t.name)).toEqual(["First call"]); expect(sheet().textContent).toContain("Somebody gave it another name since");
+  });
+
   it("can be chosen when making one: it goes to the team and not to the device", async () => {
     const asha = new Person(team, "Asha"); await asha.open();
     await asha.press("More"); await choose(asha, "Make a template");
@@ -212,4 +222,20 @@ it("works on the room Mini really has: shared, renamed, removed and put back, be
   await press(asha, "Undo"); await tick(60);
   expect(there()).toEqual(["Client call"]); expect(names("Your team's")).toEqual(["Client call"]);
   expect([...asha.host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Launch plan"]);
+});
+
+it("Undo of a removed one as the connection goes keeps nothing here that later takes away what a teammate put back", async () => {
+  team.end(); team = new Team(stage, {}, { n_a: "Launch plan\n\nBread" });
+  const asha = new Person(team, "Asha"), theirs = { v: 1, name: "Handover", text: CALL, by: { id: "usr_asha", name: "Asha" }, at: 5 };
+  team.net.portal.set("handover0000", theirs);
+  await asha.open(); await newNote(asha); await manage(asha);
+  await press(asha, "Remove Handover for everyone"); await tick(60);
+  expect(team.net.portal.entries.handover0000?.tomb).toBe(true);
+  const devices = team.net.devices();
+  for (const d of devices) d.offline();
+  await press(asha, "Undo"); await tick(60);
+  expect(sheet().textContent).toContain(OFFLINE);
+  team.net.portal.set("handover0000", { ...theirs, name: "Handing over" });
+  await act(async () => { for (const d of devices) d.back(); }); await tick(100);
+  expect(team.net.portal.entries.handover0000).toMatchObject({ value: { name: "Handing over" }, by: "usr_other" });
 });

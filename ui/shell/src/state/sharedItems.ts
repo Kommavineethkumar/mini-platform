@@ -91,6 +91,18 @@ export function sharedDid(itemId: string, words?: string, named?: Said): void {
   if (view) itemDid(view, words);
 }
 
+/** An item its owner has taken back: it is not the team's any more. */
+export type GoneItem = Pick<SharedView, "scope" | "appId" | "key"> & { viewId?: string };
+/** Told of each item this person took back (state/takenBack.ts). */
+export const goneTaps = new Set<(item: GoneItem) => void>();
+/** Those that are still being taken out of what the team sees, by `sharedRef(scope, "", id)`: what is said of one meanwhile waits. */
+export const owing = new Set<string>();
+/** An app's `shared.gone`: the item named is no longer shared, in the team the view works in. */
+export function sharedGone(named: Pick<Said, "appId" | "viewId" | "key" | "bound">): void {
+  const view = untracked(() => inTeam("", { ...named, title: "" }, contexts.value));
+  if (view) for (const tap of goneTaps) tap({ scope: view.scope, appId: view.appId, key: view.key, viewId: view.viewId });
+}
+
 /**
  * Open the item a teammate has open, discussed or handed over. All three come from somebody else: the app must be one of this
  * workspace's, the view one it lists (else its first), and the key is the only thing the app is given. `context`: where the item

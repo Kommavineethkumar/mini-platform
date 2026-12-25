@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { Task } from "./core";
 import type { KvStore } from "./personal";
-import { dueRound, parseRules, refreshed } from "./comesRound";
+import { dueRound, parseRules, refreshed, rulesOver } from "./comesRound";
 import type { Rule, Rules } from "./comesRound";
 
 const APP = "dev.mini.teamboard";
@@ -15,11 +15,12 @@ async function write(store: KvStore, key: string, edit: (k: Rules) => Rules | nu
   for (let attempt = 0; attempt < 6; attempt++) {
     const raw = await store.get(key), was = parseRules(raw), next = edit(was);
     if (!next) return { made: null, now: was };
+    const all = rulesOver(raw, next);
     if (store.compareExchange) {
-      try { if (await store.compareExchange(key, raw ?? undefined, next)) return { made: next, now: next }; continue; }
+      try { if (await store.compareExchange(key, raw ?? undefined, all)) return { made: next, now: next }; continue; }
       catch (e) { if ((e as { code?: unknown })?.code !== "unsupported") throw e; }
     }
-    await store.set(key, next);
+    await store.set(key, all);
     return { made: next, now: next };
   }
   throw new Error("The rules kept changing in another window.");

@@ -35,6 +35,9 @@ export function cleanStep(text: string): string {
 const same = (a: string, b: string): boolean => plain(a) === plain(b);
 const plain = (s: string): string => s.replace(/\s+/g, " ").trim().toLowerCase();
 
+/** The rows of a stored list that are not a step here. They stay with the rest when the list is changed. */
+export const notSteps = (rows: readonly unknown[]): unknown[] => rows.filter((x) => { const o = x as Partial<NextStep> | null; return !(typeof o?.id === "string" && o.id && typeof o.step === "string" && cleanStep(o.step) && typeof o.at === "number"); });
+
 /** What was stored, oldest first, without anything that is not a step or is past its days. */
 export function parseSteps(v: unknown, now: number): NextStep[] {
   if (!Array.isArray(v)) return [];

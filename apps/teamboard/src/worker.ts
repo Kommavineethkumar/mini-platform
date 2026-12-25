@@ -3,6 +3,7 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
+import { whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
@@ -24,6 +25,7 @@ import { tasksScreen } from "./launcherScreen";
 import { FORMS_ROOM, entriesOf, readForms, seenBy } from "./forms";
 import { TEAM_ONLY, answeredTask, formsScreen, keepRequest, listForms, pickForm, placeOf, readAnswers, type FormRooms, type FormsList } from "./formActions";
 import { boardPageLinks } from "./pageLinks";
+import { linkedTasks } from "./linkedTasks";
 import { EVENTS, daysAsked, neverOpened, readAhead } from "./roomAhead";
 import { roomAnswer } from "./roomAnswer";
 import type { RoomAnswer } from "./roomAnswer";
@@ -35,6 +37,7 @@ import { changePrivate, privateKey, readPrivate } from "./privateWork";
 import type { LauncherAnswer, WidgetChoice } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
 import type { BoardApi, PortalClient } from "./portal";
+import { readKept } from "./boardParts";
 import { PERSONAL_ME, drivePersonalWork, isUntouchedStarter, noSwap, personalApi, personalBoard, personalBoardMeta, personalKey, savedBoard } from "./personal";
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
@@ -56,6 +59,7 @@ export type Actions = {
   "teamboard.work.tasks.v1": { input: { from?: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
   "teamboard.work.linked.v1": { input: { from: string; board?: string }; output: LinkedWork };
   "teamboard.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
+  "teamboard.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: { project?: string } | undefined;
@@ -256,8 +260,10 @@ async function boardOf(ctx: WorkerCtx, api: BoardApi, project: unknown, query: P
 async function readOnly(ctx: WorkerCtx, project: unknown): Promise<BoardApi | null> {
   if (!isPersonal(ctx) || project !== undefined) return needIn(ctx, project);
   const store = workerStore(ctx);
-  if (!(await store.get(personalKey(ctx.context.workspace)))) return null;
   const refuse = async () => { throw new Error("Your board can't be read right now. Open Board, then try again."); };
+  const { raw, state } = await readKept(store, personalKey(ctx.context.workspace));
+  if (!raw) return null;
+  if (!state) return refuse();
   return personalApi({ get: store.get, set: refuse }, ctx.context as Ctx);
 }
 
@@ -666,6 +672,12 @@ export default defineWorker<Actions>({
   async "teamboard.page.links.v1"(_input, ctx) {
     if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
     return boardPageLinks((await (await readOnly(ctx, undefined))?.board()) ?? null);
+  },
+
+  /** `linked.items` v1 (linkedTasks.ts): what a task is called, for the person and their assistants, who may read the whole board. One read of the board. */
+  async "teamboard.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    return linkedTasks(input, isPersonal(ctx), dayString(new Date()), async () => (await (await readOnly(ctx, undefined))?.board()) ?? null);
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {

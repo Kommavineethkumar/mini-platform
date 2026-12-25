@@ -28,9 +28,17 @@ export interface CalendarImportProps<R extends ImportRoom> {
   othersSeeBusy: boolean;
   /** Filled in with what the message's button does. */
   back: MutableRef<(() => void) | null>;
+  /** Bring this day in sight: the first of what was added that is still to come, else the last of it. */
+  show: (day: number) => void;
   explain: (e: unknown) => string;
   /** Clears what was said before, and says something: `wrong` as a problem. */
   say: (text: string | null, wrong?: boolean) => void;
+}
+
+/** The day to look at after an import: of the first event still to come, else of the latest one. */
+export function dayToShow(events: readonly IcsEvent[], now: number): number | null {
+  const starts = events.map((e) => e.value.start), coming = events.filter((e) => e.value.end > now).map((e) => e.value.start);
+  return coming.length ? coming.reduce((a, b) => Math.min(a, b)) : starts.length ? starts.reduce((a, b) => Math.max(a, b)) : null;
 }
 
 /** Always there while the schedule is, so the message's button works after the window has closed. */
@@ -69,6 +77,8 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
     if (!here(t)) return;
     if (items.length) await keep({ ...record, items });
     close();
+    const day = items.length ? dayToShow(events.slice(0, items.length), Date.now()) : null;
+    if (day !== null) now.current.show(day);
     const { say, explain } = now.current;
     if (failure !== undefined || items.length < events.length) {
       say(`${items.length.toLocaleString()} of ${eventsSaid(events.length)} ${items.length === 1 ? "was" : "were"} added. ${failure !== undefined ? `The rest could not be saved: ${explain(failure)}` : "The rest could not be saved."}`, true);

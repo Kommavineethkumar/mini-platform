@@ -245,7 +245,7 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     try {
       if ((await look(from)) === "there") { deps.current.tell(`${basename(from)} is back where it was.`); setMoves((n) => n + 1); stopFinding(); return true; }
       const c = await bring(ws, kv, from, to), name = namedApart(to, from);
-      if (c.left) { deps.current.tell(`${name} has too many excerpts to take these too. They stay where they were.`); return false; }
+      if (c.left) { deps.current.tell(`${name} can’t take these excerpts too. They stay where they were.`); return false; }
       say(c.excerpts ? `Found. Your ${c.excerpts === 1 ? "excerpt is" : `${c.excerpts} excerpts are`} with ${name} now.` : `Found. Links to ${basename(from)} open ${name} now.`, c.undo);
       stopFinding();
       return true;

@@ -124,7 +124,10 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
     const { room } = now.current;
     if (!room || !rows.length || full(rows.length)) return false;
     for (const [i, r] of rows.entries()) mine.current.add(numberOf(r.id, wantedNumbers[i]));
-    await room.batch(rows.map((r) => ({ op: "set" as const, id: rowKey(r.id), value: r.row })));
+    // A row that a teammate put back at the same time stays as they have it. Away, the room itself knows which version is there.
+    if (room.status !== "live") { for (const r of rows) await room.update(rowKey(r.id), r.row); return true; }
+    try { await room.batch(rows.map((r) => ({ op: "set" as const, id: rowKey(r.id), value: r.row, ifSeq: 0 }))); }
+    catch (e) { if (codeOf(e) !== "collab_conflict" || rows.some((r) => !nowOf(r.id))) throw e; }
     return true;
   };
   const wordsIn = (row: TeamRow): string => now.current.table.columns.map((c) => row[c.id]).filter(Boolean).join(", ");
@@ -172,7 +175,7 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
         for (const c of step.cells) { const row = byRow.get(c.id) ?? nowOf(c.id); if (row && (row[c.col] ?? "") === c.now) { byRow.set(c.id, withCell(row, c.col, c.was)); done++; } }
         const added = step.added.filter((r) => { const v = nowOf(r.id); return v && equal(v, r.row); });
         done += added.length;
-        const ops = [...[...byRow].map(([id, value]) => ({ op: "set" as const, id: rowKey(id), value, base: nowOf(id) as TeamRow })), ...added.map((r) => ({ op: "del" as const, id: rowKey(r.id) }))];
+        const ops = [...[...byRow].map(([id, value]) => ({ op: "set" as const, id: rowKey(id), value, base: nowOf(id) as TeamRow })), ...added.map((r) => { const e = room.get(rowKey(r.id)); return { op: "del" as const, id: rowKey(r.id), ...(e && !e.pending ? { ifSeq: e.seq } : {}) }; })];
         if (ops.length) await room.batch(ops);
       }
       if (done) say.did("took back a change"); else say.toast("It was changed again since, so it was left as it is.");

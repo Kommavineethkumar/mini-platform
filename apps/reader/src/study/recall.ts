@@ -4,6 +4,7 @@
 //
 // The schedule is a small, plain variant of SM-2: a new excerpt or one forgotten comes back within minutes; each good recall
 // moves it further away by its ease; "Hard" and "Easy" bend that. Nothing here reads the clock: `now` is passed in.
+import { UNREAD } from "../stored";
 import type { Excerpt, Study } from "./model";
 
 export const RECALL_PREFIX = "mini.reader.recall.v1:";
@@ -53,6 +54,16 @@ export function writeRecall(r: Recall): { v: 1; cards: Record<string, [number, n
   const cards: Record<string, [number, number, number, number, number, number]> = {};
   for (const [id, m] of Object.entries(r)) cards[id] = [m.due, Math.round(m.ivl * 1000) / 1000, Math.round(m.ease * 100) / 100, m.reps, m.lapses, m.last];
   return { v: 1, cards };
+}
+
+/** The same in place of `stored`: a memory that could not be read stays with the rest. Throws when none could. */
+export function writeRecallOver(stored: unknown, r: Recall): { v: 1; cards: Record<string, unknown> } {
+  const made = writeRecall(r);
+  if (stored === undefined || stored === null) return made;
+  const s = stored as { v?: unknown; cards?: unknown };
+  if (typeof stored !== "object" || s.v !== 1 || !s.cards || typeof s.cards !== "object" || Array.isArray(s.cards)) throw new Error(UNREAD);
+  const was = readRecall(stored);
+  return { v: 1, cards: { ...Object.fromEntries(Object.entries(s.cards).filter(([id]) => !was[id])), ...made.cards } };
 }
 
 const clampEase = (e: number) => Math.min(EASE.max, Math.max(EASE.min, e));

@@ -4,8 +4,9 @@ import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { changeKey, readKey } from "./store";
 
-/** How a key is read and written. `parse` takes anything, `pack` answers what to store, `undefined` for nothing. Constant. */
-export interface KeptKey<T> { key: string; parse: (stored: unknown) => T; pack: (value: T) => unknown }
+/** How a key is read and written. `parse` takes anything, `pack` answers what to store in place of `stored`, `undefined` for nothing.
+ *  It throws when that would lose something of the person's that could not be read. Constant. */
+export interface KeptKey<T> { key: string; parse: (stored: unknown) => T; pack: (value: T, stored: unknown) => unknown }
 
 export interface Kept<T> {
   /** What is kept, with the changes still being written; undefined until it has been read, and while the lab is off. */
@@ -54,7 +55,7 @@ export function useKept<T>(on: boolean, workspace: string | undefined, kept: Kep
       setHeld((h) => (h?.workspace === ws ? { ...h, pending: [...h.pending, fn] } : h));
       const run = last.current.then(() => changeKey(mini, kept.key, ws, (stored) => {
         const value = kept.parse(stored), next = fn(value);
-        return next === value ? stored : kept.pack(next);
+        return next === value ? stored : kept.pack(next, stored);
       })).then((v) => { settle(ws, { v }, fn); return true; }, () => { settle(ws, undefined, fn); return false; });
       last.current = run;
       return run;

@@ -24,7 +24,7 @@ export function partAdvice(kind: MetricsGroupKind, app?: { id: string; name: str
   const what = ABOUT[kind];
   switch (kind) {
     case "host": return { what, help: "Close panes you are done with. If it stays high, quit Mini and open it again when it suits you.", go: BACKGROUND };
-    case "webview": return { what, help: "Close tabs and panes you are done with, starting with video, maps and very long pages." };
+    case "webview": return { what, help: "Close the apps, tabs and panes you are done with one at a time, and see if this goes down." };
     case "engine": return { what, help: "Close the tabs you are done with, starting with video, maps and very long pages." };
     case "terminal": return { what, help: "Let it finish, or press Ctrl C in the terminal where it runs to stop it." };
     case "service": return app

@@ -493,6 +493,21 @@ describe("webview events", () => {
     expect(await next).toBe(false);
   });
 
+  it.each(["back", "forward", "reload"] as const)("takes the note of a page that did not open away on %s, and keeps it when there is nowhere to go", async (op) => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "loadError", error: "Could not connect to 127.0.0.1: Connection refused" });
+    expect(P.pages.value.a?.failed).toContain("refused");
+    if (op !== "reload") {
+      wv[op].mockResolvedValueOnce({ navigated: false });
+      await P.control("a", op);
+      expect(P.pages.value.a?.failed).toContain("refused");
+      wv[op].mockResolvedValueOnce({ navigated: true });
+    }
+    await P.control("a", op);
+    expect(P.pages.value.a?.failed).toBeUndefined();
+  });
+
   it.each(["back", "forward"] as const)("does not complete a next-load waiter for idle no-op %s", async (op) => {
     wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
     await open("a", "https://a.example/");

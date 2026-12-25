@@ -409,7 +409,7 @@
           },
           "conversationId": {
             "type": "string",
-            "description": "Continue an existing conversation."
+            "description": "Continue an existing conversation. An app that is not Mini's own may continue only one that it started."
           },
           "model": {
             "type": "string",
@@ -449,6 +449,11 @@
             "type": "string",
             "maxLength": 200,
             "description": "What started the run when it was not a person (a trigger id, webhook, heartbeat)."
+          },
+          "startedBy": {
+            "type": "string",
+            "enum": ["app"],
+            "description": "Set by Recipes when another app started the recipe: the run then goes without the team's actions and private content, as that app's own ask does."
           },
           "fallbackModel": {
             "type": "string",
@@ -2149,12 +2154,13 @@
         ]
       },
       "sideEffect": "none",
+      "reads": "sealed",
       "handler": "worker"
     },
     {
       "id": "agent.run.steer.v1",
       "title": "Steer the agent's run",
-      "description": "Sends a new message to a running task, which takes it at its next step as if the person had typed it. A pause or steer still waiting is kept. Pass an id to make a retried call deliver once.",
+      "description": "Sends a new message to a running task, which takes it at its next step as if the person had typed it, so another app may not send one. A pause or steer still waiting is kept. Pass an id to make a retried call deliver once.",
       "input": {
         "type": "object",
         "properties": {
@@ -2595,7 +2601,7 @@
     {
       "id": "agent.run.get.v1",
       "title": "Get one agent run",
-      "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote. While it runs: its status, step count and, with card, its progress.",
+      "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote; an app that is not Mini's own gets them for a chat it started, and else only how the run stands. While it runs: its status, step count and, with card, its progress.",
       "input": {
         "type": "object",
         "properties": {
@@ -2727,7 +2733,7 @@
     },
     {
       "id": "agent.health.printout.v1",
-      "title": "Run health printout",
+      "title": "Check how recent agent runs went",
       "description": "Diagnostic for the owner: which health rules fired on the last runs, as ids and counts only. The first call also records health stamps for finished runs that have none.",
       "input": {
         "type": "object",
@@ -2774,7 +2780,7 @@
     {
       "id": "agent.conversations.search.v1",
       "title": "Search agent conversations",
-      "description": "Full-text search of conversations with Mini's agent: every word in the title or the messages. Title hits first, then newest first. Each hit has a preview snippet showing the matched words. Give since and/or until to look only at chats last updated in a window of dates; with a window and no words every chat in it is listed. When Mini's own agent calls this it is a look back at the person's earlier chats: never a bot, mail, task, private or Room chat, never the chat it is in, at most 10 hits, and the words come back as untrusted data.",
+      "description": "Full-text search of conversations with Mini's agent: every word in the title or the messages. Title hits first, then newest first. Each hit has a preview snippet showing the matched words (left out for an app that is not Mini's own). Give since and/or until to look only at chats last updated in a window of dates; with a window and no words every chat in it is listed. When Mini's own agent calls this it is a look back at the person's earlier chats: never a bot, mail, task, private or Room chat, never the chat it is in, at most 10 hits, and the words come back as untrusted data.",
       "input": {
         "type": "object",
         "properties": {
@@ -2958,6 +2964,7 @@
         ]
       },
       "sideEffect": "none",
+      "reads": "sealed",
       "handler": "worker"
     },
     {
@@ -3936,6 +3943,7 @@
         }
       },
       "sideEffect": "none",
+      "reads": "sealed",
       "handler": "worker"
     },
     {

@@ -895,6 +895,8 @@ describe("Comments to the Agent, switched on", () => {
     expect(card.querySelector(".annot-said")?.textContent).toBe("You Make this heading easier to scan.");
     expect(card.querySelector(".annot-state")?.textContent).toBe("The Agent answered.");
     expect(card.querySelector(".annot-reply")?.textContent).toBe("Try a 32px heading and a shorter line.");
+    // A long answer scrolls in its list, so the list takes the keyboard.
+    expect(card.querySelector<HTMLElement>('[aria-label="Comments you sent about this shape"]')?.tabIndex).toBe(0);
     await click([...card.querySelectorAll("button")].find((b) => b.textContent === "Open the Agent") ?? null);
     expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" });
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });

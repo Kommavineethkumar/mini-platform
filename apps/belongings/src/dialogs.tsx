@@ -95,7 +95,8 @@ export function CurrencyDialog({ currency, onSave, onClose }: { currency: string
 }
 
 export function MorningDialog({ morning, onSave, onClose }: { morning: Morning; onSave: (m: Morning) => Promise<void>; onClose: () => void }) {
-  const [on, setOn] = useState(morning.on);
+  // They pressed "Remind me", so the switch is on already and Save is all that is left. One that is set opens as it is, to change or turn off.
+  const [on, setOn] = useState(true);
   const [at, setAt] = useState(morning.at);
   const [error, setError] = useState(""), errorId = useFieldId("bl-error");
   const [busy, setBusy] = useState(false);

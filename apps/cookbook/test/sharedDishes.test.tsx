@@ -11,7 +11,7 @@ import { createTeam } from "./teamRoom";
 
 const team = createTeam();
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, params: undefined as ((p: unknown) => void) | undefined, show: vi.fn(), linkable: vi.fn(), did: vi.fn(), refuse: null as string | null,
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, params: undefined as ((p: unknown) => void) | undefined, show: vi.fn(), linkable: vi.fn(), did: vi.fn(), gone: vi.fn(), refuse: null as string | null,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -23,7 +23,7 @@ vi.mock("@mini/sdk", () => {
   return { mini: {
     call, typed: () => ({ call }), on, cap: async () => ({}), context: { workspace: "acc/ws" }, onViewParams: (fn: (p: unknown) => void) => { h.params = fn; return () => {}; }, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
-    shared: { show: h.show, did: h.did, linkable: h.linkable, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
+    shared: { show: h.show, did: h.did, gone: h.gone, linkable: h.linkable, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -52,7 +52,7 @@ async function open(side?: "Yours" | "Shared"): Promise<void> { await act(async 
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
-  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear(); h.linkable.mockClear(); h.did.mockClear();
+  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear(); h.linkable.mockClear(); h.did.mockClear(); h.gone.mockClear();
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
@@ -88,9 +88,10 @@ describe("whose dishes", () => {
     await open("Shared");
     const said = () => h.did.mock.calls.map(([w]) => w);
     await press("Share your dishes"); await press("Dal"); await press("Share 1 dish"); await press("Undo");
-    expect(said()).toEqual(["shared a dish"]);
+    expect(said()).toEqual(["shared a dish"]); expect(h.gone).toHaveBeenCalledTimes(1);
     await press("More for Dal"); await press("Take off the shared dishes");
     expect(said()).toEqual(["shared a dish", "took a dish off"]);
+    expect(h.gone).toHaveBeenLastCalledWith("dish:a1");
   });
   it("shares one from its own page, and later its newest version in the same place", async () => {
     const { dish: { id } } = await run<{ dish: { id: string } }>("cookbook.dish.add.v1", dal);
@@ -167,6 +168,10 @@ describe("linked to something in another app", () => {
     expect(h.linkable).toHaveBeenLastCalledWith(null);
     await link("dish:a1");
     expect(text()).toContain("Wash the lentils.");
+    const [shown] = h.show.mock.lastCall ?? [];
+    expect(shown).toMatchObject({ key: "dish:a1" });
+    expect(h.linkable).toHaveBeenLastCalledWith(shown);
+    await press("The shared dishes");
     expect(h.linkable).toHaveBeenLastCalledWith(null);
   });
   it("says so when it is gone, and never takes one of the team's for it", async () => {

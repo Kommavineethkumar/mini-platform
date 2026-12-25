@@ -70,7 +70,7 @@ export function ToBoard({ h, team, board, people, onClose }: { h: TeamHandoff; t
               {everybody && !out.has(t.id) && <div class="task-who">{who(t)}</div>}
             </>}</li>)}
           </ul>
-          <p class="sub">Everyone who can see the Board in <bdi>{team.name}</bdi> sees {tasks.length === 1 ? "it" : "them"}, with the name of this handoff, “<bdi>{h.title}</bdi>”, and a link back to it. From then on, who does {tasks.length === 1 ? "it" : "them"} and when is settled there.</p>
+          <p class="sub" data-tells>Everyone who can see the Board in <bdi>{team.name}</bdi> sees {tasks.length === 1 ? "it" : "them"}, with the name of this handoff, “<bdi>{h.title}</bdi>”, and a link back to it. From then on, who does {tasks.length === 1 ? "it" : "them"} and when is settled there.</p>
         </> : <p class="sub" role="status">Every task here is taken, on the Board or done.</p>}
         {!board && <p class="sub" role="status">Board is not here any more. Add it from the Library to put tasks on it.</p>}
         <ErrorNote error={err} />

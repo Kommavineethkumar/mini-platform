@@ -18,7 +18,7 @@ export interface TeamShelfProps {
 }
 
 /** It was paired with less than full access. */
-const MAY_NOT = "This phone may not do that. Pair it again with full access to open things on your computer from it.";
+const MAY_NOT = "This phone may not do that. Connect it again with full access to open things on your computer from it.";
 
 export function TeamShelf({ digest, online, send, haptic, newId = newCmdId }: TeamShelfProps) {
   const [open, setOpen] = useState(false);

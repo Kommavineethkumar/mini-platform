@@ -48,7 +48,7 @@ export const HOURS_ACTION = "schedule.hours.read.v1";
 export type WorkDays = ReadonlyMap<string, { works: boolean; ends?: number }>;
 export const MONDAY_TO_FRIDAY: WorkDays = new Map();
 
-/** Monday to Sunday of the week `now` is in, to ask Schedule about. */
+/** The first and the last day of the week `now` is in, to ask Schedule about. */
 export function weekToAsk(now: number): { from: string; to: string } {
   const m = new Date(weekStart(now));
   return { from: dayOf(m.getTime()), to: dayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() + 6).getTime()) };

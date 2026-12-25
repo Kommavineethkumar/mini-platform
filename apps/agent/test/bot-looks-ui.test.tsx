@@ -115,6 +115,7 @@ describe("what it brought", () => {
     const card = root.querySelector(".look-update")!;
     expect(card.textContent).toContain("The photos come a day too late");
     expect(card.textContent).toContain("Message to Asha · not sent");
+    expect(card.querySelector<HTMLElement>('.look-ready-text[role="group"][aria-label="Message to Asha"]')?.tabIndex).toBe(0); // it scrolls
     expect(root.querySelector(".bot-presence-state")?.textContent).toBe("Has something for you");
     const send = vi.spyOn(t.c, "send").mockResolvedValue(true);
     await press("Send it to Asha");

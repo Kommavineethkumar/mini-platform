@@ -2,9 +2,10 @@
 // in plain words when it could not finish, and leaves nothing half done on the list.
 import { clearRoom, type CopyRoom, LEFT, LOOK_ONLY, OFFLINE, type OpenRoom, sendCopy, ShareProblem } from "./copy";
 import type { Device, Mine } from "./device";
-import { chatRows, checkChat, cleanLine, cleanText, copyRoom, encodeCopy, isOver, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
+import { rowsNow } from "./look";
+import { chatRows, checkChat, CHATS_ROOM, cleanLine, cleanText, copyRoom, encodeCopy, isOver, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
 import { redactSecrets } from "../memory/safety";
-import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, MAX_PICKS, OPEN_EACH, type Reply, staleAsks } from "./asks";
+import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, type End, END_CHARS, MAX_PICKS, MAX_USED, OPEN_EACH, type Reply, staleAsks } from "./asks";
 import { answerMark, type Check, checkCheck, CHECKS_EACH, checksIn, checksOf, correction, staleChecks, WRONG_CHARS } from "./checks";
 import { checkGuide, GUIDE_CHARS, GUIDE_ID, type Guide, guideOf } from "./guide";
 import { checkNext, type Next, staleNext } from "./next";
@@ -174,19 +175,39 @@ export async function stopSharing(desk: Desk, chat: SharedChat): Promise<void> {
   void clear(desk, [room]);
 }
 
-/** Take down the person's own chats whose time is over. No one sees them by then. One that can't go now goes the next time. */
-export async function endShares(desk: Desk): Promise<void> {
+/** Take down the person's own chats whose time is over. No one sees them by then. One that can't go now goes the next time. `gone` hears of each that went. */
+export async function endShares(desk: Desk, gone?: (id: string) => void): Promise<void> {
   if (desk.signal.aborted || desk.list.status !== "live" || desk.list.readOnly) return;
   for (const row of desk.list.entries()) {
     const chat = row.value as SharedChat;
-    if (row.by === desk.me.id && checkChat(row.id, chat) === null && chat.by.id === desk.me.id && isOver(chat, nowOf(desk))) await stopSharing(desk, chat).catch(() => {});
+    if (row.by === desk.me.id && checkChat(row.id, chat) === null && chat.by.id === desk.me.id && isOver(chat, nowOf(desk))) await stopSharing(desk, chat).then(() => gone?.(chat.id)).catch(() => {});
   }
+}
+
+/**
+ * The list as the team has it now, asked for again before anything is cleared because of it. The one on screen, opened while the link
+ * was down, says that it is live before it was read again, and looks empty until then.
+ */
+const listRead = (desk: Desk) => rowsNow(desk.open, CHATS_ROOM, checkChat, desk.scopeKey, desk.signal);
+/** Clear what `stale` finds in a room, by the list on screen and by the list as it is. What can't be cleared now is tried on the next visit. */
+async function tidy(desk: Desk, room: ListRoom, stale: (rows: readonly Row[], chats: readonly SharedChat[]) => string[]): Promise<void> {
+  const off = () => desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live";
+  const by = (list: readonly Row[]) => stale(room.entries() as Row[], chatRows(list, nowOf(desk)));
+  if (off() || !by(desk.list.entries() as Row[]).length) return;
+  const read = await listRead(desk);
+  if (!read || off()) return;
+  // One that was shared since that was read is on screen.
+  const here = new Set(by(desk.list.entries() as Row[]));
+  await hush(room, by(read).filter((id) => here.has(id))).catch(() => {});
 }
 
 /** Clear what earlier visits left: copies nothing on the list points at, and notes on chats that are no longer shared. */
 export async function sweep(desk: Desk): Promise<void> {
   if (desk.signal.aborted || desk.list.status !== "live") return;
-  const rows = desk.list.entries(), ids = new Set(rows.map((r) => r.id));
+  if (!Object.keys(await desk.device.read("mine")).length && !Object.keys(await desk.device.read("loose")).length) return;
+  const read = await listRead(desk);
+  if (!read || desk.signal.aborted) return;
+  const rows = [...read, ...desk.list.entries()], ids = new Set(rows.map((r) => r.id));
   await desk.device.change("mine", (all) => { for (const id of Object.keys(all)) if (!ids.has(id)) delete all[id]; });
   if (desk.list.readOnly) return;
   const listed = new Set(rows.flatMap((row) => { const copy = (row.value as { copy?: unknown } | null)?.copy; return typeof copy === "string" ? [copyRoom(copy)] : []; }));
@@ -252,9 +273,7 @@ export async function clearTips(room: ListRoom, chatId: string): Promise<void> {
 
 /** Clear suggestions for a chat that is no longer shared, and old used ones. What can't be cleared now is tried on the next visit. */
 export async function sweepTips(desk: Desk, room: ListRoom): Promise<void> {
-  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  const old = staleTips(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id, nowOf(desk)).slice(0, 50);
-  if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
+  await tidy(desk, room, (rows, chats) => staleTips(rows, chats, desk.me.id, nowOf(desk)));
 }
 
 // ------------------------------------------------------------------ whether a shared chat is being worked on
@@ -289,8 +308,7 @@ export async function hush(room: ListRoom, ids: readonly string[]): Promise<void
 }
 /** Clear what this person's devices said of chats that are no longer shared. */
 export async function sweepDoing(desk: Desk, room: ListRoom): Promise<void> {
-  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  await hush(room, staleDoing(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id, nowOf(desk))).catch(() => {});
+  await tidy(desk, room, (rows, chats) => staleDoing(rows, chats, desk.me.id, nowOf(desk)));
 }
 
 // ------------------------------------------------------------------ which shared chat another one goes on from
@@ -314,8 +332,7 @@ export async function unfollow(room: ListRoom, ids: readonly string[]): Promise<
 }
 /** Clear what this person's devices said of chats that are no longer there. */
 export async function sweepNext(desk: Desk, room: ListRoom): Promise<void> {
-  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  await unfollow(room, staleNext(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
+  await tidy(desk, room, (rows, chats) => staleNext(rows, chats, desk.me.id));
 }
 
 // ------------------------------------------------------------------ who does which part
@@ -363,9 +380,7 @@ export async function clearParts(room: ListRoom, chatId: string): Promise<void> 
   for (let i = 0; i < ids.length; i += 50) await room.batch(ids.slice(i, i + 50).map((id) => ({ op: "del" as const, id }))).catch(() => {});
 }
 export async function sweepParts(desk: Desk, room: ListRoom): Promise<void> {
-  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  const old = staleParts(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id).slice(0, 50);
-  if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
+  await tidy(desk, room, (rows, chats) => staleParts(rows, chats, desk.me.id));
 }
 
 // ------------------------------------------------------------------ asking someone to take a part on
@@ -397,8 +412,7 @@ export async function dropWant(desk: Desk, room: ListRoom, want: Want): Promise<
   if (row && row.by === want.by.id) await change(desk, { op: "del", id: want.id, ifSeq: row.seq ?? 0 }, room);
 }
 export async function sweepWants(desk: Desk, room: ListRoom): Promise<void> {
-  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  await hush(room, staleWants(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
+  await tidy(desk, room, (rows, chats) => staleWants(rows, chats, desk.me.id));
 }
 
 // ------------------------------------------------------------------ what teammates say about an answer
@@ -448,9 +462,7 @@ export async function clearChecks(room: ListRoom, chatId: string): Promise<void>
   for (let i = 0; i < ids.length; i += 50) await room.batch(ids.slice(i, i + 50).map((id) => ({ op: "del" as const, id }))).catch(() => {});
 }
 export async function sweepChecks(desk: Desk, room: ListRoom): Promise<void> {
-  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  const old = staleChecks(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id).slice(0, 50);
-  if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
+  await tidy(desk, room, (rows, chats) => staleChecks(rows, chats, desk.me.id));
 }
 
 // ------------------------------------------------------------------ what a team keeps at the top
@@ -479,8 +491,7 @@ export async function dropTop(desk: Desk, room: ListRoom, chatId: string): Promi
 }
 /** Clear what this person kept at the top that is no longer shared. */
 export async function sweepTop(desk: Desk, room: ListRoom): Promise<void> {
-  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  await hush(room, staleTop(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
+  await tidy(desk, room, (rows, chats) => staleTop(rows, chats, desk.me.id));
 }
 
 // ------------------------------------------------------------------ who hears of an update
@@ -500,8 +511,7 @@ export async function watchChat(desk: Desk, room: ListRoom, chatId: string, on: 
 }
 export const clearWatches = (room: ListRoom, chatId: string): Promise<void> => hush(room, watchesIn(room.entries(), chatId)).catch(() => {});
 export async function sweepWatches(desk: Desk, room: ListRoom): Promise<void> {
-  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
-  await hush(room, staleWatches(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
+  await tidy(desk, room, (rows, chats) => staleWatches(rows, chats, desk.me.id));
 }
 
 // ------------------------------------------------------------------ prompts a team shares
@@ -630,7 +640,27 @@ export async function closeAsk(room: ListRoom, me: Person, id: string, signal: A
   if (ask.closed === undefined) await changeNow(room, signal, { op: "set", id, value: { ...ask, closed: Math.max(at, ask.at) }, ifSeq: row.seq ?? 0 });
 }
 
-/** Take a question off the list with everything answered to it. */
+/** The asker tells those who answered how it ended, or changes what they said: then false. Only their own press does this. */
+export async function endAsk(room: ListRoom, me: Person, askId: string, e: { used?: readonly string[]; text?: string }, signal: AbortSignal, at = Date.now()): Promise<boolean> {
+  ready(room);
+  const { ask } = askAt(room, askId), text = cleanText(e.text ?? ""), now = asksOf(room.entries() as Row[], at).find((x) => x.id === askId);
+  if (ask.by.id !== me.id) throw new ShareProblem("Only the person who asked can say how this ended.");
+  if (!now) throw new ShareProblem(ASK_GONE);
+  if (ask.closed === undefined) throw new ShareProblem("Close this question first.");
+  if (!e.used && !text) throw new ShareProblem("Pick what you went with, or write it.");
+  if (text.length > END_CHARS) throw new ShareProblem("This is too long. Shorten it and try again.");
+  if (redactSecrets(text).count) throw new ShareProblem(HOLDS_KEY);
+  const used = e.used && now.replies.map((r) => r.id).filter((id) => e.used?.includes(id)).slice(0, MAX_USED);
+  // An answer taken back since is no "none of them".
+  if (used && !used.length && e.used?.length) throw new ShareProblem("That answer is no longer there.");
+  const before = now.end, row = before && room.get(before.id);
+  const id = before?.id ?? `e${newToken()}`, value: End = { v: 1, id, ask: askId, by: { id: me.id, name: me.name }, at, ...(used ? { used } : {}), ...(text ? { text } : {}) };
+  if (checkAsk(id, value) !== null) throw new ShareProblem("This can't be sent.");
+  await (row ? changeNow(room, signal, { op: "set", id, value, ifSeq: row.seq ?? 0 }) : add(room, id, value)).catch((x) => { throw roomy(x); });
+  return !before;
+}
+
+/** Take a question off the list with everything said to it. */
 export async function removeAsk(room: ListRoom, me: Person, role: string | undefined, id: string, signal: AbortSignal): Promise<void> {
   ready(room);
   const { row, ask } = askAt(room, id);

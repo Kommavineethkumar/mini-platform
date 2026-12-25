@@ -82,6 +82,26 @@ describe("in an event", () => {
     await vi.waitFor(() => expect(readSets(lab.kv.get(SETS_KEY))).toHaveLength(1));
   });
 
+  it("a set a newer Schedule kept stays when another is kept, and sets that cannot be read at all are not written over", async () => {
+    lab.talk.rows = [point(1, "Date"), point(2, "Budget")];
+    const newer = { id: "n1", name: "Hiring", blocks: [["Why now", 5]], at: 3 };
+    lab.kv.set(SETS_KEY, { v: 1, sets: [newer] });
+    await open();
+    await vi.waitFor(() => expect(button("Start from…")).toBeTruthy());
+    await press("Start from…");
+    await pick("Keep these points for another meeting");
+    expect(lab.kv.get(SETS_KEY)).toMatchObject({ v: 1, sets: [{ name: "Review" }, newer] });
+    const whole = { v: 2, byKind: { review: [newer] } };
+    lab.kv.set(SETS_KEY, whole);
+    lab.talk.rows = [point(1, "Date"), point(2, "Budget"), point(3, "Risks")];
+    await act(async () => render(null, root));
+    await open();
+    await press("Start from…");
+    await pick("Keep these points for another meeting");
+    expect(lab.kv.get(SETS_KEY)).toEqual(whole);
+    expect(document.body.textContent).toContain("Your sets of points could not be read. Nothing was changed");
+  });
+
   it("is not there with the switch off", async () => {
     lab.settings = {};
     await open();
