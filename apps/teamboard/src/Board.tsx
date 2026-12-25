@@ -72,6 +72,7 @@ import { QuietChip, QuietChoice, QuietLine, useQuietCards } from "./QuietCards";
 import { applyQuiet } from "./quiet";
 import { SinceChip, SinceLine, SinceNotice, useSinceYou } from "./SinceYou";
 import { seenKey } from "./since";
+import { typedStore, useLeftWords } from "./typedWords";
 import { AskQuiet, GoingBy, HowLine, useBoardGoing, useCommentsOnce } from "./AskProgress";
 import { NewBy, NewMark, useNewComments } from "./NewComments";
 import { useSavedViews } from "./SavedViewsControl";
@@ -733,6 +734,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // the view and sort are remembered for this workspace or project
   const prefs = useMemo(() => viewStore(ctx.workspace), [ctx.workspace]);
   const prefKey = prefsKey(ctx);
+  // Words typed in a task that were not saved when Board was last closed (typedWords.ts).
+  const typedHere = useMemo(() => (typeof mini.kv?.list === "function" ? typedStore(mini.kv, ctx) : undefined), [ctx.account, ctx.workspace, ctx.project]);
+  const leftWords = useLeftWords(typedHere, !!data);
+  useEffect(() => { if (openId) leftWords.drop(openId); }, [openId]);
   const origins = useTaskOrigins(personal ? prefs : null);
   const prefsRead = useMemo(() => ({ pending: {} as Partial<ViewPrefs> | undefined }), [prefs, prefKey]);
   const savePrefs = (value: ViewPrefs) => { void prefs.set(prefKey, value).catch(() => {}); };
@@ -2128,6 +2133,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
   );
   // notices wait in one queue, most urgent first: one shows at a time, with "Show n more" for the rest
   const notices: { key: string; node: ComponentChildren }[] = [];
+  const leftIn = tasks.filter((t) => leftWords.ids.includes(t.id)).sort((a, b) => leftWords.ids.indexOf(a.id) - leftWords.ids.indexOf(b.id));
+  if (data && leftIn[0] && !openId) { const t = leftIn[0]; notices.push({ key: "typed", node: (
+    <Banner key="typed" icon="history" title={`Words you typed in “${t.title.length > 60 ? `${t.title.slice(0, 59)}…` : t.title}” are not saved yet`}
+      onDismiss={() => leftWords.drop(t.id)} dismissLabel="Not now" action={<Button size="sm" onClick={() => setOpenId(t.id)}>Open the task</Button>} />
+  ) }); }
   if (data && roomAsked && !personal && !labs.room) notices.push({ key: "room", node: (
     <Banner key="room" icon="users" title="Who has room is off" onDismiss={() => setRoomAsked(false)} dismissLabel="Not now"
       action={<Button size="sm" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-whohasroom" } })}>Open Labs</Button>}>
@@ -2471,7 +2481,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onOpen={(id) => { labs.show(null); setOpenId(id); }} onClose={closeLab} />
       )}
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} reads={reads} following={onlyHere(open.id) ? null : <FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
+        <TaskSheet presenceRoom={presenceRoom} reads={reads} following={onlyHere(open.id) ? null : <FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} typed={typedHere} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
