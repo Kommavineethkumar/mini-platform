@@ -70,6 +70,8 @@ export interface LassoSelection {
   whereFrom?: true;
   /** The note these words can go into; the card then has a row for it (`addSelection`). */
   addTo?: SelectionAddTo;
+  /** The area was chosen with the keyboard: the card takes the keyboard, which has no other way to it. */
+  byKeys?: true;
 }
 
 export const lassoSelection = signal<LassoSelection | null>(null);

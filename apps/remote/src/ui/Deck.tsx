@@ -7,6 +7,7 @@ import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, LinkButton, MenuItem,
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural, controllableApps } from "../model";
 import { AppGlyph, FeedbackIcon, agoWithin, sentence, useHoldFocus } from "./bits";
+import { useNoFiles } from "./fileDrop";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList } from "./Topbar";
@@ -201,6 +202,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
 function AskBar({ ctl, context, onClose }: { ctl: RemoteCtl; context?: RemoteAppDescriptor; onClose?: () => void }) {
   const [text, setText] = useState("");
   const box = useRef<HTMLInputElement>(null);
+  useNoFiles(box, (words) => ctl.say(words, "info"));
   useEffect(() => {
     if (!onClose) return;
     // After the menu it was chosen in has given the keyboard back.
