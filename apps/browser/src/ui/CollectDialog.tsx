@@ -60,7 +60,7 @@ function Sheet({ what }: { what: Collecting }) {
   const site = cardSite(card), cost = part === "page" ? priceWords(price) : "";
   const ready = collectionsStatus.value === "ready";
   return (
-    <Dialog title={TITLES[card.kind]} width={440} onClose={close} class="collect-dialog"
+    <Dialog title={TITLES[card.kind]} width={440} typed={[note]} onClose={close} class="collect-dialog"
       footer={<><span class="collect-why" role="status">{choice.blocked && choice.at ? `This page is already in “${choice.at.name}”.` : ""}</span><Button onClick={close}>Cancel</Button>
         <Button kind="primary" onClick={() => void add()} disabled={busy || !ready || !choice.target || !!choice.blocked}>{busy ? "Adding…" : none ? "Create and add" : "Add"}</Button></>}>
       {selected && <Segmented kind="choice" label="What to add" value={part} onChange={setPart} items={[{ value: "page", label: "The page" }, { value: "words", label: "Selected words" }]} />}

@@ -51,7 +51,7 @@ function Ask({ offer, row }: NonNullable<typeof teamOldAsk.value>) {
     void run(() => saveOldPage(offer, why, pick === "same" ? row?.to : chosen, row));
   };
   return (
-    <Dialog title="This page is out of date" sub={`Everyone in ${teamPlace.value.name} sees it when they open this page.`} width={420} onClose={close}
+    <Dialog title="This page is out of date" sub={`Everyone in ${teamPlace.value.name} sees it when they open this page.`} width={420} typed={[why, pick, typed]} onClose={close}
       footer={<>
         {row && <Button disabled={busy} onClick={() => void run(() => removeOldPage(row.id))}>It’s up to date</Button>}
         <span style={{ flex: 1 }} />

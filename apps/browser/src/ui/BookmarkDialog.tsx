@@ -111,7 +111,7 @@ export function BookmarkDialog(props: {
     }
   };
   return (
-    <Dialog title={props.editing ? "Edit bookmark" : "Add bookmark"} width={360} onClose={close}
+    <Dialog title={props.editing ? "Edit bookmark" : "Add bookmark"} width={360} typed={[name, address, folder]} onClose={close}
       footer={<>{props.editing && <button type="button" class="btn danger" onClick={remove} disabled={busy} aria-disabled={removeNeedsReview || undefined}>Remove</button>}<span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><button type="button" class="btn primary" onClick={save} disabled={busy || folderMissing} aria-disabled={!!saveReview || undefined}>{busy ? "Saving…" : "Save"}</button></>}>
       <div ref={nameBox}>
         <Field label="Name" value={name} onInput={updateName} onCompositionStart={() => { composing.current = true; }}

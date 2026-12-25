@@ -1264,12 +1264,16 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     tellBookmarked(ask, choice.title);
   }
 
+  /** What Reader last said over the page. It goes once Reader is asked again, whatever comes of that. */
+  const readerSaid = useRef("");
+  const readerSays = (text: string) => { readerSaid.current = text; setNote(text); };
   async function toggleReader() {
     const t = activeTab.value;
     if (!t || !isWebUrl(t.url)) return;
     if (readerFor(t.id)) { setReader(t.id, null); closeRewrite(t.id); return; }
     const p = pages.value[t.id];
-    if (p?.loading) { setNote("Wait for the page to load before opening Reader."); return; }
+    if (p?.loading) { readerSays("Wait for the page to load before opening Reader."); return; }
+    setNote((n) => (n === readerSaid.current ? null : n));
     const request: ReaderState = { state: "loading", source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
     setReader(t.id, request);
     try {
@@ -1280,7 +1284,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       if (!isReadable(article)) {
         setReader(t.id, null);
         // A background result can settle its own Reader request, not the notice on the tab in front.
-        if (activeTab.peek()?.id === t.id) setNote(NOT_ARTICLE);
+        if (activeTab.peek()?.id === t.id) readerSays(NOT_ARTICLE);
         return;
       }
       setReader(t.id, { state: "ready", article, source: request.source, position: { top: 0 } });
@@ -1288,7 +1292,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     } catch (e) {
       if (readerFor(t.id) !== request) return;
       setReader(t.id, null);
-      if (activeTab.peek()?.id === t.id) setNote((e as Error).message);
+      if (activeTab.peek()?.id === t.id) readerSays((e as Error).message);
     }
   }
 
