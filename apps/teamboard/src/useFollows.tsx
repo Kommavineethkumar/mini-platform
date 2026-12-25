@@ -74,6 +74,8 @@ export function useFollows({ on, ctx, meId, tasks, people, board, isGone, canWri
 
   // One after another, so that two changes to a task arrive in the order they were made.
   const sending = useRef<Promise<void>>(Promise.resolve()), handles = useRef(new Map<string, ConversationHandle>()), gone = useRef(false);
+  /** What to say when a message that waits for a connection is refused in the end, by its `clientId`: one channel carries the messages of many changes. */
+  const waiting = useRef(new Map<string, string>());
   useEffect(() => {
     gone.current = false;
     return () => { gone.current = true; void sending.current.then(() => { for (const h of handles.current.values()) h.close(); handles.current.clear(); }); };
@@ -85,7 +87,8 @@ export function useFollows({ on, ctx, meId, tasks, people, board, isGone, canWri
     if (!notice || !scope.account) return;
     const api = messages.at({ account: scope.account, org: scope.orgId });
     const where = scope.projectId ? { kind: "project" as const, id: bare(scope.projectId) } : { kind: "workspace" as const, id: bare(scope.workspaceId) };
-    const missed = () => { if (!gone.current) mini.ui.toast("asker" in h ? `${listNames(notice.people.map((p) => p.name))} could not be told about “${h.task.title}”.` : missedWords(notice)); };
+    const words = "asker" in h ? `${listNames(notice.people.map((p) => p.name))} could not be told about “${h.task.title}”.` : missedWords(notice);
+    const missed = (text: string) => { if (!gone.current) mini.ui.toast(text); };
     sending.current = sending.current.then(async () => {
       try {
         const { id } = await api.create({ kind: "channel", title: notice.channel, scope: where, members: [], open: true, from });
@@ -94,10 +97,11 @@ export function useFollows({ on, ctx, meId, tasks, people, board, isGone, canWri
           to = api.open(id);
           handles.current.set(id, to);
           // One that waited for a connection and was refused in the end.
-          to.subscribe("error", missed);
+          to.subscribe("error", (e) => { const text = waiting.current.get(e.clientId); waiting.current.delete(e.clientId); if (text) missed(text); });
         }
-        await to.send({ body: notice.body, from });
-      } catch { missed(); }
+        const sent = await to.send({ body: notice.body, from });
+        if ("pending" in sent && sent.pending) waiting.current.set(sent.clientId, words);
+      } catch { missed(words); }
     });
   }, []);
 
