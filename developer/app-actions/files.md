@@ -8,7 +8,7 @@ Browse, search, preview, copy and move workspace files. Deleted items wait in Tr
 | --- | --- | --- |
 | [List workspace files](#list-workspace-files) | Lists one folder and marks blocked credential paths. | Reads |
 | [Search workspace files](#search-workspace-files) | Finds workspace paths by name or text within bounded depth and byte budgets. | Reads |
-| [Preview a workspace file](#preview-a-workspace-file) | Reads one file of the workspace: its text, or the rows of a csv file. | Reads |
+| [Read a workspace file](#read-a-workspace-file) | Reads one file of the workspace: its text, or the rows of a csv file. | Reads |
 | [Search inside documents](#search-inside-documents) | Looks for words inside the PDF, Word and PowerPoint files of the workspace, which files.search.v1 finds by name only. | Reads |
 | [List Trash](#list-trash) | Lists what is in Trash, newest first, with where each item came from. | Reads |
 | [Look at an item in Trash](#look-at-an-item-in-trash) | Shows the start of a text file in Trash, or the names a folder there holds, without putting it back. | Reads |
@@ -16,20 +16,20 @@ Browse, search, preview, copy and move workspace files. Deleted items wait in Tr
 | [Find big or old files](#find-big-or-old-files) | Lists the biggest files under a folder, or the longest untouched when only olderThanDays is given. | Reads |
 | [Read a workspace picture](#read-a-workspace-picture) | Reads a PNG, JPEG, WebP or GIF picture (at most 10 MB) from the workspace, as base64. | Reads |
 | [Look at a made file](#look-at-a-made-file) | Says whether a .png or .pptx file is still in the workspace and its revision, to know if it is the one files.made.keep.v1 wrote. | Reads |
-| [List file checkpoints](#list-file-checkpoints) |  | Reads |
-| [Compare checkpoint with current file](#compare-checkpoint-with-current-file) |  | Reads |
+| [List file checkpoints](#list-file-checkpoints) | Lists the checkpoints (kept versions) of one file, or of all files, newest first. | Reads |
+| [Compare checkpoint with current file](#compare-checkpoint-with-current-file) | Shows what changed between a kept version of a file and the file as it is now. | Reads |
 | [List kept folders](#list-kept-folders) | Lists the kept versions of folders in this workspace, newest first. | Reads |
 | [Compare a folder with its kept version](#compare-a-folder-with-its-kept-version) | Says which files of a folder changed, are gone or are new since it was kept. | Reads |
-| [List workspace folder bookmarks](#list-workspace-folder-bookmarks) |  | Reads |
+| [List workspace folder bookmarks](#list-workspace-folder-bookmarks) | Lists the folders the person bookmarked in Files. | Reads |
 | [Read the documents in a folder](#read-the-documents-in-a-folder) | Reads the text of every document in a folder and its subfolders: PDF, Word, PowerPoint and plain text, in parts. | Reads |
 | [Read a file the team shares](#read-a-file-the-team-shares) | Reads the text of one file from the team's Shared files, by its id from files.shared.list.v1 or its exact name. | Reads |
-| [Find a workspace file](#find-a-workspace-file) |  | Reads |
-| [Open checkpoints](#open-checkpoints) |  | Reads |
-| [Open Trash](#open-trash) |  | Reads |
-| [Write a workspace file](#write-a-workspace-file) | Writes text and creates a checkpoint of the previous file first by default. | Changes |
+| [Find a workspace file](#find-a-workspace-file) | Shows the person the search box of Files. | Reads |
+| [Open checkpoints](#open-checkpoints) | Shows the person the kept versions in Files. | Reads |
+| [Open Trash](#open-trash) | Shows the person Trash in Files. | Reads |
+| [Write a workspace file](#write-a-workspace-file) | Writes text to a file, a new one or one that is there, and keeps the version before unless told otherwise. | Changes |
 | [Write several files](#write-several-files) | Writes text files into one folder of the workspace, up to 2,500 at once, and makes the folder when it is missing. | Changes |
 | [Undo writing several files](#undo-writing-several-files) | Moves the files one files.write.many.v1 wrote to Trash as one item, each only while it still holds what was written, then takes away the folders that call made if they are empty. | Changes |
-| [Create a workspace file](#create-a-workspace-file) | Creates a new text file inside the workspace. | Changes |
+| [Create a new workspace file](#create-a-new-workspace-file) | Creates a new text file, only when no file has that name yet and its folder is there. | Changes |
 | [Create a workspace folder](#create-a-workspace-folder) | Creates a new, empty folder inside the workspace. | Changes |
 | [Rename a workspace file or folder](#rename-a-workspace-file-or-folder) | Renames a file or folder in place (a new name, not a new location). | Changes |
 | [Move a workspace file or folder to Trash](#move-a-workspace-file-or-folder-to-trash) | Moves a file or folder into Files' Trash inside the workspace. | Changes |
@@ -42,14 +42,14 @@ Browse, search, preview, copy and move workspace files. Deleted items wait in Tr
 | [Keep a picture in the workspace](#keep-a-picture-in-the-workspace) | Saves a PNG, JPEG, WebP or GIF picture (at most 10 MB) into the workspace's Pictures folder, which is made when missing. | Changes |
 | [Keep a copy of a PDF beside it](#keep-a-copy-of-a-pdf-beside-it) | Saves a PDF (at most 10 MB) that an app made from one in the workspace, such as a form filled in, into the same folder. | Changes |
 | [Keep a made picture or slides](#keep-a-made-picture-or-slides) | Saves a PNG picture into the workspace's Pictures folder, or a PowerPoint file into its Presentations folder (at most 10 MB), for an app that made it and may bring it up to date later. | Changes |
-| [Create file checkpoint](#create-file-checkpoint) |  | Changes |
-| [Restore file checkpoint](#restore-file-checkpoint) | Restores the checkpoint contents to the file path; the current file is checkpointed first. | Changes |
+| [Create file checkpoint](#create-file-checkpoint) | Makes a checkpoint: keeps a file as it is now, so that it can be compared or put back later. | Changes |
+| [Restore file checkpoint](#restore-file-checkpoint) | Puts a kept version back in the place of the file. | Changes |
 | [Keep a folder as it is now](#keep-a-folder-as-it-is-now) | Copies a folder, with its pictures and subfolders, into a hidden place in the workspace, so it can be compared and put back later. | Changes |
 | [Put back files from a kept folder](#put-back-files-from-a-kept-folder) | Puts back the named items of files.folder.checkpoint.compare.v1: a changed file as it was kept, a gone one where it was. | Changes |
 | [Undo putting back files from a kept folder](#undo-putting-back-files-from-a-kept-folder) | Takes back one files.folder.checkpoint.restore.v1: each file that is still as it was put back goes to Trash, and what it replaced comes out of Trash again. | Changes |
-| [Bookmark a workspace folder](#bookmark-a-workspace-folder) |  | Changes |
-| [Remove a workspace folder bookmark](#remove-a-workspace-folder-bookmark) |  | Changes |
-| [Create a checkpoint](#create-a-checkpoint) |  | Changes |
+| [Bookmark a workspace folder](#bookmark-a-workspace-folder) | Adds a folder to the bookmarks that the person sees in Files. | Changes |
+| [Remove a workspace folder bookmark](#remove-a-workspace-folder-bookmark) | Takes a folder off the bookmarks in Files. | Changes |
+| [Create a checkpoint](#create-a-checkpoint) | Shows the person the page in Files where they keep a version of a file. | Changes |
 | [Empty Trash](#empty-trash) | Deletes everything in Trash for good. | Deletes |
 | [Delete a kept version of a folder](#delete-a-kept-version-of-a-folder) | Deletes the copies of one kept version for good. | Deletes |
 
@@ -132,11 +132,11 @@ const out = await ctx.invoke("files.search.v1", { query: "invoice" });
 | `nameOnly` | number | how many files were searched by name only. |
 | `stopped` | boolean | true when some files were not looked at at all. |
 
-## Preview a workspace file
+## Read a workspace file
 
 `files.read.v1`
 
-Reads one file of the workspace: its text, or the rows of a csv file. A picture, a PDF, a file that is not text and one over the limit answer their kind and size with no content. Read pictures with files.picture.read.v1.
+Reads one file of the workspace: its text, or the rows of a csv file. Use this to read a file, unless you need its checksum for a guarded write (editor.read.v1). A picture, a PDF, a file that is not text and one over the limit answer their kind and size with no content. Read pictures with files.picture.read.v1, and a PDF, Word or PowerPoint file with files.folder.read.v1.
 
 **Changes nothing. Nobody is asked.**
 
@@ -387,7 +387,7 @@ const out = await ctx.invoke("files.made.look.v1", { path: "todo.md" });
 
 `files.checkpoint.list.v1`
 
-
+Lists the checkpoints (kept versions) of one file, or of all files, newest first. For kept folders use files.folder.checkpoint.list.v1.
 
 **Changes nothing. Nobody is asked.**
 
@@ -418,7 +418,7 @@ const out = await ctx.invoke("files.checkpoint.list.v1", {});
 
 `files.checkpoint.diff.v1`
 
-
+Shows what changed between a kept version of a file and the file as it is now. Changes nothing.
 
 **Changes nothing. Nobody is asked.**
 
@@ -509,7 +509,7 @@ const out = await ctx.invoke("files.folder.checkpoint.compare.v1", { id: "<its i
 
 `files.bookmark.list.v1`
 
-
+Lists the folders the person bookmarked in Files.
 
 **Changes nothing. Nobody is asked.**
 
@@ -623,7 +623,7 @@ const out = await ctx.invoke("files.shared.read.v1", {});
 
 `files.find.open.v1`
 
-
+Shows the person the search box of Files. It returns no results: to find files yourself, use files.search.v1.
 
 **Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 
@@ -639,7 +639,7 @@ It takes nothing.
 
 `files.checkpoint.open.v1`
 
-
+Shows the person the kept versions in Files. To read them, use files.checkpoint.list.v1.
 
 **Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 
@@ -655,7 +655,7 @@ It takes nothing.
 
 `files.trash.open.v1`
 
-
+Shows the person Trash in Files. To read what is in it, use files.trash.list.v1.
 
 **Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 
@@ -671,7 +671,7 @@ It takes nothing.
 
 `files.write.v1`
 
-Writes text and creates a checkpoint of the previous file first by default.
+Writes text to a file, a new one or one that is there, and keeps the version before unless told otherwise. Use this to write or change a file. files.create.v1 makes a new one only when the name is free; files.write.many.v1 writes several.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -768,11 +768,11 @@ const out = await ctx.invoke("files.write.many.undo.v1", { id: "<its id>" });
 | `text` | string | A short summary in plain words, ready to save as a note. |
 | `undo` | object | How to take this change back: one of Files' own actions and its input, with what it does in a line. |
 
-## Create a workspace file
+## Create a new workspace file
 
 `files.create.v1`
 
-Creates a new text file inside the workspace. Fails if the name already exists or the folder is missing.
+Creates a new text file, only when no file has that name yet and its folder is there. Use this when nothing may be written over; otherwise use files.write.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -907,6 +907,7 @@ const out = await ctx.invoke("files.trash.restore.v1", { id: "<its id>" });
 | `path` | string | where it is now. |
 | `from` | string | where it was. |
 | `keptBoth` | boolean | true when its name was taken, so it got another. |
+| `undo` | object | How to take this back: one of Files' own actions and its input, with what it does in a line. |
 
 ## Copy a workspace file or folder
 
@@ -1178,7 +1179,7 @@ const out = await ctx.invoke("files.made.keep.v1", { name: "Trip", mediaType: "i
 
 `files.checkpoint.create.v1`
 
-
+Makes a checkpoint: keeps a file as it is now, so that it can be compared or put back later. Use this before a risky change to one file; files.write.v1 does it by itself. For a whole folder use files.folder.checkpoint.create.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -1210,7 +1211,7 @@ const out = await ctx.invoke("files.checkpoint.create.v1", { path: "todo.md" });
 
 `files.checkpoint.restore.v1`
 
-Restores the checkpoint contents to the file path; the current file is checkpointed first.
+Puts a kept version back in the place of the file. The file as it is now is kept first, so this can be taken back too.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -1342,7 +1343,7 @@ const out = await ctx.invoke("files.folder.checkpoint.undo.v1", { id: "<its id>"
 
 `files.bookmark.add.v1`
 
-
+Adds a folder to the bookmarks that the person sees in Files.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -1362,7 +1363,7 @@ const out = await ctx.invoke("files.bookmark.add.v1", { path: "todo.md" });
 
 `files.bookmark.remove.v1`
 
-
+Takes a folder off the bookmarks in Files. The folder itself stays.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -1382,7 +1383,7 @@ const out = await ctx.invoke("files.bookmark.remove.v1", { path: "todo.md" });
 
 `files.checkpoint.create.open.v1`
 
-
+Shows the person the page in Files where they keep a version of a file. To keep one yourself, use files.checkpoint.create.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 

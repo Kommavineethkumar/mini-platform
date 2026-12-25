@@ -10,14 +10,14 @@ Real shells in Mini with tabs, split panes, profiles, snippets and shell integra
 | [Read terminal output](#read-terminal-output) | The visible text and recent scrollback of a terminal session (the active one by default). | Reads |
 | [Whether a note can be opened as steps](#whether-a-note-can-be-opened-as-steps) | Tells Notes whether the experiment “Work through a note's commands” is on, so that it offers a note's commands to Terminal only then. | Reads |
 | [Follow a project command](#follow-a-project-command) | Waits up to waitSeconds (default 30, at most 55) for a command started with terminal.task.run.v1 to finish. | Reads |
-| [Open a terminal session](#open-a-terminal-session) | Starts a shell session and shows it in the Terminal view (open the view first), in a new tab or split beside the focused pane. | Changes |
+| [Open a terminal session](#open-a-terminal-session) | Starts a new shell session and shows it to the person in Terminal, in a new tab or split beside the one in front. | Changes |
 | [Clear the terminal screen](#clear-the-terminal-screen) | Clears the visible screen of the active terminal session (the shell keeps running). | Changes |
-| [Show a terminal session](#show-a-terminal-session) | Brings one running shell session to the front in Terminal. | Changes |
+| [Show a terminal session](#show-a-terminal-session) | Brings a running session to the front for the person, when Terminal is open. | Changes |
 | [Show a terminal session as chat or terminal](#show-a-terminal-session-as-chat-or-terminal) | Switches a session between the terminal screen and Chat, which shows a coding agent's session (Claude Code and so on) as a conversation. | Changes |
-| [Type into a terminal session](#type-into-a-terminal-session) | Types the given text or keystrokes into the named shell session exactly as if the person typed them. | Changes |
-| [Open Terminal at a session](#open-terminal-at-a-session) | Opens Terminal at the given session. | Changes |
-| [Run a command in a terminal session](#run-a-command-in-a-terminal-session) | Types one command into the named shell session, waits up to waitSeconds (default 30, at most 55) for the shell to report it finished, and returns its exit code and the last lines of output. | Sends |
-| [Run a project command](#run-a-project-command) | Runs one command, such as "npm test", in a terminal session of its own that is named after it, and returns at once. | Sends |
+| [Type into a terminal session](#type-into-a-terminal-session) | Types text or keys into a terminal session, as the person would: “y” to a question, or Ctrl+C to stop. | Changes |
+| [Open Terminal at a session](#open-terminal-at-a-session) | Opens Terminal for the person, at the given session. | Changes |
+| [Run a command in a terminal session](#run-a-command-in-a-terminal-session) | Runs one command in a terminal session the person can see, and answers its exit code and the last lines it printed. | Sends |
+| [Run a long project command](#run-a-long-project-command) | Use this for a command that takes long or keeps running, like a build or a server. | Sends |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `open.terminal` (Open in Terminal).
 
@@ -135,7 +135,7 @@ const out = await ctx.invoke("terminal.task.follow.v1", { sessionId: "<its id>",
 
 `terminal.start.v1`
 
-Starts a shell session and shows it in the Terminal view (open the view first), in a new tab or split beside the focused pane. Returns the session id.
+Starts a new shell session and shows it to the person in Terminal, in a new tab or split beside the one in front. It runs no command. Returns the session id for terminal.run.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 
@@ -183,7 +183,7 @@ It takes nothing.
 
 `terminal.show.v1`
 
-Brings one running shell session to the front in Terminal. Get its id from terminal.sessions.v1. Types and runs nothing.
+Brings a running session to the front for the person, when Terminal is open. Get its id from terminal.sessions.v1. When Terminal may be closed, use terminal.session.open.v1. Types and runs nothing.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 
@@ -233,7 +233,7 @@ const out = await ctx.invoke("terminal.view.v1", {});
 
 `terminal.input.v1`
 
-Types the given text or keystrokes into the named shell session exactly as if the person typed them. With appendNewline it also presses Enter, so the shell runs what was typed. Get the session id from terminal.sessions.v1. Works without the Terminal view being open.
+Types text or keys into a terminal session, as the person would: “y” to a question, or Ctrl+C to stop. Use this only when a program in it waits for an answer. To run a command, use terminal.run.v1, which tells you how it ended. With appendNewline it also presses Enter. Get the session id from terminal.sessions.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -261,7 +261,7 @@ const out = await ctx.invoke("terminal.input.v1", { sessionId: "<its id>", data:
 
 `terminal.session.open.v1`
 
-Opens Terminal at the given session. Nothing is typed or run.
+Opens Terminal for the person, at the given session. Use this also when Terminal is closed. Nothing is typed or run.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -285,7 +285,7 @@ const out = await ctx.invoke("terminal.session.open.v1", { sessionId: "<its id>"
 
 `terminal.run.v1`
 
-Types one command into the named shell session, waits up to waitSeconds (default 30, at most 55) for the shell to report it finished, and returns its exit code and the last lines of output. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends; without it the command is typed, finished stays false and a note says so. When the wait runs out the command is not cancelled and keeps running in the session. Refuses a session that already runs a command. Control characters other than tab are refused.
+Runs one command in a terminal session the person can see, and answers its exit code and the last lines it printed. Use this for a command they want in their own terminal; for one result on your own, use platform.command.run.v1, and for one that takes long, terminal.task.run.v1. It waits up to waitSeconds (default 30, at most 55) for the shell to report that it finished. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends; without it the command is typed, finished stays false and a note says so. When the wait runs out the command is not cancelled and keeps running in the session. Refuses a session that already runs a command. Control characters other than tab are refused.
 
 **Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
 
@@ -314,11 +314,11 @@ const out = await ctx.invoke("terminal.run.v1", { sessionId: "<its id>", command
 | `shellIntegration` | boolean |  |
 | `note` | string |  |
 
-## Run a project command
+## Run a long project command
 
 `terminal.task.run.v1`
 
-Runs one command, such as "npm test", in a terminal session of its own that is named after it, and returns at once. Follow it with terminal.task.follow.v1 and the mark returned here. Give the sessionId of an earlier run of the same command, or of another one named in earlier, to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.
+Use this for a command that takes long or keeps running, like a build or a server. Runs one command, such as "npm test", in a terminal session of its own that is named after it, and returns at once. Follow it with terminal.task.follow.v1 and the mark returned here. Give the sessionId of an earlier run of the same command, or of another one named in earlier, to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.
 
 **Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
 

@@ -11,6 +11,7 @@ Lets your agents use what Mini itself can do: read a web address, run a program,
 | [Read recent commits](#read-recent-commits) | The most recent commits of the workspace's git repository, newest first: all of them, or only those since a day or by one author. | Reads |
 | [List AI models](#list-ai-models) | The AI models the person has set up in Mini, and which one is the default. | Reads |
 | [Read recent activity](#read-recent-activity) | The most recent entries of Mini's activity log: who did what, in which app, with what result. | Reads |
+| [Read everyday settings](#read-everyday-settings) | Use this when they ask how Mini is set up: light or dark, accent colour, density, motion, contrast, transparency, the page Mini opens on, whether windows come back, and whether Do Not Disturb is on and until when. | Reads |
 | [List reminders](#list-reminders) | The reminders and timers that are set, with when each next shows; came: those that have shown and that nobody has marked as done yet; and the stopwatch. | Reads |
 | [See what an item is linked to](#see-what-an-item-is-linked-to) | What one item, such as a bill, a note or an event, is linked to in other apps, with each one's name and a link that opens it. | Reads |
 | [Find an item to link](#find-an-item-to-link) | Finds items that can be linked, by a word or two of their names, across the apps that take part: bills, notes, events and more. | Reads |
@@ -36,6 +37,7 @@ Lets your agents use what Mini itself can do: read a web address, run a program,
 | [Try a project's app](#try-a-projects-app) | Opens the app you are building in a throwaway Mini that holds only that app and none of the person's data, and returns its address on this computer. | Changes |
 | [Commit changes](#commit-changes) | Records changes in the workspace's git repository as one local commit. | Changes |
 | [Show a notification](#show-a-notification) | Shows a short message in Mini. | Changes |
+| [Change everyday settings](#change-everyday-settings) | Use this when they say “turn on dark mode”, “switch to the light theme”, “make everything more compact”, “less motion”, “do not disturb me for an hour” or “open on my notes”. | Changes |
 | [Set a reminder](#set-a-reminder) | Shows the person a notification with your text on a timer while Mini is open: once at a moment (at) or in a while (inMinutes), every so often (every) or once a day at a time (daily), on every day or only on some days of the week (days). | Changes |
 | [Add a city to the World clock](#add-a-city-to-the-world-clock) | Puts a city on the World clock widget, by its name or its time zone. | Changes |
 | [Take a city off the World clock](#take-a-city-off-the-world-clock) | Takes one city off the World clock widget, by its time zone. | Changes |
@@ -209,6 +211,41 @@ const out = await ctx.invoke("platform.activity.recent.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `items` | list of objects |  |
+
+## Read everyday settings
+
+`platform.settings.get.v1`
+
+Use this when they ask how Mini is set up: light or dark, accent colour, density, motion, contrast, transparency, the page Mini opens on, whether windows come back, and whether Do Not Disturb is on and until when. startPages lists the pages Mini can open on. Other settings are not read here.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("platform.settings.get.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `settings` | object | The settings as they are now. |
+| `settings.theme` | string |  |
+| `settings.accent` | string |  |
+| `settings.density` | string |  |
+| `settings.motion` | string |  |
+| `settings.contrast` | string |  |
+| `settings.transparency` | string |  |
+| `settings.startPage` | string |  |
+| `settings.reopen` | boolean |  |
+| `settings.doNotDisturb` | object |  |
+| `settings.doNotDisturb.on` | boolean |  |
+| `settings.doNotDisturb.until` | string or null | When it ends, in UTC. null when it is off, or on with no end. |
+| `startPages` | list of objects |  |
+| `startPages[].value` | string |  |
+| `startPages[].title` | string |  |
+| `startPageLocked` | boolean | true when their organisation decides the start page. |
 
 ## List reminders
 
@@ -1670,6 +1707,55 @@ const out = await ctx.invoke("platform.notify.v1", { text: "Call the plumber" })
 | --- | --- | --- |
 | `shown` | boolean |  |
 
+## Change everyday settings
+
+`platform.settings.set.v1`
+
+Use this when they say “turn on dark mode”, “switch to the light theme”, “make everything more compact”, “less motion”, “do not disturb me for an hour” or “open on my notes”. Give only what they asked to change; the rest stays. It takes effect at once in every window. Do Not Disturb holds back every alert that is not urgent, so give its end and say it in your answer. Text size is kept on each device: open it for them with platform.launcher.open.v1 and the row command:setting.text-size. Settings on security, privacy, spending and what you may do are theirs to change in Settings.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("platform.settings.set.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `theme` | "system", "light", "dark" | Dark mode is dark. system follows the computer. |
+| `accent` | "system", "blue", "violet", "pink", "red", "orange", "green", "graphite" | The colour of buttons and the selection. |
+| `density` | "comfortable", "compact" | compact fits more on the screen. |
+| `motion` | "system", "full", "reduced", "off" | How much Mini moves. reduced keeps fades and drops movement. |
+| `contrast` | "system", "more" | more draws stronger borders and text. |
+| `transparency` | "system", "reduced", "full" | reduced turns glass solid. |
+| `startPage` | string | What Mini shows when it opens: the name of an app, or Where I left off, Library or New tab. At most 200 characters. |
+| `reopen` | boolean | Whether Mini brings back the windows and tabs that were open. |
+| `doNotDisturb` | object | Turned on, give one of minutes, until and noEnd. |
+| `doNotDisturb.on` | boolean |  |
+| `doNotDisturb.minutes` | integer | For this long from now, such as 60. 1 to 10080. |
+| `doNotDisturb.until` | string | Until this date and time with its offset from UTC, within a week, such as "2026-03-14T17:00+05:30". At most 35 characters. |
+| `doNotDisturb.noEnd` | boolean | true only when they want it on until they turn it off. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `settings` | object | The settings as they are now. |
+| `settings.theme` | string |  |
+| `settings.accent` | string |  |
+| `settings.density` | string |  |
+| `settings.motion` | string |  |
+| `settings.contrast` | string |  |
+| `settings.transparency` | string |  |
+| `settings.startPage` | string |  |
+| `settings.reopen` | boolean |  |
+| `settings.doNotDisturb` | object |  |
+| `settings.doNotDisturb.on` | boolean |  |
+| `settings.doNotDisturb.until` | string or null | When it ends, in UTC. null when it is off, or on with no end. |
+| `changed` | list of strings | The names of the settings that changed. Empty when they were already so. |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+
 ## Set a reminder
 
 `platform.reminder.set.v1`
@@ -1941,6 +2027,7 @@ const out = await ctx.invoke("platform.reminder.restore.v1", { id: "<its id>" })
 | `id` (needed) | string | At most 40 characters. |
 | `kept` | object or null |  |
 | `came` | object or null |  |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 

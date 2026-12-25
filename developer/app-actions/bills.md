@@ -11,7 +11,7 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [See one bill](#see-one-bill) | Returns one bill with its past payments, the prices it has had and what it has cost this year. | Reads |
 | [See the next 12 months](#see-the-next-12-months) | Returns this month and the eleven after it, each with its total and its bills. | Reads |
 | [See payments between two days](#see-payments-between-two-days) | Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. | Reads |
-| [Name bills for a link](#name-bills-for-a-link) | For links between items of different apps: what the bills with these keys are called, or which bills a few words find. | Reads |
+| [Name bills for a link](#name-bills-for-a-link) | For links between items of different apps: what the bills with these keys are called, or which bills a few words find: the person's own, and the subscriptions of the team in front. | Reads |
 | [Export the bills](#export-the-bills) | Returns every bill as a file: csv for a spreadsheet, which bills.import.v1 reads back exactly, or ics for a calendar, where each bill repeats as it is paid. | Reads |
 | [Check a list of bills before importing](#check-a-list-of-bills-before-importing) | Says what importing a CSV file would add, which bills are already here and which rows are left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
@@ -28,7 +28,7 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [A price page changed](#a-price-page-changed) | For the Browser only: says that a page linked to a bill changed, so its prices are read again. | Changes |
 | [Use a cancelled bill again](#use-a-cancelled-bill-again) | Puts a bill that was marked as cancelled back in the list, with its old price and dates. | Changes |
 | [Delete a bill](#delete-a-bill) | Deletes a bill with its history, for one that was added by mistake. | Changes |
-| [Take back the last change to a bill](#take-back-the-last-change-to-a-bill) | Puts a bill back as it was before its last change, or brings back one that was deleted. | Changes |
+| [Take back a change to a bill](#take-back-a-change-to-a-bill) | Puts a bill back as it was before one of its last eight changes, newest first, or brings back one that was deleted. | Changes |
 | [Change the currency](#change-the-currency) | Changes the currency all amounts are in. | Changes |
 | [Put a payment into Spending](#put-a-payment-into-spending) | Writes payments of a bill that are paid into the Spending app, each once, or takes them out again. | Changes |
 | [Turn the morning reminder for bills on or off](#turn-the-morning-reminder-for-bills-on-or-off) | Turns Bills' own morning reminder on or off, and sets its time. | Changes |
@@ -350,7 +350,7 @@ const out = await ctx.invoke("bills.payments.v1", { from: "…", to: "…" });
 
 `bills.linked.items.v1`
 
-For links between items of different apps: what the bills with these keys are called, or which bills a few words find. Never an amount. Only Mini's own linking asks this. To find out more, use bills.bill.v1.
+For links between items of different apps: what the bills with these keys are called, or which bills a few words find: the person's own, and the subscriptions of the team in front. Never an amount. Only Mini's own linking asks this. To find out more, use bills.bill.v1, or bills.team.v1 for the team's.
 
 **Changes nothing. Nobody is asked.**
 
@@ -1311,11 +1311,11 @@ const out = await ctx.invoke("bills.delete.v1", {});
 | `spending` | string | What became of the entries written into Spending, when there were any. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 
-## Take back the last change to a bill
+## Take back a change to a bill
 
 `bills.restore.v1`
 
-Puts a bill back as it was before its last change, or brings back one that was deleted.
+Puts a bill back as it was before one of its last eight changes, newest first, or brings back one that was deleted. It is refused when the bill was changed again since.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -1329,6 +1329,7 @@ const out = await ctx.invoke("bills.restore.v1", { id: "<its id>" });
 | --- | --- | --- |
 | `id` (needed) | string | The bill's id, when you have it from another answer. |
 | `change` | integer | The number of the change, from the answer that made it. |
+| `again` | boolean | Make the change again after it was taken back. Only as the undo of that take-back gives it. |
 
 **What comes back**
 
@@ -1338,6 +1339,7 @@ const out = await ctx.invoke("bills.restore.v1", { id: "<its id>" });
 | `name` | string |  |
 | `message` | string |  |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
+| `undo` | object | How to take this back: run this action with this input. |
 
 ## Change the currency
 

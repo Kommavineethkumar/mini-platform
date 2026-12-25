@@ -10,6 +10,7 @@ Remembers the people who matter to you: their birthdays, when you last talked, a
 | [Find people](#find-people) | Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas, promises and what was said in a talk. | Reads |
 | [See one person's notes, gift ideas and promises](#see-one-persons-notes-gift-ideas-and-promises) | Everything kept about one person: birthday and dates, notes worth remembering, gift ideas, what they promised them, and when they last talked and what was said. | Reads |
 | [List deleted people](#list-deleted-people) | Lists who was deleted and can still be brought back. | Reads |
+| [Name people for a link](#name-people-for-a-link) | For links between items of different apps: what the people with these keys are called and when they last talked, or whom a few words find. | Reads |
 | [Note that you talked](#note-that-you-talked) | Notes that the person talked to someone, today or on a day before, with an optional line on what was said. | Changes |
 | [Add a person](#add-a-person) | Adds someone the person wants to keep in touch with. | Changes |
 | [Remember something about someone](#remember-something-about-someone) | Adds one small thing worth remembering about a person, like the names of their children or that they are moving in March. | Changes |
@@ -217,6 +218,37 @@ It takes nothing.
 | `people[].id` | string |  |
 | `people[].name` | string |  |
 | `people[].when` | string |  |
+
+## Name people for a link
+
+`keepintouch.linked.items.v1`
+
+For links between items of different apps: what the people with these keys are called and when they last talked, or whom a few words find. Never a note, a gift idea, a promise or how to reach someone. Only Mini's own linking asks this. To find out more, use keepintouch.person.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("keepintouch.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Note that you talked
 
@@ -740,6 +772,7 @@ const out = await ctx.invoke("keepintouch.undo.v1", { id: "<its id>", change: "‚
 | --- | --- | --- |
 | `id` (needed) | string | The person's id. |
 | `change` (needed) | string | The change's id. |
+| `again` | boolean | Make the change again after it was taken back. Only as the undo of that take-back gives it. |
 
 **What comes back**
 
@@ -758,6 +791,7 @@ const out = await ctx.invoke("keepintouch.undo.v1", { id: "<its id>", change: "‚
 | `person.talkedToday` | boolean |  |
 | `person.hello` | string | Since when it is time to say hello, YYYY-MM-DD. Absent when it is not. |
 | `person.later` | string | Not shown under ‚ÄúSay hello‚Äù before this day, because the person said not now. |
+| `undo` | object | How to take this back: run this action with this input. |
 
 ## Bring back a deleted person
 

@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Buttons for the app you are using, in a bar under your work: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere. Its id is `dev.mini.remote`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Buttons for the app you are using, in a bar under your work: run its quick actions, answer what needs you, follow live activity, and connect a phone to control Mini from anywhere. Its id is `dev.mini.remote`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |

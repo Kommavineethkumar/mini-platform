@@ -14,6 +14,7 @@ Open Excel (.xlsx) and CSV files from your workspace as tables and ask them some
 | [See what a table holds](#see-what-a-table-holds) | For Mini's Agent only, when the person asks it about a CSV or Excel file: the sheets, the columns with their kinds, how far numbers and dates run and values that come up often, how many rows there are, and questions worth asking. | Reads |
 | [Answer from a table](#answer-from-a-table) | For Mini's Agent only, when the person asks it about a CSV or Excel file: counts, adds up, averages, compares or picks rows, and answers the figures, the sentence the question was understood as (say) and up to 10 of the rows behind them. | Reads |
 | [Tables a log can go into](#tables-a-log-can-go-into) | The names of the CSV tables in the workspace, newest first, for the list a person chooses a log's table from. | Reads |
+| [Name team tables for a link](#name-team-tables-for-a-link) | For links between items of different apps: what the tables with these keys are called, or which ones a few words find, among those the team shares here. | Reads |
 | [How a page's table stands](#how-a-pages-table-stands) | When a table that follows a web page was last brought up to date, and why it is paused if it is. | Reads |
 | [Remove a table from the recent list](#remove-a-table-from-the-recent-list) | Takes a file off the list of tables opened lately. | Changes |
 | [Add rows to a log](#add-rows-to-a-log) | Adds rows at the end of a CSV table of the workspace, for a log the person set up. | Changes |
@@ -205,6 +206,37 @@ It takes nothing.
 | --- | --- | --- |
 | `files` | list of objects |  |
 | `why` | string | noFolder: the workspace has no folder, so there are none. |
+
+## Name team tables for a link
+
+`tables.linked.items.v1`
+
+For links between items of different apps: what the tables with these keys are called, or which ones a few words find, among those the team shares here. Never a file of the person's own, a column or a cell. Only Mini's own linking asks this, for the person: an assistant gets an empty list, which does not mean that there are none.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("tables.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## How a page's table stands
 

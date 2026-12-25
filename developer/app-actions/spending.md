@@ -14,6 +14,7 @@ Write down what you spend in a few seconds, and see where the month's money goes
 | [Check a file of payments before importing](#check-a-file-of-payments-before-importing) | Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. | Reads |
 | [List kept copies](#list-kept-copies) | Use this when entries or categories are missing after Mini said that some could not be read. | Reads |
 | [Get a kept copy as a file](#get-a-kept-copy-as-a-file) | Use this when a kept copy cannot be read and someone wants to save it themselves: a name for the file and the copy as it was kept. | Reads |
+| [Name payments for a link](#name-payments-for-a-link) | For links between items of different apps: what the payments with these keys are called, or which payments a few words find. | Reads |
 | [Add spending](#add-spending) | Writes down something the person spent. | Changes |
 | [Change an entry](#change-an-entry) | Changes the fields given and leaves the others. | Changes |
 | [Put entries in other categories](#put-entries-in-other-categories) | Moves several entries at once, each to the category given. | Changes |
@@ -399,6 +400,37 @@ const out = await ctx.invoke("spending.copy.file.v1", { id: "<its id>" });
 | `name` | string |  |
 | `text` | string |  |
 
+## Name payments for a link
+
+`spending.linked.items.v1`
+
+For links between items of different apps: what the payments with these keys are called, or which payments a few words find. Never an amount. Only Mini's own linking asks this. To find out more, use spending.search.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
+
 ## Add spending
 
 `spending.add.v1`
@@ -466,6 +498,7 @@ const out = await ctx.invoke("spending.update.v1", { id: "<its id>" });
 | `date` | string | The day it was spent, like 2026-12-03. |
 | `moneyBack` | boolean | True for money that came back, like a refund: it lowers the total. |
 | `note` | string | At most 500 characters. |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -580,6 +613,7 @@ const out = await ctx.invoke("spending.restore.v1", { id: "<its id>" });
 | `entry.note` | string |  |
 | `entry.addedBy` | string | The app that wrote it for the person, like Bills. |
 | `message` | string |  |
+| `undo` | object | How to take this back: run this action with this input. |
 
 ## Set a monthly limit
 
@@ -599,6 +633,7 @@ const out = await ctx.invoke("spending.limit.set.v1", { limit: 1 });
 | --- | --- | --- |
 | `limit` (needed) | number or null | Above 0, in the app's currency, or null for no limit. |
 | `category` | string | A category by its name. Without it, the limit is for everything. |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 

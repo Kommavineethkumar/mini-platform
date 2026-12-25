@@ -133,7 +133,7 @@ export function withValues(input: Record<string, unknown>, answers: ReadonlyMap<
 
 /** The paths of single values in an answer's schema (`trip.id`, `trip.name`), the ids first. Undefined when it does not say. */
 export function pathsOf(schema: unknown, depth = 0): string[] | undefined {
-  if (!isObj(schema) || !isObj(schema.properties)) return undefined;
+  if (!isObj(schema) || !isObj(schema.properties) || !Object.keys(schema.properties).length) return undefined;
   const out = Object.entries(schema.properties).flatMap(([k, v]) => {
     const kids = depth < 3 ? pathsOf(v, depth + 1) : undefined;
     if (kids) return kids.map((p) => `${k}.${p}`);
@@ -142,11 +142,11 @@ export function pathsOf(schema: unknown, depth = 0): string[] | undefined {
   });
   return out.sort((a, b) => Number(/(^|\.)id$/.test(b)) - Number(/(^|\.)id$/.test(a)));
 }
-/** Whether the schema lists everything the answer may hold down to `path`; false when it can't be told. */
+/** Whether the schema lists everything the answer may hold down to `path`; false when it can't be told, as when it names no field at all. */
 export const knownToLack = (schema: unknown, path: readonly string[]): boolean => {
   let s = schema;
   for (const p of path) {
-    if (!isObj(s) || !isObj(s.properties)) return false;
+    if (!isObj(s) || !isObj(s.properties) || !Object.keys(s.properties).length) return false;
     if (!Object.hasOwn(s.properties, p)) return s.additionalProperties !== true;
     s = s.properties[p];
   }

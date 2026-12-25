@@ -386,6 +386,7 @@ const out = await ctx.invoke("watchread.update.v1", { id: "<its id>" });
 | `stopped` | boolean | They stopped halfway. |
 | `verdict` | "loved", "fine", "notForMe", "" | How it was. |
 | `before` | list of strings | Days it was finished before this time, YYYY-MM-DD. |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 

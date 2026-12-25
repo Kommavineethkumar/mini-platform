@@ -17,6 +17,7 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 | [Put texts together under headings](#put-texts-together-under-headings) | For a recipe's step: puts several texts and lists together as one Markdown text, each part under its own heading, ready to save as one note. | Reads |
 | [List routines](#list-routines) | The routines, with their ids, schedule, next run, whether Mini paused them and why, and recent history. | Reads |
 | [List the events routines wait for](#list-the-events-routines-wait-for) | For Mini's own apps: the names of the events that routines which are on wait for, like browser.download.finished. | Reads |
+| [Name recipes and routines for a link](#name-recipes-and-routines-for-a-link) | For links between items of different apps: what the recipes and routines with these keys are called, or which ones a few words find. | Reads |
 | [Pages your recipes link to](#pages-your-recipes-link-to) | For the Browser only: which of your recipes and routines name a web page, for its count of what links to the page in front. | Reads |
 | [Run a recipe](#run-a-recipe) | Runs a recipe's steps with the given inputs. | Changes |
 | [Save a recipe](#save-a-recipe) | Saves a recipe: a new one, or over one of the person's own with the same id. | Changes |
@@ -385,6 +386,37 @@ It takes nothing.
 | `events` | list of strings |  |
 | `pageWords` | list of strings | Only for the Browser: the watched pages whose own words a routine uses, because the person ticked it. * is any page they set up to watch. |
 
+## Name recipes and routines for a link
+
+`recipes.linked.items.v1`
+
+For links between items of different apps: what the recipes and routines with these keys are called, or which ones a few words find. Never a prompt, a step or a run. What a team shares is told to the person alone. Only Mini's own linking asks this. To find out more, use recipes.list.v1 or recipes.routine.list.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("recipes.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
+
 ## Pages your recipes link to
 
 `recipes.page.links.v1`
@@ -426,6 +458,7 @@ const out = await ctx.invoke("recipes.run.v1", { id: "<its id>" });
 | `inputs` | object | Input values by name. |
 | `since` | integer | When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out. |
 | `alone` | boolean | Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for. |
+| `startedBy` | "person", "other", "app" | Whose run a recipe's step that asks for this one is in. Recipes writes it itself, and takes it from nobody else. |
 | `headless` | boolean | Run the agent part in the background instead of handing it to the Agent view. |
 | `tzOffsetMinutes` | integer | Minutes east of UTC for dates in templates. |
 | `confirmed` | list of integers | Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view) |
@@ -605,6 +638,7 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `routine` | object |  |
+| `schedule` | object or null | Mini's own record of when it runs. Left out while it waits to be switched on. |
 | `timeZone` | object | The time zone the schedule uses and where it came from: given, device or assumed-utc. |
 | `note` | string |  |
 | `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press. |
@@ -651,6 +685,7 @@ const out = await ctx.invoke("recipes.routine.update.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `routine` | object |  |
+| `schedule` | object or null | Mini's own record of when it runs. Left out while it waits to be switched on. |
 | `runs` | string | When it runs now, in words. |
 | `note` | string | What to tell the person: it is paused, or nothing was changed. |
 | `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press. |
@@ -810,6 +845,7 @@ const out = await ctx.invoke("recipes.routine.run.v1", { id: "<its id>" });
 | `id` (needed) | string |  |
 | `since` | integer | When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out. |
 | `alone` | boolean | Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for. |
+| `startedBy` | "person", "other", "app" | Whose run a recipe's step that asks for this one is in. Recipes writes it itself, and takes it from nobody else. |
 | `wait` | boolean | Answer once the run has finished, with its record. Off: answer as soon as it starts. |
 
 **What comes back**

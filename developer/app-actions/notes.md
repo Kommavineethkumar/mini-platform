@@ -774,6 +774,7 @@ const out = await ctx.invoke("notes.todo.remove.v1", { id: "<its id>", line: 1, 
 | `id` (needed) | string | The note's id. |
 | `line` (needed) | integer | The line the to-do was on, 0 for the first. At least 0. |
 | `text` (needed) | string | The words after the box, exactly as written. |
+| `made` | boolean | The note was made for this to-do: with its last one taken out, it goes to Trash. |
 | `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
 
 **What comes back**
@@ -781,6 +782,7 @@ const out = await ctx.invoke("notes.todo.remove.v1", { id: "<its id>", line: 1, 
 | Field | Type | What it is |
 | --- | --- | --- |
 | `removed` | boolean |  |
+| `undo` | object | How to take this back: run this action with this input. |
 
 ## Change the words of a to-do in a note
 
@@ -1175,6 +1177,7 @@ const out = await ctx.invoke("notes.revisions.restore.v1", { id: "<its id>", rev
 | `revisionId` (needed) | string | Revision id from notes.revisions.list.v1. |
 | `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
 | `expectedUpdatedAt` | integer | Leave the note alone if it changed after this time (an undo's guard) At least 0. |
+| `expectedMark` | string | With expectedUpdatedAt: a note whose text has this mark is still as the change left it, whatever was changed and taken back since. |
 
 **What comes back**
 

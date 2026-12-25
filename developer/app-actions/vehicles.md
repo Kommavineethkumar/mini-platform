@@ -11,6 +11,7 @@ For the car, scooter or bike at home: fill-ups and how far a litre goes, work do
 | [Export a vehicle's entries as a table](#export-a-vehicles-entries-as-a-table) | Everything written down about one vehicle as a CSV table: fill-ups, work done and what runs out. | Reads |
 | [Check a file of fill-ups before importing](#check-a-file-of-fill-ups-before-importing) | Says what importing a file would add to a vehicle, which rows are already here and which are left out and why. | Reads |
 | [See the last import of fill-ups](#see-the-last-import-of-fill-ups) | The last file that was imported and can still be taken back, when there is one. | Reads |
+| [Name vehicles for a link](#name-vehicles-for-a-link) | For links between items of different apps: what the vehicles with these keys are called, or which vehicles a few words find. | Reads |
 | [Add a fill-up](#add-a-fill-up) | Writes down fuel or a charge for a vehicle: what the odometer shows, how much went in and what it cost. | Changes |
 | [Add work done](#add-work-done) | Writes down work on a vehicle: a service, tyres, a battery, a repair. | Changes |
 | [Add something that runs out](#add-something-that-runs-out) | Keeps the last day of a paper, like insurance, a pollution check, road tax or a licence, or when the next service is due by date or by odometer. | Changes |
@@ -204,6 +205,37 @@ It takes nothing.
 | `last.count` | integer |  |
 | `last.at` | integer |  |
 
+## Name vehicles for a link
+
+`vehicles.linked.items.v1`
+
+For links between items of different apps: what the vehicles with these keys are called, or which vehicles a few words find. Only Mini's own linking asks this. To find out more, use vehicles.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("vehicles.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
+
 ## Add a fill-up
 
 `vehicles.fill.v1`
@@ -234,10 +266,11 @@ const out = await ctx.invoke("vehicles.fill.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `id` | string |  |
 | `vehicle` | string | The vehicle's id. |
 | `text` | string | What is written down now, in words. |
-| `undo` | object | How to take this change back: one of this app's own actions and its input. |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input. |
 
 ## Add work done
 
@@ -268,10 +301,11 @@ const out = await ctx.invoke("vehicles.work.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `id` | string |  |
 | `vehicle` | string | The vehicle's id. |
 | `text` | string | What is written down now, in words. |
-| `undo` | object | How to take this change back: one of this app's own actions and its input. |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input. |
 
 ## Add something that runs out
 
@@ -300,10 +334,11 @@ const out = await ctx.invoke("vehicles.paper.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `id` | string |  |
 | `vehicle` | string | The vehicle's id. |
 | `text` | string | What is written down now, in words. |
-| `undo` | object | How to take this change back: one of this app's own actions and its input. |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input. |
 
 ## Add or change a vehicle
 

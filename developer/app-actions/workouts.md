@@ -19,6 +19,7 @@ Write down your sets, runs and other exercise in seconds, see what you did last 
 | [See the last import of workouts](#see-the-last-import-of-workouts) | The last file that was imported and can still be taken back, when there is one. | Reads |
 | [List kept copies](#list-kept-copies) | Use this when workouts, plans or exercises are missing after Mini said that some could not be read. | Reads |
 | [Get a kept copy as a file](#get-a-kept-copy-as-a-file) | Use this when a kept copy cannot be read and someone wants to save it themselves: a name for the file and the copy as it was kept. | Reads |
+| [Name workouts and plans for a link](#name-workouts-and-plans-for-a-link) | For links between items of different apps: what the workouts and plans with these keys are called, or which ones a few words find: their title and day, never the sets. | Reads |
 | [Write down a workout](#write-down-a-workout) | Use this when someone says what exercise they did: “ran 5 km in 28 min yesterday”, “bench press 60 kg 3x8, row 50 kg 3x10”. | Changes |
 | [Change a workout](#change-a-workout) | Use this to correct a workout that is written down: its day, name, note or sets. | Changes |
 | [Delete a workout](#delete-a-workout) | Use this when someone asks to delete one workout. | Changes |
@@ -74,7 +75,7 @@ const out = await ctx.invoke("workouts.recent.v1", {});
 | `workouts[].exercises[].sets` | list of objects |  |
 | `workouts[].exercises[].text` | string | Its sets in words, in the person's units. |
 | `workouts[].text` | string |  |
-| `thisWeek` | integer | How many of these are from this week, Monday to today. |
+| `thisWeek` | integer | How many of these are from this week, up to today. |
 | `next` | string | Give it as before to go on. |
 | `text` | string |  |
 
@@ -322,6 +323,7 @@ It takes nothing.
 | `distanceUnit` | "km", "mi" |  |
 | `restSeconds` | integer |  |
 | `decided` | boolean |  |
+| `weekStart` | integer | The day their weeks begin on, 1 for Monday to 7 for Sunday. |
 
 ## Export all workouts as a table
 
@@ -465,6 +467,37 @@ const out = await ctx.invoke("workouts.copy.file.v1", { id: "<its id>" });
 | `name` | string |  |
 | `text` | string |  |
 
+## Name workouts and plans for a link
+
+`workouts.linked.items.v1`
+
+For links between items of different apps: what the workouts and plans with these keys are called, or which ones a few words find: their title and day, never the sets. Only Mini's own linking asks this. To find out more, use workouts.get.v1 or workouts.plan.list.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("workouts.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
+
 ## Write down a workout
 
 `workouts.log.v1`
@@ -501,6 +534,7 @@ const out = await ctx.invoke("workouts.log.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `workout` | object |  |
 | `workout.id` | string |  |
 | `workout.date` | string |  |
@@ -515,7 +549,7 @@ const out = await ctx.invoke("workouts.log.v1", {});
 | `workout.exercises[].text` | string | Its sets in words, in the person's units. |
 | `workout.text` | string |  |
 | `message` | string |  |
-| `undo` | object | The action that takes this back. |
+| `undo` | object or null | The action that takes this back. |
 
 ## Change a workout
 
@@ -548,6 +582,7 @@ const out = await ctx.invoke("workouts.update.v1", { id: "<its id>" });
 | `exercises[].sets[].distance` | number | In distanceUnit. |
 | `exercises[].sets[].distanceUnit` | "km", "mi", "m" |  |
 | `exercises[].sets[].seconds` | integer |  |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -651,6 +686,7 @@ const out = await ctx.invoke("workouts.exercise.save.v1", { name: "Trip" });
 | `id` | string | Of the one to rename. |
 | `name` (needed) | string |  |
 | `kind` | "weight", "reps", "time", "distance" | weight: weight and reps; reps; time; distance: distance and time. |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -717,6 +753,7 @@ const out = await ctx.invoke("workouts.plan.save.v1", {});
 | `exercises[].each.seconds` | integer |  |
 | `exercises[].each.distance` | number |  |
 | `exercises[].each.distanceUnit` | "km", "mi", "m" |  |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -964,6 +1001,7 @@ const out = await ctx.invoke("workouts.setup.set.v1", {});
 | `distanceUnit` | "km", "mi" |  |
 | `restSeconds` | integer | 0 turns it off. 0 to 900. |
 | `guess` | boolean | true: the units are worked out and not the person's own words, so the first unit they type takes their place. |
+| `weekStart` | 1, 6, 7 | The day their weeks begin on: 1 Monday, 6 Saturday, 7 Sunday. |
 
 **What comes back**
 
@@ -973,6 +1011,7 @@ const out = await ctx.invoke("workouts.setup.set.v1", {});
 | `distanceUnit` | "km", "mi" |  |
 | `restSeconds` | integer |  |
 | `decided` | boolean |  |
+| `weekStart` | integer | The day their weeks begin on, 1 for Monday to 7 for Sunday. |
 
 ## Import workouts from a file
 

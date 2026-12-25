@@ -17,6 +17,7 @@ Write down who paid what in a group, and see who owes whom with the fewest payme
 | [See what is coming up](#see-what-is-coming-up) | The costs that come every month and when each comes next, and the day a group agreed to settle up by while somebody still owes something. | Reads |
 | [Check a file of shared costs before importing](#check-a-file-of-shared-costs-before-importing) | Says what importing the CSV export of a Splitwise group, or a file Shared costs saved, would add, what is already here and what is left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
+| [Name groups and costs for a link](#name-groups-and-costs-for-a-link) | For links between items of different apps: what the groups and costs with these keys are called, or which ones a few words find. | Reads |
 | [Add a cost](#add-a-cost) | Writes down something that was paid for a group. | Changes |
 | [Change a cost](#change-a-cost) | Changes the given fields of a cost; the rest stays. | Changes |
 | [Add the next of a monthly cost](#add-the-next-of-a-monthly-cost) | For a cost that comes every month: adds the next one, a month later, paid and split like the last. | Changes |
@@ -36,6 +37,9 @@ Write down who paid what in a group, and see who owes whom with the fewest payme
 | [Put my share into Spending](#put-my-share-into-spending) | Writes the person's own share of a cost into the Spending app, once, or takes it out again. | Changes |
 | [Import shared costs](#import-shared-costs) | Adds the costs and payments of a Splitwise group's CSV export, or of a file Shared costs saved, to a group or to a new one. | Changes |
 | [Take back an import](#take-back-an-import) | Removes the entries one import added, and the group it made. | Changes |
+| [Add a cost to a shared group](#add-a-cost-to-a-shared-group) | Writes down something that was paid, in a group that a workspace or project shares. | Sends |
+| [Change a cost in a shared group](#change-a-cost-in-a-shared-group) | Changes the given fields of a cost in a group that a workspace or project shares; the rest stays. | Sends |
+| [Record a payment in a shared group](#record-a-payment-in-a-shared-group) | Writes down that one person gave another money, in a group that a workspace or project shares. | Sends |
 | [Delete a group](#delete-a-group) | Deletes a group with all its costs. | Deletes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Add a shared cost).
@@ -83,7 +87,7 @@ const out = await ctx.invoke("sharedcosts.groups.list.v1", {});
 | `groups[].budget.amount` | number |  |
 | `groups[].budget.left` | number | Below 0 when they are over it. |
 | `groups[].budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `groups[].shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `groups[].shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `groups[].shared.with` | string |  |
 | `groups[].shared.by` | string |  |
 | `groups[].shared.mine` | boolean | The person shared it themselves. |
@@ -143,7 +147,7 @@ const out = await ctx.invoke("sharedcosts.balances.v1", {});
 | `budget.amount` | number |  |
 | `budget.left` | number | Below 0 when they are over it. |
 | `budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `shared.with` | string |  |
 | `shared.by` | string |  |
 | `shared.mine` | boolean | The person shared it themselves. |
@@ -309,7 +313,7 @@ const out = await ctx.invoke("sharedcosts.costs.list.v1", {});
 | `budget.amount` | number |  |
 | `budget.left` | number | Below 0 when they are over it. |
 | `budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `shared.with` | string |  |
 | `shared.by` | string |  |
 | `shared.mine` | boolean | The person shared it themselves. |
@@ -502,11 +506,42 @@ It takes nothing.
 | `last.count` | integer |  |
 | `last.at` | integer |  |
 
+## Name groups and costs for a link
+
+`sharedcosts.linked.items.v1`
+
+For links between items of different apps: what the groups and costs with these keys are called, or which ones a few words find. Never an amount, or who owes what. Only Mini's own linking asks this. To find out more, use sharedcosts.costs.list.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("sharedcosts.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
+
 ## Add a cost
 
 `sharedcosts.cost.add.v1`
 
-Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody. A group shared with a workspace is changed in the open app only.
+Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody. For a group shared with a workspace use sharedcosts.team.cost.add.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -602,7 +637,7 @@ const out = await ctx.invoke("sharedcosts.cost.add.v1", { what: "…", amount: "
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -651,6 +686,7 @@ const out = await ctx.invoke("sharedcosts.cost.update.v1", { id: "<its id>" });
 | `rateOtherWay` | boolean | True when rate says how much of that currency one unit of the group's currency buys. |
 | `note` | string | At most 500 characters. |
 | `monthly` | boolean or integer | It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does. A number is the day of the month it comes on. 1 to 31. |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -713,7 +749,7 @@ const out = await ctx.invoke("sharedcosts.cost.update.v1", { id: "<its id>" });
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -803,7 +839,7 @@ const out = await ctx.invoke("sharedcosts.cost.again.v1", { id: "<its id>" });
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -895,7 +931,7 @@ const out = await ctx.invoke("sharedcosts.cost.question.v1", { id: "<its id>" })
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -986,7 +1022,7 @@ const out = await ctx.invoke("sharedcosts.cost.answer.v1", { id: "<its id>" });
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -1001,7 +1037,7 @@ const out = await ctx.invoke("sharedcosts.cost.answer.v1", { id: "<its id>" });
 
 `sharedcosts.payment.add.v1`
 
-Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money. A group shared with a workspace is changed in the open app only.
+Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money. For a group shared with a workspace use sharedcosts.team.payment.add.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -1082,7 +1118,7 @@ const out = await ctx.invoke("sharedcosts.payment.add.v1", { to: "…", amount: 
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -1115,6 +1151,7 @@ const out = await ctx.invoke("sharedcosts.payment.update.v1", { id: "<its id>" }
 | `amount` | string or number | How much, in the group's currency. |
 | `date` | string | The day, like 2026-12-03. Without it, today. |
 | `note` | string | At most 500 characters. |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -1177,7 +1214,7 @@ const out = await ctx.invoke("sharedcosts.payment.update.v1", { id: "<its id>" }
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -1268,7 +1305,7 @@ const out = await ctx.invoke("sharedcosts.payment.confirm.v1", { id: "<its id>" 
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -1358,7 +1395,7 @@ const out = await ctx.invoke("sharedcosts.entry.delete.v1", { id: "<its id>" });
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -1449,7 +1486,7 @@ const out = await ctx.invoke("sharedcosts.entry.restore.v1", { id: "<its id>" })
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -1477,7 +1514,7 @@ const out = await ctx.invoke("sharedcosts.group.add.v1", { name: "Trip", people:
 | Field | Type | What it is |
 | --- | --- | --- |
 | `name` (needed) | string | Like Weekend in Goa. At most 60 characters. |
-| `people` (needed) | list of strings | The others, by name. |
+| `people` (needed) | list of strings | The others, by name. Never the person's own name: they are in it already. |
 | `currency` | string | ISO 4217 code, like INR. Without it, the one used last. |
 | `trip` | string | The id of a trip in the Trips app, when the group is for its costs. At most 64 characters. |
 
@@ -1504,7 +1541,7 @@ const out = await ctx.invoke("sharedcosts.group.add.v1", { name: "Trip", people:
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -1540,6 +1577,7 @@ const out = await ctx.invoke("sharedcosts.group.update.v1", { group: "…" });
 | `trip` | string | The id of the trip in the Trips app that these costs are for. Empty takes the link away. At most 64 characters. |
 | `settleBy` | string | A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away. |
 | `budget` | string or number | What the group wants to spend in all, in its currency. 0 takes it away. |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -1564,7 +1602,7 @@ const out = await ctx.invoke("sharedcosts.group.update.v1", { group: "…" });
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -1616,7 +1654,7 @@ const out = await ctx.invoke("sharedcosts.group.restore.v1", { id: "<its id>" })
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -1646,6 +1684,9 @@ const out = await ctx.invoke("sharedcosts.person.save.v1", { group: "…", name:
 | `group` (needed) | string | The group's name or id. |
 | `person` | string | Who to rename, by name. Leave it out to add someone. |
 | `name` (needed) | string | The name. At most 40 characters. |
+| `again` | string | Only from the undo of a removal: who came back. |
+| `other` | boolean | True only when the person said that this is someone else who has their own name. |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -1670,7 +1711,7 @@ const out = await ctx.invoke("sharedcosts.person.save.v1", { group: "…", name:
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -1723,7 +1764,7 @@ const out = await ctx.invoke("sharedcosts.person.remove.v1", { group: "…", per
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
@@ -1846,6 +1887,148 @@ const out = await ctx.invoke("sharedcosts.import.undo.v1", { id: "<its id>" });
 | `deletedGroup` | string | The id of a group that went away with it. |
 | `message` | string |  |
 
+## Add a cost to a shared group
+
+`sharedcosts.team.cost.add.v1`
+
+Writes down something that was paid, in a group that a workspace or project shares. Use this when the person says who paid what and the group has “shared” in sharedcosts.groups.list.v1. Everyone in it sees the cost at once. It moves no money. For the person's own group use sharedcosts.cost.add.v1.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("sharedcosts.team.cost.add.v1", { what: "…", amount: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `group` | string | The shared group's name or id. Without it: the only group in use. |
+| `what` (needed) | string | What it was for, like dinner. At most 200 characters. |
+| `amount` (needed) | string or number | How much, above 0, like 12.5. In the group's currency unless currency says another. |
+| `date` | string | The day, like 2026-12-03. Without it, today. |
+| `paidBy` | string | Who paid it all, by name. “Me” is the person using Mini here. Without it, Me. |
+| `paid` | list of objects | Instead of paidBy, when several people paid. The amounts add up to the cost. |
+| `paid[].person` | string |  |
+| `paid[].amount` | string or number | What this person paid. |
+| `for` | list of strings | The people it is split between equally, by name. Without it, everyone in the group. |
+| `split` | "equally", "parts", "amounts", "percent" | How it is split. equally is the usual one; for the others give shares. |
+| `shares` | list of objects | Each person's share, when split is parts, amounts or percent. |
+| `shares[].person` | string |  |
+| `shares[].value` | string or number | Their number of parts (2 for a couple), exact amount, or percent. |
+| `items` | list of objects | A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares. |
+| `items[].what` | string |  |
+| `items[].amount` | string or number |  |
+| `items[].for` | list of strings | Who had it, by name. Without it, everyone in the group. |
+| `currency` | string | For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up. |
+| `rate` | string or number | How much one unit of that currency is in the group's currency, like 90.5. |
+| `rateOtherWay` | boolean | True when rate says how much of that currency one unit of the group's currency buys. |
+| `note` | string | At most 500 characters. |
+| `monthly` | boolean | It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `message` | string | What was written down, in a sentence or two. |
+| `place` | string | The workspace or project that shares the group. |
+| `entry` | object | The cost or payment as sharedcosts.costs.list.v1 gives it. |
+| `entry.id` | string |  |
+| `entry.what` | string |  |
+| `group` | object | The group as sharedcosts.groups.list.v1 gives it. |
+| `group.id` | string |  |
+| `group.name` | string |  |
+
+## Change a cost in a shared group
+
+`sharedcosts.team.cost.update.v1`
+
+Changes the given fields of a cost in a group that a workspace or project shares; the rest stays. Everyone in it sees the change at once. For the person's own group use sharedcosts.cost.update.v1.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("sharedcosts.team.cost.update.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The entry's id, from sharedcosts.costs.list.v1. |
+| `what` | string | What it was for, like dinner. At most 200 characters. |
+| `amount` | string or number | How much, above 0, like 12.5. In the group's currency unless currency says another. |
+| `date` | string | The day, like 2026-12-03. Without it, today. |
+| `paidBy` | string | Who paid it all, by name. “Me” is the person using Mini here. Without it, Me. |
+| `paid` | list of objects | Instead of paidBy, when several people paid. The amounts add up to the cost. |
+| `paid[].person` | string |  |
+| `paid[].amount` | string or number | What this person paid. |
+| `for` | list of strings | The people it is split between equally, by name. Without it, everyone in the group. |
+| `split` | "equally", "parts", "amounts", "percent" | How it is split. equally is the usual one; for the others give shares. |
+| `shares` | list of objects | Each person's share, when split is parts, amounts or percent. |
+| `shares[].person` | string |  |
+| `shares[].value` | string or number | Their number of parts (2 for a couple), exact amount, or percent. |
+| `items` | list of objects | A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares. |
+| `items[].what` | string |  |
+| `items[].amount` | string or number |  |
+| `items[].for` | list of strings | Who had it, by name. Without it, everyone in the group. |
+| `currency` | string | For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up. |
+| `rate` | string or number | How much one unit of that currency is in the group's currency, like 90.5. |
+| `rateOtherWay` | boolean | True when rate says how much of that currency one unit of the group's currency buys. |
+| `note` | string | At most 500 characters. |
+| `monthly` | boolean or integer | It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does. A number is the day of the month it comes on. 1 to 31. |
+| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `message` | string | What was written down, in a sentence or two. |
+| `place` | string | The workspace or project that shares the group. |
+| `entry` | object | The cost or payment as sharedcosts.costs.list.v1 gives it. |
+| `entry.id` | string |  |
+| `entry.what` | string |  |
+| `group` | object | The group as sharedcosts.groups.list.v1 gives it. |
+| `group.id` | string |  |
+| `group.name` | string |  |
+
+## Record a payment in a shared group
+
+`sharedcosts.team.payment.add.v1`
+
+Writes down that one person gave another money, in a group that a workspace or project shares. Use this when the person says someone paid someone back. Everyone in it sees it at once. It moves no money. For the person's own group use sharedcosts.payment.add.v1.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("sharedcosts.team.payment.add.v1", { to: "…", amount: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `group` | string | The shared group's name or id. Without it: the only group in use. |
+| `from` | string | Who paid, by name. “Me” is the person using Mini here. Without it, Me. |
+| `to` (needed) | string | Who got the money, by name. |
+| `amount` (needed) | string or number | How much, in the group's currency. |
+| `date` | string | The day, like 2026-12-03. Without it, today. |
+| `note` | string | At most 500 characters. |
+| `owed` | boolean | True writes it down only when exactly this is owed now, as sharedcosts.balances.v1 gives it. So nothing is written down twice. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `message` | string | What was written down, in a sentence or two. |
+| `place` | string | The workspace or project that shares the group. |
+| `entry` | object | The cost or payment as sharedcosts.costs.list.v1 gives it. |
+| `entry.id` | string |  |
+| `entry.what` | string |  |
+| `group` | object | The group as sharedcosts.groups.list.v1 gives it. |
+| `group.id` | string |  |
+| `group.name` | string |  |
+
 ## Delete a group
 
 `sharedcosts.group.delete.v1`
@@ -1887,7 +2070,7 @@ const out = await ctx.invoke("sharedcosts.group.delete.v1", { group: "…" });
 | `group.budget.amount` | number |  |
 | `group.budget.left` | number | Below 0 when they are over it. |
 | `group.budget.text` | string | Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”. |
-| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only. |
+| `group.shared` | object | Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1. |
 | `group.shared.with` | string |  |
 | `group.shared.by` | string |  |
 | `group.shared.mine` | boolean | The person shared it themselves. |
