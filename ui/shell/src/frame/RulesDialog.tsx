@@ -90,8 +90,8 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
         <div ref={box}>
           <Form board={board} draft={form.draft} place={all} busy={busy} me={scope.self?.id ?? ""} onChange={(draft) => { setForm({ ...form, draft }); setError(undefined); if (startOf(draft) !== startOf(form.draft)) setToo(false); }} />
           <p class="rules-says">{inWords}</p>
-          {/* Heard once a name is typed, not again for each of its letters. */}
-          <SaidWhenSettled text={inWords} />
+          {/* Heard once a name is typed, not again for each of its letters. The box below comes a moment later, so it is told as well. */}
+          <SaidWhenSettled text={made && here.length ? `${inWords} Below, you can have it done once for ${alreadyWords(made, here.length)}.` : inWords} />
           {made && !read.off && form.was?.on !== false && <Already scope={scope} rule={made} was={form.was} board={board} place={all} runs={read.runs} busy={busy} found={here} on={too} onFound={setFound} onChange={setToo} />}
           {form.was && <Button class="rules-out" size="sm" kind="ghost" icon="trash" disabled={busy} onClick={() => void act(() => dropRule(scope, form.was as Rule), "Rule taken out. What it did stays", FIRST)}>Take this rule out</Button>}
         </div>
@@ -136,6 +136,8 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
 }
 
 type Idea = ReturnType<typeof ideas>[number];
+/** The line under what starts a rule (when it runs, and for whom), heard with that choice. */
+const START_SAYS = "rules-start-says";
 const IDEAS_SHOWN = 5;
 /** Rules many teams want, a few at first. `focus`: they came because of a press, so the keyboard goes to the first. */
 function Ideas({ ideas: all, focus, onPick }: { ideas: Idea[]; focus?: boolean; onPick: (d: Draft) => void }) {
@@ -250,7 +252,7 @@ function EachDay({ draft, busy, onChange }: { draft: Draft; busy: boolean; onCha
   return <>
     <Select ariaLabel="How often" value={draft.each} options={EACH} disabled={busy} onChange={(v) => onChange({ ...draft, each: v })} />
     {options.length > 0 && <Select ariaLabel="On which day" value={now} options={options} disabled={busy} onChange={(v) => onChange({ ...draft, day: { ...draft.day, [draft.each]: v } })} />}
-    <p class="rules-hint">{each ? `First on ${firstDay(each)}. ` : ""}The first Mini of your team that is open that day sees to it, once for everybody.{draft.each === "month" && Number(now) > 28 && Number(now) < 31 ? " A shorter month has it on its last day." : ""}</p>
+    <p class="rules-hint" id={START_SAYS}>{each ? `First on ${firstDay(each)}. ` : ""}The first Mini of your team that is open that day sees to it, once for everybody.{draft.each === "month" && Number(now) > 28 && Number(now) < 31 ? " A shorter month has it on its last day." : ""}</p>
   </>;
 }
 
@@ -267,7 +269,7 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
     <div class="rules-form">
       <fieldset class="rules-when" disabled={busy}>
         <legend>When</legend>
-        <select class="inp" aria-label="What starts the rule" value={draft.on} disabled={busy} onChange={(e) => onChange(withOn(draft, e.currentTarget.value as On))}>
+        <select class="inp" aria-label="What starts the rule" aria-describedby={START_SAYS} value={draft.on} disabled={busy} onChange={(e) => onChange(withOn(draft, e.currentTarget.value as On))}>
           {WHEN.map((w) => <optgroup key={w.name} label={w.name}>{w.of.map((o) => <option key={o.value} value={o.value} selected={o.value === draft.on}>{o.label}</option>)}</optgroup>)}
         </select>
         {(draft.on === "moved" || isStanding(draft.on)) && <Select ariaLabel="Which column" value={draft.column} options={need(draft.column, columns(draft.column), "Choose a column")} disabled={busy} onChange={(column) => onChange({ ...draft, column })} />}
@@ -276,15 +278,15 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
         {draft.on === "time" && <EachDay draft={draft} busy={busy} onChange={onChange} />}
         {draft.on === "all" && (sets.length
           ? <Select ariaLabel="Which tasks" value={setOf(draft)} options={need(setOf(draft), sets, "Choose a milestone or a label")} disabled={busy} onChange={(v) => onChange(withSet(draft, v))} />
-          : <p class="rules-hint">Give the tasks a label or a milestone on the Board first. Then choose it here.</p>)}
-        {draft.on === "all" && sets.length > 0 && <p class="rules-hint">It runs when somebody finishes the last one that is still open.</p>}
+          : <p class="rules-hint" id={START_SAYS}>Give the tasks a label or a milestone on the Board first. Then choose it here.</p>)}
+        {draft.on === "all" && sets.length > 0 && <p class="rules-hint" id={START_SAYS}>It runs when somebody finishes the last one that is still open.</p>}
         {draft.on !== "all" && startsWithTask(draft.on) && (labels.length > 0 || draft.label) && <Select ariaLabel="Which tasks" value={draft.label} options={labelChoices(labels, draft.label)} disabled={busy} onChange={(label) => onChange({ ...draft, label })} />}
         {draft.on !== "time" && !aboutTeam(draft.on) && !startsWithTask(draft.on) && ((place.apps?.length ?? 0) > 1 || draft.app) && <Select ariaLabel="In which app" value={draft.app} options={appChoices(place)} disabled={busy} onChange={(app) => onChange({ ...draft, app })} />}
-        {draft.on === "free" && <p class="rules-hint">The first Mini of your team that is open then sees to it. When somebody changes the task, the days start again. A comment does not count.</p>}
-        {draft.on === "joined" && <p class="rules-hint">It runs once for each person who is added here from now on. Somebody who may only look is left alone.</p>}
-        {draft.on === "reached" && <p class="rules-hint">It runs once for each goal somebody says is reached, for the whole team.</p>}
-        {draft.on === "closed" && <p class="rules-hint">It runs once when a poll closes, by hand or by itself, and says what most people picked. A poll nobody answered is left alone, and so is one that a rule asked.</p>}
-        {startsByDay(draft.on) && <p class="rules-hint">The Mini of whoever has the task sees to it{draft.on === "late" ? ", once the day it was due has passed" : draft.on === "soon" ? ", from the day before it is due" : ". When somebody changes the task or writes on it, the days start again"}. A task nobody has is left alone.</p>}
+        {draft.on === "free" && <p class="rules-hint" id={START_SAYS}>The first Mini of your team that is open then sees to it. When somebody changes the task, the days start again. A comment does not count.</p>}
+        {draft.on === "joined" && <p class="rules-hint" id={START_SAYS}>It runs once for each person who is added here from now on. Somebody who may only look is left alone.</p>}
+        {draft.on === "reached" && <p class="rules-hint" id={START_SAYS}>It runs once for each goal somebody says is reached, for the whole team.</p>}
+        {draft.on === "closed" && <p class="rules-hint" id={START_SAYS}>It runs once when a poll closes, by hand or by itself, and says what most people picked. A poll nobody answered is left alone, and so is one that a rule asked.</p>}
+        {startsByDay(draft.on) && <p class="rules-hint" id={START_SAYS}>The Mini of whoever has the task sees to it{draft.on === "late" ? ", once the day it was due has passed" : draft.on === "soon" ? ", from the day before it is due" : ". When somebody changes the task or writes on it, the days start again"}. A task nobody has is left alone.</p>}
       </fieldset>
       <fieldset class="rules-then" disabled={busy}>
         <legend>Do this</legend>
