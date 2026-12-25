@@ -65,7 +65,7 @@ it("says which task has words that were not saved, and puts them back in it", as
   expect(document.body.textContent).toContain("Your unsaved words are back");
   await press("Save");
   await vi.waitFor(() => expect(stored.notes).toBe("Three bags, strong"));
-  expect(typedKeys()).toEqual([]);
+  await vi.waitFor(() => expect(typedKeys()).toEqual([]));
   await crash(); await start();
   expect(root.textContent).not.toContain("not saved yet");
 });
