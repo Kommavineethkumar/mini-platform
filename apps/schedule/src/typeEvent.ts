@@ -7,6 +7,7 @@
 // zero or 13 and up is a 24-hour time), and the line says in full what it would open.
 import { DAY_OPENS, LAST_START, minuteOfInput, nextHalfHour, timeInput, type Draft } from "./form";
 import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, clock, dayFromKey, dayKey, isWeekend, minuteOfDay, rangeLabel, startOfDay, startOfWeek, type Repeat, type WeekStart } from "./model";
+import { everySaid, onOf } from "./onDays";
 import { LEAD_MIN } from "./reminders";
 
 export interface Typed {
@@ -26,6 +27,8 @@ export interface Typed {
   /** Names of people known here, as they are written there. */
   people: string[];
   repeat: Repeat;
+  /** The weekdays of "every Tue and Thu", as digits (onDays.ts), for a reader that asked for them. */
+  on?: string | undefined;
   every: number;
   /** `YYYY-MM-DD`, or empty. */
   until: string;
@@ -41,6 +44,8 @@ export interface Reading {
   names: string[];
   /** Whether "5/3" is 5 March, for a line this person typed. Left out for words from elsewhere: there nothing says which it is, and it stays in the title. */
   dayFirst?: boolean;
+  /** Read "every Tue and Thu" as one event on both days, for a line that ends in the form. Left out, the words stay in the title with a note. */
+  several?: boolean;
 }
 
 /** How the note starts that says a line names several days. */
@@ -283,13 +288,13 @@ function takePeople(text: string, names: string[], notes: string[]): { text: str
 }
 
 /** Reads one line. Everything it does not understand is in the title, in the order it was typed. */
-export function readLine(line: string, { now, weekStart, names, dayFirst }: Reading): Typed {
+export function readLine(line: string, { now, weekStart, names, dayFirst, several }: Reading): Typed {
   const notes: string[] = [];
   const kept: string[] = [];
   const today = startOfDay(now);
   let part: string | null = null;
   let ref: DayRef | null = null;
-  let repeat: Repeat = "none", every = 1;
+  let repeat: Repeat = "none", every = 1, on = "";
   let until: DayRef | null = null;
 
   const taken = takePeople(line.replace(PRIVATE, " "), names, notes);
@@ -311,16 +316,43 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
 
   if (cut(REMIND, () => CUT)) notes.push(REMIND_NOTE);
 
-  // Several weekdays, or a stretch of them: the form has one day.
+  // Several weekdays of an event that comes back: "every Tue and Thu", "Mondays, Wednesdays and Fridays", "every other Mon to Wed".
   const days = `(?:${WEEKDAY})s?`;
+  if (several) {
+    const LINK = "\\s*(?:,|&|\\+|/|-|–|\\band\\b|\\bto\\b|\\bthrough\\b)\\s*(?:and\\s+)?", PARTS = "(?:\\s+(morning|afternoon|evening|night)s?)?";
+    const FULL = "(?:mon|tues|wednes|thurs|fri|satur|sun)days";
+    const use = (list: string, step: string | undefined, p: string | undefined): string | null => {
+      const n = step === undefined ? 1 : /^\d/.test(step) ? Number(step) : 2;
+      if (n < 1 || n > LIMITS.every) return null;
+      const found: number[] = [];
+      let last = 0;
+      for (const m of list.matchAll(new RegExp(days, "gi"))) {
+        const day = weekdayOf(m[0]), before = found[found.length - 1];
+        // "Mon to Thu" is every day from one to the other.
+        if (before !== undefined && /[-–]|\b(?:to|through)\b/i.test(list.slice(last, m.index))) for (let d = (before + 1) % 7; d !== day; d = (d + 1) % 7) found.push(d);
+        found.push(day);
+        last = m.index + m[0].length;
+      }
+      on = onOf(found); every = n; repeat = "weekly";
+      if (p) part = p.toLowerCase();
+      return DAY;
+    };
+    void (cut(`\\b(?:(?:every|each)\\s+(?:(other|second|\\d{1,2})(?:nd|rd|th)?\\s+(?:weeks?\\s+(?:on\\s+)?)?)?|(?:every\\s+week|weekly)\\s+on\\s+)(${days}(?:${LINK}(?:(?:every|each)\\s+)?${days})+)${WORD_END}${PARTS}`, ([step, list = "", p]) => use(list, step, p))
+      || cut(`\\b(?:on\\s+)?(${FULL}(?:${LINK}${FULL})+)${WORD_END}${PARTS}`, ([list = "", p]) => use(list, undefined, p))
+      || cut(`\\b(?:(?:every|each)\\s+weekend|on\\s+weekends)${WORD_END}`, () => use("sat, sun", undefined, undefined)));
+    // Monday to Friday, and all seven, are repeats by themselves.
+    if (every === 1 && (on === "12345" || on === "0123456")) { repeat = on === "12345" ? "weekdays" : "daily"; on = ""; }
+  }
+  // Without a word that it comes back they are several days, and the form has one.
   while (cut(`\\b(?:every\\s+)?${days}(?:\\s*(?:,|&|\\+|/|-|–|\\band\\b|\\bto\\b|\\bthrough\\b)\\s*(?:and\\s+)?${days})+${WORD_END}`, (_, m) => {
     notes.push(`${ONE_DAY}, so “${m[0]}” stays in the title.`);
     return keep(m[0]);
   })) { /* each of them */ }
 
   // Repeats. A weekday in one ("every Tuesday") is put back for the day to be read from.
+  const often = repeat !== "none";
   cut(`\\bevery\\s+(?:\\d+\\s*)?(?:${HOUR}|${MIN})\\b`, (_, m) => keep(m[0]));
-  if (!cut(`\\b(?:(?:every|each)\\s+(?:weekday|workday|working\\s+day)|(?:on\\s+)?weekdays)${WORD_END}`, () => { repeat = "weekdays"; return CUT; })) {
+  if (!often && !cut(`\\b(?:(?:every|each)\\s+(?:weekday|workday|working\\s+day)|(?:on\\s+)?weekdays)${WORD_END}`, () => { repeat = "weekdays"; return CUT; })) {
     cut(`\\b(?:every|each)\\s+(?:(other|second|\\d{1,2})(?:nd|rd|th)?\\s+)?(?:(day|week|month|year)s?|(${WEEKDAY})s?)${WORD_END}`, ([n, unit, weekday]) => {
       const step = n === undefined ? 1 : /^\d/.test(n) ? Number(n) : 2;
       if (step < 1 || step > LIMITS.every) return null;
@@ -390,7 +422,8 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
   }
   let soon: number | null = null;
   const setDay = (r: DayRef) => { ref = r; };
-  if (!cutDay(ON, DAY, setDay) && !cutWeekday(ON, DAY, setDay)) {
+  // Beside the weekdays it repeats on, another one is the day only where the line says that it starts then.
+  if (!cutDay(ON, DAY, setDay) && !cutWeekday(often ? "(?:\\b(?:starting|beginning|from)\\s+(?:on\\s+)?)" : ON, DAY, setDay) && !often) {
     // "In 1h30", "in 1 hour 30 min" and "in an hour and a half" are one length.
     cut(`\\bin\\s+(?:(\\d{1,2})h(\\d{2})|(\\d{1,3}(?:\\.\\d{1,2})?|an?|two|three|half\\s+an)\\s*(?:(${HOUR})(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*(?:${MIN})|(\\s+and\\s+a\\s+half))?|(${MIN}|days?|weeks?|months?)))\\b(?!\\s+(?:to|of)\\b)`, ([clockHours, clockMinutes, n = clockHours ?? "", hours, more = clockMinutes, plusHalf, unit = ""]) => {
       const half = /^half/i.test(n), u = unit.toLowerCase();
@@ -497,16 +530,22 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
   if (unread) notes.push(`“${unread}” ${NO_DAY}`);
   if (day !== null && day < today) notes.push("That day has already passed.");
   else if (day !== null && passed(day)) notes.push("That time has already passed today.");
-  if (day !== null) day = nightOf(day);
+  if (often) {
+    // The first of its days from there on that is still ahead.
+    const is = repeat === "daily" ? "0123456" : repeat === "weekdays" ? "12345" : on, from = day ?? today;
+    for (day = Math.max(from, today); !is.includes(String(new Date(day).getDay())) || passed(day);) day = addDays(day, 1);
+    // "Every Fri night at 1" is on the days after them.
+    if (on && (partSaid === "evening" || partSaid === "night") && start !== null && start < NIGHT_ENDS) { day = addDays(day, 1); on = onOf([...on].map((d) => (Number(d) + 1) % 7)); }
+  } else if (day !== null) day = nightOf(day);
   const first = day ?? today, last = until as DayRef | null;
   const ending = last === null ? null : last.on === "day" ? last.at : last.on === "date" ? dateFrom(last, first) : last.on === "monthday" ? nextDate(last.date, first) : weekdayFrom(last.weekday, first);
 
   const title = titleOf(text, kept);
   // Today the form starts at the next half hour, and a meal at its own time while that is ahead.
   const soonest = Math.min(LAST_START, nextHalfHour(now)), meal = MEALS.find(([word]) => word.test(title))?.[1];
-  const opens = start !== null || chosen === null || day === null || day < today ? undefined : day > today ? meal ?? DAY_OPENS : Math.max(soonest, meal ?? 0);
+  const opens = start !== null || (chosen === null && !often) || day === null || day < today ? undefined : day > today ? meal ?? DAY_OPENS : Math.max(soonest, meal ?? 0);
   return {
-    title, day, dayNamed: chosen !== null, start, ...(opens === undefined ? {} : { opens }), length, ends, people: taken.people, repeat, every,
+    title, day, dayNamed: chosen !== null || often, start, ...(opens === undefined ? {} : { opens }), length, ends, people: taken.people, repeat, ...(on ? { on } : {}), every,
     until: ending !== null && (repeat as Repeat) !== "none" ? dayKey(ending) : "", notes,
   };
 }
@@ -536,17 +575,17 @@ export function typedDraft(base: Draft, t: Typed): Draft {
   const at = (minute: number) => timeInput(new Date(2000, 0, 1, 0, minute).getTime());
   return {
     ...base, title: t.title, date: dayKey(day), start: at(start), end: at(end), people: t.people.join(", "),
-    repeat: t.repeat, every: String(t.every), until: t.until, ...(t.last === undefined ? {} : { lastDay: dayKey(t.last) }),
+    repeat: t.repeat, on: t.on ?? "", every: String(t.every), until: t.until, ...(t.last === undefined ? {} : { lastDay: dayKey(t.last) }),
   };
 }
 
 export interface Chip { icon: string; text: string }
 
 /** How often it comes back: "Every week, until Feb 8", or nothing for something that happens once. */
-export function repeatSaid(t: Pick<Typed, "repeat" | "every" | "until">, now: number): string {
+export function repeatSaid(t: Pick<Typed, "repeat" | "on" | "every" | "until">, now: number): string {
   if (t.repeat === "none") return "";
   const unit = REPEAT_UNIT[t.repeat], until = dayFromKey(t.until);
-  return `${unit && t.every > 1 ? `Every ${t.every} ${unit}s` : REPEAT_LABEL[t.repeat]}${until === null ? "" : `, until ${daySaid(until, now)}`}`;
+  return `${t.on ? everySaid(t.on, t.every) : unit && t.every > 1 ? `Every ${t.every} ${unit}s` : REPEAT_LABEL[t.repeat]}${until === null ? "" : `, until ${daySaid(until, now)}`}`;
 }
 
 /** What was understood, one short piece each, in the order day, time, length, people, repeat. */
