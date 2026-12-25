@@ -291,6 +291,19 @@ it("never writes over a list it could not read, and keeps what was typed when sa
   expect(saved()?.[0]?.name).toBe("Mine");
 });
 
+it("keeps a set-up it cannot read beside the others, and never begins a list again that it cannot read", async () => {
+  const odd = { id: "new", name: "Newer", rooms: [["/w/web"]] };
+  f.stored["setups/v1"] = [odd, WEB];
+  await boot({ labsSetups: true });
+  await save(); await type("Mini"); await press(by('[role="dialog"] button', "Save set-up"));
+  await vi.waitFor(() => expect(saved()?.map((s) => s.name)).toEqual(expect.arrayContaining(["Mini", "Web work", "Newer"])));
+  expect(saved()).toContainEqual(odd);
+  f.stored["setups/v1"] = { v: 2, byId: { new: odd } };
+  await save();
+  expect(dialog()?.textContent).toContain("Mini couldn't read your saved set-ups. Nothing was changed.");
+  expect(f.stored["setups/v1"]).toEqual({ v: 2, byId: { new: odd } });
+});
+
 it("offers to save from an empty list", async () => {
   await boot({ labsSetups: true });
   await open();
